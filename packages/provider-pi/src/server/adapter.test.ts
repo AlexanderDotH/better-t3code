@@ -500,8 +500,7 @@ const makeAppThread = Effect.fnUntraced(function* (model: string, threadId = THR
   } satisfies OrchestrationV2AppThread;
 });
 
-const startTurn = Effect.fnUntraced(function* (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+const makeTurnInput = Effect.fnUntraced(function* (
   providerThread: OrchestrationV2ProviderThread,
   model = "default",
   attachments: ReadonlyArray<ChatAttachment> = [],
@@ -510,10 +509,10 @@ const startTurn = Effect.fnUntraced(function* (
   runOrdinal = 1,
   threadId = THREAD_ID,
   continuation = false,
-) {
+): Effect.fn.Return<ProviderAdapter.ProviderAdapterV2TurnInput> {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
-  yield* runtime.startTurn({
+  return {
     appThread,
     threadId,
     runId,
@@ -531,10 +530,38 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy,
-  });
+  };
+});
+
+const startTurn = Effect.fnUntraced(function* (
+  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  ...args: Parameters<typeof makeTurnInput>
+) {
+  yield* runtime.startTurn(yield* makeTurnInput(...args));
 });
 
 describe("PiAdapterV2", () => {
+  it.effect("refuses a Chat turn on an existing Build session", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const turn = yield* makeTurnInput(providerThread);
+      const result = yield* Effect.result(
+        runtime.startTurn({
+          ...turn,
+          runtimePolicy: { ...runtimePolicy, interactionMode: "chat" },
+        }),
+      );
+      assert.equal(result._tag, "Failure");
+      yield* runtime.startTurn(turn);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("keeps native image bytes and the saved path in the prompt", () =>
     Effect.gen(function* () {
       const host = yield* ProviderHost.ProviderHost;

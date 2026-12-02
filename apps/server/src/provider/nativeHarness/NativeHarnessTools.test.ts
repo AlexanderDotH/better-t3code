@@ -48,7 +48,7 @@ function extensionTool(name: string): NativeHarnessToolDeclaration {
 }
 
 describe("NativeHarnessTools", () => {
-  it.effect("exposes no built-in or extension tools during Chat even with full access", () =>
+  it.effect("exposes only the built-in read tools during Chat even with full access", () =>
     Effect.gen(function* () {
       const extension = {
         declarations: [extensionTool("external_action")],
@@ -60,21 +60,21 @@ describe("NativeHarnessTools", () => {
         sandboxMode: "danger-full-access",
         extensions: [extension],
       });
-      expect(catalog).toEqual([]);
+      expect(catalog.map(({ name }) => name)).toEqual([...WORKSPACE_READ_TOOL_NAMES]);
+      const available = (toolName: string) =>
+        nativeHarnessToolIsAvailable({
+          interactionMode: "chat",
+          sandboxMode: "danger-full-access",
+          toolName,
+          extensions: [extension],
+        });
+      for (const toolName of WORKSPACE_READ_TOOL_NAMES) expect(available(toolName)).toBe(true);
       for (const toolName of [
-        ...WORKSPACE_READ_TOOL_NAMES,
         NATIVE_HARNESS_WORKSPACE_EDIT_TOOL,
         NATIVE_HARNESS_EXEC_COMMAND_TOOL,
         "external_action",
       ]) {
-        expect(
-          nativeHarnessToolIsAvailable({
-            interactionMode: "chat",
-            sandboxMode: "danger-full-access",
-            toolName,
-            extensions: [extension],
-          }),
-        ).toBe(false);
+        expect(available(toolName)).toBe(false);
       }
     }),
   );

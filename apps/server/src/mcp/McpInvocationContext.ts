@@ -31,6 +31,7 @@ const ALL_MCP_CAPABILITIES = [
   "deep-plan",
   "deep-plan-chat-read",
   "deep-plan-tools",
+  "vault",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -45,6 +46,7 @@ export interface McpMessageReplyContext {
 export type McpDeepPlanContext = import("@t3tools/contracts").DeepPlanExecutionContext;
 
 export interface McpThreadCaller {
+  readonly interactionMode?: ProviderInteractionMode;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -235,7 +237,7 @@ export const requireMcpCapability = <const C extends McpCapability>(
     Effect.withSpan("mcp.requireCapability"),
   );
 
-export const requireThreadMcpCapability = <const C extends "preview" | "device">(
+export const requireThreadMcpCapability = <const C extends "preview" | "device" | "vault">(
   capability: C,
 ): Effect.Effect<McpThreadInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
@@ -315,6 +317,8 @@ export const hasThreadCapability =
     if (feature === "agent.projectCoordination") return scope.projectCoordinationEnabled !== false;
     return true;
   };
+
+export const hasVaultCapability = hasThreadCapability("vault");
 
 export const hasProjectMemoryCapability = (): boolean => {
   const fiber = Fiber.getCurrent();

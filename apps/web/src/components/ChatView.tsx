@@ -4,6 +4,7 @@ import { selectProjectIndexActivity } from "../lib/projectIndexActivitySelection
 import { useProjectIndexActivityStore } from "../state/projectIndexActivity";
 import {
   getProviderInteractionMode,
+  canSteerComposerMode,
   selectDurableDeepPlan,
 } from "@t3tools/client-runtime/deep-planning";
 import { useQuietThreadShells } from "../state/entities";
@@ -130,6 +131,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   getUserQueuedThreadRuns,
+  resolveActiveThreadRun,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
 import { resolvePendingHandoff } from "@t3tools/client-runtime/handoff";
@@ -3323,13 +3325,15 @@ export default function ChatView(props: ChatViewProps) {
     projectIndexEnabled &&
     ((serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3 ||
       resolveBetterT3FeatureFlag(settings.betterT3Environment, "knowledge.graph"));
+  const vaultSurfaceAvailable = serverConfig?.onePasswordVault === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Remove persisted panel surfaces after their provider or feature becomes unavailable.
   useEffect(() => {
     if (!activeThreadRef || serverConfig === null) return;
     for (const surface of rightPanelState.surfaces) {
       if (
         (surface.kind === "agents" && clientSettingsHydrated && !nativeSubagentDisplay) ||
-        (surface.kind === "knowledge-graph" && !knowledgeGraphOwnerAvailable)
+        (surface.kind === "knowledge-graph" && !knowledgeGraphOwnerAvailable) ||
+        (surface.kind === "vault" && !vaultSurfaceAvailable)
       )
         useRightPanelStore.getState().closeSurface(activeThreadRef, surface.id);
     }
@@ -3340,6 +3344,7 @@ export default function ChatView(props: ChatViewProps) {
     clientSettingsHydrated,
     nativeSubagentDisplay,
     knowledgeGraphOwnerAvailable,
+    vaultSurfaceAvailable,
   ]);
   const messageRepliesEnabled =
     isServerThread &&
@@ -4113,7 +4118,14 @@ export default function ChatView(props: ChatViewProps) {
                 }
                 projectSelectionRequired={isLocalDraftThread && activeProject === null}
                 phase={composerReplyTarget ? "ready" : phase}
-                isCompacting={!composerReplyTarget && isCompacting}
+                canSteer={
+                  Boolean(composerReplyTarget) ||
+                  (!isCompacting &&
+                    canSteerComposerMode(
+                      serverProjection && resolveActiveThreadRun(serverProjection),
+                      composerMode,
+                    ))
+                }
                 canInterrupt={!composerReplyTarget && canInterruptRunningThread}
                 replyError={messageReplies.error}
                 isSendBusy={
@@ -4899,6 +4911,11 @@ export default function ChatView(props: ChatViewProps) {
             useRightPanelStore.getState().open(activeThreadRef, "knowledge-graph")
           }
           knowledgeGraphAvailable={knowledgeGraphAvailable}
+          onAddVault={
+            vaultSurfaceAvailable
+              ? () => useRightPanelStore.getState().open(activeThreadRef, "vault")
+              : undefined
+          }
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}

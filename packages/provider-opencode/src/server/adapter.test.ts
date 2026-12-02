@@ -2655,6 +2655,15 @@ describe("OpenCodeAdapterV2", () => {
       }),
     );
     assert.equal(permissionAction(approvalRequiredWorkspaceWrite, "edit"), "ask");
+
+    // Chat reads only, even with full access.
+    const chat = openCodePermissionRules(runtimePolicy("full-access", { interactionMode: "chat" }));
+    assert.equal(permissionAction(chat, "webfetch"), "allow");
+    assert.equal(permissionAction(chat, "websearch"), "allow");
+    assert.equal(permissionAction(chat, "read"), "allow");
+    assert.equal(permissionAction(chat, "grep"), "allow");
+    assert.equal(permissionAction(chat, "edit"), "deny");
+    assert.equal(permissionAction(chat, "bash"), "deny");
   });
 
   it("enforces non-interactive sandbox policy through OpenCode permissions", () => {

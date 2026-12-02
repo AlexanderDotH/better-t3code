@@ -1016,6 +1016,7 @@ export function createThreadOutboxDelivery(): {
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         createdAt: queuedMessage.createdAt,
+        deepPlanning: queuedMessage.composerMode === "deep-plan",
         dispatchMode: queuedMessage.dispatchMode ?? "start",
       },
     });
@@ -1211,6 +1212,7 @@ export function createThreadOutboxDelivery(): {
       environmentId: queuedMessage.environmentId,
       input: {
         ...creationInput,
+        deepPlanning: queuedMessage.composerMode === "deep-plan",
         ...(deepPlan.createdOwner ? { bootstrap: remainingBootstrap } : {}),
         sourceProposedPlan: queuedMessage.sourceProposedPlan,
       },

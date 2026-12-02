@@ -776,17 +776,17 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly omitServiceTier?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
   }) {
-    // Fetch workers ask before every unsafe command, and the adapter declines each request.
-    const fetchWorker = isCodexFetchWorker(input.runtimePolicy);
+    // Read-only turns ask before every unsafe command, and the adapter declines each request.
+    const readOnlyTurn = isCodexReadOnlyTurn(input.runtimePolicy);
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(
-      fetchWorker ? "approval-required" : input.runtimePolicy.runtimeMode,
+      readOnlyTurn ? "approval-required" : input.runtimePolicy.runtimeMode,
     );
     const approvalPolicy =
-      fetchWorker || input.runtimePolicy.approvalPolicy === undefined
+      readOnlyTurn || input.runtimePolicy.approvalPolicy === undefined
         ? runtimeModeDefaults.approvalPolicy
         : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
     const sandboxPolicy =
-      fetchWorker || input.runtimePolicy.sandboxPolicy === undefined
+      readOnlyTurn || input.runtimePolicy.sandboxPolicy === undefined
         ? runtimeModeDefaults.sandboxPolicy
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
     const selectedEffort =
@@ -1414,6 +1414,10 @@ export const CODEX_FETCH_WORKER_T3_TOOLS = [
 
 const isCodexFetchWorker = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined) =>
   policy?.commandExecutionPolicy === "deny";
+
+/** A Fetch worker or a Chat turn: the sandbox is read-only and every request to change it is declined. */
+const isCodexReadOnlyTurn = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined) =>
+  isCodexFetchWorker(policy) || policy?.interactionMode === "chat";
 
 export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
@@ -5565,7 +5569,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: "decline",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
@@ -5641,7 +5645,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: "decline",
               } satisfies CodexSchema.FileChangeRequestApprovalResponse;
@@ -5720,7 +5724,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
 
             const requestKind = providerRequestKindFromPermissions(payload.permissions);
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return permissionsResponseFromDecision({
                 decision: requestKind === "file-read" ? "accept" : "decline",
                 permissions: payload.permissions,
@@ -5800,8 +5804,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 action: "decline",
               } satisfies CodexSchema.McpServerElicitationRequestResponse;
             }
-            // A worker's only server is T3's, limited to read-only tools.
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            // T3's server limits a worker's tools and refuses a Chat thread's writes itself.
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return toMcpElicitationResponse(
                 payload,
                 payload.serverName === "t3-code" ? "accept" : "decline",
@@ -5871,7 +5875,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: approvalDecisionToLegacyReviewDecision("decline"),
               } satisfies CodexSchema.ExecCommandApprovalResponse;
@@ -5945,7 +5949,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: approvalDecisionToLegacyReviewDecision("decline"),
               } satisfies CodexSchema.ApplyPatchApprovalResponse;

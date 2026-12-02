@@ -128,6 +128,7 @@ Leaving reasoning level or service tier unset uses the provider's own configurat
 
 On web and desktop, a Codex model that advertises context choices offers **Context window** in the
 composer's model controls. Choose from that model's supported sizes, or return to its default.
+On mobile, tap the model name in the composer to change **Context window**.
 The choice is remembered with the project's other model options.
 
 ## Quote an assistant response
@@ -197,8 +198,10 @@ and add an AssemblyAI key. On mobile, configure AssemblyAI under **Settings → 
 Start the microphone in the composer to see the live transcript. After you stop, AssemblyAI cleans
 up the whole dictation, including corrections you made after a pause. It removes filler, repetition,
 retracted statements, and unrelated digressions while preserving requirements, details, and negations.
-Review and edit the result before sending. **Restore original** returns the dictated section to its
-uncleaned transcript; canceling restores the draft you had before recording. Errors retain the original.
+Choose **Send** during recording to finish dictation, apply the configured processing and send the
+result. To review or edit the transcript first, stop the recording on its own. **Restore original**
+returns the dictated section to its uncleaned transcript. Canceling restores the draft you had before
+recording, including while processing is underway. Errors retain the original transcript.
 
 Voice input prefers the device's built-in microphone when it can identify one, so Bluetooth
 headphones can keep playing music in their high-quality mode. Speak toward the computer or phone.
@@ -250,7 +253,8 @@ supported native recording flow.
 
 On supported iPhones with iOS 26 or later, use the composer's microphone to record,
 then confirm to transcribe. Text is inserted where your selection was when
-recording started, ready for you to review and edit before sending.
+recording started, ready for you to review and edit before sending. Choose **Send** during recording
+to transcribe and send in one step.
 
 Voice input depends on Apple's on-device speech transcription. On a device without
 it, the composer has no microphone button and **Settings → Microphone** says voice
@@ -466,11 +470,16 @@ Android opens a compatible installed file viewer.
 ## Chat without starting work
 
 Choose **Chat** in the composer's mode control to ask questions and discuss ideas.
-The agent stays in conversation mode and asks you to switch to **Build** before doing work.
+The agent can read and search the project. Providers with read-only web tools can also
+search the web or fetch a page. Pi and Muse do not support read-only Chat.
+Switch to **Build** to make changes.
 Use **Shift+Tab** in the composer to cycle through the available modes.
 
-The selected mode applies to your next message. It does not stop a turn that is already
-running; choose **Stop** first if you want to interrupt that work.
+Each message keeps the mode selected when you send it, including while it waits in the
+queue. If you switch modes during a turn, your next message starts a separate turn.
+Choose **Stop** to interrupt the current turn. Claude and ACP providers may need to
+finish background work before switching into or out of Chat. An ACP provider must
+support resuming its session to make that switch in the same thread.
 
 ## Create a deep plan
 

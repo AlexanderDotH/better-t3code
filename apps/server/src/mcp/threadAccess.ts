@@ -107,7 +107,10 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
     scope,
     threads,
     caller,
-    limits: { runtimeMode: caller.runtimeMode, interactionMode: caller.interactionMode },
+    limits: {
+      runtimeMode: caller.runtimeMode,
+      interactionMode: scope.thread.interactionMode ?? caller.interactionMode,
+    },
   } satisfies Caller;
 });
 

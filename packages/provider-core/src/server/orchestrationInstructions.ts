@@ -89,9 +89,14 @@ export function t3AcpPromptWithInstructions(input: {
     return input.prompt;
   }
   const instructions = [
-    input.state.interactionMode === "plan"
-      ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
-      : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+    // Chat has its own block in the runtime instructions; Default's "carry out" would contradict it.
+    ...(input.state.interactionMode === "chat"
+      ? []
+      : [
+          input.state.interactionMode === "plan"
+            ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
+            : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+        ]),
     ...(input.state.hasT3Mcp
       ? [
           T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),

@@ -113,6 +113,34 @@ it.layer(layerTest)("DispatchModeLimit", (it) => {
       assert.equal(turn._tag, "OrchestratorThreadAboveModeLimitError");
       assert.equal((yield* projections.getThreadShell(threadId))?.runtimeMode, "approval-required");
       assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 0);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("start-build"),
+        threadId,
+        messageId: MessageId.make("build-message"),
+        text: "Build",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.interaction-mode.set",
+        commandId: CommandId.make("select-plan"),
+        threadId,
+        interactionMode: "plan",
+      });
+      const stopped = yield* orchestrator
+        .dispatch({
+          type: "thread.stop",
+          commandId: CommandId.make("stop-build"),
+          threadId,
+        })
+        .pipe(
+          Effect.provideService(DispatchModeLimit, { ...supervised, interactionMode: "plan" }),
+          Effect.flip,
+        );
+      assert.equal(stopped._tag, "OrchestratorThreadAboveModeLimitError");
     }),
   );
 

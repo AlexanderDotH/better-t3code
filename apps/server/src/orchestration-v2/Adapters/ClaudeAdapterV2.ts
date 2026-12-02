@@ -2689,20 +2689,18 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   availability: ClaudeBypassAvailability = CLAUDE_BYPASS_FULLY_AVAILABLE,
 ): ClaudeRuntimeQueryPolicy {
-  if (runtimePolicy.interactionMode === "chat")
+  if (runtimePolicy.interactionMode === "chat" || runtimePolicy.commandExecutionPolicy === "deny") {
+    const tools =
+      runtimePolicy.interactionMode === "chat" && runtimePolicy.commandExecutionPolicy !== "deny"
+        ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, "WebSearch", "WebFetch"]
+        : CLAUDE_READ_ONLY_ALLOWED_TOOLS;
     return {
       permissionMode: "dontAsk",
-      tools: [],
-      allowedTools: [],
+      tools,
+      allowedTools: tools,
       installPermissionCallback: true,
     };
-  if (runtimePolicy.commandExecutionPolicy === "deny")
-    return {
-      permissionMode: "dontAsk",
-      tools: CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-      allowedTools: CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-      installPermissionCallback: true,
-    };
+  }
   const requestedMode = permissionModeForClaudeRuntimePolicy(runtimePolicy);
   const downgraded = requestedMode === "bypassPermissions" && availability.bypassDisabled;
   const permissionMode = downgraded
@@ -9896,7 +9894,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (context.input.runtimePolicy.interactionMode === "chat")
             return {
               behavior: "deny",
-              message: "Chat mode does not run tools. Switch to Build to perform work.",
+              message: "Chat mode only reads. Switch to Build to perform work.",
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           if (toolName === "Agent" && resourceGovernor) {
@@ -10643,11 +10641,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(turnInput.appThread.deepPlanExecution?.phase === "review"
               ? { disallowedTools: CLAUDE_FILE_EDIT_TOOLS }
               : {}),
-            ...(turnInput.runtimePolicy.interactionMode === "chat"
-              ? { mcpServers: {} }
-              : mcpOverrides.mcpServers === undefined
-                ? {}
-                : { mcpServers: mcpOverrides.mcpServers }),
+            // Chat keeps only T3's server: other servers' tools cannot be checked as read-only.
+            ...(mcpOverrides.mcpServers !== undefined
+              ? { mcpServers: mcpOverrides.mcpServers }
+              : turnInput.runtimePolicy.interactionMode === "chat"
+                ? { mcpServers: {} }
+                : {}),
             interactionMode: turnInput.runtimePolicy.interactionMode,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             ...(mcpSession?.deepPlan === undefined ? {} : { deepPlan: mcpSession.deepPlan }),

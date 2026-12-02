@@ -5704,19 +5704,40 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       yield* assertReplySourceAvailable(projection.thread, findThread).pipe(
         mapDispatchError(command),
       );
+    const previousMode = projection.thread.interactionMode;
+    const continuationRunId =
+      command.restartContinuationOfRunId ??
+      command.usageLimitContinuationOfRunId ??
+      command.manualContinuationOfRunId ??
+      command.delegatedCompletion?.parentRunId;
+    const continuationRun =
+      continuationRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === continuationRunId);
+    const interactionMode =
+      command.interactionMode ?? continuationRun?.interactionMode ?? previousMode;
     const ownedDeepPlan = projection.thread.deepPlan;
     const deepPlanRunId =
       trustedDeepPlanRunId ??
-      (command.createdBy === "user" &&
+      ((command.createdBy === "user" || continuationRun?.deepPlanRunId !== undefined) &&
+      command.deepPlanning !== false &&
       !isNativeMaintenanceCommand(command) &&
-      (command.interactionMode ?? projection.thread.interactionMode) === "plan" &&
+      interactionMode === "plan" &&
       isDeepPlanRun(ownedDeepPlan) &&
       ownedDeepPlan.threadId === command.threadId &&
+      (continuationRun === undefined || continuationRun.deepPlanRunId === ownedDeepPlan.id) &&
       (ownedDeepPlan.phase === "planning" ||
         ownedDeepPlan.phase === "awaitingApproval" ||
         ownedDeepPlan.phase === "paused")
         ? ownedDeepPlan.id
         : undefined);
+    if (command.deepPlanning === true && deepPlanRunId === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The selected Deep Plan is no longer available for planning.",
+      });
+    }
     if (
       projection.thread.deepPlanExecution?.phase === "review" &&
       trustedDeepPlanRunId === undefined
@@ -5753,13 +5774,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const runtimeMode = command.runtimeMode ?? projection.thread.runtimeMode;
-    const interactionMode = command.interactionMode ?? projection.thread.interactionMode;
+    yield* refuseAboveDispatchModeLimit(command, command.threadId, {
+      runtimeMode,
+      interactionMode,
+    });
     const runtimeChanged = runtimeMode !== projection.thread.runtimeMode;
-    const interactionChanged = interactionMode !== projection.thread.interactionMode;
+    const interactionChanged =
+      !retrying &&
+      command.interactionMode !== undefined &&
+      interactionMode !== previousMode &&
+      !projection.messages.some((message) => message.id === command.messageId);
     if (runtimeChanged || interactionChanged) {
       const now = yield* DateTime.now;
-      const thread = { ...projection.thread, runtimeMode, interactionMode, updatedAt: now };
-      yield* refuseAboveDispatchModeLimit(command, command.threadId, thread);
+      const thread = {
+        ...projection.thread,
+        runtimeMode,
+        interactionMode: interactionChanged ? interactionMode : previousMode,
+        updatedAt: now,
+      };
       const emitEvent = emit(events, command);
       if (runtimeChanged)
         yield* emitEvent({
@@ -5803,7 +5835,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           compactionSettings.contextCompactionModelSelection,
           contextCheckpoint.modelSelection,
         )) &&
-      projection.thread.interactionMode !== "chat" &&
+      interactionMode !== "chat" &&
       nativeDriver === "codex" &&
       latestUsage?.maxTokens != null &&
       contextUsageRatio({ usedTokens: latestUsage.usedTokens, maxTokens: latestUsage.maxTokens }) >=
@@ -6265,6 +6297,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
 
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+      const { targetRunId } = dispatchMode;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (
+        target !== undefined &&
+        isActiveRun(target) &&
+        ((target.interactionMode ?? previousMode) !== interactionMode ||
+          target.deepPlanRunId !== deepPlanRunId)
+      ) {
+        dispatchMode = { type: "queue_after_active" };
+      }
+    }
+    if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       yield* dispatchSteerIntoRun({
         command,
         events,
@@ -6486,6 +6530,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
         checkpointId: null,
         contextHandoffId: null,
+        interactionMode,
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
           ? {}
@@ -6885,6 +6930,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
         checkpointId: null,
         contextHandoffId: legacyImportHandoff?.id ?? null,
+        interactionMode,
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
           ? {}
@@ -7692,6 +7738,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         mergeBackHandoff?.id ??
         legacyImportRecoveryHandoff?.id ??
         null,
+      interactionMode,
       ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
       ...(command.additionalContext === undefined
         ? {}
@@ -8239,7 +8286,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           parentRun.deepPlanRunId !== explorationRunId ||
           parentProjection.thread.archivedAt !== null ||
           parentProjection.thread.deletedAt !== null ||
-          parentProjection.thread.interactionMode !== "plan" ||
+          (parentRun.interactionMode ?? parentProjection.thread.interactionMode) !== "plan" ||
           command.interactionMode !== "plan" ||
           command.runtimeMode !== "approval-required" ||
           command.generalSubagent === true
@@ -9292,6 +9339,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         existing !== undefined &&
         (existing.secretStatus !== "pending" || command.secretStatus === "pending");
       const pending = command.secretStatus === "pending";
+      // Only the first record sets what the user is asked to approve.
+      const confirm = existing === undefined ? command.confirm : existing.confirm;
       const turnItem: OrchestrationV2TurnItem = unchanged
         ? existing
         : {
@@ -9318,6 +9367,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: command.reason,
             ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
             ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
+            ...(confirm === undefined ? {} : { confirm }),
             secretStatus: command.secretStatus,
           };
       yield* emit(
@@ -10130,6 +10180,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetRunId: stops ? target.id : undefined,
         reason: "Stopped to apply /goal",
         now,
+      });
+    }
+    if (
+      target !== undefined &&
+      ((target.interactionMode ?? projection.thread.interactionMode) !==
+        (queuedRun.interactionMode ?? projection.thread.interactionMode) ||
+        target.deepPlanRunId !== queuedRun.deepPlanRunId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message uses a different mode. It will start as a separate turn.",
       });
     }
     yield* emitEvent({
@@ -14526,6 +14588,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           messageId: target.messageId,
+          ...(sourceRun?.interactionMode === undefined
+            ? {}
+            : { interactionMode: sourceRun.interactionMode }),
           createdBy: originalMessage.createdBy,
           creationSource: originalMessage.creationSource,
           text: originalMessage.text,
@@ -14538,6 +14603,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(fetchMode == null ? {} : { fetchMode }),
           modelSelection:
             command.modelSelection ?? sourceRun?.modelSelection ?? projection.thread.modelSelection,
+          ...(sourceRun?.interactionMode === "plan"
+            ? { deepPlanning: sourceRun.deepPlanRunId !== undefined }
+            : {}),
           ...(sourceRun?.sourcePlanRef === undefined
             ? {}
             : { sourcePlanRef: sourceRun.sourcePlanRef }),
@@ -14902,7 +14970,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const shell = yield* projectionStore
         .getThreadShell(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+      if (shell !== null) {
+        yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+        // A narrower composer default cannot grant control of work already accepted in Build.
+        if (limit.interactionMode !== "default") {
+          const { runs } = yield* projectionStore
+            .getThreadRecords(threadId, ["runs"], {
+              runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+            })
+            .pipe(mapDispatchError(command));
+          for (const run of runs) {
+            if (run.interactionMode !== undefined && run.interactionMode !== shell.interactionMode)
+              yield* refuseAboveDispatchModeLimit(command, threadId, {
+                runtimeMode: shell.runtimeMode,
+                interactionMode: run.interactionMode,
+              });
+          }
+        }
+      }
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(

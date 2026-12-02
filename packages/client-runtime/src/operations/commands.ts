@@ -173,6 +173,7 @@ interface StartThreadBootstrap {
 }
 
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly deepPlanning?: boolean;
   readonly fetchMode?: "repository-exploration";
   readonly replyTo?: MessageReplyReference;
   readonly replyTopicId?: SubagentId;
@@ -672,6 +673,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     attachments,
   );
   const featureMetadata = {
+    ...(input.interactionMode === "plan" ? { deepPlanning: input.deepPlanning === true } : {}),
     ...(input.fetchMode === undefined ? {} : { fetchMode: input.fetchMode }),
     ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
     ...(input.replyTopicId === undefined ? {} : { replyTopicId: input.replyTopicId }),

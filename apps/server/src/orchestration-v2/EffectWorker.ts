@@ -303,6 +303,12 @@ export const layerExecutor: Layer.Layer<
                         threadId: effect.threadId,
                         messageId: message.id,
                         text: message.text,
+                        ...(run.interactionMode === undefined
+                          ? {}
+                          : { interactionMode: run.interactionMode }),
+                        ...(run.interactionMode === "plan"
+                          ? { deepPlanning: run.deepPlanRunId !== undefined }
+                          : {}),
                         ...(message.context ? { context: message.context } : {}),
                         attachments: message.attachments,
                         ...(message.delegatedCompletion === undefined

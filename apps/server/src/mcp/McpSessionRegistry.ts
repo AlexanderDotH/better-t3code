@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId, type ProviderInteractionMode, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -13,6 +13,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 
 export interface McpCredentialRequest {
+  readonly interactionMode?: ProviderInteractionMode;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   readonly provider?: import("@t3tools/contracts").ProviderDriverKind;
@@ -46,6 +47,7 @@ export interface McpSessionRegistryShape {
     binding: McpInvocationContext.McpDeepPlanContext | undefined,
     /** Turn-derived grants; an omitted field keeps what the credential was issued with. */
     access?: {
+      readonly interactionMode?: ProviderInteractionMode;
       readonly workspaceWriteEnabled?: boolean;
       readonly projectMemoryEnabled?: boolean;
     },
@@ -135,6 +137,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         thread: {
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
+          ...(request.interactionMode === undefined
+            ? {}
+            : { interactionMode: request.interactionMode }),
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
         },
@@ -240,6 +245,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
               ...record,
               scope: {
                 ...scope,
+                thread:
+                  access?.interactionMode === undefined
+                    ? scope.thread
+                    : { ...scope.thread, interactionMode: access.interactionMode },
                 capabilities,
                 ...(binding === undefined ? {} : { deepPlan: binding }),
                 ...(access?.projectMemoryEnabled === undefined

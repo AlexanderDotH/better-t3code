@@ -606,12 +606,19 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
 export function openCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
-  if (runtimePolicy.interactionMode === "chat")
-    return [{ permission: "*", pattern: "*", action: "deny" }];
-  if (runtimePolicy.commandExecutionPolicy === "deny")
+  if (runtimePolicy.interactionMode === "chat" || runtimePolicy.commandExecutionPolicy === "deny")
     return [
       { permission: "*", pattern: "*", action: "deny" },
-      ...["read", "glob", "grep", "list"].map((permission) => ({
+      ...[
+        "read",
+        "glob",
+        "grep",
+        "list",
+        ...(runtimePolicy.interactionMode === "chat" &&
+        runtimePolicy.commandExecutionPolicy !== "deny"
+          ? ["websearch", "webfetch"]
+          : []),
+      ].map((permission) => ({
         permission,
         pattern: "*",
         action: "allow" as const,

@@ -380,9 +380,11 @@ export const layerWithOptions = (
       const agentScope = yield* AgentScope;
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
-          if (Option.isNone(serverSettings)) return { browser: true, device: false };
+          if (Option.isNone(serverSettings)) return { browser: true, device: false, vault: false };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
+            const vault =
+              settings.onePasswordVault.enabled && settings.onePasswordVault.agentAccess;
             const thread = yield* projectionStore.getThread(threadId);
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
@@ -399,19 +401,21 @@ export const layerWithOptions = (
                 return {
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device: deviceOverridden ? false : settings.enableAgentDeviceAccess,
+                  vault,
                 };
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               browser: effective.enableAgentBrowserAccess,
               device: effective.enableAgentDeviceAccess,
+              vault,
             };
           }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning(
-                "Could not resolve agent access; withholding browser and device tools.",
+                "Could not resolve agent access; withholding browser, device and vault tools.",
                 { threadId, cause },
-              ).pipe(Effect.as({ browser: false, device: false })),
+              ).pipe(Effect.as({ browser: false, device: false, vault: false })),
             ),
           );
         },
@@ -526,7 +530,7 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
-        projectMemoryMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["projectMemoryMode"],
+        policy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
           ? clearMcpProviderConfiguration(threadId).pipe(
@@ -536,13 +540,17 @@ export const layerWithOptions = (
               threadId,
               Effect.gen(function* () {
                 // Live providers build MCP clients once; reuse credentials across workspace handoffs.
-                const { browser: browserToolsAvailable, device: deviceToolsAvailable } =
-                  yield* agentAccessSettings(threadId);
+                const {
+                  browser: browserToolsAvailable,
+                  device: deviceToolsAvailable,
+                  vault: vaultToolsAvailable,
+                } = yield* agentAccessSettings(threadId);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests"]);
                 if (browserToolsAvailable) capabilities.add("preview");
                 if (deviceToolsAvailable) capabilities.add("device");
+                if (vaultToolsAvailable) capabilities.add("vault");
                 const thread = yield* projectionStore
                   .getThread(threadId)
                   .pipe(Effect.orElseSucceed(() => null));
@@ -553,7 +561,7 @@ export const layerWithOptions = (
                     : yield* resolveDeepPlanBinding({
                         thread,
                         modelSelection: thread.modelSelection,
-                        interactionMode: thread.interactionMode,
+                        interactionMode: policy?.interactionMode ?? thread.interactionMode,
                       }).pipe(Effect.orDie);
                 if (deepPlan !== undefined) capabilities.add("deep-plan");
                 const explorer = thread?.fetchWorker?.deepPlanRunId !== undefined;
@@ -592,6 +600,7 @@ export const layerWithOptions = (
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
+                    resolved.capabilities.has("vault") === vaultToolsAvailable &&
                     resolved.capabilities.has("coordination") === coordination &&
                     resolved.capabilities.has("deep-plan-chat-read") === explorer &&
                     resolved.capabilities.has("deep-plan-tools") ===
@@ -622,11 +631,12 @@ export const layerWithOptions = (
                         workspaceContextThreadId:
                           deepPlan.phase === "planning" ? deepPlan.runThreadId : threadId,
                       }),
+                  ...(policy === undefined ? {} : { interactionMode: policy.interactionMode }),
                   workspaceWriteEnabled:
-                    thread !== null && mcpWorkspaceWriteEnabled(thread, deepPlan),
-                  ...(projectMemoryMode === undefined
+                    thread !== null && mcpWorkspaceWriteEnabled(policy ?? thread, deepPlan),
+                  ...(policy?.projectMemoryMode === undefined
                     ? {}
-                    : { projectMemoryEnabled: projectMemoryMode === "project" }),
+                    : { projectMemoryEnabled: policy.projectMemoryMode === "project" }),
                 });
                 yield* mcpSessions.set(credential.config);
                 setMcpProviderSession({
@@ -1468,7 +1478,7 @@ export const layerWithOptions = (
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
         readonly providerInstanceId: ProviderInstanceId;
-        readonly projectMemoryMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["projectMemoryMode"];
+        readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined;
       }) =>
         Effect.suspend(() => {
           let attachedTo: ProviderAdapter.ProviderAdapterV2SessionRuntime | undefined;
@@ -1491,7 +1501,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.providerInstanceId,
-                input.projectMemoryMode,
+                input.runtimePolicy,
               );
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
@@ -1891,6 +1901,7 @@ export const layerWithOptions = (
               input.threadId,
               Effect.gen(function* () {
                 yield* mcpSessionRegistry.bindDeepPlan(input.threadId, binding, {
+                  interactionMode: input.runtimePolicy.interactionMode,
                   workspaceWriteEnabled,
                   ...(projectMemoryMode === undefined
                     ? {}
@@ -1935,7 +1946,10 @@ export const layerWithOptions = (
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-                  requireTurnBudget(input).pipe(Effect.andThen(compactThread(input))),
+                  requireTurnBudget(input).pipe(
+                    Effect.andThen(refreshDeepPlanBinding(input)),
+                    Effect.andThen(compactThread(input)),
+                  ),
               }),
           subscribeEvents,
           events: Stream.unwrap(
@@ -1948,6 +1962,7 @@ export const layerWithOptions = (
                 providerSessionId,
                 threadId: input.threadId,
                 providerInstanceId: runtime.instanceId,
+                runtimePolicy: input.runtimePolicy,
               }),
             ).pipe(
               Effect.andThen(runtime.ensureThread(input)),
@@ -1981,6 +1996,7 @@ export const layerWithOptions = (
                 providerSessionId,
                 threadId,
                 providerInstanceId: runtime.instanceId,
+                runtimePolicy: input.runtimePolicy,
               }),
             ).pipe(
               Effect.andThen(
@@ -2400,7 +2416,7 @@ export const layerWithOptions = (
                   providerSessionId: input.providerSessionId,
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
-                  projectMemoryMode: input.runtimePolicy.projectMemoryMode,
+                  runtimePolicy: input.runtimePolicy,
                 });
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
@@ -2419,7 +2435,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
-                input.runtimePolicy.projectMemoryMode,
+                input.runtimePolicy,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

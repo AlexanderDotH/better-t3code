@@ -25,6 +25,7 @@ import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 
 const supervisedThreadId = ThreadId.make("thread:supervised");
 const planThreadId = ThreadId.make("thread:plan");
+const chatThreadId = ThreadId.make("thread:chat");
 const fullAccessThreadId = ThreadId.make("thread:full-access");
 const endedThreadId = ThreadId.make("thread:ended");
 const backgroundThreadId = ThreadId.make("thread:background");
@@ -44,6 +45,10 @@ const shells = new Map([
   [
     planThreadId,
     liveThreadShell(planThreadId, { runtimeMode: "approval-required", interactionMode: "plan" }),
+  ],
+  [
+    chatThreadId,
+    liveThreadShell(chatThreadId, { runtimeMode: "approval-required", interactionMode: "chat" }),
   ],
   [fullAccessThreadId, liveThreadShell(fullAccessThreadId)],
   [endedThreadId, liveThreadShell(endedThreadId, { activeRunId: null })],
@@ -115,6 +120,7 @@ const ProbeToolkit = Toolkit.make(
   Tool.make("reads", probe),
   Tool.make("reads_as_caller", probe),
   Tool.make("acts_as_caller", probe),
+  Tool.make("acts_in_chat", probe),
   Tool.make("writes", probe),
   Tool.make("writes_with_capability", probe),
   Tool.make("writes_threads", {
@@ -135,6 +141,7 @@ const probeHandlers: McpToolAccess.Handlers<typeof ProbeToolkit.tools> = {
   reads: McpToolAccess.reads(() => ran),
   reads_as_caller: McpToolAccess.readsAsCaller(() => ran),
   acts_as_caller: McpToolAccess.actsAsCaller(() => ran),
+  acts_in_chat: McpToolAccess.actsAsCaller(() => ran, { chatCallers: "allowed" }),
   writes: McpToolAccess.writes(() => ran),
   writes_with_capability: McpToolAccess.writesWithCapability(() => ran),
   writes_threads: McpToolAccess.writesThreads(
@@ -181,6 +188,7 @@ export const refusedAtCompileTime = () => {
       reads: unchecked,
       reads_as_caller: unchecked,
       acts_as_caller: unchecked,
+      acts_in_chat: unchecked,
       writes: unchecked,
       writes_with_capability: unchecked,
       writes_threads: unchecked,
@@ -219,6 +227,7 @@ const call = (
 
 const supervised = threadCaller(supervisedThreadId);
 const plan = threadCaller(planThreadId);
+const chat = threadCaller(chatThreadId);
 const fullAccess = threadCaller(fullAccessThreadId);
 const ended = threadCaller(endedThreadId);
 const background = threadCaller(backgroundThreadId);
@@ -252,6 +261,25 @@ it.effect.each([
   ["writes_threads", readOnlyClient, { threadId: supervisedThreadId }, "capability_denied"],
   ["starts_threads", readOnlyClient, {}, "capability_denied"],
   ["writes_environment", readOnlyClient, {}, "capability_denied"],
+
+  ["reads", chat, {}, "ran"],
+  ["reads_as_caller", chat, {}, "ran"],
+  ["acts_as_caller", chat, {}, "capability_denied"],
+  ["acts_in_chat", chat, {}, "ran"],
+  ["writes", chat, {}, "capability_denied"],
+  [
+    "writes",
+    { ...fullAccess, thread: { ...fullAccess.thread!, interactionMode: "chat" } },
+    {},
+    "capability_denied",
+  ],
+  ["writes", { ...chat, thread: { ...chat.thread!, interactionMode: "default" } }, {}, "ran"],
+  ["writes_with_capability", chat, {}, "capability_denied"],
+  ["writes_threads", chat, {}, "capability_denied"],
+  ["starts_threads", chat, {}, "capability_denied"],
+  ["writes_environment", chat, {}, "capability_denied"],
+  ["starts_threads", plan, { interactionMode: "chat" }, "approval-required/chat"],
+  ["writes_threads", plan, { threadId: chatThreadId }, "ran"],
 
   ["reads_as_caller", ended, {}, "ran"],
   ["reads_as_caller", fullAccessClient, {}, "thread_credential_required"],
