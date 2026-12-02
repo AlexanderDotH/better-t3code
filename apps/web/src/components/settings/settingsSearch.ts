@@ -1368,6 +1368,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     secretsFeatureOnly: true,
   },
   {
+    id: "one-password-vault",
+    title: "1Password",
+    to: "/settings/better-t3",
+    searchTerms: [
+      "1password vault passwords logins one-time codes 2fa totp op cli agents Tresor Passwörter Einmalcodes coffre mots de passe",
+    ],
+    environmentOnly: true,
+  },
+  {
     id: "archive",
     title: "Archived threads",
     to: "/settings/archived",

@@ -16,6 +16,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
@@ -1042,6 +1043,135 @@ it.effect("keeps each thread's current tab when threads share a provider session
         ["thread-2", "tab-thread-2"],
       ]);
       expect(routed[0]!.agentSessionId).not.toBe(routed[1]!.agentSessionId);
+    }),
+  ),
+);
+
+const secretFill = (
+  overrides: Partial<
+    Parameters<PreviewAutomationBroker.PreviewAutomationBroker["Service"]["fillSecret"]>[0]
+  > = {},
+) => ({
+  scope,
+  locator: "aria-ref=t3-1-e5",
+  value: Redacted.make("correct-horse-battery"),
+  allowedHosts: ["login.example.com"],
+  ...overrides,
+});
+const leaksSecret = (value: unknown) =>
+  /correct-horse-battery|login\.example\.com/.test(JSON.stringify(value));
+
+it.effect.each(["client-1", SERVER_BROWSER_AUTOMATION_CLIENT_ID])(
+  "never offers a secret fill to a client host (%s)",
+  (clientId) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const broker = yield* makeBroker;
+        const routed: Array<RoutedRequest> = [];
+        const requests = requestsFrom(yield* broker.connect(makeHost({ clientId })));
+        yield* Stream.runForEach(requests, (request) => {
+          routed.push(request);
+          return broker.respond({
+            clientId,
+            connectionId: request.connectionId,
+            requestId: request.requestId,
+            ok: true,
+            result: {},
+          });
+        }).pipe(Effect.forkScoped);
+        yield* Effect.yieldNow;
+
+        const error = yield* broker.fillSecret(secretFill()).pipe(Effect.flip);
+        // A later request proves nothing was queued ahead of it.
+        yield* broker.invoke({ scope, operation: "status", input: {} });
+
+        expect(error.reason).toBe("no_server_browser");
+        expect(leaksSecret(error.message)).toBe(false);
+        expect(routed.map((request) => request.operation)).toEqual(["status"]);
+      }),
+    ),
+);
+
+it.effect("fills a secret in-process on the server browser, outside every request stream", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const fills: Array<PreviewAutomationBroker.PreviewSecretFillRequest> = [];
+      const routed = new Map<string, Array<RoutedRequest>>();
+      let clientConnectionId = "";
+      for (const clientId of ["client-1", SERVER_BROWSER_AUTOMATION_CLIENT_ID]) {
+        const server = clientId === SERVER_BROWSER_AUTOMATION_CLIENT_ID;
+        const events = yield* broker.connect(
+          makeHost({ clientId }),
+          server
+            ? {
+                preferred: true,
+                fillSecret: (request) => Effect.sync(() => void fills.push(request)),
+              }
+            : {},
+        );
+        routed.set(clientId, []);
+        yield* Stream.runForEach(
+          requestsFrom(events, (connectionId) => {
+            if (!server) clientConnectionId = connectionId;
+          }),
+          (request) => {
+            routed.get(clientId)!.push(request);
+            return broker.respond({
+              clientId,
+              connectionId: request.connectionId,
+              requestId: request.requestId,
+              ok: true,
+              result: request.operation === "open" ? { tabId: PreviewTabId.make("tab-login") } : {},
+            });
+          },
+        ).pipe(Effect.forkScoped);
+      }
+      yield* Effect.yieldNow;
+      const clientScope = {
+        ...scope,
+        thread: { ...scope.thread, providerSessionId: "provider-session-client" },
+      };
+      yield* broker.focusHost({
+        clientId: "client-1",
+        environmentId: scope.environmentId,
+        connectionId: clientConnectionId,
+        focused: true,
+        liveTabs: [{ threadId: scope.thread.threadId, tabId: PreviewTabId.make("tab-client") }],
+      });
+
+      yield* broker.invoke({ scope, operation: "open", input: {} });
+      yield* broker.fillSecret(secretFill());
+      yield* broker.invoke({
+        scope: clientScope,
+        tabId: PreviewTabId.make("tab-client"),
+        operation: "status",
+        input: {},
+      });
+      const pinnedElsewhere = yield* broker
+        .fillSecret(secretFill({ scope: clientScope }))
+        .pipe(Effect.flip);
+      yield* broker.invoke({ scope, operation: "status", input: {} });
+      yield* broker.invoke({ scope: clientScope, operation: "status", input: {} });
+
+      const serverRequests = routed.get(SERVER_BROWSER_AUTOMATION_CLIENT_ID)!;
+      expect(fills).toHaveLength(1);
+      expect(fills[0]).toMatchObject({
+        threadId: scope.thread.threadId,
+        agentSessionId: serverRequests[0]!.agentSessionId,
+        tabId: "tab-login",
+        tabIdExplicit: false,
+        locator: "aria-ref=t3-1-e5",
+        allowedHosts: ["login.example.com"],
+      });
+      expect(Redacted.value(fills[0]!.value)).toBe("correct-horse-battery");
+      expect(pinnedElsewhere.reason).toBe("no_server_browser");
+      expect(serverRequests.map((request) => request.operation)).toEqual(["open", "status"]);
+      expect(routed.get("client-1")!.map((request) => request.operation)).toEqual([
+        "status",
+        "status",
+      ]);
+      expect(leaksSecret([...routed.values()])).toBe(false);
     }),
   ),
 );

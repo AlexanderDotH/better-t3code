@@ -1,17 +1,23 @@
 import { pipe } from "effect/Function";
 import {
+  SECRET_REQUEST_APPROVAL_PROMPT,
   SECRET_REQUEST_DEFAULT_PLACEHOLDER,
   secretRequestAnswerInput,
   secretRequestDisplay,
   secretRequestFailureMessage,
   secretRequestPrivacyNote,
   type SecretRequestItem,
+  type SecretRequestReply,
 } from "@t3tools/client-runtime/secret-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2SecretRequestConfirm,
+} from "@t3tools/contracts";
 import { useRef, useState } from "react";
 import { View, type ColorValue } from "react-native";
 
@@ -34,10 +40,17 @@ export function SecretRequestCard(props: {
   if (item.type !== "secret_request") return null;
   const display = secretRequestDisplay(item, visibility);
   if (display.kind === "pending") {
-    return (
+    return item.confirm === undefined ? (
       <PendingSecretRequestForm
         environmentId={props.environmentId}
         item={item}
+        iconColor={props.iconColor}
+      />
+    ) : (
+      <PendingApprovalForm
+        environmentId={props.environmentId}
+        item={item}
+        confirm={item.confirm}
         iconColor={props.iconColor}
       />
     );
@@ -58,6 +71,50 @@ export function SecretRequestCard(props: {
   );
 }
 
+/** `send` resolves true once the server recorded the reply. */
+function useSecretRequestReply(environmentId: EnvironmentId, item: SecretRequestItem) {
+  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
+    label: "answer secret request",
+    // The failure cause holds the request; keep it out of the console.
+    reportFailure: false,
+    reportDefect: false,
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Submit then a tap can both run before a re-render; this guard is synchronous.
+  const inFlight = useRef(false);
+
+  const send = async (reply: SecretRequestReply) => {
+    const input = secretRequestAnswerInput(item, reply);
+    if (input === null || inFlight.current) return false;
+    inFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+    const result = await answer({ environmentId, input }).finally(() => {
+      inFlight.current = false;
+      setSubmitting(false);
+    });
+    if (result._tag === "Success") return true;
+    if (!isAtomCommandInterrupted(result)) {
+      pipe(squashAtomCommandFailure(result), secretRequestFailureMessage, setError);
+    }
+    return false;
+  };
+  return { send, submitting, error };
+}
+
+function ReplyError(props: { readonly error: string | null }) {
+  return props.error !== null ? (
+    <Text
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+      className="font-sans text-sm text-danger-foreground"
+    >
+      {props.error}
+    </Text>
+  ) : null;
+}
+
 function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
@@ -65,37 +122,10 @@ function PendingSecretRequestForm(props: {
 }) {
   const translator = useMobileInterfaceTranslator();
   const { item } = props;
-  const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
-    label: "answer secret request",
-    // The failure cause holds the request; keep it out of the console.
-    reportFailure: false,
-    reportDefect: false,
-  });
+  const { send, submitting, error } = useSecretRequestReply(props.environmentId, item);
   const [secret, setSecret] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Submit then a tap can both run before a re-render; this guard is synchronous.
-  const inFlight = useRef(false);
-
-  const send = async (
-    reply: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" },
-  ) => {
-    const input = secretRequestAnswerInput(item, reply);
-    if (input === null || inFlight.current) return;
-    inFlight.current = true;
-    setSubmitting(true);
-    setError(null);
-    const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
-      inFlight.current = false;
-      setSubmitting(false);
-    });
-    if (result._tag === "Success") {
-      setSecret("");
-      return;
-    }
-    if (!isAtomCommandInterrupted(result)) {
-      pipe(squashAtomCommandFailure(result), secretRequestFailureMessage, setError);
-    }
+  const save = async () => {
+    if (await send({ type: "save", secret })) setSecret("");
   };
 
   return (
@@ -122,43 +152,98 @@ function PendingSecretRequestForm(props: {
         importantForAutofill="no"
         spellCheck={false}
         returnKeyType="done"
-        onSubmitEditing={() => void send({ type: "save", secret })}
+        onSubmitEditing={() => void save()}
       />
-      {error !== null ? (
-        <Text
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          className="font-sans text-sm text-danger-foreground"
-        >
-          {error}
-        </Text>
-      ) : null}
+      <ReplyError error={error} />
       <Button
         label={translator.message("mobile.ui.saveSecurely")}
         tone="primary"
         fullWidth
         disabled={submitting || secret.trim().length === 0}
-        onPress={() => void send({ type: "save", secret })}
+        onPress={() => void save()}
       />
-      <View className="flex-row items-center justify-between gap-2">
-        <View className="flex-1 flex-row items-center gap-1.5">
-          <SymbolView
-            name={PRIVATE_SYMBOL}
-            size={13}
-            tintColor={props.iconColor}
-            type="monochrome"
-          />
-          <Text className="flex-1 font-sans text-xs text-foreground-muted">
-            {secretRequestPrivacyNote(item)}
+      <PrivacyFooter
+        item={item}
+        iconColor={props.iconColor}
+        disabled={submitting}
+        onDecline={() => void send({ type: "decline" })}
+      />
+    </View>
+  );
+}
+
+function PendingApprovalForm(props: {
+  readonly environmentId: EnvironmentId;
+  readonly item: SecretRequestItem;
+  readonly confirm: OrchestrationV2SecretRequestConfirm;
+  readonly iconColor: ColorValue;
+}) {
+  const translator = useMobileInterfaceTranslator();
+  const { item } = props;
+  const { send, submitting, error } = useSecretRequestReply(props.environmentId, item);
+
+  return (
+    <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
+      <View className="gap-1">
+        <Text className="font-t3-bold text-base text-foreground">{item.label}</Text>
+        {item.reason.trim() ? (
+          <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
+            {item.reason}
           </Text>
-        </View>
-        <Button
-          label={translator.message("mobile.thread.decline")}
-          tone="text"
-          disabled={submitting}
-          onPress={() => void send({ type: "decline" })}
-        />
+        ) : null}
       </View>
+      {props.confirm.lines.length > 0 ? (
+        <View className="gap-1">
+          {props.confirm.lines.map((line, index) => (
+            // oxlint-disable-next-line react/no-array-index-key -- the server fixes the lines when it asks; they may repeat
+            <Text key={index} className="font-sans text-sm leading-5 text-foreground" selectable>
+              {`\u2022 ${line}`}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      <Text className="font-sans text-sm text-foreground-muted">
+        {SECRET_REQUEST_APPROVAL_PROMPT}
+      </Text>
+      <ReplyError error={error} />
+      <Button
+        label={translator.message("chat.approval.approve")}
+        tone="primary"
+        fullWidth
+        disabled={submitting}
+        onPress={() => void send({ type: "approve" })}
+      />
+      <PrivacyFooter
+        item={item}
+        iconColor={props.iconColor}
+        disabled={submitting}
+        onDecline={() => void send({ type: "decline" })}
+      />
+    </View>
+  );
+}
+
+function PrivacyFooter(props: {
+  readonly item: SecretRequestItem;
+  readonly iconColor: ColorValue;
+  readonly disabled: boolean;
+  readonly onDecline: () => void;
+}) {
+  const translator = useMobileInterfaceTranslator();
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      <View className="flex-1 flex-row items-center gap-1.5">
+        <SymbolView name={PRIVATE_SYMBOL} size={13} tintColor={props.iconColor} type="monochrome" />
+        <Text className="flex-1 font-sans text-xs text-foreground-muted">
+          {secretRequestPrivacyNote(props.item)}
+        </Text>
+      </View>
+      <Button
+        label={translator.message("mobile.thread.decline")}
+        tone="text"
+        disabled={props.disabled}
+        onPress={props.onDecline}
+      />
     </View>
   );
 }

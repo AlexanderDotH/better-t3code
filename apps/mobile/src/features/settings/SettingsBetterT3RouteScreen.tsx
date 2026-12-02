@@ -1,5 +1,6 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
+  AuthProvidersManageScope,
   BETTER_T3_FEATURE_REGISTRY,
   DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
   DEFAULT_REPLY_PRESENTATION,
@@ -14,6 +15,8 @@ import {
   ReplyPresentation,
   type ExecutionEnvironmentCapabilities,
   type ModelSelection,
+  type OnePasswordVaultSettings,
+  type OnePasswordVaultSettingsPatch,
   type ProjectId,
   type ServerSettingsPatch,
   type SidebarThreadSortOrder,
@@ -26,6 +29,10 @@ import {
 } from "@t3tools/shared/interfaceLanguage";
 import { stripAutoReasoning } from "@t3tools/shared/model";
 import { prepareBetterT3StatusModel } from "@t3tools/client-runtime/better-t3-status";
+import {
+  onePasswordVaultStatusView,
+  parseOnePasswordAccountDraft,
+} from "@t3tools/client-runtime/one-password-vault";
 import { buildBetterT3SettingsPreviewModel } from "@t3tools/client-runtime/better-t3-settings-preview";
 import { BetterT3FeaturePreview } from "./BetterT3FeaturePreview";
 import { useAppearancePreferences } from "./appearance/AppearancePreferencesProvider";
@@ -63,8 +70,10 @@ import {
   AndroidScreenScaffold,
   ScreenScaffoldScrollView,
 } from "../../components/AndroidScreenScaffold";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { useEnvironments } from "../../state/environments";
 import { useProjects } from "../../state/entities";
@@ -72,9 +81,11 @@ import { useEnvironmentQuery } from "../../state/query";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
 import { serverEnvironment } from "../../state/server";
 import { agentSettingsEnvironment } from "../../state/agent-settings";
-import { environmentSession } from "../../state/session";
+import { onePasswordVaultEnvironment } from "../../state/onePasswordVault";
+import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { mobileProjectIndexPermissions } from "../project-indexing/mobile-project-indexing";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { ConnectionFormField } from "../connection/ConnectionFormField";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ModelSelectionModal, modelSelectionLabel } from "./SettingsAgentEnvironmentsRouteScreen";
@@ -150,6 +161,7 @@ type BetterT3SettingsNavigation = NativeStackNavigationProp<{
   SettingsProjectIndexing:
     | { readonly environmentId?: string; readonly projectId?: string }
     | undefined;
+  SettingsVault: { readonly environmentId?: EnvironmentId } | undefined;
 }>;
 
 type BetterT3ChoiceValue = string | number | boolean | null;
@@ -310,6 +322,176 @@ function preparedStatusText(
         total: detail.totalCount,
       });
   }
+}
+
+function OnePasswordVaultSection(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly supported: boolean;
+  readonly settings: OnePasswordVaultSettings | null;
+  readonly updateSettings: (patch: OnePasswordVaultSettingsPatch) => Promise<boolean>;
+  readonly onBrowse: (environmentId: EnvironmentId) => void;
+}) {
+  const translator = useMobileInterfaceTranslator();
+  const translate = translator.message;
+  const { environmentId } = props;
+  const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const mayReload = useAtomValue(onePasswordVaultEnvironment.reload.permissionAtom(environmentId));
+  const reload = useAtomCommand(onePasswordVaultEnvironment.reload, { reportFailure: false });
+  const enabled = props.supported && props.settings?.enabled === true;
+  const status = useEnvironmentQuery(
+    environmentId !== null && enabled && canManage
+      ? onePasswordVaultEnvironment.status({ environmentId, input: {} })
+      : null,
+  );
+  const [accountDraft, setAccountDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [reloadPending, setReloadPending] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
+  const savedAccount = props.settings?.account ?? "";
+  const accountText = accountDraft ?? savedAccount;
+  const account = parseOnePasswordAccountDraft(accountText);
+  const disabled = environmentId === null || !props.supported || !canManage || saving;
+  const statusView =
+    status.data === null ? null : onePasswordVaultStatusView(status.data, translator);
+  const note =
+    environmentId === null
+      ? translate("settings.betterT3.noEnvironment")
+      : !props.supported
+        ? translate("onePasswordVault.unavailable")
+        : !canManage
+          ? translate("onePasswordVault.readOnly")
+          : null;
+
+  const save = async (patch: OnePasswordVaultSettingsPatch) => {
+    setSaving(true);
+    const saved = await props.updateSettings(patch);
+    setSaving(false);
+    return saved;
+  };
+  const saveAccount = async () => {
+    if (account === null || account === savedAccount) return;
+    if (await save({ account })) setAccountDraft(null);
+  };
+  const load = async () => {
+    if (environmentId === null) return;
+    setReloadPending(true);
+    setReloadFailed(false);
+    const result = await reload({ environmentId, input: {} });
+    setReloadPending(false);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) setReloadFailed(true);
+  };
+
+  return (
+    <SettingsSection
+      card
+      title={translate("settings.betterT3.subgroup.one-password")}
+      footer={translate("onePasswordVault.description")}
+    >
+      {note !== null ? <Text className="p-4 text-sm text-foreground-muted">{note}</Text> : null}
+      {props.supported ? (
+        <SettingsSwitchRow
+          disabled={disabled}
+          icon="lock"
+          label={translate("onePasswordVault.enable.label")}
+          subtitle={translate("onePasswordVault.enable.description")}
+          value={enabled}
+          onValueChange={(next) => void save({ enabled: next })}
+        />
+      ) : null}
+      {props.supported ? (
+        <View className="gap-2 p-4">
+          <ConnectionFormField
+            label={translate("onePasswordVault.account.label")}
+            value={accountText}
+            onChangeText={setAccountDraft}
+            placeholder={translate("onePasswordVault.account.placeholder")}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            maxLength={253}
+            editable={!disabled}
+          />
+          <Text className="text-sm text-foreground-muted">
+            {translate(
+              account === null
+                ? "onePasswordVault.account.invalid"
+                : "onePasswordVault.account.description",
+            )}
+          </Text>
+          <Button
+            label={translate("onePasswordVault.account.save")}
+            disabled={disabled || account === null || account === savedAccount}
+            onPress={() => void saveAccount()}
+          />
+        </View>
+      ) : null}
+      {enabled && canManage ? (
+        <View className="gap-3 p-4">
+          {statusView === null ? (
+            status.isPending ? (
+              <AppActivityIndicator />
+            ) : null
+          ) : (
+            <View className="gap-1">
+              <Text className="text-base text-foreground">{statusView.title}</Text>
+              {statusView.detail !== null ? (
+                <Text className="text-sm text-foreground-muted">{statusView.detail}</Text>
+              ) : null}
+            </View>
+          )}
+          {reloadFailed ? (
+            <Text accessibilityRole="alert" className="text-sm text-danger-foreground">
+              {translate("onePasswordVault.reloadFailed")}
+            </Text>
+          ) : null}
+          {statusView !== null && statusView.action !== null ? (
+            <Button
+              label={translate(
+                statusView.action === "reload"
+                  ? "onePasswordVault.reload"
+                  : "onePasswordVault.load",
+              )}
+              icon="arrow.clockwise"
+              loading={reloadPending || statusView.busy}
+              disabled={!mayReload}
+              onPress={() => void load()}
+            />
+          ) : null}
+        </View>
+      ) : null}
+      {enabled ? (
+        <SettingsSwitchRow
+          disabled={disabled}
+          icon="sparkles"
+          label={translate("onePasswordVault.agentAccess.label")}
+          subtitle={translate("onePasswordVault.agentAccess.description")}
+          value={props.settings?.agentAccess === true}
+          onValueChange={(agentAccess) => void save({ agentAccess })}
+        />
+      ) : null}
+      {enabled && canManage && environmentId !== null ? (
+        <Pressable
+          accessibilityLabel={translate("onePasswordVault.browse")}
+          accessibilityRole="button"
+          onPress={() => props.onBrowse(environmentId)}
+        >
+          <ListRowLayout
+            icon="magnifyingglass"
+            label={translate("onePasswordVault.browse")}
+            accessory={
+              <SymbolView
+                name="chevron.right"
+                size={15}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+                weight="semibold"
+              />
+            }
+          />
+        </Pressable>
+      ) : null}
+    </SettingsSection>
+  );
 }
 
 export function SettingsBetterT3RouteScreen() {
@@ -879,8 +1061,10 @@ function BetterT3SettingsPage(props: {
     props.category === null
       ? translator.message("settings.betterT3.title")
       : translator.message(`settings.betterT3.tab.${props.category}`);
+  // Usage and Integrations (1Password) have hand-written rows the registry does not list.
   const openCategories = BETTER_T3_SETTINGS_CATEGORY_IDS.filter(
-    (id) => id === "usage" || categories.some((category) => category.id === id),
+    (id) =>
+      id === "usage" || id === "integrations" || categories.some((category) => category.id === id),
   );
   const pageGroups = categories.find((category) => category.id === props.category)?.groups ?? [];
 
@@ -1131,6 +1315,17 @@ function BetterT3SettingsPage(props: {
             </SettingsSection>
           );
         })}
+
+        {props.category === "integrations" ? (
+          <OnePasswordVaultSection
+            key={environmentTargetId ?? "none"}
+            environmentId={environmentTargetId}
+            supported={serverConfig?.onePasswordVault === true}
+            settings={serverConfig?.settings.onePasswordVault ?? null}
+            updateSettings={(patch) => updateEnvironmentSettings({ onePasswordVault: patch })}
+            onBrowse={(environmentId) => navigation.navigate("SettingsVault", { environmentId })}
+          />
+        ) : null}
       </ScreenScaffoldScrollView>
       <BetterT3ChoiceModal<typeof sidebarStyle>
         choices={(["standard", "classic", "boring"] as const).map((value) => ({

@@ -23,6 +23,7 @@ const RIGHT_PANEL_KINDS = [
   "pull-requests",
   "agents",
   "knowledge-graph",
+  "vault",
   "side-chat",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -79,6 +80,8 @@ export type RightPanelSurface =
     }
   | { id: "agents"; kind: "agents" }
   | { id: "knowledge-graph"; kind: "knowledge-graph" }
+  /** The environment's 1Password items. What is open in it is never stored here. */
+  | { id: "vault"; kind: "vault" }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: `side-chat:${string}`; kind: "side-chat"; threadId: ThreadId };
 
@@ -225,6 +228,8 @@ const singletonSurface = (
       return { id: "agents", kind };
     case "knowledge-graph":
       return { id: "knowledge-graph", kind };
+    case "vault":
+      return { id: "vault", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -515,6 +520,9 @@ function normalizePersistedRightPanelSurface(surface: unknown): RightPanelSurfac
   }
   if (kind === "agents") {
     return id === kind ? { id: "agents", kind: "agents" } : null;
+  }
+  if (kind === "vault") {
+    return id === kind ? { id: "vault", kind: "vault" } : null;
   }
   if (kind === "preview") {
     if (id === "browser:new" && record.resourceId === null) {

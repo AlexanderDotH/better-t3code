@@ -94,6 +94,7 @@ import { ProjectIndexingGlobalSettings } from "../project-indexing/ProjectIndexi
 import { searchableSetting } from "./settingsSearch";
 import { ChatWidthPreview } from "./ChatWidthPreview";
 import { ContextWindowMeterChoice } from "./ContextWindowMeterPreview";
+import { OnePasswordVaultSettings } from "./OnePasswordVaultSettings";
 type Translate = InterfaceTranslator["message"];
 const BETTER_T3_SETTINGS_GROUPS = [
   ...new Set(BETTER_T3_SETTINGS_SUBGROUPS.map((group) => group.categoryId)),
@@ -115,6 +116,7 @@ export interface BetterT3SettingsPanelViewProps {
   readonly composerSettings?: ReactNode;
   readonly voiceSettings?: ReactNode;
   readonly projectIndexingSettings?: ReactNode;
+  readonly onePasswordSettings?: ReactNode;
   readonly visualSettings?: ReactNode;
   readonly featureVisuals?: Partial<Record<BetterT3FeatureId, ReactNode>>;
   readonly featureChoices?: Partial<Record<BetterT3FeatureId, ReactNode>>;
@@ -453,6 +455,7 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
     "context-display": props.composerSettings,
     "response-metrics": props.chatSettings,
     "chat-width": props.chatWidthSettings,
+    "one-password": props.onePasswordSettings,
   };
   const groups = BETTER_T3_SETTINGS_GROUPS.filter(
     (category) =>
@@ -1129,6 +1132,12 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
       composerSettings={<ContextWindowMeterSettings />}
       chatSettings={<ResponseMetricsSettings />}
       usagePacingControl={<UsagePacingSettings environmentId={props.environment.environmentId} />}
+      onePasswordSettings={
+        <OnePasswordVaultSettings
+          key={props.environment.environmentId}
+          environmentId={props.environment.environmentId}
+        />
+      }
       projectIndexingSettings={
         <ProjectIndexingGlobalSettings
           environmentId={props.environment.environmentId}
@@ -1203,14 +1212,16 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
 }
 export function BetterT3SettingsPanel({
   category,
+  initialEnvironmentId,
 }: {
   readonly category: BetterT3SettingsCategoryId;
+  readonly initialEnvironmentId?: EnvironmentId;
 }) {
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const deviceSettings = useClientSettings((settings) => settings.betterT3Device);
   const [requestedEnvironmentId, setRequestedEnvironmentId] = useState<EnvironmentId | null>(
-    primaryEnvironmentId,
+    initialEnvironmentId ?? primaryEnvironmentId,
   );
   const selectedEnvironmentId = resolveSelectedBetterT3EnvironmentId(
     environments,

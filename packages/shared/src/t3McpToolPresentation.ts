@@ -67,6 +67,7 @@ export type T3McpToolSummaryAction =
   | "read-pr-guide"
   | "browser"
   | "device"
+  | "vault"
   | "html-preview"
   | "html-render";
 
@@ -372,6 +373,19 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  t3_vault_search: tool(["Search", "Searching", "Searched", "1Password"], "vault"),
+  t3_vault_use: tool(["Use", "Using", "Used", "a 1Password value"], "vault"),
+  t3_vault_use_file: tool(
+    ["Save", "Saving", "Saved", "a 1Password value to a private file"],
+    "vault",
+  ),
+  t3_vault_use_fill: tool(["Fill", "Filling", "Filled", "a password from 1Password"], "vault"),
+  t3_vault_use_otp: tool(["Get", "Getting", "Got", "a one-time code from 1Password"], "vault"),
+  // The user may still decline the approval card, so the label never claims the change.
+  t3_vault_change: tool(
+    ["Ask to change", "Asking to change", "Asked to change", "1Password"],
+    "vault",
+  ),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));
@@ -432,6 +446,7 @@ const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefin
     ({ fork: "t3_thread_fork", merge_back: "t3_thread_merge_back", status: "t3_thread_transfers" })[
       action
     ],
+  t3_vault_use: (action) => `t3_vault_use_${action}`,
 };
 
 /** Pass the call's input so an action tool resolves to the labels and summary of its action. */

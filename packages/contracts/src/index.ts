@@ -92,5 +92,7 @@ export * from "./projectAgentCoordination.ts";
 export * from "./worktreeSetup.ts";
 export * from "./secretRequest.ts";
 export * from "./secretReference.ts";
+export * from "./vault.ts";
+export * from "./vaultMcp.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";

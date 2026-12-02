@@ -207,6 +207,10 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksListWebhookDeliveries]: "scheduledTasks",
   [WS_METHODS.scheduledTasksGetWebhookDelivery]: "scheduledTasks",
   [WS_METHODS.secretsAnswerRequest]: "secrets",
+  [WS_METHODS.vaultSubscribeStatus]: "vault",
+  [WS_METHODS.vaultSearch]: "vault",
+  [WS_METHODS.vaultReveal]: "vault",
+  [WS_METHODS.vaultReload]: "vault",
   [WS_METHODS.guestShareCreate]: "guest-share",
   [WS_METHODS.cloudGetRelayClientStatus]: "cloud",
   [WS_METHODS.cloudInstallRelayClient]: "cloud",
@@ -352,6 +356,8 @@ const RPC_METHODS_WITH_TRACING_DISABLED: ReadonlySet<string> = new Set([
   WS_METHODS.projectIndexQuery,
   WS_METHODS.projectIndexCheckModel,
   WS_METHODS.projectIndexReview,
+  // Answers with a plaintext 1Password value.
+  WS_METHODS.vaultReveal,
 ]);
 
 /** Add after RpcScopeAuthorization to wrap authorization and record rejected calls. */

@@ -1,0 +1,585 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the fake `op` reads the template createItem wrote.
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { assert, describe, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as PlatformError from "effect/PlatformError";
+import * as Redacted from "effect/Redacted";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+import { ChildProcessSpawner } from "effect/process";
+import * as NodeFS from "node:fs";
+
+import { OnePasswordAccount } from "../shared/definition.ts";
+import { createItem, editItem, loadAll, type ParsedOnePasswordItem, totp } from "./vault.ts";
+
+const encoder = new TextEncoder();
+const account = OnePasswordAccount.make("my.1password.com");
+
+interface Invocation {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly shell: unknown;
+  readonly stdin: unknown;
+}
+
+type OpResult = {
+  readonly stdout?: string;
+  readonly stderr?: string;
+  readonly code?: number;
+  readonly hang?: boolean;
+  readonly missing?: boolean;
+};
+
+function fakeOp(answer: (invocation: Invocation) => OpResult) {
+  const invocations: Array<Invocation> = [];
+  const spawned = Deferred.makeUnsafe<void>();
+  const layer = Layer.mergeAll(
+    Layer.succeed(
+      ChildProcessSpawner.ChildProcessSpawner,
+      ChildProcessSpawner.make((command) =>
+        Effect.suspend(() => {
+          if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
+          const invocation = {
+            command: command.command,
+            args: command.args,
+            shell: command.options.shell,
+            stdin: command.options.stdin,
+          };
+          invocations.push(invocation);
+          Deferred.doneUnsafe(spawned, Effect.void);
+          const result = answer(invocation);
+          if (result.missing) {
+            return Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+              }),
+            );
+          }
+          return Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: result.hang
+                ? Effect.never
+                : Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0)),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.make(encoder.encode(result.stdout ?? "")),
+              stderr: Stream.make(encoder.encode(result.stderr ?? "")),
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          );
+        }),
+      ),
+    ),
+    NodeFileSystem.layer,
+  );
+  return { layer, invocations, spawned };
+}
+
+const SECRETS = {
+  password: "hunter2-SECRET-password",
+  // Braces, quotes and a backslash inside a string must not end a document early.
+  notes: 'call "}{" \\ SECRET-notes',
+  otp: "otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP&issuer=Example",
+  currentCode: "SECRET-current-code",
+  oldPassword: "SECRET-old-password",
+  apiKey: "SECRET-api-key",
+};
+
+const LOGIN_ID = "kiramv6tpjijkuci7fig4lndta";
+const API_ID = "q3ayxlw2pvyd4tbdkk5xcv4kzi";
+const vault = { id: "vault000000000000000000001", name: "Private" };
+
+const loginItem = {
+  id: LOGIN_ID,
+  title: "Example",
+  version: 3,
+  vault,
+  category: "LOGIN",
+  updated_at: "2026-11-01T10:00:00Z",
+  additional_information: "alice@example.com",
+  tags: ["work"],
+  urls: [
+    { label: "website", href: "https://other.example.com" },
+    { label: "website", primary: true, href: "https://example.com/login" },
+  ],
+  sections: [{ id: "add more", label: "Security" }],
+  fields: [
+    {
+      id: "username",
+      type: "STRING",
+      purpose: "USERNAME",
+      label: "username",
+      value: "alice@example.com",
+    },
+    {
+      id: "password",
+      type: "CONCEALED",
+      purpose: "PASSWORD",
+      label: "password",
+      value: SECRETS.password,
+      password_details: { strength: "FANTASTIC", history: [SECRETS.oldPassword] },
+    },
+    {
+      id: "notesPlain",
+      type: "STRING",
+      purpose: "NOTES",
+      label: "notesPlain",
+      value: SECRETS.notes,
+    },
+    {
+      id: "TOTP_abc",
+      section: { id: "add more", label: "Security" },
+      type: "OTP",
+      label: "one-time password",
+      value: SECRETS.otp,
+      totp: SECRETS.currentCode,
+    },
+    { id: "pin", type: "CONCEALED", label: "pin", value: "" },
+  ],
+};
+
+const apiItem = {
+  id: API_ID,
+  title: "API",
+  vault,
+  category: "API_CREDENTIAL",
+  fields: [{ id: "credential", type: "CONCEALED", label: "credential", value: SECRETS.apiKey }],
+};
+
+const items = [loginItem, { title: "No id" }, apiItem];
+
+const LOAD_LINE =
+  "op --cache=false item list --format=json | op --cache=false item get - --format=json --reveal";
+
+const OUTPUT_FORMATS = [
+  {
+    format: "concatenated objects",
+    stdout: items.map((item) => JSON.stringify(item, null, 2)).join("\n"),
+  },
+  { format: "one array", stdout: JSON.stringify(items, null, 2) },
+  { format: "NDJSON", stdout: `${items.map((item) => JSON.stringify(item)).join("\n")}\n` },
+];
+
+const collectingLoad = (input: Omit<Parameters<typeof loadAll>[0], "onItem">) =>
+  Effect.gen(function* () {
+    const loaded: Array<ParsedOnePasswordItem> = [];
+    const result = yield* loadAll({
+      ...input,
+      onItem: (item) => Effect.sync(() => loaded.push(item)),
+    });
+    return { ...result, loaded };
+  });
+
+describe("loadAll", () => {
+  it.effect.each(OUTPUT_FORMATS)("reads every item from one pipeline as $format", ({ stdout }) => {
+    const op = fakeOp(() => ({ stdout }));
+    return Effect.gen(function* () {
+      const { itemCount, loaded } = yield* collectingLoad({});
+
+      assert.deepStrictEqual(op.invocations, [
+        { command: LOAD_LINE, args: [], shell: true, stdin: "ignore" },
+      ]);
+      assert.strictEqual(itemCount, 2);
+      assert.deepStrictEqual(
+        loaded.map((item) => item.summary.id),
+        [LOGIN_ID, API_ID],
+      );
+      assert.deepStrictEqual(loaded[0]?.summary, {
+        id: LOGIN_ID,
+        title: "Example",
+        vaultId: vault.id,
+        vaultName: "Private",
+        category: "LOGIN",
+        username: "alice@example.com",
+        urls: ["https://example.com/login", "https://other.example.com"],
+        tags: ["work"],
+        fields: [
+          { id: "username", label: "username", type: "STRING", purpose: "USERNAME" },
+          { id: "password", label: "password", type: "CONCEALED", purpose: "PASSWORD" },
+          { id: "notesPlain", label: "notesPlain", type: "STRING", purpose: "NOTES" },
+          { id: "TOTP_abc", label: "one-time password", type: "OTP", section: "Security" },
+        ],
+        hasPassword: true,
+        hasOtp: true,
+        updatedAt: "2026-11-01T10:00:00Z",
+      });
+      assert.deepStrictEqual(loaded[0]?.secrets, [
+        { fieldId: "password", value: SECRETS.password },
+        { fieldId: "notesPlain", value: SECRETS.notes },
+        { fieldId: "TOTP_abc", value: SECRETS.otp },
+      ]);
+      assert.deepStrictEqual(loaded[1]?.secrets, [
+        { fieldId: "credential", value: SECRETS.apiKey },
+      ]);
+      assert.isTrue(loaded[1]?.summary.hasPassword);
+
+      const summaries = JSON.stringify(loaded.map((item) => item.summary));
+      for (const secret of Object.values(SECRETS)) assert.notInclude(summaries, secret);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  const USERNAME_SOURCES: ReadonlyArray<{
+    readonly name: string;
+    readonly fields: ReadonlyArray<Record<string, string>>;
+    readonly username: string | undefined;
+    readonly sealed: ReadonlyArray<string>;
+  }> = [
+    {
+      name: "a plain username field when none is marked",
+      fields: [
+        { id: "username", type: "STRING", label: "username", value: "deploy" },
+        { id: "credential", type: "CONCEALED", label: "credential", value: SECRETS.apiKey },
+      ],
+      username: "deploy",
+      sealed: ["credential"],
+    },
+    {
+      name: "the marked field over a plain username field",
+      fields: [
+        { id: "username", type: "STRING", label: "username", value: "plain" },
+        { id: "login", type: "STRING", purpose: "USERNAME", label: "login", value: "marked" },
+      ],
+      username: "marked",
+      sealed: ["username"],
+    },
+    {
+      name: "no concealed or differently named field",
+      fields: [
+        { id: "username", type: "CONCEALED", label: "username", value: "concealed" },
+        { id: "email", type: "STRING", label: "username", value: "alice@example.com" },
+      ],
+      username: undefined,
+      sealed: ["username", "email"],
+    },
+  ];
+
+  it.effect.each(USERNAME_SOURCES)(
+    "takes the username from $name",
+    ({ fields, username, sealed }) => {
+      const op = fakeOp(() => ({ stdout: JSON.stringify({ ...apiItem, fields }) }));
+      return Effect.gen(function* () {
+        const { loaded } = yield* collectingLoad({});
+
+        assert.strictEqual(loaded[0]?.summary.username, username);
+        assert.deepStrictEqual(
+          loaded[0]?.secrets.map((secret) => secret.fieldId),
+          sealed,
+        );
+      }).pipe(Effect.provide(op.layer));
+    },
+  );
+
+  it.effect("passes the account to both commands", () => {
+    const op = fakeOp(() => ({ stdout: "" }));
+    return Effect.gen(function* () {
+      assert.strictEqual((yield* collectingLoad({ account })).itemCount, 0);
+      assert.strictEqual(
+        op.invocations[0]?.command,
+        "op --cache=false item list --format=json --account=my.1password.com | " +
+          "op --cache=false item get - --format=json --reveal --account=my.1password.com",
+      );
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  const FAILURES: ReadonlyArray<{
+    readonly name: string;
+    readonly result: OpResult;
+    readonly reason: string;
+  }> = [
+    {
+      name: "a missing CLI",
+      result: { code: 127, stderr: "sh: op: command not found\n" },
+      reason: "cli_missing",
+    },
+    {
+      name: "a dismissed prompt",
+      result: {
+        code: 1,
+        stderr: "[ERROR] 2026/11/30 authorization prompt dismissed, please try again",
+      },
+      reason: "not_authorized",
+    },
+    // `item list` failed, so `item get` saw no input and the pipeline still exits 0.
+    {
+      name: "a first command that was not signed in",
+      result: { code: 0, stderr: "[ERROR] You are not currently signed in." },
+      reason: "not_authorized",
+    },
+    {
+      name: "an unknown failure",
+      result: { code: 1, stderr: "[ERROR] something broke" },
+      reason: "failed",
+    },
+    // JSON.parse would quote the secret in its message.
+    {
+      name: "invalid JSON",
+      result: { stdout: `{"value": "${SECRETS.password}", }` },
+      reason: "parse_failed",
+    },
+  ];
+
+  it.effect.each(FAILURES)("reports $name as $reason without CLI output", ({ result, reason }) => {
+    const op = fakeOp(() => result);
+    return Effect.gen(function* () {
+      const error = yield* collectingLoad({}).pipe(Effect.flip);
+
+      assert.strictEqual(error.reason, reason);
+      assert.strictEqual(error.stage, "load");
+      assert.isUndefined(error.cause);
+      const rendered = `${String(error)} ${JSON.stringify(error)}`;
+      for (const text of [result.stderr, result.stdout]) {
+        if (text) assert.notInclude(rendered, text.trim());
+      }
+      assert.notInclude(rendered, SECRETS.password);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("times out a hung pipeline", () => {
+    const op = fakeOp(() => ({ hang: true }));
+    return Effect.gen(function* () {
+      const loading = yield* collectingLoad({}).pipe(Effect.flip, Effect.forkChild);
+      yield* Deferred.await(op.spawned);
+      yield* TestClock.adjust("3 minutes");
+
+      const error = yield* Fiber.join(loading);
+      assert.strictEqual(error.reason, "timed_out");
+      assert.strictEqual(op.invocations.length, 1);
+    }).pipe(Effect.provide(op.layer));
+  });
+});
+
+const fieldlessLogin = { id: LOGIN_ID, title: "Example", vault, category: "LOGIN", fields: [] };
+
+describe("createItem", () => {
+  it.effect("hands a given password to op only through an owner-only template", () => {
+    const templates: Array<{ readonly path: string; readonly content: string; mode: number }> = [];
+    const op = fakeOp(({ args }) => {
+      const path = args.find((arg) => arg.startsWith("--template="))?.slice("--template=".length);
+      if (path !== undefined) {
+        templates.push({
+          path,
+          content: NodeFS.readFileSync(path, "utf8"),
+          mode: NodeFS.statSync(path).mode & 0o777,
+        });
+      }
+      return { stdout: JSON.stringify(loginItem) };
+    });
+    return Effect.gen(function* () {
+      const item = yield* createItem({
+        account,
+        vault: "Private",
+        category: "login",
+        title: "Example",
+        username: "alice@example.com",
+        url: "https://example.com/login",
+        tags: ["work", "dev"],
+        password: { kind: "value", value: Redacted.make(SECRETS.password) },
+      });
+
+      const template = templates[0]!;
+      assert.deepStrictEqual(op.invocations[0]?.args, [
+        "--cache=false",
+        "item",
+        "create",
+        `--template=${template.path}`,
+        "--title=Example",
+        "--vault=Private",
+        "--url=https://example.com/login",
+        "--tags=work,dev",
+        "username=alice@example.com",
+        "--format=json",
+        "--reveal",
+        "--account=my.1password.com",
+      ]);
+      assert.notInclude(op.invocations[0]?.args.join(" "), SECRETS.password);
+      assert.strictEqual(template.mode, 0o600);
+      const fields = (JSON.parse(template.content) as { fields: Array<Record<string, string>> })
+        .fields;
+      assert.deepInclude(fields, {
+        id: "password",
+        type: "CONCEALED",
+        purpose: "PASSWORD",
+        label: "password",
+        value: SECRETS.password,
+      });
+      assert.isFalse(NodeFS.existsSync(template.path));
+      assert.strictEqual(item.summary.id, LOGIN_ID);
+      assert.deepInclude(item.secrets, { fieldId: "password", value: SECRETS.password });
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("lets op generate the password from a recipe", () => {
+    const op = fakeOp(() => ({ stdout: JSON.stringify(loginItem) }));
+    return Effect.gen(function* () {
+      yield* createItem({
+        category: "password",
+        title: "Example",
+        username: "ignored for a Password item",
+        password: { kind: "generate", recipe: { length: 20, symbols: false } },
+      });
+
+      assert.deepStrictEqual(op.invocations[0]?.args, [
+        "--cache=false",
+        "item",
+        "create",
+        "--category=Password",
+        "--title=Example",
+        "--generate-password=letters,digits,20",
+        "--format=json",
+        "--reveal",
+      ]);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("reads the item back when the create output lacks the password", () => {
+    const op = fakeOp(({ args }) => ({
+      stdout: JSON.stringify(args.includes("create") ? fieldlessLogin : loginItem),
+    }));
+    return Effect.gen(function* () {
+      const item = yield* createItem({
+        account,
+        category: "login",
+        title: "Example",
+        password: { kind: "generate", recipe: {} },
+      });
+
+      assert.deepStrictEqual(op.invocations[1]?.args, [
+        "--cache=false",
+        "item",
+        "get",
+        LOGIN_ID,
+        "--format=json",
+        "--reveal",
+        "--account=my.1password.com",
+      ]);
+      assert.isTrue(item.summary.hasPassword);
+      assert.deepInclude(item.secrets, { fieldId: "password", value: SECRETS.password });
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("reports a CLI that cannot be spawned as missing", () => {
+    const op = fakeOp(() => ({ missing: true }));
+    return Effect.gen(function* () {
+      const error = yield* createItem({ category: "login", title: "Example" }).pipe(Effect.flip);
+      assert.strictEqual(error.reason, "cli_missing");
+      assert.strictEqual(error.stage, "create");
+    }).pipe(Effect.provide(op.layer));
+  });
+});
+
+describe("editItem", () => {
+  it.effect("edits with arguments only", () => {
+    const op = fakeOp(() => ({ stdout: JSON.stringify(loginItem) }));
+    return Effect.gen(function* () {
+      const item = yield* editItem({
+        account,
+        itemId: LOGIN_ID,
+        title: "Renamed",
+        url: "https://example.com",
+        tags: [],
+        generatePassword: {},
+        username: "bob",
+      });
+
+      assert.deepStrictEqual(op.invocations[0]?.args, [
+        "--cache=false",
+        "item",
+        "edit",
+        LOGIN_ID,
+        "--title=Renamed",
+        "--url=https://example.com",
+        "--tags=",
+        "--generate-password=letters,digits,symbols,32",
+        "username=bob",
+        "--format=json",
+        "--reveal",
+        "--account=my.1password.com",
+      ]);
+      assert.strictEqual(op.invocations.length, 1);
+      assert.strictEqual(item.summary.id, LOGIN_ID);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect.each(["--vault=Shared", "-x", "Example", `${LOGIN_ID}x`, LOGIN_ID.toUpperCase()])(
+    "rejects the item id %s without running op",
+    (itemId) => {
+      const op = fakeOp(() => ({ stdout: JSON.stringify(loginItem) }));
+      return Effect.gen(function* () {
+        const error = yield* editItem({ itemId, title: "Renamed" }).pipe(Effect.flip);
+        assert.strictEqual(error.stage, "edit");
+        assert.strictEqual(op.invocations.length, 0);
+      }).pipe(Effect.provide(op.layer));
+    },
+  );
+});
+
+describe("totp", () => {
+  // RFC 6238 appendix B: the ASCII seed "1234567890" repeated to 20, 32 and 64 bytes.
+  const SHA1_SEED = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  const SHA256_SEED = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA";
+  const SHA512_SEED =
+    "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA";
+  const VECTORS: ReadonlyArray<readonly [number, string, string, string]> = [
+    [59, "94287082", "46119246", "90693936"],
+    [1111111109, "07081804", "68084774", "25091201"],
+    [1111111111, "14050471", "67062674", "99943326"],
+    [1234567890, "89005924", "91819424", "93441116"],
+    [2000000000, "69279037", "90698825", "38618901"],
+    [20000000000, "65353130", "77737706", "47863826"],
+  ];
+
+  it("matches the RFC 6238 test vectors", () => {
+    for (const [seconds, sha1, sha256, sha512] of VECTORS) {
+      const at = seconds * 1000;
+      assert.strictEqual(totp(`otpauth://totp/RFC?secret=${SHA1_SEED}&digits=8`, at)?.code, sha1);
+      assert.strictEqual(
+        totp(`otpauth://totp/RFC?secret=${SHA256_SEED}&digits=8&algorithm=SHA256`, at)?.code,
+        sha256,
+      );
+      assert.strictEqual(
+        totp(`otpauth://totp/RFC?secret=${SHA512_SEED}&digits=8&algorithm=sha512`, at)?.code,
+        sha512,
+      );
+    }
+  });
+
+  it("reads a bare seed with default parameters", () => {
+    assert.deepStrictEqual(totp(` ${SHA1_SEED.toLowerCase().replace(/(.{4})/g, "$1 ")} `, 59_000), {
+      code: "287082",
+      periodSeconds: 30,
+      expiresInSeconds: 1,
+    });
+  });
+
+  it("reads the period from an otpauth URI", () => {
+    assert.deepStrictEqual(
+      totp(`otpauth://totp/Example:alice?issuer=Example&secret=${SHA1_SEED}&period=60`, 59_000),
+      { code: totp(SHA1_SEED, 0)!.code, periodSeconds: 60, expiresInSeconds: 1 },
+    );
+  });
+
+  it("rejects anything that is not a TOTP secret", () => {
+    for (const otp of [
+      "",
+      "not base32!",
+      `otpauth://hotp/Example?secret=${SHA1_SEED}&counter=1`,
+      "otpauth://totp/Example",
+      `otpauth://totp/Example?secret=${SHA1_SEED}&digits=5`,
+      `otpauth://totp/Example?secret=${SHA1_SEED}&algorithm=MD5`,
+      `otpauth://totp/Example?secret=${SHA1_SEED}&period=0`,
+    ]) {
+      assert.isUndefined(totp(otp, 59_000), otp);
+    }
+  });
+});

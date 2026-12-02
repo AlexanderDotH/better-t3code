@@ -76,6 +76,17 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("keeps 1Password items, which are a whole account's credentials, behind provider management", () => {
+    for (const method of [
+      WS_METHODS.vaultSubscribeStatus,
+      WS_METHODS.vaultSearch,
+      WS_METHODS.vaultReveal,
+      WS_METHODS.vaultReload,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthProvidersManageScope);
+    }
+  });
+
   it("rejects unknown RPC method names", () => {
     for (const method of ["server.notRegistered", "toString", "constructor"]) {
       expect(() => requiredScopeForRpcMethod(method)).toThrow(
