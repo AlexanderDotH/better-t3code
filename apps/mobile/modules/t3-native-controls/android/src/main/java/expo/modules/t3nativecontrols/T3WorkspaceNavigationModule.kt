@@ -127,6 +127,13 @@ class T3WorkspaceNavigationView(
   override val shouldUseAndroidLayout = true
 
   private val onTabSelected by EventDispatcher()
+
+  // The indicator follows the tap at once; JS confirms the same tab a few frames later.
+  private fun select(tab: String) {
+    selectedTab = tab
+    onTabSelected(mapOf("tab" to tab))
+  }
+
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
   var tabs by mutableStateOf(listOf("threads", "pullRequests", "usage", "settings"))
@@ -192,7 +199,7 @@ class T3WorkspaceNavigationView(
                 tabs.forEach { tab ->
                   NavigationBarItem(
                     selected = selectedTab == tab,
-                    onClick = { onTabSelected(mapOf("tab" to tab)) },
+                    onClick = { select(tab) },
                     icon = { Icon(tabIconPainter(tab), contentDescription = null) },
                     label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
                     colors = NavigationBarItemDefaults.colors(
@@ -236,7 +243,7 @@ class T3WorkspaceNavigationView(
               .selectable(
                 selected = selected,
                 role = Role.Tab,
-                onClick = { onTabSelected(mapOf("tab" to tab)) },
+                onClick = { select(tab) },
               )
               .semantics { contentDescription = expandedTabTitle(tab) }
               .padding(4.dp)
@@ -337,7 +344,7 @@ class T3WorkspaceNavigationView(
         tabs.forEach { tab ->
           railItem(tab, fraction) {
             expanded = false
-            onTabSelected(mapOf("tab" to tab))
+            select(tab)
           }
         }
         Spacer(Modifier.weight(1f))

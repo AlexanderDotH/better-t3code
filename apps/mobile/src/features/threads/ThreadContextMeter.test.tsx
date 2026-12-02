@@ -44,6 +44,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("react-native-svg", () => ({ default: "svg", Circle: "circle", Text: "svg-text" }));
 vi.mock("uniwind", () => ({ withUniwind: (component: unknown) => component }));
 vi.mock("../../components/ui/AppText", () => ({ AppText: "text" }));
+vi.mock("../../components/ui/ListToggleRow", () => ({ ListToggleRow: "toggle-row" }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ label, ...props }: { label: string }) => <button {...props}>{label}</button>,
 }));
@@ -101,9 +102,12 @@ function usage(usedTokens: number) {
   return snapshot;
 }
 
-function render(usedTokens = 25_000) {
+function render(
+  usedTokens = 25_000,
+  options: Partial<Parameters<typeof ThreadContextMeter>[0]> = {},
+) {
   fixture.cursor = 0;
-  return expand(ThreadContextMeter({ snapshot: usage(usedTokens) }));
+  return expand(ThreadContextMeter({ snapshot: usage(usedTokens), showRing: true, ...options }));
 }
 
 function openDetails(usedTokens = 25_000) {
@@ -162,5 +166,22 @@ describe("mobile context meter interaction", () => {
     expect(text(details)).toContain("Used tokens 75,000");
     expect(text(details)).toContain("Percentage used 75%");
     expect(text(details)).not.toContain("25,000");
+  });
+
+  it("can open the next-send history choice even with the usage ring disabled", () => {
+    fixture.platform = "android";
+    const options = {
+      showRing: false,
+      resumeCompaction: { keepFullHistory: false, onKeepFullHistoryChange: vi.fn() },
+    };
+    const closed = render(216_165, options);
+    expect(text(closed)).toContain("Compact on send");
+    expect(hosts(closed, "svg")).toHaveLength(0);
+    expect(hosts(closed, "toggle-row")).toHaveLength(0);
+    hosts(closed, "pressable")[0]?.props.onPress?.();
+    expect(hosts(render(216_165, options), "toggle-row")[0]?.props).toMatchObject({
+      label: "Keep full history",
+      value: false,
+    });
   });
 });

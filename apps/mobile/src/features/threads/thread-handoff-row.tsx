@@ -148,7 +148,7 @@ export function ThreadHandoffDivider(props: {
           >
             <HandoffEndpoint {...endpoint} {...endpointProps} />
             {index < endpoints.from.length - 1 ? (
-              <Text accessible={false} className="text-xs text-foreground-muted">
+              <Text accessible={false} className="text-sm text-foreground-muted">
                 ,
               </Text>
             ) : null}
@@ -209,7 +209,7 @@ function HandoffEndpoint(props: {
           size={12}
         />
       )}
-      <Text numberOfLines={1} className="shrink text-xs text-foreground-muted">
+      <Text numberOfLines={1} className="shrink text-sm text-foreground-muted">
         {label}
       </Text>
     </Pressable>

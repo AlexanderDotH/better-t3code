@@ -14,6 +14,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useQuietThreadStructure } from "../../state/use-thread-detail";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ThreadDetailsPanel } from "./ThreadDetailsPanel";
+import { ThreadMcpPanel } from "./ThreadMcpPanel";
 import { useThreadGuestSharing } from "./useThreadGuestSharing";
 import { useEnvironmentScope } from "../../state/session";
 
@@ -31,7 +32,7 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
   const canDisconnect = canRename;
   const sharing = useThreadGuestSharing(threadRef);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [panel, setPanel] = useState<"details" | "mcp" | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const identity = JSON.stringify(threadRef);
@@ -39,7 +40,7 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
   if (identity !== previousIdentity) {
     setPreviousIdentity(identity);
     setRenameDraft(null);
-    setDetailsOpen(false);
+    setPanel(null);
   }
   const saveTitle = async () => {
     const nextTitle = renameDraft?.trim();
@@ -81,9 +82,22 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
           icon: "info.circle",
           onPress: () => {
             Keyboard.dismiss();
-            setDetailsOpen(true);
+            setPanel("details");
           },
         },
+        ...((config?.environment.capabilities.mcpWorkspaceVersion ?? 0) >= 1
+          ? [
+              {
+                id: "thread-mcp",
+                title: t.message("mobile.panels.mcp"),
+                icon: "server.rack" as const,
+                onPress: () => {
+                  Keyboard.dismiss();
+                  setPanel("mcp");
+                },
+              },
+            ]
+          : []),
         {
           id: "thread-browser",
           title: t.message("settings.integrations.browser"),
@@ -179,12 +193,10 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
         </View>
       ),
     panel:
-      detailsOpen && threadRef ? (
-        <ThreadDetailsPanel
-          key={identity}
-          threadRef={threadRef}
-          onClose={() => setDetailsOpen(false)}
-        />
+      panel === "mcp" && threadRef ? (
+        <ThreadMcpPanel key={identity} threadRef={threadRef} onClose={() => setPanel(null)} />
+      ) : panel === "details" && threadRef ? (
+        <ThreadDetailsPanel key={identity} threadRef={threadRef} onClose={() => setPanel(null)} />
       ) : null,
   };
 }

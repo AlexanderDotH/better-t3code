@@ -1,7 +1,7 @@
 import type { MenuAction } from "@react-native-menu/menu";
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 
-import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { useComposerButtonSizing } from "../../components/ComposerToolbar";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -38,7 +38,7 @@ export function ComposerAttachmentButton(props: {
   readonly onOpenDrafts?: (() => void) | undefined;
 }) {
   const translator = useMobileInterfaceTranslator();
-  const { scale } = useAndroidControlSizing();
+  const { scale, height } = useComposerButtonSizing(props.size);
   const actions = [
     PHOTOS_ACTION,
     ...(props.supportsFiles ? [FILES_ACTION] : []),
@@ -51,12 +51,13 @@ export function ComposerAttachmentButton(props: {
       accessibilityRole="button"
       accessibilityState={{ disabled: props.disabled }}
       className="size-[44px] shrink-0 items-center justify-center rounded-full active:opacity-70 disabled:opacity-50"
+      style={{ width: height, height }}
       disabled={props.disabled}
       onPress={opensMenu ? undefined : () => void props.onPickMedia()}
     >
       <SymbolView
         name="plus"
-        size={Math.round((props.size === "large" ? 26 : 20) * scale)}
+        size={Math.round((props.size === "large" && Platform.OS !== "android" ? 26 : 20) * scale)}
         weight="regular"
         tintColorClassName="accent-icon"
         type="monochrome"

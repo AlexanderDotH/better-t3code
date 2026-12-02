@@ -544,21 +544,6 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
     return <ThreadSubagentGroup {...props} />;
   }
 
-  if (
-    props.activities[0]?.groupedToolDetail &&
-    props.activities.every((row) => row.projectedItem.item.type === "reasoning")
-  ) {
-    return (
-      <WorkLogBlock continues={props.continuesWorkLog}>
-        <ThreadReasoningGroup
-          activities={props.activities}
-          edgeFadeColor={props.edgeFadeColor}
-          renderReasoning={props.renderReasoning}
-        />
-      </WorkLogBlock>
-    );
-  }
-
   return (
     <WorkLogBlock continues={props.continuesWorkLog}>
       {props.activities[0]?.groupedToolDetail ? (
@@ -579,24 +564,6 @@ export function ThreadWorkLog(props: ThreadWorkLogProps) {
 }
 
 export function ThreadReasoningGroup(props: {
-  readonly activities: ReadonlyArray<ThreadFeedActivity>;
-  readonly edgeFadeColor: string;
-  readonly renderReasoning: (text: string) => ReactNode;
-  readonly fullHeight?: boolean;
-  readonly followLive?: boolean;
-}) {
-  if (props.fullHeight) return <ScrollingReasoningGroup {...props} />;
-  // In the feed the thought shows whole; a capped box of its own cut it off mid-sentence.
-  return (
-    <View className="ml-7 py-1">
-      {props.activities.map((row) => (
-        <View key={row.id}>{props.renderReasoning(row.workEntry.detail ?? "")}</View>
-      ))}
-    </View>
-  );
-}
-
-function ScrollingReasoningGroup(props: {
   readonly activities: ReadonlyArray<ThreadFeedActivity>;
   readonly edgeFadeColor: string;
   readonly renderReasoning: (text: string) => ReactNode;

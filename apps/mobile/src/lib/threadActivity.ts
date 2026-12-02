@@ -243,6 +243,7 @@ type ThreadFeedEntryContent =
       readonly expanded: boolean;
       readonly summary: string;
       readonly summaryKind: ToolGroupSummaryKind;
+      readonly reasoning?: ReadonlyArray<ThreadFeedActivity>;
       readonly toolSurface?: WorkLogPresentationEntry["toolSurface"];
       readonly toolIcon?: WorkLogPresentationEntry["toolIcon"];
       readonly summaryToolIcon?: "browser" | "device" | "t3-code" | "pull-request";
@@ -1881,6 +1882,9 @@ function appendToolGroupRows(
     runId: sourceGroup.runId,
     groupId,
     hiddenCount: activities.length,
+    ...(activities.every((activity) => activity.workEntry.itemType === "reasoning")
+      ? { reasoning: activities }
+      : {}),
     expanded,
     summary,
     summaryKind: toolGroupSummaryKind(

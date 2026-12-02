@@ -193,7 +193,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
       await cancel(buildCancelQueuedRunCommand({ ...target, runId }));
     } else if (workflow?.canSendNow) {
       await resume({ ...target, input: { threadId: target.threadId, runId } });
-    } else if (workflow?.activeRun && workflow.canPromoteToSteer) {
+    } else if (workflow?.activeRun && queuedRuns[index]?.canPromoteToSteer) {
       await promote({
         ...target,
         input: {
@@ -243,10 +243,10 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
           {translator.message("mobile.ui.noMessagesWaitingInThisQueue")}
         </Text>
       ) : null}
-      {queuedRuns.map(({ run, text, attachments, context, message }, index) => {
+      {queuedRuns.map(({ run, text, attachments, context, message, canPromoteToSteer }, index) => {
         const controls = resolveThreadQueueRowControls({
           busy: busyRunId !== null,
-          canPromoteToSteer: workflow?.canPromoteToSteer ?? false,
+          canPromoteToSteer,
           canSendNow: workflow?.canSendNow ?? false,
           editBlocked: editBlockedReason !== null,
           isEditing: editing?.runId === run.id,
@@ -271,7 +271,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                   shouldOpenOnLongPress
                   style={{ flex: 1 }}
                   actions={[
-                    ...(workflow?.canPromoteToSteer || workflow?.canSendNow
+                    ...(canPromoteToSteer || workflow?.canSendNow
                       ? [
                           {
                             id: "steer",
@@ -340,7 +340,7 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                     ) : null}
                   </Pressable>
                 </Menu>
-                {workflow?.canPromoteToSteer || workflow?.canSendNow ? (
+                {canPromoteToSteer || workflow?.canSendNow ? (
                   // Outside the edit row and full row height, so a near miss never opens the editor.
                   <Pressable
                     accessibilityRole="button"

@@ -56,7 +56,7 @@ const MessageReplyAction = memo(function MessageReplyAction(props: {
   );
 });
 
-type ThreadReplyTarget = {
+export type ThreadReplyTarget = {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly currentReply?: OrchestrationV2MessageReply | undefined;
@@ -65,7 +65,7 @@ type ThreadReplyTarget = {
   };
 };
 
-function useReplyTarget(props: ThreadReplyTarget) {
+export function useThreadMessageReply(props: ThreadReplyTarget) {
   const config = useEnvironmentServerConfig(props.environmentId);
   const preferences = useAtomValue(mobilePreferencesAtom);
   const translator = useMobileInterfaceTranslator();
@@ -94,7 +94,7 @@ function useReplyTarget(props: ThreadReplyTarget) {
 export function ThreadMessageReplyAction(
   props: ThreadReplyTarget & { readonly tintColor: ColorValue },
 ) {
-  const reply = useReplyTarget(props);
+  const reply = useThreadMessageReply(props);
   return reply.enabled ? (
     <MessageReplyAction tintColor={props.tintColor} onReply={reply.select} />
   ) : null;
@@ -103,7 +103,7 @@ export function ThreadMessageReplyAction(
 export function ThreadMessageReplyGesture(
   props: ThreadReplyTarget & { readonly children: ReactNode; readonly disabled?: boolean },
 ) {
-  const reply = useReplyTarget(props);
+  const reply = useThreadMessageReply(props);
   return (
     <MessageReplyGesture
       message={props.message}

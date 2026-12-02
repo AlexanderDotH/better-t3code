@@ -2,6 +2,7 @@ import * as NodeModule from "node:module";
 import { describe, expect, it } from "vite-plus/test";
 import {
   androidWorkspaceTabNavigationState,
+  androidWorkspaceTabResetsRoot,
   type AndroidWorkspaceNavigationTab,
 } from "../features/workspace/android-workspace-tabs";
 import {
@@ -252,8 +253,12 @@ describe("Android Settings tab", () => {
   it("stays selected under a settings page until a list tab returns to Home", () => {
     const previous = legacyHistory();
     const usage = apply(openTab(previous, "settings"), StackActions.push("SettingsUsage"));
+    expect(androidWorkspaceTabResetsRoot(usage, "pullRequests")).toBe(true);
     const list = openTab(usage, "pullRequests");
     expect(names(list)).toEqual(["Home"]);
     expect(list.routes[0]?.key).toBe(previous.routes[0]?.key);
+    // Home alone is already where a list tab leads; only Settings still has somewhere to go.
+    expect(androidWorkspaceTabResetsRoot(list, "usage")).toBe(false);
+    expect(androidWorkspaceTabResetsRoot(list, "settings")).toBe(true);
   });
 });

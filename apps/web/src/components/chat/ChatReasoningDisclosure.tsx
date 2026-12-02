@@ -1,4 +1,8 @@
-import { reasoningTitleMarkdown } from "@t3tools/client-runtime/work-log/reasoning";
+import {
+  formatReasoningDuration,
+  reasoningDurationMs,
+  reasoningTraceParts,
+} from "@t3tools/client-runtime/work-log/reasoning";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { BrainIcon, ChevronRightIcon } from "lucide-react";
@@ -9,7 +13,6 @@ import { ReasoningTitle, type WorkingReasoningTrace } from "./WorkingReasoningDi
 import { ChatDetailPanel } from "./ChatDetailPanel";
 import { useChatWidthMotion } from "./ChatSizeMotion";
 import { cn } from "../../lib/utils";
-import { formatReasoningDuration, reasoningDurationMs } from "./reasoningDuration";
 
 type ReasoningMarkdownProps = Omit<ComponentProps<typeof ChatMarkdown>, "text">;
 
@@ -108,18 +111,15 @@ function ReasoningTraceRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
-  const text = trace.detail.trimStart();
-  const title = reasoningTitleMarkdown(text, "");
-  const description = text.slice(title.length).replace(/^[ \t]*(?:\r\n?|\n)/, "");
+  const { title, detail } = reasoningTraceParts(trace.detail);
   const titleContent = <ReasoningTitle title={title || fallback} fallback={fallback} />;
-  if (!description.trim()) {
+  if (detail === null) {
     return (
       <div className={cn("better-chat-work select-text wrap-anywhere", titleRowClassName)}>
         {titleContent}
       </div>
     );
   }
-  const detail = /^(?:#{1,6}[ \t]+\S|\*\*.+\*\*$|__.+__$)/.test(title) ? description : trace.detail;
   return (
     <div className="better-chat-work">
       <button

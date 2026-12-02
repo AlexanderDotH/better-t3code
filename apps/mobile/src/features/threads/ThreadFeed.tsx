@@ -6,6 +6,7 @@ import {
 import { ThreadThinkingIndicator } from "./ThreadThinkingIndicator";
 import { ThreadReasoningDialog } from "./ThreadReasoningDialog";
 import type { ReasoningDisplayMode } from "@t3tools/client-runtime/chat-presentation";
+import { ThreadReasoningDetails, ThreadReasoningHeader } from "./ThreadReasoningDisclosure";
 import {
   createThreadReasoningCache,
   presentThreadReasoning,
@@ -390,6 +391,10 @@ const FEED_REFLOW_SETTLE_MS = 200;
 const FEED_REFLOW_HOLD_MS = 600;
 const USER_BUBBLE_HORIZONTAL_PADDING = 3.5 * 3.5;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
+// A bubble's text needs more room than a plain row's, or it touches the rounded corners.
+const BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING = 14;
+// Better T3 rows between messages (tools, thoughts, folds) get room of their own, like chat bubbles.
+const BETTER_CHAT_STATUS_ROW_GAP = 8;
 const THREAD_FEED_DISCLOSURE_ENTER_TRANSITION = FadeIn.delay(
   THREAD_DISCLOSURE_TRANSITION_MS,
 ).duration(140);
@@ -1765,6 +1770,7 @@ function RunFoldButton({
   onToggle,
   rowSizing,
   iconColor,
+  centered = false,
 }: {
   entry: Extract<ThreadFeedEntry, { type: "run-fold" }>;
   environmentId: EnvironmentId;
@@ -1772,6 +1778,8 @@ function RunFoldButton({
   onToggle: (runId: RunId) => void;
   rowSizing: ReturnType<typeof deriveThreadWorkLogSizing>;
   iconColor: ColorValue;
+  /** Hugs its label so the row around it can center it. */
+  centered?: boolean;
 }) {
   const translator = useMobileInterfaceTranslator();
   const loadWork = useAtomCommand(threadEnvironment.loadEarlierHistory, { reportFailure: false });
@@ -1803,13 +1811,16 @@ function RunFoldButton({
   };
 
   return (
-    <View className="min-w-0 flex-1">
+    <View className={centered ? "min-w-0 shrink" : "min-w-0 flex-1"}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: entry.expanded, busy: loading }}
         onPress={toggle}
         hitSlop={4}
-        className="min-h-11 min-w-0 flex-1 flex-row items-center gap-2"
+        className={cn(
+          "min-h-11 min-w-0 flex-row items-center gap-2",
+          centered ? "justify-center" : "flex-1",
+        )}
         style={{ minHeight: Math.max(TURN_FOLD_HEIGHT - 3.5, rowSizing.estimatedRowHeight) }}
       >
         <Text
@@ -1980,6 +1991,34 @@ function renderFeedEntry(
     />
   );
 
+  const renderTraceDetails = (traces: ReadonlyArray<ThreadFeedActivity>) => (
+    <ThreadReasoningDetails
+      traces={traces}
+      expandedRows={props.expandedWorkRows}
+      anchorKey={entry.id}
+      iconColor={iconSubtleColor}
+      onToggleRow={props.onToggleWorkRow}
+      onCopy={props.onCopyWorkRow}
+      renderMarkdown={props.renderReasoning}
+    />
+  );
+  const renderInlineTraces = (traces: ReadonlyArray<ThreadFeedActivity>) => {
+    const id = `reasoning:${entry.id}`;
+    const expanded = props.expandedWorkRows[id] === true;
+    return (
+      <>
+        <ThreadReasoningHeader
+          traces={traces}
+          active={false}
+          expanded={expanded}
+          iconColor={iconSubtleColor}
+          onToggle={() => props.onToggleWorkRow(id, entry.id)}
+        />
+        {expanded ? renderTraceDetails(traces) : null}
+      </>
+    );
+  };
+
   if (entry.type === "guest-pending") {
     return (
       <ThreadGuestPendingMessage
@@ -2000,25 +2039,36 @@ function renderFeedEntry(
   }
 
   if (entry.type === "run-fold") {
-    return (
+    const fold = (
+      <RunFoldButton
+        key={entry.id}
+        entry={entry}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        onToggle={props.onToggleTurnFold}
+        rowSizing={props.workRowSizing}
+        iconColor={iconSubtleColor}
+        centered={props.betterChat}
+      />
+    );
+    const diffStat =
+      entry.checkpointSummary &&
+      props.onOpenTurnDiff &&
+      !props.changedFilesRunIds.has(entry.checkpointSummary.runId) ? (
+        <TurnDiffStat checkpoint={entry.checkpointSummary} onOpenTurnDiff={props.onOpenTurnDiff} />
+      ) : null;
+    // Better T3 centers the fold between two rules, as the desktop timeline does.
+    return props.betterChat ? (
+      <View className="mb-1 flex-row items-center gap-3 px-1">
+        <View className="h-px min-w-2 flex-1 bg-separator" />
+        {fold}
+        {diffStat}
+        <View className="h-px min-w-2 flex-1 bg-separator" />
+      </View>
+    ) : (
       <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
-        <RunFoldButton
-          key={entry.id}
-          entry={entry}
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          onToggle={props.onToggleTurnFold}
-          rowSizing={props.workRowSizing}
-          iconColor={iconSubtleColor}
-        />
-        {entry.checkpointSummary &&
-        props.onOpenTurnDiff &&
-        !props.changedFilesRunIds.has(entry.checkpointSummary.runId) ? (
-          <TurnDiffStat
-            checkpoint={entry.checkpointSummary}
-            onOpenTurnDiff={props.onOpenTurnDiff}
-          />
-        ) : null}
+        {fold}
+        {diffStat}
       </View>
     );
   }
@@ -2066,6 +2116,28 @@ function renderFeedEntry(
 
   if (entry.type === "work-toggle") {
     const inWorkingDialog = props.reasoningGroups.has(entry.groupId);
+    const diffStat =
+      entry.checkpointSummary &&
+      props.onOpenTurnDiff &&
+      !props.changedFilesRunIds.has(entry.checkpointSummary.runId) ? (
+        <TurnDiffStat checkpoint={entry.checkpointSummary} onOpenTurnDiff={props.onOpenTurnDiff} />
+      ) : null;
+    if (entry.reasoning && !inWorkingDialog) {
+      return (
+        <View className="flex-row items-center gap-2">
+          <ThreadReasoningHeader
+            traces={entry.reasoning}
+            active={
+              entry.live && entry.reasoning.some((trace) => trace.lifecycleStatus === "inProgress")
+            }
+            expanded={entry.expanded}
+            iconColor={iconSubtleColor}
+            onToggle={() => props.onToggleWorkGroup(entry.groupId, entry.id)}
+          />
+          {diffStat}
+        </View>
+      );
+    }
     return (
       <ChatStatusBubble
         compact
@@ -2092,16 +2164,7 @@ function renderFeedEntry(
           hasFailure={entry.hasFailure}
           shimmer={entry.shimmer && !props.betterChat}
           thought={inWorkingDialog ? undefined : entry.thought}
-          trailing={
-            entry.checkpointSummary &&
-            props.onOpenTurnDiff &&
-            !props.changedFilesRunIds.has(entry.checkpointSummary.runId) ? (
-              <TurnDiffStat
-                checkpoint={entry.checkpointSummary}
-                onOpenTurnDiff={props.onOpenTurnDiff}
-              />
-            ) : null
-          }
+          trailing={diffStat}
           onToggle={() => props.onToggleWorkGroup(entry.groupId, entry.id)}
         />
       </ChatStatusBubble>
@@ -2649,6 +2712,28 @@ function renderFeedEntry(
     }
 
     const changedFiles = props.changedFilesByMessage.get(entry.id);
+    // Intermediate answers show only this menu, so it carries every action the message allows.
+    const assistantMenu = (
+      <TimelineMessageMenu
+        message={message}
+        actions={props.messageActions}
+        reply={{
+          environmentId: props.environmentId,
+          threadId: props.threadId,
+          currentReply: props.currentReply,
+          message,
+        }}
+        copyText={renderedText}
+        {...(!isInlineReply && props.forkAction
+          ? {
+              fork: {
+                action: props.forkAction,
+                boundary: { kind: "message" as const, messageId: message.id },
+              },
+            }
+          : {})}
+      />
+    );
     return (
       <ThreadMessageReplyGesture
         environmentId={props.environmentId}
@@ -2668,7 +2753,9 @@ function renderFeedEntry(
               ? {
                   borderRadius: 25,
                   borderTopLeftRadius: 12,
-                  padding: 12,
+                  // Both axes are named: the row's own `px-1` outranks a bare `padding`.
+                  paddingHorizontal: BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING,
+                  paddingVertical: 12,
                 }
               : undefined
           }
@@ -2688,7 +2775,7 @@ function renderFeedEntry(
           ) : null}
           {replyPreview}
           {message.reasoning?.length ? (
-            <View className="mb-3">{renderWorkLog(message.reasoning, false)}</View>
+            <View className="mb-3">{renderInlineTraces(message.reasoning)}</View>
           ) : null}
           {renderedText.trim().length > 0 ? (
             <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
@@ -2741,12 +2828,10 @@ function renderFeedEntry(
           showResponseMetrics ||
           (props.messageActions.canEdit(message) && !message.streaming) ? (
             <View className="mt-1 flex-row flex-wrap items-center gap-1">
-              {!showAssistantMeta ? (
-                <TimelineMessageMenu message={message} actions={props.messageActions} />
-              ) : null}
+              {!showAssistantMeta ? assistantMenu : null}
               {showAssistantMeta ? (
                 <>
-                  <TimelineMessageMenu message={message} actions={props.messageActions} />
+                  {assistantMenu}
                   <ThreadMessageReplyAction
                     environmentId={props.environmentId}
                     threadId={props.threadId}
@@ -2815,7 +2900,16 @@ function renderFeedEntry(
     );
   }
 
+  if (isReasoningActivityGroup(entry)) {
+    return entry.activities[0]?.groupedToolDetail
+      ? renderTraceDetails(entry.activities)
+      : renderInlineTraces(entry.activities);
+  }
   return renderWorkLog(entry.activities, entry.continuesWorkLog);
+}
+
+function isReasoningActivityGroup(entry: Extract<ThreadFeedEntry, { type: "activity-group" }>) {
+  return entry.activities.every((activity) => activity.projectedItem.item.type === "reasoning");
 }
 
 function TurnDiffStat(props: {
@@ -3426,7 +3520,11 @@ export const ThreadFeed = memo(function ThreadFeed({
   });
   const contentWidth = Math.max(0, usableViewportWidth - contentHorizontalPadding * 2);
   const userBubbleMaxWidth = contentWidth * 0.85;
-  const markdownContentWidth = Math.max(0, contentWidth - ASSISTANT_ROW_HORIZONTAL_PADDING * 2);
+  const markdownContentWidth = Math.max(
+    0,
+    contentWidth -
+      (betterChat ? BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING : ASSISTANT_ROW_HORIZONTAL_PADDING) * 2,
+  );
   const reviewCommentBubbleWidth = Math.min(Math.max(280, contentWidth * 0.85), contentWidth);
   const insets = useSafeAreaInsets();
   const topContentInset = props.contentTopInset ?? insets.top + IOS_NAV_BAR_HEIGHT;
@@ -4369,7 +4467,13 @@ export const ThreadFeed = memo(function ThreadFeed({
   // Without this, every row above the viewport is assumed to be
   // estimatedItemSize tall, and scrolling up through unmeasured content
   // corrects each row's height as it mounts — the feed visibly jumps.
+  const statusRowGap = (entry: ThreadFeedRow) =>
+    betterChat && entry.type !== "message" ? BETTER_CHAT_STATUS_ROW_GAP : 0;
   const getFixedItemSize = (entry: ThreadFeedRow) => {
+    const size = fixedItemContentSize(entry);
+    return size === undefined ? undefined : size + statusRowGap(entry);
+  };
+  const fixedItemContentSize = (entry: ThreadFeedRow) => {
     if (searchActive && entry.type === "activity-group") return undefined;
     if (entry.type === "guest-pending") return undefined;
     if (entry.type === "html-render") {
@@ -4382,7 +4486,7 @@ export const ThreadFeed = memo(function ThreadFeed({
       case "run-fold":
         return resolveThreadFeedFixedItemSize(entry.type);
       case "work-toggle":
-        return entry.thought
+        return entry.thought || entry.reasoning
           ? undefined
           : WORK_GROUP_TOGGLE_HEIGHT + (betterChat ? CHAT_STATUS_COMPACT_VERTICAL_SPACE : 0);
       case "thinking":
@@ -4394,12 +4498,7 @@ export const ThreadFeed = memo(function ThreadFeed({
         if (isContextCompactionActivityGroup(entry) || isContextHandoffActivityGroup(entry)) {
           return undefined;
         }
-        if (
-          entry.activities[0]?.groupedToolDetail &&
-          entry.activities.every((activity) => activity.workEntry.itemType === "reasoning")
-        ) {
-          return undefined;
-        }
+        if (isReasoningActivityGroup(entry)) return undefined;
         return entry.activities.some(
           (activity) => activity.prominent || expandedWorkRows[activity.id],
         )
@@ -4483,6 +4582,7 @@ export const ThreadFeed = memo(function ThreadFeed({
     <Animated.View
       key={info.item.id}
       entering={disclosureToggleSettling ? THREAD_FEED_DISCLOSURE_ENTER_TRANSITION : undefined}
+      style={statusRowGap(info.item) > 0 ? { paddingBottom: statusRowGap(info.item) } : undefined}
     >
       <MessageImageGalleryScope
         entry={info.item}
@@ -4760,6 +4860,7 @@ export const ThreadFeed = memo(function ThreadFeed({
               }
               contentContainerStyle={{
                 paddingTop: FEED_PADDING_TOP,
+                rowGap: Platform.OS === "android" ? 10 : 0,
                 paddingLeft: contentHorizontalPadding + contentLeftInset,
                 paddingRight: contentHorizontalPadding + contentRightInset,
               }}

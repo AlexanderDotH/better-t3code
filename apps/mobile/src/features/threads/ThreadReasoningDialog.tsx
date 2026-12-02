@@ -44,7 +44,6 @@ export function ThreadReasoningDialog(props: {
             activities={props.activities}
             edgeFadeColor={props.edgeFadeColor}
             renderReasoning={props.renderReasoning}
-            fullHeight
             followLive={live}
           />
         </View>
