@@ -313,6 +313,9 @@ describe("CodexAdapterV2 runtime policy", () => {
         chat.collaborationMode?.settings.developer_instructions?.includes("Chat mode is active") ===
           true,
       );
+      // Full access must not reach a Chat turn: its sandbox and approvals are a Fetch worker's.
+      assert.deepEqual(chat.sandboxPolicy, { type: "readOnly" });
+      assert.equal(chat.approvalPolicy, "untrusted");
     }),
   );
 

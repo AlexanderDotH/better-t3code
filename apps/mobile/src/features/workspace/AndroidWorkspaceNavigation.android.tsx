@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardState } from "react-native-keyboard-controller";
 
+import { ScrollComposeButton } from "../../components/ScrollComposeButton.android";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
 import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
 import { rootNavigationRef } from "../../lib/rootNavigation";
@@ -19,6 +20,7 @@ import { useWorkspaceConnectionState } from "../../state/workspace";
 import { androidWorkspaceNavigationColors } from "./android-workspace-navigation-colors";
 import {
   androidWorkspaceTabNavigationState,
+  androidWorkspaceTabResetsRoot,
   type AndroidWorkspaceNavigationTab,
 } from "./android-workspace-tabs";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -150,7 +152,7 @@ export function AndroidWorkspaceNavigation(props: {
           // The provider renders inside the root stack's layout, so the container's root state is
           // that stack's current state.
           const rootState = rootNavigationRef.getRootState();
-          if (root && rootState) {
+          if (root && rootState && androidWorkspaceTabResetsRoot(rootState, tab)) {
             navigation.dispatch({
               ...CommonActions.reset(androidWorkspaceTabNavigationState(rootState, tab, rail)),
               target: root.key,
@@ -183,20 +185,76 @@ export function FloatingWorkspaceTabs(props: {
   readonly onNewThread: () => void;
   readonly paneWidth?: number;
   readonly onSelect?: () => void;
+  /** Kept composed but unseen, so showing it costs no native view creation. */
+  readonly hidden?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   return (
     <View
-      pointerEvents="box-none"
+      pointerEvents={props.hidden ? "none" : "box-none"}
+      importantForAccessibility={props.hidden ? "no-hide-descendants" : "auto"}
       style={{
         position: "absolute",
         left: Math.max(insets.left, FLOATING_TABS.edge) - FLOATING_TABS.shadow,
         right: 0,
         bottom: insets.bottom + FLOATING_TABS.bottom - FLOATING_TABS.shadow,
         alignItems: "flex-start",
+        opacity: props.hidden ? 0 : 1,
       }}
     >
       <AndroidWorkspaceNavigation {...props} floating />
+      {props.fillWidth ? (
+        <FloatingComposeButton onPress={props.onNewThread} paneWidth={props.paneWidth} />
+      ) : null}
     </View>
+  );
+}
+
+/**
+ * Chats draws New thread beside the bar itself. The other pages get it here, so the bar looks
+ * the same on every page instead of leaving that slot empty.
+ */
+function FloatingComposeButton(props: {
+  readonly onPress: () => void;
+  readonly paneWidth?: number | undefined;
+}) {
+  const workspace = useWorkspaceTabs()!;
+  const order = useNavigationTabOrder();
+  const hidden = useHiddenNavigationTabs();
+  const root = useAndroidWorkspaceRoot();
+  const insets = useSafeAreaInsets();
+  const connectionState = useWorkspaceConnectionState();
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
+  const { scale, fabSize } = useAndroidControlSizing();
+  const window = useWindowDimensions();
+  const selectedTab = selectedNavigationTab(
+    order,
+    workspace.state.selectedTab,
+    root?.settingsOpen ?? false,
+    hidden,
+    4,
+  );
+  if (selectedTab === "threads" || keyboardVisible || !connectionState.hasConnections) return null;
+  const barWidth =
+    (props.paneWidth ?? window.width) -
+    (Math.max(insets.left, FLOATING_TABS.edge) - FLOATING_TABS.edge);
+  const size = floatingTabsMetrics(
+    visibleNavigationTabs(order, hidden, 4).length + 1,
+    scale,
+    fabSize,
+    barWidth,
+    true,
+  ).height;
+  return (
+    <ScrollComposeButton
+      size={size}
+      expanded={false}
+      onPress={() => {
+        Keyboard.dismiss();
+        props.onPress();
+      }}
+      className="absolute"
+      style={{ right: FLOATING_TABS.edge, bottom: FLOATING_TABS.shadow }}
+    />
   );
 }

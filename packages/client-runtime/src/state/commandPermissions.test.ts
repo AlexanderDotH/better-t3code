@@ -12,6 +12,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   ThreadId,
@@ -149,6 +150,34 @@ describe("command permissions", () => {
           yield* cleanup.authorize(registry, env);
           registry.set(sessions(other), AsyncResult.success(grant(false)));
           expect(registry.get(cleanup.permissionAtom(other))).toBe(false);
+        }),
+      ),
+  );
+
+  it.effect.each([WS_METHODS.vaultReveal, WS_METHODS.vaultReload])(
+    "requires the destination provider grant for %s",
+    (method) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const registry = yield* setup;
+          const vault = createCommandPermissions(runtime, method);
+          registry.set(sessions(env), AsyncResult.success(grant(true)));
+          expect(registry.get(vault.permissionAtom(env))).toBe(false);
+          expect((yield* vault.authorize(registry, env).pipe(Effect.flip)).requiredPermission).toBe(
+            AuthProvidersManageScope,
+          );
+          registry.set(
+            sessions(env),
+            AsyncResult.success({
+              ...grant(false),
+              scopes: [AuthProvidersManageScope],
+              permissions: [AuthProvidersManageScope],
+            }),
+          );
+          expect(registry.get(vault.permissionAtom(env))).toBe(true);
+          yield* vault.authorize(registry, env);
+          registry.set(sessions(other), AsyncResult.success(grant(false)));
+          expect(registry.get(vault.permissionAtom(other))).toBe(false);
         }),
       ),
   );

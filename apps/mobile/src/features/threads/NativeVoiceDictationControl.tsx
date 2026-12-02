@@ -1,4 +1,4 @@
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Platform, View } from "react-native";
 import { useEffect } from "react";
 import IconHourglass from "@tabler/icons-react-native/IconHourglass";
 import { isAssemblyAiDictationProcessing } from "@t3tools/client-runtime/assembly-ai";
@@ -15,7 +15,11 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
-import { ComposerToolbarButton } from "../../components/ComposerToolbar";
+import {
+  ComposerActionButton,
+  ComposerToolbarButton,
+  useComposerButtonSizing,
+} from "../../components/ComposerToolbar";
 import { useAppActive, useReduceMotionEnabled } from "../../lib/appState";
 import type { NativeVoiceDictationState } from "./use-native-assembly-ai-dictation";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -24,7 +28,7 @@ const HourglassIcon = withUniwind(IconHourglass);
 const HOURGLASS_TURN_MS = 360;
 const HOURGLASS_PAUSE_MS = 840;
 
-function ProcessingHourglass() {
+function ProcessingHourglass({ size }: { readonly size: number }) {
   const rotation = useSharedValue(0);
   const reducedMotion = useReduceMotionEnabled();
   const appActive = useAppActive();
@@ -57,12 +61,13 @@ function ProcessingHourglass() {
   }, [appActive, reducedMotion, rotation]);
   return (
     <Animated.View accessible={false} style={style}>
-      <HourglassIcon size={16} colorClassName="accent-icon" />
+      <HourglassIcon size={size} colorClassName="accent-icon" />
     </Animated.View>
   );
 }
 
 export function NativeVoiceDictationControl(props: {
+  readonly size?: "regular" | "large";
   readonly state: NativeVoiceDictationState;
   readonly audioWaveform: ReadonlyArray<number>;
   readonly disabled?: boolean;
@@ -73,11 +78,29 @@ export function NativeVoiceDictationControl(props: {
   readonly onRestoreOriginal?: () => void;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const sizing = useComposerButtonSizing(props.size);
+  const iconSize = Platform.OS === "android" ? sizing.iconSize : 16;
+  const buttonStyle =
+    Platform.OS === "android" ? { minWidth: sizing.height, height: sizing.height } : undefined;
   if (props.state === "idle") {
+    if (Platform.OS === "android") {
+      return (
+        <ComposerActionButton
+          accessibilityLabel={translator.message("mobile.thread.voiceStart")}
+          icon="mic"
+          size={props.size}
+          disabled={props.disabled}
+          onPress={() => void props.onStart()}
+          variant="secondary"
+        />
+      );
+    }
     return (
       <>
         {props.canRestoreOriginal ? (
           <ComposerToolbarButton
+            style={buttonStyle}
+            iconSize={iconSize}
             accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
             disabled={props.disabled}
             icon="arrow.uturn.backward"
@@ -88,6 +111,8 @@ export function NativeVoiceDictationControl(props: {
           />
         ) : null}
         <ComposerToolbarButton
+          style={buttonStyle}
+          iconSize={iconSize}
           accessibilityLabel={translator.message("mobile.thread.voiceStart")}
           disabled={props.disabled}
           icon="mic"
@@ -112,6 +137,8 @@ export function NativeVoiceDictationControl(props: {
             : translator.message("mobile.thread.voiceSpeak");
   return (
     <ComposerToolbarButton
+      style={buttonStyle}
+      iconSize={iconSize}
       accessibilityLabel={
         processing
           ? `${label}. ${translator.message("mobile.thread.voiceCancel")}`
@@ -122,7 +149,7 @@ export function NativeVoiceDictationControl(props: {
       icon={props.state === "recording" ? "stop.fill" : undefined}
       iconNode={
         processing ? (
-          <ProcessingHourglass />
+          <ProcessingHourglass size={iconSize} />
         ) : props.state !== "recording" ? (
           <ActivityIndicator size="small" colorClassName={"accent-danger-foreground"} />
         ) : (

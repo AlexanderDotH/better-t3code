@@ -405,6 +405,14 @@ import {
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import {
+  OnePasswordVaultError,
+  OnePasswordVaultRevealInput,
+  OnePasswordVaultRevealResult,
+  OnePasswordVaultSearchInput,
+  OnePasswordVaultSearchResult,
+  OnePasswordVaultStatus,
+} from "./vault.ts";
+import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -875,6 +883,10 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
+  vaultSubscribeStatus: "vault.subscribeStatus",
+  vaultSearch: "vault.search",
+  vaultReveal: "vault.reveal",
+  vaultReload: "vault.reload",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2295,6 +2307,32 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsVaultSubscribeStatusRpc = Rpc.make(WS_METHODS.vaultSubscribeStatus, {
+  payload: Schema.Struct({}),
+  success: OnePasswordVaultStatus,
+  stream: true,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsVaultSearchRpc = Rpc.make(WS_METHODS.vaultSearch, {
+  payload: OnePasswordVaultSearchInput,
+  success: OnePasswordVaultSearchResult,
+  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
+});
+
+/** Returns a plaintext value to an authorized client; tracing is off for it. */
+const WsVaultRevealRpc = Rpc.make(WS_METHODS.vaultReveal, {
+  payload: OnePasswordVaultRevealInput,
+  success: OnePasswordVaultRevealResult,
+  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
+});
+
+/** Runs `op` once; progress and outcome arrive on `vault.subscribeStatus`. */
+const WsVaultReloadRpc = Rpc.make(WS_METHODS.vaultReload, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksListWebhookDeliveriesRpc = Rpc.make(
   WS_METHODS.scheduledTasksListWebhookDeliveries,
   {
@@ -3079,6 +3117,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
+  WsVaultSubscribeStatusRpc,
+  WsVaultSearchRpc,
+  WsVaultRevealRpc,
+  WsVaultReloadRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,

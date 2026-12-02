@@ -110,6 +110,24 @@ export const mobileParityPanelsInterfaceCatalog = defineLocalizedInterfaceCatalo
     "Fermer la session de l’appareil",
   ],
   "mobile.panels.mcp": ["MCP servers", "MCP-Server", "Serveurs MCP"],
+  "mobile.panels.mcpNoneConfirmed": [
+    "No confirmed connections to user servers",
+    "Keine bestätigte Verbindung zu eigenen Servern",
+    "Aucune connexion confirmée aux serveurs utilisateur",
+  ],
+  "mobile.panels.mcpConnectedServers": [
+    { one: "{{count}} user server connected", other: "{{count}} user servers connected" },
+    { one: "{{count}} eigener Server verbunden", other: "{{count}} eigene Server verbunden" },
+    {
+      one: "{{count}} serveur utilisateur connecté",
+      other: "{{count}} serveurs utilisateur connectés",
+    },
+  ],
+  "mobile.panels.mcpSessionEnded": [
+    "Session ended. Last reported inventory",
+    "Sitzung beendet. Zuletzt gemeldete Werkzeuge",
+    "Session terminée. Dernier inventaire signalé",
+  ],
   "mobile.panels.noMcp": [
     "No MCP session servers reported.",
     "Keine MCP-Sitzungsserver gemeldet.",

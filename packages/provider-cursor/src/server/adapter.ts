@@ -305,8 +305,8 @@ function cursorToolPolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
 ) {
-  if (runtimePolicy.interactionMode === "chat") return "chat";
   if (runtimePolicy.commandExecutionPolicy === "deny") return "read-only-worker";
+  if (runtimePolicy.interactionMode === "chat") return "chat";
   return mcpSession?.deepPlan?.phase === "review" ? "reviewer" : "agent";
 }
 
@@ -329,10 +329,11 @@ export function makeCursorAgentOptions(input: {
   return {
     model: cursorSdkModelSelection(input.modelSelection),
     name: `T3 Code ${input.threadId}`,
-    ...(toolPolicy === "chat"
-      ? { tools: [] }
-      : toolPolicy === "read-only-worker"
-        ? { tools: [...CURSOR_READ_ONLY_TOOLS] }
+    // Chat attaches only T3's server, which refuses a chat thread's writes itself.
+    ...(toolPolicy === "read-only-worker"
+      ? { tools: [...CURSOR_READ_ONLY_TOOLS] }
+      : toolPolicy === "chat"
+        ? { tools: [...CURSOR_READ_ONLY_TOOLS, "webSearch", "webFetch", "mcp"] }
         : toolPolicy === "reviewer"
           ? { tools: [...CURSOR_READ_ONLY_TOOLS, "mcp"] }
           : {}),

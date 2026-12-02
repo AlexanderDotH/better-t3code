@@ -7,7 +7,6 @@ import {
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
-  TurnItemId,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
@@ -119,6 +118,7 @@ import {
   taskPrompt,
 } from "./delegatedTaskModes.ts";
 import { isLiveCallerShell, threadNotFound } from "./threadAccess.ts";
+import { stableCommandId, stablePart } from "./stableIds.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
@@ -132,7 +132,6 @@ const TASK_WAKE_EVENTS = [
   { thread: "child", eventType: "provider-thread.updated" },
   { thread: "child", eventType: "runtime-request.updated" },
 ] as const;
-const SECRET_REQUEST_POLL_INTERVAL_MS = 500;
 const DEFAULT_THREAD_LIST_LIMIT = 50;
 const DEFAULT_THREAD_READ_LIMIT = 50;
 const DEFAULT_THREAD_RUN_LIMIT = 10;
@@ -665,28 +664,6 @@ function canExposeTaskRunResult(run: OrchestrationV2Run | undefined): run is Orc
   );
 }
 
-function stablePart(value: string): string {
-  return encodeURIComponent(value);
-}
-
-function stableCommandId(input: {
-  readonly scope: McpInvocationScope;
-  readonly requestKey: string;
-  readonly operation: string;
-  readonly index?: number;
-}): CommandId {
-  return CommandId.make(
-    [
-      "command",
-      "mcp",
-      stablePart(input.scope.requestNamespace),
-      stablePart(input.operation),
-      stablePart(input.requestKey),
-      ...(input.index === undefined ? [] : [String(input.index)]),
-    ].join(":"),
-  );
-}
-
 function stableThreadId(input: {
   readonly scope: McpInvocationScope;
   readonly requestKey: string;
@@ -937,7 +914,9 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
     case "thread_created":
       return `Created thread ${item.targetThreadId} with ${item.targetProviderInstanceId} (${item.targetModel}).`;
     case "secret_request":
-      return `Asked the user for ${item.label}: ${item.secretStatus}.`;
+      return item.confirm === undefined
+        ? `Asked the user for ${item.label}: ${item.secretStatus}.`
+        : `Asked the user to approve ${item.label} (${item.confirm.kind}): ${item.secretStatus === "saved" ? "approved" : item.secretStatus}.`;
     case "link_request":
       return item.linkStatus === "linked"
         ? `Linked ${item.linkedLabel ?? item.label ?? item.url ?? "an environment"} (${item.linkedAccess}).`
@@ -1134,7 +1113,7 @@ const make = Effect.gen(function* () {
       parent,
       limits: {
         runtimeMode: parent.thread.runtimeMode,
-        interactionMode: parent.thread.interactionMode,
+        interactionMode: scope.thread.interactionMode ?? parent.thread.interactionMode,
       },
     } as const;
   });
@@ -2108,116 +2087,37 @@ const make = Effect.gen(function* () {
     ),
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
-      const threadId = threadScope.thread.threadId;
-      const run = ThreadManagementService.latestActiveRun(parent);
-      if (
-        run === undefined ||
-        run.rootNodeId === null ||
-        run.providerInstanceId !== threadScope.thread.providerInstanceId
-      ) {
-        return yield* failure(
+      const notActive = () =>
+        failure(
           "parent_not_active",
           "Asking for a secret requires an active run owned by this MCP provider session.",
         );
+      if (SecretRequests.askingRun(parent, threadScope.thread.providerInstanceId) === undefined) {
+        return yield* notActive();
       }
-      const runId = run.id;
-      const nodeId = run.rootNodeId;
-      const key = yield* requestKey(input.clientRequestId);
-      const turnItemId = TurnItemId.make(
-        `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
-      );
-      const record = (secretStatus: "pending" | "cancelled") =>
-        threadManagement
-          .dispatch({
-            type: "secret_request.record",
-            commandId: stableCommandId({
-              scope,
-              requestKey: key,
-              operation: `secret-${secretStatus}`,
-            }),
-            threadId: threadId,
-            runId,
-            nodeId,
-            turnItemId,
-            label: input.label,
-            reason: input.reason,
-            ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-            ...(input.delivery === "file" ? { delivery: "file" as const } : {}),
-            secretStatus,
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              failure(
-                "orchestration_error",
-                `Could not record the secret request: ${errorMessage(error)}`,
-              ),
-            ),
-          );
-      yield* record("pending");
-      // Only this call can hand the agent its ref, so the card must not
-      // outlive it: a timeout, a failed wait or an aborted call closes it as
-      // cancelled.
-      const closeCard = record("cancelled").pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not close a secret request card", { error: error.message }),
-        ),
-      );
-
-      const answered = yield* Effect.gen(function* () {
-        while (true) {
-          const projection = yield* threadManagement
-            .getThreadRecords(threadId, ["runs", "turnItems"], {
-              turnItemTypes: ["secret_request"],
-              messageRoles: [],
-            })
-            .pipe(
-              Effect.mapError((error) =>
-                failure(
+      const { status, threadId, turnItemId } = yield* secretRequests
+        .ask({
+          scope: threadScope,
+          operation: "secret",
+          clientRequestId: input.clientRequestId,
+          label: input.label,
+          reason: input.reason,
+          placeholder: input.placeholder,
+          delivery: input.delivery === "file" ? "file" : undefined,
+          timeoutMs: input.timeoutMs,
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            error.reason === "no_active_run"
+              ? notActive()
+              : failure(
                   "orchestration_error",
-                  `Unable to read the secret request: ${errorMessage(error)}`,
+                  error.reason === "load_failed"
+                    ? `Unable to read the secret request: ${errorMessage(error.cause)}`
+                    : `Could not record the secret request: ${errorMessage(error.cause)}`,
                 ),
-              ),
-            );
-          const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-          if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-            return item.secretStatus;
-          }
-          const current = projection.runs.find((candidate) => candidate.id === runId);
-          if (
-            current === undefined ||
-            ThreadManagementService.isTerminalRunStatus(current.status)
-          ) {
-            yield* record("cancelled");
-            return "cancelled" as const;
-          }
-          yield* Effect.sleep(Duration.millis(SECRET_REQUEST_POLL_INTERVAL_MS));
-        }
-      }).pipe(
-        Effect.timeoutOption(
-          Duration.millis(
-            Math.min(input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS, MAX_WAIT_TIMEOUT_MS),
           ),
-        ),
-        Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
-      );
-      if (Option.isNone(answered)) yield* closeCard;
-      const status = Option.isSome(answered)
-        ? answered.value
-        : yield* threadManagement
-            .getThreadRecords(threadId, ["turnItems"], {
-              turnItemTypes: ["secret_request"],
-              messageRoles: [],
-            })
-            .pipe(
-              Effect.map((records) => {
-                const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-                return item?.type === "secret_request" &&
-                  (item.secretStatus === "saved" || item.secretStatus === "declined")
-                  ? item.secretStatus
-                  : ("timed_out" as const);
-              }),
-              Effect.orElseSucceed(() => "timed_out" as const),
-            );
+        );
       yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
       yield* Metrics.increment(Metrics.secretRequestsTotal, { status });
       if (status !== "saved") return { status };
@@ -2373,7 +2273,7 @@ const make = Effect.gen(function* () {
         target,
       );
       const interactionMode = yield* resolveInteractionMode(
-        parent.thread.interactionMode,
+        scope.thread.interactionMode ?? parentRun.interactionMode ?? parent.thread.interactionMode,
         input.interactionMode,
       );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
@@ -2551,7 +2451,7 @@ const make = Effect.gen(function* () {
         if (shell !== null && shell.deletedAt === null) {
           yield* resolveRuntimeMode(parentProjection.thread.runtimeMode, shell.runtimeMode);
           yield* resolveInteractionMode(
-            parentProjection.thread.interactionMode,
+            scope.thread.interactionMode ?? parentProjection.thread.interactionMode,
             shell.interactionMode,
           );
         }
@@ -2651,7 +2551,7 @@ const make = Effect.gen(function* () {
       const stopWithinLimit = stopChild.pipe(
         Effect.provideService(DispatchModeLimit, {
           runtimeMode: parentProjection.thread.runtimeMode,
-          interactionMode: parentProjection.thread.interactionMode,
+          interactionMode: scope.thread.interactionMode ?? parentProjection.thread.interactionMode,
           refused,
         }),
         Effect.catch((error) =>
@@ -2788,7 +2688,9 @@ const make = Effect.gen(function* () {
                 target,
               );
               const interactionMode = yield* resolveInteractionMode(
-                parent.thread.interactionMode,
+                scope.thread.interactionMode ??
+                  parentRun.interactionMode ??
+                  parent.thread.interactionMode,
                 request.interactionMode,
               );
               yield* assertTargetEnabledForProject(parent, commandId, target);

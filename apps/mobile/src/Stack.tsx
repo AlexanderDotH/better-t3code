@@ -118,6 +118,7 @@ import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteSc
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
 import { SettingsEnvironmentsRouteScreen } from "./features/settings/SettingsEnvironmentsRouteScreen";
 import { SettingsSecretsRouteScreen } from "./features/settings/SettingsSecretsRouteScreen";
+import { SettingsVaultRouteScreen } from "./features/settings/SettingsVaultRouteScreen";
 import { SettingsFollowUpRouteScreen } from "./features/settings/SettingsFollowUpRouteScreen";
 import {
   SettingsEnvironmentMaintenanceRouteScreen,
@@ -284,6 +285,14 @@ const SETTINGS_SCREENS = {
     options: () => ({
       ...SETTINGS_PAGE_OPTIONS,
       title: currentInterfaceTranslator().message("mobile.access.secrets"),
+    }),
+  }),
+  SettingsVault: createNativeStackScreen({
+    screen: SettingsVaultRouteScreen,
+    linking: "settings/vault",
+    options: () => ({
+      ...SETTINGS_PAGE_OPTIONS,
+      title: currentInterfaceTranslator().message("onePasswordVault.browser.title"),
     }),
   }),
   SettingsEnvironmentDetail: createNativeStackScreen({

@@ -1654,6 +1654,7 @@ export function useComposerSend(input: ComposerSendInput) {
                 titleSeed: title,
                 runtimeMode,
                 interactionMode: sendInteractionMode,
+                deepPlanning: sendCtx.composerMode === "deep-plan",
                 dispatchMode: turnDispatchMode,
                 ...(dispatchBootstrap ? { bootstrap: dispatchBootstrap } : {}),
                 createdAt: messageCreatedAt,

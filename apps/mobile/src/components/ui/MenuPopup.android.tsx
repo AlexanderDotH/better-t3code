@@ -15,6 +15,7 @@ import { resolveScaledTextRole } from "../../lib/appearancePreferences";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import type { MenuPopupProps } from "./MenuPopup";
+import { MENU_CORNER_RADIUS } from "./menu-shape";
 import { isAppSymbolName, SymbolView, type AppSymbolName } from "./AppSymbol";
 
 // The Compose glyph host consumes touches; run the action here and keep accessibility on the row.
@@ -175,7 +176,12 @@ export function MenuPopup(props: MenuPopupProps) {
         height: props.anchor.height,
       }}
     >
-      <DropdownMenu expanded onDismissRequest={props.onClose} color={colors["--color-card-alt"]}>
+      <DropdownMenu
+        expanded
+        onDismissRequest={props.onClose}
+        color={colors["--color-card-alt"]}
+        cornerRadius={MENU_CORNER_RADIUS}
+      >
         <DropdownMenu.Trigger>
           <Box modifiers={[size(props.anchor.width, props.anchor.height)]} />
         </DropdownMenu.Trigger>

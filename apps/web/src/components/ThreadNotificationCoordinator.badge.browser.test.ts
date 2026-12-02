@@ -108,6 +108,7 @@ const thread = {
   hasPendingUserInput: false,
   session: null as { status: string } | null,
   latestTurn: { turnId: "turn", state: "running", completedAt: null as string | null },
+  replyTo: null as string | null,
 };
 let focused = false;
 let visibility = "visible";
@@ -128,10 +129,19 @@ function toV2ThreadShell(input: typeof thread) {
     worktreePath: null,
     activeProviderThreadId: null,
     lineage: {
-      rootThreadId: input.id,
-      parentThreadId: null,
-      relationshipToParent: null,
+      rootThreadId: input.replyTo ?? input.id,
+      parentThreadId: input.replyTo,
+      relationshipToParent: input.replyTo === null ? null : "subagent",
     },
+    ...(input.replyTo === null
+      ? {}
+      : {
+          messageReply: {
+            replyTopicId: `topic:${input.id}`,
+            sourceThreadId: input.replyTo,
+            messageId: "source-message",
+          },
+        }),
     forkedFrom: null,
     createdBy: "user",
     creationSource: "web",
@@ -300,6 +310,36 @@ it.each(["hasPendingApprovals", "hasPendingUserInput"] as const)(
     ]);
   },
 );
+
+it("announces a finished reply topic for its chat and leaves its questions to that chat", async () => {
+  await using app = setup();
+  const topic = { id: "topic", title: "What covers **LDS-40**?", replyTo: "thread" };
+  const answered = {
+    ...topic,
+    latestTurn: { turnId: "reply", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+  };
+  state.shells.set("one", shell({}, topic));
+  app.start();
+  state.shells.set("one", shell({}, { ...topic, hasPendingApprovals: true }));
+  expect(TestNotification.sent).toEqual([]);
+  state.shells.set("one", shell({}, answered));
+  const [notification] = TestNotification.sent;
+  expect([notification?.title, notification?.options.body]).toEqual([
+    "Reply ready",
+    "What covers LDS-40? · Test thread",
+  ]);
+  notification?.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("one"), threadId: "thread" },
+  });
+
+  // Without its chat there is nothing to open.
+  const archived = { archivedAt: "2026-09-13T07:00:02.000Z" };
+  state.shells.set("two", shell(archived, topic));
+  state.shells.set("two", shell(archived, answered));
+  expect(TestNotification.sent).toHaveLength(1);
+});
 
 it.each([false, true])(
   "does not replay a notified completion after reconnect (continued: %s)",

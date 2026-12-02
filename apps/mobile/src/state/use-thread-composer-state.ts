@@ -4,6 +4,7 @@ import {
   getProviderInteractionMode,
   parseDeepPlanComposerCommand,
   resolveComposerMode,
+  canSteerComposerMode,
 } from "@t3tools/client-runtime/deep-planning";
 import { rememberMobileProjectChatSettings } from "./project-chat-settings";
 import { useComposerAttachmentActions } from "./use-composer-attachment-actions";
@@ -373,7 +374,13 @@ export function useThreadComposerState() {
     );
   })();
   // A compacting turn cannot take steering input, so follow-ups queue meanwhile.
-  const canSteerActiveTurn = queueWorkflow?.canPromoteToSteer === true && !isCompacting;
+  const canSteerActiveTurn =
+    queueWorkflow?.canPromoteToSteer === true &&
+    !isCompacting &&
+    canSteerComposerMode(
+      queueWorkflow.activeRun,
+      resolveComposerMode(selectedDraft.composerMode, interactionMode),
+    );
   // A stop or a restart holds the queue, completion wakes included, until it
   // is resumed; the queue sheet lists only the user's own messages.
   const queueHeld = queueWorkflow?.isHeld === true;
@@ -687,7 +694,8 @@ export function useThreadComposerState() {
     // An approval redirect must steer the waiting turn instead of queueing behind it.
     const activeTurnDefault = beforeDispatch !== undefined ? "steer" : followUpBehavior;
     const followUpAction = resolveComposerDispatchMode({
-      running: activeThreadBusy && canSteerActiveTurn,
+      running: activeThreadBusy,
+      canSteer: canSteerActiveTurn,
       alternateModifier: followUpOverride !== undefined && followUpOverride !== activeTurnDefault,
       activeTurnDefault,
     });

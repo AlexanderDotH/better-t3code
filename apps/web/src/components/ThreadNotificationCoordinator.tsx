@@ -6,6 +6,10 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import {
+  replyTopicNotificationTarget,
+  type ThreadNotificationTarget,
+} from "@t3tools/client-runtime/thread-notifications";
 import type { AnyRouter } from "@tanstack/react-router";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
@@ -44,6 +48,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  readonly target: ThreadNotificationTarget;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -117,13 +122,10 @@ export function startThreadNotifications(
     state: NotificationState,
     kind: ThreadNotificationKind,
   ) => {
-    const { thread, status } = state;
-    if (
-      registry
-        .get(environmentThreadShells.hiddenThreadKeysAtom)
-        .has(threadKey({ environmentId, threadId: thread.id }))
-    )
-      return;
+    const { thread, status, target } = state;
+    const isReply = target.threadId !== thread.id;
+    const targetKey = threadKey({ environmentId, threadId: target.threadId });
+    if (registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(targetKey)) return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = (router.state.matches.at(-1)?.params ?? {}) as {
       environmentId?: string;
@@ -131,13 +133,17 @@ export function startThreadNotifications(
     };
     const title =
       kind === "completion"
-        ? "Thread completed"
+        ? isReply
+          ? "Reply ready"
+          : "Thread completed"
         : status === "approval"
           ? "Approval needed"
           : status === "limited"
             ? "Usage limit reached"
             : status === "failed"
-              ? "Thread failed"
+              ? isReply
+                ? "Reply failed"
+                : "Thread failed"
               : status === "request"
                 ? "Guest request"
                 : "Input needed";
@@ -150,14 +156,14 @@ export function startThreadNotifications(
       inAppNotificationsEnabled &&
       document.visibilityState === "visible" &&
       document.hasFocus() &&
-      (active.environmentId !== environmentId || active.threadId !== thread.id)
+      (active.environmentId !== environmentId ||
+        (active.threadId !== thread.id && active.threadId !== target.threadId))
     ) {
-      const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
-        onRemove: (): void => forgetToast(toastKey, toastId),
+        onRemove: (): void => forgetToast(targetKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: target.body,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -179,12 +185,12 @@ export function startThreadNotifications(
             toastManager.close(toastId);
             void router.navigate({
               to: "/$environmentId/$threadId",
-              params: { environmentId, threadId: thread.id },
+              params: { environmentId, threadId: target.threadId },
             });
           },
         },
       });
-      openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+      openToasts.set(targetKey, [...(openToasts.get(targetKey) ?? []), toastId]);
       return;
     }
     if (
@@ -196,20 +202,20 @@ export function startThreadNotifications(
       return;
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: target.body,
         tag: threadNotificationTag(environmentId, thread.id),
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && isWindowsPlatform(navigator.platform),
       });
-      trackNotification(environmentId, thread.id, notification);
+      trackNotification(environmentId, target.threadId, notification);
       notification.addEventListener("click", () => {
         notification.close();
         window.focus();
         void window.desktopBridge?.revealWindow().catch(() => undefined);
         void router.navigate({
           to: "/$environmentId/$threadId",
-          params: { environmentId, threadId: thread.id },
+          params: { environmentId, threadId: target.threadId },
         });
       });
     } catch {
@@ -231,7 +237,9 @@ export function startThreadNotifications(
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
     const changed: Array<[NotificationState | undefined, NotificationState]> = [];
     for (const rawThread of threads) {
+      const { messageReply } = rawThread;
       if (
+        messageReply === undefined &&
         isShownUnderParent(
           { environmentId, threadId: rawThread.id },
           rawThread.lineage,
@@ -253,10 +261,17 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveThreadStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+      const target =
+        messageReply === undefined
+          ? { threadId: thread.id, body: thread.title }
+          : replyTopicNotificationTarget(
+              { title: thread.title, messageReply },
+              threads.find(({ id }) => id === messageReply.sourceThreadId),
+            );
+      if (target === null) continue;
       const attention =
-        status === "input" ||
-        status === "request" ||
-        status === "approval" ||
+        (messageReply === undefined &&
+          (status === "input" || status === "request" || status === "approval")) ||
         status === "failed" ||
         status === "limited"
           ? `${thread.latestRun?.runId ?? ""}:${status}`
@@ -268,6 +283,7 @@ export function startThreadNotifications(
         subagentRequest,
         thread,
         status,
+        target,
         attention,
         settled,
         completedAt: settled && Number.isFinite(completedAt) ? completedAt : null,

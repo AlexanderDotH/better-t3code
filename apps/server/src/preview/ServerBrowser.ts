@@ -1879,7 +1879,13 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const requireTab = async (request: PreviewAutomationRequest) => {
+  const requireTab = async (
+    request: Pick<
+      PreviewAutomationRequest,
+      "threadId" | "tabId" | "tabIdExplicit" | "agentSessionId"
+    >,
+    acts: boolean,
+  ) => {
     if (!request.agentSessionId)
       throw new BrowserControlInterrupted("The agent session is missing. Reconnect the provider.");
     const owned = [...tabs.values()].filter(
@@ -1902,7 +1908,7 @@ const make = Effect.gen(function* () {
         "No server preview tab is open for this thread. Call preview_open first.",
       );
     }
-    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(request.agentSessionId))
+    if (acts && !tab.control.agentMayAct(request.agentSessionId))
       throw new BrowserControlInterrupted(
         "This tab belongs to another agent session. You can read it, but open your own tab to act.",
         "agentMismatch",
@@ -2072,7 +2078,7 @@ const make = Effect.gen(function* () {
         return tab.control.agent(request.agentSessionId ?? "", () => stopRecording(tab));
       }
     }
-    const tab = await requireTab(request);
+    const tab = await requireTab(request, !READ_OPERATIONS.has(request.operation));
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId !== request.agentSessionId)
@@ -2255,6 +2261,43 @@ const make = Effect.gen(function* () {
       ),
       Effect.ignore,
     );
+
+  const fillSecret = Effect.fn("ServerBrowser.fillSecret")(function* (
+    request: PreviewAutomationBroker.PreviewSecretFillRequest,
+  ) {
+    const deadlineMs = performance.now() + request.timeoutMs;
+    const tab = yield* Effect.tryPromise({
+      try: () => requireTab(request, true),
+      catch: () => new PreviewAutomationBroker.PreviewSecretFillError({ reason: "tab_not_found" }),
+    });
+    yield* Effect.tryPromise({
+      try: () =>
+        tab.control.agent(
+          request.agentSessionId,
+          async () => {
+            if (tab.dialog) throw new BrowserControlInterrupted();
+            tab.usedAt = Date.now();
+            await recordAction(tab, "fill-secret", () =>
+              ServerBrowserPage.fillSecret(tab.page, {
+                locator: request.locator,
+                value: request.value,
+                allowedHosts: request.allowedHosts,
+                timeout: Math.max(1, deadlineMs - performance.now()),
+              }),
+            );
+          },
+          deadlineMs,
+        ),
+      catch: (cause) =>
+        new PreviewAutomationBroker.PreviewSecretFillError({
+          reason:
+            cause instanceof ServerBrowserPage.ServerBrowserOperationError &&
+            cause.tag === "PreviewAutomationTargetNotEditableError"
+              ? "target_rejected"
+              : "failed",
+        }),
+    });
+  });
 
   const mirrorManagerEvent = (event: PreviewEvent) =>
     Effect.promise(async () => {
@@ -2714,7 +2757,7 @@ const make = Effect.gen(function* () {
         environmentId,
         supportedOperations: [...PREVIEW_AUTOMATION_SERVER_OPERATIONS],
       },
-      { preferred: true },
+      { preferred: true, fillSecret },
     )
     .pipe(
       Effect.flatMap((events) =>

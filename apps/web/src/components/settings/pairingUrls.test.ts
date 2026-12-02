@@ -1,11 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import {
+  resolveCurrentOriginPairingUrl,
+  resolveDesktopPairingUrl,
+  resolveHostedPairingUrl,
+} from "./pairingUrls";
 
 describe("settings pairing URL helpers", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
+
+  it.each([
+    ["t3code://app/settings/access", null],
+    ["file:///app/index.html", null],
+    ["http://127.1.2.3:3773/settings", null],
+    ["https://app.t3.codes/settings", null],
+    ["https://user:password@backend.example/settings", null],
+    [
+      "http://192.168.1.44:3773/settings?tab=access#details",
+      "http://192.168.1.44:3773/pair#token=PAIRCODE",
+    ],
+  ] as const)(
+    "shares the page origin only when it can identify a backend at %s",
+    (href, expected) => {
+      expect(resolveCurrentOriginPairingUrl(new URL(href), "PAIRCODE")).toBe(expected);
+    },
+  );
 
   it("uses direct backend pairing URLs for HTTP endpoints", () => {
     expect(resolveHostedPairingUrl("http://192.168.1.44:3773", "PAIRCODE")).toBeNull();

@@ -23,7 +23,6 @@ export function ThreadContextDivider(props: {
           <ShimmeringWorkContent
             className="flex-none"
             textClassName="font-t3-medium"
-            compact
             icon="brain"
             iconSubtleColor={props.iconColor}
             label={props.label}
@@ -33,8 +32,8 @@ export function ThreadContextDivider(props: {
           <Text
             className={
               props.failed
-                ? "font-t3-medium text-xs text-danger-foreground"
-                : "font-t3-medium text-xs text-foreground-muted"
+                ? "font-t3-medium text-sm text-danger-foreground"
+                : "font-t3-medium text-sm text-foreground-muted"
             }
           >
             {props.label}

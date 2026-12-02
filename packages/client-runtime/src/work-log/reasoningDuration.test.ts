@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
-import { formatReasoningDuration, reasoningDurationMs } from "./reasoningDuration";
+import { formatReasoningDuration, reasoningDurationMs } from "./reasoning.ts";
 
-const time = (seconds: number) => new Date(Date.UTC(2026, 9, 27, 10, 0, seconds)).toISOString();
+const time = (seconds: number) => `2026-10-27T10:00:${String(seconds).padStart(2, "0")}.000Z`;
 
 describe("reasoning duration", () => {
   it("sums recorded thinking intervals without counting tools or overlapping traces twice", () => {

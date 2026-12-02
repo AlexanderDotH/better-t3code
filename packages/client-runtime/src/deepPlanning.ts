@@ -2,6 +2,7 @@ import { composerModeToProviderInteractionMode } from "@t3tools/contracts";
 import type {
   ComposerMode,
   ExecutionEnvironmentCapabilities,
+  OrchestrationV2Run,
   ServerProvider,
 } from "@t3tools/contracts";
 
@@ -26,6 +27,18 @@ export function getNextComposerMode(
 }
 
 export const getProviderInteractionMode = composerModeToProviderInteractionMode;
+
+export function canSteerComposerMode(
+  run: OrchestrationV2Run | null | undefined,
+  mode: ComposerMode,
+) {
+  return (
+    run == null ||
+    ((run.interactionMode === undefined ||
+      run.interactionMode === getProviderInteractionMode(mode)) &&
+      (run.deepPlanRunId !== undefined) === (mode === "deep-plan"))
+  );
+}
 
 export function resolveComposerMode(
   mode: ComposerMode | null | undefined,

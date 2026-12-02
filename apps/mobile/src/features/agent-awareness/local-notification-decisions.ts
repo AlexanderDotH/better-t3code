@@ -7,10 +7,10 @@ export function mobileNotificationDelivery(input: {
 }) {
   if (input.suppressed || (input.foreground && input.onScreen))
     return { toast: false, local: false };
-  return {
-    toast: input.foreground && input.inAppEnabled,
-    local: !input.foreground && !input.cloudPush,
-  };
+  const toast = input.foreground && input.inAppEnabled;
+  // A thread finishing while another one is open is announced like a background one;
+  // the in-app banner replaces it when enabled, and T3 Connect delivers its own push.
+  return { toast, local: !toast && !input.cloudPush };
 }
 
 export function mobileNotificationBadgeCount(

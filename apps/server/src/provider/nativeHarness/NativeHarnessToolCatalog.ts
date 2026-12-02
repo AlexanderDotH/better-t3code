@@ -115,7 +115,12 @@ const declarationIsAvailable = (
 export function nativeHarnessToolDeclarations(
   input: NativeHarnessToolAvailabilityInput,
 ): ReadonlyArray<NativeHarnessToolDeclaration> {
-  return BUILTIN_DECLARATIONS.filter((declaration) => declarationIsAvailable(declaration, input));
+  // Chat reads with the built-in tools only: an extension's read-only claim is its own server's.
+  return BUILTIN_DECLARATIONS.filter((declaration) =>
+    input.interactionMode === "chat"
+      ? declaration.availability === "read-only"
+      : declarationIsAvailable(declaration, input),
+  );
 }
 
 export const buildNativeHarnessToolCatalog = Effect.fn("buildNativeHarnessToolCatalog")(function* (

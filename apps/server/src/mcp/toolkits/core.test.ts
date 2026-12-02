@@ -8,6 +8,7 @@ import {
   CommandId,
   EnvironmentId,
   NodeId,
+  OnePasswordVaultError,
   OrchestratorMcpThreadReadResult,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -21,6 +22,7 @@ import {
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
@@ -46,6 +48,7 @@ import * as ThreadSearch from "../../orchestration-v2/ThreadSearch.ts";
 import * as PreviewBrowser from "../../preview/PreviewBrowser.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import * as OnePasswordVault from "../../secrets/OnePasswordVault.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
@@ -135,6 +138,68 @@ it.effect("checks capability through the production registration", () =>
     ),
   ),
 );
+
+it.effect("lists 1Password tools only to a vault credential and returns live refusals", () => {
+  const vaultScope = { ...scope, capabilities: new Set(["orchestration", "vault"] as const) };
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const listed = (invocation: McpInvocationContext.McpInvocationScope) =>
+      Effect.sync(() =>
+        server.tools
+          .filter(
+            ({ tool, annotations }) =>
+              tool.name.startsWith("t3_vault_") &&
+              Context.getOrUndefined(
+                annotations,
+                McpSchema.EnabledWhen,
+              )?.({
+                protocolVersion: "2025-06-18",
+                capabilities: {},
+              }),
+          )
+          .map(({ tool }) => tool.name),
+      ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, invocation));
+    expect(yield* listed(vaultScope)).toEqual([
+      "t3_vault_search",
+      "t3_vault_use",
+      "t3_vault_change",
+    ]);
+    expect(yield* listed(scope)).toEqual([]);
+
+    const search = (invocation: McpInvocationContext.McpInvocationScope) =>
+      server
+        .callTool({ name: "t3_vault_search", arguments: { query: "github" } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    // A provider that listed the tools before the credential lost `vault` still gets refused.
+    expect((yield* search(scope).pipe(Effect.flip)).message).toBe(
+      "Tool 't3_vault_search' not found",
+    );
+    // The credential still holds `vault`, but the user turned agent access off since it was issued.
+    const refused = yield* search(vaultScope);
+    expect(declaredFailure(refused)).toEqual({
+      _tag: "VaultMcpFailure",
+      code: "agent_access_disabled",
+      message: new OnePasswordVaultError({ reason: "agent_access_disabled" }).message,
+    });
+  }).pipe(
+    Effect.provide(
+      McpHttpServer.layerVaultToolkit.pipe(
+        Layer.provideMerge(McpServer.McpServer.layer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
+        Layer.provide(
+          Layer.mock(OnePasswordVault.OnePasswordVault)({
+            agentSearch: () =>
+              Effect.fail(new OnePasswordVaultError({ reason: "agent_access_disabled" })),
+          }),
+        ),
+      ),
+    ),
+  );
+});
 
 it.effect("an answered question reports already answered instead of not found", () => {
   const shell = McpToolAccessTestkit.liveThreadShell(threadId);

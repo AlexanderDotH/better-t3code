@@ -223,7 +223,6 @@ import { useThreadTurnSubagents } from "./ThreadAgentsSheet";
 import { ComposerQueuedEditBanner } from "./ComposerQueuedEdit";
 import { useThreadQueuedCount } from "./ThreadQueueControl";
 import { ThreadGuestShareBar } from "./ThreadGuestShareBar";
-import { ThreadMcpStrip } from "./ThreadMcpStrip";
 import { ThreadTaskStrip } from "./ThreadTaskRow";
 import { ThreadSideChatsRow } from "./ThreadSideChatsRow";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
@@ -1661,9 +1660,14 @@ function ThreadDetailBody(
               <View
                 ref={composerOverlayRef}
                 onLayout={handleComposerOverlayLayout}
+                pointerEvents="box-none"
                 className="w-full"
               >
-                <View className="w-full self-center" style={{ maxWidth: contentMaxWidth }}>
+                <View
+                  pointerEvents="box-none"
+                  className="w-full self-center"
+                  style={{ maxWidth: contentMaxWidth }}
+                >
                   {tokenUsageOpen && tokenUsage !== null ? (
                     <ThreadTokenUsageSheet
                       usage={tokenUsage}
@@ -1704,8 +1708,9 @@ function ThreadDetailBody(
                     }}
                   />
                   <ComposerPanels
-                    // Android's composer is opaque; the panels match it so no feed row shows between them.
-                    className={Platform.OS === "android" ? "w-full bg-thread-canvas" : "w-full"}
+                    className={
+                      Platform.OS === "android" ? "mx-3 rounded-2xl bg-thread-canvas" : "w-full"
+                    }
                     style={Platform.OS === "android" ? composerPanelsHeightStyle : undefined}
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
@@ -1748,17 +1753,6 @@ function ThreadDetailBody(
                         threadId={props.selectedThread.id}
                       />
                     )}
-                    {!props.draftMode &&
-                    (props.serverConfig?.environment.capabilities.mcpWorkspaceVersion ?? 0) >= 1 ? (
-                      <ThreadMcpStrip
-                        environmentId={props.environmentId}
-                        threadId={props.selectedThread.id}
-                        providerInstanceId={
-                          props.selectedThread.runtime?.providerInstanceId ??
-                          props.selectedThread.modelSelection.instanceId
-                        }
-                      />
-                    ) : null}
                     {props.draftMode ? null : (
                       <ThreadSideChatsRow
                         environmentId={props.environmentId}
@@ -1872,7 +1866,10 @@ function ThreadDetailBody(
                   </ComposerPanels>
                 </View>
 
-                <View style={composerSlotHidden ? { display: "none" } : undefined}>
+                <View
+                  pointerEvents="box-none"
+                  style={composerSlotHidden ? { display: "none" } : undefined}
+                >
                   {isProviderSubagent ? (
                     <View
                       className="self-center px-3 pt-1.5"

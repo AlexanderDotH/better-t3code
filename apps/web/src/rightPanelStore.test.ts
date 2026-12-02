@@ -654,6 +654,7 @@ describe("rightPanelStore", () => {
     { kind: "agents", isOpen: true, preserve: true },
     { kind: "agents", isOpen: false, preserve: true },
     { kind: "knowledge-graph", isOpen: true, preserve: true },
+    { kind: "vault", isOpen: true, preserve: true },
   ])("migrates $kind with isOpen=$isOpen", ({ kind, isOpen, preserve }) => {
     expect(
       migratePersistedRightPanelState({

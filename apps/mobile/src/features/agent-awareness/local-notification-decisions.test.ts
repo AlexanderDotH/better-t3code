@@ -32,10 +32,14 @@ describe("mobile local notifications", () => {
       local: false,
       toast: false,
     });
+    // Another thread open in the app: a system notification unless the in-app banner covers it.
     expect(mobileNotificationDelivery({ ...input, foreground: true, onScreen: false })).toEqual({
-      local: false,
+      local: true,
       toast: false,
     });
+    expect(
+      mobileNotificationDelivery({ ...input, foreground: true, onScreen: false, cloudPush: true }),
+    ).toEqual({ local: false, toast: false });
     expect(mobileNotificationDelivery({ ...input, suppressed: true })).toEqual({
       local: false,
       toast: false,

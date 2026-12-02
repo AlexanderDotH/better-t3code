@@ -268,7 +268,7 @@ export function useAssemblyAiDictation(input: {
     }
   });
 
-  const stop = useStableCallback(async () => {
+  const stop = useStableCallback(async (onComplete?: () => void) => {
     if (
       stateRef.current === "idle" ||
       stateRef.current === "stopping" ||
@@ -300,6 +300,7 @@ export function useAssemblyAiDictation(input: {
       }
     }
 
+    let completed = false;
     if (attemptRef.current === attempt && originalDraft && draftUnchanged()) {
       const originalText = renderAssemblyAiDictationDraft(
         originalDraft.text,
@@ -317,6 +318,7 @@ export function useAssemblyAiDictation(input: {
           cursor: nextText.length,
           references: [...(originalDraft.references ?? []), ...(transformed.references ?? [])],
         });
+        completed = true;
         if (nextText !== originalText) {
           setRestorableDraft({
             original: { ...originalDraft, text: originalText, cursor: originalText.length },
@@ -340,6 +342,7 @@ export function useAssemblyAiDictation(input: {
     clearAttempt();
     resetAudioWaveform();
     transition("idle");
+    if (completed) onComplete?.();
   });
 
   const cancel = useStableCallback(() => {
@@ -386,6 +389,7 @@ export function useAssemblyAiDictation(input: {
   return {
     state,
     active: assemblyAiDictationBlocksSubmission(state),
+    isActive: () => assemblyAiDictationBlocksSubmission(stateRef.current),
     audioWaveform,
     start,
     stop,

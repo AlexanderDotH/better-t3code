@@ -99,9 +99,14 @@ reply target keeps your draft.
 
 Choose where this device displays reply topics under **Settings → Better T3 → Chat → Show replies**.
 
-- **In chat** (default) shows replies in the conversation as they arrive.
+- **In chat** (default) shows replies in the conversation as they arrive. Answers quote the
+  question they belong to, so several topics stay apart. Select a quote to jump to the question.
 - **In side chat** opens the topic after you send. On web and desktop it opens in the right
   panel. On mobile it opens as a separate chat screen.
+
+When a reply finishes while you are elsewhere, you get a notification with the question and the
+chat it belongs to, if notifications are on for this device. Select it to open the chat. T3 Connect
+does not deliver these in the background.
 
 To reopen a topic, use **Open side chat** below the quoted message on web or desktop, or tap
 the linked topic on mobile. Reply to a message in the topic to continue it. You can send or
@@ -113,6 +118,41 @@ Replies are enabled by default on supported environments. Turn them off for this
 **Settings → Better T3 → Chat → Reply to chat messages**. Changing the display or turning off
 the reply action keeps your reply history. Older environments may show replies in the side
 chat until they support the in-chat display. Your device keeps its saved choice.
+
+## 1Password
+
+Open **Settings → Better T3 → Integrations → 1Password** to search your 1Password items and let
+agents use them without the values appearing in chat. The same settings are available on mobile.
+
+The computer running the T3 Code server needs the 1Password CLI (`op`) and the 1Password desktop
+app with **Integrate with 1Password CLI** turned on. Changing these settings needs permission to
+manage providers on that environment.
+
+1. Turn on **Use 1Password**. To use an account other than the CLI's default, enter its
+   shorthand, sign-in address, or ID and choose **Save**.
+2. Choose **Load**. 1Password asks for approval on the server's computer.
+
+T3 Code reads every item once and keeps the values encrypted in memory. Nothing is written to
+disk, and the items are gone after the server restarts. `op` runs only when the server starts,
+when you choose **Load** or **Reload**, and after you approve an agent's change or refresh. Choose
+**Reload** to pick up edits made in 1Password. Turning off **Use 1Password** discards the items
+immediately.
+
+Search by title, username, or website. On web and desktop the items appear as in the 1Password
+app: vaults on the left, the items in the middle with a category filter and sorting by title or
+last change, and the selected item's fields on the right. Every field can be copied. Passwords
+and other hidden fields appear only when you show them and hide again after 30 seconds, one-time
+codes when they expire. Item icons load directly from each item's website. On mobile, search the
+items, filter by vault, and show or copy an item's username, password, and one-time code.
+
+The same browser opens beside a chat: add the **1Password** tab in the right panel, or choose
+**Open 1Password** in the command palette.
+
+Turn on **Let agents use 1Password** to let agents search items, read a value from a private file,
+fill a password into the preview browser on the item's own website, and get one-time codes.
+Passwords never appear in chat. When an agent wants to change an item or refresh the items, the
+thread shows a card, and nothing happens until you approve it. 1Password may then ask for
+approval on the server's computer as well.
 
 ## Composer controls
 

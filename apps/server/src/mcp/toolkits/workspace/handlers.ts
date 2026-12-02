@@ -76,9 +76,9 @@ export const invokeWorkspaceEdit = Effect.fn("WorkspaceToolkit.invokeEdit")(func
   if (caller.runtimeMode === "approval-required") {
     return yield* new WorkspaceEditError({ reason: "runtime_mode_not_authorized" });
   }
-  if (caller.interactionMode === "chat")
-    return yield* new WorkspaceEditError({ reason: "chat_mode" });
-  if (caller.interactionMode === "plan") {
+  const interactionMode = invocation.thread.interactionMode ?? caller.interactionMode;
+  if (interactionMode === "chat") return yield* new WorkspaceEditError({ reason: "chat_mode" });
+  if (interactionMode === "plan") {
     return yield* new WorkspaceEditError({ reason: "plan_mode" });
   }
 

@@ -8,6 +8,8 @@ export const SecretRequestAnswerInput = Schema.Struct({
   turnItemId: TurnItemId,
   answer: Schema.Union([
     Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
+    /** Only for a card with `confirm`; records the request as saved without storing a value. */
+    Schema.Struct({ type: Schema.Literal("approve") }),
     Schema.Struct({ type: Schema.Literal("decline") }),
   ]),
 });
@@ -28,6 +30,8 @@ const SECRET_REQUEST_FAILURE_MESSAGES = {
   consume_failed: "Could not use that secretRef. Try again.",
   not_a_file_request:
     'The user did not save this secret for shell use. Ask again with request_secret and delivery: "file".',
+  answer_mismatch: "This request expects a different answer. Reload the thread and try again.",
+  no_active_run: "Asking the user requires an active run owned by this agent session.",
 } as const;
 
 export const SecretRequestFailureReason = Schema.Literals(

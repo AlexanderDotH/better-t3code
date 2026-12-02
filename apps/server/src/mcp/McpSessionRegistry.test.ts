@@ -284,7 +284,12 @@ it.effect("keeps reviewer grants scoped to their thread and denies workspace wri
     expect(denied.reason).toBe("credential_not_authorized");
     yield* registry.revokeThread(runThreadId);
     expect(yield* registry.resolve(token)).toBeDefined();
-    yield* registry.bindDeepPlan(workerThreadId, undefined);
+    yield* registry.bindDeepPlan(workerThreadId, undefined, {
+      interactionMode: "chat",
+      workspaceWriteEnabled: false,
+    });
+    expect((yield* registry.resolve(token))?.thread.interactionMode).toBe("chat");
+    expect((yield* registry.resolve(token))?.capabilities.has("workspace-write")).toBe(false);
     expect((yield* registry.resolve(token))?.capabilities.has("deep-plan")).toBe(false);
     yield* registry.revokeThread(workerThreadId);
     expect(yield* registry.resolve(token)).toBeUndefined();

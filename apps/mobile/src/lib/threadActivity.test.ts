@@ -1606,14 +1606,44 @@ describe("reasoning display", () => {
     ).toEqual(["last-thought"]);
   });
 
-  it("keeps working-dialog traces separate from tool groups and opens the dialog at the tapped trace", () => {
+  it("keeps chat and working-dialog traces in order on either side of a tool call", () => {
     const feed = feedFor([
       userMessage(),
       thought("before-tool"),
       command(at),
       thought("after-tool"),
     ]);
-    expect(presentThreadReasoning(feed, "chat")).toBe(feed);
+    const chat = presentThreadReasoning(feed, "chat");
+    const running: ThreadFeedLatestRun = {
+      runId,
+      status: "running",
+      startedAt: at,
+      completedAt: null,
+    };
+    const chatRows = deriveThreadFeedPresentation(chat, running, new Set(), new Set(), at);
+    expect(
+      chatRows
+        .filter((row) => row.type !== "message")
+        .map((row) =>
+          row.type === "work-toggle"
+            ? row.reasoning?.map((trace) => trace.workEntry.detail)
+            : row.type,
+        ),
+    ).toEqual([["before-tool"], "activity-group", ["after-tool"]]);
+    const firstThought = chatRows.find((row) => row.type === "work-toggle");
+    if (!firstThought) throw new Error("Missing thought disclosure");
+    const opened = deriveThreadFeedPresentation(
+      chat,
+      running,
+      new Set(),
+      new Set([firstThought.groupId]),
+      at,
+    );
+    expect(
+      activities(opened)
+        .filter((row) => row.groupedToolDetail)
+        .map((row) => row.workEntry.detail),
+    ).toEqual(["before-tool"]);
     const cache = createThreadReasoningCache();
     const visible = presentThreadReasoning(feed, "working", cache);
     expect(activities(visible).map((activity) => activity.id)).toEqual(

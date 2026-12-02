@@ -75,6 +75,7 @@ function sandboxModeForPolicy(policy: Adapter.ProviderAdapterV2RuntimePolicy) {
   if (
     policy.commandExecutionPolicy === "deny" ||
     policy.interactionMode === "plan" ||
+    policy.interactionMode === "chat" ||
     sandbox === "read-only" ||
     sandbox === "readOnly"
   )

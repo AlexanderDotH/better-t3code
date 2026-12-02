@@ -18,6 +18,7 @@ import { useMobileInterfaceTranslator } from "../../../localization/useMobileInt
 import { agentSettingsEnvironment } from "../../../state/agent-settings";
 import { useEnvironmentQuery } from "../../../state/query";
 import { ManagementChoices, ManagementError } from "./ManagementFields";
+import { mcpServerConnectionState, threadMcpStatus } from "../../threads/threadMcpStatus";
 import { useManagementCommand, useManagementTask } from "./useManagementCommand";
 
 function RuntimeActionButton(props: {
@@ -43,7 +44,7 @@ function RuntimeActionButton(props: {
   );
 }
 
-export function RuntimeServerCard(props: {
+function RuntimeServerCard(props: {
   readonly environmentId: EnvironmentId;
   readonly server: McpRuntimeServer;
 }) {
@@ -79,11 +80,12 @@ function RuntimeServerCardContents(props: {
   );
   const runAction = useManagementCommand(agentSettingsEnvironment.mcp.runtimeAction);
   const task = useManagementTask();
+  const state = mcpServerConnectionState(props.server);
   return (
     <View className="gap-3 rounded-xl border border-border-subtle p-4">
       <AppText className="font-t3-semibold text-foreground">{props.server.name}</AppText>
       <AppText className="text-sm text-foreground-muted">
-        {translator.message(`settings.mcp.runtime.state.${props.server.state}`)}
+        {translator.message(`settings.mcp.runtime.state.${state}`)}
       </AppText>
       <AppText className="text-xs text-foreground-muted">
         {translator.message(
@@ -95,8 +97,7 @@ function RuntimeServerCardContents(props: {
         )}
       </AppText>
       {props.server.issue ? <ManagementError message={props.server.issue.message} /> : null}
-      {props.server.state === "auth-required" &&
-      !props.server.availableActions.includes("authorize") ? (
+      {state === "auth-required" && !props.server.availableActions.includes("authorize") ? (
         <AppText className="text-sm text-foreground-muted">
           {translator.message("settings.mcp.runtime.authorizeOnHost")}
         </AppText>
@@ -108,7 +109,7 @@ function RuntimeServerCardContents(props: {
       ) : null}
       {props.server.toolCount !== undefined ? (
         <AppText className="text-sm text-foreground-muted">
-          {translator.message("settings.mcp.runtime.toolCount", {
+          {translator.message("settings.mcp.workspace.knownToolCount", {
             count: props.server.toolCount,
             formattedCount: translator.number(props.server.toolCount),
           })}
@@ -232,7 +233,7 @@ function RuntimeServerCardContents(props: {
   );
 }
 
-function RuntimeSession(props: {
+export function McpRuntimeSession(props: {
   readonly environmentId: EnvironmentId;
   readonly context: McpRuntimeContext;
 }) {
@@ -247,26 +248,67 @@ function RuntimeSession(props: {
       },
     }),
   );
+  if (snapshot.error) {
+    return (
+      <View className="gap-3">
+        <ManagementError message={snapshot.error} />
+        <Button label={translator.message("common.retry")} onPress={snapshot.refresh} />
+      </View>
+    );
+  }
+  if (snapshot.data === null) {
+    return (
+      <AppText className="text-sm text-foreground-muted">
+        {translator.message("mobile.settings.agents.loadingMcp")}
+      </AppText>
+    );
+  }
+  const { servers } = snapshot.data;
+  if (props.context.state === "inactive" || snapshot.data.context.state === "inactive") {
+    return (
+      <View className="gap-3">
+        <AppText className="font-t3-medium text-foreground">
+          {translator.message("mobile.panels.mcpSessionEnded")}
+        </AppText>
+        {servers.map((server) => (
+          <AppText key={server.providerKey} className="text-sm text-foreground-muted">
+            {server.name}
+            {server.toolCount === undefined
+              ? ""
+              : ` · ${translator.message("settings.mcp.workspace.knownToolCount", { count: server.toolCount })}`}
+          </AppText>
+        ))}
+      </View>
+    );
+  }
+  if (servers.length === 0) {
+    return (
+      <AppText className="text-sm text-foreground-muted">
+        {translator.message("settings.mcp.runtime.empty")}
+      </AppText>
+    );
+  }
+  const { connected, attention, tools } = threadMcpStatus(servers);
   return (
     <View className="gap-3">
-      <ManagementError message={snapshot.error} />
-      {snapshot.error ? (
-        <Button
-          label={translator.message("settings.mcp.action.refresh")}
-          onPress={snapshot.refresh}
-        />
-      ) : null}
-      {snapshot.data === null && snapshot.isPending ? (
-        <AppText className="text-sm text-foreground-muted">
-          {translator.message("mobile.settings.agents.loadingMcp")}
-        </AppText>
-      ) : null}
-      {snapshot.data?.servers.length === 0 ? (
-        <AppText className="text-sm text-foreground-muted">
-          {translator.message("settings.mcp.runtime.empty")}
-        </AppText>
-      ) : null}
-      {snapshot.data?.servers.map((server) => (
+      <AppText className="text-sm text-foreground-muted">
+        {[
+          connected > 0
+            ? translator.message("mobile.panels.mcpConnectedServers", { count: connected })
+            : translator.message("mobile.panels.mcpNoneConfirmed"),
+          tools !== null
+            ? translator.message("settings.mcp.workspace.knownToolCount", { count: tools })
+            : connected > 0
+              ? translator.message("settings.mcp.workspace.toolsUnknown")
+              : null,
+          attention > 0
+            ? translator.message("settings.mcp.workspace.needsAttention", { count: attention })
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </AppText>
+      {servers.map((server) => (
         <RuntimeServerCard
           key={server.providerKey}
           environmentId={props.environmentId}
@@ -325,7 +367,7 @@ function ProviderRuntime(props: {
         />
       ) : null}
       {selectedContext ? (
-        <RuntimeSession
+        <McpRuntimeSession
           key={contextKey(selectedContext)}
           environmentId={props.environmentId}
           context={selectedContext}

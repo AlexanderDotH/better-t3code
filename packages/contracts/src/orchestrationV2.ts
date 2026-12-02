@@ -521,6 +521,7 @@ const MessageReplyFields = {
 };
 
 const BetterT3MessageDispatchFields = {
+  deepPlanning: Schema.optional(Schema.Boolean),
   ...MessageReplyFields,
   fetchMode: Schema.optional(Schema.Literal("repository-exploration")),
   idleGuard: Schema.optional(
@@ -778,6 +779,7 @@ export type OrchestrationV2AutoReasoningDiagnostic =
 const AdditionalRunContext = Schema.String.check(Schema.isMaxLength(128_000));
 
 export const OrchestrationV2Run = Schema.Struct({
+  interactionMode: Schema.optional(ProviderInteractionMode),
   additionalContext: Schema.optional(AdditionalRunContext),
   resolvedModelSelection: Schema.optional(ModelSelection),
   autoReasoning: Schema.optional(OrchestrationV2AutoReasoningDiagnostic),
@@ -1673,12 +1675,23 @@ export type OrchestrationV2SecretRequestStatus = typeof OrchestrationV2SecretReq
 /** `file`: the value goes to an owner-only file the agent's shell commands can read. */
 export const OrchestrationV2SecretRequestDelivery = Schema.Literal("file");
 
+/**
+ * Set when the card asks the user to approve an action instead of typing a secret.
+ * The server composes `lines`; they never hold a secret value.
+ */
+export const OrchestrationV2SecretRequestConfirm = Schema.Struct({
+  kind: Schema.Literals(["vault_write", "vault_refresh"]),
+  lines: Schema.Array(Schema.String),
+});
+export type OrchestrationV2SecretRequestConfirm = typeof OrchestrationV2SecretRequestConfirm.Type;
+
 const OrchestrationV2SecretRequestFields = {
   type: Schema.Literal("secret_request"),
   label: TrimmedNonEmptyString,
   reason: Schema.String,
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
+  confirm: Schema.optional(OrchestrationV2SecretRequestConfirm),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
 
@@ -3875,6 +3888,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     reason: Schema.String,
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
+    /** Kept from the pending record; later records cannot add, drop or change it. */
+    confirm: Schema.optional(OrchestrationV2SecretRequestConfirm),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),
   /**

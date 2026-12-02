@@ -366,6 +366,11 @@ export const mobileParityInsightsInterfaceCatalog = defineLocalizedInterfaceCata
     "Valeur prioritaire active ({{source}}) : {{url}}",
   ],
   "mobile.insights.notifications.completed": ["Agent finished", "Agent fertig", "Agent terminé"],
+  "mobile.insights.notifications.replyCompleted": [
+    "Reply ready",
+    "Antwort im Zwischenchat fertig",
+    "Réponse prête",
+  ],
   "mobile.insights.notifications.attention": [
     "Agent needs attention",
     "Agent benötigt Aufmerksamkeit",

@@ -21,8 +21,11 @@ export function useChatBubblePalette(tone?: ChatBubbleTone) {
   const { chatVisualMode, themeVariables: colors, chatPresentation } = useAppearancePreferences();
   const resolvedTone = tone ?? inheritedTone;
   return useMemo(() => {
-    const base = flattenThemeColor(colors["--color-user-bubble"], colors["--color-screen"]);
-    const foreground = colors["--color-user-bubble-foreground"];
+    const base = flattenThemeColor(
+      colors["--color-assistant-bubble"],
+      colors["--color-thread-canvas"],
+    );
+    const foreground = colors["--color-foreground"];
     const accent =
       resolvedTone === "info"
         ? colors["--color-primary-text"]

@@ -122,6 +122,17 @@ describe("acpPermissionDisposition", () => {
     }
   });
 
+  it("lets Chat read and denies everything else, terminals included", () => {
+    const chat: AcpRuntimePolicy = { runtimeMode: "full-access", interactionMode: "chat", cwd };
+    for (const kind of ["read", "search", "think", "fetch"] as const) {
+      assert.equal(acpPermissionDisposition(chat, permissionRequest(kind)), "allow");
+    }
+    for (const kind of ["edit", "delete", "move", "execute", "other"] as const) {
+      assert.equal(acpPermissionDisposition(chat, permissionRequest(kind)), "deny");
+    }
+    assert.equal(acpClientExecuteDisposition(chat), "deny");
+  });
+
   it.effect("denies mutations through workspace symlinks that escape the writable roots", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

@@ -425,8 +425,12 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
       interactionMode: "chat",
       cwd: null,
     });
-    assert.deepEqual(chat.tools, []);
-    assert.deepEqual(chat.allowedTools, []);
+    assert.deepEqual(chat.tools, [
+      ...ClaudeAdapterV2.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
+      "WebSearch",
+      "WebFetch",
+    ]);
+    assert.deepEqual(chat.allowedTools, chat.tools);
   });
 
   it("does not auto-allow reads for canonical restricted read-only never policy", () => {

@@ -13,6 +13,7 @@ type HookInput = Parameters<typeof useAssemblyAiDictation>[0];
 let renderer: ReactTestRenderer;
 let dictation: ReturnType<typeof useAssemblyAiDictation>;
 let draft: AssemblyAiDictationDraftSnapshot;
+let readDraft: () => AssemblyAiDictationDraftSnapshot;
 let editDraft: (text: string) => void;
 let transportInput: StartAssemblyAiStreamingTranscriptionInput;
 const cancelTransport = vi.fn();
@@ -58,6 +59,7 @@ function Composer(props: { lifecycleKey?: string; transform?: HookInput["transfo
   useLayoutEffect(() => {
     dictation = result;
     draft = snapshot;
+    readDraft = () => snapshotRef.current;
     editDraft = (text) => {
       const next = { text, cursor: text.length };
       snapshotRef.current = next;
@@ -113,11 +115,16 @@ describe("voice dictation lifecycle", () => {
       );
       await renderComposer({ transform });
       await speak("Keep mount app.");
+      const onComplete = vi.fn(() => readDraft().text);
       let stopping: Promise<void>;
       await act(() => {
-        stopping = dictation.stop();
+        stopping = dictation.stop(onComplete);
       });
       expect(dictation.state).toBe("interpreting");
+      expect(onComplete).not.toHaveBeenCalled();
+      await act(async () => {
+        await dictation.stop(onComplete);
+      });
       if (action === "cancel") await act(() => dictation.cancel());
       const processed = { text: "Keep mountApp.", references: [] };
       await act(async () => {
@@ -128,8 +135,11 @@ describe("voice dictation lifecycle", () => {
       if (action === "complete") {
         expect(transform).toHaveBeenCalledExactlyOnceWith("Keep mount app.", processed);
         expect(draft.text).toBe("Existing requirement.\nKeep mountApp.");
+        expect(onComplete).toHaveReturnedWith("Existing requirement.\nKeep mountApp.");
+        expect(onComplete).toHaveBeenCalledTimes(1);
       } else {
         expect(transform).not.toHaveBeenCalled();
+        expect(onComplete).not.toHaveBeenCalled();
         expect(draft.text).toBe("Existing requirement.\n");
         expect(cancelTransport).toHaveBeenCalled();
       }
@@ -181,9 +191,10 @@ describe("voice dictation lifecycle", () => {
       const transform = vi.fn(() => processing.promise);
       await renderComposer({ transform });
       await speak("original speech");
+      const onComplete = vi.fn();
       let stopping: Promise<void>;
       await act(() => {
-        stopping = dictation.stop();
+        stopping = dictation.stop(onComplete);
       });
       expect(dictation.state).toBe("stopping");
       if (interruption === "manual edit")
@@ -204,6 +215,7 @@ describe("voice dictation lifecycle", () => {
         await stopping!;
       });
       expect(draft.text).toBe(preserved);
+      expect(onComplete).not.toHaveBeenCalled();
       expect(dictation.state).toBe("idle");
       expect(dictation.canRestoreOriginal).toBe(false);
     },
@@ -236,15 +248,17 @@ describe("voice dictation lifecycle", () => {
     vi.useFakeTimers();
     await renderComposer({ transform: () => new Promise(() => {}) });
     await speak("Do not delete the tests.");
+    const onComplete = vi.fn(() => readDraft().text);
     let stopping: Promise<void>;
     await act(() => {
-      stopping = dictation.stop();
+      stopping = dictation.stop(onComplete);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(65_000);
       await stopping!;
     });
     expect(draft.text).toBe("Existing requirement.\nDo not delete the tests.");
+    expect(onComplete).toHaveReturnedWith("Existing requirement.\nDo not delete the tests.");
     expect(dictation.active).toBe(false);
     expect(notice.mock.lastCall?.[0].error.message).toContain("timed out");
   });

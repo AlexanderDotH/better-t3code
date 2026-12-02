@@ -676,6 +676,7 @@ it.effect("pages equal-time reply messages across topics without including other
         events: Array.from({ length: name === "first" || name === "second" ? 33 : 1 }, (_, i) => {
           const itemId = TurnItemId.make(`item:${childId}:${i}`);
           if (name === "first" || name === "second") expected.push(itemId);
+          const messageId = MessageId.make(`message:${itemId}`);
           return {
             id: EventId.make(`event:${itemId}`),
             type: "turn-item.updated",
@@ -696,10 +697,22 @@ it.effect("pages equal-time reply messages across topics without including other
               startedAt: now,
               completedAt: now,
               updatedAt: now,
-              type: "assistant_message",
-              messageId: MessageId.make(`message:${itemId}`),
-              text: "Reply answer",
-              streaming: false,
+              ...(name === "second" && i % 16 === 0
+                ? {
+                    type: "user_message" as const,
+                    messageId,
+                    text: `Question ${i}`,
+                    attachments: [],
+                    inputIntent: "turn_start" as const,
+                    createdBy: "user" as const,
+                    creationSource: "web" as const,
+                  }
+                : {
+                    type: "assistant_message" as const,
+                    messageId,
+                    text: "Reply answer",
+                    streaming: false,
+                  }),
             },
           };
         }),
@@ -717,6 +730,22 @@ it.effect("pages equal-time reply messages across topics without including other
       expected,
     );
     assert.isTrue(collected.every(({ threadId, row }) => row.sourceThreadId === threadId));
+    // Every answer names the question above it, also when a page boundary separates the two.
+    for (const { row, replyTopicId } of collected) {
+      const index = row.position - 1;
+      const asked = index - (index % 16);
+      assert.deepEqual(
+        row.item.replyTo,
+        replyTopicId === SubagentId.make("topic:second") && index !== asked
+          ? {
+              messageId: MessageId.make(`message:item:inline:second:${asked}`),
+              replyTopicId,
+              role: "user",
+              text: `Question ${asked}`,
+            }
+          : undefined,
+      );
+    }
 
     const newest = latest.rows.at(-1);
     if (newest === undefined) return assert.fail("Expected a projected reply");
@@ -779,8 +808,9 @@ it.effect("streams a reply committed after the snapshot and refreshes after reco
     const first = upsert.rows[0];
     if (first === undefined) return assert.fail("Expected the reply");
     const now = yield* DateTime.now;
+    const { replyTo: _quoted, ...question } = first.row.item;
     const answer = {
-      ...first.row.item,
+      ...question,
       id: TurnItemId.make("inline-stream-answer"),
       messageId: MessageId.make("inline-stream-answer"),
       type: "assistant_message",
@@ -814,6 +844,7 @@ it.effect("streams a reply committed after the snapshot and refreshes after reco
     if (partial.kind !== "upsert") return assert.fail("Expected the streaming answer");
     const partialRow = partial.rows[0];
     assert.equal(partialRow?.row.item.text, answer.text);
+    assert.equal(partialRow?.row.item.replyTo?.messageId, question.messageId);
     const [userUpdate] = yield* pull;
     if (userUpdate.kind !== "upsert") return assert.fail("Expected the user message update");
     assert.equal(userUpdate.rows[0]?.row.item.messageId, first.row.item.messageId);

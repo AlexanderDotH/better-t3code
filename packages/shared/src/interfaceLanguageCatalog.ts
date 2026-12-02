@@ -43,6 +43,10 @@ import {
   type ProjectIndexingInterfaceMessageKey,
 } from "./interfaceLanguageCatalog.projectIndexing.ts";
 import {
+  onePasswordVaultInterfaceCatalog,
+  type OnePasswordVaultInterfaceMessageKey,
+} from "./interfaceLanguageCatalog.onePasswordVault.ts";
+import {
   mobileInterfaceCatalog,
   type MobileInterfaceMessageKey,
 } from "./interfaceLanguageCatalog.mobile.ts";
@@ -201,6 +205,7 @@ export type InterfaceMessageKey =
   | VoiceInterfaceMessageKey
   | BetterT3InterfaceMessageKey
   | ProjectIndexingInterfaceMessageKey
+  | OnePasswordVaultInterfaceMessageKey
   | KnowledgeGraphInterfaceMessageKey;
 
 const catalogs = [
@@ -243,6 +248,7 @@ const catalogs = [
   betterT3InterfaceCatalog,
   knowledgeGraphInterfaceCatalog,
   projectIndexingInterfaceCatalog,
+  onePasswordVaultInterfaceCatalog,
 ] as const satisfies readonly LocalizedInterfaceCatalog<string>[];
 
 export const INTERFACE_MESSAGE_KEYS = Object.freeze(

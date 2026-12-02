@@ -281,6 +281,12 @@ const subgroupDefinitions = [
     featureIds: ["integration.analyticsRemoval"],
     targetIds: [],
   },
+  {
+    id: "one-password",
+    categoryId: "integrations",
+    featureIds: [],
+    targetIds: ["one-password-vault"],
+  },
 ] as const satisfies ReadonlyArray<{
   readonly id: string;
   readonly categoryId: string;

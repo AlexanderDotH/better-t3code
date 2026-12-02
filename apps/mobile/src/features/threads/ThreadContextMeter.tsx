@@ -7,6 +7,18 @@ import { contextMeterPresentation } from "./context-meter-presentation";
 import { ThreadDetailSheet } from "./ThreadDetailSheet";
 import { ThreadContextMeterRing } from "./ThreadContextMeterRing";
 import { Button } from "../../components/ui/Button";
+import { ListToggleRow } from "../../components/ui/ListToggleRow";
+
+interface ThreadContextMeterProps {
+  readonly snapshot: ContextWindowSnapshot;
+  readonly showRing: boolean;
+  readonly onCompact?: () => void;
+  readonly compactDisabledReason?: string | null;
+  readonly resumeCompaction?: {
+    readonly keepFullHistory: boolean;
+    readonly onKeepFullHistoryChange: (keep: boolean) => void;
+  };
+}
 
 function DetailRow(props: { readonly label: string; readonly value: string }) {
   return (
@@ -19,19 +31,31 @@ function DetailRow(props: { readonly label: string; readonly value: string }) {
   );
 }
 
-function ContextDetailSheet(props: {
-  readonly presentation: ReturnType<typeof contextMeterPresentation>;
-  readonly onClose: () => void;
-  readonly snapshot: ContextWindowSnapshot;
-  readonly onCompact?: () => void;
-  readonly compactDisabledReason?: string | null;
-}) {
+function ContextDetailSheet(
+  props: ThreadContextMeterProps & {
+    readonly presentation: ReturnType<typeof contextMeterPresentation>;
+    readonly onClose: () => void;
+  },
+) {
   const translator = useMobileInterfaceTranslator();
   return (
     <ThreadDetailSheet
       title={translator.message("chat.contextMeter.title")}
       onClose={props.onClose}
     >
+      {props.resumeCompaction ? (
+        <ListToggleRow
+          label={translator.message("mobile.composer.keepFullHistory")}
+          description={translator.message(
+            props.resumeCompaction.keepFullHistory
+              ? "chat.compact.olderSessionTokens"
+              : "mobile.composer.compactBeforeSend",
+            { tokens: props.presentation.usedTokens },
+          )}
+          value={props.resumeCompaction.keepFullHistory}
+          onValueChange={props.resumeCompaction.onKeepFullHistoryChange}
+        />
+      ) : null}
       <DetailRow
         label={translator.message("chat.contextMeter.usedTokens")}
         value={props.presentation.usedTokens}
@@ -82,36 +106,44 @@ function ContextDetailSheet(props: {
   );
 }
 
-export const ThreadContextMeter = memo(function ThreadContextMeter(props: {
-  readonly snapshot: ContextWindowSnapshot;
-  readonly onCompact?: () => void;
-  readonly compactDisabledReason?: string | null;
-}) {
+export const ThreadContextMeter = memo(function ThreadContextMeter(props: ThreadContextMeterProps) {
   const translator = useMobileInterfaceTranslator();
   const [detailsOpen, setDetailsOpen] = useState(false);
   const presentation = contextMeterPresentation(props.snapshot, translator);
+  const nextSend = props.resumeCompaction
+    ? translator.message(
+        props.resumeCompaction.keepFullHistory
+          ? "mobile.composer.keepHistory"
+          : "mobile.composer.compactOnSend",
+      )
+    : null;
 
   return (
     <>
       <Pressable
         accessible
         accessibilityRole="button"
-        accessibilityLabel={presentation.accessibilityLabel}
+        accessibilityLabel={[presentation.accessibilityLabel, nextSend].filter(Boolean).join(" ")}
         onPress={() => setDetailsOpen(true)}
-        className="size-11 shrink-0 items-center justify-center active:opacity-60"
+        className="min-h-11 min-w-11 max-w-[48%] shrink-0 flex-row items-center justify-center gap-1 self-end px-1 active:opacity-60 android:min-h-12 android:min-w-12 android:max-w-48 android:self-center"
       >
-        <ThreadContextMeterRing
-          fill={presentation.fill}
-          critical={presentation.critical}
-          unknown={props.snapshot.usedPercentage === null}
-        />
+        {props.showRing ? (
+          <ThreadContextMeterRing
+            fill={presentation.fill}
+            critical={presentation.critical}
+            unknown={props.snapshot.usedPercentage === null}
+          />
+        ) : null}
+        {nextSend ? (
+          <Text numberOfLines={1} className="shrink text-xs font-t3-medium text-foreground-muted">
+            {nextSend}
+          </Text>
+        ) : null}
       </Pressable>
       {detailsOpen ? (
         <ContextDetailSheet
+          {...props}
           presentation={presentation}
-          snapshot={props.snapshot}
-          onCompact={props.onCompact}
-          compactDisabledReason={props.compactDisabledReason}
           onClose={() => setDetailsOpen(false)}
         />
       ) : null}

@@ -1,3 +1,4 @@
+import type { BetterT3SettingsCategoryId } from "@t3tools/client-runtime/better-t3-settings-layout";
 import { foldSearchQuery, rankSearchItems, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
@@ -40,6 +41,17 @@ const SETTINGS_SEARCH_TERMS = {
     "add secret provider",
     "edit secret provider",
     "remove secret provider",
+  ],
+  "SettingsBetterT3Category:integrations": [
+    "onePasswordVault",
+    "agentAccess",
+    "1Password",
+    "vault",
+    "passwords",
+    "one-time code",
+    "2FA",
+    "TOTP",
+    "browse items",
   ],
   SettingsUpdateEverything: ["updates", "providers", "machines", "client", "version", "upgrade"],
   SettingsServerDiagnostics: [
@@ -372,7 +384,12 @@ const SETTINGS_SEARCH_TERMS = {
     "terms",
     "open source licenses",
   ],
-} satisfies Partial<Record<SettingsPageTarget | "account", readonly string[]>>;
+} satisfies Partial<
+  Record<
+    SettingsPageTarget | "account" | `SettingsBetterT3Category:${BetterT3SettingsCategoryId}`,
+    readonly string[]
+  >
+>;
 const termsById: ReadonlyMap<string, readonly string[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
 );

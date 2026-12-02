@@ -137,6 +137,13 @@ export const mobileParityComposerInterfaceCatalog = defineLocalizedInterfaceCata
     "Vollständigen Verlauf behalten",
     "Conserver tout l’historique",
   ],
+  "mobile.composer.compactOnSend": ["Compact on send", "Beim Senden kürzen", "Compacter à l’envoi"],
+  "mobile.composer.keepHistory": ["Keep history", "Verlauf behalten", "Garder l’historique"],
+  "mobile.composer.backToWriting": [
+    "Back to message",
+    "Zurück zur Nachricht",
+    "Revenir au message",
+  ],
   "mobile.composer.parallelNewThread": [
     "Use {{count}} agents in a new thread",
     "{{count}} Agents in einem neuen Chat verwenden",

@@ -69,7 +69,7 @@ import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
 import { MorphIcon } from "~/components/MorphIcon";
-import { AndroidIcon, AppleIcon } from "~/components/Icons";
+import { AndroidIcon, AppleIcon, OnePasswordIcon } from "~/components/Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { Kbd } from "~/components/ui/kbd";
 import {
@@ -147,6 +147,8 @@ export interface RightPanelTabsProps {
   onAddKnowledgeGraph?: (() => void) | undefined;
   knowledgeGraphAvailable?: boolean | undefined;
   onAddDevice: () => void;
+  /** Absent where the environment's server has no 1Password integration. */
+  onAddVault?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -306,7 +308,7 @@ function DisabledReasonTooltip(props: { reason: string; trigger: ReactElement })
 
 function SurfaceMenuItem(props: {
   available: boolean;
-  disabledReason?: string;
+  disabledReason?: string | undefined;
   shortcut: string;
   onClick: () => void;
   children: ReactNode;
@@ -340,6 +342,8 @@ function RightPanelEmptyState(props: {
   onAddKnowledgeGraph?: (() => void) | undefined;
   knowledgeGraphAvailable?: boolean | undefined;
   onAddDevice: () => void;
+  /** Absent where the environment's server has no 1Password integration. */
+  onAddVault?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -430,6 +434,18 @@ function RightPanelEmptyState(props: {
       disabledReason: SURFACE_UNAVAILABLE_HINTS.device,
       onClick: props.onAddDevice,
     },
+    ...(props.onAddVault
+      ? [
+          {
+            label: "1Password",
+            icon: OnePasswordIcon,
+            shortcut: "V",
+            available: true as const,
+            disabledReason: undefined,
+            onClick: props.onAddVault,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -630,6 +646,8 @@ function surfaceTitle(
       return "Agents";
     case "knowledge-graph":
       return "Knowledge graph";
+    case "vault":
+      return "1Password";
     case "device":
       return surface.title ?? surface.target?.name ?? "Device";
     case "side-chat":
@@ -722,6 +740,8 @@ function SurfaceIcon({
       );
     case "knowledge-graph":
       return <Network className="size-3.5" />;
+    case "vault":
+      return <OnePasswordIcon className="size-3 shrink-0" />;
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "side-chat":
@@ -1206,6 +1226,18 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       disabledReason: SURFACE_DISABLED_REASONS.device,
       onClick: props.onAddDevice,
     },
+    ...(props.onAddVault
+      ? [
+          {
+            label: "1Password",
+            icon: OnePasswordIcon,
+            shortcut: "V",
+            available: true as const,
+            disabledReason: undefined,
+            onClick: props.onAddVault,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1594,6 +1626,7 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddVault={props.onAddVault}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
