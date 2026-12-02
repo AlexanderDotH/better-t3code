@@ -1,3 +1,27 @@
+import type { OrchestrationV2MessageReply, ThreadId } from "@t3tools/contracts";
+import { getMessageReplyPreview } from "./messageReplies.ts";
+
+export interface ThreadNotificationTarget {
+  /** The chat the alert opens, and stays quiet for while that chat is on screen. */
+  readonly threadId: ThreadId;
+  readonly body: string;
+}
+
+/**
+ * A reply topic is listed under its chat, so its alerts open that chat and name the question.
+ * Null when the chat is gone. Approvals and questions already reach the chat as subagent requests.
+ */
+export function replyTopicNotificationTarget(
+  topic: { readonly title: string; readonly messageReply: OrchestrationV2MessageReply },
+  source: { readonly title: string; readonly archivedAt: unknown } | undefined,
+): ThreadNotificationTarget | null {
+  if (source === undefined || source.archivedAt !== null) return null;
+  return {
+    threadId: topic.messageReply.sourceThreadId,
+    body: `${getMessageReplyPreview({ text: topic.title })} · ${source.title}`,
+  };
+}
+
 export type ThreadNotificationKind = "input" | "completion";
 
 export interface ThreadNotificationObservation {

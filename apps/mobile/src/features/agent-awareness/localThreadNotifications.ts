@@ -1,13 +1,16 @@
 import {
   createThreadNotificationGate,
+  replyTopicNotificationTarget,
   type ThreadNotificationKind,
   type ThreadNotificationObservation,
+  type ThreadNotificationTarget,
 } from "@t3tools/client-runtime/thread-notifications";
 import {
   presentThreadShell,
   resolveThreadStatus,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import { Discovery } from "@t3tools/client-runtime/relay";
 import type { EnvironmentId, OrchestrationV2ThreadShell, ThreadId } from "@t3tools/contracts";
@@ -34,6 +37,8 @@ import { errorsAndWarningsSuppressed } from "./notificationSuppression";
 
 type Notice = {
   readonly key: string;
+  /** The chat it opens, which differs from `key` for a reply topic. */
+  readonly path: string;
   readonly title: string;
   readonly body: string;
   readonly warning: boolean;
@@ -44,6 +49,8 @@ type ObservedThread = ThreadNotificationObservation & {
   readonly thread: EnvironmentThreadShell;
   readonly hidden: boolean;
   readonly warning: boolean;
+  /** Null for a thread that is never announced by itself. */
+  readonly target: ThreadNotificationTarget | null;
 };
 type Watched = { readonly stop: () => void; readonly states: Map<ThreadId, ObservedThread> };
 const toastListeners = new Set<() => void>();
@@ -81,7 +88,7 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
   let active = true;
   let badge = -1;
   let badgeWrite = Promise.resolve();
-  const localDeliveries = new Set<string>();
+  const localDeliveries = new Map<string, string>();
   const dismissNative = (path: string) => {
     localDeliveries.delete(path);
     void Promise.all([
@@ -110,15 +117,28 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
       states,
       AppState.currentState === "active" ? onScreen : null,
     );
-    const visible = new Set(states.filter((state) => !state.hidden).map((state) => state.key));
-    const retained = notices.filter((notice) => visible.has(notice.key));
+    const hiddenKeys = registry.get(environmentThreadShells.hiddenThreadKeysAtom);
+    const openable = new Set(
+      [...watched].flatMap(([environmentId, entry]) =>
+        [...entry.states.values()].flatMap(({ thread }) =>
+          thread.archivedAt === null &&
+          !hiddenKeys.has(threadKey({ environmentId, threadId: thread.id }))
+            ? [pathFor(environmentId, thread.id)]
+            : [],
+        ),
+      ),
+    );
+    const retained = notices.filter((notice) => openable.has(notice.path));
     if (retained.length !== notices.length) {
       notices = retained;
       for (const listener of toastListeners) listener();
     }
-    for (const path of localDeliveries) {
-      if (!visible.has(path) || (AppState.currentState === "active" && path === onScreen))
-        dismissNative(path);
+    for (const [key, path] of localDeliveries) {
+      if (
+        !openable.has(path) ||
+        (AppState.currentState === "active" && (key === onScreen || path === onScreen))
+      )
+        dismissNative(key);
     }
     if (!force && next === badge) return;
     badge = next;
@@ -133,15 +153,27 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
     state: ObservedThread,
     kind: ThreadNotificationKind,
   ) => {
+    const { target } = state;
+    if (
+      target === null ||
+      registry
+        .get(environmentThreadShells.hiddenThreadKeysAtom)
+        .has(threadKey({ environmentId, threadId: target.threadId }))
+    )
+      return;
     const preferences = AsyncResult.getOrElse(registry.get(mobilePreferencesAtom), () => null);
-    const path = pathFor(environmentId, state.thread.id);
+    const key = pathFor(environmentId, state.thread.id);
+    const path = pathFor(environmentId, target.threadId);
+    const isReply = key !== path;
     const delivery = mobileNotificationDelivery({
       foreground: AppState.currentState === "active",
-      onScreen: path === onScreen,
+      onScreen: key === onScreen || path === onScreen,
       inAppEnabled:
         preferences?.inAppNotificationsEnabled ??
         MOBILE_CLIENT_PREFERENCE_DEFAULTS.inAppNotificationsEnabled,
+      // T3 Connect publishes listed threads only, so it never announces a reply topic.
       cloudPush:
+        !isReply &&
         getAgentAwarenessRegistrationStatus() === "registered" &&
         Discovery.relayEnvironmentRegistration(
           registry.get(relayEnvironmentDiscovery.stateValueAtom),
@@ -151,17 +183,20 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
     });
     const translator = currentInterfaceTranslator();
     const title = translator.message(
-      kind === "completion"
-        ? "mobile.insights.notifications.completed"
-        : "mobile.insights.notifications.attention",
+      kind !== "completion"
+        ? "mobile.insights.notifications.attention"
+        : isReply
+          ? "mobile.insights.notifications.replyCompleted"
+          : "mobile.insights.notifications.completed",
     );
     if (delivery.toast) {
       notices = [
-        ...notices.filter((notice) => notice.key !== path),
+        ...notices.filter((notice) => notice.key !== key),
         {
-          key: path,
+          key,
+          path,
           title,
-          body: state.thread.title,
+          body: target.body,
           warning: state.warning,
           navigate: () => navigate(path),
         },
@@ -172,17 +207,17 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
       void Notifications.getPermissionsAsync()
         .then(async (permission) => {
           if (!active || !permission.granted) return;
-          localDeliveries.add(path);
+          localDeliveries.set(key, path);
           await Notifications.scheduleNotificationAsync({
-            identifier: `local:${path}`,
+            identifier: `local:${key}`,
             content: {
               title,
-              body: state.thread.title,
+              body: target.body,
               sound: "default",
               data: {
                 deepLink: path,
                 environmentId,
-                threadId: state.thread.id,
+                threadId: target.threadId,
                 source: "live-connection",
               },
             },
@@ -214,7 +249,7 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
       for (const raw of rawThreads) {
         const prior = states.get(raw.id);
         const request = requests.get(raw.id) ?? null;
-        const key = JSON.stringify([environmentId, raw.id]);
+        const key = threadKey({ environmentId, threadId: raw.id });
         keys.add(raw.id);
         if (
           prior?.raw === raw &&
@@ -235,14 +270,28 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
           status === "failed" ||
           status === "limited" ||
           (status === "ready" && thread.latestRun?.status === "failed");
+        const { messageReply } = raw;
         const needsInput =
-          failed || status === "input" || status === "approval" || status === "request";
+          failed ||
+          (messageReply === undefined &&
+            (status === "input" || status === "approval" || status === "request"));
         const settled = status === "ready" && thread.latestRun?.status === "completed";
         const at = Date.parse(thread.latestRun?.completedAt ?? "");
         const next: ObservedThread = {
           raw,
           thread,
           hidden: excluded,
+          target:
+            messageReply === undefined
+              ? excluded
+                ? null
+                : { threadId: thread.id, body: thread.title }
+              : thread.archivedAt === null
+                ? replyTopicNotificationTarget(
+                    { title: thread.title, messageReply },
+                    rawThreads.find(({ id }) => id === messageReply.sourceThreadId),
+                  )
+                : null,
           warning: failed,
           attention: needsInput ? `${thread.latestRun?.runId ?? ""}:${status}` : null,
           settled,
@@ -261,7 +310,7 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
       if (changes.length > 0 || removed) updateBadge();
       for (const [id, prior, next] of changes)
         gate.observe(id, prior, next, {
-          archived: next.hidden,
+          archived: next.target === null,
           quiet: next.raw.latestRunStopRequested === true,
         });
     };
@@ -306,6 +355,7 @@ export function installLocalThreadNotifications(navigate: (path: string) => void
     notices = notices.filter(
       (notice) =>
         notice.key !== onScreen &&
+        notice.path !== onScreen &&
         !(notice.warning && errorsAndWarningsSuppressed()) &&
         (preferences?.inAppNotificationsEnabled ??
           MOBILE_CLIENT_PREFERENCE_DEFAULTS.inAppNotificationsEnabled),

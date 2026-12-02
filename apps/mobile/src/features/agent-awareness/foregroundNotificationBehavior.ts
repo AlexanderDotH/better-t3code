@@ -16,13 +16,14 @@ const SUPPRESS: NotificationBehavior = {
   shouldSetBadge: false,
 };
 
+/** `bannerShown`: the in-app banner already announced this thread, so the system copy stays quiet. */
 export function foregroundNotificationBehavior(
   notification: Notification,
   deepLinkOnScreen: string | null,
-  inAppEnabled = true,
+  bannerShown = false,
 ): NotificationBehavior {
   const target = extractAgentNotificationDeepLink({ notification });
-  if (!inAppEnabled || (target !== null && target === deepLinkOnScreen)) {
+  if (bannerShown || (target !== null && target === deepLinkOnScreen)) {
     return SUPPRESS;
   }
   return SHOW;

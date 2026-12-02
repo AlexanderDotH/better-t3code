@@ -44,6 +44,31 @@ describe("mobile inline reply timeline", () => {
     expect(mergeReplyFeed([first, second, last], [inline])).toEqual([first, second, inline, last]);
   });
 
+  it("drops a repeated quote only while nothing separates the answers", () => {
+    const answer = (id: string, second: number) => {
+      const entry = message(id, second, child);
+      if (entry.type !== "message") throw new Error("Expected a message");
+      const replyTo = {
+        messageId: source,
+        replyTopicId: topic,
+        role: "user",
+        text: "Why?",
+      } as const;
+      return { ...entry, message: { ...entry.message, role: "assistant" as const, replyTo } };
+    };
+    const replies = [
+      answer("first", 1),
+      answer("second", 2),
+      answer("third", 3),
+      answer("fourth", 5),
+    ];
+    const merged = mergeReplyFeed([message("main", 4, parent)], replies);
+    expect(
+      merged.map((entry) => entry.type === "message" && entry.message.replyTo !== undefined),
+    ).toEqual([true, false, false, false, true]);
+    expect(mergeReplyFeed([], replies)[1]).toBe(merged[1]);
+  });
+
   it("opens an older quote in its owning thread from a parent or child timeline", () => {
     const topicThreads = [{ id: child, messageReply: reply }];
     const reference = { messageId: source, role: "assistant", text: "Earlier answer" } as const;

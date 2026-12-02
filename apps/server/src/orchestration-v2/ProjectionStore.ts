@@ -120,6 +120,8 @@ import {
 const INLINE_REPLY_PAGE_ROWS = 48;
 const INLINE_REPLY_PAGE_BYTES = 1_000_000;
 const INLINE_REPLY_REMOVE_ROWS = 128;
+// Clients show one line of it; the rest is room for markup the preview strips.
+const INLINE_REPLY_QUESTION_CHARS = 1_000;
 const InlineReplyCursor = Schema.fromJsonString(
   Schema.Tuple([Schema.String, ThreadId, NonNegativeInt, TurnItemId]),
 );
@@ -361,6 +363,7 @@ export interface ProjectionRecordFilter {
   readonly turnItemRunIds?: ReadonlyArray<RunId | null>;
   readonly turnItemNodeIds?: ReadonlyArray<NodeId>;
   readonly runIds?: ReadonlyArray<RunId>;
+  readonly runStatuses?: ReadonlyArray<OrchestrationV2Run["status"]>;
   readonly subagentIds?: ReadonlyArray<NodeId>;
   readonly subagentRunIds?: ReadonlyArray<RunId>;
   readonly nodeIds?: ReadonlyArray<NodeId>;
@@ -3385,6 +3388,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             FROM orchestration_v2_projection_runs
             WHERE thread_id = ${threadId}
               ${filter?.runIds === undefined ? sql`` : sql`AND run_id IN (SELECT value FROM json_each(${encodeIdList(filter.runIds)}))`}
+              ${filter?.runStatuses === undefined ? sql`` : sql`AND status IN (SELECT value FROM json_each(${encodeIdList(filter.runStatuses)}))`}
             ORDER BY ordinal ASC
           `
               : sql<PayloadRow>`
@@ -5762,6 +5766,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       readonly ordinal: number;
       readonly turn_item_id: string;
       readonly payload_json: string | null;
+      readonly question_id: string | null;
+      readonly question_text: string | null;
     }>`
       WITH children AS (
         SELECT child.thread_id, child.created_at,
@@ -5784,9 +5790,23 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
       SELECT selected.thread_id, selected.reply_topic_id, selected.created_at, selected.ordinal,
         selected.turn_item_id, CASE WHEN ROW_NUMBER() OVER newest = 1 OR
           SUM(length(CAST(item.payload_json AS BLOB))) OVER newest <= ${INLINE_REPLY_PAGE_BYTES}
-          THEN item.payload_json END AS payload_json
+          THEN item.payload_json END AS payload_json,
+        json_extract(question.payload_json, '$.messageId') AS question_id,
+        substr(json_extract(question.payload_json, '$.text'), 1, ${INLINE_REPLY_QUESTION_CHARS})
+          AS question_text
       FROM selected
       JOIN orchestration_v2_projection_turn_items AS item ON item.rowid = selected.item_rowid
+      LEFT JOIN orchestration_v2_projection_turn_items AS question
+        ON item.type = 'assistant_message' AND question.rowid = (
+          SELECT item.rowid FROM orchestration_v2_projection_turn_items AS item
+          LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
+          WHERE item.thread_id = selected.thread_id AND item.type = 'user_message'
+            AND item.ordinal < selected.ordinal
+            AND json_extract(item.payload_json, '$.createdBy') IS 'user'
+            AND ${visibleConversationRun}
+          ORDER BY item.ordinal DESC, item.turn_item_id DESC
+          LIMIT 1
+        )
       WINDOW newest AS (ORDER BY selected.created_at DESC, selected.thread_id DESC,
         selected.ordinal DESC, selected.turn_item_id DESC)
       ORDER BY selected.created_at DESC, selected.thread_id DESC, selected.ordinal DESC,
@@ -5804,16 +5824,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
         const item = projectTurnItemForWire(yield* decodeTurnItemPayload(record.payload_json));
         if (item.type !== "user_message" && item.type !== "assistant_message") return null;
         const threadId = ThreadId.make(record.thread_id);
+        const replyTopicId = SubagentId.make(record.reply_topic_id);
         const row: InlineReplyRow = {
           threadId,
-          replyTopicId: SubagentId.make(record.reply_topic_id),
+          replyTopicId,
           createdAt: record.created_at,
           row: {
             position: record.ordinal,
             visibility: "local",
             sourceThreadId: threadId,
             sourceItemId: item.id,
-            item,
+            // Topics interleave with the main chat, so an answer names the question it belongs to.
+            item:
+              item.type === "assistant_message" &&
+              item.replyTo === undefined &&
+              record.question_id !== null
+                ? {
+                    ...item,
+                    replyTo: {
+                      messageId: MessageId.make(record.question_id),
+                      replyTopicId,
+                      role: "user",
+                      text: record.question_text ?? "",
+                    },
+                  }
+                : item,
           },
         };
         const encodedBytes = Buffer.byteLength(yield* encodeInlineReplyRow(row), "utf8");
