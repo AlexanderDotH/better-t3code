@@ -457,7 +457,7 @@ export interface ChatComposerProps {
   isRevertingCheckpoint?: boolean;
   sendDisabledReason: string | null;
   isPreparingWorktree: boolean;
-  isCompacting: boolean;
+  canSteer: boolean;
   bannerItems: readonly ComposerBannerStackItem[];
   resumeCompactionTokens: number | null;
   keepFullHistory: boolean;
@@ -613,7 +613,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRevertingCheckpoint = false,
     sendDisabledReason: externalSendDisabledReason,
     isPreparingWorktree,
-    isCompacting,
+    canSteer,
     environmentUnavailable,
     activePendingApproval: incomingPendingApproval,
     pendingApprovals,
@@ -2244,7 +2244,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ) => {
     if (
       noProviderAvailable ||
-      voiceInput.active ||
+      voiceInput.isActive() ||
       ((showPlanFollowUpPrompt || showPlanAnalysisPanel) &&
         promptRef.current.trim().length === 0 &&
         planParallelismReview.status === "reviewing") ||
@@ -2288,7 +2288,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               running: phase === "running",
               alternateModifier: false,
               activeTurnDefault: followUpBehavior,
-              canSteer: !isCompacting,
+              canSteer,
             }),
           submissionIntent,
         );
@@ -2303,15 +2303,40 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const submitComposerStable = useStableCallback(submitComposer);
+  const submitDictatedMessage = useStableCallback((alternateModifier: boolean) => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    if (
+      pendingUserInputs.length > 0 ||
+      isSendBusy ||
+      projectSelectionRequired ||
+      environmentUnavailable !== null ||
+      (!promptRef.current.trim() && !composerDraftHasUserContent(draft))
+    )
+      return;
+    submitComposer(
+      undefined,
+      resolveComposerDispatchMode({
+        running: phase === "running",
+        alternateModifier,
+        activeTurnDefault: followUpBehavior,
+        canSteer,
+      }),
+    );
+  });
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
+    const alternateModifier = event.metaKey || event.ctrlKey;
+    if (voiceInput.state === "recording") {
+      void voiceInput.stop(() => submitDictatedMessage(alternateModifier));
+      return;
+    }
     submitComposer(
       event,
       resolveComposerDispatchMode({
         running: phase === "running",
-        alternateModifier: event.metaKey || event.ctrlKey,
+        alternateModifier,
         activeTurnDefault: followUpBehavior,
-        canSteer: !isCompacting,
+        canSteer,
       }),
     );
   };
@@ -2323,7 +2348,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         running: phase === "running",
         alternateModifier: false,
         activeTurnDefault: followUpBehavior,
-        canSteer: !isCompacting,
+        canSteer,
       }),
     );
   };
@@ -2382,7 +2407,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       sendShortcut: settings.sendShortcut,
       routeKind,
       phase,
-      isCompacting,
+      canSteer,
       followUpBehavior,
       isSoftwareKeyboardOpen,
       isLiteralPendingAnswer,
@@ -4069,7 +4094,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isRunning={phase === "running"}
                     canInterrupt={canInterrupt}
                     followUpBehavior={followUpBehavior}
-                    canSteer={!isCompacting}
+                    canSteer={canSteer}
                     alternateShortcutLabel={shortcutLabelForCommand(
                       keybindings,
                       "composer.sendAlternate",
@@ -4086,12 +4111,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       },
                     )}
                     showPlanFollowUpPrompt={
-                      pendingUserInputs.length === 0 && showPlanFollowUpPrompt
+                      !voiceInput.active && pendingUserInputs.length === 0 && showPlanFollowUpPrompt
                     }
                     promptHasText={prompt.trim().length > 0}
                     isSendBusy={
                       isSendBusy ||
-                      (voiceInput.active && !voiceInput.processing) ||
+                      voiceInput.state === "starting" ||
                       deepPlanImplementation?.pending === true
                     }
                     sendDisabledReason={
@@ -4110,7 +4135,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       projectSelectionRequired
                     }
                     isPreparingWorktree={isPreparingWorktree}
-                    hasSendableContent={composerSendState.hasSendableContent}
+                    hasSendableContent={voiceInput.active || composerSendState.hasSendableContent}
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport || isComposerResting}
                     isEditingQueuedMessage={isEditingQueuedMessage}
@@ -4119,7 +4144,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
                     onImplementPlan={handleImplementPlanPrimaryAction}
-                    showPlanImplementationActions={planActionsShown}
+                    showPlanImplementationActions={!voiceInput.active && planActionsShown}
                     planImplementationSuggestion={shownPlanSuggestion}
                     planParallelismReviewStatus={shownPlanReviewStatus}
                     planTone={deepPlanImplementation ? "deep-plan" : "plan"}
