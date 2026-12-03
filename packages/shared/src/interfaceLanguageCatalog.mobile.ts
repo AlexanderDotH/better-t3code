@@ -3433,6 +3433,26 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Workflows genehmigen",
     "Approuver les workflows",
   ],
+  "mobile.projects.hiddenFooter": [
+    "Hidden from the thread list on this device. Tap a project to show it again.",
+    "Auf diesem Gerät aus der Chatliste ausgeblendet. Tippe auf ein Projekt, um es wieder einzublenden.",
+    "Masqués de la liste des discussions sur cet appareil. Touchez un projet pour le réafficher.",
+  ],
+  "mobile.projects.hiddenEmpty": [
+    "No hidden projects. Hide one from its menu in the thread list or in Settings → Projects.",
+    "Keine ausgeblendeten Projekte. Blende eins über sein Menü in der Chatliste oder unter Einstellungen → Projekte aus.",
+    "Aucun projet masqué. Masquez-en un depuis son menu dans la liste ou dans Réglages → Projets.",
+  ],
+  "mobile.projects.showInList": [
+    "Show in thread list",
+    "In der Chatliste anzeigen",
+    "Afficher dans la liste des discussions",
+  ],
+  "mobile.projects.showInListDescription": [
+    "Turn off to hide the project and its threads on this device.",
+    "Ausschalten, um das Projekt und seine Chats auf diesem Gerät auszublenden.",
+    "Désactivez pour masquer le projet et ses discussions sur cet appareil.",
+  ],
   "mobile.ui.archiveProject": ["Archive project", "Projekt archivieren", "Archiver le projet"],
   "mobile.ui.archivedThread": ["Archived thread", "Archivierter Chat", "Discussion archivée"],
   "mobile.ui.arrangeThreads": ["Arrange threads", "Chats anordnen", "Organiser les discussions"],

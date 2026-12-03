@@ -9,6 +9,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu } from "../../components/ui/Menu";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { useSetProjectsHidden } from "../../state/hidden-projects";
 import { updateMobilePreferencesAtom } from "../../state/preferences";
 import { projectEnvironment } from "../../state/projects";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
@@ -43,6 +44,7 @@ function ProjectFolderHeader(props: {
   const settings = useSettingsEnvironmentFilter();
   const savePreferences = useAtomSet(updateMobilePreferencesAtom);
   const updateProject = useAtomCommand(projectEnvironment.update);
+  const setProjectsHidden = useSetProjectsHidden();
   const permitted = useEnvironmentsWithScope(group.projects, AuthOrchestrationOperateScope);
   const connected = new Set(useAtomValue(connectedEnvironmentIdsAtom));
   const configs = useAtomValue(environmentServerConfigsAtom);
@@ -75,6 +77,11 @@ function ProjectFolderHeader(props: {
       title: translator.message("sidebar.project.menu.copyPath"),
       image: "doc.on.doc",
     },
+    {
+      id: "hide",
+      title: translator.message("sidebar.project.menu.hide"),
+      image: "eye.slash",
+    },
   ];
   const onMenuAction = ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
     if (nativeEvent.event === "search") requestProjectContentSearch(group.project);
@@ -83,6 +90,7 @@ function ProjectFolderHeader(props: {
       settings.selectProject(group.scopeKey);
     }
     if (nativeEvent.event === "copy-path") copyTextWithHaptic(group.project.workspaceRoot);
+    if (nativeEvent.event === "hide") setProjectsHidden(group.projectRefs, true);
     if (nativeEvent.event === "pin")
       void (async () => {
         if (!canPin) return;

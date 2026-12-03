@@ -255,6 +255,44 @@ export function pickableProjectGroups<
   return [...open.filter((group) => group.pinned), ...open.filter((group) => !group.pinned)];
 }
 
+/**
+ * Splits projects by a device's hidden list. Lists drop hidden projects before grouping, so a
+ * group with one hidden checkout shows the others.
+ */
+export function partitionHiddenProjects<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(
+  projects: ReadonlyArray<TProject>,
+  hiddenProjectKeys: ReadonlyArray<string>,
+): { readonly listed: ReadonlyArray<TProject>; readonly hidden: ReadonlyArray<TProject> } {
+  if (hiddenProjectKeys.length === 0) return { listed: projects, hidden: [] };
+  const hiddenKeys = new Set(hiddenProjectKeys);
+  const listed: TProject[] = [];
+  const hidden: TProject[] = [];
+  for (const project of projects) {
+    const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    (hiddenKeys.has(key) ? hidden : listed).push(project);
+  }
+  return { listed, hidden };
+}
+
+export function areProjectsHidden(
+  hiddenProjectKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedProjectRef>,
+): boolean {
+  return refs.length > 0 && refs.every((ref) => hiddenProjectKeys.includes(scopedProjectKey(ref)));
+}
+
+export function withProjectsHidden(
+  hiddenProjectKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedProjectRef>,
+  hidden: boolean,
+): string[] {
+  const keys = new Set(refs.map(scopedProjectKey));
+  const others = hiddenProjectKeys.filter((key) => !keys.has(key));
+  return hidden ? [...others, ...keys] : others;
+}
+
 function projectFreshnessTime(project: EnvironmentProject): number {
   const updatedAtTime = Date.parse(project.updatedAt);
   if (Number.isFinite(updatedAtTime)) {

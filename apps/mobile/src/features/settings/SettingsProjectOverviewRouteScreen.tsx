@@ -19,6 +19,7 @@ import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { useProjectsByVisibility, useSetProjectsHidden } from "../../state/hidden-projects";
 import { projectEnvironment } from "../../state/projects";
 import { useThreadShells } from "../../state/entities";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -137,7 +138,7 @@ export function SettingsProjectOverviewRouteScreen() {
 
 function ProjectOverviewContent(props: {
   readonly members: readonly EnvironmentProject[];
-  /** Pin and archive belong to the whole project, even when the filter picks one machine. */
+  /** Pin, archive and hide belong to the whole project, even when the filter picks one machine. */
   readonly group: ProjectGroup;
   readonly connectedTargets: readonly SettingsTarget[];
   readonly environments: readonly SettingsTarget[];
@@ -157,6 +158,8 @@ function ProjectOverviewContent(props: {
   const [isSaving, setIsSaving] = useState(false);
   const threads = useThreadShells();
   const allMembers = props.group.members.map((member) => member.project);
+  const { hidden } = useProjectsByVisibility(allMembers);
+  const setProjectsHidden = useSetProjectsHidden();
   const removableEnvironments = useEnvironmentsWithScope(allMembers, AuthOrchestrationOperateScope);
   const canRemoveGroup = props.members.every((member) =>
     removableEnvironments.has(member.environmentId),
@@ -384,37 +387,46 @@ function ProjectOverviewContent(props: {
           target="SettingsProjectScripts"
         />
       </SettingsSection>
-      {canOrganize ? (
-        <SettingsSection title={translator.message("mobile.ui.organize")}>
-          <SettingsSwitchRow
-            icon="pin"
-            label={translator.message("mobile.thread.pin")}
-            subtitle={
-              offline
-                ? translator.message("mobile.ui.connectEveryMachineWithThisProjectTo")
-                : translator.message("mobile.ui.pinnedProjectsComeFirstInProjectPickers")
-            }
-            value={props.group.pinned}
-            disabled={isOrganizing || offline}
-            onValueChange={(pinned) => void organize({ pinned })}
-          />
-          <SettingsActionRow
-            icon="archivebox"
-            label={
-              props.group.archived
-                ? translator.message("mobile.ui.unarchiveProject")
-                : translator.message("mobile.ui.archiveProject")
-            }
-            description={
-              props.group.archived
-                ? translator.message("mobile.ui.hiddenFromProjectPickersThreadsAndFiles")
-                : translator.message("mobile.ui.hidesTheProjectFromProjectPickersThreads")
-            }
-            disabled={isOrganizing || offline}
-            onPress={() => void organize({ archived: !props.group.archived })}
-          />
-        </SettingsSection>
-      ) : null}
+      <SettingsSection title={translator.message("mobile.ui.organize")}>
+        <SettingsSwitchRow
+          icon="eye"
+          label={translator.message("mobile.projects.showInList")}
+          subtitle={translator.message("mobile.projects.showInListDescription")}
+          value={hidden.length < allMembers.length}
+          onValueChange={(shown) => setProjectsHidden(props.group.memberProjectRefs, !shown)}
+        />
+        {canOrganize ? (
+          <>
+            <SettingsSwitchRow
+              icon="pin"
+              label={translator.message("mobile.thread.pin")}
+              subtitle={
+                offline
+                  ? translator.message("mobile.ui.connectEveryMachineWithThisProjectTo")
+                  : translator.message("mobile.ui.pinnedProjectsComeFirstInProjectPickers")
+              }
+              value={props.group.pinned}
+              disabled={isOrganizing || offline}
+              onValueChange={(pinned) => void organize({ pinned })}
+            />
+            <SettingsActionRow
+              icon="archivebox"
+              label={
+                props.group.archived
+                  ? translator.message("mobile.ui.unarchiveProject")
+                  : translator.message("mobile.ui.archiveProject")
+              }
+              description={
+                props.group.archived
+                  ? translator.message("mobile.ui.hiddenFromProjectPickersThreadsAndFiles")
+                  : translator.message("mobile.ui.hidesTheProjectFromProjectPickersThreads")
+              }
+              disabled={isOrganizing || offline}
+              onPress={() => void organize({ archived: !props.group.archived })}
+            />
+          </>
+        ) : null}
+      </SettingsSection>
 
       <SettingsSection title={translator.message("mobile.ui.checkouts")}>
         {props.members.map((member, index) => {

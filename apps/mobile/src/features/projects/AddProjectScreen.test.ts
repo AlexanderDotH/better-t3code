@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   connectionStates: {} as Record<string, EnvironmentConnectionPhase>,
   newProjectsRoot: null as string | null,
   waitForProject: vi.fn(),
+  setProjectsHidden: vi.fn(),
   dispatch: vi.fn(),
   alert: vi.fn(),
   navigationState: undefined as NavigationState | undefined,
@@ -118,6 +119,9 @@ vi.mock("../../state/entities", () => ({
         },
       ],
     ]),
+}));
+vi.mock("../../state/hidden-projects", () => ({
+  useSetProjectsHidden: () => state.setProjectsHidden,
 }));
 vi.mock("../../state/use-remote-environment-registry", () => ({
   useRemoteEnvironmentRuntime: () => ({ connectionState: "connected" }),
@@ -520,6 +524,28 @@ describe("local project navigation", () => {
     expect(state.alert).toHaveBeenCalledExactlyOnceWith(
       "Project added",
       "The project was created but has not reached this device yet. It will appear in the project list once the connection catches up.",
+    );
+  });
+
+  it("lists a hidden project again when its folder is added again", async () => {
+    state.existingProjects = [
+      {
+        environmentId: "environment",
+        id: "existing",
+        title: "Existing",
+        workspaceRoot: "/tmp/t3-mobile-audit-fixture",
+      },
+    ];
+    try {
+      await setup().submit();
+    } finally {
+      state.existingProjects = [];
+    }
+
+    expect(state.projects).toEqual([]);
+    expect(state.setProjectsHidden).toHaveBeenCalledExactlyOnceWith(
+      [{ environmentId: "environment", projectId: "existing" }],
+      false,
     );
   });
 

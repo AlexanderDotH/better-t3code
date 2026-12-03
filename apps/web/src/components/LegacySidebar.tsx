@@ -207,12 +207,14 @@ import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, updateClientSettings } from "~/hooks/useSettings";
 import { useBetterT3DeviceFeature } from "~/hooks/useBetterT3Feature";
+import { useHideProject } from "~/hooks/useHiddenProjects";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
   deriveProjectGroupingOverrideKey,
   derivePhysicalProjectKey,
   getProjectOrderKey,
+  partitionHiddenProjects,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { SidebarThreadSummary } from "../types";
@@ -1877,6 +1879,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       );
     }
   };
+  const hideProject = useHideProject();
   const handleProjectButtonContextMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     suppressProjectClickForContextMenuRef.current = true;
@@ -1953,11 +1956,17 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           params: { projectKey: project.projectKey },
         });
       });
+      actionHandlers.set("hide", () => hideProject(project));
       const clicked = await api.contextMenu.show(
         [
           buildTargetedItem("rename", translator.message("sidebar.project.menu.rename")),
           buildTargetedItem("grouping", translator.message("sidebar.project.menu.group")),
           buildTargetedItem("copy-path", translator.message("sidebar.project.menu.copyPath")),
+          {
+            id: "hide",
+            label: translator.message("sidebar.project.menu.hide"),
+            icon: "eye-off",
+          },
           buildTargetedItem("delete", translator.message("sidebar.project.menu.remove"), {
             destructive: true,
           }),
@@ -3424,13 +3433,17 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
           <SidebarProjectList projects={olderProjects} {...sharedProjectListProps} />
         </SidebarOlderProjectsSection>
 
-        {projectsLength === 0 && (
+        {recentProjects.length + olderProjects.length === 0 && (
           <div
             className="px-2 pt-4 text-center text-secondary-label text-xs"
             role={shellsBootstrapped ? undefined : "status"}
           >
             {translator.message(
-              shellsBootstrapped ? "sidebar.project.noProjects" : "common.loading",
+              projectsLength > 0
+                ? "sidebar.project.allHidden"
+                : shellsBootstrapped
+                  ? "sidebar.project.noProjects"
+                  : "common.loading",
             )}
           </div>
         )}
@@ -3570,12 +3583,15 @@ export default function LegacySidebar() {
       ],
     });
   })();
+  // Reordering still writes the order of every project, hidden ones included.
+  const hiddenProjectKeys = useClientSettings((s) => s.sidebarHiddenProjects);
+  const { listed: listedProjects } = partitionHiddenProjects(orderedProjects, hiddenProjectKeys);
   // Build a mapping from physical project key → logical project key for
   // cross-environment grouping.  Projects that share a repositoryIdentity
   // canonicalKey are treated as one logical project in the sidebar.
   const physicalToLogicalKey = (() => {
     return buildPhysicalToLogicalProjectKeyMap({
-      projects: orderedProjects,
+      projects: listedProjects,
       settings: projectGroupingSettings,
       primaryEnvironmentId,
     });
@@ -3588,7 +3604,7 @@ export default function LegacySidebar() {
   );
   const sidebarProjects = (() => {
     return buildSidebarProjectSnapshots({
-      projects: orderedProjects,
+      projects: listedProjects,
       settings: projectGroupingSettings,
       primaryEnvironmentId,
       resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
@@ -4209,7 +4225,7 @@ export default function LegacySidebar() {
         suppressProjectClickAfterDragRef={suppressProjectClickAfterDragRef}
         suppressProjectClickForContextMenuRef={suppressProjectClickForContextMenuRef}
         attachProjectListAutoAnimateRef={attachProjectListAutoAnimateRef}
-        projectsLength={sidebarProjects.length}
+        projectsLength={projects.length}
       />
       <SidebarChromeFooter />
     </>

@@ -4,12 +4,15 @@ import { describe, expect, it } from "vite-plus/test";
 import type { EnvironmentProject } from "./models.ts";
 import { chooseLoadBalancedEnvironment } from "../load-balancing.ts";
 import {
+  areProjectsHidden,
   buildProjectGroups,
   deriveLogicalProjectKeyFromSettings,
   pickableProjectGroups,
   derivePhysicalProjectKey,
+  partitionHiddenProjects,
   resolveScratchProjectScopeKey,
   sortProjectsByGroupOrder,
+  withProjectsHidden,
   type ProjectGroupingSettings,
 } from "./projectGrouping.ts";
 
@@ -419,5 +422,32 @@ describe("sortProjectsByGroupOrder", () => {
       [{ memberProjectRefs: [ref("shared", remote)] }, { memberProjectRefs: [ref("shared")] }],
     );
     expect(sorted.map((entry) => entry.environmentId)).toEqual([remote, environmentId]);
+  });
+});
+
+describe("hidden projects", () => {
+  const remote = EnvironmentId.make("remote");
+  const local = makeProject("shared", "/work/t3code");
+  const other = makeProject("shared", "/work/t3code", { environmentId: remote });
+  const ref = (project: EnvironmentProject) => ({
+    environmentId: project.environmentId,
+    projectId: project.id,
+  });
+
+  it("hides one machine's checkout and keeps the rest of its group listed", () => {
+    const hiddenKeys = withProjectsHidden([], [ref(local)], true);
+    const { listed, hidden } = partitionHiddenProjects([local, other], hiddenKeys);
+    expect({ listed, hidden }).toEqual({ listed: [other], hidden: [local] });
+    expect(areProjectsHidden(hiddenKeys, [ref(local)])).toBe(true);
+    expect(areProjectsHidden(hiddenKeys, [ref(local), ref(other)])).toBe(false);
+  });
+
+  it("shows a hidden group again without touching other hidden projects", () => {
+    const unrelated = makeProject("unrelated", "/work/unrelated");
+    const onlyUnrelated = withProjectsHidden([], [ref(unrelated)], true);
+    const all = withProjectsHidden(onlyUnrelated, [ref(local), ref(other)], true);
+    expect(partitionHiddenProjects([local, other, unrelated], all).listed).toEqual([]);
+    expect(withProjectsHidden(all, [ref(local)], true)).toHaveLength(all.length);
+    expect(withProjectsHidden(all, [ref(local), ref(other)], false)).toEqual(onlyUnrelated);
   });
 });

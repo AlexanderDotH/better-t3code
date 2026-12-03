@@ -556,6 +556,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sort projects sidebar manual created recent"],
   },
   {
+    id: "hidden-projects",
+    title: "Hidden projects",
+    to: "/settings/general",
+    searchTerms: [
+      "hide show unhide restore bring back projects sidebar ausgeblendete Projekte einblenden projets masqués",
+    ],
+  },
+  {
     id: "snooze-options",
     title: "Snooze options",
     to: "/settings/threads",
