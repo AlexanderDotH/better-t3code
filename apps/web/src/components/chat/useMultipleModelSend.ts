@@ -19,7 +19,6 @@ import {
   type DraftId,
   useComposerDraftStore,
 } from "../../composerDraftStore";
-import type { ComposerHandleRef } from "../../composerHandleContext";
 import { releaseDraftAttachments } from "../../lib/attachmentUploadQueue";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -30,10 +29,10 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   boundAttachmentIds,
   type ComposerSendSnapshot,
-  type makeThreadErrorSetter,
   withMessageContext,
 } from "../ChatView.logic";
 import {
+  type ComposerSendView,
   draftFanoutSelectionsAtom,
   draftSendState,
   type MultipleModelTarget,
@@ -41,20 +40,14 @@ import {
   restoreComposerDraft,
   startFanoutThread,
 } from "./chatViewSend";
-import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 interface MultipleModelSendInput {
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
-  readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
   readonly composerDraftTarget: ComposerThreadTarget;
-  readonly composerRef: ComposerHandleRef;
-  readonly promptRef: { current: string };
   readonly runtimeMode: RuntimeMode;
   readonly startFromOrigin: boolean;
-  readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
-  readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
 }
 
 /**
@@ -66,15 +59,10 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const {
     environmentId,
     routeThreadKey,
-    currentRouteThreadKeyRef,
     draftId,
     composerDraftTarget,
-    composerRef,
-    promptRef,
     runtimeMode,
     startFromOrigin,
-    resetLocalDispatch,
-    setThreadError,
   } = input;
   const navigate = useNavigate();
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -85,40 +73,45 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
     draftSendState(routeThreadKey);
 
-  return async ({
-    threadId,
-    project,
-    branch,
-    selections,
-    targets,
-    sendSnapshot,
-    voiceFileReferences = [],
-    fetchMode,
-    createdAt,
-    attachmentsPromise,
-    usesAttachmentUploads,
-    readFileBlockReason,
-    buildOutgoingMessageContext,
-    isCurrentSend,
-  }: {
-    readonly threadId: ThreadId;
-    readonly project: EnvironmentProject;
-    readonly branch: string;
-    readonly selections: ReadonlyArray<ModelSelection>;
-    readonly targets: ReadonlyArray<MultipleModelTarget>;
-    readonly sendSnapshot: ComposerSendSnapshot;
-    readonly voiceFileReferences?: ReadonlyArray<VoiceFileReference>;
-    readonly fetchMode?: "repository-exploration";
-    readonly createdAt: string;
-    readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
-    readonly usesAttachmentUploads: boolean;
-    readonly readFileBlockReason: () => string | null;
-    readonly buildOutgoingMessageContext: (
-      attachmentIds: ReadonlyArray<string>,
-    ) => ReturnType<typeof buildMessageContext>;
-    /** False once a newer send from this composer started. */
-    readonly isCurrentSend: () => boolean;
-  }) => {
+  return async (
+    view: ComposerSendView,
+    {
+      threadId,
+      project,
+      branch,
+      selections,
+      targets,
+      sendSnapshot,
+      voiceFileReferences = [],
+      fetchMode,
+      createdAt,
+      attachmentsPromise,
+      usesAttachmentUploads,
+      readFileBlockReason,
+      buildOutgoingMessageContext,
+      isCurrentSend,
+    }: {
+      readonly threadId: ThreadId;
+      readonly project: EnvironmentProject;
+      readonly branch: string;
+      readonly selections: ReadonlyArray<ModelSelection>;
+      readonly targets: ReadonlyArray<MultipleModelTarget>;
+      readonly sendSnapshot: ComposerSendSnapshot;
+      readonly voiceFileReferences?: ReadonlyArray<VoiceFileReference>;
+      readonly fetchMode?: "repository-exploration";
+      readonly createdAt: string;
+      readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
+      readonly usesAttachmentUploads: boolean;
+      readonly readFileBlockReason: () => string | null;
+      readonly buildOutgoingMessageContext: (
+        attachmentIds: ReadonlyArray<string>,
+      ) => ReturnType<typeof buildMessageContext>;
+      /** False once a newer send from this composer started. */
+      readonly isCurrentSend: () => boolean;
+    },
+  ) => {
+    const { currentRouteThreadKeyRef, composerRef, promptRef, resetLocalDispatch, setThreadError } =
+      view;
     const { attachments: attachmentsSnapshot, messageText } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];
     let clearedDraft = false;

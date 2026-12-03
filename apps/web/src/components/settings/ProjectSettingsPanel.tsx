@@ -18,6 +18,7 @@ import { InfoIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { setProjectsHidden, useAreProjectsHidden } from "../../hooks/useHiddenProjects";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { releaseProjectDraftUploads } from "../../lib/composerDraftUploads";
 import { readLocalApi } from "../../localApi";
@@ -209,7 +210,7 @@ function ProjectDetail({
   hasOtherMembers,
 }: {
   group: SidebarProjectSnapshot;
-  /** Pin and archive belong to the whole project, even when one machine is picked. */
+  /** Pin, archive and hide belong to the whole project, even when one machine is picked. */
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
 }) {
@@ -281,6 +282,7 @@ function ProjectDetail({
   const canOrganize =
     allMembers.every((member) => editableIds.has(member.environmentId)) &&
     canOrganizeProjectGroup(allMembers);
+  const hiddenFromSidebar = useAreProjectsHidden(group.memberProjectRefs);
   const [isOrganizing, setIsOrganizing] = useState(false);
   const organize = async (input: ProjectGroupUpdate, failureTitle: string) => {
     setIsOrganizing(true);
@@ -636,6 +638,17 @@ function ProjectDetail({
               />
             </>
           ) : null}
+          <SettingsRow
+            title={translate("sidebar.project.showInSidebar")}
+            description={translate("sidebar.project.showInSidebarDescription")}
+            control={
+              <Switch
+                checked={!hiddenFromSidebar}
+                onCheckedChange={(checked) => setProjectsHidden(group.memberProjectRefs, !checked)}
+                aria-label={translate("sidebar.project.showInSidebar")}
+              />
+            }
+          />
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />

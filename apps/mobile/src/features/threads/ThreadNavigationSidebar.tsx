@@ -1,6 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 import { useAtomSet } from "@effect/atom-react";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { useProjectsByVisibility } from "../../state/hidden-projects";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { ProjectFolder } from "../home/ProjectFolder";
 import { ProjectOrderMenu } from "../home/ProjectOrderMenu";
@@ -234,16 +235,17 @@ function ThreadNavigationSidebarPane(
   const resolvedProjectKeys = options.selectedProjectKeys.map(
     (key) => resolveScratchProjectScopeKey(key, projects, groupingSettings) ?? key,
   );
+  const { listed: listedProjects, listedRefs } = useProjectsByVisibility(projects);
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes({
-        projects,
+        projects: listedProjects,
         environmentId: options.selectedEnvironmentId,
         projectGroupingMode: options.projectGroupingMode,
         projectGroupingOverrides: groupingSettings.sidebarProjectGroupingOverrides,
       }),
     [
-      projects,
+      listedProjects,
       options.selectedEnvironmentId,
       options.projectGroupingMode,
       groupingSettings.sidebarProjectGroupingOverrides,
@@ -274,12 +276,11 @@ function ThreadNavigationSidebarPane(
   );
   const selectedProjectScope = projectFilter.scopes.length === 1 ? projectFilter.scopes[0]! : null;
   const selectedProjectKeys = projectFilter.keys;
+  const listProjectRefs = projectFilter.projectRefs ?? listedRefs;
   const threadSearch = useThreadSearch(
     searchEnvironmentIds,
     props.searchQuery,
-    projectFilter.projectRefs === null
-      ? {}
-      : { projectIds: projectFilter.projectRefs.map((ref) => ref.projectId) },
+    listProjectRefs === null ? {} : { projectIds: listProjectRefs.map((ref) => ref.projectId) },
   );
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
@@ -341,7 +342,7 @@ function ThreadNavigationSidebarPane(
     threads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
-    projectRefs: projectFilter.projectRefs,
+    projectRefs: listProjectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,

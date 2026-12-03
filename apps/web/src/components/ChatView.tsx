@@ -3415,8 +3415,18 @@ export default function ChatView(props: ChatViewProps) {
       scheduleComposerFocus();
     },
   });
+  const sendBlockedReason = readOnlyDeepPlanReview
+    ? translate("chat.deepPlan.reviewReadOnly")
+    : harnessSendDisabledReason;
+  const canSteerActiveRun =
+    !isCompacting &&
+    canSteerComposerMode(
+      serverProjection && resolveActiveThreadRun(serverProjection),
+      composerMode,
+    );
   const { onSend: onSendStandard, isImprovingPrompt } = useComposerSend({
     environmentId,
+    threadId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     draftId,
@@ -3440,6 +3450,8 @@ export default function ChatView(props: ChatViewProps) {
     providerInstanceEntries,
     composerRef,
     composerDraftTarget,
+    sendBlockedReason,
+    canSteer: canSteerActiveRun,
     promptRef,
     composerImagesRef,
     composerFilesRef,
@@ -3490,14 +3502,9 @@ export default function ChatView(props: ChatViewProps) {
     persistThreadSettingsForNextTurn,
   });
   const onSend = (...args: Parameters<typeof onSendStandard>) => {
-    if (readOnlyDeepPlanReview || harnessSendDisabledReason) {
+    if (sendBlockedReason !== null) {
       args[0]?.preventDefault();
-      setThreadError(
-        activeThreadId,
-        readOnlyDeepPlanReview
-          ? translate("chat.deepPlan.reviewReadOnly")
-          : harnessSendDisabledReason,
-      );
+      setThreadError(activeThreadId, sendBlockedReason);
       return;
     }
     if (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTarget) {
@@ -4118,14 +4125,7 @@ export default function ChatView(props: ChatViewProps) {
                 }
                 projectSelectionRequired={isLocalDraftThread && activeProject === null}
                 phase={composerReplyTarget ? "ready" : phase}
-                canSteer={
-                  Boolean(composerReplyTarget) ||
-                  (!isCompacting &&
-                    canSteerComposerMode(
-                      serverProjection && resolveActiveThreadRun(serverProjection),
-                      composerMode,
-                    ))
-                }
+                canSteer={Boolean(composerReplyTarget) || canSteerActiveRun}
                 canInterrupt={!composerReplyTarget && canInterruptRunningThread}
                 replyError={messageReplies.error}
                 isSendBusy={

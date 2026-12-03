@@ -72,6 +72,10 @@ Install [GitLab CLI](https://gitlab.com/gitlab-org/cli), then sign in:
 glab auth login
 ```
 
+Sign in to each GitLab server you use, for example
+`glab auth login --hostname gitlab.example.com`. Until you do, T3 Code cannot show that server's
+merge requests.
+
 ### Bitbucket
 
 Open **Settings → Source control**, expand **Bitbucket**, and enter one of:

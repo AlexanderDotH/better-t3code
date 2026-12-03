@@ -27,7 +27,6 @@ import type {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { truncate } from "@t3tools/shared/String";
 import { useNavigate } from "@tanstack/react-router";
-import type { Dispatch, SetStateAction } from "react";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
@@ -37,16 +36,10 @@ import type { LatestProposedPlanState } from "../../session-logic";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
-import type { ChatMessage } from "../../types";
 import { stackedThreadToast, toastManager } from "../ui/toast";
-import {
-  formatOutgoingPrompt,
-  type makeThreadErrorSetter,
-  waitForStartedServerThread,
-} from "../ChatView.logic";
-import { draftSendState } from "./chatViewSend";
+import { formatOutgoingPrompt, waitForStartedServerThread } from "../ChatView.logic";
+import { type ComposerSendView, draftSendState } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
-import type { useTimelineFollow } from "./useTimelineFollow";
 
 type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
 
@@ -63,12 +56,12 @@ interface PlanSendBase {
   readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
 }
 
-interface PlanFollowUpSendInput extends PlanSendBase {
+interface PlanFollowUpSendInput extends Omit<
+  PlanSendBase,
+  "activeThread" | "composerRef" | "beginLocalDispatch" | "resetLocalDispatch"
+> {
   readonly runtimeMode: RuntimeMode;
   readonly localCheckoutBranchMismatch: { readonly currentBranch: string } | null;
-  readonly setOptimisticUserMessages: Dispatch<SetStateAction<ChatMessage[]>>;
-  readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
-  readonly anchorNewTurn: ReturnType<typeof useTimelineFollow>["anchorNewTurn"];
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: EnvironmentThreadShell["id"];
     createdAt: string;
@@ -86,18 +79,11 @@ export function usePlanFollowUpSend(input: PlanFollowUpSendInput) {
   const {
     environmentId,
     routeThreadKey,
-    activeThread,
     activeProposedPlan,
     isServerThread,
     isSendBusy,
-    composerRef,
-    beginLocalDispatch,
-    resetLocalDispatch,
     runtimeMode,
     localCheckoutBranchMismatch,
-    setOptimisticUserMessages,
-    setThreadError,
-    anchorNewTurn,
     persistThreadSettingsForNextTurn,
   } = input;
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
@@ -108,17 +94,28 @@ export function usePlanFollowUpSend(input: PlanFollowUpSendInput) {
   );
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
 
-  return async function submitPlanFollowUp({
-    text,
-    context,
-    interactionMode: nextInteractionMode,
-    fetchMode,
-  }: {
-    text: string;
-    context?: ReturnType<typeof buildMessageContext>;
-    interactionMode: "default" | "plan";
-    fetchMode?: "repository-exploration";
-  }) {
+  return async function submitPlanFollowUp(
+    {
+      activeThread,
+      composerRef,
+      beginLocalDispatch,
+      resetLocalDispatch,
+      setOptimisticUserMessages,
+      setThreadError,
+      anchorNewTurn,
+    }: ComposerSendView,
+    {
+      text,
+      context,
+      interactionMode: nextInteractionMode,
+      fetchMode,
+    }: {
+      text: string;
+      context?: ReturnType<typeof buildMessageContext>;
+      interactionMode: "default" | "plan";
+      fetchMode?: "repository-exploration";
+    },
+  ) {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||

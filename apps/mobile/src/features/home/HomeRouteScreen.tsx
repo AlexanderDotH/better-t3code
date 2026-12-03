@@ -30,6 +30,7 @@ import { HomeScreen } from "./HomeScreen";
 import { HomeHeader } from "./HomeHeader";
 import { useHomeListOptions } from "./home-list-options";
 import { useAtomValueWhileVisible, useHomeRouteVisible } from "./home-route-visibility";
+import { useProjectsByVisibility } from "../../state/hidden-projects";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { buildHomeProjectScopes } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
@@ -136,11 +137,12 @@ export function HomeRouteScreen() {
   const resolvedProjectKeys = listOptions.selectedProjectKeys.map(
     (key) => resolveScratchProjectScopeKey(key, projects, groupingSettings) ?? key,
   );
+  const { listed: listedProjects } = useProjectsByVisibility(projects);
   const projectFilterOptions = useMemo(
     () =>
       pickableProjectGroups(
         buildHomeProjectScopes({
-          projects,
+          projects: listedProjects,
           environmentId: selectedEnvironmentId,
           projectGroupingMode: listOptions.projectGroupingMode,
           projectGroupingOverrides: groupingSettings.sidebarProjectGroupingOverrides,
@@ -151,7 +153,7 @@ export function HomeRouteScreen() {
       })),
     [
       listOptions.projectGroupingMode,
-      projects,
+      listedProjects,
       selectedEnvironmentId,
       groupingSettings.sidebarProjectGroupingOverrides,
     ],

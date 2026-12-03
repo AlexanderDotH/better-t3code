@@ -113,6 +113,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
+  buildProjectGroups,
   pickableProjectGroups,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -135,6 +136,7 @@ import {
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useHideProject, useProjectsByVisibility } from "../hooks/useHiddenProjects";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { useTerminalFocus } from "../hooks/useTerminalFocus";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
@@ -161,7 +163,6 @@ import {
   useAllEnvironmentShellsBootstrapped,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
-  useProjects,
   useServerConfigs,
   useQuietThreadShells,
 } from "../state/entities";
@@ -1046,11 +1047,23 @@ function isOptimisticDropReleased(input: {
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
 function useSidebarLookups() {
   const translator = useInterfaceTranslator();
-  const projects = useProjects();
+  const { projects, listed: listedProjects, hidden: hiddenProjects } = useProjectsByVisibility();
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
-  const projectGroups = useSidebarProjectGroups();
+  const projectGroups = useSidebarProjectGroups(listedProjects);
+  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+  // New-thread pickers still offer hidden projects, so a click must count them as the shortcut does.
+  const newThreadProjectGroups = buildProjectGroups({
+    projects,
+    settings: projectGroupingSettings,
+    groupScratchProjects: true,
+  });
+  // Null when no project is hidden, so the usual list needs no filter.
+  const listedProjectKeys =
+    hiddenProjects.length === 0
+      ? null
+      : new Set(listedProjects.map((project) => `${project.environmentId}:${project.id}`));
   const environmentLabelById = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
@@ -1076,6 +1089,13 @@ function useSidebarLookups() {
   ];
   return {
     projects,
+    listedProjects,
+    listedProjectKeys,
+    projectGroupingSettings,
+    newThreadProjectGroupCounts: {
+      open: newThreadProjectGroups.filter((group) => !group.archived).length,
+      all: newThreadProjectGroups.length,
+    },
     serverConfigs,
     projectGroups,
     environmentLabelById,
@@ -1142,6 +1162,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const translator = useInterfaceTranslator();
   const {
     projects,
+    listedProjects,
+    listedProjectKeys,
+    projectGroupingSettings,
+    newThreadProjectGroupCounts,
     serverConfigs,
     projectGroups,
     environmentLabelById,
@@ -1158,7 +1182,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const {
     settleThread,
     unsettleThread,
@@ -1374,7 +1397,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
-    findThread: (key) => threads.find((candidate) => threadShellKey(candidate) === key),
+    // No scope lists a hidden project's thread, so opening one keeps the chosen scope.
+    findThread: (key) =>
+      threads.find(
+        (candidate) =>
+          threadShellKey(candidate) === key &&
+          (listedProjectKeys === null ||
+            listedProjectKeys.has(`${candidate.environmentId}:${candidate.projectId}`)),
+      ),
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
@@ -1427,14 +1457,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       projectScopeFilter.contains(item, query, (candidate) => candidate.label),
   });
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
-  const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const scopedProjectKeys =
+    (revealWidensScope ? null : chosenScopeProjectKeys) ?? listedProjectKeys;
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
-    scopedProjectGroups.length === 0
-      ? {}
-      : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
+    scopedProjectGroups.length > 0
+      ? {
+          projectIds: scopedProjectGroups.flatMap((project) =>
+            project.memberProjectRefs.map((projectRef) => projectRef.projectId),
+          ),
+        }
+      : listedProjectKeys === null
+        ? {}
+        : { projectIds: listedProjects.map((project) => project.id) },
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftIndicatorsEnabled = useBetterT3DeviceFeature("chat.draftIndicators");
@@ -1494,6 +1530,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       openProjectSettings(projectGroup);
     },
   );
+  const hideProject = useHideProject();
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     void handleNewThread(scopeProjectRef(group.environmentId, group.id));
@@ -1524,6 +1561,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ]
                 : []),
               {
+                id: "hide",
+                label: translator.message("sidebar.project.menu.hide"),
+                icon: "eye-off",
+              },
+              {
                 id: "project-settings",
                 label: translator.message("sidebar.project.menu.settings"),
                 icon: "settings",
@@ -1543,6 +1585,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "pin":
           case "unpin":
             setProjectGroupPinned(group, clicked.value === "pin");
+            return;
+          case "hide":
+            hideProject(group);
             return;
           case "project-settings":
             openProjectSettings(group);
@@ -2956,6 +3001,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
                       }
                     : null,
+                hideProjectLabel: threadProjectGroup?.displayName ?? null,
                 isPinned,
                 isSettled,
                 autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -3005,6 +3051,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : [threadProjectGroup.projectKey],
               );
             }
+            return;
+          case "hide-project":
+            if (threadProjectGroup) hideProject(threadProjectGroup);
             return;
           case "project-settings":
             if (threadProjectGroup)
@@ -3297,8 +3346,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       boringSidebarEnabled ||
       shouldCreateNewThreadInCurrentProject(
         event?.shiftKey ?? false,
-        scopeGroups.length,
-        projectGroups.length,
+        newThreadProjectGroupCounts.open,
+        newThreadProjectGroupCounts.all,
       )
     ) {
       if (isMobile) setOpenMobile(false);
@@ -3319,7 +3368,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const newThreadShortcutLabel =
     shortcutLabelForCommand(keybindings, "chat.new") ??
-    (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
+    (shouldCreateNewThreadInCurrentProject(
+      false,
+      newThreadProjectGroupCounts.open,
+      newThreadProjectGroupCounts.all,
+    )
       ? shortcutLabelForCommand(keybindings, "chat.newLocal")
       : undefined);
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
@@ -3531,8 +3584,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 !boringSidebarEnabled &&
                 !shouldCreateNewThreadInCurrentProject(
                   false,
-                  scopeGroups.length,
-                  projectGroups.length,
+                  newThreadProjectGroupCounts.open,
+                  newThreadProjectGroupCounts.all,
                 )
               }
               searchInputRef={threadSearchInputRef}
@@ -4049,6 +4102,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     {translator.message("sidebar.classic.addProject")}
                   </button>
                 </>
+              ) : projectGroups.length === 0 ? (
+                translator.message("sidebar.project.allHidden")
               ) : scopedProjectGroups.length > 1 ? (
                 translator.message("sidebar.thread.noThreadsInProjects")
               ) : scopedProjectGroups[0] ? (

@@ -638,6 +638,7 @@ describe("sanitizeMobilePreferences", () => {
       browserSearchEngine: "custom",
       browserCustomSearchUrl: "https://search.example/?q=%s",
       boringThreadListMultilineRows: true,
+      sidebarHiddenProjects: ["environment-1:project-1"],
     } as const;
     expect(sanitizeMobilePreferences(valid)).toEqual(valid);
     expect(
@@ -650,6 +651,7 @@ describe("sanitizeMobilePreferences", () => {
         diffColorScheme: "purple",
         browserSearchEngine: "invalid",
         browserCustomSearchUrl: 42,
+        sidebarHiddenProjects: "environment-1:project-1",
       } as unknown as Parameters<typeof sanitizeMobilePreferences>[0]),
     ).toEqual({});
   });

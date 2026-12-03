@@ -2202,16 +2202,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     draftTarget: composerDraftTarget,
     settings,
     draftText: prompt,
-    readSnapshot: () => ({ text: promptRef.current, cursor: composerCursor }),
-    applySnapshot: ({ text, cursor }) => {
-      const nextCursor = clampCollapsedComposerCursor(text, cursor);
-      onPromptChangeStable(
-        text,
-        nextCursor,
-        expandCollapsedComposerCursor(text, nextCursor),
-        false,
-        collectInlineContextIds(text),
-      );
+    surface: {
+      readCursor: () => composerCursor,
+      showsDraft: () => pendingUserInputs.length === 0,
+      applyText: (text, cursor) => {
+        const nextCursor = clampCollapsedComposerCursor(text, cursor);
+        onPromptChangeStable(
+          text,
+          nextCursor,
+          expandCollapsedComposerCursor(text, nextCursor),
+          false,
+          collectInlineContextIds(text),
+        );
+      },
+      submit: (alternateModifier) => submitDictatedMessage(alternateModifier),
     },
   });
   const onVoiceRecordingActiveChange = props.onVoiceRecordingActiveChange;
@@ -2303,7 +2307,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const submitComposerStable = useStableCallback(submitComposer);
-  const submitDictatedMessage = useStableCallback((alternateModifier: boolean) => {
+  const submitDictatedMessage = (alternateModifier: boolean) => {
     const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     if (
       pendingUserInputs.length > 0 ||
@@ -2322,12 +2326,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         canSteer,
       }),
     );
-  });
+  };
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const alternateModifier = event.metaKey || event.ctrlKey;
-    if (voiceInput.state === "recording") {
-      void voiceInput.stop(() => submitDictatedMessage(alternateModifier));
+    if (voiceInput.state === "recording" || voiceInput.processing) {
+      voiceInput.sendWhenDone(alternateModifier);
       return;
     }
     submitComposer(
@@ -4121,7 +4125,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     }
                     sendDisabledReason={
                       sendDisabledReason ??
-                      (voiceInput.processing
+                      (voiceInput.sendQueued
                         ? translate(
                             voiceInput.state === "interpreting"
                               ? "chat.composer.voiceInterpreting"

@@ -11,31 +11,26 @@ import {
   type SpeechStreamingAudioInput,
   type SpeechStreamingSessionInput,
 } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
 
-import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ComposerThreadTarget } from "../composerDraftStore";
+import type { ComposerDictationSurface } from "../lib/composerDictation";
 import { resolveAssemblyAiVoiceInputAvailability } from "../components/chat/voiceInputAvailability";
 import { toastManager } from "../components/ui/toast";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
-import {
-  useAssemblyAiDictation,
-  type AssemblyAiDictationDraftSnapshot,
-} from "./useAssemblyAiDictation";
+import { useAssemblyAiDictation } from "./useAssemblyAiDictation";
 
 export function useComposerVoiceInput(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId | null;
   readonly threadId: ThreadId | null;
-  readonly draftTarget: ScopedThreadRef | DraftId;
+  readonly draftTarget: ComposerThreadTarget;
   readonly settings: UnifiedSettings;
   readonly draftText: string;
-  readonly readSnapshot: () => Pick<AssemblyAiDictationDraftSnapshot, "text" | "cursor">;
-  readonly applySnapshot: (
-    snapshot: Pick<AssemblyAiDictationDraftSnapshot, "text" | "cursor">,
-  ) => void;
+  readonly surface: ComposerDictationSurface;
 }) {
   const config = useAtomValue(serverEnvironment.configValueAtom(input.environmentId));
   const apiKey = input.settings.speechTranscription.assemblyAi.apiKey;
@@ -90,22 +85,12 @@ export function useComposerVoiceInput(input: {
   const dictation = useAssemblyAiDictation({
     configured,
     draftText: input.draftText,
-    lifecycleKey:
-      typeof input.draftTarget === "string"
-        ? `draft:${input.draftTarget}`
-        : `thread:${input.draftTarget.environmentId}:${input.draftTarget.threadId}`,
-    getDraftSnapshot: () => ({
-      ...input.readSnapshot(),
-      references:
-        useComposerDraftStore.getState().getComposerDraft(input.draftTarget)?.voiceFileReferences ??
-        [],
-    }),
-    applyDraftSnapshot: (snapshot) => {
-      input.applySnapshot(snapshot);
-      useComposerDraftStore
-        .getState()
-        .setVoiceFileReferences(input.draftTarget, snapshot.references ?? []);
-    },
+    target: input.draftTarget,
+    chat:
+      input.threadId === null
+        ? input.draftTarget
+        : scopeThreadRef(input.environmentId, input.threadId),
+    ...input.surface,
     onNotice: ({ title, error }) =>
       toastManager.add({
         type: "error",

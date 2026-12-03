@@ -62,6 +62,21 @@ back. On mobile, both are in **Settings → Projects → Organize**.
 
 A project on several machines must have every machine connected to pin or archive it.
 
+## Hide a project from the sidebar
+
+Hide a project to take its folder and all of its threads out of the sidebar without changing the
+project. Right-click the project, or one of its threads, and choose **Hide project**. You can also
+use **Hide project from sidebar** in the command palette, or turn off **Show in sidebar** in
+**Settings → Projects**. On mobile, use the project's menu in the thread list, or
+**Settings → Projects → Organize**.
+
+To bring a project back, open **Settings → General → Hidden projects** and select **Show** next to
+it. Adding its folder again also brings it back.
+
+Each device keeps its own list of hidden projects. A hidden project's threads keep running and
+still notify you, and the project stays in the project pickers and the command palette. To remove
+it from the pickers instead, archive it.
+
 ## Worktree branch names
 
 In **Settings → Worktrees → Worktree branch naming**, choose a static prefix,

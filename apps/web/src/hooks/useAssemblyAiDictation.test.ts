@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  renderAssemblyAiDictationDraft,
-  resolveAssemblyAiDictationTranscript,
-  shouldCancelAssemblyAiDictation,
-} from "./useAssemblyAiDictation";
+import { renderAssemblyAiDictationDraft } from "@t3tools/client-runtime/assembly-ai";
+
+import { resolveComposerDictationTranscript } from "../lib/composerDictation";
+import { shouldCancelAssemblyAiDictation } from "./useAssemblyAiDictation";
 
 describe("renderAssemblyAiDictationDraft", () => {
   it("preserves the original draft byte-for-byte and adds exactly one separator when needed", () => {
@@ -21,10 +20,10 @@ describe("renderAssemblyAiDictationDraft", () => {
   });
 });
 
-describe("resolveAssemblyAiDictationTranscript", () => {
+describe("resolveComposerDictationTranscript", () => {
   it("returns the transformed final transcript", async () => {
     await expect(
-      resolveAssemblyAiDictationTranscript("gesprochene worte", async (transcript) =>
+      resolveComposerDictationTranscript("gesprochene worte", async (transcript) =>
         transcript.toUpperCase(),
       ),
     ).resolves.toEqual({ text: "GESPROCHENE WORTE", error: null });
@@ -34,7 +33,7 @@ describe("resolveAssemblyAiDictationTranscript", () => {
     const error = new Error("translation unavailable");
 
     await expect(
-      resolveAssemblyAiDictationTranscript("native words", async () => Promise.reject(error)),
+      resolveComposerDictationTranscript("native words", async () => Promise.reject(error)),
     ).resolves.toEqual({ text: "native words", error });
   });
 });

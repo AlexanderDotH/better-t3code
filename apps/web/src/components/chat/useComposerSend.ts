@@ -37,7 +37,6 @@ import {
   sendTitleFallbackLabels,
   snapshotComposerSend,
   withMessageContext,
-  makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import {
@@ -89,6 +88,14 @@ import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { newMessageId, newThreadId } from "~/lib/utils";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
+import { useOpenComposerChat } from "../../hooks/useOpenComposerChat";
+import {
+  composerDictationKey,
+  keepDetachedComposerDictationSend,
+  useComposerDictationStore,
+} from "../../lib/composerDictation";
+import { derivePhase } from "../../session-logic";
+import { getComposerSubmissionValidationMessage } from "./composerSubmission";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import {
   beginBackgroundDraftSubmissionByRef,
@@ -97,16 +104,12 @@ import {
   markPromotedDraftThreadByRef,
   restoreFailedDraftThread,
   composerDraftHasUserContent,
-  type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftThreadEnvMode,
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import {
-  filterTerminalContextsWithText,
-  type TerminalContextDraft,
-} from "../../lib/terminalContext";
+import { filterTerminalContextsWithText } from "../../lib/terminalContext";
 import { ensureInlineContextReferences } from "../../lib/composerContextReferences";
 import {
   buildMessageContext,
@@ -129,7 +132,10 @@ import {
 } from "./composerSend.logic";
 import { usePlanFollowUpSend } from "./useProposedPlanSend";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
+import {
+  type ComposerDispatchMode,
+  resolveComposerDispatchMode,
+} from "@t3tools/client-runtime/state/composer-dispatch";
 import {
   awaitAttachmentUploads,
   getUploadedAttachments,
@@ -148,33 +154,31 @@ import {
   threadContextsOutsideEnvironment,
 } from "@t3tools/shared/composerContextReferences";
 import {
+  type ComposerSendView,
   draftSendState,
   type MultipleModelTarget,
   resolveMultipleModelTargets,
   prepareTurnAttachments,
   restoreComposerDraft,
 } from "./chatViewSend";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { UnifiedSettings } from "@t3tools/contracts";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
-import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
-import type { ComposerHandleRef } from "../../composerHandleContext";
+import type { ChatComposerHandle } from "./ChatComposer";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { LatestProposedPlanState } from "../../session-logic";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
-import type { useLocalDispatchState } from "./useLocalDispatchState";
 import type { usePendingThreadRequests } from "./usePendingThreadRequests";
 import type { useQueuedRunEdit } from "./useQueuedRunEdit";
-import type { useTimelineFollow } from "./useTimelineFollow";
-import type { useWorktreeSetup } from "./useWorktreeSetup";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
+const NO_PENDING_APPROVALS: { readonly current: PendingThreadRequests["pendingApprovals"] } = {
+  current: [],
+};
+const noop = () => {};
 
 const selectPlanModeEnabled = (settings: UnifiedSettings) => settings.planModeEnabled;
 
@@ -188,17 +192,14 @@ function draftHasNonPromptContent(target: ComposerThreadTarget) {
 }
 
 type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
-type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
 type DraftEnvironmentRouting = ReturnType<typeof useDraftEnvironmentRouting>;
-type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
-interface ComposerSendInput {
+interface ComposerSendInput extends ComposerSendView {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
   readonly routeThreadKey: string;
-  readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly draftId: DraftId | null;
   readonly draftThread: DraftSessionState | null;
-  readonly activeThread: EnvironmentThreadShell | undefined;
   readonly activeThreadKey: string | null;
   readonly activeThreadBranch: string | null;
   readonly activeProject: EnvironmentProject | null;
@@ -208,7 +209,6 @@ interface ComposerSendInput {
   readonly isServerThread: boolean;
   readonly isLocalDraftThread: boolean;
   readonly isGitRepo: boolean;
-  readonly phase: SessionPhase;
   readonly runtimeMode: RuntimeMode;
   readonly sendEnvMode: DraftThreadEnvMode;
   readonly startFromOrigin: boolean;
@@ -218,12 +218,10 @@ interface ComposerSendInput {
   } | null;
   readonly logicalProjectEnvironments: ReturnType<typeof useLogicalProjectEnvironments>;
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
-  readonly composerRef: ComposerHandleRef;
   readonly composerDraftTarget: ComposerThreadTarget;
-  readonly promptRef: { current: string };
-  readonly composerImagesRef: { current: ComposerImageAttachment[] };
-  readonly composerFilesRef: { current: ComposerFileAttachment[] };
-  readonly composerTerminalContextsRef: { current: TerminalContextDraft[] };
+  /** Blocks every send from this chat, such as while its history syncs. */
+  readonly sendBlockedReason: string | null;
+  readonly canSteer: boolean;
   readonly feedbackUploadsInFlightRef: { readonly current: Set<string> };
   readonly queuedRunEdit: ReturnType<typeof useQueuedRunEdit>;
   readonly isRevertingCheckpoint: boolean;
@@ -231,7 +229,6 @@ interface ComposerSendInput {
   readonly activeEnvironmentUnavailable: boolean;
   readonly isSendBusy: boolean;
   readonly sendQueuesBehindSetup: boolean;
-  readonly isDraftHeroState: boolean;
   readonly panelAnimationsActive: boolean;
   readonly panelAnimationDurationMs: number;
   readonly keepFullHistory: boolean;
@@ -245,16 +242,9 @@ interface ComposerSendInput {
   readonly readPendingEnvironmentChange: DraftEnvironmentRouting["readPendingEnvironmentChange"];
   readonly pendingApprovals: PendingThreadRequests["pendingApprovals"];
   readonly respondingRequestIds: PendingThreadRequests["respondingRequestIds"];
-  readonly activePendingProgress: PendingThreadRequests["activePendingProgress"];
   readonly onAdvanceActivePendingUserInput: PendingThreadRequests["onAdvanceActivePendingUserInput"];
   readonly onRespondToApproval: PendingThreadRequests["onRespondToApproval"];
-  readonly beginLocalDispatch: LocalDispatchState["beginLocalDispatch"];
-  readonly resetLocalDispatch: LocalDispatchState["resetLocalDispatch"];
-  readonly beginWorktreeSetup: ReturnType<typeof useWorktreeSetup>["begin"];
   readonly captureDraftHeroComposerRect: () => void;
-  readonly setDockedDraftHeroThreadKey: Dispatch<SetStateAction<string | null>>;
-  readonly setSetupQueueSendThreadKey: Dispatch<SetStateAction<string | null>>;
-  readonly setOptimisticUserMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   /** Takes ownership of, and later releases, an optimistic message's blob previews. */
   readonly optimisticBlobPreviews: {
     readonly track: (message: ChatMessage) => void;
@@ -263,9 +253,7 @@ interface ComposerSendInput {
   readonly setFeedbackSubmissionsByThreadKey: Dispatch<
     SetStateAction<Record<string, ReadonlyArray<CodexFeedbackSubmission>>>
   >;
-  readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
   readonly setKeepFullHistory: (threadKey: string, keep: boolean) => void;
-  readonly anchorNewTurn: TimelineFollow["anchorNewTurn"];
   readonly acknowledgeActiveThreadWoke: () => void;
   readonly handleInteractionModeChange: (mode: import("@t3tools/contracts").ComposerMode) => void;
   /** Resolves true once the side chat started and got the prompt. */
@@ -291,11 +279,10 @@ interface ComposerSendInput {
 export function useComposerSend(input: ComposerSendInput) {
   const {
     environmentId,
+    threadId,
     routeThreadKey,
-    currentRouteThreadKeyRef,
     draftId,
     draftThread,
-    activeThread,
     activeThreadKey,
     activeThreadBranch,
     activeProject,
@@ -305,19 +292,15 @@ export function useComposerSend(input: ComposerSendInput) {
     isServerThread,
     isLocalDraftThread,
     isGitRepo,
-    phase,
     runtimeMode,
     sendEnvMode,
     startFromOrigin,
     localCheckoutBranchMismatch,
     logicalProjectEnvironments,
     providerInstanceEntries,
-    composerRef,
     composerDraftTarget,
-    promptRef,
-    composerImagesRef,
-    composerFilesRef,
-    composerTerminalContextsRef,
+    sendBlockedReason,
+    canSteer,
     feedbackUploadsInFlightRef,
     queuedRunEdit,
     isRevertingCheckpoint,
@@ -325,7 +308,6 @@ export function useComposerSend(input: ComposerSendInput) {
     activeEnvironmentUnavailable,
     isSendBusy,
     sendQueuesBehindSetup,
-    isDraftHeroState,
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
@@ -338,21 +320,12 @@ export function useComposerSend(input: ComposerSendInput) {
     readPendingEnvironmentChange,
     pendingApprovals,
     respondingRequestIds,
-    activePendingProgress,
     onAdvanceActivePendingUserInput,
     onRespondToApproval: onRespondToApprovalStable,
-    beginLocalDispatch,
-    resetLocalDispatch,
-    beginWorktreeSetup,
     captureDraftHeroComposerRect,
-    setDockedDraftHeroThreadKey,
-    setSetupQueueSendThreadKey,
-    setOptimisticUserMessages,
     optimisticBlobPreviews,
     setFeedbackSubmissionsByThreadKey,
-    setThreadError,
     setKeepFullHistory,
-    anchorNewTurn,
     acknowledgeActiveThreadWoke,
     handleInteractionModeChange,
     onSideChat,
@@ -364,6 +337,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
+  const openChat = useOpenComposerChat();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const planModeEnabled = useEnvironmentSettings(environmentId, selectPlanModeEnabled);
   const improvePrompt = useAtomCommand(serverEnvironment.improvePrompt, { reportFailure: false });
@@ -399,47 +373,38 @@ export function useComposerSend(input: ComposerSendInput) {
   const sendToMultipleModels = useMultipleModelSend({
     environmentId,
     routeThreadKey,
-    currentRouteThreadKeyRef,
     draftId,
     composerDraftTarget,
-    composerRef,
-    promptRef,
     runtimeMode,
     startFromOrigin,
-    resetLocalDispatch,
-    setThreadError,
   });
   const submitPlanFollowUp = usePlanFollowUpSend({
     environmentId,
     routeThreadKey,
-    activeThread,
     activeThreadBranch,
     activeProposedPlan,
     isServerThread,
     isSendBusy,
-    composerRef,
-    beginLocalDispatch,
-    resetLocalDispatch,
     runtimeMode,
     localCheckoutBranchMismatch,
-    setOptimisticUserMessages,
-    setThreadError,
-    anchorNewTurn,
     persistThreadSettingsForNextTurn,
   });
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
-  const composerSendGenerationRef = useRef(0);
+  const shownSendGenerationRef = useRef(0);
   const environmentUnavailableSendToastSlotRef = useRef(0);
   // A send awaits uploads before it declines, so it reads the approvals pending by then.
-  const pendingApprovalsRef = useRef(pendingApprovals);
+  const shownPendingApprovalsRef = useRef(pendingApprovals);
   const respondingRequestIdsRef = useRef(respondingRequestIds);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mirrors approvals into refs that an async send reads after awaiting uploads
   useLayoutEffect(() => {
-    pendingApprovalsRef.current = pendingApprovals;
+    shownPendingApprovalsRef.current = pendingApprovals;
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
-  const onSend = async (
+  const send = async (
+    view: ComposerSendView,
+    /** The chat was left before this message was final, so nothing on screen belongs to it. */
+    detached: boolean,
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
     submissionIntent: ComposerSubmissionIntent = "foreground",
@@ -449,6 +414,28 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    const {
+      composerRef,
+      promptRef,
+      composerImagesRef,
+      composerFilesRef,
+      composerTerminalContextsRef,
+      currentRouteThreadKeyRef,
+      activeThread,
+      phase,
+      isDraftHeroState,
+      activePendingProgress,
+      beginLocalDispatch,
+      resetLocalDispatch,
+      beginWorktreeSetup,
+      setDockedDraftHeroThreadKey,
+      setSetupQueueSendThreadKey,
+      setOptimisticUserMessages,
+      setThreadError,
+      anchorNewTurn,
+    } = view;
+    const pendingApprovalsRef = detached ? NO_PENDING_APPROVALS : shownPendingApprovalsRef;
+    const composerSendGenerationRef = detached ? { current: 0 } : shownSendGenerationRef;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     const promptAtSend = promptRef.current;
@@ -897,7 +884,7 @@ export function useComposerSend(input: ComposerSendInput) {
       promptRef.current = "";
       clearComposerDraftContent(composerDraftTarget);
       composerRef.current?.resetCursorState();
-      const followUpSent = await submitPlanFollowUp({
+      const followUpSent = await submitPlanFollowUp(view, {
         text: followUpText,
         context: buildMessageContext({
           terminalContexts: sendableComposerTerminalContexts,
@@ -1050,7 +1037,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const isPreparationCurrent = () => {
       if (
         composerSendGenerationRef.current !== preparationGeneration ||
-        currentRouteThreadKeyRef.current !== routeThreadKey ||
+        (!detached && currentRouteThreadKeyRef.current !== routeThreadKey) ||
         !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
       )
         return false;
@@ -1060,6 +1047,7 @@ export function useComposerSend(input: ComposerSendInput) {
         draftBeforePreparation
       )
         return false;
+      if (detached) return true;
       const current = composerRef.current?.getSendContext();
       if (
         !current ||
@@ -1427,7 +1415,7 @@ export function useComposerSend(input: ComposerSendInput) {
       usesAttachmentUploads: turnUsesAttachmentUploads,
     });
     if (multipleModelSelections !== null) {
-      await sendToMultipleModels({
+      await sendToMultipleModels(view, {
         threadId: threadIdForSend,
         project: activeProject,
         branch: activeThreadBranch!,
@@ -1783,6 +1771,7 @@ export function useComposerSend(input: ComposerSendInput) {
           error instanceof Error ? error.message : "Failed to send message.",
         );
         if (
+          !detached &&
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
         ) {
@@ -1814,6 +1803,131 @@ export function useComposerSend(input: ComposerSendInput) {
       if (!sendQueuesBehindSetup) resetLocalDispatch();
     }
   };
+
+  const onSend = (
+    e?: { preventDefault: () => void },
+    dispatchMode?: ComposerDispatchMode,
+    submissionIntent?: ComposerSubmissionIntent,
+    directAnnotation?: {
+      annotation: PreviewAnnotationPayload;
+      image: ComposerImageAttachment | null;
+    },
+  ) => send(input, false, e, dispatchMode, submissionIntent, directAnnotation);
+
+  const sendDetached = async (
+    composer: Pick<ChatComposerHandle, "hasPendingAttachments">,
+    shownContext: ReturnType<ChatComposerHandle["getSendContext"]>,
+    alternateModifier: boolean,
+  ) => {
+    const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+    if (!composerDraftHasUserContent(draft) || !draft) return;
+    const shell = isServerThread ? readThreadShell(scopeThreadRef(environmentId, threadId)) : null;
+    const phase = shell ? derivePhase(shell.runtime) : input.phase;
+    const promptRef = { current: draft.prompt };
+    let error = sendBlockedReason;
+    if (
+      error === null &&
+      !composer.hasPendingAttachments() &&
+      !queuedRunEdit.isEditing &&
+      !draft.replyTarget &&
+      // These open something in the chat instead of sending a message.
+      !isUsageLimitsCommand(draft.prompt) &&
+      !parseSideChatCommand(draft.prompt) &&
+      (!isServerThread || (shell !== null && !shell.hasPendingUserInput))
+    ) {
+      const sendContext = {
+        ...shownContext,
+        prompt: draft.prompt,
+        images: draft.images,
+        files: draft.files,
+        terminalContexts: draft.terminalContexts,
+        previewAnnotations: draft.previewAnnotations,
+        reviewComments: draft.reviewComments,
+        threadContexts: draft.threadContexts,
+        environmentContexts: draft.environmentContexts,
+      };
+      await send(
+        {
+          composerRef: {
+            current: {
+              getSendContext: () => sendContext,
+              validateProviderInput: (providerInput) => {
+                const message = getComposerSubmissionValidationMessage({
+                  prompt: promptRef.current,
+                  providerInput,
+                  submissionTarget: "provider-turn",
+                });
+                error = message;
+                return message === null;
+              },
+              resetCursorState: noop,
+              hasPendingAttachments: composer.hasPendingAttachments,
+            },
+          },
+          promptRef,
+          composerImagesRef: { current: [...draft.images] },
+          composerFilesRef: { current: [...draft.files] },
+          composerTerminalContextsRef: { current: [...draft.terminalContexts] },
+          currentRouteThreadKeyRef: { current: null },
+          activeThread: shell ?? input.activeThread,
+          phase,
+          isDraftHeroState: false,
+          activePendingProgress: null,
+          beginLocalDispatch: noop,
+          resetLocalDispatch: noop,
+          beginWorktreeSetup: noop,
+          setDockedDraftHeroThreadKey: noop,
+          setSetupQueueSendThreadKey: noop,
+          setOptimisticUserMessages: noop,
+          setThreadError: (targetThreadId, message) => {
+            error = message;
+            input.setThreadError(targetThreadId, message);
+          },
+          anchorNewTurn: noop,
+        },
+        true,
+        undefined,
+        resolveComposerDispatchMode({
+          running: phase === "running",
+          alternateModifier,
+          activeTurnDefault: getClientSettings().followUpBehavior,
+          canSteer,
+        }),
+      );
+      // A sent message empties its prompt.
+      if (error === null && promptRef.current === "") return;
+    }
+    const notSentToastId = toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: translate("chat.composer.voiceMessageNotSent"),
+        description: error ?? translate("chat.composer.voiceMessageKept"),
+        timeout: 0,
+        actionProps: {
+          children: translate("common.open"),
+          onClick: () => {
+            toastManager.close(notSentToastId);
+            openChat(draftId ?? scopeThreadRef(environmentId, threadId));
+          },
+        },
+      }),
+    );
+  };
+
+  const dictationKey = composerDictationKey(composerDraftTarget);
+  const dictatedSendQueued = useComposerDictationStore(
+    (store) => store.views[dictationKey]?.sendQueued === true,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the module-level dictation this commit's send, which it runs if the chat is left before the text is final
+  useLayoutEffect(() => {
+    const composer = input.composerRef.current;
+    if (!dictatedSendQueued || threadDetailLoading || !composer) return;
+    const shownContext = composer.getSendContext();
+    keepDetachedComposerDictationSend(
+      dictationKey,
+      (alternateModifier) => void sendDetached(composer, shownContext, alternateModifier),
+    );
+  });
 
   return { onSend, isImprovingPrompt: promptPreparation?.routeThreadKey === routeThreadKey };
 }

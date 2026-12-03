@@ -125,6 +125,8 @@ const SETTINGS_SEARCH_TERMS = {
   SettingsOrganization: [
     "project grouping",
     "group projects",
+    "hidden projects",
+    "show hidden project",
     "organization",
     "sidebar",
     "working section",

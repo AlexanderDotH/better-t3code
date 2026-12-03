@@ -198,10 +198,15 @@ and add an AssemblyAI key. On mobile, configure AssemblyAI under **Settings → 
 Start the microphone in the composer to see the live transcript. After you stop, AssemblyAI cleans
 up the whole dictation, including corrections you made after a pause. It removes filler, repetition,
 retracted statements, and unrelated digressions while preserving requirements, details, and negations.
-Choose **Send** during recording to finish dictation, apply the configured processing and send the
-result. To review or edit the transcript first, stop the recording on its own. **Restore original**
-returns the dictated section to its uncleaned transcript. Canceling restores the draft you had before
-recording, including while processing is underway. Errors retain the original transcript.
+Choose **Send** during recording or processing to finish dictation, apply the configured processing
+and send the result. To review or edit the transcript first, stop the recording on its own.
+**Restore original** returns the dictated section to its uncleaned transcript. Canceling restores the
+draft you had before recording, including while processing is underway. Errors retain the original
+transcript.
+
+On web and desktop, dictation belongs to the chat where you started it and continues when you open
+another one. A message you already sent still goes out. While the microphone is on, a notice lets you
+stop it or return to that chat. Starting dictation in another chat finishes the first one.
 
 Voice input prefers the device's built-in microphone when it can identify one, so Bluetooth
 headphones can keep playing music in their high-quality mode. Speak toward the computer or phone.
