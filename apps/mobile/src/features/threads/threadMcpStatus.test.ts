@@ -8,20 +8,33 @@ import {
 import { expect, it } from "vite-plus/test";
 import { selectThreadMcpContext, threadMcpStatus } from "./threadMcpStatus";
 
-it("keeps unknown tool inventory distinct from zero and flags auth and setup failures", () => {
+it("counts tools only for confirmed user connections and keeps unknown inventories distinct from zero", () => {
   expect(
     threadMcpStatus([
-      { state: "connected", authState: "none", toolCount: 0 },
-      { state: "failed", authState: "required", toolCount: undefined },
-      { state: "setup-required", authState: "none", toolCount: 2 },
+      { source: "provider-native", state: "connected", authState: "none", toolCount: 0 },
+      { source: "t3-managed", state: "failed", authState: "required", toolCount: undefined },
+      { source: "t3-managed", state: "setup-required", authState: "none", toolCount: 2 },
     ]),
-  ).toEqual({ connected: 1, attention: 2, tools: null });
+  ).toEqual({ connected: 1, attention: 2, tools: 0 });
   expect(
     threadMcpStatus([
-      { state: "disabled", authState: "none", toolCount: 0 },
-      { state: "connected", authState: "authenticated", toolCount: 3 },
+      { source: "t3-managed", state: "disabled", authState: "none", toolCount: 99 },
+      { source: "t3-built-in", state: "connected", authState: "none", toolCount: 200 },
+      { source: "provider-native", state: "connected", authState: "authenticated", toolCount: 3 },
     ]),
   ).toEqual({ connected: 1, attention: 0, tools: 3 });
+  expect(
+    threadMcpStatus([
+      { source: "provider-native", state: "unknown", authState: "unknown", toolCount: 430 },
+      { source: "t3-managed", state: "stale", authState: "unknown", toolCount: 0 },
+    ]),
+  ).toEqual({ connected: 0, attention: 1, tools: null });
+  expect(
+    threadMcpStatus([
+      { source: "t3-managed", state: "connected", authState: "unknown" },
+      { source: "provider-native", state: "connected", authState: "required", toolCount: 12 },
+    ]),
+  ).toEqual({ connected: 1, attention: 1, tools: null });
 });
 
 it("selects only this thread's current session and falls back to its latest ended session", () => {

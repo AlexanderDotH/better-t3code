@@ -122,6 +122,43 @@ it.effect("always grants pull-requests and gates browser and device access indep
   }),
 );
 
+it.effect("gives vault threads a script token that only reaches the vault read route", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const withoutVault = yield* registry.issue({
+      threadId: ThreadId.make("thread-no-vault"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(),
+    });
+    expect(withoutVault.config.agentEnvironment).toBeUndefined();
+
+    const threadId = ThreadId.make("thread-vault");
+    const issued = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(["vault"]),
+    });
+    expect(issued.config.agentEnvironment?.T3_VAULT_URL).toBe(
+      "http://127.0.0.1:43123/internal/vault/read",
+    );
+    const scriptToken = issued.config.agentEnvironment?.T3_VAULT_TOKEN ?? "";
+    const script = yield* registry.resolve(scriptToken);
+    expect(script?.thread).toEqual({
+      threadId,
+      providerSessionId: issued.config.providerSessionId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      subagent: false,
+    });
+    expect(script?.capabilities).toEqual(new Set(["vault-script"]));
+
+    yield* registry.bindDeepPlan(threadId, undefined, { workspaceWriteEnabled: true });
+    expect((yield* registry.resolve(scriptToken))?.capabilities).toEqual(new Set(["vault-script"]));
+
+    yield* registry.revokeProviderSession(issued.config.providerSessionId);
+    expect(yield* registry.resolve(scriptToken)).toBeUndefined();
+  }),
+);
+
 // regression: #3114 use bound host for MCP endpoint
 it.effect("builds MCP endpoints from the bound server host", () =>
   Effect.gen(function* () {
@@ -284,7 +321,12 @@ it.effect("keeps reviewer grants scoped to their thread and denies workspace wri
     expect(denied.reason).toBe("credential_not_authorized");
     yield* registry.revokeThread(runThreadId);
     expect(yield* registry.resolve(token)).toBeDefined();
-    yield* registry.bindDeepPlan(workerThreadId, undefined);
+    yield* registry.bindDeepPlan(workerThreadId, undefined, {
+      interactionMode: "chat",
+      workspaceWriteEnabled: false,
+    });
+    expect((yield* registry.resolve(token))?.thread.interactionMode).toBe("chat");
+    expect((yield* registry.resolve(token))?.capabilities.has("workspace-write")).toBe(false);
     expect((yield* registry.resolve(token))?.capabilities.has("deep-plan")).toBe(false);
     yield* registry.revokeThread(workerThreadId);
     expect(yield* registry.resolve(token)).toBeUndefined();

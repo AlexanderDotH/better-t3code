@@ -70,6 +70,8 @@ import {
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
+  EyeIcon,
+  EyeOffIcon,
   PinIcon,
   PinOffIcon,
   SquarePenIcon,
@@ -125,6 +127,11 @@ import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
 import { useNewProject } from "../hooks/useNewProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
+import {
+  setProjectsHidden,
+  useAreProjectsHidden,
+  useHideProject,
+} from "../hooks/useHiddenProjects";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
   useEnvironmentProviders,
@@ -259,6 +266,7 @@ import { ComposerHandleContext, useComposerHandleContext } from "../composerHand
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import { buildSidebarProjectPickerEntries } from "../sidebarProjectGrouping";
+import { OnePasswordIcon } from "~/components/Icons";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { readPullRequestListPreferences } from "~/components/pullRequest/pullRequestListPreferences";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -556,6 +564,7 @@ function OpenCommandPaletteDialog(props: {
     ]),
   );
   const { canPinProjectGroup, toggleProjectGroupPin } = useProjectPin();
+  const hideProject = useHideProject();
   // A row's target record can change when another machine's copy loads, so the kept
   // order follows the project group instead.
   const rowOrderKey = (prefix: string) => (item: CommandPaletteActionItem) =>
@@ -1411,6 +1420,20 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (activeThread !== null && activeThreadServerConfig?.onePasswordVault === true) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:open-one-password",
+      searchTerms: ["1password", "passwords", "logins", "vault", "one-time code", "2fa", "otp"],
+      title: "Open 1Password",
+      icon: <OnePasswordIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "vault");
+      },
+    });
+  }
+
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
@@ -1675,6 +1698,26 @@ function OpenCommandPaletteDialog(props: {
       run: async () => toggleProjectGroupPin(currentProjectGroup),
     });
   }
+  const currentProjectRefs = currentProjectGroup?.memberProjectRefs ?? [];
+  const currentProjectHidden = useAreProjectsHidden(currentProjectRefs);
+  if (currentProjectGroup) {
+    actionItems.push({
+      kind: "action",
+      value: "action:project-hide",
+      searchTerms: ["hide", "show", "unhide", "project", "sidebar"],
+      title: currentProjectHidden ? "Show project in sidebar" : "Hide project from sidebar",
+      description: currentProjectGroup.displayName,
+      icon: currentProjectHidden ? (
+        <EyeIcon className={ITEM_ICON_CLASS} />
+      ) : (
+        <EyeOffIcon className={ITEM_ICON_CLASS} />
+      ),
+      run: async () =>
+        currentProjectHidden
+          ? setProjectsHidden(currentProjectRefs, false)
+          : hideProject(currentProjectGroup),
+    });
+  }
   const contextualProjectGroup = currentProjectGroup ?? projectGroups[0] ?? null;
   if (contextualProjectGroup) {
     actionItems.push({
@@ -1846,13 +1889,14 @@ function OpenCommandPaletteDialog(props: {
       cwd,
     );
     if (existing) {
-      // Adding an archived project's folder again brings the project back.
+      // Adding an archived or hidden project's folder again brings the project back.
       if (existing.archivedAt != null) {
         void updateProject({
           environmentId: existing.environmentId,
           input: { projectId: existing.id, archived: false },
         }).then((result) => reportProjectFailure("Failed to unarchive project", result));
       }
+      setProjectsHidden([scopeProjectRef(existing.environmentId, existing.id)], false);
       const latestThread = getLatestThreadForProject(
         threads.filter((thread) => thread.environmentId === existing.environmentId),
         existing.id,

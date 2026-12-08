@@ -718,6 +718,10 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
+      const turnThread = {
+        ...projection.thread,
+        interactionMode: run.interactionMode ?? projection.thread.interactionMode,
+      };
       // A side chat shares its parent's worktree; the turn that gets its context asks before acting.
       const resolvedPolicy = yield* runtimePolicy
         .resolve({
@@ -725,8 +729,8 @@ export const layer: Layer.Layer<
             projection.thread.lineage.sideChat === true &&
             (sideChatHandoff !== undefined ||
               !projection.runs.some((previous) => previous.ordinal < run.ordinal))
-              ? { ...projection.thread, runtimeMode: "approval-required" }
-              : projection.thread,
+              ? { ...turnThread, runtimeMode: "approval-required" }
+              : turnThread,
           modelSelection: effectiveModelSelection,
         })
         .pipe(Effect.result);
@@ -758,7 +762,7 @@ export const layer: Layer.Layer<
               Effect.orElseSucceed(() => undefined),
               Effect.flatMap((project) =>
                 turnPromptContext.prepare({
-                  thread: projection.thread,
+                  thread: turnThread,
                   workspaceRoot: project?.workspaceRoot,
                   cwd: resolvedPolicy.success.cwd,
                   modelSelection: effectiveModelSelection,
@@ -1464,7 +1468,7 @@ export const layer: Layer.Layer<
         message.creationSource === "server";
       if (checkpointBaselinePrepared) {
         yield* runExecution.prepareCheckpointBaseline({
-          appThread: projection.thread,
+          appThread: turnThread,
           checkpointScope,
           run,
         });
@@ -1726,7 +1730,7 @@ export const layer: Layer.Layer<
           : makeDeliverySession(session, startWithHandoffs);
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
-        appThread: projection.thread,
+        appThread: turnThread,
         providerSessionId,
         session: deliverySession,
         run: runningRun,

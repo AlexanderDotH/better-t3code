@@ -85,7 +85,7 @@ layer("GitLabCli.layer", (it) => {
       const classifyFailure = mockedRun.mock.calls.at(-1)?.[0].classifyFailure;
       assert.strictEqual(
         classifyFailure?.(
-          "x gitlab.example.test has not been authenticated with glab. Run `glab auth login`",
+          "x gitlab.example.test has not been authenticated with glab; run `glab auth   \n  login --hostname gitlab.example.test` to authenticate.",
         ),
         "authentication",
       );
@@ -217,6 +217,59 @@ layer("GitLabCli.layer", (it) => {
 
       assert.strictEqual(error._tag, "GitLabCliCommandError");
       assert.strictEqual(error.cause, cause);
+    }),
+  );
+
+  it.effect.each([
+    {
+      name: "a signed-out host",
+      signIn: "authentication",
+      tag: "GitLabCliAuthenticationError",
+      detail:
+        "GitLab CLI is not signed in to gitlab.example.test. Run `glab auth login --hostname gitlab.example.test` and retry.",
+    },
+    {
+      name: "a failed sign-in check",
+      signIn: "command-failed",
+      tag: "GitLabCliCommandError",
+      detail: "GitLab CLI command failed.",
+    },
+    {
+      name: "a signed-in host",
+      signIn: null,
+      tag: "GitLabCliCommandError",
+      detail: "GitLab CLI command failed.",
+    },
+  ] as const)("reports $tag for a 404 from $name", ({ name, signIn, tag, detail }) =>
+    Effect.gen(function* () {
+      const exit = (failureKind: "authentication" | "command-failed" | "not-found") =>
+        new VcsProcessExitError({
+          operation: "GitLabCli.execute",
+          command: "glab",
+          cwd: "/repo",
+          exitCode: 1,
+          detail: failureKind,
+          failureKind,
+        });
+      mockedRun.mockImplementation(({ args }) =>
+        args[0] !== "auth"
+          ? Effect.fail(exit("not-found"))
+          : signIn === null
+            ? Effect.succeed(processOutput(""))
+            : Effect.fail(exit(signIn)),
+      );
+
+      const glab = yield* GitLabCli.GitLabCli;
+      const read = glab
+        .execute({ cwd: `/${name}`, host: "gitlab.example.test", args: ["api", "projects/1"] })
+        .pipe(Effect.flip);
+      expect(yield* read).toMatchObject({ _tag: tag, detail });
+      expect(yield* read).toMatchObject({ _tag: tag, detail });
+
+      const signInChecks = mockedRun.mock.calls.filter(([input]) => input.args[0] === "auth");
+      expect(signInChecks.map(([input]) => input.args)).toEqual([
+        ["auth", "status", "--hostname", "gitlab.example.test"],
+      ]);
     }),
   );
 

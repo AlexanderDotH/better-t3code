@@ -204,6 +204,7 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import {
@@ -1543,13 +1544,12 @@ To wait for a background command or Monitor you started (tests, a build), call \
 `;
 
 // Native subagents start from their task, not this session's system prompt.
-const subagentDeviceInstructions: HookCallback = () =>
-  Promise.resolve({
-    hookSpecificOutput: {
-      hookEventName: "SubagentStart",
-      additionalContext: T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-    },
-  });
+const subagentInstructions =
+  (additionalContext: string): HookCallback =>
+  () =>
+    Promise.resolve({
+      hookSpecificOutput: { hookEventName: "SubagentStart", additionalContext },
+    });
 
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
@@ -1567,6 +1567,8 @@ export function makeClaudeQueryOptions(input: {
   readonly hasT3Mcp?: boolean;
   /** The thread's T3 MCP session holds the `device` capability. */
   readonly deviceToolsAvailable?: boolean;
+  /** The thread's T3 MCP session holds the `vault` capability. */
+  readonly vaultToolsAvailable?: boolean;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -1638,7 +1640,17 @@ export function makeClaudeQueryOptions(input: {
           ...compactQuerySettings,
           env: { ...compactQuerySettings?.env, ENABLE_TOOL_SEARCH: input.toolSearchOverride },
         } as ClaudeSdkSettings);
-  const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
+  const capabilityInstructions =
+    input.mcpServers === undefined
+      ? ""
+      : [
+          ...(input.deviceToolsAvailable === true
+            ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
+            : []),
+          ...(input.vaultToolsAvailable === true
+            ? [T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH]
+            : []),
+        ].join("\n\n");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
@@ -1694,17 +1706,17 @@ export function makeClaudeQueryOptions(input: {
             ? ""
             : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
               CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              (deviceInstructions
-                ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
+              (capabilityInstructions === "" ? "" : `\n${capabilityInstructions}\n`)),
         buildDeepPlanInstructions(input.interactionMode === "chat" ? undefined : input.deepPlan),
         buildChatModeInstructions(input.interactionMode),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions
-      ? { hooks: { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] } }
-      : {}),
+    ...(capabilityInstructions === ""
+      ? {}
+      : {
+          hooks: { SubagentStart: [{ hooks: [subagentInstructions(capabilityInstructions)] }] },
+        }),
     ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
   const additionalDirectories = [
@@ -2689,20 +2701,18 @@ export function claudeRuntimeQueryPolicyForRuntimePolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   availability: ClaudeBypassAvailability = CLAUDE_BYPASS_FULLY_AVAILABLE,
 ): ClaudeRuntimeQueryPolicy {
-  if (runtimePolicy.interactionMode === "chat")
+  if (runtimePolicy.interactionMode === "chat" || runtimePolicy.commandExecutionPolicy === "deny") {
+    const tools =
+      runtimePolicy.interactionMode === "chat" && runtimePolicy.commandExecutionPolicy !== "deny"
+        ? [...CLAUDE_READ_ONLY_ALLOWED_TOOLS, "WebSearch", "WebFetch"]
+        : CLAUDE_READ_ONLY_ALLOWED_TOOLS;
     return {
       permissionMode: "dontAsk",
-      tools: [],
-      allowedTools: [],
+      tools,
+      allowedTools: tools,
       installPermissionCallback: true,
     };
-  if (runtimePolicy.commandExecutionPolicy === "deny")
-    return {
-      permissionMode: "dontAsk",
-      tools: CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-      allowedTools: CLAUDE_READ_ONLY_ALLOWED_TOOLS,
-      installPermissionCallback: true,
-    };
+  }
   const requestedMode = permissionModeForClaudeRuntimePolicy(runtimePolicy);
   const downgraded = requestedMode === "bypassPermissions" && availability.bypassDisabled;
   const permissionMode = downgraded
@@ -9896,7 +9906,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (context.input.runtimePolicy.interactionMode === "chat")
             return {
               behavior: "deny",
-              message: "Chat mode does not run tools. Switch to Build to perform work.",
+              message: "Chat mode only reads. Switch to Build to perform work.",
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           if (toolName === "Agent" && resourceGovernor) {
@@ -10629,12 +10639,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(launchArgSettings === undefined
               ? {}
               : { sdkSettings: claudeSdkLaunchArgSettings(launchArgSettings) }),
-            environment: claudeQueryEnvironment(
-              adapterOptions.environment,
-              turnInput.appThread,
-              turnInput.appThread.lineage.relationshipToParent === "subagent"
-                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
-                : undefined,
+            // Unlike the MCP bearer, the vault token only opens the vault read route, so commands inherit it.
+            environment: McpProviderSession.withAgentEnvironment(
+              claudeQueryEnvironment(
+                adapterOptions.environment,
+                turnInput.appThread,
+                turnInput.appThread.lineage.relationshipToParent === "subagent"
+                  ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
+                  : undefined,
+              ),
+              mcpSession,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
@@ -10643,13 +10657,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(turnInput.appThread.deepPlanExecution?.phase === "review"
               ? { disallowedTools: CLAUDE_FILE_EDIT_TOOLS }
               : {}),
-            ...(turnInput.runtimePolicy.interactionMode === "chat"
-              ? { mcpServers: {} }
-              : mcpOverrides.mcpServers === undefined
-                ? {}
-                : { mcpServers: mcpOverrides.mcpServers }),
+            // Chat keeps only T3's server: other servers' tools cannot be checked as read-only.
+            ...(mcpOverrides.mcpServers !== undefined
+              ? { mcpServers: mcpOverrides.mcpServers }
+              : turnInput.runtimePolicy.interactionMode === "chat"
+                ? { mcpServers: {} }
+                : {}),
             interactionMode: turnInput.runtimePolicy.interactionMode,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            vaultToolsAvailable: mcpSession?.capabilities?.has("vault") === true,
             ...(mcpSession?.deepPlan === undefined ? {} : { deepPlan: mcpSession.deepPlan }),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined

@@ -16,6 +16,21 @@ export const voiceInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "3 Transkripte werden abgeglichen…",
     "Comparaison de 3 transcriptions…",
   ],
+  "chat.composer.voiceStillRecording": [
+    "Voice input is still recording",
+    "Die Spracheingabe läuft weiter",
+    "La saisie vocale est toujours en cours",
+  ],
+  "chat.composer.voiceMessageNotSent": [
+    "Dictated message not sent",
+    "Diktierte Nachricht nicht gesendet",
+    "Message dicté non envoyé",
+  ],
+  "chat.composer.voiceMessageKept": [
+    "The text is still in the chat's draft. Open the chat and send it again.",
+    "Der Text steht noch im Entwurf des Chats. Öffne den Chat und sende ihn erneut.",
+    "Le texte est toujours dans le brouillon de la discussion. Ouvrez-la et renvoyez-le.",
+  ],
   "settings.voice.options.advancedMode": ["Advanced mode", "Erweiterter Modus", "Mode avancé"],
   "settings.voice.options.advancedModeHint": [
     "Speak once. Compare three transcriptions with an AI model. Costs three transcriptions plus one model call, before cleanup.",

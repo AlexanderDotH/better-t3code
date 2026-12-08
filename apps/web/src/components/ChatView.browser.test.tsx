@@ -1,13 +1,19 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentConnectionLease } from "@t3tools/client-runtime/connection";
-import { ThreadId, type ServerConfig } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2DispatchCommandError,
+  ThreadId,
+  type OrchestrationV2Command,
+  type ServerConfig,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -17,6 +23,8 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import type { StartAssemblyAiStreamingTranscriptionInput } from "~/lib/assemblyAiStreamingTranscription";
+import { startComposerDictation } from "~/lib/composerDictation";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
@@ -51,6 +59,112 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   ...(await original()),
   trackRpcRequestSent: () => {},
 }));
+
+const dispatchMessage =
+  vi.fn<
+    (
+      command: OrchestrationV2Command,
+    ) => Effect.Effect<{ readonly sequence: number }, OrchestrationV2DispatchCommandError>
+  >();
+
+it("finishes a dictation and its queued send after the chat was left", async () => {
+  // Answered visits, so they do not hold up the thread's later commands.
+  const first = { ...threadWithHistory("dictated", 1), lastVisitedAt: null };
+  const second = { ...threadWithHistory("opened", 1), lastVisitedAt: null };
+  using _environment = installFakeEnvironment([first, second]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  dispatchMessage.mockReset();
+  dispatchMessage.mockReturnValue(Effect.succeed({ sequence: 1 }));
+  dispatchMessage.mockImplementationOnce((command) =>
+    Effect.fail(
+      new OrchestrationV2DispatchCommandError({
+        commandId: command.commandId,
+        commandType: command.type,
+        message: "No disk space.",
+      }),
+    ),
+  );
+  const chat = scopeThreadRef(ENVIRONMENT_ID, first.id);
+  const readDraft = (threadId: ThreadId) =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, threadId))
+      ?.prompt ?? "";
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${first.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const editor = page.getByTestId("composer-editor");
+  const open = page.getByRole("button", { name: "Open", exact: true });
+  const openSecond = async () => {
+    await act(() =>
+      router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: ENVIRONMENT_ID, threadId: second.id },
+      }),
+    );
+    await expect.element(page.getByText("Answer 0 for opened.")).toBeVisible();
+  };
+  const dictate = async (liveText: string) => {
+    let finishProcessing!: (text: string) => void;
+    const processing = new Promise<string>((resolve) => {
+      finishProcessing = resolve;
+    });
+    let transport!: StartAssemblyAiStreamingTranscriptionInput;
+    await act(() =>
+      startComposerDictation(chat, {
+        startTransport: async (input) => {
+          transport = input;
+          return { stop: async () => undefined, cancel: () => {} };
+        },
+        transformTranscript: () => processing,
+        onNotice: () => {},
+        chat,
+      }),
+    );
+    await openSecond();
+    await act(() => transport.onTranscript({ text: liveText }));
+    expect(readDraft(first.id)).toContain(liveText);
+    const recordingNotice = page.getByText("Voice input is still recording", { exact: true });
+    await expect.element(recordingNotice).toBeVisible();
+    await userEvent.click(open);
+    await expect.element(editor).toHaveTextContent(readDraft(first.id));
+    await expect.element(recordingNotice).not.toBeInTheDocument();
+    return finishProcessing;
+  };
+  const sendAndLeave = async () => {
+    await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+    await openSecond();
+  };
+  await expect.element(page.getByText("Answer 0 for dictated.")).toBeVisible();
+
+  const finishRefused = await dictate("live words");
+  await sendAndLeave();
+  expect(dispatchMessage).not.toHaveBeenCalled();
+  await act(() => finishRefused("Final words."));
+  const notSentNotice = page.getByText("Dictated message not sent");
+  await expect.element(notSentNotice).toBeVisible();
+  await expect.element(page.getByText("No disk space.")).toBeVisible();
+  expect(readDraft(first.id)).toBe("Final words.");
+  await userEvent.click(open);
+  await expect.element(editor).toHaveTextContent("Final words.");
+  await expect.element(notSentNotice).not.toBeInTheDocument();
+
+  const finishSent = await dictate("more live words");
+  await sendAndLeave();
+  await act(() => finishSent("More final words."));
+  await vi.waitFor(() => expect(readDraft(first.id)).toBe(""));
+  expect(dispatchMessage).toHaveBeenCalledTimes(2);
+  expect(dispatchMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ threadId: first.id, text: "Final words. More final words." }),
+  );
+  expect(readDraft(second.id)).toBe("");
+});
 
 it("a new draft does not load its reserved thread before the server lists it", async () => {
   using _environment = installFakeEnvironment([]);
@@ -159,7 +273,12 @@ function withUsageLimitsConnection(lease: EnvironmentConnectionLease): Environme
         get: (target, property, receiver) =>
           property === "subscribeServerConfig"
             ? subscribeServerConfig
-            : Reflect.get(target, property, receiver),
+            : property === ORCHESTRATION_V2_WS_METHODS.dispatchCommand
+              ? (command: OrchestrationV2Command) =>
+                  command.type === "message.dispatch"
+                    ? dispatchMessage(command)
+                    : Reflect.get(target, property, receiver)(command)
+              : Reflect.get(target, property, receiver),
       }),
     },
   };

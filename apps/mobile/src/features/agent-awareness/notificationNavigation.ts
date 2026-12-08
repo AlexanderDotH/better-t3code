@@ -46,17 +46,15 @@ export function installAgentNotificationNavigation(navigate: (href: string) => v
         appAtomRegistry.get(mobilePreferencesAtom),
         () => null,
       );
-      const locallyObserved = locallyObservesNotificationPath(
-        extractAgentNotificationDeepLink({ notification }),
-      );
+      // Our own live-connection alerts were already weighed against the in-app banner.
+      const ownAlert = notification.request.content.data?.source === "live-connection";
+      const bannerShown =
+        !ownAlert &&
+        locallyObservesNotificationPath(extractAgentNotificationDeepLink({ notification })) &&
+        (preferences?.inAppNotificationsEnabled ??
+          MOBILE_CLIENT_PREFERENCE_DEFAULTS.inAppNotificationsEnabled);
       return Promise.resolve(
-        foregroundNotificationBehavior(
-          notification,
-          deepLinkOnScreen,
-          !locallyObserved &&
-            (preferences?.inAppNotificationsEnabled ??
-              MOBILE_CLIENT_PREFERENCE_DEFAULTS.inAppNotificationsEnabled),
-        ),
+        foregroundNotificationBehavior(notification, deepLinkOnScreen, bannerShown),
       );
     },
   });

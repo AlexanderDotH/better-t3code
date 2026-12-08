@@ -1,4 +1,6 @@
+import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Match from "effect/Match";
@@ -22,6 +24,8 @@ import {
 import type * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+/** Polls repeat the same 404, so one `glab auth status` answers for all of them. */
+const SIGN_IN_CHECK_TTL = Duration.minutes(1);
 
 const gitLabCliExecutionErrorContext = {
   operation: Schema.Literal("execute"),
@@ -51,10 +55,12 @@ export class GitLabCliUnavailableError extends Schema.TaggedError<GitLabCliUnava
 
 export class GitLabCliAuthenticationError extends Schema.TaggedError<GitLabCliAuthenticationError>()(
   "GitLabCliAuthenticationError",
-  gitLabCliExecutionErrorContext,
+  { ...gitLabCliExecutionErrorContext, host: Schema.optional(Schema.String) },
 ) {
   get detail(): string {
-    return "GitLab CLI is not authenticated. Run `glab auth login` and retry.";
+    return this.host === undefined
+      ? "GitLab CLI is not authenticated. Run `glab auth login` and retry."
+      : `GitLab CLI is not signed in to ${this.host}. Run \`glab auth login --hostname ${this.host}\` and retry.`;
   }
 
   override get message(): string {
@@ -127,19 +133,21 @@ export class GitLabCliCommandError extends Schema.TaggedError<GitLabCliCommandEr
   }
 
   static fromVcsError(
-    context: {
+    input: {
       readonly operation: "execute";
       readonly command: "glab";
       readonly cwd: string;
+      readonly host?: string | undefined;
     },
     error: VcsError,
   ): GitLabCliError {
+    const { host, ...context } = input;
     return Match.valueTags(error, {
       VcsProcessSpawnError: (cause) => new GitLabCliUnavailableError({ ...context, cause }),
       VcsProcessExitError: (cause) => {
         switch (cause.failureKind) {
           case "authentication":
-            return new GitLabCliAuthenticationError({ ...context, cause });
+            return new GitLabCliAuthenticationError({ ...context, host, cause });
           case "rate-limited":
             return new GitLabCliRateLimitError({ ...context, cause });
           case "not-found":
@@ -415,7 +423,8 @@ function parseRepositoryPath(repository: string): {
 // glab prints a missing project or merge request as a bare 404, and an expired
 // OAuth login as an `invalid_grant` refresh failure without suggesting `glab auth login`.
 const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null => {
-  const normalized = stderr.toLowerCase();
+  // glab wraps its messages to the terminal width, also inside the command it suggests.
+  const normalized = stderr.toLowerCase().replace(/\s+/g, " ");
   if (normalized.includes("glab auth login") || normalized.includes("invalid_grant")) {
     return "authentication";
   }
@@ -430,6 +439,34 @@ const classifyGlabFailure = (stderr: string): VcsProcessExitFailureKind | null =
 /** @public */
 export const make = Effect.gen(function* () {
   const { process } = yield* SourceControlHost.SourceControlHost;
+
+  const signInFailures = yield* Cache.make({
+    capacity: 64,
+    timeToLive: SIGN_IN_CHECK_TTL,
+    lookup: (key: string) => {
+      const [cwd, host] = JSON.parse(key) as [string, string];
+      return process
+        .run({
+          operation: "GitLabCli.execute",
+          command: "glab",
+          args: ["auth", "status", "--hostname", host],
+          cwd,
+          env: { GITLAB_HOST: host },
+          classifyFailure: classifyGlabFailure,
+          timeoutMs: DEFAULT_TIMEOUT_MS,
+        })
+        .pipe(
+          Effect.as(null),
+          Effect.catch((error) =>
+            Effect.succeed(
+              error._tag === "VcsProcessExitError" && error.failureKind === "authentication"
+                ? error
+                : null,
+            ),
+          ),
+        );
+    },
+  });
 
   const run = (
     input: Parameters<GitLabCli["Service"]["execute"]>[0],
@@ -450,12 +487,23 @@ export const make = Effect.gen(function* () {
         ...(input.maxOutputBytes === undefined ? {} : { maxOutputBytes: input.maxOutputBytes }),
         ...(input.outputMode === undefined ? {} : { outputMode: input.outputMode }),
       })
-      .pipe(Effect.mapError(mapError));
+      .pipe(
+        // GitLab also answers 404 for a private project when nobody is signed in.
+        Effect.catchTags({
+          VcsProcessExitError: (error) =>
+            error.failureKind !== "not-found" || input.host === undefined
+              ? Effect.fail(error)
+              : Cache.get(signInFailures, JSON.stringify([input.cwd, input.host])).pipe(
+                  Effect.flatMap((signInFailure) => Effect.fail(signInFailure ?? error)),
+                ),
+        }),
+        Effect.mapError(mapError),
+      );
 
   const execute: GitLabCli["Service"]["execute"] = (input) =>
     run(input, (error) =>
       GitLabCliCommandError.fromVcsError(
-        { operation: "execute", command: "glab", cwd: input.cwd },
+        { operation: "execute", command: "glab", cwd: input.cwd, host: input.host },
         error,
       ),
     );

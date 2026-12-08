@@ -98,7 +98,7 @@ export const layer = Layer.effectDiscard(
           cwd: cwd ?? "",
           userPrompt: message.text,
           attachments: message.attachments,
-          interactionMode: projection.thread.interactionMode,
+          interactionMode: run.interactionMode ?? projection.thread.interactionMode,
           allowedEfforts: cwd === undefined ? [] : allowedEfforts,
           conversation,
         },

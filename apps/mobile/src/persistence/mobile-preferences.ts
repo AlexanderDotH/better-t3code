@@ -201,6 +201,8 @@ export interface Preferences {
   readonly projectGroupingEnabled?: boolean;
   readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly sidebarProjectGroupingOverrides?: Record<string, SidebarProjectGroupingMode>;
+  /** Scoped project keys (`environmentId:projectId`) left out of this device's thread list. */
+  readonly sidebarHiddenProjects?: ReadonlyArray<string>;
   readonly sidebarProjectOrder?: ReadonlyArray<string>;
   readonly sidebarProjectSortOrder?: SidebarProjectSortOrder;
   readonly sidebarThreadSortOrder?: SidebarThreadSortOrder;
@@ -373,6 +375,7 @@ export function sanitizeMobilePreferences(
     projectGroupingEnabled?: boolean;
     projectGroupingMode?: SidebarProjectGroupingMode;
     sidebarProjectGroupingOverrides?: Record<string, SidebarProjectGroupingMode>;
+    sidebarHiddenProjects?: ReadonlyArray<string>;
     sidebarProjectOrder?: ReadonlyArray<string>;
     legacyThreadListEnabled?: boolean;
     planModeEnabled?: boolean;
@@ -627,6 +630,11 @@ export function sanitizeMobilePreferences(
         (entry): entry is [string, SidebarProjectGroupingMode] =>
           entry[1] === "repository" || entry[1] === "repository_path" || entry[1] === "separate",
       ),
+    );
+  }
+  if (Array.isArray(parsed.sidebarHiddenProjects)) {
+    preferences.sidebarHiddenProjects = parsed.sidebarHiddenProjects.filter(
+      (key): key is string => typeof key === "string",
     );
   }
   if (Array.isArray(parsed.sidebarProjectOrder)) {

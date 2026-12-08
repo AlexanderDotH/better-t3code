@@ -186,6 +186,25 @@ export function getMessageReplyPreview(
   );
 }
 
+type QuotedMessage = {
+  readonly role: MessageReplyRole;
+  readonly replyTo?: MessageReplyReference | undefined;
+};
+
+/** Answers directly below each other share the first one's quote; anything in between ends that. */
+export function repeatsMessageReplyQuote(
+  previous: QuotedMessage | undefined,
+  message: QuotedMessage,
+): boolean {
+  return (
+    message.role === "assistant" &&
+    message.replyTo !== undefined &&
+    previous?.role === "assistant" &&
+    previous.replyTo?.messageId === message.replyTo.messageId &&
+    previous.replyTo.replyTopicId === message.replyTo.replyTopicId
+  );
+}
+
 type MessageReplyTopic = Pick<OrchestrationV2MessageReply, "replyTopicId" | "sourceThreadId">;
 
 /** Replying inside a topic, or to one of its messages, continues that topic. */

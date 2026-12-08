@@ -123,6 +123,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { supportsAgentPlanMode } from "../provider/DeepPlanSupport.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import { assertReplySourceAvailable } from "./ReplyThreadScope.ts";
 import {
@@ -611,6 +612,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.project.adopt-folder":
     case "thread.runtime-mode.set":
     case "thread.interaction-mode.set":
+    case "thread.plan-mode.enter":
     case "thread.model-selection.set":
     case "provider-session.detach":
     case "message.edit":
@@ -1742,6 +1744,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             );
       if (storedQueuedRun === undefined) {
         return;
+      }
+      const planSourceRunId = storedQueuedRun.planModeContinuationOfRunId;
+      if (planSourceRunId !== undefined) {
+        const latestRun = latestExecutedRun(projection.runs);
+        if (
+          projection.thread.interactionMode !== "plan" ||
+          !modelSelectionsEqual(projection.thread.modelSelection, storedQueuedRun.modelSelection) ||
+          latestRun?.id !== planSourceRunId ||
+          latestRun.status !== "completed"
+        ) {
+          const events = yield* Ref.make<Array<OrchestrationV2DomainEvent>>([]);
+          yield* dispatchQueuedRunCancel(
+            {
+              type: "queued-run.cancel",
+              commandId: CommandId.make(`command:system:cancel-queued-plan:${storedQueuedRun.id}`),
+              threadId,
+              runId: storedQueuedRun.id,
+            },
+            events,
+          );
+          yield* eventSink.write({ events: yield* Ref.get(events) });
+          return;
+        }
       }
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
@@ -5696,27 +5721,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
-    retrying = false,
-    trustedDeepPlanRunId?: DeepPlanRunId,
+    options: {
+      readonly retrying?: boolean;
+      readonly trustedDeepPlanRunId?: DeepPlanRunId;
+      readonly planModeContinuationOfRunId?: RunId;
+    } = {},
   ) {
+    const { retrying = false, trustedDeepPlanRunId, planModeContinuationOfRunId } = options;
     let projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     if (projection.thread.messageReply !== undefined)
       yield* assertReplySourceAvailable(projection.thread, findThread).pipe(
         mapDispatchError(command),
       );
+    const previousMode = projection.thread.interactionMode;
+    const continuationRunId =
+      command.restartContinuationOfRunId ??
+      command.usageLimitContinuationOfRunId ??
+      command.manualContinuationOfRunId ??
+      command.delegatedCompletion?.parentRunId;
+    const continuationRun =
+      continuationRunId === undefined
+        ? undefined
+        : projection.runs.find((run) => run.id === continuationRunId);
+    const interactionMode =
+      command.interactionMode ?? continuationRun?.interactionMode ?? previousMode;
+    const allowAgentPlanMode =
+      interactionMode === "default" &&
+      command.createdBy === "user" &&
+      command.scheduledTaskId === undefined &&
+      !command.text.trimStart().startsWith("/") &&
+      (command.allowAgentPlanMode ?? continuationRun?.allowAgentPlanMode) === true;
     const ownedDeepPlan = projection.thread.deepPlan;
     const deepPlanRunId =
       trustedDeepPlanRunId ??
-      (command.createdBy === "user" &&
+      ((command.createdBy === "user" || continuationRun?.deepPlanRunId !== undefined) &&
+      command.deepPlanning !== false &&
       !isNativeMaintenanceCommand(command) &&
-      (command.interactionMode ?? projection.thread.interactionMode) === "plan" &&
+      interactionMode === "plan" &&
       isDeepPlanRun(ownedDeepPlan) &&
       ownedDeepPlan.threadId === command.threadId &&
+      (continuationRun === undefined || continuationRun.deepPlanRunId === ownedDeepPlan.id) &&
       (ownedDeepPlan.phase === "planning" ||
         ownedDeepPlan.phase === "awaitingApproval" ||
         ownedDeepPlan.phase === "paused")
         ? ownedDeepPlan.id
         : undefined);
+    if (command.deepPlanning === true && deepPlanRunId === undefined) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The selected Deep Plan is no longer available for planning.",
+      });
+    }
     if (
       projection.thread.deepPlanExecution?.phase === "review" &&
       trustedDeepPlanRunId === undefined
@@ -5753,13 +5809,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const runtimeMode = command.runtimeMode ?? projection.thread.runtimeMode;
-    const interactionMode = command.interactionMode ?? projection.thread.interactionMode;
+    yield* refuseAboveDispatchModeLimit(command, command.threadId, {
+      runtimeMode,
+      interactionMode,
+    });
     const runtimeChanged = runtimeMode !== projection.thread.runtimeMode;
-    const interactionChanged = interactionMode !== projection.thread.interactionMode;
+    const interactionChanged =
+      !retrying &&
+      command.interactionMode !== undefined &&
+      interactionMode !== previousMode &&
+      !projection.messages.some((message) => message.id === command.messageId);
     if (runtimeChanged || interactionChanged) {
       const now = yield* DateTime.now;
-      const thread = { ...projection.thread, runtimeMode, interactionMode, updatedAt: now };
-      yield* refuseAboveDispatchModeLimit(command, command.threadId, thread);
+      const thread = {
+        ...projection.thread,
+        runtimeMode,
+        interactionMode: interactionChanged ? interactionMode : previousMode,
+        updatedAt: now,
+      };
       const emitEvent = emit(events, command);
       if (runtimeChanged)
         yield* emitEvent({
@@ -5803,7 +5870,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           compactionSettings.contextCompactionModelSelection,
           contextCheckpoint.modelSelection,
         )) &&
-      projection.thread.interactionMode !== "chat" &&
+      interactionMode !== "chat" &&
       nativeDriver === "codex" &&
       latestUsage?.maxTokens != null &&
       contextUsageRatio({ usedTokens: latestUsage.usedTokens, maxTokens: latestUsage.maxTokens }) >=
@@ -6265,6 +6332,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
 
     if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
+      const { targetRunId } = dispatchMode;
+      const target = projection.runs.find((run) => run.id === targetRunId);
+      if (
+        target !== undefined &&
+        isActiveRun(target) &&
+        ((target.interactionMode ?? previousMode) !== interactionMode ||
+          target.deepPlanRunId !== deepPlanRunId)
+      ) {
+        dispatchMode = { type: "queue_after_active" };
+      }
+    }
+    if (dispatchMode.type === "steer_active" || dispatchMode.type === "restart_active") {
       yield* dispatchSteerIntoRun({
         command,
         events,
@@ -6486,6 +6565,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
         checkpointId: null,
         contextHandoffId: null,
+        interactionMode,
+        ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
+        ...(planModeContinuationOfRunId === undefined ? {} : { planModeContinuationOfRunId }),
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
           ? {}
@@ -6885,6 +6967,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
         checkpointId: null,
         contextHandoffId: legacyImportHandoff?.id ?? null,
+        interactionMode,
+        ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
           ? {}
@@ -7692,6 +7776,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         mergeBackHandoff?.id ??
         legacyImportRecoveryHandoff?.id ??
         null,
+      interactionMode,
+      ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
       ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
       ...(command.additionalContext === undefined
         ? {}
@@ -8239,7 +8325,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           parentRun.deepPlanRunId !== explorationRunId ||
           parentProjection.thread.archivedAt !== null ||
           parentProjection.thread.deletedAt !== null ||
-          parentProjection.thread.interactionMode !== "plan" ||
+          (parentRun.interactionMode ?? parentProjection.thread.interactionMode) !== "plan" ||
           command.interactionMode !== "plan" ||
           command.runtimeMode !== "approval-required" ||
           command.generalSubagent === true
@@ -9292,6 +9378,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         existing !== undefined &&
         (existing.secretStatus !== "pending" || command.secretStatus === "pending");
       const pending = command.secretStatus === "pending";
+      // Only the first record sets what the user is asked to approve.
+      const confirm = existing === undefined ? command.confirm : existing.confirm;
       const turnItem: OrchestrationV2TurnItem = unchanged
         ? existing
         : {
@@ -9318,6 +9406,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             reason: command.reason,
             ...(command.placeholder === undefined ? {} : { placeholder: command.placeholder }),
             ...(command.delivery === undefined ? {} : { delivery: command.delivery }),
+            ...(confirm === undefined ? {} : { confirm }),
             secretStatus: command.secretStatus,
           };
       yield* emit(
@@ -10132,6 +10221,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         now,
       });
     }
+    if (
+      target !== undefined &&
+      ((target.interactionMode ?? projection.thread.interactionMode) !==
+        (queuedRun.interactionMode ?? projection.thread.interactionMode) ||
+        target.deepPlanRunId !== queuedRun.deepPlanRunId)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "This message uses a different mode. It will start as a separate turn.",
+      });
+    }
     yield* emitEvent({
       type: "run.updated",
       threadId: command.threadId,
@@ -10491,7 +10592,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
 
   const loadProjectionForCommand = <K extends ProjectionRecordField>(
-    command: OrchestrationV2Command,
+    command: OrchestrationV2ServerCommand,
     fields: ReadonlyArray<K>,
     filter?: ProjectionRecordFilter,
   ) =>
@@ -13693,8 +13794,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       },
       events,
       effects,
-      false,
-      command.runId,
+      { trustedDeepPlanRunId: command.runId },
     );
   });
 
@@ -14481,6 +14581,68 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.project.adopt-folder":
         yield* dispatchThreadProjectAdoptFolder(command, events);
         break;
+      case "thread.plan-mode.enter": {
+        const projection = yield* loadProjectionForCommand(command, ["runs", "turnItems"], {
+          turnItemTypes: ["run_interrupt_request"],
+          turnItemRunIds: [command.runId],
+        });
+        const { thread } = projection;
+        const run = projection.runs.find((run) => run.id === command.runId);
+        if (
+          thread.interactionMode !== "default" ||
+          thread.archivedAt !== null ||
+          thread.deletedAt !== null ||
+          thread.deepPlanExecution !== undefined ||
+          thread.messageReply !== undefined ||
+          thread.lineage.relationshipToParent === "subagent" ||
+          run?.status !== "running" ||
+          run.interactionMode !== "default" ||
+          run.allowAgentPlanMode !== true ||
+          run.deepPlanRunId !== undefined ||
+          run.activeAttemptId !== command.attemptId ||
+          run.providerInstanceId !== command.providerInstanceId ||
+          !modelSelectionsEqual(run.modelSelection, thread.modelSelection) ||
+          projection.turnItems.some((item) => item.type === "run_interrupt_request")
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Only the current Build turn can enter Plan Mode when the user has enabled it.",
+          });
+        }
+        const capabilities = yield* providerAdapters.get(run.providerInstanceId).pipe(
+          Effect.flatMap((adapter) => adapter.getCapabilities()),
+          mapDispatchError(command),
+        );
+        if (!supportsAgentPlanMode(capabilities)) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause:
+              "This provider does not support entering read-only Plan Mode from an agent turn.",
+          });
+        }
+        yield* dispatchMessage(
+          {
+            type: "message.dispatch",
+            commandId: command.commandId,
+            threadId: command.threadId,
+            messageId: MessageId.make(`message:enter-plan-mode:${run.id}`),
+            text: "Prepare an implementation plan for the user's request. Present the plan for review before implementing.",
+            attachments: [],
+            interactionMode: "plan",
+            deepPlanning: false,
+            modelSelection: run.modelSelection,
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "queue_after_active" },
+          },
+          events,
+          effects,
+          { planModeContinuationOfRunId: run.id },
+        );
+        break;
+      }
       case "message.retry": {
         const projection = yield* getProjectionWithPendingEvents(command.threadId, events);
         const target = resolveResultlessRetryTarget(projection);
@@ -14526,6 +14688,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           messageId: target.messageId,
+          ...(sourceRun?.interactionMode === undefined
+            ? {}
+            : { interactionMode: sourceRun.interactionMode }),
           createdBy: originalMessage.createdBy,
           creationSource: originalMessage.creationSource,
           text: originalMessage.text,
@@ -14538,6 +14703,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(fetchMode == null ? {} : { fetchMode }),
           modelSelection:
             command.modelSelection ?? sourceRun?.modelSelection ?? projection.thread.modelSelection,
+          ...(sourceRun?.allowAgentPlanMode === true ? { allowAgentPlanMode: true } : {}),
+          ...(sourceRun?.interactionMode === "plan"
+            ? { deepPlanning: sourceRun.deepPlanRunId !== undefined }
+            : {}),
           ...(sourceRun?.sourcePlanRef === undefined
             ? {}
             : { sourcePlanRef: sourceRun.sourcePlanRef }),
@@ -14546,7 +14715,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { additionalContext: sourceRun.additionalContext }),
           dispatchMode: { type: "start_immediately" },
         };
-        yield* dispatchMessage(retryCommand, events, effects, true);
+        yield* dispatchMessage(retryCommand, events, effects, { retrying: true });
         yield* Ref.update(events, (events) =>
           events.map((event) => {
             if (event.type === "message.updated" && event.payload.id === originalMessage.id) {
@@ -14902,7 +15071,24 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const shell = yield* projectionStore
         .getThreadShell(threadId)
         .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
-      if (shell !== null) yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+      if (shell !== null) {
+        yield* refuseAboveDispatchModeLimit(command, threadId, shell);
+        // A narrower composer default cannot grant control of work already accepted in Build.
+        if (limit.interactionMode !== "default") {
+          const { runs } = yield* projectionStore
+            .getThreadRecords(threadId, ["runs"], {
+              runStatuses: ["queued", "preparing", "starting", "running", "waiting"],
+            })
+            .pipe(mapDispatchError(command));
+          for (const run of runs) {
+            if (run.interactionMode !== undefined && run.interactionMode !== shell.interactionMode)
+              yield* refuseAboveDispatchModeLimit(command, threadId, {
+                runtimeMode: shell.runtimeMode,
+                interactionMode: run.interactionMode,
+              });
+          }
+        }
+      }
     }
 
     const plan = yield* dispatchOnce(command, sideChatIds).pipe(

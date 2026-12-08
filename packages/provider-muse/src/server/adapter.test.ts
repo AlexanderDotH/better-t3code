@@ -385,6 +385,20 @@ const approval = (turnId: string) => ({
 vi.mock("node:fs/promises", { spy: true });
 
 describe("MuseAdapterV2", () => {
+  it.effect("refuses a Chat turn on an existing Build session", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakeMuse();
+      const harness = yield* makeHarness(fake);
+      const chat = yield* turnInput(harness.providerThread, 1, {
+        ...harness.policy,
+        interactionMode: "chat",
+      });
+      const result = yield* Effect.result(harness.runtime.startTurn(chat));
+      assert.equal(result._tag, "Failure");
+      yield* startConversation(harness, fake);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("connects the thread's MCP credential on native start and resume", () =>
     Effect.gen(function* () {
       yield* (yield* McpProviderSessions.McpProviderSessions).set({

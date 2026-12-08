@@ -69,6 +69,8 @@ export type ThreadLaunchWorkspaceStrategy =
     };
 
 export interface ThreadLaunchInitialMessage {
+  readonly allowAgentPlanMode?: boolean | undefined;
+  readonly deepPlanning?: boolean | undefined;
   readonly messageId?: MessageId | undefined;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
@@ -975,6 +977,13 @@ const make = Effect.gen(function* () {
               threadId,
               messageId,
               text: input.initialMessage.text,
+              interactionMode: input.interactionMode,
+              ...(input.initialMessage.allowAgentPlanMode === true
+                ? { allowAgentPlanMode: true }
+                : {}),
+              ...(input.initialMessage.deepPlanning === undefined
+                ? {}
+                : { deepPlanning: input.initialMessage.deepPlanning }),
               ...(input.initialMessage.replyTo === undefined
                 ? {}
                 : { replyTo: input.initialMessage.replyTo }),

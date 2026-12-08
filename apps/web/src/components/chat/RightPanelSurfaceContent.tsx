@@ -16,6 +16,7 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import SideChatPane from "./SideChatPane";
 import type { ComposerImageAttachment, DraftId } from "../../composerDraftStore";
@@ -31,6 +32,7 @@ import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel";
+import { searchableSetting } from "../settings/settingsSearch";
 
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
@@ -40,6 +42,11 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const OnePasswordVaultBrowser = lazy(() =>
+  import("../onePassword/OnePasswordVaultBrowser").then((module) => ({
+    default: module.OnePasswordVaultBrowser,
+  })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -99,6 +106,8 @@ export function RightPanelSurfaceContent(props: {
           onOpenSettings={props.onOpenProjectIndexingSettings}
         />
       );
+    case "vault":
+      return <VaultSurface environmentId={props.environmentId} />;
     case "preview":
       return (
         <Suspense fallback={null}>
@@ -261,6 +270,27 @@ function AgentsSurface({ threadRef }: { threadRef: ScopedThreadRef }) {
       environmentId={threadRef.environmentId}
       threadId={threadRef.threadId}
     />
+  );
+}
+
+function VaultSurface({ environmentId }: { environmentId: EnvironmentId }) {
+  const navigate = useNavigate();
+  return (
+    <Suspense fallback={null}>
+      {/* Keyed so one environment's open item and shown values never carry into another's. */}
+      <OnePasswordVaultBrowser
+        key={environmentId}
+        environmentId={environmentId}
+        onOpenSettings={() =>
+          void navigate({
+            to: "/settings/better-t3",
+            search: { environment: environmentId },
+            hash: searchableSetting("one-password-vault").id,
+            hashScrollIntoView: false,
+          })
+        }
+      />
+    </Suspense>
   );
 }
 

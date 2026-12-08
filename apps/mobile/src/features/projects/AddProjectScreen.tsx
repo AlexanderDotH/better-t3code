@@ -76,6 +76,7 @@ import { AsyncResult } from "effect/reactivity";
 import { cn } from "../../lib/cn";
 import { useProjects, useServerConfigs, waitForProject } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
+import { useSetProjectsHidden } from "../../state/hidden-projects";
 import { projectEnvironment } from "../../state/projects";
 import { useEnvironmentQuery } from "../../state/query";
 import { environmentSession, useEnvironmentScope, readEnvironmentScope } from "../../state/session";
@@ -724,6 +725,7 @@ function useCreateProject(environment: EnvironmentOption | null) {
   const updateProject = useAtomCommand(projectEnvironment.update, {
     label: "project unarchive",
   });
+  const setProjectsHidden = useSetProjectsHidden();
   const projects = useProjects();
 
   return async (workspaceRoot: string, originRoute = getActiveRoute(navigation)) => {
@@ -745,7 +747,8 @@ function useCreateProject(environment: EnvironmentOption | null) {
       path: workspaceRoot,
     });
     if (existing) {
-      // Adding an archived project's folder again brings the project back.
+      // Adding an archived or hidden project's folder again brings the project back.
+      setProjectsHidden([{ environmentId: existing.environmentId, projectId: existing.id }], false);
       const unarchived =
         existing.archivedAt == null ||
         (

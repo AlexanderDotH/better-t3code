@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
-import { withAgentDeviceEnvironment } from "./mcpSession.ts";
+import { withAgentEnvironment } from "./mcpSession.ts";
 
 describe("device CLI environment", () => {
   it("preserves provider credentials and commands while routing devices to the owned daemon", () => {
-    const environment = withAgentDeviceEnvironment(
+    const environment = withAgentEnvironment(
       { PATH: "/provider/bin:/usr/bin", PROVIDER_KEY: "fixture" },
       {
-        agentDeviceEnvironment: {
+        agentEnvironment: {
           PATH: "/t3/device/bin",
           PATH_SEPARATOR: ":",
           AGENT_DEVICE_DAEMON_BASE_URL: "http://127.0.0.1:9000",
@@ -24,7 +24,7 @@ describe("device CLI environment", () => {
 
   it("does not grant CLI access when device access was not supplied", () => {
     const environment = { PATH: "/usr/bin", PROVIDER_KEY: "fixture" };
-    expect(withAgentDeviceEnvironment(environment, undefined)).toBe(environment);
-    expect(withAgentDeviceEnvironment(environment, {})).toBe(environment);
+    expect(withAgentEnvironment(environment, undefined)).toBe(environment);
+    expect(withAgentEnvironment(environment, {})).toBe(environment);
   });
 });

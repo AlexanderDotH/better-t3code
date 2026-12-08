@@ -20,7 +20,11 @@ import * as Cause from "effect/Cause";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { cn } from "../../lib/utils";
 import { formatElapsedDurationLabel, formatExpiresInLabel } from "../../timestampFormat";
-import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+import {
+  resolveCurrentOriginPairingUrl,
+  resolveDesktopPairingUrl,
+  resolveHostedPairingUrl,
+} from "./pairingUrls";
 import {
   canRevokeOtherClients,
   isQrShareableEndpoint,
@@ -48,7 +52,6 @@ import { Button } from "../ui/button";
 import { Textarea } from "../ui/textarea";
 import {
   createServerPairingCredential,
-  isLoopbackHostname,
   type ServerClientSessionRecord,
   type ServerPairingLinkRecord,
 } from "~/environments/primary";
@@ -64,7 +67,6 @@ import {
   isTailscaleHttpsEndpoint,
   endpointDefaultPreferenceKey,
   resolveAdvertisedEndpointPairingUrl,
-  resolveCurrentOriginPairingUrl,
   isHostedAppPairingUrl,
   endpointShareHint,
 } from "./ConnectionsSettings.logic";
@@ -148,16 +150,17 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
   const [qrEndpointId, setQrEndpointId] = useState<string | null>(null);
   const qrPanelId = useId();
 
-  const currentOriginPairingUrl = credential ? resolveCurrentOriginPairingUrl(credential) : null;
-  const hostedPairingUrl =
-    credential && endpointUrl != null && endpointUrl !== ""
-      ? resolveHostedPairingUrl(endpointUrl, credential)
-      : null;
-  const endpointPairingUrl = (() => {
+  const shareablePairingUrl = (() => {
+    if (!credential) return null;
     const endpoint = selectPairingEndpoint(endpoints, defaultEndpointKey);
-    return endpoint && credential
-      ? resolveAdvertisedEndpointPairingUrl(endpoint, credential)
-      : null;
+    if (endpoint) return resolveAdvertisedEndpointPairingUrl(endpoint, credential);
+    if (endpointUrl) {
+      return (
+        resolveHostedPairingUrl(endpointUrl, credential) ??
+        resolveDesktopPairingUrl(endpointUrl, credential)
+      );
+    }
+    return resolveCurrentOriginPairingUrl(new URL(window.location.href), credential);
   })();
   const endpointCopyOptions = (() => {
     const options: Array<{
@@ -185,13 +188,6 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     }
     return options;
   })();
-  const shareablePairingUrl =
-    endpointPairingUrl ??
-    (credential && endpointUrl != null && endpointUrl !== ""
-      ? (hostedPairingUrl ?? resolveDesktopPairingUrl(endpointUrl, credential))
-      : isLoopbackHostname(window.location.hostname)
-        ? null
-        : currentOriginPairingUrl);
   const [failedCopyValue, setFailedCopyValue] = useState<string | null>(null);
   const revealValue = failedCopyValue ?? shareablePairingUrl ?? credential ?? "";
   const isRevealValueUrl = revealValue !== credential;

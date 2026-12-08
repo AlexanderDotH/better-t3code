@@ -1,6 +1,7 @@
 import { CommandPaletteButton } from "../keyboard/CommandPaletteButton";
 import { ProjectFolder } from "./ProjectFolder";
 import { ProjectOrderMenu } from "./ProjectOrderMenu";
+import { useProjectsByVisibility } from "../../state/hidden-projects";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
 import { useThreadBulkSelection } from "./useThreadBulkSelection";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
@@ -390,17 +391,18 @@ export function HomeScreen(props: HomeScreenProps) {
   });
 
   const { projects, selectedEnvironmentId, projectGroupingMode } = props;
+  const { listed: listedProjects, listedRefs } = useProjectsByVisibility(projects);
   const groupingSettings = useMobileProjectGroupingSettings();
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes({
-        projects,
+        projects: listedProjects,
         environmentId: selectedEnvironmentId,
         projectGroupingMode,
         projectGroupingOverrides: groupingSettings.sidebarProjectGroupingOverrides,
       }),
     [
-      projects,
+      listedProjects,
       selectedEnvironmentId,
       projectGroupingMode,
       groupingSettings.sidebarProjectGroupingOverrides,
@@ -421,12 +423,11 @@ export function HomeScreen(props: HomeScreenProps) {
   );
   const v2ProjectScopeKey = projectFilter.keys.join("|") || null;
   const v2ScopedProjectGroup = projectFilter.scopes.length === 1 ? projectFilter.scopes[0]! : null;
+  const listProjectRefs = projectFilter.projectRefs ?? listedRefs;
   const threadSearch = useThreadSearch(
     searchEnvironmentIds,
     props.searchQuery,
-    projectFilter.projectRefs === null
-      ? {}
-      : { projectIds: projectFilter.projectRefs.map((ref) => ref.projectId) },
+    listProjectRefs === null ? {} : { projectIds: listProjectRefs.map((ref) => ref.projectId) },
   );
   const threadSearchMatchByKey = useThreadListSearchMatches(props.threads, threadSearch);
   const v2ProjectTitleByProjectKey = new Map(
@@ -496,7 +497,7 @@ export function HomeScreen(props: HomeScreenProps) {
     threads: props.threads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
-    projectRefs: projectFilter.projectRefs,
+    projectRefs: listProjectRefs,
     searchQuery: props.searchQuery,
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,

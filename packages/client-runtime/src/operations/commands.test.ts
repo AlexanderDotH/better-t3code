@@ -266,6 +266,7 @@ describe("V2 environment commands", () => {
         runtimeMode: "full-access",
         interactionMode: "default",
         titleSeed: "Continue here",
+        allowAgentPlanMode: true,
         bootstrap: {
           createThread: {
             projectId: ProjectId.make("project-1"),
@@ -284,6 +285,7 @@ describe("V2 environment commands", () => {
         threadId: v2ThreadId,
         title: "Continue here",
         generateTitle: true,
+        initialMessage: { allowAgentPlanMode: true },
         workspaceStrategy: {
           type: "existing_worktree",
           worktreePath: "/workspace/project-worktrees/feature",

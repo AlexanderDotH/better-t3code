@@ -207,6 +207,7 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "MCP et compétences",
   ],
   "settings.betterT3.subgroup.privacy": ["Privacy", "Datenschutz", "Confidentialité"],
+  "settings.betterT3.subgroup.one-password": ["1Password", "1Password", "1Password"],
   "settings.betterT3.summary.on": ["On", "An", "Activé"],
   "settings.betterT3.summary.off": ["Off", "Aus", "Désactivé"],
   "settings.betterT3.category.general.description": [

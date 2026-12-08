@@ -17,6 +17,7 @@ describe("Better T3 settings layout", () => {
     expect(resolveBetterT3SettingsCategoryForTarget("voice-cleanup-model")).toBe("voice");
     expect(resolveBetterT3SettingsCategoryForTarget("agent.deepPlanReviewModel")).toBe("agents");
     expect(resolveBetterT3SettingsCategoryForTarget("better-t3-group-usage")).toBe("usage");
+    expect(resolveBetterT3SettingsCategoryForTarget("one-password-vault")).toBe("integrations");
     expect(resolveBetterT3SettingsCategoryForTarget("better-t3-group-missing")).toBeNull();
     expect(resolveBetterT3SettingsCategoryForTarget("")).toBeNull();
   });
@@ -80,6 +81,7 @@ describe("Better T3 settings layout", () => {
       ["knowledge.projectIndexingDefaultModel", "indexing-models"],
       ["knowledge.projectIndexingDecisionModel", "indexing-models"],
       ["knowledge.projectIndexingReviewDefaults", "indexing-models"],
+      ["one-password-vault", "one-password"],
     ] as const) {
       expect(getBetterT3SettingsSubgroupForTarget(target)?.id).toBe(owner);
     }

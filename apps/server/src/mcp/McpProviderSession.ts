@@ -11,12 +11,8 @@ export interface McpProviderSessionConfig {
   /** Capabilities the credential grants ("preview", "device"). */
   readonly capabilities: ReadonlySet<string>;
   readonly deepPlan?: McpDeepPlanContext;
-  /**
-   * Set when the session may drive devices. Adapters spread this into the
-   * provider subprocess environment so the `agent-device` CLI is on PATH and
-   * already pointed at the server's daemon; the agent never handles a token.
-   */
-  readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  /** Adapters merge this into the provider subprocess environment (`withAgentEnvironment`). */
+  readonly agentEnvironment?: Readonly<Record<string, string>>;
 }
 
 const sessionsByThread = new Map<ThreadId, McpProviderSessionConfig>();

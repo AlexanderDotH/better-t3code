@@ -1571,3 +1571,72 @@ it.effect("dispatch records the command outcome and its duration", () =>
     assert.strictEqual((yield* durations).count - durationsBefore, 1);
   }).pipe(Effect.provide(layerTest)),
 );
+
+it.effect("a secret card keeps the approval its first record asked for", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:secret-confirm");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-secret-confirm"),
+      threadId,
+      projectId: ProjectId.make("project:secret-confirm"),
+      title: "Vault",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("start-secret-confirm"),
+      threadId,
+      messageId: MessageId.make("message:secret-confirm"),
+      text: "Save the login",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const run = (yield* projections.getThreadProjection(threadId)).runs[0]!;
+    const write = { kind: "vault_write", lines: ["Create login GitHub"] } as const;
+    const refresh = { kind: "vault_refresh", lines: ["Reload every item"] } as const;
+    const record = (
+      card: string,
+      secretStatus: "pending" | "saved",
+      confirm: typeof write | typeof refresh | undefined,
+    ) =>
+      orchestrator.dispatch({
+        type: "secret_request.record",
+        commandId: CommandId.make(`secret-confirm:${card}:${secretStatus}`),
+        threadId,
+        runId: run.id,
+        nodeId: run.rootNodeId!,
+        turnItemId: TurnItemId.make(`turn-item:secret-request:${card}`),
+        label: "GitHub login",
+        reason: "Needed for the deploy.",
+        ...(confirm === undefined ? {} : { confirm }),
+        secretStatus,
+      });
+    yield* record("approval", "pending", write);
+    yield* record("approval", "saved", refresh);
+    yield* record("secret", "pending", undefined);
+    yield* record("secret", "saved", write);
+
+    const cards = (yield* projections.getThreadRecords(threadId, ["turnItems"], {
+      turnItemTypes: ["secret_request"],
+      messageRoles: [],
+    })).turnItems.flatMap((item) => (item.type === "secret_request" ? [item] : []));
+    assert.deepEqual(
+      cards.map((card) => [String(card.id), card.secretStatus, card.confirm]),
+      [
+        ["turn-item:secret-request:approval", "saved", write],
+        ["turn-item:secret-request:secret", "saved", undefined],
+      ],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);

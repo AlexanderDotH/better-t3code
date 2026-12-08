@@ -114,7 +114,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           <ReplyMessageButton message={row.message} />
         </MessageActionsOverlay>
       ) : null}
-      {row.message.replyTo ? <TimelineMessageQuote replyTo={row.message.replyTo} /> : null}
+      {row.message.replyTo && !row.repeatsReplyQuote ? (
+        <TimelineMessageQuote replyTo={row.message.replyTo} />
+      ) : null}
       {row.reasoningGroup ? (
         <div className="mb-3" data-message-reasoning>
           <TimelineReasoningGroup row={row.reasoningGroup} anchorKey={row.id} />

@@ -6,6 +6,7 @@ export type ThreadActionMenuId =
   | "find"
   | "new-thread-on-branch"
   | "filter-by-project"
+  | "hide-project"
   | "turn-into-project"
   | "project-settings"
   | "pin"
@@ -94,6 +95,8 @@ export interface ThreadActionMenuState {
     readonly label: string;
     readonly isActive: boolean;
   } | null;
+  /** Names the project the sidebar can hide; only the sidebar's own menu offers it. */
+  readonly hideProjectLabel?: string | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -121,6 +124,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
   return ![
     "find",
     "new-thread-on-branch",
+    "hide-project",
     "project-settings",
     "mark-unread",
     "share-guest",
@@ -225,6 +229,15 @@ export function buildThreadActionMenuItems(
               ? t("sidebar.thread.menu.showAllProjects")
               : t("sidebar.thread.menu.filterByProject", { project: state.projectFilter.label }),
             icon: "folder-tree",
+          },
+        ]
+      : []),
+    ...(state.hideProjectLabel
+      ? [
+          {
+            id: "hide-project" as const,
+            label: t("sidebar.project.menu.hideNamed", { project: state.hideProjectLabel }),
+            icon: "eye-off",
           },
         ]
       : []),

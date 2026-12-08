@@ -11,14 +11,15 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly deepPlan?: import("@t3tools/contracts").DeepPlanExecutionContext;
-  readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
+  /** Variables for the agent's shell; a `PATH` value is prepended to the provider's PATH. */
+  readonly agentEnvironment?: Readonly<Record<string, string>>;
 }
 
-export function withAgentDeviceEnvironment(
+export function withAgentEnvironment(
   base: NodeJS.ProcessEnv,
-  config: Pick<McpProviderSessionConfig, "agentDeviceEnvironment"> | undefined,
+  config: Pick<McpProviderSessionConfig, "agentEnvironment"> | undefined,
 ): NodeJS.ProcessEnv {
-  const extra = config?.agentDeviceEnvironment;
+  const extra = config?.agentEnvironment;
   if (!extra) return base;
   const separator = extra.PATH_SEPARATOR ?? ":";
   const basePath = base.PATH ?? base.Path;

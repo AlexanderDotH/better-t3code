@@ -10,6 +10,10 @@ Select the Git edge in the [workspace-card stack](./thread-sidebar.md#workspace-
 **Changes** directly. The normal Commit actions open the same preparation without committing.
 The branch picker and other controls in the Git edge keep their own actions.
 
+If the Git edge is missing, check that the project folder is a Git repository, and that
+**Workspace card deck** (**Settings → Better T3 → Composer**) and **Git workbench**
+(**Settings → Better T3 → Workspace**) are on.
+
 Git stays within your configured chat width. Collapse it to the compact repository summary, or
 select the Chat edge to return to your conversation. Your composer retains its text, attachments,
 settings, and focus. An approval or question from the agent brings Chat back automatically.

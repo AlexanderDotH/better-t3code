@@ -564,6 +564,7 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     scope: "device",
     controlKind: "switch",
     existing: true,
+    clean: true,
     surfaces: ["web", "desktop", "phone", "tablet"],
     capabilities: [capability("gitWorkbenchVersion", 1)],
   }),

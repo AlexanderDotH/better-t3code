@@ -129,6 +129,40 @@ describe("inline reply timeline", () => {
     expect(next.entries[2]).toBe(initial.entries[2]);
   });
 
+  it("quotes the question once per run of answers and again after another topic", () => {
+    const answer = (id: string, second: number, topic: string) => ({
+      ...message(id, "assistant", second, topic),
+      replyTo: {
+        messageId: MessageId.make(`question:${topic}`),
+        replyTopicId: SubagentId.make(topic),
+        role: "user" as const,
+        text: `Question ${topic}`,
+      },
+    });
+    const rows = insertInlineReplyMessageRows(
+      [],
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          message("question", "user", 1, "first"),
+          answer("progress", 2, "first"),
+          answer("result", 3, "first"),
+          answer("other", 4, "second"),
+          answer("later", 5, "first"),
+        ].map(projectedMessage),
+        optimisticMessages: [],
+      }),
+    );
+    expect(
+      rows.map((row) => row.kind === "message" && [row.message.id, row.repeatsReplyQuote === true]),
+    ).toEqual([
+      ["question:reply:first", false],
+      ["progress:reply:first", false],
+      ["result:reply:first", true],
+      ["other:reply:second", false],
+      ["later:reply:first", false],
+    ]);
+  });
+
   it.each(["current", "classic"] as const)(
     "keeps %s reply turns visible alongside a folded parent turn and its checkpoint",
     (chatVisualMode) => {

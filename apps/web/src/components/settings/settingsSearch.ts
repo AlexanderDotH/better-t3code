@@ -556,6 +556,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["sort projects sidebar manual created recent"],
   },
   {
+    id: "hidden-projects",
+    title: "Hidden projects",
+    to: "/settings/general",
+    searchTerms: [
+      "hide show unhide restore bring back projects sidebar ausgeblendete Projekte einblenden projets masqués",
+    ],
+  },
+  {
     id: "snooze-options",
     title: "Snooze options",
     to: "/settings/threads",
@@ -1366,6 +1374,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "secret-providers",
     searchTerms: ["new 1password vault op cli account"],
     secretsFeatureOnly: true,
+  },
+  {
+    id: "one-password-vault",
+    title: "1Password",
+    to: "/settings/better-t3",
+    searchTerms: [
+      "1password vault passwords logins one-time codes 2fa totp op cli agents Tresor Passwörter Einmalcodes coffre mots de passe",
+    ],
+    environmentOnly: true,
   },
   {
     id: "archive",

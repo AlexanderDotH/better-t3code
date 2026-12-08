@@ -10,6 +10,7 @@ import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_SECTIONS,
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
@@ -18,6 +19,7 @@ export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 export interface CodexT3ToolAvailability {
   readonly preview: boolean;
   readonly device?: boolean;
+  readonly vault?: boolean;
   readonly workspace: boolean;
   readonly workspaceWrite: boolean;
   readonly coordination: boolean;
@@ -30,6 +32,7 @@ export interface CodexT3ToolAvailability {
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
+  readonly vault?: boolean;
   readonly deepPlan?: DeepPlanInstructionContext;
 }
 
@@ -42,6 +45,7 @@ const normalizeAvailability = (
       ? {
           browser: availability.preview,
           device: availability.device ?? false,
+          vault: availability.vault ?? false,
           ...(availability.deepPlan === undefined ? {} : { deepPlan: availability.deepPlan }),
         }
       : availability;
@@ -54,6 +58,7 @@ const toolInstructions = (
   return [
     tools.browser ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "",
     tools.device ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS : "",
+    tools.vault === true ? T3_CODE_VAULT_TOOL_INSTRUCTIONS : "",
   ]
     .filter(Boolean)
     .join("\n\n");

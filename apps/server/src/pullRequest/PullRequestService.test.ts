@@ -750,7 +750,11 @@ it.effect("calls a transient viewer failure a failed operation, not a signed-out
   }),
 );
 
-it.effect("reports an unusable host over a merely failing one", () =>
+it.effect.each([
+  ["missing-tool", "Run glab auth login.", "Install glab."],
+  ["unauthenticated", "Run glab auth login.", "Run glab auth login."],
+  ["unauthenticated", undefined, "gitlab is not usable."],
+] as const)("reports a %s host over a merely failing one", ([reason, unauthenticated, message]) =>
   Effect.gen(function* () {
     const service = yield* makeService({
       projects: [
@@ -778,10 +782,9 @@ it.effect("reports an unusable host over a merely failing one", () =>
         fakePullRequestProvider(SourceControlProviderKind.make("gitlab"), {
           unavailableRequirement: {
             missing: "Install glab.",
-            unauthenticated: "Run glab auth login.",
+            ...(unauthenticated === undefined ? {} : { unauthenticated }),
           },
-          getViewer: () =>
-            Effect.fail(unusable(SourceControlProviderKind.make("gitlab"), "missing-tool")),
+          getViewer: () => Effect.fail(unusable(SourceControlProviderKind.make("gitlab"), reason)),
         }),
       ],
     });
@@ -790,9 +793,9 @@ it.effect("reports an unusable host over a merely failing one", () =>
 
     assert.strictEqual(error._tag, "PullRequestUnavailableError");
     if (error._tag === "PullRequestUnavailableError") {
-      assert.strictEqual(error.requirement, "Install glab.");
+      assert.strictEqual(error.requirement, message);
     }
-    assert.strictEqual(error.message, "Install glab.");
+    assert.strictEqual(error.message, message);
   }),
 );
 

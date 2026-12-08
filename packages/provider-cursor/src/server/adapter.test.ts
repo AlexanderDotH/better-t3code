@@ -1846,6 +1846,23 @@ describe("CursorAdapterV2", () => {
     });
     assert.equal(reviewer.mode, "plan");
     assert.deepEqual(reviewer.tools, ["read", "glob", "grep", "ls", "mcp"]);
+    // Full access must not reach Chat: it reads, and reaches T3's server for its read tools.
+    const chat = makeCursorAgentOptions({
+      modelSelection,
+      runtimePolicy: { runtimeMode: "full-access", interactionMode: "chat", cwd: "/workspace" },
+      threadId,
+      mcpSession,
+      platform: "linux",
+    });
+    assert.sameMembers(chat.tools ?? [], [
+      "read",
+      "glob",
+      "grep",
+      "ls",
+      "mcp",
+      "webSearch",
+      "webFetch",
+    ]);
 
     const logged = JSON.stringify(CursorAgentSdk.loggedCursorAgentOptions(options));
     assert.notInclude(logged, "secret-cursor-api-key");

@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
 import {
+  Platform,
   Pressable,
   ScrollView,
   View,
@@ -23,6 +24,23 @@ const COMPOSER_TOOLBAR_GAP = 8;
 const COMPOSER_TOOLBAR_FADE_WIDTH = 18;
 const COMPOSER_TOOLBAR_SCROLL_EPSILON = 4;
 const INLINE_CONTROL_LABEL_ENTERING = FadeIn.duration(160);
+
+export function useComposerButtonSizing(size: "regular" | "large" = "regular") {
+  const { scale, buttonSize } = useAndroidControlSizing();
+  const large = size === "large";
+  const touch = Platform.OS === "android" && large;
+  const height = touch ? buttonSize : 44;
+  return {
+    scale,
+    height,
+    width: large && !touch ? 62 : height,
+    circleSize: touch
+      ? Math.min(height - 6, Math.max(34, Math.round(36 * scale)))
+      : Math.round((large ? 44 : 30) * scale),
+    iconSize: Math.round((large ? 20 : 16) * scale),
+  };
+}
+
 export function ComposerInlineControl(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityHint?: string;
@@ -42,11 +60,12 @@ export function ComposerInlineControl(props: {
   readonly chevronDirection?: "down" | "right";
   readonly showChevron?: boolean;
 }) {
-  const { scale, smallIconSize } = useAndroidControlSizing();
+  const { scale, height } = useComposerButtonSizing(props.size);
+  const touch = Platform.OS === "android" && props.size === "large";
   const reducedMotion = useReducedMotion();
   // Keep the picker anchored to its parent while the editor changes height.
   const animatesLabel = props.iconOnly !== undefined;
-  const iconSize = props.size === "large" ? 20 : smallIconSize;
+  const iconSize = Math.round((props.size === "large" ? 20 : 16) * scale);
   return (
     <Animated.View
       style={{
@@ -64,7 +83,11 @@ export function ComposerInlineControl(props: {
         className="h-[44px] flex-row items-center gap-2 rounded-xl px-2 active:bg-subtle"
         disabled={props.disabled || props.static}
         onPress={props.onPress}
-        style={{ opacity: props.disabled ? 0.45 : 1 }}
+        style={{
+          height,
+          opacity: props.disabled ? 0.45 : 1,
+          ...(touch ? { minWidth: 48, justifyContent: "center" } : {}),
+        }}
       >
         {props.renderIcon ? (
           <View
@@ -246,22 +269,22 @@ export function ComposerActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly disabled?: boolean;
+  readonly expanded?: boolean;
   readonly icon: ComponentProps<typeof SymbolView>["name"];
   readonly onPress: () => void;
-  readonly variant?: "primary" | "danger";
+  readonly variant?: "primary" | "danger" | "quiet" | "secondary";
   // Menu injects onLongPress on Android and onTouchStart/onPress on iOS.
   readonly onLongPress?: PressableProps["onLongPress"];
   readonly onTouchStart?: PressableProps["onTouchStart"];
 }) {
-  const { scale, smallIconSize } = useAndroidControlSizing();
-  const circleSize = Math.round((props.size === "large" ? 44 : 30) * scale);
+  const { width, height, circleSize, iconSize } = useComposerButtonSizing(props.size);
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
       accessibilityRole="button"
-      accessibilityState={{ disabled: props.disabled }}
+      accessibilityState={{ disabled: props.disabled, expanded: props.expanded }}
       className="size-[44px] shrink-0 items-center justify-center active:opacity-70"
-      style={props.size === "large" ? { width: 62 } : undefined}
+      style={{ width, height }}
       disabled={props.disabled}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
@@ -271,23 +294,29 @@ export function ComposerActionButton(props: {
         style={{ width: circleSize, height: circleSize }}
         className={cn(
           "items-center justify-center rounded-full",
-          props.variant === "danger"
-            ? "bg-danger"
-            : props.disabled
-              ? "bg-foreground/12"
-              : "bg-primary",
+          props.variant === "quiet"
+            ? "bg-transparent"
+            : props.variant === "secondary"
+              ? "bg-subtle"
+              : props.variant === "danger"
+                ? "bg-danger"
+                : props.disabled
+                  ? "bg-foreground/12"
+                  : "bg-primary",
         )}
       >
         <SymbolView
           name={props.icon}
-          size={props.size === "large" ? Math.round(20 * scale) : smallIconSize}
+          size={iconSize}
           weight="semibold"
           tintColorClassName={
             props.variant === "danger"
               ? "accent-danger-foreground"
               : props.disabled
                 ? "accent-foreground/38"
-                : "accent-primary-foreground"
+                : props.variant === "quiet" || props.variant === "secondary"
+                  ? "accent-icon-muted"
+                  : "accent-primary-foreground"
           }
           type="monochrome"
         />
@@ -297,6 +326,7 @@ export function ComposerActionButton(props: {
 }
 
 export function ComposerToolbarButton(props: {
+  readonly iconSize?: number;
   readonly icon?: ComponentProps<typeof SymbolView>["name"];
   readonly iconNode?: ReactNode;
   readonly label?: string;
@@ -363,11 +393,16 @@ export function ComposerToolbarButton(props: {
       ]}
     >
       {props.iconNode ? (
-        <View className="h-4 w-4 items-center justify-center">{props.iconNode}</View>
+        <View
+          className="items-center justify-center"
+          style={{ width: props.iconSize ?? 16, height: props.iconSize ?? 16 }}
+        >
+          {props.iconNode}
+        </View>
       ) : props.icon ? (
         <SymbolView
           name={props.icon}
-          size={16}
+          size={props.iconSize ?? 16}
           tintColorClassName={iconTintClassName}
           type="monochrome"
         />

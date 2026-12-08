@@ -20,9 +20,11 @@ import {
   NonNegativeInt,
   ProjectId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
+import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
@@ -74,6 +76,31 @@ const commandTool = {
     Crypto.Crypto,
   ],
 };
+const EnterPlanModeTool = Tool.make("t3_enter_plan_mode", {
+  ...commandTool,
+  description:
+    "Switch this thread from Build to Plan Mode and queue a planning turn. Briefly explain the switch to the user before calling. On success, end this turn so planning can start. Available only when the user enabled Plan Mode for this Build turn.",
+  parameters: Schema.Struct({}),
+  success: Schema.Struct({
+    sequence: NonNegativeInt,
+    interactionMode: Schema.Literal("plan"),
+  }),
+})
+  .annotate(Tool.Title, "Enter Plan Mode")
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, () => {
+    const fiber = Fiber.getCurrent();
+    const scope =
+      fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+    return (
+      scope?.thread !== undefined &&
+      scope.thread.subagent !== true &&
+      scope.messageReply === undefined &&
+      scope.thread.interactionMode !== "chat" &&
+      scope.capabilities.has("orchestration")
+    );
+  });
+
 const queueEntry = Schema.Struct({
   queuedRunId: RunId,
   text: Schema.String,
@@ -241,6 +268,7 @@ export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
   ThreadConfigureTool,
+  EnterPlanModeTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
   PendingRequestTool,

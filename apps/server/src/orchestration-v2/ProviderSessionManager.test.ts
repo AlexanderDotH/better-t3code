@@ -1918,6 +1918,7 @@ it.effect.each([
           readonly deepPlan: DeepPlanRun;
           readonly policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
           readonly stamped: boolean;
+          readonly allowAgentPlanMode?: true;
         }) =>
           Effect.gen(function* () {
             const { deepPlan, policy, stamped } = input;
@@ -1985,11 +1986,12 @@ it.effect.each([
               ],
             });
             previous = run;
-            return yield* runtime.startTurn({
+            yield* runtime.startTurn({
               appThread: activeThread,
               threadId,
               runId,
               runOrdinal: ordinal,
+              ...(input.allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
               providerTurnOrdinal: ordinal,
               attemptId,
               rootNodeId,
@@ -2004,6 +2006,7 @@ it.effect.each([
               modelSelection,
               runtimePolicy: policy,
             });
+            return { runId, attemptId };
           });
 
         const planningPolicy = { ...runtimePolicy, interactionMode: "plan" as const };
@@ -2023,6 +2026,7 @@ it.effect.each([
 
         yield* turn({ deepPlan: planningRun, policy: planningPolicy, stamped: true });
         const planning = yield* registry.resolve(token);
+        assert.equal(planning?.thread.interactionMode, "plan");
         assert.isTrue(planning?.capabilities.has("deep-plan"));
         assert.equal(planning?.deepPlan?.phase, "planning");
         assert.isFalse(planning?.capabilities.has("workspace-write"));
@@ -2031,10 +2035,11 @@ it.effect.each([
           "planning",
         );
 
-        yield* turn({
+        const buildGrant = yield* turn({
           deepPlan: planningRun,
           policy: { ...runtimePolicy, projectMemoryMode: "off" },
           stamped: false,
+          allowAgentPlanMode: true,
         });
         const finished = yield* registry.resolve(token);
         assert.isFalse(finished?.capabilities.has("deep-plan"));
@@ -2042,6 +2047,17 @@ it.effect.each([
         assert.isUndefined(finished?.deepPlan);
         assert.isTrue(finished?.capabilities.has("workspace-write"));
         assert.isFalse(finished?.projectMemoryEnabled);
+        assert.deepEqual(finished?.thread.planModeEntry, buildGrant);
+        yield* turn({
+          deepPlan: planningRun,
+          policy: { ...runtimePolicy, interactionMode: "chat" },
+          stamped: false,
+          allowAgentPlanMode: true,
+        });
+        const chat = yield* registry.resolve(token);
+        assert.equal(chat?.thread.interactionMode, "chat");
+        assert.isUndefined(chat?.thread.planModeEntry);
+        assert.isFalse(chat?.capabilities.has("workspace-write"));
         yield* manager.close(providerSessionId);
       });
 
@@ -4190,6 +4206,73 @@ it.effect("ProviderSessionManagerV2 gives a delegated child its project's device
     });
     assert.isTrue(child?.capabilities?.has("device"));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 grants vault only while 1Password and its agent access are on, re-issuing on a toggle",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const threadId = ThreadId.make("thread-provider-session-manager-vault");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const reopen = Effect.gen(function* () {
+          yield* manager.detach({ providerSessionId, threadId, detail: "Settings changed." });
+          yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+          const session = yield* mcpSessions.read(threadId);
+          const token = session!.authorizationHeader.replace(/^Bearer\s+/, "");
+          return {
+            credentialId: session!.providerSessionId,
+            token,
+            vault: (yield* registry.resolve(token))?.capabilities.has("vault"),
+          };
+        });
+
+        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        const agentAccessOnly = yield* reopen;
+        assert.isFalse(agentAccessOnly.vault);
+
+        yield* settings.updateSettings({ onePasswordVault: { enabled: true } });
+        const granted = yield* reopen;
+        assert.isTrue(granted.vault);
+        assert.notEqual(granted.credentialId, agentAccessOnly.credentialId);
+        assert.isUndefined(yield* registry.resolve(agentAccessOnly.token));
+
+        yield* settings.updateSettings({ onePasswordVault: { agentAccess: false } });
+        const enabledOnly = yield* reopen;
+        assert.isFalse(enabledOnly.vault);
+        assert.notEqual(enabledOnly.credentialId, granted.credentialId);
+        assert.isUndefined(yield* registry.resolve(granted.token));
+
+        yield* manager.close(providerSessionId);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            serverSettingsLayer: Layer.succeed(ServerSettings.ServerSettingsService, settings),
+          }),
+        ),
+      );
+    }).pipe(
+      Effect.provide(
+        ServerSettings.layerTest({ onePasswordVault: { enabled: false, agentAccess: true } }),
+      ),
+    ),
 );
 
 it.effect("enforces the hard daily budget before provider work without blocking stop", () =>

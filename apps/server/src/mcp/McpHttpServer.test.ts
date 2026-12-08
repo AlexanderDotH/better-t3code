@@ -10,6 +10,7 @@ import {
   DeepPlanRunId,
   EnvironmentId,
   OrchestratorMcpEnvironmentTarget,
+  OnePasswordVaultError,
   OrchestratorMcpFailure,
   PreviewTabId,
   ProviderInstanceId,
@@ -35,6 +36,7 @@ import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as OnePasswordVault from "../secrets/OnePasswordVault.ts";
 
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
@@ -1019,8 +1021,10 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       const issued = yield* registry.issue({
         threadId,
         providerInstanceId: ProviderInstanceId.make("codex"),
+        capabilities: new Set(["vault"]),
       });
       const providerToken = issued.config.authorizationHeader.slice("Bearer ".length);
+      const scriptToken = issued.config.agentEnvironment?.T3_VAULT_TOKEN ?? "";
       const oauth = yield* auth.issueMcpClientSession({
         label: "MCP header test",
         access: "read-only",
@@ -1064,6 +1068,8 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
         ["bEaReR ", "missing_bearer_token"],
         [`bearer ${providerToken.toUpperCase()}`, "unknown_or_expired_token"],
         [`bEaReR ${oauth.token.toUpperCase()}`, "unknown_or_expired_token"],
+        // Agent shells hold the vault script token; it must not open MCP tools.
+        [`Bearer ${scriptToken}`, "unknown_or_expired_token"],
       ] as const) {
         const response = yield* initialize(authorization);
         expect(response.status).toBe(401);
@@ -1094,6 +1100,114 @@ it.effect("accepts case-insensitive MCP bearer schemes and diagnoses rejected cr
       ),
     ),
   );
+});
+
+it.effect("reads cached vault values only for a thread's script token on loopback", () => {
+  const reads: Array<unknown> = [];
+  let vaultFailure: OnePasswordVaultError | undefined;
+  const layerVault = Layer.mock(OnePasswordVault.OnePasswordVault)({
+    scriptRead: (input) => {
+      reads.push(input);
+      return vaultFailure === undefined
+        ? Effect.succeed({ values: { "op://Dev/API/credential": "cached-secret" } })
+        : Effect.fail(vaultFailure);
+    },
+  });
+  const layerRegistry = McpSessionRegistry.layer.pipe(
+    Layer.provide(
+      Layer.mock(ServerEnvironment.ServerEnvironment)({
+        getEnvironmentId: Effect.succeed(environmentId),
+      }),
+    ),
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provideMerge(NodeServices.layer),
+  );
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const issued = yield* registry.issue({
+        threadId,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        capabilities: new Set(["vault"]),
+      });
+      const mcpToken = issued.config.authorizationHeader.slice("Bearer ".length);
+      const scriptToken = issued.config.agentEnvironment?.T3_VAULT_TOKEN ?? "";
+      expect(scriptToken).not.toBe("");
+      yield* HttpRouter.serve(
+        McpHttpServer.VaultScriptReadRouteLive.pipe(
+          Layer.provide(layerVault),
+          Layer.provide(ServerSettings.layerTest()),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(Layer.build);
+      const httpClient = yield* HttpClient.HttpClient;
+      const read = (
+        token: string | undefined,
+        options: { readonly body?: string; readonly headers?: Record<string, string> } = {},
+      ) =>
+        httpClient
+          .post("/internal/vault/read", {
+            headers: {
+              ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+              ...options.headers,
+            },
+            body: HttpBody.text(
+              options.body ?? `{"refs":["op://Dev/API/credential","op://Dev/Missing/password"]}`,
+              "application/json",
+            ),
+          })
+          .pipe(
+            Effect.flatMap((response) =>
+              response.json.pipe(
+                Effect.map((body) => ({
+                  status: response.status,
+                  cacheControl: response.headers["cache-control"],
+                  body,
+                })),
+              ),
+            ),
+          );
+
+      for (const token of [undefined, "unknown-token"]) {
+        expect((yield* read(token)).status).toBe(401);
+      }
+      expect(yield* read(mcpToken)).toEqual({
+        status: 403,
+        cacheControl: "no-store",
+        body: { error: "thread_credential_required" },
+      });
+      expect(yield* read(scriptToken, { headers: { "x-forwarded-host": "t3.example" } })).toEqual({
+        status: 403,
+        cacheControl: "no-store",
+        body: { error: "forwarded_request" },
+      });
+      for (const body of ["not json", `{"refs":[]}`, `{"refs":[""]}`]) {
+        expect(yield* read(scriptToken, { body })).toEqual({
+          status: 400,
+          cacheControl: "no-store",
+          body: { error: "invalid_request" },
+        });
+      }
+      expect(reads).toEqual([]);
+
+      expect(yield* read(scriptToken)).toEqual({
+        status: 200,
+        cacheControl: "no-store",
+        body: { values: { "op://Dev/API/credential": "cached-secret" } },
+      });
+      expect(reads).toEqual([{ refs: ["op://Dev/API/credential", "op://Dev/Missing/password"] }]);
+
+      vaultFailure = new OnePasswordVaultError({ reason: "agent_access_disabled" });
+      expect(yield* read(scriptToken)).toEqual({
+        status: 403,
+        cacheControl: "no-store",
+        body: { error: "vault_unavailable" },
+      });
+
+      yield* registry.revokeThread(threadId);
+      expect((yield* read(scriptToken)).status).toBe(401);
+    }),
+  ).pipe(Effect.provide(layerRegistry));
 });
 
 it.effect("hides tools for links and refuses another environment while the beta is off", () =>

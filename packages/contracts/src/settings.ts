@@ -26,6 +26,7 @@ import {
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
+import { OnePasswordVaultSettings, OnePasswordVaultSettingsPatch } from "./vault.ts";
 import { EnvironmentMachineKind, ThreadEnvMode, WorktreeSubmodules } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
@@ -690,6 +691,10 @@ export const ClientSettingsSchema = Schema.Struct({
     TrimmedNonEmptyString,
     SidebarProjectGroupingMode,
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Scoped project ids (`environmentId:projectId`), so a folder added again later is not hidden.
+  sidebarHiddenProjects: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_SORT_ORDER)),
   ),
@@ -961,12 +966,12 @@ export const OpenRouterSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("chat-completions" as const)),
       Schema.annotateKey({
         title: "Protocol",
-        description: "Chat Completions is stable. OpenResponses is beta.",
+        description: "Chat Completions is stable. Open Responses is beta.",
         providerSettingsForm: {
           control: "select",
           options: [
             { value: "chat-completions", label: "Chat Completions" },
-            { value: "responses", label: "OpenResponses (Beta)" },
+            { value: "responses", label: "Open Responses (Beta)" },
           ],
         },
       }),
@@ -975,7 +980,7 @@ export const OpenRouterSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Default model",
-        description: "Required before OpenRouter can start turns or background workers.",
+        description: "Optional. Used when no OpenRouter model is selected.",
         providerSettingsForm: {
           control: "select",
           options: { source: "models" },
@@ -2170,6 +2175,7 @@ export const ServerSettings = Schema.Struct({
   cursorKeychainUsageEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  onePasswordVault: OnePasswordVaultSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
   usagePriceOverrides: Schema.Record(TrimmedNonEmptyString, UsageModelPriceOverride).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2708,6 +2714,7 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Record(SecretProviderId, Schema.NullOr(SecretProviderConfigWrite)),
   ),
   cursorKeychainUsageEnabled: Schema.optionalKey(Schema.Boolean),
+  onePasswordVault: Schema.optionalKey(OnePasswordVaultSettingsPatch),
 
   usagePriceOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, Schema.NullOr(UsageModelPriceOverride)),
@@ -2730,7 +2737,9 @@ export function requiredScopesForServerSettingsPatch(
       key === "providers" ||
       key === "providerInstances" ||
       key === "usageLimitSources" ||
-      key === "secretProviders"
+      key === "secretProviders" ||
+      // The vault holds every 1Password credential of the account.
+      key === "onePasswordVault"
     ) {
       changesProviders = true;
     } else {
@@ -2841,6 +2850,7 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
   ),
+  sidebarHiddenProjects: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   sidebarPosition: Schema.optionalKey(SidebarPosition),

@@ -285,9 +285,9 @@ export class VoiceInputController {
     }
   }
 
-  stop(): Promise<void> {
+  stop(onComplete?: () => void): Promise<void> {
     if (this.state.phase !== "recording") return Promise.resolve();
-    return this.finishRecording(false, null);
+    return this.finishRecording(false, null, onComplete);
   }
 
   cancel(): void {
@@ -365,6 +365,7 @@ export class VoiceInputController {
   private async finishRecording(
     alreadyStopped: boolean,
     completedUri: string | null,
+    onComplete?: () => void,
   ): Promise<void> {
     if (this.finishing || this.state.phase !== "recording") return;
     this.finishing = true;
@@ -424,6 +425,7 @@ export class VoiceInputController {
 
       this.dependencies.commitDraft(result.text, result.selection);
       this.setState(IDLE_STATE);
+      onComplete?.();
     } catch {
       if (this.isCurrent(operationToken)) {
         this.setError("Could not finish voice recording.", "retry");

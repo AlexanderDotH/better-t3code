@@ -246,7 +246,12 @@ const make = Effect.gen(function* () {
       const interactionMode =
         input.interactionMode === undefined || input.interactionMode === "inherit"
           ? undefined
-          : yield* resolveInteractionMode(parent.thread.interactionMode, input.interactionMode);
+          : yield* resolveInteractionMode(
+              scope.thread.interactionMode ??
+                parentRun.interactionMode ??
+                parent.thread.interactionMode,
+              input.interactionMode,
+            );
       const projectId = yield* resolveRemoteProject(
         scope,
         target.environmentId,

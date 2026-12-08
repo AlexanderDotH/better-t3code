@@ -6,11 +6,15 @@ export type SecretRequestItem = Extract<
 >;
 
 /** A `file` request lets the agent's commands read the value, so its card must not promise more. */
-export const secretRequestPrivacyNote = (item: Pick<SecretRequestItem, "delivery">) =>
-  item.delivery === "file"
-    ? "Kept out of chat, in a private file this agent's commands can read for 24 hours"
-    : "Stored securely, never shown to the agent";
+export const secretRequestPrivacyNote = (item: Pick<SecretRequestItem, "delivery" | "confirm">) =>
+  item.confirm !== undefined
+    ? "Nothing secret is shown here. Approving lets the agent run 1Password on the server's computer"
+    : item.delivery === "file"
+      ? "Kept out of chat, in a private file this agent's commands can read for 24 hours"
+      : "Stored securely, never shown to the agent";
 export const SECRET_REQUEST_DEFAULT_PLACEHOLDER = "Paste the secret";
+/** Asked on a card with `confirm`, which takes Approve or Decline instead of a value. */
+export const SECRET_REQUEST_APPROVAL_PROMPT = "Approve this change?";
 
 export type SecretRequestDisplay =
   | { readonly kind: "pending" }
@@ -25,6 +29,11 @@ const SAVED_DISPLAY: SecretRequestDisplay = {
   kind: "answered",
   outcome: "saved",
   label: "Saved securely and kept private",
+};
+const APPROVED_DISPLAY: SecretRequestDisplay = {
+  kind: "answered",
+  outcome: "saved",
+  label: "Approved",
 };
 const DECLINED_DISPLAY: SecretRequestDisplay = {
   kind: "answered",
@@ -41,20 +50,26 @@ const PENDING_ELSEWHERE_DISPLAY: SecretRequestDisplay = {
   kind: "pending-elsewhere",
   label: "Waiting for an answer in the original thread",
 };
+const APPROVAL_ELSEWHERE_DISPLAY: SecretRequestDisplay = {
+  kind: "pending-elsewhere",
+  label: "Waiting for approval in the original thread",
+};
 
 /**
  * `visibility` is the projected row's: a request inherited from another
  * thread (a fork) can only be answered where it was asked.
  */
 export function secretRequestDisplay(
-  item: Pick<SecretRequestItem, "secretStatus">,
+  item: Pick<SecretRequestItem, "secretStatus" | "confirm">,
   visibility: "local" | "inherited" | "synthetic",
 ): SecretRequestDisplay {
+  const approval = item.confirm !== undefined;
   switch (item.secretStatus) {
     case "pending":
-      return visibility === "local" ? PENDING_DISPLAY : PENDING_ELSEWHERE_DISPLAY;
+      if (visibility === "local") return PENDING_DISPLAY;
+      return approval ? APPROVAL_ELSEWHERE_DISPLAY : PENDING_ELSEWHERE_DISPLAY;
     case "saved":
-      return SAVED_DISPLAY;
+      return approval ? APPROVED_DISPLAY : SAVED_DISPLAY;
     case "declined":
       return DECLINED_DISPLAY;
     case "cancelled":
@@ -62,12 +77,17 @@ export function secretRequestDisplay(
   }
 }
 
+export type SecretRequestReply =
+  | { readonly type: "save"; readonly secret: string }
+  | { readonly type: "approve" }
+  | { readonly type: "decline" };
+
 export function secretRequestAnswerInput(
   item: Pick<SecretRequestItem, "id" | "threadId">,
-  answer: { readonly type: "save"; readonly secret: string } | { readonly type: "decline" },
+  answer: SecretRequestReply,
 ): SecretRequestAnswerInput | null {
-  if (answer.type === "decline") {
-    return { threadId: item.threadId, turnItemId: item.id, answer: { type: "decline" } };
+  if (answer.type !== "save") {
+    return { threadId: item.threadId, turnItemId: item.id, answer: { type: answer.type } };
   }
   const secret = answer.secret.trim();
   if (secret.length === 0) return null;

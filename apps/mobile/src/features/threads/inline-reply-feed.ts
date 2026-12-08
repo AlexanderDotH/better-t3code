@@ -1,3 +1,4 @@
+import { repeatsMessageReplyQuote } from "@t3tools/client-runtime/messageReplies";
 import type {
   MessageReplyReference,
   OrchestrationV2MessageReply,
@@ -18,6 +19,17 @@ export function withInlineReplyEntryId(entry: ThreadFeedEntry): ThreadFeedEntry 
   };
   inlineEntries.set(entry, scoped);
   return scoped;
+}
+
+const unquotedEntries = new WeakMap<ThreadFeedEntry, ThreadFeedEntry>();
+
+function withoutReplyQuote(entry: Extract<ThreadFeedEntry, { type: "message" }>): ThreadFeedEntry {
+  const existing = unquotedEntries.get(entry);
+  if (existing) return existing;
+  const { replyTo: _quote, ...message } = entry.message;
+  const unquoted = { ...entry, message };
+  unquotedEntries.set(entry, unquoted);
+  return unquoted;
 }
 
 export function findMessageJumpEntry(
@@ -53,16 +65,31 @@ export function mergeReplyFeed(
   if (!replies?.length) return parent;
   const merged: ThreadFeedEntry[] = [];
   let replyIndex = 0;
+  let above: ThreadFeedEntry | undefined;
+  const append = (entry: ThreadFeedEntry, shown = entry) => {
+    merged.push(shown);
+    above = entry;
+  };
+  const appendReply = (entry: ThreadFeedEntry) =>
+    append(
+      entry,
+      entry.type === "message" &&
+        above?.type === "message" &&
+        repeatsMessageReplyQuote(above.message, entry.message)
+        ? withoutReplyQuote(entry)
+        : entry,
+    );
   for (const entry of parent) {
     while (
       replyIndex < replies.length &&
       (entry.type === "thinking" || replies[replyIndex]!.createdAt < entry.createdAt)
     ) {
-      merged.push(replies[replyIndex++]!);
+      appendReply(replies[replyIndex++]!);
     }
-    merged.push(entry);
+    append(entry);
   }
-  return merged.concat(replies.slice(replyIndex));
+  for (const reply of replies.slice(replyIndex)) appendReply(reply);
+  return merged;
 }
 
 export function replySourceThreadId(

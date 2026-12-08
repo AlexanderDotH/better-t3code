@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
+  parseGoalCommand,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
@@ -22,6 +23,7 @@ const MERGE_BACK_BLOCKING_RUN_STATUSES = new Set<Run["status"]>([
 ]);
 
 export interface QueuedThreadRun {
+  readonly canPromoteToSteer: boolean;
   readonly run: Run;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -143,6 +145,11 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
     projection.providerTurns.some(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
+  const canPromoteToSteer =
+    promoteSkipsCompaction ||
+    (hasSteerableProviderTurn &&
+      (capabilities?.supportsActiveSteering === true ||
+        capabilities?.supportsSteeringByInterruptRestart === true));
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
     (left, right) =>
@@ -150,7 +157,18 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
       left.ordinal - right.ordinal,
   ).map((run) => {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+    const goalCommand =
+      (session?.driver === "codex" || session?.driver === "claudeAgent") &&
+      message !== undefined &&
+      parseGoalCommand(message) !== null;
     return {
+      canPromoteToSteer:
+        canPromoteToSteer &&
+        (promoteSkipsCompaction ||
+          goalCommand ||
+          ((activeRun?.interactionMode ?? projection.thread.interactionMode) ===
+            (run.interactionMode ?? projection.thread.interactionMode) &&
+            activeRun?.deepPlanRunId === run.deepPlanRunId)),
       run,
       // A queued guest message shows the guest's words; the agent still gets the attributed text.
       text: message?.context?.guest?.text ?? message?.text ?? "Queued message",
@@ -169,11 +187,7 @@ export function deriveThreadQueueWorkflowState(projection: Projection): ThreadQu
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer:
-      promoteSkipsCompaction ||
-      (hasSteerableProviderTurn &&
-        (capabilities?.supportsActiveSteering === true ||
-          capabilities?.supportsSteeringByInterruptRestart === true)),
+    canPromoteToSteer,
     promoteSkipsCompaction,
   };
 }

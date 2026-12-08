@@ -56,5 +56,6 @@ Read access permits inspection; configuration and runtime actions require operat
 clients must complete host-only authorization on the environment's host. Credentials remain there.
 Older servers retain configuration management and show when an upgrade is needed for live status.
 
-On native mobile, **Settings > Agents & Servers** manages configured server enablement and lists discovered global provider servers. The workspace
-card and live-runtime management are available on web and desktop.
+To inspect Model Context Protocol (MCP) connections on mobile, open **MCP servers** in the chat menu.
+The tool total includes tools reported by connected user servers. After the session ends, you can still see the last reported inventory.
+In mobile settings, open **Agents & Servers** to manage configured servers and find global provider servers.

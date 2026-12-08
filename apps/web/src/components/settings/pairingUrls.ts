@@ -1,5 +1,19 @@
-import { buildHostedPairingUrl } from "../../hostedPairing";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import { buildHostedPairingUrl, isHostedStaticApp } from "../../hostedPairing";
+
+export function resolveCurrentOriginPairingUrl(pageUrl: URL, credential: string): string | null {
+  if (
+    (pageUrl.protocol !== "http:" && pageUrl.protocol !== "https:") ||
+    isLocalLoopbackHost(pageUrl.hostname) ||
+    pageUrl.username ||
+    pageUrl.password ||
+    isHostedStaticApp(pageUrl)
+  ) {
+    return null;
+  }
+  return resolveDesktopPairingUrl(pageUrl.origin, credential);
+}
 
 export function resolveDesktopPairingUrl(endpointUrl: string, credential: string): string {
   const url = new URL(endpointUrl);

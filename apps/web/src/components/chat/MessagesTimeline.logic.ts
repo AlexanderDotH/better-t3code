@@ -3,6 +3,7 @@ import {
   timelinePresentationEntries,
   type BetterTimelineOptions,
 } from "./betterTimelineRows";
+import { repeatsMessageReplyQuote } from "@t3tools/client-runtime/messageReplies";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import { isLiveSubagentTurnItem } from "@t3tools/client-runtime/state/subagentRuntime";
@@ -608,6 +609,8 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       inlineReplyThreadId?: ThreadId;
+      /** The answer directly above quotes the same question. */
+      repeatsReplyQuote?: boolean;
       showAssistantMeta: boolean;
       /** The latest finished reply of a still-running response shows only its timestamp. */
       showAssistantTimestamp: boolean;
@@ -693,6 +696,14 @@ export function insertInlineReplyMessageRows(
     ];
   });
   const merged: MessagesTimelineRow[] = [];
+  const appendReply = (reply: (typeof replyRows)[number]) => {
+    const above = merged.at(-1);
+    merged.push(
+      above?.kind === "message" && repeatsMessageReplyQuote(above.message, reply.message)
+        ? { ...reply, repeatsReplyQuote: true }
+        : reply,
+    );
+  };
   let replyIndex = 0;
   for (const row of parentRows) {
     const boundary = row.createdAt;
@@ -700,13 +711,14 @@ export function insertInlineReplyMessageRows(
       while (replyIndex < replyRows.length) {
         const reply = replyRows[replyIndex]!;
         if (reply.createdAt >= boundary) break;
-        merged.push(reply);
+        appendReply(reply);
         replyIndex += 1;
       }
     }
     merged.push(row);
   }
-  return merged.concat(replyRows.slice(replyIndex));
+  for (const reply of replyRows.slice(replyIndex)) appendReply(reply);
+  return merged;
 }
 
 export function timelineMessageMatchesReplySource(
@@ -2683,6 +2695,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
         a.inlineReplyThreadId === bm.inlineReplyThreadId &&
+        a.repeatsReplyQuote === bm.repeatsReplyQuote &&
         (a.reasoningGroup === bm.reasoningGroup ||
           (a.reasoningGroup !== undefined &&
             bm.reasoningGroup !== undefined &&

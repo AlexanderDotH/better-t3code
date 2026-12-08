@@ -80,7 +80,6 @@ export function presentThreadReasoning(
   mode: ReasoningDisplayMode,
   cache = createThreadReasoningCache(),
 ): ReadonlyArray<ThreadFeedEntry> {
-  if (mode === "chat") return feed;
   const previous = cache.build?.mode === mode ? cache.build : null;
   let restartIndex = -1;
   if (previous !== null) {
@@ -158,9 +157,18 @@ export function presentThreadReasoning(
     if (entry.type !== "activity-group") return [entry];
     const previousGroup = cache.groups.get(entry);
     if (mode !== "message" && previousGroup?.mode === mode) return previousGroup.entries;
-    if (mode === "working") {
+    const activities =
+      mode === "chat" || mode === "working"
+        ? entry.activities
+        : entry.activities.filter(
+            (activity) => !isReasoning(activity) || (mode === "message" && !attached.has(activity)),
+          );
+    if (previousGroup?.mode === mode && sameActivities(previousGroup.activities, activities)) {
+      return previousGroup.entries;
+    }
+    if (mode !== "none" && activities.length > 0) {
       const groups: ThreadFeedActivity[][] = [];
-      for (const activity of entry.activities) {
+      for (const activity of activities) {
         const group = groups.at(-1);
         if (group && isReasoning(group[0]!) === isReasoning(activity)) {
           group.push(activity);
@@ -168,22 +176,18 @@ export function presentThreadReasoning(
           groups.push([activity]);
         }
       }
-      const entries =
-        groups.length === 1
-          ? [entry]
-          : groups.map((activities) => ({
+      const entries = groups.map((group) =>
+        group.length === entry.activities.length
+          ? entry
+          : {
               ...entry,
-              id: `reasoning-source:${activities[0]!.id}`,
-              activities,
-            }));
-      cache.groups.set(entry, { mode, activities: entry.activities, entries });
+              id: `reasoning-source:${group[0]!.id}`,
+              createdAt: group[0]!.createdAt,
+              activities: group,
+            },
+      );
+      cache.groups.set(entry, { mode, activities, entries });
       return entries;
-    }
-    const activities = entry.activities.filter(
-      (activity) => !isReasoning(activity) || (mode === "message" && !attached.has(activity)),
-    );
-    if (previousGroup?.mode === mode && sameActivities(previousGroup.activities, activities)) {
-      return previousGroup.entries;
     }
     const entries =
       activities.length === 0

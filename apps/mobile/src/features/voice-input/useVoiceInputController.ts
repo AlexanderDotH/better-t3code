@@ -73,8 +73,13 @@ export function useVoiceInputController(input: {
     isBusy,
     freezesEditor: isBusy,
     blocksSubmission: isBusy,
+    isActive: () =>
+      session.ownerKey === input.ownerKey &&
+      voiceInputBlocksSubmission(session.controller.currentState),
     start,
-    stop: global.stop,
+    stop: (onComplete?: () => void) => {
+      if (session.ownerKey === input.ownerKey) return session.controller.stop(onComplete);
+    },
     cancel: global.cancel,
   };
 }

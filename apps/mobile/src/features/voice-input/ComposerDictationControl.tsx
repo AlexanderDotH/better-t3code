@@ -1,6 +1,13 @@
 import type { VoiceInputPhase, VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { memo, useState, type ReactNode } from "react";
-import { Linking, Pressable, Text as SystemText, View, type LayoutChangeEvent } from "react-native";
+import {
+  Linking,
+  Platform,
+  Pressable,
+  Text as SystemText,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import Animated, {
   Easing,
   ReduceMotion,
@@ -15,7 +22,7 @@ import Animated, {
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
-import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
+import { useComposerButtonSizing } from "../../components/ComposerToolbar";
 import { cn } from "../../lib/cn";
 import type { VoiceComposerPresentation } from "./voiceInputPresentation";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
@@ -119,6 +126,7 @@ export function ComposerDictationDraftContent(props: {
 }
 
 export function ComposerDictationToolbar(props: {
+  readonly height?: number;
   readonly children: ReactNode;
   readonly showsDictation: boolean;
   readonly visible?: boolean;
@@ -129,7 +137,7 @@ export function ComposerDictationToolbar(props: {
   const exiting = props.showsDictation ? DICTATION_TOOLBAR_EXITING : DRAFT_TOOLBAR_EXITING;
 
   return (
-    <View className="relative h-[44px] overflow-hidden">
+    <View className="relative overflow-hidden" style={{ height: props.height ?? 44 }}>
       {props.visible !== false ? (
         <Animated.View
           key={props.showsDictation ? "dictation" : "draft"}
@@ -258,16 +266,14 @@ function VoiceActionButton(props: {
   readonly icon: AppSymbolName;
   readonly loading?: boolean;
   readonly onPress: () => void;
-  readonly variant?: "plain" | "primary";
+  readonly variant?: "plain" | "primary" | "secondary";
 }) {
-  const { scale } = useAndroidControlSizing();
+  const sizing = useComposerButtonSizing(props.size);
   const variant = props.variant ?? "plain";
   const loading = props.loading === true;
   const large = props.size === "large";
-  const circleSize = Math.round((large ? 44 : 30) * scale);
-  const iconSize = Math.round(
-    (variant === "primary" ? (large ? 20 : 16) : large ? 24 : 20) * scale,
-  );
+  const iconSize =
+    variant === "plain" ? Math.round((large ? 24 : 20) * sizing.scale) : sizing.iconSize;
   const primaryStyle = useAnimatedStyle(() => ({
     opacity: withTiming(loading ? 0 : 1, DICTATION_TIMING),
   }));
@@ -282,17 +288,16 @@ function VoiceActionButton(props: {
       onPress={props.onPress}
       style={{
         opacity: props.disabled && !props.loading ? 0.4 : 1,
-        // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
-        // An undefined width would still override the class's 44px width.
-        ...(variant === "primary" && large ? { width: 62 } : null),
+        height: sizing.height,
+        width: variant === "primary" ? sizing.width : sizing.height,
       }}
     >
       <View
         className={cn(
           "items-center justify-center",
-          variant === "primary" ? "rounded-full bg-subtle" : "size-[44px]",
+          variant === "plain" ? "" : "rounded-full bg-subtle",
         )}
-        style={variant === "primary" ? { width: circleSize, height: circleSize } : undefined}
+        style={{ width: sizing.circleSize, height: sizing.circleSize }}
       >
         {variant === "primary" ? (
           <Animated.View
@@ -459,6 +464,7 @@ export function ComposerDictationStartAction(props: {
       }
       disabled={props.disabled}
       icon="mic"
+      variant={Platform.OS === "android" && props.size === "large" ? "secondary" : "plain"}
       onPress={
         openSettings
           ? () => {

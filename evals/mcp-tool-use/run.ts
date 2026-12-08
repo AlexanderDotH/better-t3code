@@ -15,6 +15,7 @@ import {
   ComposerContextRecord,
   DeviceOperationError,
   DeviceSummary,
+  OnePasswordItemSummary,
   OrchestratorMcpTaskRole,
   ProviderInstanceId,
 } from "@t3tools/contracts";
@@ -33,6 +34,7 @@ import * as McpSchema from "effect/ai/McpSchema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
+import { withAgentPlanModeInstructions } from "../../packages/provider-core/src/server/runtimeInstructions.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import {
@@ -65,6 +67,7 @@ import {
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
+import { VaultToolkit } from "../../apps/server/src/mcp/toolkits/vault/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
 import {
   WorkspaceEditToolkit,
@@ -227,6 +230,11 @@ const McpToolUseWorld = Schema.StructWithRest(
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
     deviceOwners: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+    /**
+     * The user's loaded 1Password items. With them the thread holds the `vault` capability, so T3
+     * lists its 1Password tools; without them it does not.
+     */
+    vault: Schema.optional(Schema.Struct({ items: Schema.Array(OnePasswordItemSummary) })),
     /** PRs already linked to the thread, with the state T3 last saw. */
     linkedPullRequests: Schema.optional(
       Schema.Array(
@@ -248,6 +256,7 @@ export const McpToolUseCase = Schema.Struct({
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
+    allowAgentPlanMode: Schema.optional(Schema.Boolean),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The Linked environments beta is on, so T3 lists its link tools. */
@@ -405,6 +414,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   HtmlToolkit,
   WorkspaceToolkit,
   WorkspaceEditToolkit,
+  VaultToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -432,6 +442,8 @@ const enabledWhen = (predicate: () => boolean) =>
 const hiddenFromSubagents = enabledWhen(McpInvocationContext.hiddenFromSubagents);
 // The Linked environments beta starts off, and T3 lists its tools only while it is on.
 const hiddenWhileLinksOff = enabledWhen(McpInvocationContext.hiddenWhileLinksOff);
+// T3 lists its 1Password tools only to threads holding the `vault` capability.
+const vaultTools = enabledWhen(McpInvocationContext.hasVaultCapability);
 const workspaceToolNames = new Set(
   [WorkspaceToolkit, WorkspaceEditToolkit].flatMap((toolkit) =>
     Object.keys(toolkit.tools).map((name) => `${T3_PREFIX}${name}`),
@@ -440,11 +452,13 @@ const workspaceToolNames = new Set(
 const visibleT3Tools = (options: {
   readonly subagent?: boolean;
   readonly links?: boolean;
+  readonly vault?: boolean;
   readonly deepPlan?: DeepPlanInstructionContext | undefined;
 }) =>
   t3Tools.filter(
     (tool) =>
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
+      (options.vault === true || !vaultTools.has(tool.name)) &&
       (!isDeepPlanToolName(tool.name) ||
         (options.deepPlan !== undefined &&
           isDeepPlanToolForPhase(options.deepPlan.phase, tool.name))) &&
@@ -453,13 +467,19 @@ const visibleT3Tools = (options: {
   );
 
 /**
- * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` says
- * whether the thread holds the `device` capability, as agent device access decides.
+ * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
+ * `vault` say whether the thread holds those capabilities, as agent access decides.
  */
-const claudeQueryOptions = (model: Model, device = true, deepPlan?: DeepPlanInstructionContext) => {
-  // Refs whose device text follows the capability read deviceToolsAvailable; older ones ignore it.
+const claudeQueryOptions = (
+  model: Model,
+  device = true,
+  deepPlan?: DeepPlanInstructionContext,
+  vault = false,
+) => {
+  // Refs whose device or vault text follows the capability read these flags; older ones ignore them.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
     readonly deviceToolsAvailable?: boolean;
+    readonly vaultToolsAvailable?: boolean;
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
@@ -467,6 +487,7 @@ const claudeQueryOptions = (model: Model, device = true, deepPlan?: DeepPlanInst
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
     deviceToolsAvailable: device,
+    vaultToolsAvailable: vault,
     ...(deepPlan === undefined ? {} : { deepPlan }),
   };
   return makeClaudeQueryOptions(input);
@@ -477,8 +498,9 @@ export const t3SystemAppend = (
   model: Model,
   device = true,
   deepPlan?: DeepPlanInstructionContext,
+  vault = false,
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, deepPlan);
+  const { systemPrompt } = claudeQueryOptions(model, device, deepPlan, vault);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
     return systemPrompt.append;
   }
@@ -489,10 +511,10 @@ export const t3SystemAppend = (
  * The context T3's SubagentStart hooks give a native subagent, which gets none of the append.
  * Empty when T3 registers no such hook.
  */
-export const t3SubagentContext = async (model: Model, device = true) => {
-  const hooks = (claudeQueryOptions(model, device).hooks?.SubagentStart ?? []).flatMap(
-    (m) => m.hooks,
-  );
+export const t3SubagentContext = async (model: Model, device = true, vault = false) => {
+  const hooks = (
+    claudeQueryOptions(model, device, undefined, vault).hooks?.SubagentStart ?? []
+  ).flatMap((m) => m.hooks);
   const input = {
     hook_event_name: "SubagentStart" as const,
     session_id: "mcp-tool-use-eval",
@@ -561,6 +583,8 @@ export const buildBase = (
     readonly keepUserInstructions: boolean;
     readonly subagent?: boolean;
     readonly links?: boolean;
+    /** The thread holds the `vault` capability. */
+    readonly vault?: boolean;
     /** A native subagent starts from its task: T3 appends nothing to its system prompt. */
     readonly nativeSubagent?: boolean;
     /** false: the thread has no agent device access, so T3's text leaves devices out. */
@@ -586,7 +610,7 @@ export const buildBase = (
   const { model } = options;
   const append = options.nativeSubagent
     ? ""
-    : t3SystemAppend(model, options.deviceAccess, options.deepPlan);
+    : t3SystemAppend(model, options.deviceAccess, options.deepPlan, options.vault === true);
   const modelLine = `You are powered by the model named ${MODELS[model]}. The exact model ID is ${model}.`;
   const joined = systemTexts.join("\n");
   // The capture's home directory names its user. Cases use `/home/user` paths instead.
@@ -648,6 +672,8 @@ const buildCodexBase = (
     readonly effort?: string | undefined;
     readonly subagent?: boolean;
     readonly links?: boolean;
+    /** The thread holds the `vault` capability. */
+    readonly vault?: boolean;
     /** false: the thread has no agent device access, so T3's text leaves devices out. */
     readonly deviceAccess?: boolean;
     readonly deepPlan?: DeepPlanInstructionContext | undefined;
@@ -689,6 +715,7 @@ const buildCodexBase = (
     {
       browser: true,
       device: options.deviceAccess ?? true,
+      vault: options.vault === true,
       ...(options.deepPlan === undefined ? {} : { deepPlan: options.deepPlan }),
     },
   );
@@ -973,7 +1000,16 @@ export const buildMessages = (sample: Sample) => {
           userText,
         );
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+  push(
+    "user",
+    text(
+      role === "delegated-child"
+        ? childPrompt()
+        : testCase.setup.allowAgentPlanMode === true
+          ? withAgentPlanModeInstructions(prompt)
+          : prompt,
+    ),
+  );
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));
@@ -1043,6 +1079,8 @@ const linkedEntry = (sample: Sample, url: string) => {
   );
   return { ...pr, state: seeded?.state ?? "open", title: seeded?.title ?? null };
 };
+
+const vaultItems = (sample: Sample) => sample.testCase.setup.world?.vault?.items ?? [];
 
 /** A believable T3 result for a tool the case does not mock. */
 const t3Default = (sample: Sample, name: string, input: Readonly<Record<string, unknown>>) => {
@@ -1117,6 +1155,65 @@ const t3Default = (sample: Sample, name: string, input: Readonly<Record<string, 
         ? { status: "saved", file: `${home}/.t3/userdata/secrets/files/${id}` }
         : { status: "saved", secretRef: `secret-ref:${id}` };
     }
+    case "t3_vault_search": {
+      // Loose on purpose: a strict match would grade the eval's search, not the agent.
+      const words = valueText(input.query ?? "")
+        .toLowerCase()
+        .split(/\W+/)
+        .filter(Boolean);
+      const found = vaultItems(sample).filter((item) => {
+        const text = [item.title, item.username ?? "", item.vaultName, ...item.urls, ...item.tags]
+          .join(" ")
+          .toLowerCase();
+        return (
+          (input.vault === undefined ||
+            [item.vaultId, item.vaultName].includes(valueText(input.vault))) &&
+          (words.length === 0 || words.some((word) => text.includes(word)))
+        );
+      });
+      const limit = typeof input.limit === "number" ? input.limit : 20;
+      // T3's list names no fields until an item's values were used.
+      return {
+        items: found
+          .slice(0, limit)
+          .map(({ fields: _fields, hasPassword: _hasPassword, hasOtp: _hasOtp, ...item }) => item),
+        total: found.length,
+      };
+    }
+    case "t3_vault_use": {
+      const home =
+        /^\/(?:home|Users)\/[^/]+/.exec(sample.base.environment.cwd)?.[0] ?? "/home/user";
+      const requested = Array.isArray(input.items) ? input.items.filter(isRecord) : [];
+      const results = requested.map((entry, index) => {
+        const itemId = valueText(entry.itemId);
+        const item = vaultItems(sample).find(({ id }) => id === itemId);
+        const itemTitle = item?.title ?? "Item";
+        const fieldLabel =
+          (
+            item?.fields?.find(({ id }) => id === entry.fieldId) ??
+            item?.fields?.find(({ purpose }) => purpose === "PASSWORD")
+          )?.label ?? "password";
+        return input.action === "prepare"
+          ? { action: "prepare", itemId, itemTitle, fields: item?.fields ?? [] }
+          : input.action === "file"
+            ? {
+                action: "file",
+                itemId,
+                file: `${home}/.t3/userdata/secrets/vault-files/0b7e4d2c91f84a6e8c3d5f1a2b9e7c4${index}`,
+                itemTitle,
+                fieldLabel,
+                expiresInSeconds: 600,
+              }
+            : input.action === "fill"
+              ? { action: "fill", itemId, itemTitle, fieldLabel }
+              : { action: "otp", itemId, code: "804211", expiresInSeconds: 19, itemTitle };
+      });
+      return { results };
+    }
+    case "t3_vault_change":
+      return input.action === "refresh"
+        ? { status: "done", itemCount: vaultItems(sample).length }
+        : { status: "done" };
     case "unlink_pull_request":
       return { ...pr(), wasLinked: sample.linked.delete(pr().url) };
     case "unlink_pull_requests": {
@@ -2098,6 +2195,7 @@ const main = Effect.gen(function* () {
     role: McpToolUseCase["setup"]["role"],
     deviceAccess: boolean,
     links: boolean,
+    vault: boolean,
     deepPlan?: McpToolUseCase["setup"]["deepPlan"],
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
@@ -2109,6 +2207,7 @@ const main = Effect.gen(function* () {
               effort: flags.effort,
               subagent: role === "delegated-child",
               links,
+              vault,
               deviceAccess,
               deepPlan,
             }),
@@ -2122,11 +2221,12 @@ const main = Effect.gen(function* () {
               subagent: role === "delegated-child",
               nativeSubagent: role === "native-subagent",
               links,
+              vault,
               deviceAccess,
               deepPlan,
             });
             return role === "native-subagent"
-              ? Effect.promise(() => t3SubagentContext(flags.model, deviceAccess)).pipe(
+              ? Effect.promise(() => t3SubagentContext(flags.model, deviceAccess, vault)).pipe(
                   Effect.map((subagentContext): Base => ({ ...built, subagentContext })),
                 )
               : Effect.succeed(built);
@@ -2134,9 +2234,9 @@ const main = Effect.gen(function* () {
         );
   // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.deepPlan?.phase ?? ""}:${setup.deepPlan?.readOnly === true}`;
-  const base = yield* buildFor("top", true, false);
-  const bases = new Map<string, Base>([["top:true:false::false", base]]);
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.world?.vault !== undefined}:${setup.deepPlan?.phase ?? ""}:${setup.deepPlan?.readOnly === true}`;
+  const base = yield* buildFor("top", true, false, false);
+  const bases = new Map<string, Base>([["top:true:false:false::false", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
@@ -2147,6 +2247,7 @@ const main = Effect.gen(function* () {
         codex && role === "native-subagent" ? "top" : role,
         world?.deviceAgentAccess !== false,
         linkedEnvironments === true,
+        world?.vault !== undefined,
         deepPlan,
       ),
     );

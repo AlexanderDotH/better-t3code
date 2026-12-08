@@ -9,14 +9,23 @@ import { flattenThemeColor, themeColorWithAlpha } from "../../lib/mobileTheme";
 
 export type ChatBubbleTone = "neutral" | "info" | "success" | "warning" | "error";
 const ChatBubbleToneContext = createContext<ChatBubbleTone>("neutral");
+// A compact status bubble hugs its content, and Yoga gives a `flex: 1` child no width there.
+const ChatStatusBubbleHugContext = createContext(false);
+
+export function useChatStatusBubbleHugsContent() {
+  return use(ChatStatusBubbleHugContext);
+}
 
 export function useChatBubblePalette(tone?: ChatBubbleTone) {
   const inheritedTone = use(ChatBubbleToneContext);
   const { chatVisualMode, themeVariables: colors, chatPresentation } = useAppearancePreferences();
   const resolvedTone = tone ?? inheritedTone;
   return useMemo(() => {
-    const base = flattenThemeColor(colors["--color-user-bubble"], colors["--color-screen"]);
-    const foreground = colors["--color-user-bubble-foreground"];
+    const base = flattenThemeColor(
+      colors["--color-assistant-bubble"],
+      colors["--color-thread-canvas"],
+    );
+    const foreground = colors["--color-foreground"];
     const accent =
       resolvedTone === "info"
         ? colors["--color-primary-text"]
@@ -129,7 +138,7 @@ export function ChatStatusBubble({
             "--color-foreground-secondary": palette.foreground,
           }}
         >
-          {children}
+          <ChatStatusBubbleHugContext value={compact}>{children}</ChatStatusBubbleHugContext>
         </ScopedVariables>
       </Animated.View>
     </ChatBubbleToneContext>

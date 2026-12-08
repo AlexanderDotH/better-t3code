@@ -606,6 +606,14 @@ it.effect("sends a selected held message once and preserves the remaining queue 
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = yield* startFirstTurn;
+        yield* orchestrator.dispatch({
+          type: "thread.deep-plan.start",
+          commandId: CommandId.make("start-deep-plan"),
+          threadId,
+          chats: [],
+          includeProjectChats: false,
+          createdAt: DateTime.formatIso(yield* DateTime.now),
+        });
         yield* Effect.forEach(["queued-first", "selected", "queued-last"], (text) =>
           orchestrator.dispatch({
             type: "message.dispatch",
@@ -615,7 +623,12 @@ it.effect("sends a selected held message once and preserves the remaining queue 
             text,
             attachments: [],
             modelSelection: runSelection,
-            dispatchMode: { type: "queue_after_active" },
+            interactionMode: text === "selected" ? "chat" : "plan",
+            deepPlanning: text === "queued-first",
+            dispatchMode:
+              text === "selected"
+                ? { type: "steer_active", targetRunId: started[0]!.runId }
+                : { type: "queue_after_active" },
             createdBy: "user",
             creationSource: "web",
           }),
@@ -624,6 +637,23 @@ it.effect("sends a selected held message once and preserves the remaining queue 
         const selected = before.runs.find(
           (run) => run.userMessageId === MessageId.make("message:selected"),
         )!;
+        assert.isDefined(
+          before.runs.find((run) => run.userMessageId === "message:queued-first")?.deepPlanRunId,
+        );
+        assert.isUndefined(
+          before.runs.find((run) => run.userMessageId === "message:queued-last")?.deepPlanRunId,
+        );
+        assert.equal(selected?.status, "queued");
+        const refused = yield* orchestrator
+          .dispatch({
+            type: "queued-message.promote-to-steer",
+            commandId: CommandId.make("promote-chat"),
+            threadId,
+            queuedRunId: selected.id,
+            targetRunId: started[0]!.runId,
+          })
+          .pipe(Effect.flip);
+        assert.equal(refused._tag, "OrchestratorDispatchError");
         const sink = yield* EventSink.EventSinkV2;
         const now = yield* DateTime.now;
         // Restart recovery cancels the active run and holds every queued message.
@@ -665,6 +695,8 @@ it.effect("sends a selected held message once and preserves the remaining queue 
           started.map((input) => input.message.text),
           ["first", "selected"],
         );
+        assert.equal(started[1]?.runtimePolicy.interactionMode, "chat");
+        assert.equal(after.thread.interactionMode, "plan");
         assert.equal(started[1]?.runId, selected.id);
         assert.equal(started[1]?.message.messageId, selected.userMessageId);
         assert.deepEqual(started[1]?.modelSelection, runSelection);

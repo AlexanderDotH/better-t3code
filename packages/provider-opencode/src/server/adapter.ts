@@ -68,7 +68,10 @@ import {
   summarizeNativeProtocolPayload,
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3CapabilityTools,
+  t3OrchestrationSystemPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
@@ -606,12 +609,19 @@ const OPENCODE_RESTRICTED_PERMISSIONS = [
 export function openCodePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
-  if (runtimePolicy.interactionMode === "chat")
-    return [{ permission: "*", pattern: "*", action: "deny" }];
-  if (runtimePolicy.commandExecutionPolicy === "deny")
+  if (runtimePolicy.interactionMode === "chat" || runtimePolicy.commandExecutionPolicy === "deny")
     return [
       { permission: "*", pattern: "*", action: "deny" },
-      ...["read", "glob", "grep", "list"].map((permission) => ({
+      ...[
+        "read",
+        "glob",
+        "grep",
+        "list",
+        ...(runtimePolicy.interactionMode === "chat" &&
+        runtimePolicy.commandExecutionPolicy !== "deny"
+          ? ["websearch", "webfetch"]
+          : []),
+      ].map((permission) => ({
         permission,
         pattern: "*",
         action: "allow" as const,
@@ -983,7 +993,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
           hasT3Mcp,
-          mcpSession?.capabilities?.has("device") === true,
+          t3CapabilityTools(mcpSession?.capabilities),
         );
         if (hasT3Mcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>

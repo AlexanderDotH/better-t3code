@@ -334,7 +334,7 @@ export function useNativeAssemblyAiDictation(input: {
     translator,
   ]);
 
-  const stop = useCallback(async () => {
+  const stop = async (onComplete?: () => void) => {
     if (
       stateRef.current === "idle" ||
       stateRef.current === "stopping" ||
@@ -416,20 +416,8 @@ export function useNativeAssemblyAiDictation(input: {
     attemptRef.current += 1;
     reset();
     transition("idle");
-  }, [
-    input.environmentId,
-    input.outputLanguage,
-    input.projectId,
-    input.threadId,
-    input.processingSupported,
-    input.lifecycleKey,
-    processDictation,
-    releaseAudio,
-    reset,
-    transition,
-    translateTranscript,
-    translator,
-  ]);
+    onComplete?.();
+  };
 
   const restoreOriginal = useCallback(() => {
     draftSessionRef.current?.restoreOriginal();
@@ -439,6 +427,7 @@ export function useNativeAssemblyAiDictation(input: {
   return {
     state,
     active: assemblyAiDictationBlocksSubmission(state),
+    isActive: () => assemblyAiDictationBlocksSubmission(stateRef.current),
     audioWaveform,
     start,
     stop,

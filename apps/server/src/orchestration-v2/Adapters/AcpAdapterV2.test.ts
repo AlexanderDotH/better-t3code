@@ -1906,21 +1906,25 @@ describe("AcpAdapterV2", () => {
           authorizationHeader: "Bearer instruction-transition-token",
           browserToolsAvailable: false,
         });
+        const launches: Array<ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"]> = [];
         const adapter = yield* makeAcpAdapterV2({
           instanceId,
           flavor: {
             driver: ACP_TEST_DRIVER,
             capabilities: AcpProviderCapabilitiesV2,
-            makeRuntime: makeMockRuntime({
-              childProcessSpawner,
-              mockAgentPath,
-              protocolEvents,
-              environment,
-            }),
+            makeRuntime: (input) => {
+              launches.push(input.runtimePolicy.runtimeMode);
+              return makeMockRuntime({
+                childProcessSpawner,
+                mockAgentPath,
+                protocolEvents,
+                environment,
+              })(input);
+            },
           },
           selfInvocation,
         });
-        const policy = (interactionMode: "default" | "plan") =>
+        const policy = (interactionMode: "default" | "plan" | "chat") =>
           ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
             runtimeMode: "full-access",
             interactionMode,
@@ -2024,6 +2028,9 @@ describe("AcpAdapterV2", () => {
           [buildModeId],
           "Build should restore the native mode that T3 temporarily replaced for Plan",
         );
+        yield* runTurn(7, policy("chat"), "Read the documentation.");
+        yield* runTurn(8, defaultPolicy, "Resume work.");
+        assert.deepEqual(launches, ["full-access", "approval-required", "full-access"]);
       }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 

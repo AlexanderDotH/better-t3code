@@ -243,6 +243,7 @@ export interface GroupedThreadListGroup {
   readonly hiddenThreadCount: number;
   readonly attention: ReturnType<typeof resolveProjectFolderAttention>;
   readonly projects: ReadonlyArray<EnvironmentProject>;
+  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
   readonly project: EnvironmentProject;
 }
 
@@ -342,6 +343,7 @@ export function buildGroupedThreadListItems(input: {
         scopeRows.flatMap((row) => (row.type === "v2-thread" ? [row.item.thread] : [])),
       ),
       projects: scope.projects,
+      projectRefs: scope.projectRefs,
       project: scope.representative,
     };
     for (const [index, row] of shown.entries()) {

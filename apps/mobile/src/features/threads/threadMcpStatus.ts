@@ -15,20 +15,33 @@ export function selectThreadMcpContext(
   );
 }
 
+export function mcpServerConnectionState(server: Pick<McpRuntimeServer, "state" | "authState">) {
+  return server.authState === "required" &&
+    (server.state === "connected" || server.state === "unknown")
+    ? "auth-required"
+    : server.state;
+}
+
 export function threadMcpStatus(
-  servers: ReadonlyArray<Pick<McpRuntimeServer, "state" | "authState" | "toolCount">>,
+  servers: ReadonlyArray<Pick<McpRuntimeServer, "source" | "state" | "authState" | "toolCount">>,
 ) {
+  const enabled = servers.filter(
+    (server) => server.source !== "t3-built-in" && server.state !== "disabled",
+  );
+  const connected = enabled.filter((server) => mcpServerConnectionState(server) === "connected");
   return {
-    connected: servers.filter((server) => server.state === "connected").length,
-    attention: servers.filter(
+    connected: connected.length,
+    attention: enabled.filter(
       (server) =>
         server.state === "failed" ||
+        server.state === "stale" ||
         server.state === "auth-required" ||
         server.state === "setup-required" ||
         server.authState === "required",
     ).length,
-    tools: servers.some((server) => server.toolCount === undefined)
-      ? null
-      : servers.reduce((count, server) => count + (server.toolCount ?? 0), 0),
+    tools:
+      connected.length === 0 || connected.some((server) => server.toolCount === undefined)
+        ? null
+        : connected.reduce((count, server) => count + (server.toolCount ?? 0), 0),
   };
 }

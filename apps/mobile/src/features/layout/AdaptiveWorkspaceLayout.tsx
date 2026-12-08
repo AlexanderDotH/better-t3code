@@ -594,8 +594,8 @@ function AdaptiveWorkspaceLayoutContent(
     handleSelectDetail({ name: "Thread", params });
 
   const projects = useProjects();
-  const compactAndroidSettings =
-    Platform.OS === "android" && androidSettingsOpen && !layout.usesSplitView;
+  const compactAndroid = Platform.OS === "android" && !layout.usesSplitView;
+  const compactAndroidSettings = compactAndroid && androidSettingsOpen;
   // Reads the open page when pressed, so the layout context doesn't change on every navigation.
   const handleStartNewTask = () => {
     const state = rootStackState(navigation);
@@ -1021,11 +1021,14 @@ function AdaptiveWorkspaceLayoutContent(
                   <SettingsWorkspaceLayout>{children}</SettingsWorkspaceLayout>
                 </View>
               </SafeAreaInsetsContext>
+              {/* The compact bar stays composed while Home shows its own, so opening Settings
+                  swaps one ready bar for another instead of building a native view. */}
               {floatingTabsEnabled &&
-              (compactAndroidSettings || (layout.usesSplitView && workspacePage)) ? (
+              (compactAndroid || (layout.usesSplitView && workspacePage)) ? (
                 <FloatingWorkspaceTabs
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
-                  fillWidth={compactAndroidSettings}
+                  fillWidth={compactAndroid}
+                  hidden={compactAndroid && !compactAndroidSettings}
                   onNewThread={handleStartNewTask}
                 />
               ) : compactAndroidSettings ? (

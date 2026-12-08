@@ -12,6 +12,7 @@ import { WindowHingeContext } from "../../native/window-hinge-context";
 import { OverlayPortal } from "./OverlayPortal";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { MenuPopup } from "./MenuPopup";
+import { MENU_CORNER_RADIUS } from "./menu-shape";
 
 const SCREEN_MARGIN = 12;
 const ANCHOR_GAP = 6;
@@ -188,7 +189,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
                   left,
                   maxHeight,
                   width: menuWidth,
-                  borderRadius: 4 * scale,
+                  borderRadius: MENU_CORNER_RADIUS,
                   ...(opensDown
                     ? { top: local.y + local.height + ANCHOR_GAP }
                     : { bottom: (rootHeight ?? 0) - local.y + ANCHOR_GAP }),

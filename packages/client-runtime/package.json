@@ -583,6 +583,14 @@
       "types": "./src/state/peerPairingCode.ts",
       "default": "./src/state/peerPairingCode.ts"
     },
+    "./state/vault": {
+      "types": "./src/state/vault.ts",
+      "default": "./src/state/vault.ts"
+    },
+    "./one-password-vault": {
+      "types": "./src/onePasswordVault.ts",
+      "default": "./src/onePasswordVault.ts"
+    },
     "./state/usage-progress": {
       "types": "./src/state/usageProgress.ts",
       "default": "./src/state/usageProgress.ts"

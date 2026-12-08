@@ -56,7 +56,11 @@ import {
   hasCursorSkillMention,
   rewriteCursorSkillMentions,
 } from "./skills.ts";
-import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3CapabilityTools,
+  t3OrchestrationPrompt,
+  type T3CapabilityTools,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
@@ -305,8 +309,8 @@ function cursorToolPolicy(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
 ) {
-  if (runtimePolicy.interactionMode === "chat") return "chat";
   if (runtimePolicy.commandExecutionPolicy === "deny") return "read-only-worker";
+  if (runtimePolicy.interactionMode === "chat") return "chat";
   return mcpSession?.deepPlan?.phase === "review" ? "reviewer" : "agent";
 }
 
@@ -329,10 +333,11 @@ export function makeCursorAgentOptions(input: {
   return {
     model: cursorSdkModelSelection(input.modelSelection),
     name: `T3 Code ${input.threadId}`,
-    ...(toolPolicy === "chat"
-      ? { tools: [] }
-      : toolPolicy === "read-only-worker"
-        ? { tools: [...CURSOR_READ_ONLY_TOOLS] }
+    // Chat attaches only T3's server, which refuses a chat thread's writes itself.
+    ...(toolPolicy === "read-only-worker"
+      ? { tools: [...CURSOR_READ_ONLY_TOOLS] }
+      : toolPolicy === "chat"
+        ? { tools: [...CURSOR_READ_ONLY_TOOLS, "webSearch", "webFetch", "mcp"] }
         : toolPolicy === "reviewer"
           ? { tools: [...CURSOR_READ_ONLY_TOOLS, "mcp"] }
           : {}),
@@ -1025,7 +1030,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const told = yield* Ref.make<{
           readonly agent: string;
           readonly orchestration: boolean;
-          readonly device: boolean;
+          readonly tools: T3CapabilityTools;
         } | null>(null);
         const warnedUnsupportedSandbox = yield* Ref.make(false);
         const activeTurn = yield* Ref.make<ActiveCursorTurn | null>(null);
@@ -2324,8 +2329,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const resolveUserMessage = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
-          hasDeviceTools: boolean,
-          delivered: { readonly orchestration: boolean; readonly device: boolean },
+          tools: T3CapabilityTools,
+          delivered: { readonly orchestration: boolean; readonly tools: T3CapabilityTools },
           deepPlan?: import("@t3tools/provider-core/server/deepPlanInstructions").DeepPlanInstructionContext,
         ) {
           const rawText = turnInput.message.text;
@@ -2357,9 +2362,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               resolveExtractedTextPath: host.resolveExtractedTextPath,
             }),
             hasT3Mcp: mcpServers?.["t3-code"] !== undefined,
-            hasDeviceTools,
+            tools,
             orchestrationDelivered: delivered.orchestration,
-            deviceInstructionsDelivered: delivered.device,
+            delivered: delivered.tools,
           });
           const images = yield* Effect.forEach(
             turnInput.message.attachments.filter(isProviderNativeImageAttachment),
@@ -2446,18 +2451,22 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               Object.keys(managedMcpServers).length || internalMcpServers
                 ? { ...managedMcpServers, ...internalMcpServers }
                 : undefined;
-            const hasDeviceTools =
-              mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
+            const tools = t3CapabilityTools(
+              mcpServers === undefined ? undefined : mcpSession?.capabilities,
+            );
             const known = yield* Ref.get(told);
             // A conversation this process has not sent to was told on its first run.
             const delivered =
               known?.agent === agent.nativeThreadId
                 ? known
-                : { orchestration: turnInput.runOrdinal > 1, device: false };
+                : {
+                    orchestration: turnInput.runOrdinal > 1,
+                    tools: { device: false, vault: false },
+                  };
             const message = yield* resolveUserMessage(
               turnInput,
               mcpServers,
-              hasDeviceTools,
+              tools,
               delivered,
               mcpSession?.deepPlan,
             );
@@ -2487,7 +2496,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             yield* Ref.set(told, {
               agent: agent.nativeThreadId,
               orchestration: !compacted && (delivered.orchestration || mcpSession !== undefined),
-              device: !compacted && hasDeviceTools,
+              tools: compacted ? { device: false, vault: false } : tools,
             });
             const startedAt = yield* DateTime.now;
             const completed = yield* Deferred.make<void, never>();

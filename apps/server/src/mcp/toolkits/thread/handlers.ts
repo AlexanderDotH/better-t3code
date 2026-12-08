@@ -1,5 +1,5 @@
 import {
-  type CommandId,
+  CommandId,
   type RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
@@ -19,6 +19,7 @@ import {
   readThread,
   unavailable,
 } from "../../threadAccess.ts";
+import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
@@ -91,6 +92,37 @@ const writesThread = <P extends { readonly threadId?: ThreadId | undefined }, A,
 ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
 export const layer = McpToolAccess.toLayer(ThreadToolkit, {
+  t3_enter_plan_mode: McpToolAccess.actsAsCaller(() =>
+    Effect.gen(function* () {
+      const invocation = yield* McpInvocationContext.McpInvocationContext;
+      const { thread } = invocation;
+      if (
+        !invocation.capabilities.has("orchestration") ||
+        invocation.messageReply !== undefined ||
+        thread?.interactionMode !== "default" ||
+        thread.subagent === true ||
+        thread.planModeEntry === undefined
+      ) {
+        return yield* new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "This turn cannot enter Plan Mode. Continue within the current mode.",
+        });
+      }
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { runId, attemptId } = thread.planModeEntry;
+      const { sequence } = yield* threads
+        .dispatch({
+          type: "thread.plan-mode.enter",
+          commandId: CommandId.make(`command:mcp:enter-plan-mode:${attemptId}`),
+          threadId: thread.threadId,
+          providerInstanceId: thread.providerInstanceId,
+          runId,
+          attemptId,
+        })
+        .pipe(Effect.mapError(dispatchFailure));
+      return { sequence, interactionMode: "plan" as const };
+    }),
+  ),
   run_scheduled_task_now: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const scheduler = yield* ScheduledTasks.ScheduledTaskService;

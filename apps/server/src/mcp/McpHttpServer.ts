@@ -44,11 +44,14 @@ import {
   type RunId,
   RuntimeMode,
   ThreadId,
+  VaultScriptReadInput,
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
+import { hasForwardedAuthorityHeaders } from "../cloud/linkChecks.ts";
 import * as ServerConfig from "../config.ts";
+import * as OnePasswordVault from "../secrets/OnePasswordVault.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -101,6 +104,8 @@ import {
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
+import * as VaultHandlers from "./toolkits/vault/handlers.ts";
+import { VaultToolkit } from "./toolkits/vault/tools.ts";
 
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   HttpServerRequest.toURL(request).pipe(
@@ -216,6 +221,11 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
   { status: 403, headers: { "cache-control": "no-store" } },
 );
 
+const VAULT_SCRIPT_READ_PATH = "/internal/vault/read";
+
+const isVaultScriptRead = (request: HttpServerRequest.HttpServerRequest) =>
+  Option.exists(HttpServerRequest.toURL(request), (url) => url.pathname === VAULT_SCRIPT_READ_PATH);
+
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
@@ -243,11 +253,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const authorization = request.headers.authorization;
     const token = parseBearerToken(request) ?? "";
-    const invocation =
+    const resolved =
       (yield* registry.resolve(token)) ??
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
+    // Agent shells hold the script token, so it opens the vault read route and nothing else.
+    const invocation =
+      resolved?.capabilities.has("vault-script") === true && !isVaultScriptRead(request)
+        ? undefined
+        : resolved;
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:
@@ -1222,6 +1237,8 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+export const layerVaultToolkit = toolkitRegistration(VaultToolkit, VaultHandlers.layer);
+
 export const layerMcpTransport = McpServer.layerHttp({
   name: "T3 Code",
   version: packageJson.version,
@@ -1252,6 +1269,7 @@ export const layerTools = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerDeviceToolkit,
   layerHtmlToolkit,
+  layerVaultToolkit,
 );
 
 const CodexResourceLifecycleId = Schema.String.check(
@@ -1364,7 +1382,42 @@ const CodexResourceAdmissionRouteLive = HttpRouter.add(
   }),
 ).pipe(Layer.provide(layerMcpAuthMiddleware));
 
+const decodeVaultScriptRead = Schema.decodeUnknownOption(VaultScriptReadInput);
+const noStoreJson = (body: unknown, status: number) =>
+  HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store" } });
+
+/** Shell scripts' loopback read of values T3 already cached; on a miss they fall back to `op`. */
+export const VaultScriptReadRouteLive = Layer.unwrap(
+  Effect.gen(function* () {
+    const vault = yield* OnePasswordVault.OnePasswordVault;
+    return HttpRouter.add(
+      "POST",
+      VAULT_SCRIPT_READ_PATH,
+      Effect.fn("McpHttpServer.vaultScriptRead")(function* (
+        request: HttpServerRequest.HttpServerRequest,
+      ) {
+        if (hasForwardedAuthorityHeaders(request))
+          return noStoreJson({ error: "forwarded_request" }, 403);
+        const invocation = yield* McpInvocationContext.McpInvocationContext;
+        if (invocation.thread === undefined || !invocation.capabilities.has("vault-script"))
+          return noStoreJson({ error: "thread_credential_required" }, 403);
+        const input = Option.getOrUndefined(
+          decodeVaultScriptRead(yield* request.json.pipe(Effect.orElseSucceed(() => undefined))),
+        );
+        if (!input) return noStoreJson({ error: "invalid_request" }, 400);
+        return yield* vault.scriptRead(input).pipe(
+          Effect.match({
+            onFailure: () => noStoreJson({ error: "vault_unavailable" }, 403),
+            onSuccess: (result) => noStoreJson(result, 200),
+          }),
+        );
+      }),
+    );
+  }),
+).pipe(Layer.provide(layerMcpAuthMiddleware));
+
 export const layer = Layer.mergeAll(
   layerTools.pipe(Layer.provideMerge(layerMcpTransport)),
   CodexResourceAdmissionRouteLive,
+  VaultScriptReadRouteLive,
 );

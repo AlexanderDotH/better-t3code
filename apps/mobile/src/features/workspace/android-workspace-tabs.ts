@@ -28,6 +28,17 @@ export function androidWorkspaceTabNavigationState(
   return settingsNavigationState(state, page, current?.params);
 }
 
+/**
+ * A list tab picked while Home is the only route changes nothing in the root stack. Resetting to
+ * an equal state would still re-render the navigator on every tab tap.
+ */
+export function androidWorkspaceTabResetsRoot(
+  state: NavigationState,
+  tab: AndroidWorkspaceNavigationTab,
+): boolean {
+  return tab === "settings" || state.routes.length !== 1 || state.routes[0]?.name !== "Home";
+}
+
 /** Settings stays selected while one of its pages is the topmost workspace route. */
 export function androidWorkspaceSettingsOpen(state: NavigationState): boolean {
   return settingsOpenIn(

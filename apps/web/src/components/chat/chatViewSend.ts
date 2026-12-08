@@ -45,6 +45,48 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallableComposerPrompt } from "./composerPromptHistory";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import type { Dispatch, SetStateAction } from "react";
+import type { TerminalContextDraft } from "../../lib/terminalContext";
+import type { SessionPhase } from "../../types";
+import type { makeThreadErrorSetter } from "../ChatView.logic";
+import type { ChatComposerHandle } from "./ChatComposer";
+import type { useLocalDispatchState } from "./useLocalDispatchState";
+import type { usePendingThreadRequests } from "./usePendingThreadRequests";
+import type { useTimelineFollow } from "./useTimelineFollow";
+import type { useWorktreeSetup } from "./useWorktreeSetup";
+
+type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
+
+/**
+ * What a send reads from the open chat and shows in it. A send that becomes ready after the
+ * chat was left gets stand-ins, so it cannot touch the chat that is open by then.
+ */
+export interface ComposerSendView {
+  readonly composerRef: {
+    readonly current: Pick<
+      ChatComposerHandle,
+      "getSendContext" | "validateProviderInput" | "resetCursorState" | "hasPendingAttachments"
+    > | null;
+  };
+  readonly promptRef: { current: string };
+  readonly composerImagesRef: { current: ComposerImageAttachment[] };
+  readonly composerFilesRef: { current: ComposerFileAttachment[] };
+  readonly composerTerminalContextsRef: { current: TerminalContextDraft[] };
+  readonly currentRouteThreadKeyRef: { readonly current: string | null };
+  readonly activeThread: EnvironmentThreadShell | undefined;
+  readonly phase: SessionPhase;
+  readonly isDraftHeroState: boolean;
+  readonly activePendingProgress: PendingThreadRequests["activePendingProgress"];
+  readonly beginLocalDispatch: ReturnType<typeof useLocalDispatchState>["beginLocalDispatch"];
+  readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
+  readonly beginWorktreeSetup: ReturnType<typeof useWorktreeSetup>["begin"];
+  readonly setDockedDraftHeroThreadKey: Dispatch<SetStateAction<string | null>>;
+  readonly setSetupQueueSendThreadKey: Dispatch<SetStateAction<string | null>>;
+  readonly setOptimisticUserMessages: Dispatch<SetStateAction<ChatMessage[]>>;
+  readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
+  readonly anchorNewTurn: ReturnType<typeof useTimelineFollow>["anchorNewTurn"];
+}
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.

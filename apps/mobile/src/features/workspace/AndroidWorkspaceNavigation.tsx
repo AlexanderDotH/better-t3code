@@ -17,6 +17,7 @@ export function FloatingWorkspaceTabs(_props: {
   readonly onNewThread: () => void;
   readonly paneWidth?: number;
   readonly onSelect?: () => void;
+  readonly hidden?: boolean;
 }) {
   return null;
 }

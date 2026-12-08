@@ -225,7 +225,9 @@ describe("VoiceInputController", () => {
       forDuration: VOICE_RECORDING_LIMIT_SECONDS,
     });
 
-    const stopping = harness.controller.stop();
+    const onComplete = vi.fn(() => harness.commits[0]?.text);
+    const stopping = harness.controller.stop(onComplete);
+    expect(onComplete).not.toHaveBeenCalled();
     harness.controller.handleRecorderStatus({
       isFinished: true,
       hasError: false,
@@ -238,6 +240,7 @@ describe("VoiceInputController", () => {
       { text: "hello new text", selection: { start: 14, end: 14 } },
     ]);
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
+    expect(onComplete).toHaveReturnedWith("hello new text");
   });
 
   it.each(["cancel", "dispose", "ownerChanged"] as const)(
@@ -265,7 +268,8 @@ describe("VoiceInputController", () => {
         }),
       });
       await harness.controller.start();
-      const stopping = harness.controller.stop();
+      const onComplete = vi.fn();
+      const stopping = harness.controller.stop(onComplete);
       const signal = await transcriptionEntered.promise;
       expect(signal.aborted).toBe(false);
       if (action === "ownerChanged") {
@@ -294,6 +298,7 @@ describe("VoiceInputController", () => {
       await nextStart;
 
       expect(harness.commits).toEqual([]);
+      expect(onComplete).not.toHaveBeenCalled();
       expect(harness.deleted).toEqual(["file:///voice.m4a"]);
       expect(harness.controller.currentState.phase).toBe("idle");
 

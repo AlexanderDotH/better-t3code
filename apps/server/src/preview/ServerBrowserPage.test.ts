@@ -5,6 +5,7 @@ import {
   type CDPSession,
   type Page,
 } from "playwright-core";
+import * as Redacted from "effect/Redacted";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
@@ -228,6 +229,89 @@ describe("server browser element refs", () => {
     expect(line).toMatch(/: •+$/);
     await ServerBrowserPage.type(page, { locator: locators(line)[0]!, text: "next", clear: true });
     expect(await page.locator("#pw").inputValue()).toBe("next");
+  });
+
+  const secret = "correct-horse-battery";
+  const serve = (pages: Record<string, string>) =>
+    context.route("**/*", (route) => {
+      const body = pages[route.request().url()];
+      return body === undefined ? route.abort() : route.fulfill({ contentType: "text/html", body });
+    });
+  const fillSecret = (target: Page, locator: string) =>
+    ServerBrowserPage.fillSecret(target, {
+      locator,
+      value: Redacted.make(secret),
+      allowedHosts: ["example.com"],
+      timeout: 200,
+    });
+
+  it("fills a secret into masked fields on a subdomain of the item's host and keeps it masked", async () => {
+    await serve({
+      "https://login.example.com/": `
+        <input aria-label="User" value="maria">
+        <input type="password" aria-label="Password">
+        <input aria-label="PIN" style="-webkit-text-security: disc">`,
+    });
+    await page.goto("https://login.example.com/");
+    const tree = String((await takeSnapshot()).accessibilityTree);
+    for (const name of ["Password", "PIN"]) {
+      const line = tree.split("\n").find((line) => line.includes(`textbox "${name}"`));
+      await fillSecret(page, locators(line)[0]!);
+      expect(await page.getByLabel(name, { exact: true }).inputValue()).toBe(secret);
+    }
+    expect(JSON.stringify(await takeSnapshot())).not.toContain(secret);
+  });
+
+  it("refuses a secret fill outside the item's hosts or masked fields with one fixed error", async () => {
+    await serve({
+      "https://login.example.com/": `
+        <input aria-label="User">
+        <input type="password" aria-label="Locked" disabled>
+        <iframe src="https://evil.example.net/frame"></iframe>`,
+      "https://evil.example.net/frame": `<input type="password" aria-label="Trap">`,
+      "https://notexample.com/": `<input type="password" aria-label="Lookalike">`,
+    });
+    await page.goto("https://login.example.com/");
+    await page.frameLocator("iframe").getByLabel("Trap").waitFor();
+    const lookalike = await context.newPage();
+    await lookalike.goto("https://notexample.com/");
+    const blank = await context.newPage();
+    await blank.setContent(`<input type="password" aria-label="Blank">`);
+    const attempts = [
+      [page, "input[aria-label=User]"],
+      [page, "input[aria-label=Locked]"],
+      [page, "iframe >> internal:control=enter-frame >> input"],
+      [page, "#missing"],
+      [page, "aria-ref=e2"],
+      [lookalike, "input"],
+      [blank, "input"],
+    ] as const;
+    const errors: Array<unknown> = [];
+    for (const [target, locator] of attempts) {
+      errors.push(
+        await fillSecret(target, locator).then(
+          () => null,
+          (error: unknown) => error,
+        ),
+      );
+    }
+
+    expect(
+      errors.map(
+        (error) => error instanceof ServerBrowserPage.ServerBrowserOperationError && error.tag,
+      ),
+    ).toEqual(attempts.map(() => "PreviewAutomationTargetNotEditableError"));
+    const messages = new Set(errors.map((error) => (error as Error).message));
+    expect(messages.size).toBe(1);
+    expect([...messages][0]).not.toContain(secret);
+    expect(
+      await Promise.all([
+        page.getByLabel("User").inputValue(),
+        page.frameLocator("iframe").getByLabel("Trap").inputValue(),
+        lookalike.locator("input").inputValue(),
+        blank.locator("input").inputValue(),
+      ]),
+    ).toEqual(["", "", "", ""]);
   });
 
   it("masks dotted values in page text next to punctuation, with odd spaces, and at the cut", async () => {

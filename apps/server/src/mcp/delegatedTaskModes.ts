@@ -23,9 +23,16 @@ export function runtimeModeRank(mode: RuntimeMode): number {
   }
 }
 
-/** How much an interaction mode allows: plan, then default. */
+/** How much an interaction mode allows: chat, then plan, then default. */
 export function interactionModeRank(mode: ProviderInteractionMode): number {
-  return mode === "plan" ? 0 : 1;
+  switch (mode) {
+    case "chat":
+      return 0;
+    case "plan":
+      return 1;
+    case "default":
+      return 2;
+  }
 }
 
 /**

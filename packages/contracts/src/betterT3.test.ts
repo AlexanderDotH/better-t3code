@@ -188,7 +188,7 @@ describe("Better T3 feature registry", () => {
       surfaces: ["web", "desktop", "phone", "tablet"],
       capabilities: [{ name: "gitWorkbenchVersion", minimumVersion: 1 }],
     });
-    expect(workbench?.defaults).toEqual({ clean: false, existing: true });
+    expect(workbench?.defaults).toEqual({ clean: true, existing: true });
   });
 
   it("gates resource diagnostics on every surface through its versioned capability", () => {
@@ -409,6 +409,7 @@ describe("BetterT3SettingsV1", () => {
       "chat.messageEditing",
       "chat.messageReplies",
       "chat.presentationMotion",
+      "workspace.gitWorkbench",
     ]);
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(existing, featureId)),

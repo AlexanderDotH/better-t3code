@@ -68,7 +68,10 @@ import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
+import {
+  t3CapabilityTools,
+  t3OrchestrationSystemPrompt,
+} from "@t3tools/provider-core/server/orchestrationInstructions";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { getModelSelectionStringOptionValue, modelSelectionsEqual } from "@t3tools/shared/model";
@@ -390,27 +393,33 @@ const sessionRules = (
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
 ): ReadonlyArray<Rule> =>
-  policy.interactionMode === "chat"
-    ? [rule("*", "deny")]
-    : policy.commandExecutionPolicy === "deny"
-      ? [
-          rule("*", "deny"),
-          ...["read", "glob", "grep", "list"].map((action) => rule(action, "allow")),
-        ]
-      : [
-          ...(policy.runtimeMode === "full-access"
-            ? [rule("*", "allow")]
-            : [
-                rule("shell", "ask"),
-                rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
-                rule("external_directory", "ask"),
-              ]),
-          ...grants,
-          // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
-          ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
-          ...paths,
-          ...mcpRules(mcpServerName),
-        ];
+  policy.interactionMode === "chat" || policy.commandExecutionPolicy === "deny"
+    ? [
+        rule("*", "deny"),
+        ...[
+          "read",
+          "glob",
+          "grep",
+          "list",
+          ...(policy.interactionMode === "chat" && policy.commandExecutionPolicy !== "deny"
+            ? ["websearch", "webfetch"]
+            : []),
+        ].map((action) => rule(action, "allow")),
+      ]
+    : [
+        ...(policy.runtimeMode === "full-access"
+          ? [rule("*", "allow")]
+          : [
+              rule("shell", "ask"),
+              rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
+              rule("external_directory", "ask"),
+            ]),
+        ...grants,
+        // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
+        ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
+        ...paths,
+        ...mcpRules(mcpServerName),
+      ];
 
 const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
   left?.length === right.length &&
@@ -3211,7 +3220,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           model: turnInput.modelSelection.model,
           interactionMode: turnInput.runtimePolicy.interactionMode,
         }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        t3OrchestrationSystemPrompt(mcpAvailable, t3CapabilityTools(mcpSession?.capabilities)),
       ]
         .filter((part) => part !== undefined && part.length > 0)
         .join("\n\n");

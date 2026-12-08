@@ -135,7 +135,7 @@ it("recalls dictated file alternatives and clears them when returning to an empt
     sendShortcut: "enter",
     routeKind: "server",
     phase: "ready",
-    isCompacting: false,
+    canSteer: true,
     followUpBehavior: "queue",
     isSoftwareKeyboardOpen: false,
     isLiteralPendingAnswer: false,

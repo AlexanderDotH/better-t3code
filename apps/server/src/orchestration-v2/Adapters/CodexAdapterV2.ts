@@ -772,21 +772,22 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly deepPlan?: import("../../provider/DeepPlanInstructions.ts").DeepPlanInstructionContext;
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
+    readonly vaultToolsAvailable?: boolean;
     /** ChatGPT token sharing does not accept service tiers. */
     readonly omitServiceTier?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
   }) {
-    // Fetch workers ask before every unsafe command, and the adapter declines each request.
-    const fetchWorker = isCodexFetchWorker(input.runtimePolicy);
+    // Read-only turns ask before every unsafe command, and the adapter declines each request.
+    const readOnlyTurn = isCodexReadOnlyTurn(input.runtimePolicy);
     const runtimeModeDefaults = codexRuntimeModeTurnDefaults(
-      fetchWorker ? "approval-required" : input.runtimePolicy.runtimeMode,
+      readOnlyTurn ? "approval-required" : input.runtimePolicy.runtimeMode,
     );
     const approvalPolicy =
-      fetchWorker || input.runtimePolicy.approvalPolicy === undefined
+      readOnlyTurn || input.runtimePolicy.approvalPolicy === undefined
         ? runtimeModeDefaults.approvalPolicy
         : yield* decodeTurnApprovalPolicy(input.runtimePolicy.approvalPolicy);
     const sandboxPolicy =
-      fetchWorker || input.runtimePolicy.sandboxPolicy === undefined
+      readOnlyTurn || input.runtimePolicy.sandboxPolicy === undefined
         ? runtimeModeDefaults.sandboxPolicy
         : yield* decodeTurnSandboxPolicy(input.runtimePolicy.sandboxPolicy);
     const selectedEffort =
@@ -816,6 +817,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             {
               browser: input.browserToolsAvailable ?? true,
               device: input.deviceToolsAvailable ?? false,
+              vault: input.vaultToolsAvailable ?? false,
               ...(input.deepPlan === undefined ? {} : { deepPlan: input.deepPlan }),
             },
             input.runtimePolicy.interactionMode,
@@ -1415,6 +1417,10 @@ export const CODEX_FETCH_WORKER_T3_TOOLS = [
 const isCodexFetchWorker = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined) =>
   policy?.commandExecutionPolicy === "deny";
 
+/** A Fetch worker or a Chat turn: the sandbox is read-only and every request to change it is declined. */
+const isCodexReadOnlyTurn = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined) =>
+  isCodexFetchWorker(policy) || policy?.interactionMode === "chat";
+
 export function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -1458,6 +1464,13 @@ export function codexThreadRuntimeParams(input: {
       ...(input.threadId === null
         ? {}
         : { [`shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`]: input.threadId }),
+      // Unlike the MCP bearer, the vault token only opens the vault read route, so commands inherit it.
+      ...Object.fromEntries(
+        Object.entries(mcpSession?.agentEnvironment ?? {}).map(([name, value]) => [
+          `shell_environment_policy.set.${name}`,
+          value,
+        ]),
+      ),
       // The app-server is shared, so a worker's leaf and tool limits are per-thread config.
       ...(fetchWorker
         ? {
@@ -5565,7 +5578,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: "decline",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
@@ -5641,7 +5654,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: "decline",
               } satisfies CodexSchema.FileChangeRequestApprovalResponse;
@@ -5720,7 +5733,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
 
             const requestKind = providerRequestKindFromPermissions(payload.permissions);
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return permissionsResponseFromDecision({
                 decision: requestKind === "file-read" ? "accept" : "decline",
                 permissions: payload.permissions,
@@ -5800,8 +5813,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 action: "decline",
               } satisfies CodexSchema.McpServerElicitationRequestResponse;
             }
-            // A worker's only server is T3's, limited to read-only tools.
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            // T3's server limits a worker's tools and refuses a Chat thread's writes itself.
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return toMcpElicitationResponse(
                 payload,
                 payload.serverName === "t3-code" ? "accept" : "decline",
@@ -5871,7 +5884,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: approvalDecisionToLegacyReviewDecision("decline"),
               } satisfies CodexSchema.ExecCommandApprovalResponse;
@@ -5945,7 +5958,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 payload,
               );
             }
-            if (isCodexFetchWorker(context.input.runtimePolicy)) {
+            if (isCodexReadOnlyTurn(context.input.runtimePolicy)) {
               return {
                 decision: approvalDecisionToLegacyReviewDecision("decline"),
               } satisfies CodexSchema.ApplyPatchApprovalResponse;
@@ -7124,6 +7137,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(mcpSession?.deepPlan === undefined ? {} : { deepPlan: mcpSession.deepPlan }),
               browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
+              vaultToolsAvailable: mcpSession?.capabilities?.has("vault") ?? false,
               omitServiceTier: adapterOptions.resolveRuntime !== undefined,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
             });

@@ -104,14 +104,29 @@ const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
   ),
 );
 
-const writingCaller = refuseReadOnlyClient.pipe(
+/** Chat reads only. `limits` also covers a linked client passing on a chat thread's limit. */
+const refuseChatCaller = (caller: Caller) =>
+  caller.limits.interactionMode === "chat"
+    ? Effect.fail(
+        new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message:
+            "Chat mode only reads. Tell the user to switch to Build to carry this out; do not retry.",
+        }),
+      )
+    : Effect.void;
+
+const actingCaller = refuseReadOnlyClient.pipe(
   Effect.andThen(loadCaller()),
   Effect.tap(assertLiveCaller),
 );
 
+const writingCaller = actingCaller.pipe(Effect.tap(refuseChatCaller));
+
 const orchestratingCaller = refuseReadOnlyClient.pipe(
   Effect.andThen(readCaller()),
   Effect.tap(assertLiveCaller),
+  Effect.tap(refuseChatCaller),
 );
 
 const requireThreadCaller = McpInvocationContext.McpInvocationContext.pipe(
@@ -132,11 +147,17 @@ export const readsChecked = <P, A, E, R>(
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
 
-export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+export const actsAsCaller = <P, A, E, R>(
+  handle: (params: P) => Effect.Effect<A, E, R>,
+  options?: {
+    /** For a tool that changes only what its own thread shows, such as a rendered page. */
+    readonly chatCallers?: "allowed";
+  },
+) =>
   declare(
     (params: P) =>
       requireThreadCaller.pipe(
-        Effect.andThen(writingCaller),
+        Effect.andThen(options?.chatCallers === "allowed" ? actingCaller : writingCaller),
         Effect.flatMap(() => handle(params)),
       ),
     undefined,

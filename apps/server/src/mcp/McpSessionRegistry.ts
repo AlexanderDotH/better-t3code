@@ -1,4 +1,4 @@
-import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId, type ProviderInteractionMode, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Crypto from "effect/Crypto";
@@ -13,6 +13,7 @@ import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 
 export interface McpCredentialRequest {
+  readonly interactionMode?: ProviderInteractionMode;
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
   readonly provider?: import("@t3tools/contracts").ProviderDriverKind;
@@ -46,8 +47,10 @@ export interface McpSessionRegistryShape {
     binding: McpInvocationContext.McpDeepPlanContext | undefined,
     /** Turn-derived grants; an omitted field keeps what the credential was issued with. */
     access?: {
+      readonly interactionMode?: ProviderInteractionMode;
       readonly workspaceWriteEnabled?: boolean;
       readonly projectMemoryEnabled?: boolean;
+      readonly planModeEntry?: McpInvocationContext.McpThreadCaller["planModeEntry"];
     },
   ) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
@@ -102,10 +105,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
   const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const endpoint = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+  const origin = NetAddress.isInetAddress(httpServer.address)
+    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}`
+    : "http://127.0.0.1";
+  const endpoint = `${origin}/mcp`;
+  const vaultReadUrl = `${origin}/internal/vault/read`;
 
+  const mintToken = crypto.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
   const hashToken = (token: string) =>
     crypto
       .digest("SHA-256", new TextEncoder().encode(token))
@@ -115,7 +121,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     function* (request) {
       const issuedAt = yield* currentTimeMillis;
       const providerSessionId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
-      const rawToken = yield* crypto.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
+      const rawToken = yield* mintToken;
       const tokenHash = yield* hashToken(rawToken);
       const browserToolsAvailable = request.previewEnabled ?? request.browserToolsAvailable ?? true;
       const scope: McpInvocationContext.McpThreadInvocationScope = {
@@ -135,6 +141,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         thread: {
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
+          ...(request.interactionMode === undefined
+            ? {}
+            : { interactionMode: request.interactionMode }),
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
         },
@@ -157,9 +166,19 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ]),
         issuedAt,
       };
+      // Agent shells see this token, so it unlocks only the vault read route, never MCP tools.
+      const scriptToken = scope.capabilities.has("vault") ? yield* mintToken : undefined;
+      const scriptTokenHash = scriptToken === undefined ? undefined : yield* hashToken(scriptToken);
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
         next.set(tokenHash, { tokenHash, scope, lastAliveAt: issuedAt });
+        if (scriptTokenHash !== undefined) {
+          next.set(scriptTokenHash, {
+            tokenHash: scriptTokenHash,
+            scope: { ...scope, capabilities: new Set(["vault-script"]) },
+            lastAliveAt: issuedAt,
+          });
+        }
         return { records: next };
       });
       return {
@@ -173,6 +192,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
           ...(scope.deepPlan === undefined ? {} : { deepPlan: scope.deepPlan }),
+          ...(scriptToken === undefined
+            ? {}
+            : { agentEnvironment: { T3_VAULT_URL: vaultReadUrl, T3_VAULT_TOKEN: scriptToken } }),
         },
       };
     },
@@ -226,11 +248,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           for (const [tokenHash, record] of records) {
             if (
               record.scope.thread.threadId !== threadId ||
-              record.scope.messageReply !== undefined
+              record.scope.messageReply !== undefined ||
+              record.scope.capabilities.has("vault-script")
             )
               continue;
             const capabilities = new Set(record.scope.capabilities);
             const { deepPlan: _previous, ...scope } = record.scope;
+            const { planModeEntry: _previousEntry, ...thread } = scope.thread;
             if (binding === undefined) capabilities.delete("deep-plan");
             else capabilities.add("deep-plan");
             if (access?.workspaceWriteEnabled === true) capabilities.add("workspace-write");
@@ -240,6 +264,15 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
               ...record,
               scope: {
                 ...scope,
+                thread: {
+                  ...thread,
+                  ...(access?.interactionMode === undefined
+                    ? {}
+                    : { interactionMode: access.interactionMode }),
+                  ...(access?.planModeEntry === undefined
+                    ? {}
+                    : { planModeEntry: access.planModeEntry }),
+                },
                 capabilities,
                 ...(binding === undefined ? {} : { deepPlan: binding }),
                 ...(access?.projectMemoryEnabled === undefined

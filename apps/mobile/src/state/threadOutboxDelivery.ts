@@ -54,6 +54,7 @@ import {
   recordPendingThreadCreationOutcome,
 } from "./pending-thread-creation";
 import { environmentProjects } from "./projects";
+import { mobilePreferencesAtom } from "./preferences";
 import { orchestrationEnvironment } from "./orchestration";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { gitEnvironment } from "./git";
@@ -193,6 +194,11 @@ function findCreationProject(
       candidate.environmentId === message.environmentId &&
       candidate.id === message.creation?.projectId,
   );
+}
+
+function agentPlanModeEnabled() {
+  const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+  return AsyncResult.isSuccess(preferences) && preferences.value.planModeEnabled === true;
 }
 
 function settingsCommandId(message: QueuedThreadMessage, setting: string): CommandId {
@@ -1016,6 +1022,8 @@ export function createThreadOutboxDelivery(): {
         runtimeMode: sendSettings.runtimeMode,
         interactionMode: sendSettings.interactionMode,
         createdAt: queuedMessage.createdAt,
+        deepPlanning: queuedMessage.composerMode === "deep-plan",
+        allowAgentPlanMode: agentPlanModeEnabled(),
         dispatchMode: queuedMessage.dispatchMode ?? "start",
       },
     });
@@ -1211,6 +1219,8 @@ export function createThreadOutboxDelivery(): {
       environmentId: queuedMessage.environmentId,
       input: {
         ...creationInput,
+        deepPlanning: queuedMessage.composerMode === "deep-plan",
+        allowAgentPlanMode: agentPlanModeEnabled(),
         ...(deepPlan.createdOwner ? { bootstrap: remainingBootstrap } : {}),
         sourceProposedPlan: queuedMessage.sourceProposedPlan,
       },

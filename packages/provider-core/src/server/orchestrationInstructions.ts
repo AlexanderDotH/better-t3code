@@ -55,6 +55,18 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
   ` Load them with ToolSearch \`select:${T3_CODE_DEVICE_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`.`,
 );
 
+const vaultToolInstructions = (loadTools: string) => `## T3 Code 1Password
+
+The user keeps logins, tokens and keys in 1Password. \`t3_vault_search\` finds them and \`t3_vault_use\` uses them without showing a value; look there before \`request_secret\` or asking in chat.${loadTools}
+Before you start a task, decide which of them the whole task will need. Search for each, then call \`t3_vault_use\` once with \`action: "prepare"\` and all of them, so 1Password asks the user for approval now rather than in the middle of the work. Prepare only what the task needs; later \`file\`, \`fill\` and \`otp\` calls on prepared items are instant. Scripts that read \`op://\` references get prepared items from T3 through \`T3_VAULT_URL\`, so prepare the items those references name as well; \`prepare\` accepts a reference's item id as is. Skip this when the task needs no credentials. If one more turns up later, prepare it then.`;
+
+/** For sessions holding the `vault` capability: gather credentials before the work starts. */
+export const T3_CODE_VAULT_TOOL_INSTRUCTIONS = vaultToolInstructions("");
+
+export const T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = vaultToolInstructions(
+  " Load them with ToolSearch `select:mcp__t3-code__t3_vault_search,mcp__t3-code__t3_vault_use`.",
+);
+
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.
 const T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS = `ACP fallback: if the T3 tools are absent and \`T3_ACP_MCP_NODE\` is present, call them through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" \${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`T3_ACP_MCP_ENTRYPOINT\` is unset for a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`.`;
@@ -71,6 +83,7 @@ export interface T3AcpInstructionState {
   readonly interactionMode: ProviderInteractionMode;
   readonly hasT3Mcp: boolean;
   readonly hasDeviceTools: boolean;
+  readonly hasVaultTools: boolean;
 }
 
 /** ACP lacks system/developer fields; inject context on first prompt and tool/mode changes. */
@@ -84,18 +97,25 @@ export function t3AcpPromptWithInstructions(input: {
   if (
     input.previousState?.interactionMode === input.state.interactionMode &&
     input.previousState.hasT3Mcp === input.state.hasT3Mcp &&
-    input.previousState.hasDeviceTools === input.state.hasDeviceTools
+    input.previousState.hasDeviceTools === input.state.hasDeviceTools &&
+    input.previousState.hasVaultTools === input.state.hasVaultTools
   ) {
     return input.prompt;
   }
   const instructions = [
-    input.state.interactionMode === "plan"
-      ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
-      : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+    // Chat has its own block in the runtime instructions; Default's "carry out" would contradict it.
+    ...(input.state.interactionMode === "chat"
+      ? []
+      : [
+          input.state.interactionMode === "plan"
+            ? T3_CODE_ACP_PLAN_MODE_INSTRUCTIONS
+            : T3_CODE_ACP_DEFAULT_MODE_INSTRUCTIONS,
+        ]),
     ...(input.state.hasT3Mcp
       ? [
           T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim(),
           ...(input.state.hasDeviceTools ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+          ...(input.state.hasVaultTools ? [T3_CODE_VAULT_TOOL_INSTRUCTIONS] : []),
           T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim(),
           T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS,
         ]
@@ -104,10 +124,31 @@ export function t3AcpPromptWithInstructions(input: {
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (hasDeviceTools: boolean) =>
-  hasDeviceTools
-    ? `${T3_CODE_ORCHESTRATION_INSTRUCTIONS}\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n`
-    : T3_CODE_ORCHESTRATION_INSTRUCTIONS;
+/** Instructions for the tools a session's capabilities grant, beyond orchestration. */
+export interface T3CapabilityTools {
+  readonly device: boolean;
+  readonly vault: boolean;
+}
+
+export const t3CapabilityTools = (
+  capabilities: ReadonlySet<string> | undefined,
+): T3CapabilityTools => ({
+  device: capabilities?.has("device") === true,
+  vault: capabilities?.has("vault") === true,
+});
+
+const capabilityInstructions = (tools: T3CapabilityTools) =>
+  [
+    ...(tools.device ? [T3_CODE_DEVICE_TOOL_INSTRUCTIONS] : []),
+    ...(tools.vault ? [T3_CODE_VAULT_TOOL_INSTRUCTIONS] : []),
+  ].join("\n\n");
+
+const orchestrationInstructions = (tools: T3CapabilityTools) => {
+  const extra = capabilityInstructions(tools);
+  return extra === ""
+    ? T3_CODE_ORCHESTRATION_INSTRUCTIONS
+    : `${T3_CODE_ORCHESTRATION_INSTRUCTIONS}\n${extra}\n`;
+};
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -117,25 +158,25 @@ function prependT3OrchestrationInstructions(prompt: string, instructions: string
 export function t3OrchestrationPrompt(input: {
   readonly prompt: string;
   readonly hasT3Mcp: boolean;
-  readonly hasDeviceTools: boolean;
+  readonly tools: T3CapabilityTools;
   readonly orchestrationDelivered: boolean;
-  readonly deviceInstructionsDelivered: boolean;
+  /** The capability blocks the conversation already holds. */
+  readonly delivered: T3CapabilityTools;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
   if (!input.orchestrationDelivered) {
-    return prependT3OrchestrationInstructions(
-      input.prompt,
-      orchestrationInstructions(input.hasDeviceTools),
-    );
+    return prependT3OrchestrationInstructions(input.prompt, orchestrationInstructions(input.tools));
   }
-  return input.hasDeviceTools && !input.deviceInstructionsDelivered
-    ? prependT3OrchestrationInstructions(input.prompt, T3_CODE_DEVICE_TOOL_INSTRUCTIONS)
-    : input.prompt;
+  const missing = capabilityInstructions({
+    device: input.tools.device && !input.delivered.device,
+    vault: input.tools.vault && !input.delivered.vault,
+  });
+  return missing === "" ? input.prompt : prependT3OrchestrationInstructions(input.prompt, missing);
 }
 
 export function t3OrchestrationSystemPrompt(
   hasT3Mcp: boolean,
-  hasDeviceTools: boolean,
+  tools: T3CapabilityTools,
 ): string | undefined {
-  return hasT3Mcp ? orchestrationInstructions(hasDeviceTools) : undefined;
+  return hasT3Mcp ? orchestrationInstructions(tools) : undefined;
 }
