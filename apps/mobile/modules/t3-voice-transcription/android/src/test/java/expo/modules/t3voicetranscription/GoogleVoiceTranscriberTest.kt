@@ -94,6 +94,68 @@ class GoogleVoiceTranscriberTest {
   }
 
   @Test
+  fun fallsBackToPlatformOnlyWhenMlKitIsUnavailable() = runBlocking {
+    val modes = mutableListOf<Int>()
+    val create: (Int) -> GoogleSpeechClient = { mode ->
+      modes.add(mode)
+      Client(
+        if (mode ==
+          PLATFORM_SPEECH_MODE
+        ) {
+          FeatureStatus.DOWNLOADABLE
+        } else {
+          FeatureStatus.UNAVAILABLE
+        }
+      )
+    }
+    assertTrue(isGoogleVoiceTranscriptionSupported(true, create))
+    assertEquals(
+      listOf(
+        SpeechRecognizerOptions.Mode.MODE_ADVANCED,
+        SpeechRecognizerOptions.Mode.MODE_BASIC,
+        PLATFORM_SPEECH_MODE
+      ),
+      modes
+    )
+    modes.clear()
+    assertEquals(PLATFORM_SPEECH_MODE, prepareGoogleVoiceTranscription(true, create))
+    assertEquals(3, modes.size)
+    modes.clear()
+    val available = prepareGoogleVoiceTranscription(true) { mode ->
+      modes.add(mode)
+      Client(FeatureStatus.AVAILABLE)
+    }
+    assertEquals(SpeechRecognizerOptions.Mode.MODE_ADVANCED, available)
+    assertEquals(1, modes.size)
+  }
+
+  @Test
+  fun platformSupportRequiresAnInstalledOrDownloadableLocalLanguage() {
+    val english = Locale.forLanguageTag("en-US")
+    val german = Locale.forLanguageTag("de-DE")
+    assertEquals(
+      FeatureStatus.AVAILABLE,
+      platformSpeechStatus(english, listOf("en-US"), emptyList(), emptyList(), false)
+    )
+    assertEquals(
+      FeatureStatus.DOWNLOADING,
+      platformSpeechStatus(english, emptyList(), listOf("en-US"), emptyList(), true)
+    )
+    assertEquals(
+      FeatureStatus.DOWNLOADABLE,
+      platformSpeechStatus(german, emptyList(), emptyList(), listOf("de-DE"), true)
+    )
+    assertEquals(
+      FeatureStatus.UNAVAILABLE,
+      platformSpeechStatus(german, listOf("en-US"), emptyList(), listOf("de-DE"), false)
+    )
+    assertEquals(
+      FeatureStatus.UNAVAILABLE,
+      platformSpeechStatus(english, emptyList(), emptyList(), listOf("en-GB"), true)
+    )
+  }
+
+  @Test
   fun checksSupportWithoutDownloadingAndClosesProbedClients() = runBlocking {
     for ((advancedStatus, basicStatus, supported) in listOf(
       Triple(FeatureStatus.AVAILABLE, FeatureStatus.UNAVAILABLE, true),

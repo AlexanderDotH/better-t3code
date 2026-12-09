@@ -32,15 +32,24 @@ internal fun speechLocale(systemLocale: Locale): Locale {
   return if (simplifiedChinese) Locale.forLanguageTag("cmn-Hans-CN") else locale
 }
 
+internal const val PLATFORM_SPEECH_MODE = -1
+
 private val recognitionModes = listOf(
   SpeechRecognizerOptions.Mode.MODE_ADVANCED,
   SpeechRecognizerOptions.Mode.MODE_BASIC
 )
 
 internal suspend fun isGoogleVoiceTranscriptionSupported(
+  includePlatform: Boolean = false,
   createClient: (Int) -> GoogleSpeechClient
 ): Boolean {
-  for (mode in recognitionModes) {
+  for (mode in recognitionModes + if (includePlatform) {
+    listOf(
+      PLATFORM_SPEECH_MODE
+    )
+  } else {
+    emptyList()
+  }) {
     createClient(mode).use { client ->
       when (checkModelSupport(client)) {
         FeatureStatus.AVAILABLE,
@@ -53,9 +62,16 @@ internal suspend fun isGoogleVoiceTranscriptionSupported(
 }
 
 internal suspend fun prepareGoogleVoiceTranscription(
+  includePlatform: Boolean = false,
   createClient: (Int) -> GoogleSpeechClient
 ): Int {
-  for (mode in recognitionModes) {
+  for (mode in recognitionModes + if (includePlatform) {
+    listOf(
+      PLATFORM_SPEECH_MODE
+    )
+  } else {
+    emptyList()
+  }) {
     createClient(mode).use { client ->
       if (prepareModel(client)) return mode
     }
@@ -134,7 +150,12 @@ internal interface GoogleSpeechClient : Closeable {
   suspend fun download()
 }
 
-internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : GoogleSpeechClient {
+internal interface VoiceAudioClient : GoogleSpeechClient {
+  suspend fun transcribe(uri: String): String
+  suspend fun transcribeLive(capture: LivePcmCapture, pipe: PcmPipe): String
+}
+
+internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : VoiceAudioClient {
   private val context = context.applicationContext
   private val recognizer = SpeechRecognition.getClient(
     speechRecognizerOptions {
@@ -152,9 +173,10 @@ internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : 
     if (result is DownloadStatus.DownloadFailed) throw result.e
   }
 
-  suspend fun transcribe(uri: String): String = withRecordedPcm(context, uri) { pcm ->
+  override suspend fun transcribe(uri: String): String = withRecordedPcm(context, uri) { pcm ->
     PcmPipe.open().use { pipe ->
       val request = speechRecognizerRequest { audioSource = pipe.source }
+      pipe.markReady()
       try {
         collectGoogleVoiceTranscript(
           pacedRecordedResponses(pcm, pipe) {
@@ -168,8 +190,9 @@ internal class MlKitSpeechClient(context: Context, locale: Locale, mode: Int) : 
     }
   }
 
-  suspend fun transcribeLive(capture: LivePcmCapture, pipe: PcmPipe): String = pipe.use {
+  override suspend fun transcribeLive(capture: LivePcmCapture, pipe: PcmPipe): String = pipe.use {
     val request = speechRecognizerRequest { audioSource = pipe.source }
+    pipe.markReady()
     try {
       collectGoogleVoiceTranscript(
         livePcmResponses(capture, pipe) { recognizer.startRecognition(request) }

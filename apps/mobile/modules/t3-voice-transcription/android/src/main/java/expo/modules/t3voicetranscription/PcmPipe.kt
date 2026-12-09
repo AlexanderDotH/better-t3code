@@ -5,6 +5,7 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import com.google.mlkit.genai.common.audio.AudioSource
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -15,13 +16,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class PcmPipe private constructor(
   val source: AudioSource,
   private val writer: ParcelFileDescriptor,
-  verificationReader: ParcelFileDescriptor
+  private val verificationReader: ParcelFileDescriptor
 ) : PcmOutput {
   private val closed = AtomicBoolean()
   private val reader = ParcelFileDescriptor.AutoCloseInputStream(verificationReader)
+  private val ready = CompletableDeferred<Unit>()
+  fun duplicateReader(): ParcelFileDescriptor = verificationReader.dup()
+  fun markReady() {
+    ready.complete(Unit)
+  }
   override suspend fun write(buffer: ByteArray, count: Int) {
     try {
       withTimeout(5000) {
+        ready.await()
         var offset = 0
         while (offset < count) {
           currentCoroutineContext().ensureActive()

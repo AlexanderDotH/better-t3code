@@ -1,5 +1,6 @@
 package expo.modules.t3voicetranscription
 
+import android.content.Context
 import android.content.res.Resources
 import android.os.Build
 import expo.modules.kotlin.Promise
@@ -38,7 +39,9 @@ class T3VoiceTranscriptionModule : Module() {
         withContext(Dispatchers.IO) {
           val context = requireNotNull(appContext.reactContext)
           val locale = speechLocale(Resources.getSystem().configuration.locales[0])
-          isGoogleVoiceTranscriptionSupported { MlKitSpeechClient(context, locale, it) }
+          isGoogleVoiceTranscriptionSupported(Build.VERSION.SDK_INT >= 33) {
+            createVoiceClient(context, locale, it)
+          }
         }
       }
     }
@@ -53,7 +56,9 @@ class T3VoiceTranscriptionModule : Module() {
         }
         val context = requireNotNull(appContext.reactContext)
         val locale = speechLocale(Resources.getSystem().configuration.locales[0])
-        val mode = prepareGoogleVoiceTranscription { MlKitSpeechClient(context, locale, it) }
+        val mode = prepareGoogleVoiceTranscription(Build.VERSION.SDK_INT >= 33) {
+          createVoiceClient(context, locale, it)
+        }
         mapOf("locale" to locale.toLanguageTag(), "mode" to mode)
       }
     }
@@ -67,7 +72,7 @@ class T3VoiceTranscriptionModule : Module() {
       ->
       runOperation(id, promise, "transcription-failed") {
         val context = requireNotNull(appContext.reactContext)
-        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use { it.transcribe(uri) }
+        createVoiceClient(context, Locale.forLanguageTag(language), mode).use { it.transcribe(uri) }
       }
     }
 
@@ -82,7 +87,7 @@ class T3VoiceTranscriptionModule : Module() {
         val recorder = recorders.values.firstOrNull { it.uri == uri }
           ?: error("The voice recording is no longer available.")
         val context = requireNotNull(appContext.reactContext)
-        MlKitSpeechClient(context, Locale.forLanguageTag(language), mode).use {
+        createVoiceClient(context, Locale.forLanguageTag(language), mode).use {
           recorder.transcribe(uri, it)
         }
       }
@@ -105,6 +110,13 @@ class T3VoiceTranscriptionModule : Module() {
       scope.cancel()
     }
   }
+
+  private fun createVoiceClient(context: Context, locale: Locale, mode: Int): VoiceAudioClient =
+    if (mode == PLATFORM_SPEECH_MODE && Build.VERSION.SDK_INT >= 33) {
+      PlatformSpeechClient(context, locale)
+    } else {
+      MlKitSpeechClient(context, locale, mode)
+    }
 
   private fun ModuleDefinitionBuilder.defineDecodeRecording() {
     AsyncFunction("decodeRecording").Coroutine { uri: String ->
