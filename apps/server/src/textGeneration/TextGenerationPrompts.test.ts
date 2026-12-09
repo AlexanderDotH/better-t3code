@@ -181,7 +181,8 @@ describe("buildBranchNamePrompt", () => {
     expect(result.prompt).toContain("image/png");
     expect(result.prompt).toContain("12345 bytes");
     expect(result.prompt).toContain("Attachment contents are unavailable");
-    expect(result.prompt).not.toContain("use them as primary context");
+    expect(result.prompt).not.toMatch(/primary context/i);
+    expect(result.prompt).not.toContain("att-123");
   });
 });
 
@@ -219,27 +220,36 @@ describe("buildThreadTitlePrompt", () => {
     expect(result.prompt).not.toContain("Attachment metadata:");
   });
 
-  it("includes attachment metadata when attachments are provided", () => {
-    const result = buildThreadTitlePrompt({
-      message: "Name this thread from the screenshot",
-      attachments: [
-        {
-          type: "image" as const,
-          id: "att-456",
-          name: "thread.png",
-          mimeType: "image/png",
-          sizeBytes: 67890,
-        },
-      ],
-    });
+  it.each([undefined, "Previous title"])(
+    "uses only metadata for unavailable images with previousTitle=%s",
+    (previousTitle) => {
+      const result = buildThreadTitlePrompt({
+        message: "Name this thread from the screenshot",
+        previousTitle,
+        linkedContext: "Issue: Fix mobile layout",
+        attachments: [
+          {
+            type: "image" as const,
+            id: "att-456",
+            name: "thread.png",
+            mimeType: "image/png",
+            sizeBytes: 67890,
+          },
+        ],
+      });
 
-    expect(result.prompt).toContain("Attachment metadata:");
-    expect(result.prompt).toContain("thread.png");
-    expect(result.prompt).toContain("image/png");
-    expect(result.prompt).toContain("67890 bytes");
-    expect(result.prompt).toContain("Attachment contents are unavailable");
-    expect(result.prompt).not.toContain("Use attached images as primary context");
-  });
+      expect(result.prompt).toContain("Linked source control context");
+      expect(result.prompt).toContain("Issue: Fix mobile layout");
+      expect(result.prompt).toContain("Attachment metadata:");
+      expect(result.prompt).toContain("thread.png");
+      expect(result.prompt).toContain("image/png");
+      expect(result.prompt).toContain("67890 bytes");
+      expect(result.prompt).toContain("Attachment contents are unavailable");
+      expect(result.prompt).not.toMatch(/primary context/i);
+      expect(result.prompt).not.toContain("URL or attachment");
+      expect(result.prompt).not.toContain("att-456");
+    },
+  );
 
   it("regenerates from recent thread contents and identifies the previous title", () => {
     const result = buildThreadTitlePrompt({

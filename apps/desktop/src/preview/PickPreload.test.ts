@@ -114,13 +114,29 @@ it("starts on pages that require Trusted Types", () => {
 
 it("keeps the tool while typing a tool key in the comment", () => {
   const shadowRoot = startAnnotation();
+  const element = document.body.appendChild(document.createElement("div"));
+  using _cleanup = {
+    [Symbol.dispose]: () => {
+      for (const listener of ipcListeners.get(CANCEL_PICK_CHANNEL) ?? []) listener({});
+      element.remove();
+    },
+  };
+  document.elementsFromPoint = () => [element];
+  element.dispatchEvent(
+    new PointerEvent("pointerdown", { button: 0, clientX: 100, clientY: 100, bubbles: true }),
+  );
   const comment = shadowRoot.querySelector("textarea");
   if (!comment) throw new Error("comment textarea not found");
 
   comment.focus();
+  expect(shadowRoot.activeElement).toBe(comment);
   comment.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, composed: true }));
 
   expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("select");
+
+  comment.blur();
+  element.dispatchEvent(new KeyboardEvent("keydown", { key: "r", bubbles: true, composed: true }));
+  expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("marquee");
 });
 
 it("keeps only the well-typed fields of what the page reports about an element", async () => {

@@ -73,7 +73,6 @@ describe("selectCliRuntimeExternalDependencies", () => {
         "@cursor/sdk",
         "@ff-labs/fff-node",
         "@harperfast/rocksdb-js",
-        "@napi-rs/keyring",
         "@typescript/typescript-native-runtime",
         "@typescript/typescript6",
         "ffi-rs",

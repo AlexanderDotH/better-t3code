@@ -1,6 +1,10 @@
 import type { NotificationResponse } from "expo-notifications";
 import * as Notifications from "expo-notifications";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterAll, afterEach, describe, expect, it, vi } from "vite-plus/test";
+import * as NodeCrypto from "node:crypto";
+
+import { runtime } from "../../lib/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
 
 import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
 import { installAgentNotificationNavigation } from "./notificationNavigation";
@@ -13,11 +17,78 @@ import {
 
 const readyQueue = vi.hoisted(() => [] as Array<() => void>);
 
+vi.mock("react-native", () => ({
+  AppRegistry: { registerHeadlessTask: vi.fn() },
+  AccessibilityInfo: {},
+  AppState: {
+    currentState: "active",
+    addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  },
+  Platform: {
+    OS: process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios",
+    select: (options: Record<string, unknown>) =>
+      options[process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios"] ??
+      options.default,
+  },
+}));
+
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("expo-constants", () => ({
+  default: { sessionId: "notification-navigation-test", expoConfig: { extra: {} } },
+}));
+vi.mock("expo-device", () => ({}));
+vi.mock("expo-crypto", () => ({
+  getRandomBytes: (length: number) => NodeCrypto.randomBytes(length),
+}));
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: () => Promise.resolve({ isConnected: false, isInternetReachable: false }),
+  addNetworkStateListener: () => ({ remove: vi.fn() }),
+}));
+vi.mock("expo-secure-store", () => {
+  const values = new Map<string, string>();
+  return {
+    getItemAsync: async (key: string) => values.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => {
+      values.set(key, value);
+    },
+    deleteItemAsync: async (key: string) => {
+      values.delete(key);
+    },
+  };
+});
+vi.mock("expo-sqlite", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  return {
+    openDatabaseAsync: () => {
+      const sqlite = new DatabaseSync(":memory:");
+      const database = {
+        execAsync: async (sql: string) => {
+          sqlite.exec(sql);
+        },
+        runAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).run(...args),
+        getFirstAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).get(...args) ?? null,
+        getAllAsync: async (sql: string, ...args: Array<string | number>) =>
+          sqlite.prepare(sql).all(...args),
+        withExclusiveTransactionAsync: async (run: (transaction: unknown) => Promise<void>) => {
+          await run(database);
+        },
+        closeAsync: async () => {
+          sqlite.close();
+        },
+      };
+      return Promise.resolve(database);
+    },
+  };
+});
+
 vi.mock("expo-notifications", () => ({
   setNotificationHandler: vi.fn(),
   addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   getLastNotificationResponseAsync: vi.fn(),
   clearLastNotificationResponseAsync: vi.fn(),
+  setBadgeCountAsync: vi.fn(() => Promise.resolve(true)),
 }));
 vi.mock("../../lib/rootNavigation", () => ({
   whenRootNavigationReady: (callback: () => void) => {
@@ -45,6 +116,11 @@ function responseWithData(data: Record<string, unknown>, identifier = "notificat
 afterEach(() => {
   readyQueue.length = 0;
   vi.restoreAllMocks();
+});
+
+afterAll(async () => {
+  appAtomRegistry.dispose();
+  await runtime.dispose();
 });
 
 describe("extractAgentNotificationDeepLink", () => {

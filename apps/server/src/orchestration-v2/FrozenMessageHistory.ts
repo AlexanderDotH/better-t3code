@@ -117,6 +117,8 @@ export function frozenConversationItem(
 
 const encodeAttachmentIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
+// A deleted source retains references through each surviving fork's boundary; a fork without
+// a resolved source run must conservatively retain them.
 const frozenForkHistoryCtes = (sql: SqlClient.SqlClient) => sql`
     edges AS MATERIALIZED (
       SELECT thread.thread_id AS target_id,
@@ -128,18 +130,22 @@ const frozenForkHistoryCtes = (sql: SqlClient.SqlClient) => sql`
         (SELECT MIN(event.sequence) FROM orchestration_events event INDEXED BY orchestration_events_v2_created_threads_idx
           WHERE event.application_event_version = 2 AND event.aggregate_kind = 'thread'
             AND event.stream_id = thread.thread_id AND event.event_type = 'thread.created') AS cutoff,
+        run.ordinal AS through_run,
         thread.deleted_at
       FROM orchestration_v2_projection_threads thread
-    ), ancestors(root_id, source_id, cutoff) AS (
-      SELECT target_id, source_id, cutoff FROM edges WHERE deleted_at IS NULL AND source_id IS NOT NULL
+      LEFT JOIN orchestration_v2_projection_runs run
+        ON json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
+        AND run.run_id = json_extract(thread.payload_json, '$.forkedFrom.runId')
+    ), ancestors(root_id, source_id, cutoff, through_run) AS (
+      SELECT target_id, source_id, cutoff, through_run FROM edges WHERE deleted_at IS NULL AND source_id IS NOT NULL
       UNION
-      SELECT ancestor.root_id, edge.source_id, edge.cutoff
+      SELECT ancestor.root_id, edge.source_id, edge.cutoff, edge.through_run
         FROM ancestors ancestor JOIN edges edge ON edge.target_id = ancestor.source_id
         WHERE edge.source_id IS NOT NULL
-    ), owners(thread_id) AS (
-      SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
-      UNION SELECT source_id FROM ancestors
-      UNION SELECT old.thread_id FROM projection_threads old WHERE old.deleted_at IS NULL
+    ), owners(thread_id, through_run) AS (
+      SELECT thread_id, NULL FROM orchestration_v2_projection_threads WHERE deleted_at IS NULL
+      UNION SELECT source_id, through_run FROM ancestors
+      UNION SELECT old.thread_id, NULL FROM projection_threads old WHERE old.deleted_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads current WHERE current.thread_id = old.thread_id)
     ), edit_events AS MATERIALIZED (
       SELECT receipt.aggregate_id AS source_id, receipt.result_sequence, event.sequence,
@@ -174,7 +180,10 @@ export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.reference
     const rows = yield* sql<{ attachment_id: string }>`
     WITH RECURSIVE ${frozenForkHistoryCtes(sql)}, references_to_keep(attachment_id) AS (
       SELECT json_extract(attachment.value, '$.id') FROM orchestration_v2_projection_messages message
-        JOIN owners owner ON owner.thread_id = message.thread_id, json_each(message.payload_json, '$.attachments') attachment
+        JOIN owners owner ON owner.thread_id = message.thread_id
+        LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = message.run_id,
+        json_each(message.payload_json, '$.attachments') attachment
+        WHERE owner.through_run IS NULL OR COALESCE(run.ordinal, -1) <= owner.through_run
       UNION
       SELECT json_extract(attachment.value, '$.id') FROM frozen_events frozen
         JOIN orchestration_events event ON event.sequence = frozen.sequence, json_each(event.payload_json, '$.attachments') attachment
@@ -184,9 +193,11 @@ export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.reference
           OR EXISTS (SELECT 1 FROM orchestration_v2_legacy_imports legacy WHERE legacy.thread_id = owner.thread_id AND legacy.transcript_imported_at IS NULL)
       UNION
       SELECT json_extract(attachment.value, '$.id') FROM orchestration_v2_projection_turn_items item
-        JOIN owners owner ON owner.thread_id = item.thread_id,
+        JOIN owners owner ON owner.thread_id = item.thread_id
+        LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id,
         json_each(item.payload_json, '$.questionAnswer.attachmentsByQuestionId') question,
         json_each(question.value) attachment
+        WHERE owner.through_run IS NULL OR COALESCE(run.ordinal, -1) <= owner.through_run
       UNION
       SELECT json_extract(attachment.value, '$.id') FROM orchestration_v2_projection_threads thread
         JOIN owners owner ON owner.thread_id = thread.thread_id,
@@ -199,8 +210,10 @@ export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.reference
       SELECT wanted.value FROM json_each(${encodeAttachmentIds(attachmentIds)}) wanted
         JOIN orchestration_v2_projection_turn_items item ON item.type = 'dynamic_tool'
         JOIN owners owner ON owner.thread_id = item.thread_id
+        LEFT JOIN orchestration_v2_projection_runs run ON run.run_id = item.run_id
         WHERE (item.payload_json LIKE '%htmlRender%' OR item.payload_json LIKE '%viewedImagePath%')
           AND instr(item.payload_json, wanted.value) > 0
+          AND (owner.through_run IS NULL OR COALESCE(run.ordinal, -1) <= owner.through_run)
     )
     SELECT DISTINCT reference.attachment_id FROM references_to_keep reference
       JOIN json_each(${encodeAttachmentIds(attachmentIds)}) wanted ON wanted.value = reference.attachment_id

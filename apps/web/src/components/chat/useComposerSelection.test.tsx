@@ -1,3 +1,4 @@
+import { initializeGTSPA } from "gt-react/testing";
 import {
   EnvironmentId,
   ProjectId,
@@ -113,3 +114,5 @@ it.each([true, false])(
     }
   },
 );
+
+await initializeGTSPA({ defaultLocale: "en" });

@@ -1,3 +1,4 @@
+import { initializeGTSPA } from "gt-react/testing";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
@@ -172,3 +173,5 @@ describe("Auto reasoning controls", () => {
     }
   });
 });
+
+await initializeGTSPA({ defaultLocale: "en" });

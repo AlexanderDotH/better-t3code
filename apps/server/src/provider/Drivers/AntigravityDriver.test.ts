@@ -995,10 +995,19 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
     "shows a missing Node.js runtime on the provider instead of asking for the API key",
     () =>
       Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-node-free-home-" });
+        const hostEnv = yield* HostProcess.Environment;
         const h = yield* makeHarness({
           config: { authMethod: "gemini-api-key", apiKey: "test-key" },
-          environment: [{ name: "PATH", value: "/nonexistent-t3-node-free-bin" }],
-        });
+          environment: [
+            { name: "PATH", value: "/nonexistent-t3-node-free-bin" },
+            { name: "HOME", value: home },
+          ],
+        }).pipe(
+          Effect.provideService(HostProcess.Environment, { ...hostEnv, HOME: home }),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+        );
         yield* h.instance.snapshot.refresh;
         const error = yield* h
           .refresh()

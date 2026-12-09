@@ -11,6 +11,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { memo, useRef, useState, useSyncExternalStore } from "react";
 import { InfoIcon, XIcon } from "lucide-react";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
+import { useNotificationSuppression } from "../ui/notificationSuppression";
 import { Button, InlineButton } from "../ui/button";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { welcomeGuidesInstance } from "../../onboarding/welcomePage.logic";
@@ -61,8 +62,9 @@ export function getProviderStatusBannerKey(status: ServerProvider | null): strin
 export function shouldShowProviderStatusBanner(
   status: ServerProvider | null,
   isDismissed: boolean,
+  suppressErrorsAndWarnings = false,
 ): boolean {
-  return getProviderStatusBannerKey(status) !== null && !isDismissed;
+  return getProviderStatusBannerKey(status) !== null && !isDismissed && !suppressErrorsAndWarnings;
 }
 
 // Built-in instance ids such as `codex` repeat across environments.
@@ -165,6 +167,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const suppressErrorsAndWarnings = useNotificationSuppression();
   const navigate = useNavigate();
   const { environments } = useEnvironments();
   const canRefresh = useAtomValue(serverEnvironment.refreshProviders.permissionAtom(environmentId));
@@ -188,7 +191,7 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     setIsRefreshing(false);
   };
 
-  if (!status || getProviderStatusBannerKey(status) === null) {
+  if (!status || !shouldShowProviderStatusBanner(status, false, suppressErrorsAndWarnings)) {
     return null;
   }
 

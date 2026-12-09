@@ -186,6 +186,9 @@ export function fromRunner(
       modelSelection: input.modelSelection,
       attachments: input.attachments,
       responseTimeout: input.responseTimeout,
+      promptWithImages: input.attachments?.some((attachment) => attachment.type === "image")
+        ? buildBranchNamePrompt({ ...input, imageInputs: true }).prompt
+        : undefined,
       ...buildBranchNamePrompt({
         message: input.message,
         attachments: input.attachments,

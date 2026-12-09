@@ -83,22 +83,27 @@ function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
 }
 
 describe("mergeUsage", () => {
-  it("counts a shared transcript directory once", () => {
-    const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
-    const merged = mergeUsage(
-      [
-        environment("env-a", summary([bucket()], [shared])),
-        environment("env-b", summary([bucket()], [shared])),
-      ],
-      USAGE_CONTRACT_VERSION,
-    );
+  it.each([false, true])(
+    "counts a shared transcript directory once (same summary object: %s)",
+    (reuseSummary) => {
+      const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
+      const usageSummary = summary([bucket()], [shared]);
+      const environments = [
+        environment("env-a", usageSummary),
+        environment("env-b", reuseSummary ? usageSummary : summary([bucket()], [shared])),
+      ];
+      for (const ordered of [environments, environments.toReversed()]) {
+        const merged = mergeUsage(ordered, USAGE_CONTRACT_VERSION);
 
-    expect(merged.costUsd).toBe(10);
-    expect(merged.records).toBe(5);
-    expect(merged.sessions).toBe(1);
-    expect(merged.duplicateSources).toHaveLength(1);
-    expect(merged.contributingEnvironments).toEqual(["env-a"]);
-  });
+        expect(merged.costUsd).toBe(10);
+        expect(merged.totalTokens).toBe(1160);
+        expect(merged.records).toBe(5);
+        expect(merged.sessions).toBe(1);
+        expect(merged.duplicateSources).toHaveLength(1);
+        expect(merged.contributingEnvironments).toEqual(["env-a"]);
+      }
+    },
+  );
 
   it("filters speed after deduplication and scopes project IDs to their environment", () => {
     const source = { provider: "claude" as const, hostId: "mac", homePath: "/claude" };

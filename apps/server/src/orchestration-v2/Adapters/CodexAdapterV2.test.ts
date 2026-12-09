@@ -2414,7 +2414,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
                 frame: {
                   id: 4,
                   method: "thread/settings/update",
-                  params: { threadId: nativeThreadId, serviceTier: "fast" },
+                  params: { threadId: nativeThreadId, serviceTier: "priority" },
                 },
               },
               { type: "emit_inbound", frame: { id: 4, ...reply } },
@@ -5497,7 +5497,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         prompt,
       });
       // A speed picked while the first attempt runs; the retry must not send the old one.
-      const changedTier = outcome === "keep-changed-tier" ? "fast" : undefined;
+      const changedTier = outcome === "keep-changed-tier" ? "priority" : undefined;
       if (changedTier !== undefined) {
         entries.push(
           {

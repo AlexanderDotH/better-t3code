@@ -2246,6 +2246,7 @@ export default function ChatView(props: ChatViewProps) {
   const visibleProviderStatus = shouldShowProviderStatusBanner(
     activeProviderStatus,
     providerStatusDismissed,
+    suppressErrorsAndWarnings,
   )
     ? activeProviderStatus
     : null;

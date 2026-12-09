@@ -15,6 +15,9 @@ import {
 import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { initializeGTSPA } from "gt-react/testing";
+
+await initializeGTSPA({ defaultLocale: "en" });
 
 vi.mock("../../hooks/useInterfaceTranslator", async () => {
   const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");

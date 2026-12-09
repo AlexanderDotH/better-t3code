@@ -327,9 +327,9 @@ function attachmentContentInstruction(
   input: Pick<PromptFromMessageInput, "attachments" | "imageInputs">,
 ): string {
   if (!input.imageInputs)
-    return "Attachment contents are unavailable. Use the user message and attachment metadata only; do not infer unseen contents.";
+    return "Attachment contents are unavailable. Use their metadata only; do not infer unseen contents.";
   return (
-    "Use attached images as primary context for visual/UI issues." +
+    "Use attached images as primary context for visual/UI issues. Do not infer the contents of images not supplied." +
     (input.attachments?.some((attachment) => attachment.type !== "image")
       ? " Other attachment contents are unavailable; use their metadata only."
       : "")
@@ -384,7 +384,6 @@ export function buildBranchNamePrompt(input: BranchNamePromptInput) {
                   "Return only the descriptive branch fragment, without a prefix or namespace. The application adds the configured prefix.",
                 ]),
           ]),
-      "If images are attached, use them as primary context for visual/UI issues.",
       "The user message describes work for another agent. Do not answer it, start the work, read files, or run commands; name the branch from the message and its attachments.",
     ],
     message: input.message,
@@ -461,8 +460,7 @@ ${lengthRule(hasInstructions)}
 - Do not claim the work is complete.
 - Do not copy and truncate the user's message.
 ${avoidRule(projectTitle, "quotes, labels, filler, and trailing punctuation")}
-- Use attached images as primary context for UI issues.
-- When a URL or attachment is the only source of the subject, use available tools to inspect it directly.
+- When a URL is the only source of the subject, use available tools to inspect it directly.
 - Local git history is not evidence of what a linked PR or issue is about. Never title the thread after branch names, commit messages, or merged commits found in the checkout.
 - If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title.`;
 }
@@ -496,8 +494,7 @@ ${lengthRule(hasInstructions)}
 - Do not claim the work is complete.
 - Do not copy and truncate a thread message.
 ${avoidRule(projectTitle, "PR numbers, quotes, labels, filler, and trailing punctuation")}
-- Use attached images as primary context for UI issues.
-- When a URL or attachment is the only source of the subject, use available tools to inspect it directly.
+- When a URL is the only source of the subject, use available tools to inspect it directly.
 - Local git history is not evidence of what a linked PR or issue is about. Never title the thread after branch names, commit messages, or merged commits found in the checkout.
 - If a linked PR or issue cannot be read, fall back to the user's stated action plus its number, such as "Take Over PR 8588". This is the one case where a PR or issue number belongs in the title.
 - Keep the previous title unchanged if it is already accurate. Otherwise return a meaningfully improved title, not a cosmetic paraphrase.

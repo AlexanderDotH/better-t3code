@@ -1187,11 +1187,14 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   // Set fsync first: Git 2.36 ignores unknown batch without resetting the method.
   // Batch fully flushes refs and equals fsync on macOS HFS+/APFS and Windows NTFS/ReFS.
   // Keep per-object fsync elsewhere; VcsProcess retries unsupported macOS full flushes with plain fsync.
-  const durableWrite = [
+  const durableStageWrite = [
     "-c",
     "core.fsync=objects,reference",
     "-c",
     "core.fsyncMethod=fsync",
+  ] as const;
+  const durableWrite = [
+    ...durableStageWrite,
     ...(hostPlatform === "darwin" || hostPlatform === "win32"
       ? ["-c", "core.fsyncMethod=batch"]
       : []),
@@ -1771,7 +1774,9 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             cwd: input.cwd,
             args: [
               ...indexConfig,
-              ...durableWrite,
+              // Batch fsync nests an object store inside our quarantine, and Git can fail to
+              // publish bulk-checkin packs from it. Flush objects individually while staging.
+              ...durableStageWrite,
               ...longPaths,
               // safecrlf=true refuses LF files under CRLF conversion; capture them as Git's default does.
               "-c",
@@ -2487,6 +2492,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           onSpawn,
         });
         yield* restoreAll;
+        yield* recreateWorkspace;
         // restore writes and removes in one pass in index order, so on a case-insensitive volume
         // removing `components/a` deletes the `Components/a` it just wrote. The index now matches
         // the checkpoint, so a second pass only writes back what is missing.

@@ -480,7 +480,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         yield* workspaceEntries.list({ cwd });
         expect(createSpy).toHaveBeenCalledTimes(1);
 
-        vi.spyOn(FileFinder.prototype, "scanFiles").mockReturnValueOnce({
+        vi.spyOn(FileFinder.prototype, "scanFilesAsync").mockResolvedValueOnce({
           ok: false,
           error: "scan failed",
         });
@@ -503,7 +503,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(createSpy).toHaveBeenCalledTimes(1);
 
         yield* writeTextFile(cwd, "src/added.ts", "export {};\n");
-        const scanSpy = vi.spyOn(FileFinder.prototype, "scanFiles");
+        const scanSpy = vi.spyOn(FileFinder.prototype, "scanFilesAsync");
         yield* workspaceEntries.invalidate(`${cwd}${path.sep}src${path.sep}..`);
 
         expect(scanSpy).not.toHaveBeenCalled();

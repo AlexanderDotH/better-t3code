@@ -8,13 +8,39 @@ vi.mock("../../hooks/useMediaQuery", () => ({ useMediaQuery: () => motion.reduce
 vi.mock("../../hooks/useInterfaceTranslator", () => ({
   useInterfaceTranslator: () => ({ message: () => "Thinking" }),
 }));
-vi.mock("../ChatMarkdown", () => ({
-  default: ({ text, isStreaming }: { text: string; isStreaming: boolean }) => (
-    <p data-full-trace="true" data-live={isStreaming}>
-      {text}
-    </p>
-  ),
-}));
+vi.mock("../ChatMarkdown", async () => {
+  const { wordsHast } = await import("../../markdown/wordsHast");
+  return {
+    default: ({
+      text,
+      isStreaming,
+      inline,
+      extensions,
+    }: {
+      text: string;
+      isStreaming: boolean;
+      inline?: boolean;
+      extensions?: import("../../markdown/wordsHast").MarkdownExtensions;
+    }) =>
+      inline ? (
+        <>
+          {wordsHast(text, {
+            math: true,
+            breaks: false,
+            escapeHtml: true,
+            insights: false,
+            extensions: extensions ?? {},
+          })
+            .children.map((node) => (node.type === "text" ? node.value : ""))
+            .join("")}
+        </>
+      ) : (
+        <p data-full-trace="true" data-live={isStreaming}>
+          {text}
+        </p>
+      ),
+  };
+});
 vi.mock("../ui/dialog", () => ({
   Dialog: ({
     children,

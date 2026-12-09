@@ -45,7 +45,7 @@ const runtime = vi.hoisted(() => ({
   inlineRows: [] as Array<{ replyTopicId: SubagentId; threadId: ThreadId }>,
   readShell: vi.fn(),
   readShells: vi.fn(),
-  openSideChat: vi.fn(),
+  openThread: vi.fn(),
   capabilities: {
     messageReplies: true,
     inlineMessageReplies: true,
@@ -73,7 +73,7 @@ vi.mock("../../state/entities", () => ({
 }));
 vi.mock("../../state/server", () => ({ environmentServerConfigsAtom: {} }));
 vi.mock("../../rightPanelStore", () => ({
-  useRightPanelStore: { getState: () => ({ openSideChat: runtime.openSideChat }) },
+  useRightPanelStore: { getState: () => ({ openThread: runtime.openThread }) },
 }));
 vi.mock("../../rpc/atomRegistry", () => ({
   appAtomRegistry: {
@@ -283,7 +283,7 @@ describe("message reply dispatch", () => {
     expect(useComposerDraftStore.getState().getComposerDraft(thread)).toBeNull();
     expect(resetCursorState).toHaveBeenCalledTimes(1);
     expect(onSent).toHaveBeenCalledTimes(1);
-    expect(runtime.openSideChat).not.toHaveBeenCalled();
+    expect(runtime.openThread).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -297,7 +297,7 @@ describe("message reply dispatch", () => {
       await using _screen = await mountHook(element);
       await act(async () => current().sendReply());
       const { targetThreadId } = runtime.startReply.mock.calls[0]![0].input;
-      expect(runtime.openSideChat).toHaveBeenCalledExactlyOnceWith(thread, targetThreadId);
+      expect(runtime.openThread).toHaveBeenCalledExactlyOnceWith(thread, targetThreadId);
     },
   );
 
@@ -311,7 +311,7 @@ describe("message reply dispatch", () => {
     expect(draft?.replyTarget).toEqual(reply);
     expect(screen.text()).toBe("Server disconnected");
     expect(resetCursorState).not.toHaveBeenCalled();
-    expect(runtime.openSideChat).not.toHaveBeenCalled();
+    expect(runtime.openThread).not.toHaveBeenCalled();
   });
 
   it("preserves a newer prompt written while dispatch is pending", async () => {

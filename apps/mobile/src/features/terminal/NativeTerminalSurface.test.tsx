@@ -55,7 +55,11 @@ vi.mock("react-native", () => ({ View: ({ children }: { children: ReactNode }) =
 vi.mock("../../components/ui/AppText", () => ({ AppText: () => null }));
 vi.mock("../../lib/typography", () => ({ MOBILE_TYPOGRAPHY: { label: { fontSize: 10 } } }));
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({ themeAppearance: "dark", themeId: "default" }),
+  useAppearancePreferences: () => ({
+    themeAppearance: "dark",
+    themeId: "default",
+    fontFamilies: { terminal: "monospace" },
+  }),
 }));
 vi.mock("./terminalTheme", () => ({
   buildGhosttyThemeConfig: () => "theme",
@@ -123,7 +127,7 @@ function setup(revision: number | null) {
   };
 }
 
-it.each([1])(
+it.each([null, 1])(
   "preserves the native view across rollover and uses legacy history on older binaries (revision %s)",
   async (revision) => {
     await using harness = setup(revision);

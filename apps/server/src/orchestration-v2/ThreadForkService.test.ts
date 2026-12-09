@@ -210,14 +210,14 @@ it.effect("rejects in-progress and rolled-back fork sources", () =>
   }),
 );
 
-it.effect("marks only requested forks as side chats and inherits parent permissions", () =>
+it.effect("marks only requested forks as side chats and starts them supervised", () =>
   Effect.gen(function* () {
     const sourceRun = makeSourceRun("completed");
     const sideChat = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
       sideChat: true,
     });
     assert.isTrue(sideChat.targetThread.lineage.sideChat);
-    assert.equal(sideChat.targetThread.runtimeMode, "full-access");
+    assert.equal(sideChat.targetThread.runtimeMode, "approval-required");
     for (const runtimeMode of [
       "approval-required",
       "auto-accept-edits",
@@ -233,7 +233,12 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
         },
         { sideChat: true },
       );
-      assert.equal(inherited.targetThread.runtimeMode, runtimeMode);
+      assert.equal(inherited.targetThread.runtimeMode, "approval-required");
+      const ordinary = yield* planFork(sourceRun, {
+        ...source,
+        thread: { ...source.thread, runtimeMode },
+      });
+      assert.equal(ordinary.targetThread.runtimeMode, runtimeMode);
     }
 
     const sideChatSource = makeSourceProjection(sourceRun);

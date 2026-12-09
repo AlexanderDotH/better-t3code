@@ -18,6 +18,9 @@ import { type ComponentProps, type ReactNode } from "react";
 import * as Option from "effect/Option";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { initializeGTSPA } from "gt-react/testing";
+
+await initializeGTSPA({ defaultLocale: "en" });
 
 const fixture = vi.hoisted(() => ({
   settings: null as UnifiedSettings | null,

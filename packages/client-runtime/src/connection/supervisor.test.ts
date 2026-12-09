@@ -835,7 +835,7 @@ describe("EnvironmentSupervisor", () => {
         stage: null,
         attempt: 1,
         failure: null,
-        retry: { mode: "automatic", at: 2_000 },
+        retry: { mode: "automatic", at: 250 },
         error: null,
         traceId: null,
       });

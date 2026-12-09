@@ -360,7 +360,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const withStopButton = (action: ReactNode) => (
     <>
       {action}
-      {stopPhase === "pending" || stopPhase === "timedOut"
+      {(canInterrupt && !isEditingQueuedMessage) ||
+      stopPhase === "pending" ||
+      stopPhase === "timedOut"
         ? renderStopGenerationButton(false)
         : null}
     </>

@@ -9,8 +9,11 @@ import { useId, useState, type ReactNode } from "react";
 import * as Option from "effect/Option";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { initializeGTSPA } from "gt-react/testing";
 
 import type { ProjectIndexingSettingsControllerProps } from "./ProjectIndexingSettingsController";
+
+await initializeGTSPA({ defaultLocale: "en" });
 
 const fixture = vi.hoisted(() => ({
   environments: [] as Array<{

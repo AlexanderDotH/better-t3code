@@ -181,20 +181,31 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const selectedInstanceOptions = props.modelOptionsByInstance.get(activeInstanceId) ?? [];
   const isEmptySelection = props.model === "" && props.placeholder !== undefined;
   const selectedModel =
-    resolveModelPickerSelectedModel({
-      driverKind: activeEntry?.driverKind,
-      model: props.model,
-      options: selectedInstanceOptions,
-    }) ??
-    retainedModelWhileProviderLocked(activeEntry, props.model) ??
-    (activeEntry?.driverKind === "opencode" || activeEntry?.driverKind === "antigravity"
+    isEmptySelection || props.selectedAuxiliaryModel
       ? undefined
-      : selectedInstanceOptions[0]);
-  const triggerTitle = selectedModel
-    ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
-    : props.model === ANTIGRAVITY_DEFAULT_MODEL
-      ? gt`Choose model`
-      : props.model || gt`Choose model`;
+      : (resolveModelPickerSelectedModel({
+          driverKind: activeEntry?.driverKind,
+          model: props.model,
+          options: selectedInstanceOptions,
+        }) ??
+        retainedModelWhileProviderLocked(activeEntry, props.model) ??
+        (props.fallbackToFirstModel === false ||
+        activeEntry?.driverKind === "opencode" ||
+        activeEntry?.driverKind === "antigravity"
+          ? undefined
+          : selectedInstanceOptions[0]));
+  const auxiliaryModel = props.auxiliaryModels?.find(
+    (model) => model.id === props.selectedAuxiliaryModel,
+  );
+  const triggerTitle = props.selectedAuxiliaryModel
+    ? (auxiliaryModel?.name ?? props.selectedAuxiliaryModel)
+    : isEmptySelection
+      ? (props.placeholder ?? gt`Choose model`)
+      : selectedModel
+        ? getTriggerDisplayModelName(selectedModel, activeEntry?.driverKind)
+        : props.model === ANTIGRAVITY_DEFAULT_MODEL
+          ? gt`Choose model`
+          : props.model || gt`Choose model`;
   const withUnavailable = (model: string, isUnavailable: boolean | undefined) =>
     isUnavailable ? gt`${{ model }} (Unavailable)` : model;
   const triggerLabel = selectedModel
@@ -461,7 +472,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         <span
           className={cn("flex min-w-0 flex-1 items-center", size === "xs" ? "gap-1" : "gap-1.5")}
         >
-          {classic && props.selectedAuxiliaryModel ? (
+          {props.selectedAuxiliaryModel ? (
             <MicIcon className="size-4 shrink-0" aria-hidden="true" />
           ) : selectedEntries && props.triggerLabel === undefined ? (
             <span

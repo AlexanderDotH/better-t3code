@@ -46,9 +46,9 @@ describe("recallableComposerPrompt", () => {
       position: null,
       currentPrompt: "",
     });
-    expect(step?.prompt).toBe(prompt);
+    expect(step?.prompt).toBe(`${prompt} `);
     expect(step?.voiceFileReferences).toEqual(references);
-    expect(appendVoiceFileContext(step!.prompt, step!.voiceFileReferences!)).toBe(text);
+    expect(appendVoiceFileContext(step!.prompt.trim(), step!.voiceFileReferences!)).toBe(text);
   });
 
   it("removes canonical references without restoring dangling chips", () => {

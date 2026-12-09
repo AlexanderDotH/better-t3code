@@ -1,3 +1,4 @@
+import { initializeGTSPA } from "gt-react/testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -38,3 +39,5 @@ describe("notification suppression", () => {
     expect(markup).toContain("Information notice");
   });
 });
+
+await initializeGTSPA({ defaultLocale: "en" });

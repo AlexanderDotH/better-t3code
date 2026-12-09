@@ -210,6 +210,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     operation,
     cwd,
     prompt,
+    promptWithImages,
     outputSchema: outputSchemaJson,
     modelSelection,
     investigate,
@@ -319,7 +320,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
             operation,
             {
               type: "user",
-              message: { role: "user", content: [{ type: "text", text: prompt }, ...imageBlocks] },
+              message: {
+                role: "user",
+                content: [{ type: "text", text: promptWithImages ?? prompt }, ...imageBlocks],
+              },
             },
             "Failed to encode Claude CLI input.",
           )}\n`

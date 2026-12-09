@@ -1,4 +1,3 @@
-import type { ProviderOptionDescriptor } from "@t3tools/contracts";
 import { effortBarHeights } from "@t3tools/client-runtime/model-traits";
 import { ZapIcon } from "lucide-react";
 
@@ -9,42 +8,7 @@ const GLYPH_HEIGHT_XS = 12;
 // Bars stop this far above the box's bottom, which puts their flat base on the text baseline.
 const BASELINE_INSET = 2;
 
-type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
-
-// Older servers offer Ultracode as a level. It changes the workflow, so it keeps its name.
-// Max and Ultra sit above the bar scale. Default leaves the level to the agent.
-const NAMED_LEVELS = new Set(["ultracode", "max", "default", "ultra"]);
-const OFF_LEVELS = new Set(["off", "none"]);
-// More bars than this no longer fit the glyph's height in whole pixels.
-const MAX_BARS = 7;
-
-/**
- * Maps a reasoning select to bars: one per ordinary level, filled up to the current one, with an
- * off level as none filled. Max, Default, Ultra, prompt-injected and workflow levels keep their names.
- */
-export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string | null) {
-  const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
-  const listed = descriptor.options.filter((option) => !special.has(option.id));
-  if (listed.length < 2 || listed.length > MAX_BARS || current === null) return null;
-  // ACP agents may list levels high to low; an off level last marks that order.
-  const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? listed.toReversed() : listed;
-  const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
-  const count = startsAtOff ? levels.length - 1 : levels.length;
-  if (special.has(current)) {
-    const label = descriptor.options.find((option) => option.id === current)?.label ?? current;
-    return { count, filled: count, special: label, label };
-  }
-  const index = levels.findIndex((option) => option.id === current);
-  if (index < 0) return null;
-  return {
-    count,
-    filled: startsAtOff ? index : index + 1,
-    special: null,
-    label: levels[index]!.label,
-  };
-}
-
-/** Bar heights that rise by one whole-pixel step, from about half height up to `maxBar`. */
+export { resolveEffortGlyph } from "@t3tools/client-runtime/model-traits";
 
 /**
  * Rising bars on whole pixels so they stay sharp on 1x displays. Color follows the text.

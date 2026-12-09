@@ -89,12 +89,15 @@ async function reload(selected = localProvider) {
 beforeEach(() => {
   toasts.add.mockClear();
   const values = new Map<string, string>();
-  vi.stubGlobal("window", {
-    localStorage: {
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-    },
-  });
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+    }),
+  );
   persistence.getClientSettings
     .mockReset()
     .mockImplementation(async () => readBrowserClientSettings());

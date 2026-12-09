@@ -1,7 +1,8 @@
+import "~/index.css";
+
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { setInterfaceLocaleRuntime } from "../../interfaceLanguageRuntime";
+import { render } from "../../../test/render";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 const stageArtworkState = vi.hoisted(() => ({
   mode: "none" as "artwork" | "none",
@@ -10,6 +11,7 @@ const stageArtworkState = vi.hoisted(() => ({
 
 vi.mock("~/hooks/useSettings", () => ({
   useEnvironmentIdentificationMode: () => stageArtworkState.mode,
+  useClientSettings: () => false,
 }));
 vi.mock("../SidebarStageBackdrop", () => ({
   StageBackdropButtonArt: ({ variant }: { variant: string }) => `stage-${variant}`,
@@ -20,7 +22,7 @@ vi.mock("../SidebarStageBackdrop", () => ({
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 
 function renderPendingActions(isRunning: boolean) {
-  return renderToStaticMarkup(
+  return render(
     createElement(ComposerPrimaryActions, {
       compact: true,
       pendingAction: {
@@ -49,7 +51,7 @@ function renderPendingActions(isRunning: boolean) {
 }
 
 function renderRunningActions(hasSendableContent: boolean) {
-  return renderToStaticMarkup(
+  return render(
     createElement(ComposerPrimaryActions, {
       compact: true,
       pendingAction: null,
@@ -73,7 +75,7 @@ function renderRunningActions(hasSendableContent: boolean) {
 }
 
 function renderSendButton(sendDisabledReason: string | null = null) {
-  return renderToStaticMarkup(
+  return render(
     createElement(ComposerPrimaryActions, {
       compact: true,
       pendingAction: null,
@@ -95,57 +97,61 @@ function renderSendButton(sendDisabledReason: string | null = null) {
   );
 }
 
-afterEach(() => {
-  stageArtworkState.mode = "none";
-  stageArtworkState.variant = null;
-  setInterfaceLocaleRuntime({ language: "en", locale: "en-US" });
-});
+function stageArtwork(mode: "none" | "artwork", variant: "nightly" | "dev" | null) {
+  const previous = { ...stageArtworkState };
+  Object.assign(stageArtworkState, { mode, variant });
+  return {
+    [Symbol.dispose]() {
+      Object.assign(stageArtworkState, previous);
+    },
+  };
+}
 
 describe("ComposerPrimaryActions", () => {
-  it("disables and labels the send button while feedback is uploading", () => {
-    const markup = renderSendButton("Sending feedback");
-
-    expect(markup).toContain("disabled");
-    expect(markup).toContain('aria-label="Sending feedback"');
+  it("disables and labels the send button while feedback is uploading", async () => {
+    await using screen = await renderSendButton("Sending feedback");
+    await expect.element(screen.getByRole("button", { name: "Sending feedback" })).toBeDisabled();
   });
 
-  it("offers Stop generation while a running turn is waiting for user input", () => {
-    expect(renderPendingActions(true)).toContain('aria-label="Stop generation"');
+  it("offers Stop generation while a running turn is waiting for user input", async () => {
+    await using screen = await renderPendingActions(true);
+    await expect.element(screen.getByRole("button", { name: "Stop generation" })).toBeVisible();
   });
 
-  it("does not offer Stop generation for a pending request without a running turn", () => {
-    expect(renderPendingActions(false)).not.toContain('aria-label="Stop generation"');
+  it("does not offer Stop generation for a pending request without a running turn", async () => {
+    await using screen = await renderPendingActions(false);
+    await expect
+      .element(screen.getByRole("button", { name: "Stop generation" }))
+      .not.toBeInTheDocument();
   });
 
-  it("renders stage artwork inside the send button when artwork identification is active", () => {
-    stageArtworkState.mode = "artwork";
-    stageArtworkState.variant = "nightly";
+  it("renders stage artwork inside the send button when artwork identification is active", async () => {
+    using _artwork = stageArtwork("artwork", "nightly");
 
-    const markup = renderSendButton();
-
-    expect(markup).toContain("stage-nightly");
+    await using screen = await renderSendButton();
+    expect(screen.container.innerHTML).toContain("stage-nightly");
   });
 
-  it("hides stage artwork when artwork identification is inactive", () => {
-    stageArtworkState.variant = "nightly";
+  it("hides stage artwork when artwork identification is inactive", async () => {
+    using _artwork = stageArtwork("none", "nightly");
 
-    const markup = renderSendButton();
-
-    expect(markup).not.toContain("stage-nightly");
+    await using screen = await renderSendButton();
+    expect(screen.container.innerHTML).not.toContain("stage-nightly");
   });
 
-  it("renders a queue action alongside stop while running with a sendable draft", () => {
-    const markup = renderRunningActions(true);
-
-    expect(markup).toContain('aria-label="Stop generation"');
-    expect(markup).toContain('aria-label="Queue message"');
-    expect(markup).toContain('type="submit"');
+  it("renders a queue action alongside stop while running with a sendable draft", async () => {
+    await using screen = await renderRunningActions(true);
+    await expect.element(screen.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Queue message" }))
+      .toHaveAttribute("type", "submit");
   });
 
-  it("keeps stop as the only action while running with an empty composer", () => {
-    const markup = renderRunningActions(false);
-
-    expect(markup).toContain('aria-label="Stop generation"');
-    expect(markup).not.toContain('aria-label="Queue message"');
+  it("keeps stop as the only action while running with an empty composer", async () => {
+    await using screen = await renderRunningActions(false);
+    await expect.element(screen.getByRole("button", { name: "Stop generation" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Queue message" }))
+      .not.toBeInTheDocument();
   });
 });
