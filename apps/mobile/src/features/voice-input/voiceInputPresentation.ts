@@ -1,4 +1,7 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
+import { msg } from "gt-react-native";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export type VoiceComposerPresentation = {
   readonly leadingAction: "cancel" | null;
@@ -11,6 +14,7 @@ export type VoiceComposerPresentation = {
 export function resolveVoiceComposerPresentation(
   state: VoiceInputState,
   elapsedSeconds: number,
+  resolve: MessageResolver = m,
 ): VoiceComposerPresentation {
   switch (state.phase) {
     case "idle":
@@ -34,7 +38,7 @@ export function resolveVoiceComposerPresentation(
         leadingAction: "cancel",
         trailingAction: "confirm",
         statusKind: "active",
-        statusLabel: "Preparing",
+        statusLabel: resolve(msg({ context: "voice input status" })`Preparing`),
         confirmationEnabled: false,
       };
     case "recording": {
@@ -43,16 +47,19 @@ export function resolveVoiceComposerPresentation(
         leadingAction: "cancel",
         trailingAction: "confirm",
         statusKind: "active",
-        statusLabel: `Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+        statusLabel: resolve(
+          msg`Recording ${{ time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` }}`,
+        ),
         confirmationEnabled: true,
       };
     }
     case "transcribing":
+    case "post-processing":
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",
         statusKind: "active",
-        statusLabel: "Transcribing",
+        statusLabel: resolve(msg({ context: "voice input status" })`Transcribing`),
         confirmationEnabled: false,
       };
   }

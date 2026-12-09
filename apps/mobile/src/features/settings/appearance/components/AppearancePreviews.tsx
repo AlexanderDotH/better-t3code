@@ -1,7 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import { mobilePreferencesAtom } from "../../../../state/preferences";
-import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../../../persistence/mobile-preferences";
+import { T } from "gt-react-native";
 import { ScrollView, type StyleProp, type TextStyle, View } from "react-native";
 
 import { AppText as Text, AppTextInput } from "../../../../components/ui/AppText";
@@ -11,7 +8,6 @@ import {
 } from "../../../../lib/appearancePreferences";
 import { getMobileTerminalTheme } from "../../../terminal/terminalTheme";
 import { useAppearancePreferences } from "../AppearancePreferencesProvider";
-import { useMobileInterfaceTranslator } from "../../../../localization/useMobileInterfaceTranslator";
 
 export function AppearancePreviewSeparator() {
   return <View className="h-px bg-separator" />;
@@ -32,13 +28,13 @@ export function TextAppearancePreview(props: { readonly fontSize: number }) {
           lineHeight: sizes.bodyLineHeight,
         }}
       >
-        {translator.message("mobile.ui.theQuickBrownFoxJumpsOverThe")}
+        <T>The quick brown fox jumps over the lazy dog.</T>
       </Text>
       <Text
         className="text-foreground-muted"
         style={{ fontSize: sizes.s, lineHeight: Math.round(sizes.s * 1.4) }}
       >
-        {translator.message("mobile.ui.messagesLabelsAndHeadingsScaleWithThis")}
+        <T>Messages, labels, and headings scale with this size.</T>
       </Text>
       <AppTextInput
         multiline
@@ -56,12 +52,11 @@ export function TextAppearancePreview(props: { readonly fontSize: number }) {
 }
 
 export function TerminalAppearancePreview(props: { readonly fontSize: number }) {
-  const translator = useMobileInterfaceTranslator();
-  const { themeAppearance: scheme, themeId, fontFamilies } = useAppearancePreferences();
+  const { themeAppearance: scheme, themeId, monoFontFamily } = useAppearancePreferences();
   const theme = getMobileTerminalTheme(themeId, scheme);
   const lineHeight = Math.round(props.fontSize * 1.6);
   const lineStyle = {
-    fontFamily: fontFamilies.terminal,
+    fontFamily: monoFontFamily,
     fontSize: props.fontSize,
     lineHeight,
   } as const;
@@ -79,29 +74,37 @@ export function TerminalAppearancePreview(props: { readonly fontSize: number }) 
         <Text style={span(theme.palette[1])}>main</Text>
         <Text style={span(theme.palette[4])}>)</Text>
         <Text style={span(theme.palette[3])}> ✗</Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.foreground)}> vpr dev</Text>
       </Text>
       <Text style={span(theme.foreground)}>
-        <Text style={span(theme.palette[2])}>{translator.message("mobile.ui.viteV711")}</Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
+        <Text style={span(theme.palette[2])}>VITE v7.1.1</Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.mutedForeground)}> ready in</Text>
         <Text style={span(theme.foreground)}> 1.24s</Text>
       </Text>
       <Text style={span(theme.foreground)}>
         <Text style={span(theme.palette[2])}>→ </Text>
-        <Text style={span(theme.mutedForeground)}>{translator.message("mobile.ui.local")} </Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
+        <Text style={span(theme.mutedForeground)}>Local: </Text>
         <Text style={span(theme.palette[6], { textDecorationLine: "underline" })}>
           http://127.0.0.1:5173/
         </Text>
       </Text>
       <Text style={span(theme.foreground)}>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.palette[2])}>✓ 85 passed</Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.palette[3])}> △ 2 warnings</Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.palette[1])}> ✗ 0 failed</Text>
       </Text>
       <Text style={span(theme.foreground)}>
         <Text style={span(theme.background, { backgroundColor: theme.palette[2] })}>
           {" READY "}
         </Text>
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample terminal output */}
         <Text style={span(theme.mutedForeground)}> watching for changes</Text>{" "}
         <Text style={span(theme.cursorForeground)}>▏</Text>
       </Text>
@@ -123,10 +126,18 @@ interface CodePreviewLine {
 const CODE_PREVIEW_LINES: ReadonlyArray<CodePreviewLine> = [
   {
     id: "signature",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- sample code
     tokens: [{ text: "function", keyword: true }, { text: " formatUser(user) {" }],
   },
-  { id: "before", change: "remove", tokens: [{ text: "  return user.name;" }] },
-  { id: "after", change: "add", tokens: [{ text: "  return `${user.name} <${user.email}>`;" }] },
+  {
+    id: "body",
+    tokens: [
+      { text: "  " },
+      { text: "return", keyword: true },
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- sample code
+      { text: " `${user.name} <${user.email}>` // demonstrates how long lines behave" },
+    ],
+  },
   { id: "close", tokens: [{ text: "}" }] },
 ];
 
@@ -135,28 +146,14 @@ export function CodeAppearancePreview(props: {
   readonly wordBreak: boolean;
 }) {
   const surface = resolveMobileCodeSurface(props.fontSize);
-  const { fontFamilies, themeAppearance } = useAppearancePreferences();
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const scheme = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.diffColorScheme ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.diffColorScheme)
-    : MOBILE_CLIENT_PREFERENCE_DEFAULTS.diffColorScheme;
-  const colors =
-    scheme === "blue-orange"
-      ? {
-          add: themeAppearance === "dark" ? "#93c5fd" : "#1d4ed8",
-          remove: themeAppearance === "dark" ? "#fdba74" : "#9a3412",
-        }
-      : {
-          add: themeAppearance === "dark" ? "#86efac" : "#166534",
-          remove: themeAppearance === "dark" ? "#fca5a5" : "#991b1b",
-        };
+  const { monoFontFamily } = useAppearancePreferences();
 
   const lineNumber = (line: CodePreviewLine, index: number) => (
     <Text
       className="text-right text-icon-subtle"
       key={line.id}
       style={{
-        fontFamily: fontFamilies.code,
+        fontFamily: monoFontFamily,
         fontSize: surface.lineNumberFontSize,
         lineHeight: surface.rowHeight,
         width: 22,
@@ -172,7 +169,7 @@ export function CodeAppearancePreview(props: {
       key={line.id}
       numberOfLines={wrap ? undefined : 1}
       style={{
-        fontFamily: fontFamilies.code,
+        fontFamily: monoFontFamily,
         fontSize: surface.fontSize,
         lineHeight: surface.rowHeight,
         ...(line.change
@@ -185,7 +182,7 @@ export function CodeAppearancePreview(props: {
           key={token.text}
           className={token.keyword && !line.change ? "text-md-link" : undefined}
           style={{
-            fontFamily: fontFamilies.code,
+            fontFamily: monoFontFamily,
             fontSize: surface.fontSize,
             lineHeight: surface.rowHeight,
             ...(line.change ? { color: colors[line.change] } : {}),

@@ -2,6 +2,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import * as Dialog from "../../components/ui/Dialog";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import type { PullRequestReviewPosition } from "@t3tools/contracts";
@@ -15,7 +16,8 @@ import { usePullRequestReviewDraft } from "./usePullRequestReviewDraft";
 import { reviewPositionLabel } from "./pullRequestDiffComments";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
+import { usePullRequestCompletions } from "./usePullRequestCompletions";
 
 export type InlineCommentParams = PullRequestParams & {
   readonly draftId?: string;
@@ -27,15 +29,25 @@ export type InlineCommentParams = PullRequestParams & {
   readonly code: string;
 };
 export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<InlineCommentParams>) {
-  const translator = useMobileInterfaceTranslator();
   const params = route.params;
   const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
   const store = usePullRequestReviewDraft(params);
   const saved = store.draft.comments.find((draft) => draft.id === params.draftId);
+  // A retry after a failed write must replace the comment the first try added.
+  const [commentId] = useState(() => params.draftId ?? uuidv4());
   const [editedBody, setBody] = useState<string | null>(null);
   const body = editedBody ?? saved?.body ?? "";
   const detail = useEnvironmentQuery(composerPullRequests.detail(pullRequestTarget(params)));
   const { refresh: refreshDetail } = detail;
+  const completions = usePullRequestCompletions({
+    environmentId: params.environmentId,
+    projectId: params.projectId,
+    value: body,
+    onChangeValue: setBody,
+    support: detail.data?.capabilities ?? null,
+  });
   useFocusEffect(refreshDetail);
   const permissions = usePullRequestPermissions(params, detail.data);
   const stale = detail.data && detail.data.headSha !== params.headSha;
@@ -57,9 +69,9 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
     store.update((draft) => ({
       ...draft,
       comments: [
-        ...draft.comments.filter((comment) => comment.id !== params.draftId),
+        ...draft.comments.filter((comment) => comment.id !== commentId),
         {
-          id: params.draftId ?? uuidv4(),
+          id: commentId,
           path: params.path,
           ...(params.oldPath ? { oldPath: params.oldPath } : {}),
           position: params.position,
@@ -70,30 +82,23 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
         },
       ],
     }));
-    // flush reports write failures through the draft store's error field.
+    // flush resolves false when the write fails; the draft store's error field says why.
     const result = await settlePromise(() => store.flush());
     pending.current = false;
     setBusy(false);
-    if (AsyncResult.isSuccess(result)) navigation.goBack();
+    if (AsyncResult.isSuccess(result) && result.value && navigation.isFocused())
+      navigation.goBack();
   };
   return (
     <PullRequestSheetContent
       busy={busy}
-      title={
-        saved
-          ? translator.message("mobile.ui.editReviewComment")
-          : translator.message("mobile.ui.reviewComment")
-      }
-      subtitle={`#${params.number} · ${reviewPositionLabel(params.position, params.startPosition)}`}
+      title={saved ? gt`Edit review comment` : gt`Review comment`}
+      subtitle={`#${params.number} · ${reviewPositionLabel(params.position, m)}`}
       footer={
         <Button
           fullWidth
           tone="contrast"
-          label={
-            busy
-              ? translator.message("mobile.settings.agents.saving")
-              : translator.message("mobile.ui.saveDraft")
-          }
+          label={busy ? gt`Saving…` : gt`Save draft`}
           loading={busy}
           disabled={
             !store.ready ||
@@ -113,12 +118,16 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
           {params.code}
         </Text>
       </View>
+      <PullRequestCompletionSuggestions completions={completions} />
       <TextInput
         multiline
+        selection={completions.selection}
+        onSelectionChange={completions.onSelectionChange}
+        onBlur={completions.onBlur}
         editable={store.ready && !busy}
         autoFocus
-        accessibilityLabel={translator.message("mobile.ui.inlineReviewComment")}
-        placeholder={translator.message("mobile.ui.writeFeedbackOnThisLine")}
+        accessibilityLabel={gt`Inline review comment`}
+        placeholder={gt`Write feedback on this line…`}
         placeholderTextColorClassName="accent-foreground-muted"
         maxLength={65536}
         value={body}
@@ -127,11 +136,11 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
         style={{ textAlignVertical: "top" }}
       />
       <Text className="text-xs text-foreground-muted">
-        {translator.message("mobile.ui.savedCommentsArePrivateUntilYouSubmit")}
+        <T>Saved comments are private until you submit your review.</T>
       </Text>
       {stale ? (
         <Text className="text-sm text-danger-foreground">
-          {translator.message("mobile.ui.theBranchChangedReturnToTheCurrent")}
+          <T>The branch changed. Return to the current diff and select the line again.</T>
         </Text>
       ) : null}
       {store.error || detail.error ? (
@@ -139,29 +148,22 @@ export function PullRequestInlineCommentScreen({ route }: StaticScreenProps<Inli
       ) : null}
       {saved ? (
         <Button
-          label={translator.message("mobile.ui.deleteDraft")}
+          label={gt`Delete draft`}
           onPress={() =>
-            Dialog.alert(
-              translator.message("mobile.ui.deleteThisDraft"),
-              translator.message("mobile.ui.yourOtherReviewCommentsWillBeKept"),
-              [
-                {
-                  text: translator.message("mobile.settings.projects.settings.cancel"),
-                  style: "cancel",
+            Dialog.alert(gt`Delete this draft?`, gt`Your other review comments will be kept.`, [
+              { text: gt`Cancel`, style: "cancel" },
+              {
+                text: gt`Delete`,
+                style: "destructive",
+                onPress: () => {
+                  store.update((draft) => ({
+                    ...draft,
+                    comments: draft.comments.filter((comment) => comment.id !== saved.id),
+                  }));
+                  navigation.goBack();
                 },
-                {
-                  text: translator.message("mobile.git.delete"),
-                  style: "destructive",
-                  onPress: () => {
-                    store.update((draft) => ({
-                      ...draft,
-                      comments: draft.comments.filter((comment) => comment.id !== saved.id),
-                    }));
-                    navigation.goBack();
-                  },
-                },
-              ],
-            )
+              },
+            ])
           }
         />
       ) : null}

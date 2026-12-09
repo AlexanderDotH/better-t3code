@@ -19,6 +19,7 @@ export type ComposerActivityStatus =
 const SYNC_MESSAGE_IDS = {
   loading: "chat.composer.sync.loadingMessages",
   syncing: "chat.composer.sync.syncingMessages",
+  failed: "chat.composer.sync.loadingMessages",
 } as const satisfies Record<ThreadSyncPhase, InterfaceMessageKey>;
 
 export function composerActivityMessageId(status: ComposerActivityStatus): InterfaceMessageKey {

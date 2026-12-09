@@ -26,6 +26,7 @@ import {
   buildThreadMetadataPrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
+import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -62,6 +63,7 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
         | "generatePrContent"
         | "generateBranchName"
         | "generateThreadMetadata"
+        | "generateTranscriptionPostProcessing"
         | "generateThreadTitle"
         | "translateTranscriptToEnglish"
         | "improvePrompt"
@@ -334,6 +336,17 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
 
   return Effect.succeed({
     decisionGeneration,
+    generateTranscriptionPostProcessing: Effect.fn(
+      "GeminiTextGeneration.generateTranscriptionPostProcessing",
+    )((input) =>
+      runGeminiJson({
+        operation: "generateTranscriptionPostProcessing",
+        cwd: input.cwd,
+        prompt: input.prompt,
+        outputSchemaJson: TranscriptionPostProcessingOutput,
+        modelSelection: input.modelSelection,
+      }),
+    ),
     generateReviewGuide: () =>
       Effect.fail(
         new TextGenerationError({

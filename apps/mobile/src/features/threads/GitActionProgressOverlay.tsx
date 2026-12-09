@@ -1,13 +1,9 @@
+import { useGT } from "gt-react-native";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
-import { HeaderHeightContext } from "@react-navigation/elements";
-import { useContext } from "react";
-import { Platform } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toast } from "../../components/ui/Toast";
-import { useToolbarLayout } from "../../components/ui/useToolbarLayout";
+import { useBarInset } from "../../components/ui/useBarInset";
 import { MOBILE_MOTION } from "../../lib/designTokens";
-import { APP_BAR_HEIGHT } from "../../lib/layoutMetrics";
 import type { GitActionProgress } from "../../state/use-vcs-action-state";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
@@ -16,17 +12,10 @@ export function GitActionProgressOverlay(props: {
   readonly onDismiss: () => void;
   readonly onOpenPullRequest?: (url: string) => Promise<boolean>;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const { progress, onDismiss } = props;
   const openPullRequest = props.onOpenPullRequest;
-  const insets = useSafeAreaInsets();
-  // Keyboard-copy feedback sits outside the screen's native header context.
-  const headerHeight = useContext(HeaderHeightContext) ?? insets.top + APP_BAR_HEIGHT;
-  const toolbar = useToolbarLayout();
-  const top =
-    Platform.OS === "android"
-      ? toolbar.paddingTop + toolbar.height + toolbar.paddingBottom + 8
-      : headerHeight + 8;
+  const top = useBarInset() + 8;
   const handlePress = () => {
     if (progress.prUrl) {
       void (openPullRequest
@@ -51,7 +40,7 @@ export function GitActionProgressOverlay(props: {
     >
       <Toast
         singleLine
-        message={progress.label ?? translator.message("settings.application.title.sourceControl")}
+        message={progress.label ?? gt`Source control`}
         description={progress.description ?? undefined}
         tone={
           progress.phase === "error"
@@ -63,7 +52,10 @@ export function GitActionProgressOverlay(props: {
         busy={progress.phase === "running"}
         action={
           progress.prUrl
-            ? { label: translator.message("desktop.menu.view"), onPress: handlePress }
+            ? {
+                label: gt({ context: "verb, opens the pull request" })`View`,
+                onPress: handlePress,
+              }
             : undefined
         }
       />

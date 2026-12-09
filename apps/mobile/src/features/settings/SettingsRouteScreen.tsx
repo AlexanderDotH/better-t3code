@@ -1,24 +1,23 @@
-import {
-  navigationCustomizationAvailable,
-  overflowNavigationTabs,
-} from "../workspace/navigation-tab-order";
+import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
-  useWorkspaceTabLabels,
+  WORKSPACE_TAB_LABELS,
   useNavigationTabOrder,
   useHiddenNavigationTabs,
-} from "../workspace/navigation-tabs";
-import { currentWorkspaceSelections } from "../workspace/workspace-selection-store";
-import { rememberedSettingsPage } from "../workspace/workspace-tab-navigation";
-import { useSelectWorkspaceTab } from "../workspace/useSelectWorkspaceTab";
-import { useWorkspaceTabs } from "../workspace/WorkspaceTabsContext";
+} from "../layout/workspace/navigation-tabs";
+import { currentWorkspaceSelections } from "../layout/workspace/workspace-selection-store";
+import { rememberedSettingsPage } from "../layout/workspace/workspace-tab-navigation";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import {
+  useWorkspaceTabControls,
+  useWorkspaceTabsSelector,
+} from "../layout/workspace/WorkspaceTabsContext";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { EmptyState } from "../../components/ui/EmptyState";
 import { useAuth, useUser } from "@clerk/expo";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { use } from "react";
+import { use, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
-import { useWorkspaceSurface } from "../workspace/useWorkspaceSurface";
 import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveProjectGroupLabel } from "@t3tools/client-runtime/state/project-grouping";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,21 +28,35 @@ import { useSavedRemoteConnections } from "../../state/use-remote-environment-re
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection, SettingsSidebarContext } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { settingsIndexRowId } from "./components/settings-page-targets";
-import { buildSettingsIndexSections, type SettingsListRow } from "./SettingsRouteScreen.logic";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
-import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
-import { filterSettingsSections } from "./settings-search";
-import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
+import { settingsIndexRowId, type SettingsPageTarget } from "./components/settings-page-targets";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { buildBetterT3SettingsRows } from "./SettingsRouteScreen.logic";
 import { isMobileSecretsFeatureEnabled } from "./secret-provider-settings";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { filterSettingsSections, type SettingsSearchRow } from "./settings-search";
+import { usePaneRole } from "../../components/ui/Pane";
+import { useGT, useMessages } from "gt-react-native";
 
 export function SettingsRouteScreen() {
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const inSidebar = use(NativePrimaryColumnContext) !== null && layout.usesSplitView;
+  const list = useSettingsListPlacement();
+  return <SettingsListScreen sidebar={list.sidebar} selected={list.selected} />;
+}
+
+/** The Settings list inside a workspace shell that draws its bar, title and search itself. */
+export function WorkspaceSettingsList() {
+  const list = useSettingsListPlacement();
+  return (
+    <SettingsSidebarContext value={list.sidebar ? { selected: list.selected } : null}>
+      <View className="flex-1 bg-screen">
+        <SettingsListContent />
+      </View>
+    </SettingsSidebarContext>
+  );
+}
+
+function useSettingsListPlacement() {
+  const sidebar = usePaneRole() === "sidebar";
   // The page open beside the list: the route right above the Settings tab's route. While
   // another tab is open this list stays mounted, hidden, and must keep showing the page Settings
   // reopens on; otherwise returning shows it unselected for a frame before the page arrives.
@@ -53,66 +66,64 @@ export function SettingsRouteScreen() {
       ? rememberedSettingsPage(currentWorkspaceSelections())
       : settingsIndexRowId(state.routes[list + 1]);
   });
-  return <SettingsListScreen sidebar={inSidebar} selected={selected} />;
+  return { sidebar, selected };
+}
+
+function SettingsListContent() {
+  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
 }
 
 export function SettingsListScreen(props: {
   readonly sidebar: boolean;
   readonly selected: string | null;
 }) {
-  const translator = useMobileInterfaceTranslator();
-  const surface = useWorkspaceSurface();
-  const workspace = useWorkspaceTabs();
-  const inSidebar = props.sidebar;
-  const selected = props.selected;
-  const sidebar = inSidebar ? { selected } : null;
-  const content = hasCloudPublicConfig() ? (
-    <ConfiguredSettingsRouteScreen />
-  ) : (
-    <LocalSettingsRouteScreen />
-  );
-
+  const gt = useGT();
+  const workspace = useWorkspaceTabControls();
+  const settingsQuery = useWorkspaceTabsSelector((state) => state.tabs.settings.query);
+  const environmentMenu = useSettingsEnvironmentMenu();
   return (
-    <SettingsSidebarContext value={sidebar}>
-      <View className={`flex-1 ${inSidebar ? surface.className : "bg-screen"}`}>
-        <SettingsEnvironmentFilterHeader />
-        {Platform.OS === "android" ? (
-          <SettingsScreen
-            title={translator.message("mobile.settings.title")}
-            workspaceRoot={inSidebar}
-            trailing={<AndroidSettingsEnvironmentFilter />}
-            search={
-              workspace
-                ? {
-                    value: workspace.state.tabs.settings.query,
-                    onChangeText: (query) =>
-                      workspace.dispatch({ type: "query", tab: "settings", query }),
-                    placeholder: translator.message("settings.application.search.aria"),
-                  }
-                : undefined
-            }
-          >
-            {content}
-          </SettingsScreen>
-        ) : (
-          content
-        )}
+    <SettingsSidebarContext value={props.sidebar ? { selected: props.selected } : null}>
+      <View className="flex-1 bg-screen">
+        <SettingsScreen
+          title={gt`Settings`}
+          workspaceRoot={props.sidebar}
+          menus={[environmentMenu]}
+          search={
+            workspace
+              ? {
+                  value: settingsQuery ?? "",
+                  onChangeText: (query) =>
+                    workspace.dispatch({ type: "query", tab: "settings", query }),
+                  placeholder: gt`Search settings`,
+                }
+              : undefined
+          }
+        >
+          <SettingsListContent />
+        </SettingsScreen>
       </View>
     </SettingsSidebarContext>
   );
 }
 
+type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
+
+interface SettingsListSection {
+  readonly title?: string;
+  readonly rows: readonly SettingsListRow[];
+}
+
 function ConfiguredSettingsRouteScreen() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
   const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
-    ? translator.message("mobile.ui.checking")
+    ? gt`Checking`
     : !isSignedIn
-      ? translator.message("mobile.settings.signIn")
-      : (user?.primaryEmailAddress?.emailAddress ?? "Signed in");
+      ? gt`Sign in`
+      : (user?.primaryEmailAddress?.emailAddress ?? gt`Signed in`);
 
   return (
     <SettingsList
@@ -120,36 +131,37 @@ function ConfiguredSettingsRouteScreen() {
         {
           id: "account",
           icon: "person.crop.circle",
-          label: translator.message("mobile.ui.t3Account"),
+          label: gt`T3 Account`,
           value: accountLabel,
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(
-          Object.keys(savedConnectionsById).length,
-          translator.message("mobile.settings.environments"),
-        ),
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        {
+          id: "SettingsNotifications",
+          icon: "bell.badge",
+          label: gt`Notifications`,
+          target: "SettingsNotifications",
+        },
       ]}
     />
   );
 }
 
 function LocalSettingsRouteScreen() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
       connections={[
-        environmentsRow(
-          Object.keys(savedConnectionsById).length,
-          translator.message("mobile.settings.environments"),
-        ),
+        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        { id: "SettingsNotifications", icon: "bell.badge", label: gt`Notifications`, target: "SettingsNotifications" },
       ]}
     />
   );
 }
 
-function environmentsRow(count: number, label: string): SettingsListRow {
+function environmentsRow(label: string, count: number): SettingsListRow {
   return {
     id: "SettingsEnvironments",
     icon: "desktopcomputer",
@@ -161,7 +173,8 @@ function environmentsRow(count: number, label: string): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.
   // Grouped cards only lift off the screen surface; the drawer is as dark as they are.
@@ -169,11 +182,15 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const insets = useSafeAreaInsets();
   // UIKit insets the scroll view by its column's safe area, which this context can report as 0.
   const bottomSafeArea = useNativeColumnLayoutMetrics()?.safeArea.bottom ?? insets.bottom;
-  const workspace = useWorkspaceTabs();
-  const query = workspace?.state.tabs.settings.query ?? "";
+  const workspace = useWorkspaceTabControls();
+  const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections(props.connections, overflowRows);
-  const sections = filterSettingsSections(indexSections, query);
+  const indexSections = useSettingsIndexSections();
+  const sections = filterSettingsSections(
+    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
+    query,
+    m,
+  );
 
   return (
     <View collapsable={false} className="flex-1">
@@ -193,8 +210,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         }}
       >
         {sections.length ? (
-          sections.map((section) => (
-            <SettingsSection key={section.title} title={section.title}>
+          sections.map((section, index) => (
+            <SettingsSection key={section.title ?? `untitled-${index}`} title={section.title}>
               {section.rows.map(({ id, searchTerms: _searchTerms, ...row }) => (
                 <SettingsRow key={id} {...row} />
               ))}
@@ -203,8 +220,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
         ) : (
           <EmptyState
             variant="plain"
-            title={translator.message("mobile.home.noResults")}
-            detail={`No settings match “${query.trim()}”.`}
+            title={gt`No results`}
+            detail={gt`No settings match “${{ query: query.trim() }}”.`}
           />
         )}
       </ScrollView>
@@ -212,12 +229,11 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(
-  connections: readonly SettingsListRow[],
-  overflowRows: readonly SettingsListRow[],
-) {
+function useSettingsIndexSections(): SettingsListSection[] {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
+  const noServerTargets = selectedTargets.length === 0;
   const selectedProject = projectGroups.find((group) => group.key === selectedProjectKey);
   const scopedProjectMembers =
     selectedProject?.members
@@ -226,28 +242,90 @@ function useSettingsIndexSections(
         selectedTargets.some((target) => target.environmentId === project.environmentId),
       ) ?? [];
   const projectLabel =
-    scopedProjectMembers.length > 0
+    selectedProject && scopedProjectMembers.length > 0
       ? deriveProjectGroupLabel({
+          groupKey: selectedProject.key,
           representative: scopedProjectMembers[0]!,
           members: scopedProjectMembers,
         })
-      : (selectedProject?.label ?? "Unavailable project");
-  return buildSettingsIndexSections({
-    translate: translator.message,
-    connections,
-    overflowRows,
-    hasServerTargets: selectedTargets.length > 0,
-    navigationCustomizationAvailable: navigationCustomizationAvailable(),
-    secretsFeatureEnabled: isMobileSecretsFeatureEnabled,
-    ...(selectedProjectKey !== null ? { selectedProjectLabel: projectLabel } : {}),
-    ...(selectedTargets.length === 1
-      ? { betterT3EnvironmentId: selectedTargets[0]!.environmentId }
-      : {}),
-  });
+      : (selectedProject?.label ?? gt`Unavailable project`);
+  const page = (
+    target: SettingsPageTarget,
+    icon: SettingsListRow["icon"],
+    label: string,
+    extra?: Pick<SettingsListRow, "disabled" | "value">,
+  ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
+  const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
+    page(target, icon, label, { disabled: noServerTargets });
+  // The same pages and groups as Settings on web, minus what mobile has no setting for.
+  return [
+    {
+      rows: [
+        page("SettingsOrganization", "gearshape", gt`General`),
+        page("SettingsAppearance", "paintbrush", gt`Appearance`),
+        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
+        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+        page("SettingsDiffs", "chevron.left.forwardslash.chevron.right", translator.message("mobile.prefs.diffs")),
+        page("SettingsVoice", "mic", gt`Voice`),
+      ],
+    },
+    {
+      title: gt`Agents`,
+      rows: [
+        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+        serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+        serverPage("SettingsAgents", "person.2", translator.message("mobile.settings.agentSettings")),
+        serverPage("SettingsDevices", "iphone", translator.message("mobile.projects.devices.title")),
+        ...(isMobileSecretsFeatureEnabled
+          ? [serverPage("SettingsSecrets", "lock", gt`Secrets`)]
+          : []),
+        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+      ],
+    },
+    {
+      title: gt`Code`,
+      rows: [
+        page(
+          "SettingsProjectOverview",
+          "folder",
+          gt`Projects`,
+          selectedProjectKey !== null ? { value: projectLabel } : undefined,
+        ),
+        serverPage(
+          "SettingsEnvironmentSourceControl",
+          "arrow.triangle.branch",
+          gt`Source control & issues`,
+        ),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        serverPage("SettingsProjectScripts", "gearshape", gt`Project scripts`),
+        page("SettingsProjects", "text.bubble", translator.message("settings.application.title.importChats")),
+        page("SettingsProjectIndexing", "folder", translator.message("settings.betterT3.subgroup.project-indexing")),
+      ],
+    },
+    {
+      title: gt`Better T3`,
+      rows: buildBetterT3SettingsRows({
+        translate: translator.message,
+        ...(selectedTargets.length === 1 ? { environmentId: selectedTargets[0]!.environmentId } : {}),
+      }),
+    },
+    {
+      rows: [
+        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+        page("SettingsLabs", "flask", gt`Labs`),
+        page("SettingsAbout", "info.circle", gt`About`),
+        serverPage("SettingsUpdateEverything", "arrow.clockwise", gt`Update everything`),
+        serverPage("SettingsServerDiagnostics", "waveform", gt`Server diagnostics`),
+        page("SettingsArchive", "archivebox", gt`Archive`),
+      ],
+    },
+  ];
 }
 
 function useOverflowRows(): SettingsListRow[] {
-  const tabLabels = useWorkspaceTabLabels();
+  const m = useMessages();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -257,7 +335,7 @@ function useOverflowRows(): SettingsListRow[] {
   return tabs.map((tab) => ({
     id: tab,
     icon: NAVIGATION_TAB_ICONS[tab],
-    label: tabLabels[tab],
+    label: m(WORKSPACE_TAB_LABELS[tab]),
     onPress: () => selectTab(tab),
   }));
 }

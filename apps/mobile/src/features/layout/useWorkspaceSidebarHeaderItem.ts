@@ -1,29 +1,19 @@
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
-import { useAdaptiveWorkspaceLayout } from "./AdaptiveWorkspaceLayout";
 import { withNativeGlassHeaderItem } from "./native-glass-header-items";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
+import { useSidebarToggle } from "./useSidebarToggle";
 
+/** `useSidebarToggle` as a native header item. */
 export function useWorkspaceSidebarHeaderItem() {
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
-  const { layout, panes, togglePrimarySidebar } = useAdaptiveWorkspaceLayout();
-  const label = panes.primarySidebarVisible
-    ? layout.primarySidebarOverlaysContent
-      ? currentInterfaceTranslator().message("mobile.ui.hideThreadSidebar")
-      : currentInterfaceTranslator().message("mobile.thread.maximizeContent")
-    : currentInterfaceTranslator().message("mobile.ui.showThreadSidebar");
+  const toggle = useSidebarToggle();
+  if (!toggle) return null;
   return withNativeGlassHeaderItem({
     axisBehavior: usesNativeWorkspaceColumns ? "horizontalOnly" : undefined,
-    accessibilityLabel: label,
-    icon: {
-      name:
-        panes.primarySidebarVisible && !layout.primarySidebarOverlaysContent
-          ? "arrow.up.left.and.arrow.down.right"
-          : "sidebar.left",
-      type: "sfSymbol" as const,
-    },
+    accessibilityLabel: toggle.accessibilityLabel,
+    icon: { name: toggle.icon, type: "sfSymbol" as const },
     identifier: "thread-left-sidebar",
-    label,
-    onPress: togglePrimarySidebar,
+    label: toggle.accessibilityLabel,
+    onPress: toggle.onPress,
     type: "button" as const,
   });
 }

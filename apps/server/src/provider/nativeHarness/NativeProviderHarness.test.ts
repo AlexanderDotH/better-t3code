@@ -1,6 +1,6 @@
-import { describe, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import { ThreadId, DeepPlanRunId, EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Effect from "effect/Effect";
 
 import type { ProcessRunner } from "../../processRunner.ts";
@@ -42,17 +42,19 @@ const unusedWorkspaceFileSystem = WorkspaceFileSystem.WorkspaceFileSystem.of({
   editFiles: () => Effect.die("workspace files are not edited while listing tools"),
 });
 
-describe("NativeProviderHarness", () => {
+it.layer(McpProviderSessions.layer)("NativeProviderHarness", (it) => {
   it.effect("gives a Deep Plan Fetch worker its internal chat read tool", () =>
     Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
       const threadId = ThreadId.make("deep-plan-explorer-tools");
-      McpProviderSession.setMcpProviderSession({
+      yield* sessions.set({
         threadId,
         environmentId: EnvironmentId.make("local"),
         providerSessionId: "explorer-session",
         providerInstanceId: ProviderInstanceId.make("openai"),
         endpoint: "http://127.0.0.1:43123/mcp",
         authorizationHeader: "Bearer test",
+        browserToolsAvailable: false,
         capabilities: new Set(["deep-plan-chat-read"]),
       });
       try {
@@ -83,7 +85,7 @@ describe("NativeProviderHarness", () => {
           "t3_thread_read",
         ]);
       } finally {
-        McpProviderSession.clearMcpProviderSession(threadId);
+        yield* sessions.clear(threadId);
       }
     }).pipe(
       Effect.provideService(WorkspaceContext.WorkspaceContext, unusedWorkspaceContext),
@@ -95,6 +97,7 @@ describe("NativeProviderHarness", () => {
     "honors Full Access for Deep Plan research commands while retaining read-only worker boundaries",
     () =>
       Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
         const threadId = ThreadId.make("deep-plan-command-permissions");
         const config = {
           threadId,
@@ -103,6 +106,7 @@ describe("NativeProviderHarness", () => {
           providerInstanceId: ProviderInstanceId.make("openai"),
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer test",
+          browserToolsAvailable: false,
           capabilities: new Set(["deep-plan"]),
           deepPlan: {
             runId: DeepPlanRunId.make("run"),
@@ -121,7 +125,7 @@ describe("NativeProviderHarness", () => {
           sandboxMode: "danger-full-access" as const,
           fetchWorker: false,
         };
-        McpProviderSession.setMcpProviderSession(config);
+        yield* sessions.set(config);
         try {
           expect((yield* harness.declarations(input)).map((tool) => tool.name)).toEqual([
             ...WORKSPACE_READ_TOOL_NAMES,
@@ -154,7 +158,7 @@ describe("NativeProviderHarness", () => {
             }),
           ).toBe(false);
         } finally {
-          McpProviderSession.clearMcpProviderSession(threadId);
+          yield* sessions.clear(threadId);
         }
       }).pipe(
         Effect.provideService(WorkspaceContext.WorkspaceContext, unusedWorkspaceContext),

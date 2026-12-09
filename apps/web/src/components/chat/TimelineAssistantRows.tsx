@@ -1,67 +1,139 @@
-import { MessageAudioAttachments } from "./MessageAudioAttachments";
-import { ChatSizeMotion } from "./ChatSizeMotion";
+import { useUiStateStore } from "~/uiStateStore";
+import { useProject, useThreadShell } from "../../state/entities";
+import { useFileContextMenuHandler } from "../../fileContextMenu";
+import { ChangedFilesCard } from "./ChangedFilesTree";
 import { shouldAutoExpandChangedFiles } from "./changedFilesPresentation";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
-import { isAudioAttachment } from "../../types";
-import { TimelineReasoningGroup } from "./TimelineReasoningGroup";
-import { ResponseMetricsDetails } from "./ResponseMetricsDetails";
-import {
-  EditMessageButton,
-  ForkMessageButton,
-  MessageActionsOverlay,
-  ReplyMessageButton,
-  timelineMessageCanReply,
-} from "./TimelineMessageActions";
+import { memo } from "react";
+import type { RunId } from "@t3tools/contracts";
+import { isAudioAttachment, type TurnDiffSummary } from "../../types";
+import { timelineMessageCanReply } from "./TimelineMessageActions";
+import { MessageActionsOverlay } from "./TimelineMessageActions";
+import { EditMessageButton } from "./TimelineMessageActions";
+import { ReplyMessageButton } from "./TimelineMessageActions";
 import { TimelineMessageQuote } from "./TimelineMessageQuote";
-import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/markdownPipeline";
-import { type RunId } from "@t3tools/contracts";
+import { TimelineReasoningGroup } from "./TimelineReasoningGroup";
+import { ChatSizeMotion } from "./ChatSizeMotion";
+import { MessageAudioAttachments } from "./MessageAudioAttachments";
+import { ForkMessageButton } from "./TimelineMessageActions";
+import { ResponseMetricsDetails } from "./ResponseMetricsDetails";
+import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
+import {
+  clearReadAloudHover,
+  hoverReadAloudWord,
+  jumpReadAloudOnClick,
+  readAloudHighlightRoot,
+} from "../../speech/readAloudHighlight";
+import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
+import { MessageId, type TurnItemId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
-import { memo, use, useState } from "react";
-import { type ChatMessage, type TurnDiffSummary } from "../../types";
+import { agentWorkingDirectories } from "@t3tools/client-runtime/workspace-basename-lookup";
+import { T, useGT, useMessages } from "gt-react";
+import { use, useState } from "react";
+import { type ChatMessage } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon } from "lucide-react";
+import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
+import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
-import { checkpointFileTotals } from "@t3tools/client-runtime/state/thread-checkpoints";
-import { ChangedFilesCard } from "./ChangedFilesTree";
-import { useFileContextMenuHandler } from "../../fileContextMenu";
-import { useAssistantMessageText, useProject, useThreadShell } from "../../state/entities";
+import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
-import { useUiStateStore } from "~/uiStateStore";
-import { formatChatTimestampTooltip } from "../../timestampFormat";
+import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import { readThreadTurnItems } from "../../state/entities";
 import { useV2ItemSupport } from "../../state/v2ItemSupport";
 import { TimelineRowCtx, TimelineRowActivityCtx, type TimelineRow } from "./timelineRowContext";
-import {
-  formatTimelineTimestamp,
-  MESSAGE_HEADING_LEVEL,
-  MessageAuthorHeading,
-} from "./TimelineRowParts";
+import { MESSAGE_HEADING_LEVEL, MessageAuthorHeading } from "./TimelineRowParts";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
-  const better = ctx.chatVisualMode === "better-t3";
-  const translate = useInterfaceTranslator().message;
-  const editor =
-    ctx.editingMessage?.messageId === row.message.id ? ctx.editingMessage.content : null;
+  const gt = useGT();
   // The timeline holds a streaming message's row while only its text grows.
   const liveText = useAssistantMessageText(
     row.message.streaming && ctx.inlineReply !== true ? ctx.threadRef : null,
     row.projectedItem?.item.id,
   );
   const text = liveText ?? row.message.text;
+  const better = ctx.chatVisualMode === "better-t3";
+  const editor =
+    ctx.editingMessage?.messageId === row.message.id ? ctx.editingMessage.content : null;
   const isStreaming = Boolean(row.message.streaming);
   const audioAttachments = (row.message.attachments ?? []).filter(isAudioAttachment);
+  const liveMetrics = Boolean(isStreaming && row.message.runId && ctx.responseMetrics?.has(row.message.runId));
+  const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
-    text ||
-    (row.message.streaming || audioAttachments.length > 0 ? "" : translate("chat.timeline.empty"));
-  const liveMetrics = Boolean(
-    row.message.streaming && row.message.runId && ctx.responseMetrics?.has(row.message.runId),
+    !isStreaming && !audioAttachments.length && !row.suppressEmptyResponse && text.trim().length === 0
+      ? gt`(empty response)`
+      : text;
+
+  if (!better && editor === null && !ctx.onReplyMessage && !ctx.editAvailable &&
+    !row.message.replyTo && !row.reasoningGroup && audioAttachments.length === 0)
+    return (
+    <>
+      <div className="relative min-w-0 px-1 py-0.5">
+        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        <div
+          data-thread-find-text="true"
+          ref={readAloudHighlightRoot(readAloudId)}
+          onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+          onMouseLeave={() => clearReadAloudHover(readAloudId)}
+          onClick={(event) => {
+            const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+            if (reading)
+              void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+          }}
+        >
+          <AssistantCitationSource
+            messageId={row.message.id}
+            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+            itemKey={row.id}
+            request={ctx.citationRequest}
+            listRef={ctx.listRef}
+          >
+            <ChatMarkdown
+              text={messageText}
+              renderInsights
+              previewMarkdownFences
+              cwd={ctx.markdownCwd}
+              agentDirectories={() =>
+                ctx.threadRef && row.projectedItem
+                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                  : []
+              }
+              threadRef={ctx.threadRef ?? undefined}
+              isStreaming={Boolean(row.message.streaming)}
+              streamingId={row.message.id}
+              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+              skills={ctx.skills}
+              headingLevelOffset={MESSAGE_HEADING_LEVEL}
+              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+              onRunShellCommand={ctx.onRunShellCommand}
+              onImageExpand={ctx.onImageExpand}
+            />
+          </AssistantCitationSource>
+        </div>
+        {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
+          <div className="mt-1.5 flex">
+            <AssistantStatusBadge status="interrupted" />
+          </div>
+        ) : null}
+        {row.showAssistantMeta ? (
+          <AssistantMessageMeta
+            className="mt-1.5"
+            projectedItem={row.projectedItem}
+            message={row.message}
+            showCopyButton={row.showAssistantCopyButton}
+            copyStreaming={row.assistantCopyStreaming}
+          />
+        ) : null}
+      </div>
+    </>
   );
   const meta =
     row.showAssistantMeta || liveMetrics ? (
@@ -124,7 +196,16 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       ) : null}
       <ChatSizeMotion enabled={!isStreaming}>
         {editor ?? (
-          <div data-thread-find-text="true">
+          <div
+            data-thread-find-text="true"
+            ref={readAloudHighlightRoot(readAloudId)}
+            onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+            onMouseLeave={() => clearReadAloudHover(readAloudId)}
+            onClick={(event) => {
+              const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+              if (reading) void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+            }}
+          >
             <AssistantCitationSource
               messageId={row.message.id}
               {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
@@ -134,6 +215,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             >
               <ChatMarkdown
                 text={messageText}
+                renderInsights
+                previewMarkdownFences
+                agentDirectories={() =>
+                  ctx.threadRef && row.projectedItem
+                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                    : []
+                }
                 className={better ? "text-message-foreground" : ""}
                 cwd={ctx.markdownCwd}
                 threadRef={ctx.threadRef ?? undefined}
@@ -161,7 +249,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         attachments={audioAttachments}
         className="mt-2"
       />
-      {ctx.onOpenTurnDiff ? (
+      {(better || ctx.chatVisualMode === "classic") && ctx.onOpenTurnDiff ? (
         <AssistantChangedFilesSection
           turnSummary={row.assistantTurnDiffSummary}
           routeThreadKey={ctx.routeThreadKey}
@@ -198,12 +286,49 @@ function AssistantForkAction({
   ) : null;
 }
 
+/** Text an agent sent with `send_to_user`, shown as its own words. */
+export function SentMessageTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "sent-message" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+
+  return (
+    <div className="min-w-0 px-1 py-0.5">
+      <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+      {/* Sent messages have no message id; citations name their turn item instead. */}
+      <AssistantCitationSource
+        messageId={MessageId.make(row.id)}
+        {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+        itemKey={row.id}
+        request={ctx.citationRequest}
+        listRef={ctx.listRef}
+      >
+        <ChatMarkdown
+          text={row.text}
+          previewMarkdownFences
+          cwd={ctx.markdownCwd}
+          threadRef={ctx.threadRef ?? undefined}
+          lineBreaks={shouldPreserveAssistantLineBreaks(row.text)}
+          skills={ctx.skills}
+          headingLevelOffset={MESSAGE_HEADING_LEVEL}
+          onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+          onRunShellCommand={ctx.onRunShellCommand}
+          onImageExpand={ctx.onImageExpand}
+        />
+      </AssistantCitationSource>
+    </div>
+  );
+}
+
 function AssistantForkButton({
   projectedItem,
 }: {
   readonly projectedItem: NonNullable<Extract<TimelineRow, { kind: "message" }>["projectedItem"]>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const [busy, setBusy] = useState(false);
   const support = useV2ItemSupport({
     environmentId: ctx.activeThreadEnvironmentId,
@@ -220,28 +345,30 @@ function AssistantForkButton({
   const runId = projectedItem.item.runId;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            size="icon-xs"
-            variant="ghost-muted"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(
-                () => setBusy(false),
-              );
-            }}
-            aria-label="Fork from this response"
-          />
-        }
-      >
-        <GitForkIcon className={cn(busy && "animate-pulse")} />
-      </TooltipTrigger>
-      <TooltipPopup side="top">Fork from this response</TooltipPopup>
-    </Tooltip>
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void onForkFromRun({ sourceThreadId: projectedItem.sourceThreadId, runId }).finally(
+              () => setBusy(false),
+            );
+          }}
+          aria-label={gt`Fork from this response`}
+        />
+      }
+      label={
+        <>
+          <T>Fork from this response</T>
+        </>
+      }
+    >
+      <GitForkIcon className={cn("size-3", busy && "motion-safe:animate-pulse")} />
+    </SharedTooltipTrigger>
   );
 }
 
@@ -279,6 +406,7 @@ function AssistantMessageMeta({
   revealOnHover?: boolean;
 }) {
   const ctx = use(TimelineRowCtx);
+  const m = useMessages();
   const live = message.runId
     ? ctx.responseMetrics?.get(message.runId)?.liveStartedAt !== undefined
     : false;
@@ -293,9 +421,7 @@ function AssistantMessageMeta({
       )}
     >
       {projectedItem && projectedItem.item.status !== "completed" ? (
-        <span className="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
-          {projectedItem.item.status}
-        </span>
+        <AssistantStatusBadge status={projectedItem.item.status} />
       ) : null}
       {/* Better T3 shows these in the bubble's overlay instead. */}
       {ctx.chatVisualMode !== "better-t3" && !message.streaming ? (
@@ -312,15 +438,19 @@ function AssistantMessageMeta({
           />
         </div>
       ) : null}
+      {!message.streaming && projectedItem ? (
+        <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+      ) : null}
+      {!copyStreaming && message.text?.trim() && (
+        <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
+      )}
       {!message.streaming && (
-        <Tooltip>
-          <TooltipTrigger render={<p className="text-muted-foreground text-xs tabular-nums" />}>
-            {formatTimelineTimestamp(message.updatedAt, ctx.timestampFormat, ctx.chatVisualMode)}
-          </TooltipTrigger>
-          <TooltipPopup>
-            {formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat)}
-          </TooltipPopup>
-        </Tooltip>
+        <SharedTooltipTrigger
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
+          label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
+        >
+          {formatDayAwareTimestamp(message.updatedAt, ctx.timestampFormat, undefined, undefined, m)}
+        </SharedTooltipTrigger>
       )}
       {message.runId && ctx.responseMetrics ? (
         <ResponseMetricsDetails
@@ -329,6 +459,63 @@ function AssistantMessageMeta({
         />
       ) : null}
     </div>
+  );
+}
+
+function AssistantReplyButton({ message, itemId }: { message: ChatMessage; itemId: TurnItemId }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const { threadRef, onReplyToResponse } = ctx;
+  if (!threadRef || !onReplyToResponse || !message.text.trim()) return null;
+
+  const reply = () => {
+    // The meta row can sit below trailing tool rows, so the message may be virtualized away.
+    const source = [
+      ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
+    ].find(
+      (element) =>
+        element.dataset.assistantCitationSource === message.id &&
+        element.dataset.assistantCitationThread === threadRef.threadId &&
+        element.dataset.assistantCitationEnvironment === threadRef.environmentId,
+    );
+    const opening = captureAssistantMessageOpening(source ?? null, message.text);
+    if (!opening) return;
+    onReplyToResponse(
+      responseContextRecord({
+        citation: { version: 1, ...threadRef, messageId: message.id, ...opening },
+        itemId,
+        subagents: readResponseSubagents(threadRef, itemId),
+      }),
+    );
+  };
+
+  return (
+    <SharedTooltipTrigger
+      render={
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost-muted"
+          onClick={reply}
+          aria-label={gt`Reply to this response`}
+        />
+      }
+      label={
+        <>
+          <T>Reply to this response</T>
+        </>
+      }
+    >
+      <ReplyIcon className="size-3" />
+    </SharedTooltipTrigger>
+  );
+}
+
+function AssistantStatusBadge({ status }: { status: string }) {
+  return (
+    <span className="rounded-full border border-border/70 px-1.5 py-0.5 font-mono text-3xs text-muted-foreground">
+      {status}
+    </span>
   );
 }
 
@@ -369,41 +556,21 @@ export function ProposedPlanTimelineRow({
 
   return (
     <div className="min-w-0 px-1 py-0.5">
-      {reviewedPlan ? (
-        deepPlanReview.content
-      ) : (
-        <ProposedPlanCard
-          actions={
-            ctx.onForkBoundary ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-xs"
-                      variant="ghost-muted"
-                      aria-label={forkFromPlan}
-                      disabled={ctx.forkAvailable === false || ctx.forkPendingBoundary != null}
-                      onClick={() =>
-                        ctx.onForkBoundary?.({ kind: "proposed-plan", planId: row.proposedPlan.id })
-                      }
-                    />
-                  }
-                >
-                  <GitForkIcon />
-                </TooltipTrigger>
-                <TooltipPopup side="top">{forkFromPlan}</TooltipPopup>
-              </Tooltip>
-            ) : undefined
-          }
-          variant={row.proposedPlan.deepPlan ? "deep-plan" : "plan"}
-          planMarkdown={row.proposedPlan.planMarkdown}
-          environmentId={ctx.activeThreadEnvironmentId}
-          threadRef={ctx.threadRef ?? undefined}
-          cwd={ctx.markdownCwd}
-          workspaceRoot={ctx.workspaceRoot}
-          findActive={ctx.findActive}
-        />
-      )}
+      <ProposedPlanCard
+        planMarkdown={row.proposedPlan.planMarkdown}
+        environmentId={ctx.activeThreadEnvironmentId}
+        threadRef={ctx.threadRef ?? undefined}
+        cwd={ctx.markdownCwd}
+        workspaceRoot={ctx.workspaceRoot}
+        findActive={ctx.findActive}
+        citationSource={{
+          messageId: MessageId.make(row.id),
+          ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
+          itemKey: row.id,
+          request: ctx.citationRequest,
+          listRef: ctx.listRef,
+        }}
+      />
     </div>
   );
 }
@@ -421,7 +588,7 @@ export function HtmlRenderTimelineRow({
     return <div className="min-w-0 px-1">{ctx.renderHtmlRender(row)}</div>;
   }
   return (
-    <div className="min-w-0 px-1">
+    <div className="html-preview-lane min-w-0 px-1">
       <HtmlRenderFrame
         key={row.htmlRender.attachmentId}
         environmentId={ctx.activeThreadEnvironmentId}
@@ -455,8 +622,6 @@ export function McpAppTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "
   );
 }
 
-/** Subscribes directly to the UI state store for expand/collapse state,
- *  so toggling re-renders only this component — not the entire list. */
 const AssistantChangedFilesSection = memo(function AssistantChangedFilesSection({
   turnSummary,
   routeThreadKey,
@@ -499,6 +664,11 @@ function AssistantChangedFilesSectionInner({
   onOpenTurnDiff: (runId: RunId, filePath?: string) => void;
 }) {
   const ctx = use(TimelineRowCtx);
+  const totals = turnSummary.filesTotal ?? {
+    count: checkpointFiles.length,
+    additions: checkpointFiles.reduce((sum, file) => sum + file.additions, 0),
+    deletions: checkpointFiles.reduce((sum, file) => sum + file.deletions, 0),
+  };
   const persistedExpanded = useUiStateStore(
     (store) => store.threadChangedFilesExpandedById[routeThreadKey]?.[turnSummary.runId],
   );
@@ -524,7 +694,7 @@ function AssistantChangedFilesSectionInner({
     <ChangedFilesCard
       runId={turnSummary.runId}
       files={checkpointFiles}
-      totals={checkpointFileTotals(turnSummary)}
+      totals={totals}
       {...(ctx.chatVisualMode === "better-t3"
         ? {
             compactPresentation: {
@@ -560,7 +730,7 @@ function AssistantChangedFilesSectionInner({
             workspaceRoot: ctx.workspaceRoot,
             repositoryRoot:
               thread?.worktreePath == null
-                ? activeProject?.repositoryIdentity?.rootPath
+                ? activeProject?.workspaceRoot
                 : undefined,
           },
           event,

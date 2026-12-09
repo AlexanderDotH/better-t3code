@@ -1,14 +1,12 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 
-import { readMcpProviderSession } from "../mcp/McpProviderSession.ts";
 import { isDeepPlanToolForPhase } from "../mcp/toolkits/deep-plan/toolNames.ts";
 
-export function deepPlanContextForThread(threadId: ThreadId) {
-  const session = readMcpProviderSession(threadId);
-  return session?.capabilities.has("deep-plan") ? session.deepPlan : undefined;
+export function deepPlanContextForSession(session: McpProviderSessionConfig | undefined) {
+  return session?.capabilities?.has("deep-plan") ? session.deepPlan : undefined;
 }
 
-export function isBoundDeepPlanTool(threadId: ThreadId, toolName: string): boolean {
-  const context = deepPlanContextForThread(threadId);
+export function isBoundDeepPlanTool(session: McpProviderSessionConfig | undefined, toolName: string) {
+  const context = deepPlanContextForSession(session);
   return context !== undefined && isDeepPlanToolForPhase(context.phase, toolName);
 }

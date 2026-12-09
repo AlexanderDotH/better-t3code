@@ -17,7 +17,7 @@ import * as Stream from "effect/Stream";
 
 import { ProviderAdapterRequestError, ProviderAdapterValidationError } from "./Errors.ts";
 import { DEEP_PLAN_PROVIDER_SUPPORT } from "./DeepPlanSupport.ts";
-import { deepPlanContextForThread } from "./DeepPlanToolContext.ts";
+import { deepPlanContextForSession } from "./DeepPlanToolContext.ts";
 import type { DeepPlanInstructionContext } from "./DeepPlanInstructions.ts";
 import {
   makeNativeProviderAdapter,
@@ -520,6 +520,7 @@ export function makeChatGptAdapter(
     prepareTurn: Effect.fn("ChatGptAdapter.prepareTurn")(function* ({
       input,
       session,
+      mcpSession,
       readAttachment,
     }) {
       yield* requireAuthenticated;
@@ -612,7 +613,7 @@ export function makeChatGptAdapter(
         toolDeclarations: declarations,
         protocol: {
           instructions: systemInstructions({
-            deepPlan: session.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
+            deepPlan: session.fetchWorker ? undefined : deepPlanContextForSession(mcpSession),
             cwd: session.cwd,
             sandboxMode: session.sandboxMode,
             interactionMode: input.interactionMode,

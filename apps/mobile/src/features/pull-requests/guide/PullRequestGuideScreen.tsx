@@ -1,20 +1,15 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { Toolbar } from "../../../components/ui/Toolbar";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { FileDiffMetadata } from "@pierre/diffs";
-import {
-  StackActions,
-  useNavigation,
-  useFocusEffect,
-  type StaticScreenProps,
-} from "@react-navigation/native";
-import { useCallback, useEffect } from "react";
-import type { PullRequestReviewGuideExcerpt } from "@t3tools/contracts";
-import { Platform, Pressable, View } from "react-native";
-import { AndroidScreenHeader } from "../../../components/ui/AndroidScreenHeader";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
+import { useEffect } from "react";
+import { Pressable, View } from "react-native";
+import { AppBar } from "../../../components/ui/AppBar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   letterStopNotes,
+  reviewGuideState,
   stepTourPosition,
   stopFilePaths,
   excerptRows,
@@ -25,16 +20,11 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { GuideOutline } from "./GuideOutline";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { ScreenScrollView } from "../../../components/ui/ScreenScrollView";
-import { Menu } from "../../../components/ui/Menu";
-import { IconButton } from "../../../components/ui/IconButton";
-import { Button } from "../../../components/ui/Button";
 import { useAppearancePreferences } from "../../settings/appearance/AppearancePreferencesProvider";
-import { NativeStackScreenOptions } from "../../../native/StackHeader";
 import { PullRequestCardGroup, PullRequestCardRow } from "../PullRequestControls";
 import { PullRequestMarkdown, PullRequestMarkdownRepository } from "../PullRequestMarkdown";
 import { usePullRequestDiff, type PullRequestParams } from "../usePullRequestDiff";
 import { ReviewGuideExcerpt } from "./ReviewGuideExcerpt";
-import { reviewGuideState } from "./reviewGuideState";
 import { GuideNotice } from "./GuideNotice";
 import Animated from "react-native-reanimated";
 import { PR_ROW_ENTER, PR_ROW_EXIT, PR_ROW_LAYOUT } from "../pullRequestAnimations";
@@ -56,11 +46,11 @@ export type GuideStopParams = PullRequestParams & {
 };
 
 const attentionLabels = {
-  tradeoff: "A tradeoff to weigh",
-  contract: "A contract to check",
-  product: "A product call",
-  risk: "A risk to judge",
-  accessibility: "An accessibility call",
+  tradeoff: msg("A tradeoff to weigh"),
+  contract: msg("A contract to check"),
+  product: msg("A product call"),
+  risk: msg("A risk to judge"),
+  accessibility: msg("An accessibility call"),
 };
 
 export function PullRequestGuideContent({
@@ -78,7 +68,9 @@ export function PullRequestGuideContent({
   return (
     <Animated.View layout={PR_ROW_LAYOUT} className="w-full max-w-[760px] self-center">
       {!state.enabled ? (
-        <Text>{translator.message("mobile.ui.reviewGuidesAreDisabledForThisServer")}</Text>
+        <Text>
+          <T>Review guides are disabled for this server.</T>
+        </Text>
       ) : (
         <>
           <GuideNotice state={state} />
@@ -120,6 +112,8 @@ export function PullRequestGuideContent({
 export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideStopParams>) {
   const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
   const state = useReviewGuide(route.params);
   const detail = useEnvironmentQuery(composerPullRequests.detail(pullRequestTarget(route.params)));
   const permissions = usePullRequestPermissions(route.params, detail.data);
@@ -199,55 +193,25 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
   };
   return (
     <View className="flex-1 bg-screen">
-      <NativeStackScreenOptions
-        options={{
-          title: `Stop ${route.params.position + 1}`,
-          headerTitle: `Stop ${route.params.position + 1} of ${guide?.stops.length ?? "…"}`,
-        }}
+      <AppBar
+        title={gt`Stop ${{ position: route.params.position + 1 }} of ${{ total: guide?.stops.length ?? "…" }}`}
+        onBack={() => navigation.goBack()}
+        menus={[
+          {
+            title: gt`Guide options`,
+            icon: "ellipsis",
+            items: [
+              {
+                id: "word-wrap",
+                title: gt`Word wrap`,
+                icon: "text.alignleft",
+                selected: appearance.codeWordBreak,
+                onPress: () => setCodeWordBreak(!appearance.codeWordBreak),
+              },
+            ],
+          },
+        ]}
       />
-      {Platform.OS === "android" ? (
-        <AndroidScreenHeader
-          title={`Stop ${route.params.position + 1}`}
-          onBack={() => navigation.goBack()}
-          trailing={
-            <Menu
-              actions={[
-                {
-                  id: "word-wrap",
-                  title: translator.message("settings.application.title.wordWrap"),
-                  image: "text.alignleft",
-                  state: appearance.codeWordBreak ? "on" : "off",
-                },
-              ]}
-              onPressAction={() => setCodeWordBreak(!appearance.codeWordBreak)}
-            >
-              <View pointerEvents="none">
-                <IconButton
-                  icon="ellipsis"
-                  accessibilityLabel={translator.message("mobile.ui.guideOptions")}
-                />
-              </View>
-            </Menu>
-          }
-        />
-      ) : null}
-      <Toolbar placement="right">
-        <Toolbar.Menu
-          title={translator.message("mobile.ui.guideOptions")}
-          accessibilityLabel={translator.message("mobile.ui.guideOptions")}
-          icon="ellipsis"
-        >
-          <Toolbar.MenuAction
-            icon="text.alignleft"
-            isOn={appearance.codeWordBreak}
-            onPress={() => setCodeWordBreak(!appearance.codeWordBreak)}
-          >
-            <Toolbar.Label>
-              {translator.message("settings.application.title.wordWrap")}
-            </Toolbar.Label>
-          </Toolbar.MenuAction>
-        </Toolbar.Menu>
-      </Toolbar>
       <PullRequestMarkdownRepository params={route.params} changeRequest={detail.data}>
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -255,11 +219,15 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
         >
           <View className="w-full max-w-[760px] self-center gap-5">
             {!state.enabled ? (
-              <Text>{translator.message("mobile.ui.reviewGuidesAreDisabledForThisServer")}</Text>
+              <Text>
+                <T>Review guides are disabled for this server.</T>
+              </Text>
             ) : changedGuide ? (
-              <Text>{translator.message("mobile.ui.thisGuideWasRewrittenGoBackTo")}</Text>
+              <Text>
+                <T>This guide was rewritten. Go back to start the new tour.</T>
+              </Text>
             ) : !stop ? (
-              <Text>{state.error ?? translator.message("mobile.ui.loadingStop")}</Text>
+              <Text>{state.error ?? gt`Loading stop…`}</Text>
             ) : (
               <>
                 <GuideNotice state={state} />
@@ -300,7 +268,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                     <View className="flex-row items-center gap-2">
                       <SymbolView name="eye" size={17} tintColorClassName="accent-icon-muted" />
                       <Text className="text-sm font-t3-semibold">
-                        {attentionLabels[stop.attention.kind]}
+                        {m(attentionLabels[stop.attention.kind])}
                       </Text>
                     </View>
                     <PullRequestMarkdown lineBreaks={false} markdown={stop.attention.note} />
@@ -308,7 +276,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                 ) : null}
                 {stale ? (
                   <Text className="text-sm text-foreground-muted">
-                    {translator.message("mobile.ui.excerptsAreHiddenUntilTheGuideIs")}
+                    <T>Excerpts are hidden until the guide is rewritten for the current head.</T>
                   </Text>
                 ) : (
                   stop.excerpts.map((excerpt) => (
@@ -361,7 +329,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                 {notes.length ? (
                   <View className="gap-4">
                     <Text className="font-t3-semibold">
-                      {translator.message("mobile.ui.notesOnThisStop")}
+                      <T>Notes on this stop</T>
                     </Text>
                     {notes.map(({ marker, note }) => (
                       <View key={marker} className="flex-row gap-3">
@@ -401,7 +369,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                 {stop.questions.length ? (
                   <View className="gap-3">
                     <Text className="font-t3-semibold">
-                      {translator.message("mobile.ui.questionsToConsider")}
+                      <T>Questions to consider</T>
                     </Text>
                     {stop.questions.map((question) => (
                       <View key={question} className="gap-1">
@@ -422,42 +390,41 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                   accessibilityRole="button"
                   accessibilityLabel={
                     guide && position < guide.stops.length - 1
-                      ? translator.message("mobile.ui.nextStop")
+                      ? gt`Next stop`
                       : canReview
-                        ? translator.message("mobile.ui.finishReview")
-                        : translator.message("mobile.ui.finishTour")
+                        ? gt`Finish review`
+                        : gt`Finish tour`
                   }
                   className="mt-2 flex-row items-center gap-4 border-t border-border-subtle pt-5 pb-2 active:opacity-60"
-                  onPress={() => {
-                    progress.markRead(position, true);
-                    if (guide && position < guide.stops.length - 1) {
-                      progress.open(position + 1);
-                      navigation.dispatch(
-                        StackActions.push("PullRequestGuideStop", {
-                          ...route.params,
-                          position: stepTourPosition(position, 1, guide.stops.length),
-                        }),
-                      );
-                    } else if (canReview)
-                      navigation.navigate("PullRequestReview", {
-                        ...route.params,
-                        mode: "review",
-                      });
-                    else navigation.dispatch(StackActions.popTo("PullRequest", route.params));
-                  }}
+                  onPress={() =>
+                    guide && position < guide.stops.length - 1
+                      ? navigation.dispatch(
+                          StackActions.push("PullRequestGuideStop", {
+                            ...route.params,
+                            position: stepTourPosition(position, 1, guide.stops.length),
+                          }),
+                        )
+                      : canReview
+                        ? navigation.navigate("PullRequestReview", {
+                            ...route.params,
+                            mode: "review",
+                            reviewedHeadSha: route.params.guideHeadSha,
+                          })
+                        : navigation.dispatch(StackActions.popTo("PullRequest", route.params))
+                  }
                 >
                   <View className="min-w-0 flex-1 gap-1">
                     <Text className="text-xs text-foreground-muted">
                       {guide && position < guide.stops.length - 1
-                        ? `Next · ${position + 2} of ${guide.stops.length}`
-                        : translator.message("mobile.ui.endOfGuide")}
+                        ? gt`Next · ${{ position: position + 2 }} of ${{ total: guide.stops.length }}`
+                        : gt`End of guide`}
                     </Text>
                     <Text className="text-base font-t3-semibold">
                       {guide && position < guide.stops.length - 1
                         ? guide.stops[position + 1]?.title
                         : canReview
-                          ? translator.message("mobile.ui.finishReview")
-                          : translator.message("mobile.ui.finishTour")}
+                          ? gt`Finish review`
+                          : gt`Finish tour`}
                     </Text>
                   </View>
                   <View className="h-11 w-11 items-center justify-center rounded-full bg-foreground">

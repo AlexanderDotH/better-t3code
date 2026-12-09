@@ -78,6 +78,13 @@ describe("ElectronMediaPermissions", () => {
           assert.equal(askForMediaAccessMock.mock.calls.length, 0);
           const handler = setPermissionRequestHandlerMock.mock.calls[0]?.[0];
           assert.isFunction(handler);
+          const externalCallback = vi.fn();
+          handler(focusedWebContents, "openExternal", externalCallback, {
+            isMainFrame: false,
+            requestingUrl: "t3code://app/api/assets/token/page.html",
+          });
+          assert.deepEqual(externalCallback.mock.calls, [[false]]);
+          assert.equal(askForMediaAccessMock.mock.calls.length, 0);
 
           const callback = vi.fn();
           handler(focusedWebContents, "media", callback, {

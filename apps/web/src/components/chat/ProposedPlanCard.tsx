@@ -1,12 +1,14 @@
+import type { DeepPlanRun } from "@t3tools/contracts";
+import type { CSSProperties } from "react";
 import { DeepPlanChecklist } from "./DeepPlanProgress";
 import { formatDeepPlanForDisplay } from "@t3tools/client-runtime/deep-planning";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import type { DeepPlanRun } from "@t3tools/contracts";
 import { useChatVisualMode } from "../../chatVisualModeSync";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
-import { memo, useState, useId, type CSSProperties, type ReactNode } from "react";
-import { ChatSizeMotion } from "./ChatSizeMotion";
-import { useBetterT3DeviceFeature } from "../../hooks/useBetterT3Feature";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { memo, useState, useId, type ComponentProps } from "react";
+import { AssistantCitationSource } from "./AssistantCitationSource";
 import { findRevealRef } from "./markdownFindContext";
 import {
   isAtomCommandInterrupted,
@@ -52,28 +54,33 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   cwd,
   workspaceRoot,
   findActive = false,
+  citationSource,
   deepPlan,
-  actions,
-  variant = "plan",
 }: {
   planMarkdown: string;
+  deepPlan?: DeepPlanRun | undefined;
   environmentId: EnvironmentId;
   threadRef?: ScopedThreadRef | undefined;
   cwd: string | undefined;
   workspaceRoot: string | undefined;
   findActive?: boolean;
-  deepPlan?: DeepPlanRun;
-  /** Icon actions shown before the plan menu, such as forking from this plan. */
-  actions?: ReactNode;
-  variant?: "plan" | "deep-plan";
+  citationSource?: Omit<ComponentProps<typeof AssistantCitationSource>, "children">;
 }) {
-  const translator = useInterfaceTranslator();
-  const translate = translator.message;
-  const better = useChatVisualMode() === "better-t3";
-  const isDeepPlan = variant === "deep-plan" || Boolean(deepPlan);
-  const classicBubbleOnly = useBetterT3DeviceFeature("chat.classicBubbleOnly");
-  const accentedPlanBubble = better || isDeepPlan || classicBubbleOnly;
+  const gt = useGT();
+  const messages = useMessages();
   const [expanded, setExpanded] = useState(false);
+  const expandKey =
+    citationSource?.request?.citation.messageId === citationSource?.messageId
+      ? (citationSource?.request?.key ?? null)
+      : null;
+  // A row remounted after its jump landed must not reopen a plan the user collapsed.
+  const [lastExpandKey, setLastExpandKey] = useState<string | null>(() =>
+    citationSource?.request?.activationRef.current.scrolled ? expandKey : null,
+  );
+  if (expandKey !== lastExpandKey) {
+    setLastExpandKey(expandKey);
+    if (expandKey !== null) setExpanded(true);
+  }
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
   const [isSaveDialogOpen, setIsSaveDialogOpen] = useState(false);
   const [lastSavePath, setLastSavePath] = useState("");
@@ -82,27 +89,28 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
     reportFailure: false,
   });
   const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: "plan",
+    target: {
+      target: "plan",
+      unavailableMessage: msg("Clipboard API is unavailable while copying plan."),
+      failureMessage: msg("Failed to copy plan to the clipboard."),
+    },
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: translate("chat.plan.copyFailed"),
-          description: error instanceof Error ? error.message : translate("chat.plan.copyError"),
+          title: gt`Could not copy plan`,
+          description:
+            error instanceof Error ? error.message : gt`An error occurred while copying.`,
         }),
       );
     },
   });
-  const title =
-    deepPlan?.plan?.goal ?? proposedPlanTitle(planMarkdown) ?? translate("chat.agent.proposedPlan");
-  const bodyMarkdown = deepPlan?.plan
-    ? formatDeepPlanForDisplay(deepPlan, translator, { includeImplementation: false })
-    : planMarkdown;
-  const lineCount = bodyMarkdown.split("\n").length;
-  const canCollapse = bodyMarkdown.length > 900 || lineCount > 20;
-  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(bodyMarkdown);
+  const title = proposedPlanTitle(planMarkdown) ?? gt`Proposed plan`;
+  const lineCount = planMarkdown.split(/\r\n?|\n/).length;
+  const canCollapse = planMarkdown.length > 900 || lineCount > 20;
+  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
   const collapsedPreview = canCollapse
-    ? buildCollapsedProposedPlanPreviewMarkdown(bodyMarkdown, { maxLines: 10 })
+    ? buildCollapsedProposedPlanPreviewMarkdown(planMarkdown, { maxLines: 10 }, messages)
     : null;
   const isCollapsed = canCollapse && !expanded;
   // Mount clipped plans during find to count hidden matches without revealing them.
@@ -125,8 +133,8 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: translate("chat.plan.workspaceUnavailable"),
-          description: translate("chat.plan.workspaceUnavailableDescription"),
+          title: gt`Workspace path is unavailable`,
+          description: gt`This thread does not have a workspace path to save into.`,
         }),
       );
       return;
@@ -142,7 +150,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
     if (!relativePath) {
       toastManager.add({
         type: "warning",
-        title: translate("chat.plan.enterWorkspacePath"),
+        title: gt`Enter a workspace path`,
       });
       return;
     }
@@ -163,7 +171,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
         setIsSaveDialogOpen(false);
         toastManager.add({
           type: "success",
-          title: translate("chat.plan.saved"),
+          title: gt`Plan saved to workspace`,
           description: result.value.relativePath,
         });
         return;
@@ -173,8 +181,9 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: translate("chat.plan.saveFailed"),
-            description: error instanceof Error ? error.message : translate("chat.plan.saveError"),
+            title: gt`Could not save plan`,
+            description:
+              error instanceof Error ? error.message : gt`An error occurred while saving.`,
           }),
         );
       }
@@ -182,87 +191,54 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   };
 
   return (
-    <div
-      data-plan-kind={isDeepPlan ? "deep-plan" : "plan"}
-      data-chat-tone={better ? (isDeepPlan ? "warning" : "info") : undefined}
-      className={cn(
-        "rounded-2xl border p-4 sm:p-5",
-        accentedPlanBubble ? "border-primary/35 bg-primary/10" : "border-border/80 bg-card/70",
-        better && "better-chat-bubble better-chat-status better-chat-plan",
-      )}
-      style={isDeepPlan ? DEEP_PLAN_ACCENT : undefined}
-    >
-      <ChatSizeMotion>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Badge
-              variant={accentedPlanBubble ? "label" : "secondary"}
-              style={accentedPlanBubble ? PLAN_BADGE_ACCENT : undefined}
-            >
-              {translate(isDeepPlan ? "chat.deepPlan.label" : "chat.plan.label")}
-            </Badge>
-            <h3
-              data-thread-find-text="true"
-              className={cn(
-                "truncate text-sm font-medium",
-                accentedPlanBubble ? "text-primary" : "text-foreground",
-              )}
-            >
-              {title}
-            </h3>
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            {actions}
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={translate("chat.plan.actions")}
-                    size="icon-xs"
-                    variant="outline"
-                  />
-                }
-              >
-                <EllipsisIcon aria-hidden="true" className="size-4" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem onClick={handleCopyPlan}>
-                  {isCopied
-                    ? translate("chat.plan.copied")
-                    : translate("chat.composer.copyClipboard")}
-                </MenuItem>
-                <MenuItem onClick={handleDownload}>
-                  {translate("chat.plan.downloadMarkdown")}
-                </MenuItem>
-                <MenuItem
-                  onClick={openSaveDialog}
-                  disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
-                >
-                  {translate("chat.plan.saveWorkspace")}
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          </div>
+    <div className="rounded-2xl border border-border/80 bg-card/70 p-4 sm:p-5" style={deepPlan ? DEEP_PLAN_ACCENT : undefined}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Badge variant="secondary">{deepPlan ? gt`Deep Plan` : gt({ context: "badge, noun" })`Plan`}</Badge>
+          <h3 data-thread-find-text="true" className="truncate text-sm font-medium text-foreground">
+            {title}
+          </h3>
         </div>
-        <div className="mt-4">
-          <div
-            ref={revealRef}
-            className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
-            // A mask fades into any card tint, including the accented and Better T3 bubbles.
-            style={isCollapsed ? COLLAPSED_PLAN_FADE : undefined}
-            data-thread-find-text="true"
-            data-thread-find-fold={isCollapsed ? "" : undefined}
+        <Menu>
+          <MenuTrigger
+            render={<Button aria-label={gt`Plan actions`} size="icon-xs" variant="outline" />}
           >
-            {showPreview ? (
-              <ChatMarkdown
-                text={collapsedPreview ?? ""}
-                cwd={cwd}
-                environmentId={environmentId}
-                threadRef={threadRef}
-                isStreaming={false}
-                headingLevelOffset={3}
-              />
-            ) : (
+            <EllipsisIcon aria-hidden="true" className="size-4" />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={handleCopyPlan}>
+              {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
+            </MenuItem>
+            <MenuItem onClick={handleDownload}>
+              <T>Download as markdown</T>
+            </MenuItem>
+            <MenuItem
+              onClick={openSaveDialog}
+              disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+            >
+              <T>Save to workspace</T>
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
+      <div className="mt-4">
+        <div
+          ref={revealRef}
+          className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
+          data-thread-find-text="true"
+          data-thread-find-fold={isCollapsed ? "" : undefined}
+        >
+          {showPreview ? (
+            <ChatMarkdown
+              text={collapsedPreview ?? ""}
+              cwd={cwd}
+              environmentId={environmentId}
+              threadRef={threadRef}
+              isStreaming={false}
+              headingLevelOffset={3}
+            />
+          ) : citationSource ? (
+            <AssistantCitationSource {...citationSource}>
               <ChatMarkdown
                 text={displayedPlanMarkdown}
                 cwd={cwd}
@@ -271,30 +247,31 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
                 isStreaming={false}
                 headingLevelOffset={3}
               />
-            )}
-          </div>
-          {canCollapse ? (
-            <div className="mt-4 flex justify-center">
-              <Button
-                size="sm"
-                variant="outline"
-                data-scroll-anchor-ignore
-                onClick={() => setExpanded((value) => !value)}
-              >
-                {expanded ? translate("chat.plan.collapse") : translate("chat.plan.expand")}
-              </Button>
-            </div>
+            </AssistantCitationSource>
+          ) : (
+            <ChatMarkdown
+              text={displayedPlanMarkdown}
+              cwd={cwd}
+              environmentId={environmentId}
+              threadRef={threadRef}
+              isStreaming={false}
+              headingLevelOffset={3}
+            />
+          )}
+          {isCollapsed ? (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
           ) : null}
         </div>
-
-        {deepPlan?.plan ? (
-          <div className="mt-4 border-t border-primary/20 pt-3">
-            <DeepPlanChecklist
-              run={deepPlan}
-              environmentId={environmentId}
-              threadId={threadRef?.threadId ?? deepPlan.threadId}
-              placement="plan"
-            />
+        {canCollapse ? (
+          <div className="mt-4 flex justify-center">
+            <Button
+              size="sm"
+              variant="outline"
+              data-scroll-anchor-ignore
+              onClick={() => setExpanded((value) => !value)}
+            >
+              {expanded ? gt`Collapse plan` : gt`Expand plan`}
+            </Button>
           </div>
         ) : null}
         <Dialog
@@ -317,7 +294,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             />
           </DialogPopup>
         </Dialog>
-      </ChatSizeMotion>
+      </div>
     </div>
   );
 });
@@ -352,23 +329,41 @@ function SavePlanToWorkspaceForm({
   onCancel: () => void;
   onSave: (path: string) => void;
 }) {
-  const translate = useInterfaceTranslator().message;
+  const gt = useGT();
   const [savePath, setSavePath] = useState(initialPath);
   const savePathInputId = useId();
   return (
-    <>
+    <form
+      className="flex min-h-0 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canWriteFiles && !saving) onSave(savePath);
+      }}
+    >
       <DialogHeader>
-        <DialogTitle>{translate("chat.plan.saveTitle")}</DialogTitle>
+        <DialogTitle>
+          <T>Save plan to workspace</T>
+        </DialogTitle>
         <DialogDescription>
-          {translate("chat.plan.relativePath", {
-            workspace: workspaceRoot ?? translate("chat.plan.workspace"),
-          })}
+          {workspaceRoot !== undefined ? (
+            <T>
+              Enter a path relative to{" "}
+              <code>
+                <Var>{workspaceRoot}</Var>
+              </code>
+              .
+            </T>
+          ) : (
+            <T>
+              Enter a path relative to <code>the workspace</code>.
+            </T>
+          )}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <label htmlFor={savePathInputId} className="grid gap-1.5">
           <span className="text-xs font-medium text-foreground">
-            {translate("chat.plan.workspacePath")}
+            <T>Workspace path</T>
           </span>
           <Input
             id={savePathInputId}
@@ -382,12 +377,12 @@ function SavePlanToWorkspaceForm({
       </DialogPanel>
       <DialogFooter>
         <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}>
-          {translate("common.cancel")}
+          <T>Cancel</T>
         </Button>
-        <Button size="sm" onClick={() => onSave(savePath)} disabled={!canWriteFiles || saving}>
-          {saving ? translate("chat.plan.saving") : translate("chat.plan.save")}
+        <Button type="submit" size="sm" disabled={!canWriteFiles || saving}>
+          {saving ? gt`Saving...` : gt`Save`}
         </Button>
       </DialogFooter>
-    </>
+    </form>
   );
 }

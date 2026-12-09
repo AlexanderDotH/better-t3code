@@ -6,6 +6,7 @@ import {
   type ProjectThreadPreviewCount,
 } from "@t3tools/contracts";
 import { resolveChatPresentation } from "@t3tools/client-runtime/chat-presentation";
+import { resolveInterfaceLocale } from "@t3tools/shared/interfaceLanguage";
 import { useChatVisualModeSync } from "../../../state/use-chat-visual-mode-sync";
 import { useProjectThreadPreviewSync } from "../../../state/use-project-thread-preview-sync";
 import {
@@ -31,7 +32,7 @@ import {
   type AndroidNavigationStyle,
 } from "../../../lib/androidNavigationStyle";
 
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import { ScopedTheme, ScopedVariables, Uniwind } from "uniwind";
@@ -41,8 +42,18 @@ import {
   resolveAppearancePreferences,
   type ResolvedAppearance,
 } from "../../../lib/appearancePreferences";
+import {
+  MOBILE_FONT_FAMILIES,
+  MOBILE_MONO_FONT_FAMILIES,
+  resolveMobileFontId,
+  resolveMobileMonoFontId,
+  type MobileFontFamilies,
+  type MobileFontId,
+  type MobileMonoFontId,
+} from "../../../lib/fontFamilies";
 import { appAtomRegistry } from "../../../state/atom-registry";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../../state/preferences";
+import { mobilePreferencesAtom, saveMobilePreferences } from "../../../state/preferences";
+import { useAtomCommand } from "../../../state/use-atom-command";
 import type { Preferences } from "../../../persistence/mobile-preferences";
 import { applyMobileAppearanceContrast } from "./mobileAppearanceContrast";
 import { resolveMobileFontFamilies } from "./mobileFontPreferences";
@@ -71,7 +82,7 @@ import {
 } from "../../../lib/mobileThemeRuntime";
 
 interface AppearancePreferencesContextValue {
-  readonly fontFamilies: ReturnType<typeof resolveMobileFontFamilies>;
+  readonly fontFamilies: MobileFontFamilies & ReturnType<typeof resolveMobileFontFamilies>;
   readonly appearance: ResolvedAppearance & {
     readonly projectThreadPreviewCount: ProjectThreadPreviewCount;
   };
@@ -96,6 +107,11 @@ interface AppearancePreferencesContextValue {
   readonly setThemeIdForBothAppearances: (value: MobileThemeId) => void;
   readonly setThemeMode: (value: MobileThemeMode) => void;
   readonly setBaseFontSize: (value: number) => void;
+  readonly fontId: MobileFontId;
+  readonly setFontId: (value: MobileFontId) => void;
+  readonly monoFontId: MobileMonoFontId;
+  readonly monoFontFamily: string;
+  readonly setMonoFontId: (value: MobileMonoFontId) => void;
   readonly setTerminalFontSize: (value: number | null) => void;
   readonly setCodeFontSize: (value: number | null) => void;
   readonly setCodeWordBreak: (value: boolean) => void;
@@ -180,6 +196,8 @@ export function resolveThemeAppearance(stored: Preferences | null): MobileThemeA
 function runtimeStateFor(stored: Preferences | null): MobileThemeRuntimeState {
   return {
     baseFontSize: resolveAppearancePreferences(stored).baseFontSize,
+    fontId: resolveMobileFontId(stored?.fontId),
+    monoFontId: resolveMobileMonoFontId(stored?.monoFontId),
     themeMode: normalizeMobileThemeMode(stored?.themeMode),
     themeAppearance: resolveThemeAppearance(stored),
   };
@@ -191,6 +209,8 @@ const themeRuntimeStateAtom = Atom.make((get) =>
   Atom.withEquality(
     (left: MobileThemeRuntimeState, right: MobileThemeRuntimeState) =>
       left.baseFontSize === right.baseFontSize &&
+      left.fontId === right.fontId &&
+      left.monoFontId === right.monoFontId &&
       left.themeMode === right.themeMode &&
       left.themeAppearance === right.themeAppearance,
   ),
@@ -239,16 +259,23 @@ export function installAppearanceRuntime(): () => void {
 
 export function AppearancePreferencesProvider(props: { readonly children: ReactNode }) {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const savePreferences = useAtomCommand(saveMobilePreferences);
+  const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
+  const storedPreferences = storedPreferencesOf(preferencesResult);
   const chatVisualModeSync = useChatVisualModeSync();
   const projectThreadPreviewSync = useProjectThreadPreviewSync();
-  const interfaceLanguage = useInterfaceLanguageSync();
-  const systemColorScheme = useColorScheme() === "dark" ? "dark" : "light";
+  const synchronizedLanguage = useInterfaceLanguageSync();
+  const language = storedPreferences?.language;
+  const interfaceLanguage = useMemo(() => {
+    if (language === undefined || language === "system") return synchronizedLanguage;
+    const supported = language === "en" || language === "de" || language === "fr";
+    return {
+      ...synchronizedLanguage,
+      ...resolveInterfaceLocale(supported ? language : "en", []),
+    };
+  }, [language, synchronizedLanguage]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Route options and helpers outside React read the language from this module.
   useLayoutEffect(() => setCurrentInterfaceLocale(interfaceLanguage), [interfaceLanguage]);
-  const storedPreferences = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value
-    : null;
   const [reducedMotion, setReducedMotion] = useState(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the native reduced-motion preference in sync while this provider is mounted.
   useEffect(() => {
@@ -304,10 +331,23 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     systemColorPalettes,
     storedPreferences?.appearanceContrast,
   );
-  const fontFamilies = useMemo(
-    () => resolveMobileFontFamilies(storedPreferences, Platform.OS),
-    [storedPreferences],
-  );
+  const fontId = resolveMobileFontId(storedPreferences?.fontId);
+  const monoFontId = resolveMobileMonoFontId(storedPreferences?.monoFontId);
+  const fontFamilies = useMemo(() => {
+    const legacy = resolveMobileFontFamilies(storedPreferences, Platform.OS);
+    const standard = MOBILE_FONT_FAMILIES[fontId];
+    const sans = storedPreferences?.fontFamilySans ? legacy.sans : standard.regular;
+    const mono = MOBILE_MONO_FONT_FAMILIES[monoFontId];
+    return {
+      regular: sans,
+      sans,
+      medium: storedPreferences?.fontFamilySans ? legacy.medium : standard.medium,
+      bold: storedPreferences?.fontFamilySans ? legacy.bold : standard.bold,
+      composer: storedPreferences?.fontFamilyComposer ? legacy.composer : sans,
+      code: storedPreferences?.fontFamilyCode ? legacy.code : mono,
+      terminal: storedPreferences?.fontFamilyTerminal ? legacy.terminal : mono,
+    };
+  }, [fontId, monoFontId, storedPreferences]);
   const fontVariables = useMemo(
     () => ({
       "--font-sans": fontFamilies.sans,
@@ -326,11 +366,13 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   );
   const isReady = AsyncResult.isSuccess(preferencesResult);
   const updatePreferences = (patch: Partial<Preferences>) => {
-    startTransition(() => savePreferences(patch));
+    startTransition(() => {
+      void savePreferences(patch);
+    });
   };
 
   const updateThemePreferences = (patch: Partial<Preferences>) => {
-    savePreferences(patch);
+    void savePreferences(patch);
   };
 
   const setThemeIdForAppearance = (appearance: MobileThemeAppearance, value: MobileThemeId) => {
@@ -379,6 +421,16 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
     updatePreferences({ baseFontSize: value });
   };
 
+  const setFontId = (value: MobileFontId) => {
+    applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
+    updatePreferences({ fontId: value });
+  };
+
+  const setMonoFontId = (value: MobileMonoFontId) => {
+    applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
+    updatePreferences({ monoFontId: value });
+  };
+
   const setTerminalFontSize = (value: number | null) => {
     updatePreferences({ terminalFontSize: value });
   };
@@ -397,7 +449,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
 
   const setPresentationMotion = useCallback(
     (value: boolean) => {
-      savePreferences({
+      void savePreferences({
         transform: (current) => ({
           betterT3Device: {
             ...(current.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1),
@@ -429,6 +481,11 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      setFontId,
+      monoFontId,
+      monoFontFamily: fontFamilies.code,
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,
@@ -479,6 +536,10 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       setThemeIdForBothAppearances,
       setThemeMode,
       setBaseFontSize,
+      fontId,
+      setFontId,
+      monoFontId,
+      setMonoFontId,
       setTerminalFontSize,
       setCodeFontSize,
       setCodeWordBreak,

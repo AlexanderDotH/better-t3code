@@ -13,6 +13,8 @@ import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import {
@@ -79,7 +81,6 @@ function traitsInput(
     models,
     model: "fusion",
     modelOptions,
-    planModeEnabled: false,
     onModelOptionsChange,
   };
 }

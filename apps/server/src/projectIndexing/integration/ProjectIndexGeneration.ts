@@ -7,7 +7,7 @@ import {
   ThreadId,
   type OrchestrationV2AppThread,
 } from "@t3tools/contracts";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -55,7 +55,7 @@ function generationInstruction(input: ProjectIndexGenerationInput): string {
 export const makeProjectIndexGenerator = Effect.gen(function* () {
   const adapters = yield* ProviderAdapterRegistryV2;
   const registry = yield* ProviderRegistry;
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
   const governor = Option.getOrUndefined(yield* Effect.serviceOption(SubagentResourceGovernor));
   return Effect.fn("ProjectIndexGeneration.generate")(function* (
     input: ProjectIndexGenerationInput,
@@ -78,7 +78,7 @@ export const makeProjectIndexGenerator = Effect.gen(function* () {
           catch: (error) =>
             isProjectIndexModelError(error) ? error : generationError("Invalid analysis context."),
         });
-        const id = yield* crypto.randomUUIDv4();
+        const id = yield* random.uuidV4();
         const threadId = ThreadId.make(`${PROJECT_INDEX_THREAD_PREFIX}${id}`);
         if (governor !== undefined) {
           const admitted = yield* governor.awaitAdmission({

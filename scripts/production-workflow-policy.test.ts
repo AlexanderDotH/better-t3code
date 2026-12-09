@@ -19,6 +19,10 @@ describe("fork automation policy", () => {
       "mobile-android-apk.yml",
       "mobile-eas-preview.yml",
       "mobile-eas-preview-fork.yml",
+      "mobile-eas-preview-build.yml",
+      "mobile-eas-production-build.yml",
+      "mobile-nitro-cd.yml",
+      "mobile-dev-client.yml",
       "mobile-showcase-screenshots.yml",
       "relay-preview.yml",
       "relay-preview-cleanup.yml",
@@ -77,7 +81,8 @@ describe("fork automation policy", () => {
       "mobile-fingerprint-check.yml",
       "web-preview.yml",
     ]) {
-      for (const job of Object.values(readWorkflow(name).jobs) as Array<{ "runs-on": string }>) {
+      for (const job of Object.values(readWorkflow(name).jobs) as Array<{ "runs-on"?: string; uses?: string }>) {
+        if (job.uses) continue;
         expect(job["runs-on"]).toBe("ubuntu-24.04");
       }
     }

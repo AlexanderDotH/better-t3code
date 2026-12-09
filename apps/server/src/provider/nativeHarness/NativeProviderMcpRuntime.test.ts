@@ -6,7 +6,6 @@ import {
   RuntimeSessionId,
   ThreadId,
 } from "@t3tools/contracts";
-import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { nativeProviderTestLayer } from "../testUtils/nativeProviderV2.ts";
@@ -28,7 +27,6 @@ it.layer(nativeProviderTestLayer)("Native V2 MCP runtime", (it) => {
     "fences inventory by runtime identity and applies configuration after active tool work settles",
     () =>
       Effect.gen(function* () {
-        const host = yield* ProviderHost;
         const threadId = ThreadId.make("mcp-thread");
         const instanceId = ProviderInstanceId.make("openai-work");
         const runtimeSessionId = RuntimeSessionId.make("v2-session");
@@ -38,7 +36,6 @@ it.layer(nativeProviderTestLayer)("Native V2 MCP runtime", (it) => {
         const controller = makeNativeProviderMcpRuntime({
           driver: ProviderDriverKind.make("openai"),
           instanceId,
-          host,
           configuration: {
             includeT3BuiltIn: false,
             resolveServers: () => Effect.succeed([server]),

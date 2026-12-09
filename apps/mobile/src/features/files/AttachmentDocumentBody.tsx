@@ -1,11 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
 import { EmptyState } from "../../components/ui/EmptyState";
+import { useContentTopInset } from "../../components/ui/useBarInset";
 import type { useAttachmentDocument } from "../../lib/attachmentDocument";
 import { HtmlRenderWebView } from "../threads/HtmlRenderWebView";
 import { AudioFilePreview } from "./AudioFilePreview";
 import { DelimitedFilePreview } from "./DelimitedFilePreview";
+import { EpubFilePreview } from "./EpubFilePreview";
 import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FilePreviewLoading, FilePreviewNotice } from "./FilePreviewFeedback";
 import { SourceFileSurface } from "./SourceFileSurface";
@@ -41,32 +44,34 @@ export function AttachmentDocumentBody(props: {
 }) {
   const translator = useMobileInterfaceTranslator();
   const { document } = props;
+  const gt = useGT();
+  const headerInset = useContentTopInset();
   if (document.error) {
     return (
       <View className="flex-1 items-center justify-center bg-sheet px-6">
         <EmptyState
-          title={translator.message("mobile.files.fileUnavailable")}
+          title={gt`File unavailable`}
           detail={document.error}
-          actionLabel={translator.message("cloud.action.tryAgain")}
+          actionLabel={gt`Try again`}
           onAction={document.retry}
         />
       </View>
     );
   }
   if (props.nativeViewer !== null && props.nativeViewer !== "unavailable") {
-    return <FilePreviewLoading message={translator.message("mobile.ui.openingInFileViewer")} />;
+    return <FilePreviewLoading message={gt`Opening in file viewer...`} />;
   }
   // ZIP text entries are read into memory and have no file URI.
   if (document.needsText ? !document.content : !document.uri) {
-    return <FilePreviewLoading message={translator.message("mobile.ui.loadingFile")} />;
+    return <FilePreviewLoading message={gt`Loading file...`} />;
   }
   if (document.needsText && document.content) {
     const { content, table } = document;
     return (
-      <View className="flex-1 bg-sheet">
+      <View className="flex-1 bg-sheet" style={{ paddingTop: content.truncated ? headerInset : 0 }}>
         {content.truncated ? (
-          <FilePreviewNotice title={translator.message("mobile.files.partialFile")}>
-            {translator.message("mobile.ui.previewLimitedToTheFirst1Mb")}
+          <FilePreviewNotice title={gt`Partial file`}>
+            {gt`Preview limited to the first 1 MB. Save or share the file to read it in full.`}
           </FilePreviewNotice>
         ) : null}
         {table && document.activeMode === "table" ? (
@@ -87,6 +92,8 @@ export function AttachmentDocumentBody(props: {
     );
   }
   if (!document.uri) return null;
+  if (document.kind === "epub")
+    return <EpubFilePreview key={document.uri} uri={document.uri} name={props.name} />;
   if (document.kind === "audio") {
     return <AudioFilePreview key={document.revision} uri={document.uri} onRetry={document.retry} />;
   }
@@ -100,9 +107,12 @@ export function AttachmentDocumentBody(props: {
   return (
     <View className="flex-1 items-center justify-center bg-sheet px-6">
       <EmptyState
-        title={translator.message("mobile.ui.noPreviewForThisFile")}
-        detail={props.nativeError ?? translator.message("mobile.ui.noAppOnThisDeviceCanShow")}
-        actionLabel={translator.message("cloud.action.tryAgain")}
+        title={gt`No preview for this file`}
+        detail={
+          props.nativeError ??
+          gt`No app on this device can show this format. Save or share it to open it elsewhere.`
+        }
+        actionLabel={gt`Try again`}
         onAction={props.onOpenNative}
       />
     </View>

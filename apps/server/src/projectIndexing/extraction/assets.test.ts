@@ -95,7 +95,10 @@ describe("project indexer filesystem assets", () => {
 
   it("selects the actual unpacked TypeScript native executable and rejects missing assets", async () => {
     const fixture = await archiveFixture();
-    await fixture.write("node_modules/typescript/package.json", '{ "name": "typescript" }');
+    await fixture.write(
+      "node_modules/@typescript/typescript-native-runtime/package.json",
+      '{ "name": "typescript" }',
+    );
     await fixture.write(
       "node_modules/@typescript/typescript-darwin-arm64/package.json",
       '{ "name": "@typescript/typescript-darwin-arm64" }',

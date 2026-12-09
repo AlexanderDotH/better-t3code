@@ -13,38 +13,12 @@ const testServer = { deps: { inline: ["@effect/vitest"] } };
 
 export default defineConfig({
   test: {
-    projects: [
-      {
-        test: {
-          name: "client-runtime",
-          server: testServer,
-          environment: "node",
-          include: ["src/**/*.test.ts"],
-          exclude: [...rendererTests, ...assetTests],
-          setupFiles,
-        },
-      },
-      {
-        test: {
-          name: "client-runtime-renderers",
-          server: testServer,
-          environment: "jsdom",
-          include: rendererTests,
-          setupFiles,
-          testTimeout: 15_000,
-        },
-      },
-      {
-        test: {
-          name: "client-runtime-assets",
-          server: testServer,
-          environment: "node",
-          include: assetTests,
-          setupFiles,
-          testTimeout: 30_000,
-          hookTimeout: 30_000,
-        },
-      },
+    environment: "node",
+    include: ["src/**/*.test.ts"],
+    setupFiles: [
+      "../shared/src/testing/longTempDir.ts",
+      "../shared/src/testing/providerEnv.ts",
+      "../shared/src/testing/gitEnv.ts",
     ],
   },
 });

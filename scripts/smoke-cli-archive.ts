@@ -97,13 +97,11 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
   }
   const contentDir = path.join(scratch, root);
   const executable = path.join(contentDir, platform === "win32" ? "t3.exe" : "t3");
-  const launcherName = platform === "win32" ? "service-launcher.exe" : "service-launcher";
-  const launcher = path.join(contentDir, launcherName);
   const bundledLibatomic = path.join(contentDir, "lib/libatomic.so.1");
   for (const required of [
     executable,
-    launcher,
     path.join(contentDir, "client/index.html"),
+    path.join(contentDir, "client/.vite/manifest.json"),
     ...(platform === "linux" ? [bundledLibatomic, `${bundledLibatomic}.LICENSE`] : []),
   ]) {
     if (!(yield* fs.exists(required))) {
@@ -114,20 +112,15 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     }
   }
 
-  // Relocate only the launcher, with no sibling native packages or Node on PATH.
-  // A missing state file must be its first failure, before any server is started.
-  const launcherDirectory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-launcher-smoke-" });
-  const isolatedLauncher = path.join(launcherDirectory, launcherName);
-  yield* fs.copyFile(launcher, isolatedLauncher);
-  if (platform !== "win32") yield* fs.chmod(isolatedLauncher, 0o755);
+  // The launcher shares the installed executable but must not start a child without service state.
   const launcherProbe = yield* runExecutable(
-    isolatedLauncher,
-    ["--base-dir", path.join(launcherDirectory, "missing-home")],
-    launcherDirectory,
+    executable,
+    ["__service-launcher", "--base-dir", path.join(scratch, "missing-launcher-home")],
+    contentDir,
   );
   if (launcherProbe.exitCode !== 1 || !launcherProbe.stderr.includes("service-state.json")) {
     return yield* new CliArchiveSmokeError({
-      step: "checking the standalone service launcher",
+      step: "checking the bundled service launcher",
       detail: `expected the missing-state diagnostic, received exit ${launcherProbe.exitCode}: ${launcherProbe.stderr}`,
     });
   }
@@ -153,6 +146,15 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     return yield* new CliArchiveSmokeError({
       step: "running --version",
       detail: `exit ${String(version.exitCode)}\n${version.stdout}${version.stderr}`,
+    });
+  }
+
+  // The service launcher loads outside the embedded CLI; without T3CODE_HOME it exits right away.
+  const launcher = yield* runExecutable(executable, ["__service-launcher"], contentDir);
+  if (launcher.exitCode !== 1 || !launcher.stderr.includes("T3CODE_HOME is required")) {
+    return yield* new CliArchiveSmokeError({
+      step: "running __service-launcher",
+      detail: `exit ${String(launcher.exitCode)}\n${launcher.stdout}${launcher.stderr}`,
     });
   }
 
@@ -212,7 +214,9 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
       detail: `no 200 from / within 30s\n${stdout}${stderr}`,
     });
   }
-  yield* Effect.log(`[cli-smoke] ${root}: --version passed and serve answered on ${String(port)}.`);
+  yield* Effect.log(
+    `[cli-smoke] ${root}: --version and __service-launcher passed, and serve answered on ${String(port)}.`,
+  );
 });
 
 const command = Command.make(

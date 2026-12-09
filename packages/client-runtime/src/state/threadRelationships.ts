@@ -1,10 +1,10 @@
 import {
   isOrchestrationV2WorkActive,
-  type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+
 import type { ThreadStructure } from "./models.ts";
 
 export type ThreadRelationshipKind = "parent" | "fork" | "subagent" | "transfer";
@@ -35,7 +35,7 @@ export interface ThreadRelationshipWalkRow {
 }
 
 export function resolveMergeBackTargetThreadId(
-  projection: Pick<OrchestrationV2ThreadProjection, "thread"> | null,
+  projection: Pick<ThreadStructure, "thread"> | null,
 ): ThreadId | null {
   if (projection?.thread.lineage.relationshipToParent !== "fork") return null;
   return projection.thread.forkedFrom?.type === "run"
@@ -45,6 +45,37 @@ export function resolveMergeBackTargetThreadId(
 
 function edgeKey(edge: ThreadRelationshipEdge): string {
   return `${edge.sourceThreadId}\u001f${edge.targetThreadId}\u001f${edge.kind}`;
+}
+
+export function selectLatestSubagentsByChildThread<
+  Subagent extends {
+    readonly childThreadId: ThreadId | null;
+    readonly status: Parameters<typeof isOrchestrationV2WorkActive>[0];
+    readonly startedAt: DateTime.Utc | null;
+    readonly updatedAt: DateTime.Utc;
+  },
+>(subagents: ReadonlyArray<Subagent>): Map<ThreadId, Subagent> {
+  // A queued follow-up is stamped startedAt while still pending; only its status says it waits.
+  const isRunning = (subagent: Subagent) =>
+    subagent.status !== "pending" && isOrchestrationV2WorkActive(subagent.status);
+  const orderMs = (subagent: Subagent) =>
+    DateTime.toEpochMillis(subagent.startedAt ?? subagent.updatedAt);
+  const latestByChildId = new Map<ThreadId, Subagent>();
+  for (const subagent of subagents) {
+    if (subagent.childThreadId === null) continue;
+    const previous = latestByChildId.get(subagent.childThreadId);
+    if (previous === undefined) {
+      latestByChildId.set(subagent.childThreadId, subagent);
+      continue;
+    }
+    const previousRunning = isRunning(previous);
+    const nextRunning = isRunning(subagent);
+    if (previousRunning && !nextRunning) continue;
+    if ((!previousRunning && nextRunning) || orderMs(subagent) >= orderMs(previous)) {
+      latestByChildId.set(subagent.childThreadId, subagent);
+    }
+  }
+  return latestByChildId;
 }
 
 export function deriveThreadRelationshipGraph(input: {
@@ -102,12 +133,12 @@ export function deriveThreadRelationshipGraph(input: {
 
   if (input.projection !== null) {
     const ownerThreadId = input.projection.thread.id;
-    for (const subagent of input.projection.subagents) {
-      if (subagent.childThreadId === null) continue;
-      const child = threadsById.get(subagent.childThreadId);
+    const latestByChildId = selectLatestSubagentsByChildThread(input.projection.subagents);
+    for (const [childThreadId, subagent] of latestByChildId) {
+      const child = threadsById.get(childThreadId);
       addEdge({
         sourceThreadId: ownerThreadId,
-        targetThreadId: subagent.childThreadId,
+        targetThreadId: childThreadId,
         kind: "subagent",
         status:
           child?.activityRunStatus ??

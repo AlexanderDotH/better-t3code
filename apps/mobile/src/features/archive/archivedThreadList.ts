@@ -7,7 +7,12 @@ import {
 } from "@t3tools/client-runtime/state/shell";
 import { threadSearchSubject } from "@t3tools/client-runtime/state/thread-search";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import {
+  foldSearchQuery,
+  projectSearchPathTerm,
+  rankSearchItems,
+  scoreThreadSearch,
+} from "@t3tools/shared/paletteSearch";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 
@@ -87,13 +92,14 @@ export function buildArchivedThreadGroups(input: {
       if (!project) return [];
       const threads = threadsByProject.get(key) ?? [];
       const groupMatches =
-        !query ||
-        matchesQuery(scope.title, query) ||
-        matchesQuery(project.workspaceRoot, query) ||
-        matchesQuery(input.environmentLabels[project.environmentId] ?? null, query);
-      return groupMatches
-        ? threads
-        : rankSearchItems(threads, (thread, options) =>
+        query.length === 0 ||
+        matchesQuery(project.title, query) ||
+        matchesQuery(projectSearchPathTerm(project.workspaceRoot), query) ||
+        matchesQuery(environmentLabel, query);
+      // Threads match as in every other thread search; the list keeps its own order.
+      const matchingThreads = groupMatches
+        ? projectThreads
+        : rankSearchItems(projectThreads, (thread, options) =>
             scoreThreadSearch(foldedQuery, threadSearchSubject(thread, null), 0, {
               ...options,
               picks: false,

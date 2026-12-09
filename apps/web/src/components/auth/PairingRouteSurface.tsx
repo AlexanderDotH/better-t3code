@@ -1,11 +1,9 @@
-import { useStableCallback } from "../../hooks/useStableCallback";
-import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
+import { Alert, AlertDescription } from "../ui/alert";
 import type { AuthSessionState } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
-import React, { startTransition, useEffect, useRef, useState } from "react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { APP_DISPLAY_NAME } from "../../branding";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
@@ -13,19 +11,20 @@ import {
   submitServerAuthCredential,
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
+import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export function PairingPendingSurface() {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context={APP_DISPLAY_NAME}
-        title={<>{translator.message("pairing.pending.title")}</>}
-        description={<>{translator.message("pairing.pending.description")}</>}
+        title={gt`Pairing with this environment`}
+        description={gt`Validating the pairing link and preparing your session.`}
       />
     </StandalonePage>
   );
@@ -40,20 +39,21 @@ export function PairingRouteSurface({
   initialErrorMessage?: string;
   onAuthenticated: () => void;
 }) {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
+  const messages = useMessages();
   const [autoPairToken] = useState(peekPairingTokenFromUrl);
   const [credential, setCredential] = useState(autoPairToken ?? "");
   const [errorMessage, setErrorMessage] = useState(initialErrorMessage ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const autoSubmitAttemptedRef = useRef(false);
 
-  const submitCredential = useStableCallback(async (nextCredential: string) => {
+  const submitCredential = async (nextCredential: string) => {
     setIsSubmitting(true);
     setErrorMessage("");
 
     const submitError = await submitServerAuthCredential(nextCredential).then(
       () => null,
-      (error) => pairingErrorMessage(error, translator.message("pairing.authenticationFailed")),
+      (error) => errorMessageFromUnknown(error),
     );
 
     setIsSubmitting(false);
@@ -66,37 +66,39 @@ export function PairingRouteSurface({
     startTransition(() => {
       onAuthenticated();
     });
-  });
+  };
 
-  const handleSubmit = useStableCallback(async (event?: React.SubmitEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event?: React.SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     await submitCredential(credential);
+  };
+
+  const autoSubmit = useEffectEvent((token: string) => {
+    void submitCredential(token);
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exchanges the one-use pairing token from the URL with the environment on mount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- strips the pairing token from the URL and submits it once when the route carries one
   useEffect(() => {
-    const token = autoPairToken;
-    if (!token || autoSubmitAttemptedRef.current) {
+    if (!autoPairToken || autoSubmitAttemptedRef.current) {
       return;
     }
 
     autoSubmitAttemptedRef.current = true;
     stripPairingTokenFromUrl();
-    void submitCredential(token);
-  }, [autoPairToken, submitCredential]);
+    autoSubmit(autoPairToken);
+  }, [autoPairToken]);
 
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context={APP_DISPLAY_NAME}
-        title={<>{translator.message("pairing.title")}</>}
-        description={<>{translator.message(authGateMessageId(auth.bootstrapMethods))}</>}
+        title={gt`Pair with this environment`}
+        description={describeAuthGate(auth.bootstrapMethods, messages)}
       />
 
       <form className="mt-6 space-y-4" onSubmit={(event) => void handleSubmit(event)}>
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="pairing-token">
-            {translator.message("pairing.token.label")}
+            <T>Pairing token</T>
           </label>
           <Input
             id="pairing-token"
@@ -106,23 +108,21 @@ export function PairingRouteSurface({
             disabled={isSubmitting}
             nativeInput
             onChange={(event) => setCredential(event.currentTarget.value)}
-            placeholder={translator.message("pairing.token.placeholder")}
+            placeholder={gt`Paste a one-time token or pairing secret`}
             spellCheck={false}
             value={credential}
           />
         </div>
 
         {errorMessage ? (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/6 px-3 py-2 text-sm text-destructive">
-            {errorMessage}
-          </div>
+          <Alert variant="error">
+            <AlertDescription>{errorMessage}</AlertDescription>
+          </Alert>
         ) : null}
 
         <div className="flex flex-wrap gap-2">
           <Button disabled={isSubmitting} size="sm" type="submit">
-            {isSubmitting
-              ? translator.message("pairing.action.pairing")
-              : translator.message("cloud.action.continue")}
+            {isSubmitting ? gt`Pairing...` : gt`Continue`}
           </Button>
           <Button
             disabled={isSubmitting}
@@ -130,57 +130,72 @@ export function PairingRouteSurface({
             size="sm"
             variant="outline"
           >
-            {translator.message("cloud.action.reloadApp")}
+            <T>Reload app</T>
           </Button>
         </div>
       </form>
 
       <div className="mt-6 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-        {translator.message(supportedMethodsMessageId(auth.bootstrapMethods))}
+        {describeSupportedMethods(auth.bootstrapMethods, messages)}
       </div>
     </StandalonePage>
   );
 }
 
 export function HostedPairingRouteSurface() {
-  const translator = useInterfaceTranslator();
   const connectPairingEnvironment = useAtomCommand(connectPairing, {
     reportFailure: false,
   });
-  const [hostedPairingRequest] = useState(readHostedPairingRequest);
-  const [status, setStatus] = useState<"pairing" | "paired" | "error">(() =>
-    hostedPairingRequest ? "pairing" : "error",
+  const [request] = useState(readHostedPairingRequest);
+  // The origin shows the scheme along with the host.
+  const [origin] = useState(() => {
+    if (!request) return null;
+    try {
+      return new URL(
+        resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
+      ).origin;
+    } catch {
+      return null;
+    }
+  });
+  const gt = useGT();
+  const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
+    origin ? "confirm" : "error",
   );
-  const [message, setMessage] = useState<HostedPairingMessage>(() =>
-    hostedPairingRequest
-      ? { key: "pairing.hosted.connecting" }
-      : { key: "pairing.hosted.missingRequest" },
+  const [message, setMessage] = useState(() =>
+    origin
+      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+      : request
+        ? m(msg("This pairing link has an invalid backend host."))
+        : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
-  const submitAttemptedRef = useRef(false);
+  // Nothing is sent to the link's host until the user confirms.
+  // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
 
-  const submitHostedPairingRequest = useStableCallback(async () => {
-    const request = hostedPairingRequest;
-
+  const submitHostedPairingRequest = async () => {
     if (!request) {
       setStatus("error");
-      setMessage({ key: "pairing.hosted.missingRequest" });
+      setMessage(gt`This pairing link is missing its backend host or token.`);
       setCanRetry(false);
       return;
     }
 
     if (tokenSubmittedRef.current) {
       setStatus("error");
-      setMessage({ key: "pairing.hosted.tokenAlreadyUsed" });
+      setMessage(
+        gt`This one-time pairing token was already submitted. Request a new pairing link.`,
+      );
       setCanRetry(false);
       return;
     }
 
     setStatus("pairing");
-    setMessage({ key: "pairing.hosted.connecting" });
+    setMessage(gt`Connecting to this backend.`);
     setCanRetry(false);
     tokenSubmittedRef.current = true;
+    stripPairingTokenFromUrl();
 
     const result = await connectPairingEnvironment({
       host: request.host,
@@ -188,86 +203,88 @@ export function HostedPairingRouteSurface() {
     });
     if (result._tag === "Success") {
       setStatus("paired");
-      setMessage({
-        key: "pairing.hosted.saved",
-        values: {
-          environment: request.label || translator.message("pairing.hosted.defaultEnvironment"),
-        },
-      });
+      setMessage(
+        request.label
+          ? gt`${{ environment: request.label }} is saved in this browser.`
+          : gt`The environment is saved in this browser.`,
+      );
       return;
     }
 
     tokenSubmittedRef.current = false;
     setStatus("error");
     setCanRetry(true);
-    setMessage({
-      key: "pairing.hosted.failureWithRetry",
-      values: {
-        error: pairingErrorMessage(
-          squashAtomCommandFailure(result),
-          translator.message("pairing.authenticationFailed"),
-        ),
-      },
-    });
-  });
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exchanges the hosted URL pairing request once and strips its secret token from browser history
-  useEffect(() => {
-    if (submitAttemptedRef.current) {
-      return;
-    }
-    submitAttemptedRef.current = true;
-
-    stripPairingTokenFromUrl();
-    void submitHostedPairingRequest();
-  }, [submitHostedPairingRequest]);
-
-  const request = hostedPairingRequest;
+    setMessage(
+      gt`${{ error: errorMessageFromUnknown(squashAtomCommandFailure(result)) }} If the backend accepted this one-time token, request a new pairing link before retrying.`,
+    );
+  };
 
   return (
     <StandalonePage>
       <StandalonePageHeader
-        context={APP_DISPLAY_NAME}
         title={
-          <>
-            {translator.message(
-              status === "paired"
-                ? "pairing.hosted.title.paired"
-                : status === "error"
-                  ? "pairing.hosted.title.failed"
-                  : "pairing.hosted.title.pairing",
-            )}
-          </>
+          status === "paired"
+            ? gt`Backend paired`
+            : status === "error"
+              ? gt`Pairing failed`
+              : status === "confirm"
+                ? gt`Add this backend?`
+                : gt`Pairing backend`
         }
-        description={<>{translator.message(message.key, message.values)}</>}
+        description={message}
       />
 
       {request ? (
         <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-          {translator.message("pairing.hosted.hostLabel")}:{" "}
-          <span className="font-mono text-foreground/80">{request.host}</span>
+          <T>
+            Host:{" "}
+            <span className="font-mono text-foreground/80">
+              <Var>{origin ?? request.host}</Var>
+            </span>
+          </T>
         </div>
       ) : null}
 
       {status === "error" ? (
-        <div className="mt-5 rounded-lg border border-destructive/30 bg-destructive/6 px-3 py-2 text-sm text-destructive">
-          {translator.message("pairing.hosted.corsGuidance")}
-        </div>
+        <Alert variant="error" className="mt-5">
+          <AlertDescription>
+            <T>
+              Verify the backend is reachable from this browser, supports CORS for hosted clients,
+              and is served over HTTPS when opening this page from HTTPS.
+            </T>
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {status === "pairing" ? (
+        {status === "confirm" ? (
+          <>
+            <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
+              <T>Add backend</T>
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                stripPairingTokenFromUrl();
+                window.location.href = "/";
+              }}
+            >
+              <T>Cancel</T>
+            </Button>
+          </>
+        ) : status === "pairing" ? (
           <Button disabled size="sm">
-            {translator.message("pairing.action.pairing")}
+            <T>Pairing...</T>
           </Button>
         ) : canRetry ? (
           <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-            {translator.message("cloud.action.tryAgain")}
+            <T>Try again</T>
           </Button>
         ) : null}
         {status === "paired" ? (
           <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
-            {translator.message("cloud.action.openApp")}
+            <T>Open app</T>
           </Button>
         ) : null}
       </div>
@@ -275,12 +292,7 @@ export function HostedPairingRouteSurface() {
   );
 }
 
-interface HostedPairingMessage {
-  readonly key: InterfaceMessageKey;
-  readonly values?: Readonly<Record<string, string | number>>;
-}
-
-function pairingErrorMessage(error: unknown, fallback: string): string {
+function errorMessageFromUnknown(error: unknown): string {
   if (error instanceof Error && error.message.trim().length > 0) {
     return error.message;
   }
@@ -289,28 +301,48 @@ function pairingErrorMessage(error: unknown, fallback: string): string {
     return error;
   }
 
-  return fallback;
+  return m(msg("Authentication failed."));
 }
 
-function authGateMessageId(bootstrapMethods: ReadonlyArray<string>): InterfaceMessageKey {
+function describeAuthGate(
+  bootstrapMethods: ReadonlyArray<string>,
+  resolve: MessageResolver,
+): string {
   if (bootstrapMethods.includes("desktop-bootstrap")) {
-    return "pairing.gate.desktop";
+    return resolve(
+      msg("This environment expects a trusted pairing credential before the app can connect."),
+    );
   }
 
-  return "pairing.gate.token";
+  return resolve(msg("Enter a pairing token to start a session with this environment."));
 }
 
-function supportedMethodsMessageId(bootstrapMethods: ReadonlyArray<string>): InterfaceMessageKey {
+function describeSupportedMethods(
+  bootstrapMethods: ReadonlyArray<string>,
+  resolve: MessageResolver,
+): string {
   if (
     bootstrapMethods.includes("desktop-bootstrap") &&
     bootstrapMethods.includes("one-time-token")
   ) {
-    return "pairing.methods.both";
+    return resolve(
+      msg(
+        "Desktop-managed pairing and one-time pairing tokens are both accepted for this environment.",
+      ),
+    );
   }
 
   if (bootstrapMethods.includes("desktop-bootstrap")) {
-    return "pairing.methods.desktop";
+    return resolve(
+      msg(
+        "This environment is desktop-managed. Open it from the desktop app or paste a bootstrap credential if one was issued explicitly.",
+      ),
+    );
   }
 
-  return "pairing.methods.token";
+  return resolve(
+    msg(
+      "This environment accepts one-time pairing tokens. Pairing links can open this page directly, or you can paste the token here.",
+    ),
+  );
 }

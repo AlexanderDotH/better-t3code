@@ -23,6 +23,7 @@ import {
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
+import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -70,6 +71,7 @@ type TextGenerationOperation =
   | "generatePrContent"
   | "generateBranchName"
   | "generateThreadMetadata"
+  | "generateTranscriptionPostProcessing"
   | "generateThreadTitle"
   | "translateTranscriptToEnglish"
   | "improvePrompt"
@@ -85,6 +87,7 @@ const responseFormatName: Record<TextGenerationOperation, string> = {
   generateBranchName: "branch_name",
   generateThreadMetadata: "thread_metadata",
   generateThreadTitle: "thread_title",
+  generateTranscriptionPostProcessing: "transcription_post_processing",
   translateTranscriptToEnglish: "transcript_translation",
   improvePrompt: "improved_prompt",
   reviewPlanParallelism: "plan_parallelism_review",
@@ -234,6 +237,16 @@ export function makeOpenAiTextGeneration(
   });
 
   return {
+    generateTranscriptionPostProcessing: Effect.fn(
+      "OpenAiTextGeneration.generateTranscriptionPostProcessing",
+    )((input) =>
+      runJson({
+        operation: "generateTranscriptionPostProcessing",
+        prompt: input.prompt,
+        outputSchema: TranscriptionPostProcessingOutput,
+        modelSelection: input.modelSelection,
+      }),
+    ),
     generateReviewGuide: () =>
       Effect.fail(
         new TextGenerationError({

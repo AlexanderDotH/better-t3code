@@ -1,7 +1,8 @@
+import { T, useGT } from "gt-react-native";
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { WebView } from "react-native-webview";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -10,29 +11,31 @@ import { LoadingStrip } from "../../components/ui/LoadingStrip";
 import { PdfPreview } from "../../components/PdfPreview";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { useHardwareBack } from "../../lib/backHandler";
+import { tryOpenWebLink } from "../../lib/openExternalUrl";
 import { isPdfPreviewUri } from "../../lib/pdfPreview";
-import { useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
+import { useContentTopInset } from "../../components/ui/useBarInset";
 
 export function WorkspaceFileWebPreview(props: { readonly uri: string | null }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   if (props.uri === null) {
-    return (
-      <FilePreviewLoading
-        message={translator.message("mobile.ui.preparingPreview")}
-        background="card"
-      />
-    );
+    return <FilePreviewLoading message={gt`Preparing preview...`} background="card" />;
   }
   return <DocumentWebPreview key={props.uri} uri={props.uri} />;
 }
 
+function isOtherSiteWebLink(url: string, documentUri: string): boolean {
+  try {
+    const target = new URL(url);
+    return /^https?:$/.test(target.protocol) && target.origin !== new URL(documentUri).origin;
+  } catch {
+    return false;
+  }
+}
+
 function DocumentWebPreview(props: { readonly uri: string }) {
-  const translator = useMobileInterfaceTranslator();
-  const insets = useSafeAreaInsets();
-  const columnMetrics = useNativeColumnLayoutMetrics();
-  // iOS headers float over this column, so content starts below them.
-  const headerInset = Platform.OS === "ios" ? (columnMetrics?.safeArea.top ?? insets.top) : 0;
+  const headerInset = useContentTopInset();
+  const gt = useGT();
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [linkedPdf, setLinkedPdf] = useState<string | null>(null);
@@ -57,7 +60,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           <PdfPreview key={linkedPdf} uri={linkedPdf} />
           <SafeAreaView edges={["bottom"]} className="border-t border-border px-4 py-2">
             <ControlPill
-              label={translator.message("mobile.ui.backToDocument")}
+              label={gt`Back to document`}
               variant="pill"
               onPress={() => setLinkedPdf(null)}
             />
@@ -69,13 +72,19 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           source={{ uri: props.uri }}
           // react-native-webview defaults to "never", which starts the page under the header.
           contentInsetAdjustmentBehavior="automatic"
+          decelerationRate={webViewDecelerationRate}
           originWhitelist={["*"]}
           allowsBackForwardNavigationGestures
           allowsFullscreenVideo
+          allowsInlineMediaPlayback
           setSupportMultipleWindows={false}
           onShouldStartLoadWithRequest={(request) => {
             if (request.isTopFrame !== false && isPdfPreviewUri(request.url)) {
               setLinkedPdf(request.url);
+              return false;
+            }
+            if (request.isTopFrame !== false && isOtherSiteWebLink(request.url, props.uri)) {
+              void tryOpenWebLink(request.url, "file-preview");
               return false;
             }
             return true;
@@ -93,9 +102,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           }}
           onError={(event) => {
             setLoadProgress(0);
-            setLoadError(
-              event.nativeEvent.description || translator.message("mobile.files.fileRenderFailed"),
-            );
+            setLoadError(event.nativeEvent.description || gt`The file could not be rendered.`);
           }}
           renderLoading={() => (
             <View className="absolute inset-0 items-center justify-center bg-card">
@@ -109,7 +116,7 @@ function DocumentWebPreview(props: { readonly uri: string }) {
           {loadError ? (
             <View className="border-b border-border bg-card px-4 py-2">
               <Text className="text-xs font-t3-bold text-foreground">
-                {translator.message("mobile.files.previewFailed")}
+                <T>Preview failed</T>
               </Text>
               <Text className="mt-0.5 text-xs leading-snug text-foreground-muted">{loadError}</Text>
             </View>

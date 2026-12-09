@@ -1,6 +1,8 @@
+import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
@@ -45,6 +47,8 @@ import {
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as VcsStatusBroadcaster from "../vcs/VcsStatusBroadcaster.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import {
@@ -292,6 +296,9 @@ export const make = Effect.gen(function* () {
   const scheduler = yield* GitWorkbenchMutationScheduler;
   const vcsStatus = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
+  const taskFolders = yield* TaskFolderStore.TaskFolderStore;
+  const vcs = yield* VcsDriverRegistry.VcsDriverRegistry;
+  const fileSystem = yield* FileSystem.FileSystem;
   const projection = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
   const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
@@ -314,26 +321,58 @@ export const make = Effect.gen(function* () {
     const shell = yield* projection
       .getShellSnapshot()
       .pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)));
-    const registeredRoots = [
-      ...(yield* projects
-        .list()
-        .pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)))).map(
-        (project) => project.workspaceRoot,
-      ),
-      ...shell.threads.flatMap((thread) =>
-        thread.worktreePath === null ? [] : [thread.worktreePath],
-      ),
-    ].map((root) => root.replace(/[\\/]+$/, ""));
-    const normalizedComparable = normalized.replace(/[\\/]+$/, "");
-    if (!registeredRoots.includes(normalizedComparable)) {
-      return yield* new ContractGitWorkbenchError({
-        cwd,
-        operation,
-        reason: "invalid_path",
-        detail: "The requested Git workbench path is not registered to an active project.",
-      });
+    const registeredProjects = yield* projects
+      .listShells()
+      .pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)));
+    const normalizedComparable = normalizeProjectPathForComparison(normalized);
+    const isRequestedRoot = (root: string) =>
+      normalizeProjectPathForComparison(root) === normalizedComparable;
+    if (
+      registeredProjects.some((project) => isRequestedRoot(project.workspaceRoot)) ||
+      shell.threads.some(
+        (thread) => thread.worktreePath !== null && isRequestedRoot(thread.worktreePath),
+      )
+    ) {
+      return makeRegisteredGitWorkspace(normalized);
     }
-    return makeRegisteredGitWorkspace(normalized);
+
+    const tracked = registeredProjects.some((project) =>
+      (project.trackedFolders ?? []).some((folder) => isRequestedRoot(folder.path)),
+    );
+    const taskFolder = tracked
+      ? null
+      : yield* taskFolders
+          .findContaining(normalized)
+          .pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)));
+    const taskRepository =
+      taskFolder !== null &&
+      registeredProjects.some((project) => project.id === taskFolder.projectId) &&
+      taskFolder.repositories.some((repository) => isRequestedRoot(repository.worktreePath));
+    if (tracked || taskRepository) {
+      // A tracked folder without its own repository must not mutate a containing checkout.
+      const handle = yield* vcs
+        .detect({ cwd: normalized })
+        .pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)));
+      if (handle?.kind === "git") {
+        const [requestedRoot, repositoryRoot] = yield* Effect.all([
+          fileSystem.realPath(normalized),
+          fileSystem.realPath(handle.repository.rootPath),
+        ]).pipe(Effect.mapError((error) => toGitWorkbenchServiceError(cwd, operation, error)));
+        if (
+          normalizeProjectPathForComparison(requestedRoot) ===
+          normalizeProjectPathForComparison(repositoryRoot)
+        ) {
+          return makeRegisteredGitWorkspace(normalized);
+        }
+      }
+    }
+    return yield* new ContractGitWorkbenchError({
+      cwd,
+      operation,
+      reason: "invalid_path",
+      detail:
+        "The requested Git workbench path is not a repository registered to an active project.",
+    });
   });
 
   const loadSnapshot = (workspace: RegisteredGitWorkspace, operation: string) =>

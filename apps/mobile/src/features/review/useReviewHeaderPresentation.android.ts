@@ -1,18 +1,20 @@
+import { useGT } from "gt-react-native";
+
 import type { useReviewHeaderPresentation as useIosReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function useReviewHeaderPresentation(
   props: Parameters<typeof useIosReviewHeaderPresentation>[0],
 ): ReturnType<typeof useIosReviewHeaderPresentation> {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   return {
-    title: translator.message("mobile.review.changes"),
-    subtitle: props.androidSubtitle || translator.message("mobile.ui.selectADiff"),
+    title: gt`Review changes`,
+    subtitle: props.androidSubtitle || gt`Select a diff`,
     gitMenu: null,
     menuIcon: "ellipsis.circle",
     refreshAction: {
       id: "refresh",
-      title: translator.message("mobile.review.refreshDiff"),
+      title: gt`Refresh current diff`,
       disabled: !props.selectedSection || props.selectedSection.isLoading,
       onPress: () => {
         void props.onRefresh();

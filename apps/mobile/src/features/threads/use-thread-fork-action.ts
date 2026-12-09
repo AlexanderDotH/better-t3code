@@ -35,7 +35,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { getComposerDraftSnapshot } from "../../state/use-composer-drafts";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { vcsEnvironment } from "../../state/vcs";
-import { useSelectWorkspaceDetail } from "../workspace/useSelectWorkspaceDetail";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { waitForThreadShellReady } from "./threadForkNavigation";
 
 export interface ThreadForkAction {

@@ -7,8 +7,10 @@ import type {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
-import { deepPlanContextForThread } from "../DeepPlanToolContext.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import * as Option from "effect/Option";
+import { deepPlanContextForSession } from "../DeepPlanToolContext.ts";
 import type { ProcessRunner } from "../../processRunner.ts";
 import type { NativeProviderToolResult } from "./NativeProviderTypes.ts";
 import {
@@ -50,7 +52,7 @@ export interface NativeProviderHarness {
   readonly requiresApproval: (
     toolName: string,
     runtimeMode: ProviderSession["runtimeMode"],
-    threadId?: ThreadId,
+    session?: McpProviderSessionConfig,
   ) => boolean;
   readonly requestType: (toolName: string) => CanonicalRequestType;
   readonly approvalDetail: (toolName: string, args: Readonly<Record<string, unknown>>) => string;
@@ -84,11 +86,16 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
   },
 ) {
   const executor = yield* makeNativeHarnessToolExecutor(processRunner);
+  const sessions = Option.getOrUndefined(yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions));
+  const readSession = (threadId: ThreadId) => sessions?.read(threadId) ?? Effect.succeed(undefined);
   const extensionApprovalByToolName = new Map<string, boolean>();
-  const extensionsForThread = (threadId: ThreadId, cwd: string, fetchWorker: boolean) => {
-    const deepPlanChatReadOnly =
-      fetchWorker &&
-      McpProviderSession.readMcpProviderSession(threadId)?.capabilities.has("deep-plan-chat-read");
+  const extensionsForThread = (
+    threadId: ThreadId,
+    cwd: string,
+    fetchWorker: boolean,
+    session: McpProviderSessionConfig | undefined,
+  ) => {
+    const deepPlanChatReadOnly = fetchWorker && session?.capabilities?.has("deep-plan-chat-read");
     return (!fetchWorker || deepPlanChatReadOnly) && options?.extensionForThread
       ? options
           .extensionForThread({
@@ -113,11 +120,12 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
 
   return {
     declarations: Effect.fn("NativeProviderHarness.declarations")(function* (input) {
-      const extensions = yield* extensionsForThread(input.threadId, input.cwd, input.fetchWorker);
+      const session = yield* readSession(input.threadId);
+      const extensions = yield* extensionsForThread(input.threadId, input.cwd, input.fetchWorker, session);
       const declarations = yield* buildNativeHarnessToolCatalog({
         ...input,
         extensions,
-        deepPlan: input.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
+        deepPlan: input.fetchWorker ? undefined : deepPlanContextForSession(session),
       });
       return declarations.map(({ name, description, inputSchema }) => ({
         name,
@@ -125,25 +133,23 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
         inputSchema,
       }));
     }),
-    isAvailable: (input) =>
-      extensionsForThread(input.threadId, input.cwd, input.fetchWorker).pipe(
-        Effect.map((extensions) =>
-          nativeHarnessToolIsAvailable({
-            ...input,
-            extensions,
-            deepPlan: input.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
-          }),
-        ),
-      ),
+    isAvailable: Effect.fn("NativeProviderHarness.isAvailable")(function* (input) {
+      const session = yield* readSession(input.threadId);
+      const extensions = yield* extensionsForThread(input.threadId, input.cwd, input.fetchWorker, session);
+      return nativeHarnessToolIsAvailable({
+        ...input,
+        extensions,
+        deepPlan: input.fetchWorker ? undefined : deepPlanContextForSession(session),
+      });
+    }),
     requiresApproval: (
       toolName: string,
       runtimeMode: ProviderSession["runtimeMode"],
-      threadId?: ThreadId,
+      session?: McpProviderSessionConfig,
     ) => {
-      if (toolName === "t3_thread_read" && threadId !== undefined) {
-        const session = McpProviderSession.readMcpProviderSession(threadId);
+      if (toolName === "t3_thread_read") {
         if (
-          session?.capabilities.has("deep-plan-chat-read") ||
+          session?.capabilities?.has("deep-plan-chat-read") ||
           session?.deepPlan?.phase === "planning"
         )
           return false;
@@ -160,7 +166,8 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
       fetchWorker,
       ...input
     }) {
-      const extensions = yield* extensionsForThread(threadId, input.cwd, fetchWorker);
+      const session = yield* readSession(threadId);
+      const extensions = yield* extensionsForThread(threadId, input.cwd, fetchWorker, session);
       const extension = extensions.find((candidate) =>
         candidate.declarations.some((declaration) => declaration.name === input.name),
       );

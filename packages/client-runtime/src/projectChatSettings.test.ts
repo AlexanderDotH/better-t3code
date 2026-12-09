@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import {
@@ -19,7 +20,7 @@ import {
   type ResolvedProjectChatSettings,
 } from "./projectChatSettings.ts";
 import { createProjectChatSettingsState } from "./state/projectChatSettings.ts";
-import type { AtomCommandResult } from "./state/runtime.ts";
+import { runAtomCommand, type AtomCommandResult } from "./state/runtime.ts";
 
 const target = {
   environmentId: EnvironmentId.make("environment"),
@@ -229,20 +230,35 @@ function createStateHarness(supported = true) {
       settings: DEFAULT_SERVER_SETTINGS,
     } as unknown as ServerConfig).pipe(Atom.keepAlive),
   );
-  const requests: Array<{
+  type WriteRequest = {
     readonly environmentId: EnvironmentId;
     readonly input: { readonly patch: ServerSettingsPatch };
     readonly resolve: (result: AtomCommandResult<ServerSettings, Error>) => void;
-  }> = [];
+  };
+  const requests: WriteRequest[] = [];
+  const starts = new Map<number, ReturnType<typeof Promise.withResolvers<WriteRequest>>>();
+  const requestAt = (index: number) => {
+    if (requests[index] !== undefined) return Promise.resolve(requests[index]);
+    const start = starts.get(index) ?? Promise.withResolvers<WriteRequest>();
+    starts.set(index, start);
+    return start.promise;
+  };
   const state = createProjectChatSettingsState<Error>({
     configValueAtom,
     updateSettings: {
       label: "test:update-settings",
-      run: (_registry, request) => {
+      run: (_registry, request) => Effect.promise(() => {
         const deferred = Promise.withResolvers<AtomCommandResult<ServerSettings, Error>>();
-        requests.push({ ...request, resolve: deferred.resolve });
+        const entry = { ...request, resolve: deferred.resolve };
+        const index = requests.length;
+        requests.push(entry);
+        starts.get(index)?.resolve(entry);
         return deferred.promise;
-      },
+      }).pipe(
+        Effect.flatMap((result) => AsyncResult.isSuccess(result)
+          ? Effect.succeed(result.value)
+          : Effect.failCause(result.cause)),
+      ),
     },
   });
   const registry = AtomRegistry.make();
@@ -256,7 +272,7 @@ function createStateHarness(supported = true) {
       settings: { ...config.settings, projectChatSettings: settings },
     });
   };
-  return { ...state, registry, requests, publish, configValueAtom };
+  return { ...state, registry, requests, requestAt, publish, configValueAtom };
 }
 
 describe("project chat settings writes", () => {
@@ -264,14 +280,14 @@ describe("project chat settings writes", () => {
     const harness = createStateHarness();
     try {
       harness.publish({ [target.projectId]: {} });
-      const result = harness.rememberProjectChatSettings.run(harness.registry, {
+      const result = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: remembered,
       });
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(
         remembered,
       );
-      expect(harness.requests[0]?.input.patch.projectChatSettings).toEqual({
+      expect((await harness.requestAt(0)).input.patch.projectChatSettings).toEqual({
         [target.projectId]: remembered,
       });
       expect(
@@ -300,18 +316,20 @@ describe("project chat settings writes", () => {
   it("keeps a newer pending selection when an older write is acknowledged", async () => {
     const harness = createStateHarness();
     try {
-      const first = harness.rememberProjectChatSettings.run(harness.registry, {
+      const first = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: defaults,
       });
-      const second = harness.rememberProjectChatSettings.run(harness.registry, {
+      const second = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: remembered,
       });
+      await harness.requestAt(0);
       expect(harness.requests).toHaveLength(1);
       harness.publish({ [target.projectId]: defaults });
       harness.requests[0]!.resolve(AsyncResult.success(DEFAULT_SERVER_SETTINGS));
       await first;
+      await harness.requestAt(1);
       expect(harness.requests).toHaveLength(2);
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(
         remembered,
@@ -336,10 +354,11 @@ describe("project chat settings writes", () => {
     const harness = createStateHarness();
     try {
       harness.publish({ [target.projectId]: defaults });
-      const result = harness.rememberProjectChatSettings.run(harness.registry, {
+      const result = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: remembered,
       });
+      await harness.requestAt(0);
       const laterDeviceChoice = { ...defaults, composerMode: "plan" as const };
       harness.publish({ [target.projectId]: laterDeviceChoice });
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(
@@ -359,20 +378,20 @@ describe("project chat settings writes", () => {
     const harness = createStateHarness();
     try {
       harness.publish({ [target.projectId]: defaults });
-      const first = harness.rememberProjectChatSettings.run(harness.registry, {
+      const first = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: defaults,
       });
-      const second = harness.rememberProjectChatSettings.run(harness.registry, {
+      const second = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: remembered,
       });
-      harness.requests[0]!.resolve(AsyncResult.failure(Cause.fail(new Error("first failed"))));
+      (await harness.requestAt(0)).resolve(AsyncResult.failure(Cause.fail(new Error("first failed"))));
       await first;
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(
         remembered,
       );
-      harness.requests[1]!.resolve(AsyncResult.failure(Cause.fail(new Error("second failed"))));
+      (await harness.requestAt(1)).resolve(AsyncResult.failure(Cause.fail(new Error("second failed"))));
       expect(AsyncResult.isFailure(await second)).toBe(true);
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(defaults);
     } finally {
@@ -383,7 +402,7 @@ describe("project chat settings writes", () => {
   it("does not send unknown patches to older environments", async () => {
     const harness = createStateHarness(false);
     try {
-      const result = await harness.rememberProjectChatSettings.run(harness.registry, {
+      const result = await runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
         ...target,
         settings: remembered,
       });
@@ -401,14 +420,15 @@ describe("project chat settings writes", () => {
       const harness = createStateHarness();
       try {
         harness.publish({ [target.projectId]: defaults });
-        const first = harness.rememberProjectChatSettings.run(harness.registry, {
+        const first = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
           ...target,
           settings: defaults,
         });
-        const second = harness.rememberProjectChatSettings.run(harness.registry, {
+        const second = runAtomCommand(harness.registry, harness.rememberProjectChatSettings, {
           ...target,
           settings: remembered,
         });
+        await harness.requestAt(0);
         expect(harness.requests).toHaveLength(1);
         const source = harness.configValueAtom(target.environmentId);
         const supportedConfig = harness.registry.get(source)!;

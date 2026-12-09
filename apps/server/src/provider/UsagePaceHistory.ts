@@ -3,7 +3,7 @@ import { resolveUsageLimitsAfterProbe } from "@t3tools/provider-core/server/usag
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
@@ -55,7 +55,7 @@ export const makeUsagePaceHistory = Effect.fn("UsagePaceHistory.make")(function*
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* Digest.Digest;
   const lock = yield* Semaphore.make(1);
   const cache = new Map<string, ServerProviderUsageLimits | undefined>();
 
@@ -66,7 +66,7 @@ export const makeUsagePaceHistory = Effect.fn("UsagePaceHistory.make")(function*
     if (input.limits.unavailable || !input.limits.windows.some(isObservedWindow))
       return input.limits;
     const digest = yield* crypto
-      .digest("SHA-256", new TextEncoder().encode(input.key))
+      .digest(Digest.sha256, new TextEncoder().encode(input.key))
       .pipe(Effect.orDie);
     const filePath = path.join(directory, `${Hex.encode(digest)}.json`);
     if (!cache.has(input.key)) {

@@ -1,16 +1,17 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { msg } from "gt-react-native";
+import { useRef, useState } from "react";
 import { usePullRequestConnected } from "../usePullRequestConnected";
 import { composerPullRequests } from "../../../state/pull-requests";
 import { useEnvironmentQuery } from "../../../state/query";
 import { serverEnvironment } from "../../../state/server";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { pullRequestTarget, type PullRequestParams } from "../usePullRequestDiff";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
-import { showReviewGuide, watchReviewGuideRun } from "./reviewGuideRuns";
+import { m } from "../../../i18n/messages";
 
 export function useReviewGuidesEnabled(params: PullRequestParams) {
   const settings = useAtomValue(
@@ -35,7 +36,8 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
-  const running = starting || query.data?.run?._tag === "Running";
+  // A failed read keeps the last good answer, whose Running run can no longer be confirmed.
+  const running = starting || (!query.error && query.data?.run?._tag === "Running");
   const refresh = query.refresh;
   const notificationParams = useMemo(
     () => ({
@@ -79,11 +81,10 @@ export function useReviewGuide(params: PullRequestParams, visible = true) {
       const cause = squashAtomCommandFailure(result);
       setError(
         cause instanceof Error
-          ? cause.message
-          : translator.message("mobile.ui.couldNotStartTheReviewGuide"),
+          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          : m(msg("Could not start the review guide.")),
       );
-    } else if (AsyncResult.isSuccess(result))
-      watchReviewGuideRun(notificationParams, query.data, result.value?.run?._tag === "Running");
+    }
   };
   return { ...query, enabled, canWrite, running, write, startError: error };
 }

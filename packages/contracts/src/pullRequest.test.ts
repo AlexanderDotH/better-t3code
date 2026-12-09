@@ -1,13 +1,14 @@
 const decodeCapabilities = Schema.decodeUnknownSync(PullRequestCapabilities);
 import { SourceControlProviderKind } from "./sourceControl.ts";
+import * as Exit from "effect/Exit";
+import * as Rpc from "effect/rpc/Rpc";
 import * as Schema from "effect/Schema";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "@effect/vitest";
+
 import {
-  PullRequestDetail,
+  type PullRequestDetail,
   PullRequestListResult,
   resolvePullRequestAuthorFilter,
-} from "./pullRequest.ts";
-import {
   PullRequestActionInput,
   PullRequestCapabilities,
   PullRequestFilesViewedResult,
@@ -16,14 +17,24 @@ import {
   PullRequestSetFilesViewedInput,
   pullRequestHostOf,
 } from "./pullRequest.ts";
+
 const decodeFilesViewed = Schema.decodeUnknownSync(PullRequestFilesViewedResult);
 const decodeSetFilesViewed = Schema.decodeUnknownSync(PullRequestSetFilesViewedInput);
 const decodeAction = Schema.decodeUnknownSync(PullRequestActionInput);
 const decodeReviewerRequest = Schema.decodeUnknownSync(PullRequestReviewerRequestInput);
 const decodeListInput = Schema.decodeUnknownSync(PullRequestListInput);
 const decodeListResult = Schema.decodeUnknownSync(PullRequestListResult);
+import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
-const decodeDetail = Schema.decodeUnknownSync(Schema.toCodecJson(PullRequestDetail));
+// Clients decode the detail inside the RPC's Exit, as the JSON serialization does.
+const decodeDetailExit = Schema.decodeUnknownSync(
+  Schema.toCodecJson(Rpc.exitSchema(WsRpcGroup.requests.get(WS_METHODS.pullRequestsDetail)!)),
+);
+const decodeDetail = (value: unknown): PullRequestDetail => {
+  const exit = decodeDetailExit({ _tag: "Success", value });
+  if (!Exit.isSuccess(exit)) throw new Error("expected a successful exit");
+  return exit.value as PullRequestDetail;
+};
 
 const LIST_RESULT: PullRequestListResult = {
   viewers: { "github.com": "bilal", "gitlab.com": "bilal.hassan" },
@@ -147,7 +158,7 @@ describe("PullRequestCapabilities", () => {
       capabilities: {
         ...base,
         actions: options.actions,
-        mergeMethods: ["squash", "fast-forward", "merge"],
+        mergeMethods: ["squash", "semi-linear", "merge"],
         updateMethods: options.updateMethods,
         review: { ...base.review, verdicts: options.verdicts },
       },
@@ -182,16 +193,6 @@ describe("resolvePullRequestAuthorFilter", () => {
   it("reads me as the signed-in account on the host", () => {
     expect(resolvePullRequestAuthorFilter("me", "bilal")).toBe("bilal");
     expect(resolvePullRequestAuthorFilter(" @Me ", "bilal")).toBe("bilal");
-  });
-
-  it("keeps me as a literal login when the host has no viewer", () => {
-    expect(resolvePullRequestAuthorFilter("me", null)).toBe("me");
-    expect(resolvePullRequestAuthorFilter("@me", " ")).toBe("@me");
-  });
-
-  it("passes any other login through trimmed", () => {
-    expect(resolvePullRequestAuthorFilter(" ana ", "bilal")).toBe("ana");
-    expect(resolvePullRequestAuthorFilter("meredith", "bilal")).toBe("meredith");
   });
 });
 

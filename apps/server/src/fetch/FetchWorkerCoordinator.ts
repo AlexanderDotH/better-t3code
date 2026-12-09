@@ -1,6 +1,6 @@
 import { CommandId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { OrchestratorV2, type OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
@@ -43,8 +43,8 @@ const make = Effect.gen(function* () {
   const orchestration = yield* OrchestratorV2;
   const threads = yield* ThreadManagementService;
   const generation = yield* TextGeneration;
-  const crypto = yield* Crypto.Crypto;
-  const nextId = () => crypto.randomUUIDv4().pipe(Effect.map(CommandId.make), Effect.orDie);
+  const crypto = yield* SecureRandom.SecureRandom;
+  const nextId = () => crypto.uuidV4().pipe(Effect.map(CommandId.make), Effect.orDie);
   const run: FetchWorkerCoordinatorShape["run"] = Effect.fn("FetchWorkerCoordinator.run")(
     function* (input) {
       const parent = yield* orchestration.getThreadRecords(input.threadId, ["runs"]);

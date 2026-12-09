@@ -1,16 +1,15 @@
 import { observeResize } from "~/lib/observeResize";
-import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import React, {
+import {
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { CheckIcon, CopyIcon, Maximize2Icon, Minimize2Icon } from "lucide-react";
 import { useBetterT3DeviceFeature } from "../../hooks/useBetterT3Feature";
 import { useChatVisualMode } from "../../chatVisualModeSync";
 import { markdownTableBubblePadding, observeMarkdownTableBubble } from "./markdownTableBubble";
@@ -25,15 +24,38 @@ import {
   resolveMarkdownTableWidthBounds,
 } from "./markdownTableWidth";
 import { markdownTableStateStore } from "./markdownTableState";
+import { Tooltip } from "../ui/tooltip";
+import { TooltipTrigger } from "../ui/tooltip";
+import { Minimize2Icon } from "lucide-react";
+import { Maximize2Icon } from "lucide-react";
+import { TooltipPopup } from "../ui/tooltip";
+import { T, useGT } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+
+import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import {
+  serializeTableElementForChat,
   serializeTableElementToCsv,
+  serializeTableElementToHtml,
   serializeTableElementToMarkdown,
 } from "../../markdown-clipboard";
-import { reportMarkdownActionFailure } from "./markdownActionFailure";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { reportMarkdownActionFailure, type TableCopyFormat } from "./markdownActionFailure";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+type TableTextFormat = Exclude<TableCopyFormat, "png" | "chat">;
+
+const TABLE_COPY_SERIALIZERS: Record<TableTextFormat, (table: Element) => string> = {
+  markdown: serializeTableElementToMarkdown,
+  csv: serializeTableElementToCsv,
+  html: serializeTableElementToHtml,
+};
+
+// Loaded on first use; the clipboard write still starts inside the click.
+const renderTablePng = (table: HTMLTableElement) =>
+  import("./tablePng").then((module) => module.renderTablePng(table));
 
 interface MarkdownTableSizing extends MarkdownTableWidthBounds {
   readonly contentWidth: number;
@@ -89,11 +111,8 @@ function measureMarkdownTable(
   return { ...bounds, contentWidth, width };
 }
 
-export function MarkdownTable({
-  children,
-  stateKey,
-  ...props
-}: React.ComponentProps<"table"> & { readonly stateKey: string }) {
+export function MarkdownTable({ children, stateKey, ...props }: ComponentProps<"table"> & { readonly stateKey: string }) {
+  const gt = useGT();
   const chatVisualMode = useChatVisualMode();
   const [rememberedState] = useState(() => markdownTableStateStore.get(stateKey));
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -109,10 +128,7 @@ export function MarkdownTable({
     `${expanded}:${sizing?.width ?? ""}`,
     chatVisualMode === "better-t3" && presentationMotion,
   );
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const expandLabel = expanded ? "Collapse table" : "Expand table";
-  const copyLabel = copied ? "Copied" : "Copy table";
   const resizable = expanded && sizing != null && Math.round(sizing.maxWidth - sizing.minWidth) > 0;
 
   const rememberState = useStableCallback((nextExpanded: boolean) => {
@@ -294,40 +310,45 @@ export function MarkdownTable({
     setExpanded((value) => !value);
   }
 
-  const handleCopy = useStableCallback((format: "markdown" | "csv") => {
+  const {
+    copyToClipboard,
+    copyPngToClipboard,
+    isCopied: copied,
+  } = useCopyToClipboard<TableCopyFormat>({
+    timeout: 1200,
+    onError: (cause, format) =>
+      reportMarkdownActionFailure({ operation: "copy-table", format }, cause),
+  });
+  const copyLabel = copied ? gt`Copied` : gt`Copy table`;
+  // Insecure origins (plain http over a LAN or tailnet) have no async clipboard for images.
+  const canCopyPng =
+    typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
+
+  const handleCopy = (format: TableTextFormat) => {
     const table = containerRef.current?.querySelector("table");
     if (!table) return;
-    const text =
-      format === "markdown"
-        ? serializeTableElementToMarkdown(table)
-        : serializeTableElementToCsv(table);
-    void writeTextToClipboard(text, "table")
-      .then((didCopy) => {
-        if (!didCopy) return;
-        if (copiedTimerRef.current != null) {
-          clearTimeout(copiedTimerRef.current);
-        }
-        setCopied(true);
-        copiedTimerRef.current = setTimeout(() => {
-          setCopied(false);
-          copiedTimerRef.current = null;
-        }, 1200);
-      })
-      .catch((cause) => {
-        reportMarkdownActionFailure({ operation: "copy-table", format }, cause);
-      });
-  });
+    const text = TABLE_COPY_SERIALIZERS[format](table);
+    // Plain-text targets get the markup; rich targets (mail, docs, wikis) paste a real table.
+    copyToClipboard(
+      text,
+      format,
+      format === "html" ? { "text/html": `<meta charset="utf-8">${text}` } : undefined,
+      { requireHtml: format === "html" },
+    );
+  };
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronize table geometry, resize gestures and DOM animation cleanup.
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current != null) {
-        clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
-    },
-    [],
-  );
+  const handleCopyForChat = () => {
+    const table = containerRef.current?.querySelector("table");
+    if (!table) return;
+    const { text, html } = serializeTableElementForChat(table);
+    copyToClipboard(text, "chat", { "text/html": html });
+  };
+
+  const handleCopyPng = () => {
+    const table = containerRef.current?.querySelector("table");
+    if (!table) return;
+    copyPngToClipboard(() => renderTablePng(table), "png");
+  };
 
   return (
     <div
@@ -393,28 +414,41 @@ export function MarkdownTable({
           <TooltipPopup side="top">{expandLabel}</TooltipPopup>
         </Tooltip>
         <Menu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <MenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      variant="ghost-muted"
-                      size="icon-xs"
-                      aria-label={copyLabel}
-                    />
-                  }
-                />
-              }
-            >
-              {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{copyLabel}</TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            render={
+              <MenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    aria-label={copyLabel}
+                  />
+                }
+              />
+            }
+            label={copyLabel}
+          >
+            {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+          </SharedTooltipTrigger>
           <MenuPopup align="end">
-            <MenuItem onClick={() => handleCopy("markdown")}>Copy as Markdown</MenuItem>
-            <MenuItem onClick={() => handleCopy("csv")}>Copy as CSV</MenuItem>
+            <MenuItem onClick={() => handleCopy("markdown")}>
+              <T>Copy as Markdown</T>
+            </MenuItem>
+            <MenuItem onClick={() => handleCopy("csv")}>
+              <T>Copy as CSV</T>
+            </MenuItem>
+            <MenuItem onClick={() => handleCopy("html")}>
+              <T>Copy as HTML</T>
+            </MenuItem>
+            <MenuItem onClick={handleCopyForChat}>
+              <T>Copy for chat apps</T>
+            </MenuItem>
+            {canCopyPng ? (
+              <MenuItem onClick={handleCopyPng}>
+                <T>Copy as PNG</T>
+              </MenuItem>
+            ) : null}
           </MenuPopup>
         </Menu>
       </div>

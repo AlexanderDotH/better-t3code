@@ -1,3 +1,4 @@
+import { T, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ConnectionTraceId } from "./ConnectionTraceId";
@@ -22,6 +23,7 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import type { MarkedText } from "@t3tools/client-runtime/errors";
 import type { ConnectedEnvironmentSummary } from "../../state/remote-runtime-types";
 import { serverEnvironment } from "../../state/server";
 import { environmentPresentations } from "../../state/presentation";
@@ -37,6 +39,7 @@ interface CloudEnvironmentRowsProps {
   readonly connectedCloudEnvironments: ReadonlyArray<ConnectedEnvironmentSummary>;
   readonly onOpenEnvironment?: (environmentId: EnvironmentId) => void;
   readonly onSetEnvironmentEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
+  readonly onSetEnvironmentPinned?: (environmentId: EnvironmentId, pinned: boolean) => void;
   readonly onRemoveEnvironment: (environmentId: EnvironmentId) => void;
   readonly showcaseAvailableEnvironments?: ReadonlyArray<RelayEnvironmentView>;
   readonly showcaseSignedIn?: boolean;
@@ -69,7 +72,7 @@ function ConnectedOnlyCloudEnvironmentRows(props: CloudEnvironmentRowsProps) {
 function CloudEnvironmentRowsContent(
   props: CloudEnvironmentRowsProps & { readonly discoveryAvailable?: boolean },
 ) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const controller = useConnectionController();
   const discoveryAvailable = props.discoveryAvailable ?? true;
   const availableCloudEnvironments = discoveryAvailable
@@ -114,6 +117,11 @@ function CloudEnvironmentRowsContent(
               onSetEnabled={(enabled) =>
                 props.onSetEnvironmentEnabled(environment.environmentId, enabled)
               }
+              onSetPinned={
+                props.onSetEnvironmentPinned
+                  ? (pinned) => props.onSetEnvironmentPinned?.(environment.environmentId, pinned)
+                  : undefined
+              }
               onRemove={() => props.onRemoveEnvironment(environment.environmentId)}
               onOpen={
                 props.onOpenEnvironment
@@ -139,13 +147,13 @@ function CloudEnvironmentRowsContent(
         <View collapsable={false} className="items-center gap-3 rounded-[24px] bg-grouped-card p-6">
           <AppActivityIndicator colorClassName={"accent-icon"} />
           <Text className="text-center text-sm leading-normal text-foreground-muted">
-            {translator.message("mobile.connection.loadingCloud")}
+            <T>Loading linked cloud environments.</T>
           </Text>
         </View>
       ) : controller.relayDiscovery.error ? null : (
         <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
           <Text className="text-sm leading-normal text-foreground-muted">
-            {translator.message("mobile.connection.noAdditionalCloud")}
+            <T>No additional linked cloud environments.</T>
           </Text>
         </View>
       )}
@@ -155,14 +163,14 @@ function CloudEnvironmentRowsContent(
       !controller.relayDiscovery.isRefreshing ? (
         <View collapsable={false} className="gap-3 rounded-[24px] bg-grouped-card p-5">
           <Text className="text-base font-t3-bold text-foreground">
-            {translator.message("mobile.connection.cloudLoadFailed")}
+            {gt`Could not load ${{ product: "T3 Connect" }} environments`}
           </Text>
           <Text className="text-sm text-foreground-muted">{controller.relayDiscovery.error}</Text>
           {controller.relayDiscovery.errorTraceId ? (
             <CopyTraceIdButton traceId={controller.relayDiscovery.errorTraceId} />
           ) : null}
           <Button
-            label={translator.message("cloud.action.tryAgain")}
+            label={gt`Try again`}
             tone="secondary"
             onPress={() => {
               void controller.refreshRelayEnvironments();
@@ -179,11 +187,12 @@ function ConnectedCloudEnvironmentRow(props: {
   readonly descriptor: ExecutionEnvironmentDescriptor | undefined;
   readonly errorExpanded: boolean;
   readonly onSetEnabled: (enabled: boolean) => void;
+  readonly onSetPinned?: ((pinned: boolean) => void) | undefined;
   readonly onRemove: () => void;
   readonly onOpen?: (() => void) | undefined;
   readonly onToggleError: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(props.environment.environmentId),
   );
@@ -204,21 +213,29 @@ function ConnectedCloudEnvironmentRow(props: {
       onOpen={props.onOpen}
       onRemove={props.onRemove}
       connectionError={enabled || unsupported ? props.environment.connectionError : null}
+      {...((enabled || unsupported) && props.environment.i18nConnectionError !== undefined
+        ? { i18nConnectionError: props.environment.i18nConnectionError }
+        : {})}
       connectionErrorTraceId={enabled ? props.environment.connectionErrorTraceId : null}
       connectionState={enabled || unsupported ? props.environment.connectionState : "available"}
+      awaitingApproval={enabled && presentation?.connection.awaitingApproval === true}
       errorExpanded={props.errorExpanded}
       label={props.environment.environmentLabel}
       machine={resolveEnvironmentMachineKind(
         serverConfig ?? (lastDescriptor === undefined ? null : { environment: lastDescriptor }),
       )}
       onValueChange={props.onSetEnabled}
+      pinned={props.environment.isPinned}
+      onTogglePinned={
+        props.onSetPinned ? () => props.onSetPinned?.(!props.environment.isPinned) : undefined
+      }
       onToggleError={props.onToggleError}
       disabled={unsupported && !canRetry}
       {...(enabled || unsupported
         ? diagnosis
           ? { statusText: diagnosis.headline }
           : {}
-        : { statusText: translator.message("settings.common.off") })}
+        : { statusText: gt({ context: "environment is switched off" })`Off` })}
       value={enabled}
     />
   );
@@ -231,12 +248,16 @@ function CloudEnvironmentRow(props: {
   readonly onConnect: () => void;
   readonly onToggleError: () => void;
 }) {
-  const presentation = availableCloudEnvironmentPresentation({
-    isStatusPending: props.environment.availability === "checking",
-    status: props.environment.status,
-    statusError: props.environment.error,
-    statusErrorTraceId: props.environment.traceId,
-  });
+  const m = useMessages();
+  const presentation = availableCloudEnvironmentPresentation(
+    {
+      isStatusPending: props.environment.availability === "checking",
+      status: props.environment.status,
+      statusError: props.environment.error,
+      statusErrorTraceId: props.environment.traceId,
+    },
+    m,
+  );
 
   return (
     <CloudEnvironmentRowShell
@@ -270,30 +291,43 @@ function CloudEnvironmentRowShell(props: {
   readonly onOpen?: (() => void) | undefined;
   readonly onRemove?: (() => void) | undefined;
   readonly connectionError: string | null;
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
   readonly connectionState: EnvironmentConnectionPhase;
+  /** Waiting on the host to approve this device: say so plainly, not as a failure. */
+  readonly awaitingApproval?: boolean;
   readonly disabled?: boolean;
   readonly errorExpanded: boolean;
   readonly label: string;
   readonly machine: EnvironmentMachineKind;
   readonly onToggleError: () => void;
   readonly onValueChange: (enabled: boolean) => void;
+  readonly pinned?: boolean;
+  readonly onTogglePinned?: (() => void) | undefined;
   readonly statusText?: string;
   readonly value: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   const isRetrying =
     props.connectionState === "connecting" || props.connectionState === "reconnecting";
   const shouldPulse = isRetrying;
   const statusText =
     props.statusText ??
-    environmentStatusText({
-      phase: props.connectionState,
-      error: props.connectionError,
-      traceId: props.connectionErrorTraceId,
-    });
+    environmentStatusText(
+      {
+        phase: props.connectionState,
+        error: props.connectionError,
+        ...(props.i18nConnectionError === undefined
+          ? {}
+          : { i18nError: props.i18nConnectionError }),
+        traceId: props.connectionErrorTraceId,
+        ...(props.awaitingApproval ? { awaitingApproval: true as const } : {}),
+      },
+      m,
+    );
   const statusClassName =
-    props.connectionError && props.connectionState !== "unsupported"
+    props.connectionError && props.connectionState !== "unsupported" && !props.awaitingApproval
       ? "text-danger-foreground"
       : "text-foreground-muted";
   const [errorMeasurement, setErrorMeasurement] = useState<{
@@ -301,7 +335,9 @@ function CloudEnvironmentRowShell(props: {
     readonly lineCount: number;
   } | null>(null);
   const errorTraceId = props.connectionErrorTraceId;
-  const measuredErrorText = errorTraceId ? `${statusText} Trace ID: ${errorTraceId}` : statusText;
+  const measuredErrorText = errorTraceId
+    ? `${statusText} ${gt`Trace ID:`} ${errorTraceId}`
+    : statusText;
   const errorLineCount =
     errorMeasurement?.text === measuredErrorText ? errorMeasurement.lineCount : 0;
   const errorCanExpand = props.connectionError !== null && errorLineCount > 1;
@@ -321,23 +357,18 @@ function CloudEnvironmentRowShell(props: {
         : { text: measuredErrorText, lineCount: nextLineCount },
     );
   };
+  const rowActionLabel = props.onOpen
+    ? gt`Manage ${{ environment: props.label }}`
+    : props.onRemove
+      ? gt`Remove ${{ environment: props.label }} from this device`
+      : undefined;
   return (
     <View collapsable={false} className="flex-row items-center gap-3 bg-grouped-card px-4 py-3.5">
       <ContentContainer
-        className="min-w-0 flex-1 gap-0.5"
-        accessibilityHint={
-          props.onRemove
-            ? translator.message("mobile.ui.longPressToRemoveFromThisDevice")
-            : undefined
-        }
+        className="min-w-0 flex-1 gap-0.5 active:opacity-70"
+        accessibilityHint={props.onRemove ? gt`Long press to remove from this device` : undefined}
         accessibilityRole={props.onOpen ? "button" : undefined}
-        accessibilityLabel={
-          props.onOpen
-            ? `Manage ${props.label}`
-            : props.onRemove
-              ? `Remove ${props.label} from this device`
-              : undefined
-        }
+        accessibilityLabel={rowActionLabel}
         onPress={props.onOpen}
         onLongPress={props.onRemove}
       >
@@ -358,6 +389,7 @@ function CloudEnvironmentRowShell(props: {
         {props.connectionError ? (
           <Text
             aria-hidden
+            pointerEvents="none"
             onTextLayout={onMeasuredErrorTextLayout}
             className={cn("absolute inset-x-0 -z-[1] text-xs opacity-0", statusClassName)}
           >
@@ -401,8 +433,29 @@ function CloudEnvironmentRowShell(props: {
           ) : null}
         </StatusContainer>
       </ContentContainer>
+      {props.onTogglePinned ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            props.pinned
+              ? gt`Unpin ${{ environment: props.label }}`
+              : gt`Pin ${{ environment: props.label }}`
+          }
+          accessibilityState={{ selected: props.pinned === true }}
+          onPress={props.onTogglePinned}
+          className="min-h-10 min-w-10 items-center justify-center rounded-xl active:opacity-65"
+        >
+          <SymbolView
+            name="pin"
+            size={15}
+            tintColorClassName={props.pinned ? "accent-foreground" : "accent-icon-subtle"}
+            type="monochrome"
+            style={{ opacity: props.pinned ? 1 : 0.45 }}
+          />
+        </Pressable>
+      ) : null}
       <ThemedSwitch
-        accessibilityLabel={`Enable ${props.label}`}
+        accessibilityLabel={gt`Enable ${{ environment: props.label }}`}
         style={{ alignSelf: "center" }}
         disabled={props.disabled}
         onValueChange={props.onValueChange}
@@ -410,19 +463,9 @@ function CloudEnvironmentRowShell(props: {
       />
       {props.opensDetails || props.showChevron ? (
         <ChevronContainer
-          accessibilityRole={props.onOpen ? "button" : undefined}
-          accessibilityLabel={
-            props.onOpen
-              ? `Manage ${props.label}`
-              : props.onRemove
-                ? `Remove ${props.label} from this device`
-                : undefined
-          }
-          accessibilityHint={
-            props.onRemove
-              ? translator.message("mobile.ui.longPressToRemoveFromThisDevice")
-              : undefined
-          }
+          accessible={false}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
           onPress={props.onOpen}
           onLongPress={props.onRemove}
           style={{
@@ -441,10 +484,10 @@ function CloudEnvironmentRowShell(props: {
 }
 
 function CopyTraceIdButton(props: { readonly traceId: string }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   return (
     <Button
-      label={translator.message("mobile.connection.copyTrace")}
+      label={gt`Copy trace ID`}
       tone="secondary"
       onPress={() => {
         copyTextWithHaptic(props.traceId, { target: "connection-trace-id" });

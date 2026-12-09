@@ -1,14 +1,16 @@
 import type { EnvironmentId, ServerProvider, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { compactUsageWindow, limitsNotice } from "@t3tools/shared/usageLimits";
+import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
+import { m, type MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
-import { CompactLimitWindow, LimitWindows } from "../usage/UsageLimits";
+import { LimitWindows } from "../usage/UsageLimits";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { ComposerBanner } from "./ComposerBanner";
@@ -26,6 +28,7 @@ function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
 }
 
 function AccountSummary({ account }: { readonly account: UsageLimitsReport["accounts"][number] }) {
+  const gt = useGT();
   const label = accountLabel(account);
   return (
     <>
@@ -33,9 +36,9 @@ function AccountSummary({ account }: { readonly account: UsageLimitsReport["acco
         <RedactedSensitiveText
           key={label}
           value={label}
-          ariaLabel="Toggle account label visibility"
-          revealTooltip="Click to reveal account"
-          hideTooltip="Click to hide account"
+          ariaLabel={gt`Toggle account label visibility`}
+          revealTooltip={gt`Click to reveal account`}
+          hideTooltip={gt`Click to hide account`}
           className="max-w-full truncate align-bottom font-sans text-xs leading-normal"
         />
       ) : (
@@ -51,7 +54,7 @@ export function usageLimitsBannerItem(
   report: UsageLimitsReport,
   environmentId: EnvironmentId,
   onDismiss: () => void,
-  selectedProvider?: ServerProvider | null,
+  resolve: MessageResolver = m,
 ): ComposerBannerStackItem {
   const [first] = report.accounts;
   const single = report.accounts.length === 1 && first ? first : null;
@@ -60,117 +63,94 @@ export function usageLimitsBannerItem(
       <AccountSummary account={single} />
     </span>
   ) : (
-    `${report.accounts.length} accounts`
+    resolve(
+      msg`${plural(
+        { count: report.accounts.length },
+        {
+          one: part`${{ count: report.accounts.length }} account`,
+          other: part`${{ count: report.accounts.length }} accounts`,
+        },
+      )}`,
+    )
   );
   return {
     id,
     variant: "info",
     icon: <GaugeIcon />,
-    title: "Usage limits",
+    title: resolve(msg("Usage limits")),
     description: summary,
-    compactContent: (
-      <UsageLimitsCompactSummary report={report} selectedProvider={selectedProvider} />
-    ),
-    dismissLabel: "Dismiss usage limits",
+    dismissLabel: resolve(msg("Dismiss usage limits")),
     onDismiss,
     actions: <UsageResetMenu report={report} environmentId={environmentId} />,
-    children: <UsageLimitsBannerBody report={report} />,
+    children: <UsageLimitsBannerBody report={report} environmentId={environmentId} />,
   };
 }
 
-function UsageLimitsCompactSummary({
-  report,
-  selectedProvider,
-}: {
-  readonly report: UsageLimitsReport;
-  readonly selectedProvider: ServerProvider | null | undefined;
-}) {
-  const { message } = useInterfaceTranslator();
-  const account =
-    report.accounts.find(
-      (account) =>
-        account.instanceId !== undefined && account.instanceId === selectedProvider?.instanceId,
-    ) ??
-    (selectedProvider?.auth.email
-      ? report.accounts.find(
-          (account) => account.email?.toLowerCase() === selectedProvider.auth.email?.toLowerCase(),
-        )
-      : undefined) ??
-    report.accounts[0];
-  if (!account) {
-    return (
-      <span className="min-w-0 truncate text-muted-foreground">
-        {report.notices[0] ?? "Usage limits"}
-      </span>
-    );
-  }
-  const now = Date.parse(report.createdAt);
-  const notice = limitsNotice(account.limits);
-  const window = compactUsageWindow(
-    { driver: account.driver, windows: account.limits.windows },
-    now,
-  );
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      {notice || !window ? (
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">{notice}</span>
-      ) : (
-        <CompactLimitWindow driver={account.driver} window={window} now={now} />
-      )}
-      {report.accounts.length > 1 ? (
-        <span
-          className="shrink-0 text-muted-foreground tabular-nums"
-          aria-label={message("chat.composer.usageLimits.moreAccounts", {
-            count: report.accounts.length - 1,
-          })}
-        >
-          +{report.accounts.length - 1}
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-export function modelFallbackBannerItem({
-  fallbackModelName,
-  defaultProviderName,
-  defaultModelName,
-  resetsAt,
-  timestampFormat,
-  onUseDefault,
-  onDismiss,
-}: {
-  readonly fallbackModelName: string;
-  readonly defaultProviderName: string;
-  readonly defaultModelName: string;
-  readonly resetsAt: string | null;
-  readonly timestampFormat: TimestampFormat;
-  readonly onUseDefault: () => void;
-  readonly onDismiss: () => void;
-}): ComposerBannerStackItem {
+export function modelFallbackBannerItem(
+  {
+    fallbackModelName,
+    defaultProviderName,
+    defaultModelName,
+    resetsAt,
+    timestampFormat,
+    onUseDefault,
+    onDismiss,
+  }: {
+    readonly fallbackModelName: string;
+    readonly defaultProviderName: string;
+    readonly defaultModelName: string;
+    readonly resetsAt: string | null;
+    readonly timestampFormat: TimestampFormat;
+    readonly onUseDefault: () => void;
+    readonly onDismiss: () => void;
+  },
+  resolve: MessageResolver = m,
+): ComposerBannerStackItem {
   return {
     id: "fallback-model",
     variant: "info",
     icon: <GaugeIcon />,
-    title: `Using ${fallbackModelName}`,
-    description: `${defaultProviderName} is out of usage${resetsAt ? ` · resets ${formatUpcomingTimestamp(resetsAt, timestampFormat)}` : ""}`,
+    title: resolve(msg`Using ${{ model: fallbackModelName }}`),
+    description: resetsAt
+      ? resolve(
+          msg`${{ provider: defaultProviderName }} is out of usage · resets ${{
+            time: formatUpcomingTimestamp(
+              resetsAt,
+              timestampFormat,
+              Date.now(),
+              undefined,
+              resolve,
+            ),
+          }}`,
+        )
+      : resolve(msg`${{ provider: defaultProviderName }} is out of usage`),
     actions: (
       <Button size="xs" variant="ghost" onClick={onUseDefault}>
-        Use {defaultModelName}
+        {resolve(msg`Use ${{ model: defaultModelName }}`)}
       </Button>
     ),
-    dismissLabel: "Dismiss fallback model notice",
+    dismissLabel: resolve(msg("Dismiss fallback model notice")),
     onDismiss,
   };
 }
 
-function UsageLimitsBannerBody({ report }: { readonly report: UsageLimitsReport }) {
+function UsageLimitsBannerBody({
+  report,
+  environmentId,
+}: {
+  readonly report: UsageLimitsReport;
+  readonly environmentId: EnvironmentId;
+}) {
+  const messages = useMessages();
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
         {report.accounts.map((account) => {
-          const notice = limitsNotice(account.limits);
+          const resetCreditInput =
+            account.resetCreditInput ??
+            (account.instanceId ? { instanceId: account.instanceId } : undefined);
+          const notice = limitsNotice(account.limits, messages);
           const externalUsage = account.limits.externalUsage;
           return (
             <div key={account.id} className="flex min-w-0 flex-col gap-1">
@@ -196,7 +176,7 @@ function UsageLimitsBannerBody({ report }: { readonly report: UsageLimitsReport 
                   className="self-start"
                   onClick={() => void ensureLocalApi().shell.openExternal(externalUsage.url)}
                 >
-                  Manage usage
+                  <T>Manage usage</T>
                 </Button>
               ) : null}
             </div>

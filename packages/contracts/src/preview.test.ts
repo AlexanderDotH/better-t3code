@@ -1,6 +1,13 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vite-plus/test";
-import { PreviewAutomationHost, PreviewAutomationStatus } from "./previewAutomation.ts";
+import {
+  PreviewAutomationHost,
+  PreviewAutomationStatus,
+  PreviewAutomationError,
+  PreviewAutomationOpenInput,
+  PreviewAutomationResizeInput,
+  PreviewAutomationResizeResult,
+} from "./previewAutomation.ts";
 import {
   ConfiguredLocalServerUrls,
   CONFIGURED_LOCAL_SERVER_URLS_MAX_ITEMS,
@@ -11,12 +18,7 @@ import {
   PreviewSessionSnapshot,
   PreviewViewportSetting,
 } from "./preview.ts";
-import {
-  PreviewAutomationError,
-  PreviewAutomationOpenInput,
-  PreviewAutomationResizeInput,
-  PreviewAutomationResizeResult,
-} from "./previewAutomation.ts";
+
 const decodeAutomationError = Schema.decodeUnknownSync(PreviewAutomationError);
 const decodeResizeResult = Schema.decodeUnknownSync(PreviewAutomationResizeResult);
 const decodeOpenInput = Schema.decodeUnknownSync(PreviewAutomationOpenInput);

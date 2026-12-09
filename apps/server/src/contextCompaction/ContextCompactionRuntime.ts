@@ -6,7 +6,7 @@ import {
   resolveBetterT3FeatureFlag,
   type ThreadId,
 } from "@t3tools/contracts";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -38,7 +38,7 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettingsService;
     const text = yield* TextGeneration;
     const decisions = yield* DecisionGeneration;
-    const crypto = yield* Crypto.Crypto;
+    const crypto = yield* SecureRandom.SecureRandom;
     const failure = (cause: unknown) =>
       new ContextCompactionError({
         detail: cause instanceof Error ? cause.message : String(cause),
@@ -153,7 +153,7 @@ export const layer = Layer.effectDiscard(
           yield* orchestration
             .dispatch({
               type: "thread.context-compaction.update",
-              commandId: CommandId.make(yield* crypto.randomUUIDv4().pipe(Effect.orDie)),
+              commandId: CommandId.make(yield* crypto.uuidV4().pipe(Effect.orDie)),
               threadId,
               checkpoint,
               savedState: kind === CONTEXT_APPLIED_ACTIVITY ? "applied" : "prepared",

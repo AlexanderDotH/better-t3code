@@ -180,8 +180,7 @@ export function useGitWorkspaceDeckController({
           request.cwd !== props.cwd
         )
           return false;
-        openChanges(request);
-        return true;
+        return openChanges(request);
       }),
     [gitAvailable, openChanges, props.cwd, props.environmentId],
   );
@@ -717,9 +716,14 @@ export function useGitWorkspaceDeckController({
     expandedCard,
     fallback: props.renderChat({ deckEnabled: false, gitAvailable: false }),
     isDesktop,
+    gitAvailable,
     isRecording: props.isRecording,
     mcpExpanded,
-    mcpRuntime: { ...props, composerRef },
+    mcpRuntime: {
+      ...props,
+      cwd: props.threadCheckoutCwd === undefined ? props.cwd : props.threadCheckoutCwd,
+      composerRef,
+    },
     onActiveCardChange: selectCard,
     onBeforeHideChat: () => composerRef.current?.dismissTransientUi(),
     onCardSelectionBlocked: (reason: "recording" | "action-required") =>

@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { isAssemblyAiDictationProcessing } from "@t3tools/client-runtime/assembly-ai";
 import {
   resolveBetterT3FeatureFlag,
   resolveAssemblyAiVoiceSettings,
@@ -7,31 +6,28 @@ import {
   type ProjectId,
   type SpeechProcessDictationResult,
   type ThreadId,
+  type VoiceFileReference,
   type UnifiedSettings,
   type SpeechStreamingAudioInput,
   type SpeechStreamingSessionInput,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
 
-import type { ComposerThreadTarget } from "../composerDraftStore";
-import type { ComposerDictationSurface } from "../lib/composerDictation";
+import { useComposerDraftStore, type ComposerThreadTarget } from "../composerDraftStore";
+import type { AssemblyAiVoiceInput } from "../speech/assemblyAiVoiceInput";
 import { resolveAssemblyAiVoiceInputAvailability } from "../components/chat/voiceInputAvailability";
 import { toastManager } from "../components/ui/toast";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
-import { useAssemblyAiDictation } from "./useAssemblyAiDictation";
 
-export function useComposerVoiceInput(input: {
+export function useComposerAssemblyAiVoiceInput(input: {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId | null;
   readonly threadId: ThreadId | null;
   readonly draftTarget: ComposerThreadTarget;
   readonly settings: UnifiedSettings;
-  readonly draftText: string;
-  readonly surface: ComposerDictationSurface;
-}) {
+}): AssemblyAiVoiceInput | null {
   const config = useAtomValue(serverEnvironment.configValueAtom(input.environmentId));
   const apiKey = input.settings.speechTranscription.assemblyAi.apiKey;
   const canStartVoice = useAtomValue(
@@ -82,24 +78,14 @@ export function useComposerVoiceInput(input: {
       ...(input.threadId === null ? {} : { threadId: input.threadId }),
     };
   };
-  const dictation = useAssemblyAiDictation({
-    configured,
-    draftText: input.draftText,
-    target: input.draftTarget,
-    chat:
-      input.threadId === null
-        ? input.draftTarget
-        : scopeThreadRef(input.environmentId, input.threadId),
-    ...input.surface,
-    onNotice: ({ title, error }) =>
-      toastManager.add({
-        type: "error",
-        title,
-        description: error.message,
-        ...(title === "Could not process voice input" || title === "Voice input"
-          ? { timeout: 0 }
-          : {}),
-      }),
+  if (!configured || input.projectId === null) return null;
+  return {
+    commitReferences: (references: ReadonlyArray<VoiceFileReference>) => {
+      const store = useComposerDraftStore.getState();
+      const original = store.getComposerDraft(input.draftTarget)?.voiceFileReferences ?? [];
+      store.setVoiceFileReferences(input.draftTarget, [...original, ...references]);
+    },
+    warn: (warning) => toastManager.add({ type: "warning", title: warning }),
     createToken: async () => {
       const target = context();
       const result = await createToken({
@@ -149,11 +135,11 @@ export function useComposerVoiceInput(input: {
     transformTranscript: async (transcript, completed) => {
       const target = context();
       let processed: SpeechProcessDictationResult = {
-        text: completed?.text ?? transcript,
-        references: completed?.references ?? [],
-        ...(completed?.warning ? { warning: completed.warning } : {}),
+        text: completed?.processed?.text ?? completed?.transcript ?? transcript,
+        references: completed?.processed?.references ?? [],
+        ...(completed?.processed?.warning ? { warning: completed.processed.warning } : {}),
       };
-      if (supportsProcessing && !completed) {
+      if (supportsProcessing && !completed?.processed) {
         const result = await processDictation({
           environmentId: input.environmentId,
           input: { ...target, transcript },
@@ -179,11 +165,5 @@ export function useComposerVoiceInput(input: {
         };
       }
     },
-  });
-  return {
-    ...dictation,
-    processing: isAssemblyAiDictationProcessing(dictation.state),
-    configured,
-    visible: configured || dictation.active || dictation.canRestoreOriginal,
   };
 }

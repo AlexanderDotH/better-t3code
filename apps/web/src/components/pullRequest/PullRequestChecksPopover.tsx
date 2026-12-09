@@ -6,10 +6,12 @@ import type {
   PullRequestRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { PullRequestJobLogDialog } from "./PullRequestJobLogDialog";
 
 import { useOpenLink } from "~/browser/useOpenLink";
+import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
@@ -17,15 +19,16 @@ import { useEnvironmentQuery } from "~/state/query";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { groupPullRequestChecks } from "./pullRequestDetail.logic";
 import {
   PullRequestCheckStatusIcon,
+  pullRequestChecksCountLabel,
   pullRequestCheckStatusLabel,
   pullRequestChecksStatePresentation,
   summarizePullRequestChecks,
 } from "./pullRequestPresentation";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 // Fetch only on open to avoid per-row requests.
 function LazyChecksBody({
@@ -39,8 +42,10 @@ function LazyChecksBody({
   threadRef: ScopedThreadRef | null;
   onOpenLog: ((check: PullRequestCheck) => void) | undefined;
 }) {
+  const gt = useGT();
   const detailQuery = useEnvironmentQuery(
     pullRequestEnvironment.detail({ environmentId, input: reference }),
+    useMessages(),
   );
   if (detailQuery.error !== null) {
     return <p className="text-muted-foreground text-xs">{detailQuery.error}</p>;
@@ -48,7 +53,7 @@ function LazyChecksBody({
   if (detailQuery.data === null) {
     return (
       <p className="text-muted-foreground text-xs">
-        {detailQuery.isPending ? "Loading checks…" : "No checks reported"}
+        {detailQuery.isPending ? gt`Loading checks…` : gt`No checks reported`}
       </p>
     );
   }
@@ -66,6 +71,8 @@ function ChecksBody({
   threadRef: ScopedThreadRef | null;
   onOpenLog: ((check: PullRequestCheck) => void) | undefined;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const openLink = useOpenLink(threadRef);
   const [showAll, setShowAll] = useState(false);
   const { attention, running, completed } = groupPullRequestChecks(checks);
@@ -75,7 +82,11 @@ function ChecksBody({
     (check) => check.url !== null || (check.logId !== undefined && onOpenLog),
   );
   if (checks.length === 0) {
-    return <p className="text-muted-foreground text-xs">No checks reported</p>;
+    return (
+      <p className="text-muted-foreground text-xs">
+        <T>No checks reported</T>
+      </p>
+    );
   }
   return (
     <>
@@ -94,25 +105,18 @@ function ChecksBody({
                 key={`${index}:${check.name}`}
                 className="col-span-full grid grid-cols-subgrid items-center text-xs"
               >
-                <PullRequestCheckStatusIcon
-                  status={check.status}
-                  pendingState={check.pendingState}
+                <PullRequestCheckStatusIcon status={check.status} pendingState={check.pendingState} />
+                <SharedTooltipTrigger
+                  render={
+                    <span className="min-w-0 truncate">
+                      {check.name}
+                      {check.stage ? <span className="block text-muted-foreground">{check.stage}</span> : null}
+                    </span>
+                  }
+                  label={check.description ?? check.name}
                 />
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <span className="min-w-0 truncate">
-                        {check.name}
-                        {check.stage ? (
-                          <span className="block text-muted-foreground">{check.stage}</span>
-                        ) : null}
-                      </span>
-                    }
-                  />
-                  <TooltipPopup side="top">{check.description ?? check.name}</TooltipPopup>
-                </Tooltip>
                 <span className="justify-self-end whitespace-nowrap text-muted-foreground">
-                  {pullRequestCheckStatusLabel(check)}
+                  {pullRequestCheckStatusLabel(check, resolve)}
                 </span>
                 {check.url === null && !(check.logId !== undefined && onOpenLog) ? null : (
                   <button
@@ -126,11 +130,14 @@ function ChecksBody({
                       if (!check.url) return;
                       void openLink(check.url).catch((error: unknown) => {
                         console.error(error);
-                        toastManager.add({ type: "error", title: "Unable to open check details" });
+                        toastManager.add({
+                          type: "error",
+                          title: m(msg("Unable to open check details")),
+                        });
                       });
                     }}
                   >
-                    {check.logId !== undefined && onOpenLog ? "Logs" : "Details"}
+                    {check.logId !== undefined && onOpenLog ? <T>Logs</T> : <T>Details</T>}
                   </button>
                 )}
               </li>
@@ -145,7 +152,7 @@ function ChecksBody({
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
         >
-          {showAll ? "Show less" : "Show all"}
+          {showAll ? gt`Show less` : gt`Show all`}
         </Button>
       ) : null}
     </>
@@ -173,10 +180,15 @@ export function PullRequestChecksPopover({
   className?: string;
   render?: React.ReactElement;
 }) {
-  const presentation = pullRequestChecksStatePresentation(checksState);
+  const gt = useGT();
+  const resolve = useMessages();
+  const presentation = pullRequestChecksStatePresentation(checksState, resolve);
+  const countLabel = checks === undefined ? null : pullRequestChecksCountLabel(checks, resolve);
+  const summary =
+    checks === undefined || stale ? null : summarizePullRequestChecks(checks, resolve);
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<{ scope: string; check: PullRequestCheck } | null>(null);
-  const scope = `${environmentId}:${reference?.projectId}:${reference?.repository}:${reference?.number}`;
+  const scope = JSON.stringify([environmentId, reference?.projectId, reference?.host, reference?.repository, reference?.number]);
   const onOpenLog =
     environmentId !== undefined && reference !== undefined
       ? (check: PullRequestCheck) => {
@@ -184,13 +196,6 @@ export function PullRequestChecksPopover({
           setOpen(false);
         }
       : undefined;
-  const incompleteCount =
-    checks?.filter((check) => check.status === "pending" || check.status === "action-required")
-      .length ?? 0;
-  const failedCount =
-    checks?.filter((check) => check.status === "failure" || check.status === "cancelled").length ??
-    0;
-  const summary = checks === undefined || stale ? null : summarizePullRequestChecks(checks);
   return (
     <>
       {selected?.scope === scope && environmentId !== undefined && reference !== undefined ? (
@@ -204,59 +209,54 @@ export function PullRequestChecksPopover({
         />
       ) : null}
       <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          nativeButton={variant === "count"}
-          aria-label={
-            variant === "count"
-              ? `Open checks: ${summary ?? presentation.label}`
-              : `Checks: ${presentation.label}`
-          }
-          render={
-            variant === "count" ? (
-              (render ?? <Button variant="ghost" size="sm" className={className} />)
-            ) : (
-              <span
-                role="button"
-                tabIndex={0}
-                className={cn("inline-flex shrink-0 cursor-pointer items-center", className)}
-              />
-            )
-          }
-          onClick={(event) => event.stopPropagation()}
-        >
-          <presentation.Icon aria-hidden className={cn("size-3.5", presentation.toneClassName)} />
-          {variant === "count" ? (
-            <>
-              {checks !== undefined && incompleteCount > 0 ? (
-                <span className="tabular-nums">
-                  {checks.length - incompleteCount}/{checks.length} checks
-                </span>
-              ) : failedCount > 0 ? (
-                <span className="tabular-nums">{failedCount} failed</span>
-              ) : null}
-            </>
-          ) : null}
-        </PopoverTrigger>
-        <PopoverPopup align="start" width="md" side="bottom">
-          <p className="mb-2 font-medium text-sm">{presentation.label}</p>
-          {summary === null ? null : (
-            <p className="mb-2 text-muted-foreground text-xs">{summary}</p>
-          )}
-          {stale ? (
-            <p className="text-muted-foreground text-xs">
-              Check details are out of date. Refresh the pull request to update them.
-            </p>
-          ) : checks !== undefined ? (
-            <ChecksBody checks={checks} threadRef={threadRef} onOpenLog={onOpenLog} />
-          ) : environmentId !== undefined && reference !== undefined ? (
-            <LazyChecksBody
-              environmentId={environmentId}
-              reference={reference}
-              onOpenLog={onOpenLog}
-              threadRef={threadRef}
+      <PopoverTrigger
+        nativeButton={variant === "count"}
+        aria-label={
+          variant === "count"
+            ? gt`Open checks: ${{ summary: summary ?? presentation.label }}`
+            : gt`Checks: ${{ summary: presentation.label }}`
+        }
+        render={
+          variant === "count" ? (
+            (render ?? <Button variant="ghost" size="sm" className={className} />)
+          ) : (
+            <span
+              role="button"
+              tabIndex={0}
+              className={cn("inline-flex shrink-0 cursor-pointer items-center", className)}
             />
-          ) : null}
-        </PopoverPopup>
+          )
+        }
+        onClick={(event) => event.stopPropagation()}
+      >
+        <presentation.Icon aria-hidden className={cn("size-3.5", presentation.toneClassName)} />
+        {variant === "count" && countLabel !== null ? (
+          <span className="min-w-0 truncate tabular-nums">{countLabel}</span>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverPopup
+        align="start"
+        width="md"
+        side="bottom"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <p className="mb-2 font-medium text-sm">{presentation.label}</p>
+        {summary === null ? null : <p className="mb-2 text-muted-foreground text-xs">{summary}</p>}
+        {stale ? (
+          <p className="text-muted-foreground text-xs">
+            <T>Check details are out of date. Refresh the pull request to update them.</T>
+          </p>
+        ) : checks !== undefined ? (
+          <ChecksBody checks={checks} threadRef={threadRef} onOpenLog={onOpenLog} />
+        ) : environmentId !== undefined && reference !== undefined ? (
+          <LazyChecksBody
+            environmentId={environmentId}
+            reference={reference}
+            threadRef={threadRef}
+            onOpenLog={onOpenLog}
+          />
+        ) : null}
+      </PopoverPopup>
       </Popover>
     </>
   );

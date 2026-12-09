@@ -1,6 +1,6 @@
 /** Each shortcut belongs to one visible control, including when blocks move into overflow. */
 export function resolveComposerControlsOwnership(input: {
-  readonly layout?: "current" | "classic";
+  readonly layout?: "current" | "classic" | undefined;
   /** Permissions hide while the mode is the default, or while the new-thread strip names it. */
   readonly matchesDefault: boolean;
   readonly collapsed: boolean;
@@ -11,33 +11,23 @@ export function resolveComposerControlsOwnership(input: {
   readonly measuredHiddenBlockCount: number;
 }) {
   const classic = input.layout === "classic";
-  const accessDisplay = classic
-    ? ("label" as const)
-    : input.matchesDefault
-      ? ("hidden" as const)
-      : input.collapsed
-        ? ("icon" as const)
-        : ("label" as const);
-  const blockIds = [
-    ...(classic
-      ? input.hasTraitsControl || input.hasContextWindowControl
-        ? ["traits" as const]
-        : []
-      : input.hasContextWindowControl
-        ? ["context" as const]
-        : []),
-    "mode" as const,
-  ];
-  const hiddenBlockCount = input.compact
-    ? blockIds.length
-    : Math.min(blockIds.length, Math.max(0, input.measuredHiddenBlockCount));
-  const hiddenBlockIds = blockIds.slice(blockIds.length - hiddenBlockCount);
+  const accessDisplay = !classic && input.matchesDefault
+    ? ("hidden" as const)
+    : input.collapsed
+      ? ("icon" as const)
+      : ("label" as const);
+  const showModeBlock = accessDisplay !== "hidden";
+  const modeHidden = showModeBlock && (input.compact || input.measuredHiddenBlockCount > 0);
+  const hiddenBlockIds = modeHidden ? (["mode"] as const) : ([] as const);
+  const overflowShowsPermissions = modeHidden;
   return {
     accessDisplay,
-    hiddenBlockCount,
+    showModeBlock,
+    overflowShowsPermissions,
+    hiddenBlockCount: hiddenBlockIds.length,
     hiddenBlockIds,
     /** Without a visible chip, the model picker answers composer.mode. */
     pickerOwnsModeShortcut:
-      !classic && (accessDisplay === "hidden" || hiddenBlockIds.includes("mode")),
+      !classic && (accessDisplay === "hidden" || modeHidden),
   };
 }

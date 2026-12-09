@@ -6,9 +6,9 @@ import {
   ChatAttachment,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   SnapShotAccessibility,
+  CHAT_ATTACHMENT_MAX_AUDIO_BYTES,
 } from "./chatAttachment.ts";
 import { describe, expect } from "vite-plus/test";
-import { CHAT_ATTACHMENT_MAX_AUDIO_BYTES } from "./chatAttachment.ts";
 
 const decodeAttachment = Schema.decodeUnknownEffect(ChatAttachment);
 const decodeSnapShotAccessibility = Schema.decodeUnknownEffect(SnapShotAccessibility);

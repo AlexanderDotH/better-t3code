@@ -1,6 +1,6 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
-import { useNavigation } from "@react-navigation/native";
 import {
   executeAtomQuery,
   settlePromise,
@@ -8,8 +8,9 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, PullRequestAction } from "@t3tools/contracts";
 import { Atom, AsyncResult } from "effect/reactivity";
+import { useGT, useMessages, select as gtSelect } from "gt-react-native";
 import { use, useRef, useState } from "react";
-import { Linking, Platform } from "react-native";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import type { MenuProps } from "../../components/ui/Menu.types";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -19,11 +20,22 @@ import {
   pullRequestActionLabel,
 } from "./pullRequestActions";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { scopedPullRequestListKey, type EnvironmentPullRequestListEntry } from "./pullRequestList";
 import { copyPullRequestLink, sharePullRequestLink } from "./pullRequestLink";
 import { pullRequestTarget } from "./usePullRequestDiff";
-import { useSelectWorkspaceDetail } from "../workspace/useSelectWorkspaceDetail";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+import { useOpenWorkspaceDetail } from "../layout/useOpenWorkspaceDetail";
+import { m as resolveMessage } from "../../i18n/messages";
+
+// Keyed by the ids' text: the caller rebuilds the id array on every environment update, and a new
+// atom per array hands back a new Set, re-rendering the whole list.
+const writableEnvironmentsAtom = Atom.family((key: string) => {
+  const ids: readonly EnvironmentId[] = JSON.parse(key);
+  return Atom.make(
+    (get) => new Set(ids.filter((id) => get(composerPullRequests.runAction.permissionAtom(id)))),
+  );
+});
 
 export function usePullRequestListActions(
   environmentIds: readonly EnvironmentId[],
@@ -34,16 +46,13 @@ export function usePullRequestListActions(
 ) {
   const translator = useMobileInterfaceTranslator();
   const registry = use(RegistryContext);
-  const navigation = useNavigation();
+  const gt = useGT();
+  const m = useMessages();
   const selectDetail = useSelectWorkspaceDetail();
-  const permissionKey = JSON.stringify(environmentIds);
-  const permissionAtom = (() => {
-    const ids: readonly EnvironmentId[] = JSON.parse(permissionKey);
-    return Atom.make(
-      (get) => new Set(ids.filter((id) => get(composerPullRequests.runAction.permissionAtom(id)))),
-    );
-  })();
-  const writableEnvironments = useAtomValue(permissionAtom);
+  const openDetail = useOpenWorkspaceDetail();
+  const writableEnvironments = useAtomValue(
+    writableEnvironmentsAtom(JSON.stringify(environmentIds)),
+  );
   const run = useAtomCommand(composerPullRequests.runAction, { reportFailure: false });
   const pending = useRef(false);
   const bulkPending = useRef(false);
@@ -83,22 +92,39 @@ export function usePullRequestListActions(
           !pr.capabilities.reviewers.request ||
           !pr.viewerPermissions.requestReviewers
         )
-          throw new Error(`Review requests aren't available for this ${terminology.singular}.`);
-        if (Platform.OS === "android") {
-          selectDetail(
-            { name: "PullRequest", params: params(entry) },
-            { name: "PullRequestReviewers", params: params(entry) },
+          throw new Error(
+            gt`Review requests aren't available for this ${gtSelect(
+              { term: changeRequestTermKind(terminology) },
+              {
+                mr: "merge request",
+                cr: "change request",
+                other: "pull request",
+              },
+            )}.`,
           );
-        } else navigation.navigate("PullRequestReviewers", params(entry));
+        openDetail(
+          { name: "PullRequest", params: params(entry) },
+          { name: "PullRequestReviewers", params: params(entry) },
+        );
         return;
       }
       if (
         !registry.get(composerPullRequests.runAction.permissionAtom(environmentId)) ||
         !canPerformPullRequestAction(pr, action)
       )
-        throw new Error(`This action isn't available for this ${terminology.singular}.`);
+        throw new Error(
+          gt`This action isn't available for this ${gtSelect(
+            { term: changeRequestTermKind(terminology) },
+            {
+              mr: "merge request",
+              cr: "change request",
+              other: "pull request",
+            },
+          )}.`,
+        );
       const result = await run({ ...target, input: { ...target.input, action } });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      if (result.value !== undefined) return;
       onChanged(
         entry,
         action === "close"
@@ -113,8 +139,17 @@ export function usePullRequestListActions(
     if (reportFailure && AsyncResult.isFailure(result)) {
       const cause = squashAtomCommandFailure(result);
       Dialog.alert(
-        `Couldn't update this ${terminology.singular}`,
-        cause instanceof Error ? cause.message : translator.message("settings.panels.tryAgain"),
+        gt`Couldn't update this ${gtSelect(
+          { term: changeRequestTermKind(terminology) },
+          {
+            mr: "merge request",
+            cr: "change request",
+            other: "pull request",
+          },
+        )}`,
+        cause instanceof Error
+          ? (errorDisplayMessage(cause, resolveMessage) ?? cause.message)
+          : gt`Try again.`,
       );
     }
     return AsyncResult.isSuccess(result);
@@ -150,7 +185,7 @@ export function usePullRequestListActions(
       return;
     }
     if (action === "provider") {
-      void Linking.openURL(entry.url);
+      void tryOpenExternalUrl(entry.url, "pull-request");
       return;
     }
     if (action === "share") {
@@ -164,9 +199,10 @@ export function usePullRequestListActions(
     const label = pullRequestActionLabel(
       supported,
       sourceControlClients.get(entry.provider).changeRequest,
+      m,
     );
-    Dialog.alert(`${label}?`, `#${entry.number} · ${entry.title}`, [
-      { text: translator.message("mobile.settings.projects.settings.cancel"), style: "cancel" },
+    Dialog.alert(gt`${{ action: label }}?`, `#${entry.number} · ${entry.title}`, [
+      { text: gt`Cancel`, style: "cancel" },
       {
         text: label,
         style: supported === "close" ? "destructive" : "default",
@@ -179,27 +215,32 @@ export function usePullRequestListActions(
     return [
       {
         id: "open",
-        title: `Open ${terminology.singular}`,
-        image: Platform.OS === "ios" ? "arrow.up.right" : "open_in_new",
+        title: gt`Open ${gtSelect(
+          { term: changeRequestTermKind(terminology) },
+          {
+            mr: "merge request",
+            cr: "change request",
+            other: "pull request",
+          },
+        )}`,
+        image: "arrow.up.right",
       },
       ...(writableEnvironments.has(entry.environmentId) && entry.state === "open"
         ? [
             {
               id: "request-review",
-              title: translator.message("mobile.ui.requestReview"),
-              image: Platform.OS === "ios" ? "person.badge.plus" : "person_add",
+              title: gt`Request review`,
+              image: "person.badge.plus",
             },
             {
               id: entry.isDraft ? "ready" : "draft",
-              title: entry.isDraft
-                ? translator.message("mobile.ui.markReadyForReview")
-                : translator.message("pullRequest.detail.convertDraft"),
-              image: Platform.OS === "ios" ? "pencil" : "edit",
+              title: entry.isDraft ? gt`Mark ready for review` : gt`Convert to draft`,
+              image: "pencil",
             },
             {
               id: "close",
-              title: pullRequestActionLabel("close", terminology),
-              image: Platform.OS === "ios" ? "xmark" : "close",
+              title: pullRequestActionLabel("close", terminology, m),
+              image: "xmark",
               attributes: { destructive: true },
             },
           ]
@@ -207,25 +248,21 @@ export function usePullRequestListActions(
           ? [
               {
                 id: "reopen",
-                title: pullRequestActionLabel("reopen", terminology),
-                image: Platform.OS === "ios" ? "arrow.clockwise" : "refresh",
+                title: pullRequestActionLabel("reopen", terminology, m),
+                image: "arrow.clockwise",
               },
             ]
           : []),
       {
         id: "share",
-        title: translator.message("mobile.ui.share"),
-        image: Platform.OS === "ios" ? "square.and.arrow.up" : "share",
+        title: gt`Share…`,
+        image: "square.and.arrow.up",
       },
-      {
-        id: "copy",
-        title: translator.message("chat.composer.copyLink"),
-        image: Platform.OS === "ios" ? "link" : "link",
-      },
+      { id: "copy", title: gt`Copy link`, image: "link" },
       {
         id: "provider",
-        title: openOnProviderLabel(entry.provider),
-        image: Platform.OS === "ios" ? "safari" : "open_in_browser",
+        title: openOnProviderLabel(entry.provider, m),
+        image: "safari",
       },
     ];
   };

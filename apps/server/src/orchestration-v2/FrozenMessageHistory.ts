@@ -109,12 +109,8 @@ export function frozenConversationItem(
 
 const encodeAttachmentIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 
-export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.referencedAttachmentIds")(
-  function* (attachmentIds: ReadonlyArray<string>) {
-    if (attachmentIds.length === 0) return new Set<string>();
-    const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql<{ attachment_id: string }>`
-    WITH RECURSIVE edges AS MATERIALIZED (
+const frozenForkHistoryCtes = (sql: SqlClient.SqlClient) => sql`
+    edges AS MATERIALIZED (
       SELECT thread.thread_id AS target_id,
         COALESCE(CASE WHEN json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
           THEN json_extract(thread.payload_json, '$.forkedFrom.threadId') ELSE NULL END,
@@ -150,7 +146,25 @@ export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.reference
       ) AS rank
       FROM ancestors ancestor JOIN edit_events event ON event.source_id = ancestor.source_id
         AND ancestor.cutoff IS NOT NULL AND event.result_sequence > ancestor.cutoff
-    ), frozen_events AS (SELECT DISTINCT sequence FROM versions WHERE rank = 1), references_to_keep(attachment_id) AS (
+    ), frozen_events AS (SELECT DISTINCT sequence FROM versions WHERE rank = 1)
+`;
+
+export const readFrozenForkMessageEventSequences = Effect.fn(
+  "FrozenMessageHistory.readFrozenForkMessageEventSequences",
+)(function* (throughSequence: number) {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ readonly sequence: number }>`
+    WITH RECURSIVE ${frozenForkHistoryCtes(sql)}
+    SELECT sequence FROM frozen_events WHERE sequence <= ${throughSequence}
+  `;
+});
+
+export const referencedAttachmentIds = Effect.fn("FrozenMessageHistory.referencedAttachmentIds")(
+  function* (attachmentIds: ReadonlyArray<string>) {
+    if (attachmentIds.length === 0) return new Set<string>();
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql<{ attachment_id: string }>`
+    WITH RECURSIVE ${frozenForkHistoryCtes(sql)}, references_to_keep(attachment_id) AS (
       SELECT json_extract(attachment.value, '$.id') FROM orchestration_v2_projection_messages message
         JOIN owners owner ON owner.thread_id = message.thread_id, json_each(message.payload_json, '$.attachments') attachment
       UNION

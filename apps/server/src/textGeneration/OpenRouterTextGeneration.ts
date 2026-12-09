@@ -25,6 +25,7 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
+import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -66,6 +67,7 @@ type TextGenerationOperation =
   | "generatePrContent"
   | "generateBranchName"
   | "generateThreadMetadata"
+  | "generateTranscriptionPostProcessing"
   | "generateThreadTitle"
   | "translateTranscriptToEnglish"
   | "improvePrompt"
@@ -180,6 +182,16 @@ export function makeOpenRouterTextGeneration(
 
   return {
     decisionGeneration,
+    generateTranscriptionPostProcessing: Effect.fn(
+      "OpenRouterTextGeneration.generateTranscriptionPostProcessing",
+    )((input) =>
+      runJson({
+        operation: "generateTranscriptionPostProcessing",
+        prompt: input.prompt,
+        outputSchema: TranscriptionPostProcessingOutput,
+        modelSelection: input.modelSelection,
+      }),
+    ),
     generateReviewGuide: () =>
       Effect.fail(
         new TextGenerationError({

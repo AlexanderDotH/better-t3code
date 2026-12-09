@@ -1,24 +1,27 @@
+import { useGT } from "gt-react-native";
 import { Platform } from "react-native";
 import { AndroidNavigationAppearanceSection } from "./appearance/sections/AndroidNavigationAppearanceSection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsSection } from "./components/SettingsSection";
 import { CodeAppearanceSection } from "./appearance/sections/CodeAppearanceSection";
+import { InterfaceAppearanceSection } from "./appearance/sections/InterfaceAppearanceSection";
 import { ChatVisualsAppearanceSection } from "./appearance/sections/ChatVisualsAppearanceSection";
 import { ProjectThreadPreviewCountSection } from "./appearance/sections/ProjectThreadPreviewCountSection";
 import { TerminalAppearanceSection } from "./appearance/sections/TerminalAppearanceSection";
 import { TextAppearanceSection } from "./appearance/sections/TextAppearanceSection";
 import { ThreadListAppearanceSection } from "./appearance/sections/ThreadListAppearanceSection";
 import { ThemeAppearanceSection } from "./appearance/sections/ThemeAppearanceSection";
-import { InterfaceLanguageSection } from "./appearance/sections/InterfaceLanguageSection";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { InterfaceAppearanceSection } from "./appearance/sections/InterfaceAppearanceSection";
+import { ToolCallsAppearanceSection } from "./appearance/sections/ToolCallsAppearanceSection";
 
 export function SettingsAppearanceRouteScreen() {
+  const gt = useGT();
   const insets = useSafeAreaInsets();
-  const translator = useMobileInterfaceTranslator();
   return (
-    <SettingsScreen title={translator.message("mobile.appearance.title")}>
+    <SettingsScreen title={gt`Appearance`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -28,7 +31,6 @@ export function SettingsAppearanceRouteScreen() {
       >
         <ThemeAppearanceSection />
         {Platform.OS === "android" ? <AndroidNavigationAppearanceSection /> : null}
-        <InterfaceLanguageSection />
         <InterfaceAppearanceSection />
         <ThreadListAppearanceSection />
         <ProjectThreadPreviewCountSection />
@@ -36,6 +38,10 @@ export function SettingsAppearanceRouteScreen() {
         <TextAppearanceSection />
         <TerminalAppearanceSection />
         <CodeAppearanceSection />
+        <ToolCallsAppearanceSection />
+        <SettingsSection>
+          <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
+        </SettingsSection>
       </ScrollView>
     </SettingsScreen>
   );

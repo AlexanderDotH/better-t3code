@@ -1,3 +1,4 @@
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type {
   CanonicalItemType,
   CanonicalRequestType,
@@ -221,6 +222,7 @@ export interface NativeProviderAdapterDefinition<
   }) => Effect.Effect<NativeProviderStartResult<SessionState>, ProviderAdapterError>;
   readonly prepareTurn: (input: {
     readonly input: ProviderSendTurnInput;
+    readonly mcpSession?: McpProviderSessionConfig | undefined;
     readonly session: NativeProviderSessionView<HistoryItem, SessionState>;
     readonly readAttachment: (
       attachment: NativeProviderAttachment,

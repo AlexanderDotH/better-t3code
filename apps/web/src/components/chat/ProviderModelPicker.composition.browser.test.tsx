@@ -1,9 +1,9 @@
+import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import {
   ProviderDriverKind,
   ProviderInstanceId,
   type ResolvedKeybindingsConfig,
 } from "@t3tools/contracts";
-import { compileResolvedKeybindingsConfig } from "@t3tools/shared/keybindings";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -129,5 +129,15 @@ it.each(["current", "classic"] as const)(
         .element(screen.getByRole("status", { name: "Selected model" }))
         .toHaveTextContent("original");
     }
+
+    await userEvent.keyboard("{Enter}");
+  await expect.element(search).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("target");
+  await page.getByRole("button", { name: "Choose model" }).click();
+  await expect.element(search).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(search).not.toBeInTheDocument();
   },
 );

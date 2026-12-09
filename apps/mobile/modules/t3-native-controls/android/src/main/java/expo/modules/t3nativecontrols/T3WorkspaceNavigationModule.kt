@@ -69,8 +69,14 @@ class T3WorkspaceNavigationModule : Module() {
     Name("T3WorkspaceNavigation")
     View(T3WorkspaceNavigationView::class) {
       Prop("tabs") { view: T3WorkspaceNavigationView, value: List<String> -> view.tabs = value }
-      Prop("labels") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
-        view.labels = value
+      Prop("tabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.tabTitles = value
+      }
+      Prop("expandedTabTitles") { view: T3WorkspaceNavigationView, value: Map<String, String> ->
+        view.expandedTabTitles = value
+      }
+      Prop("newThreadTitle") { view: T3WorkspaceNavigationView, value: String ->
+        view.newThreadTitle = value
       }
       Prop("selectedTab") { view: T3WorkspaceNavigationView, value: String ->
         view.selectedTab = value
@@ -127,17 +133,12 @@ class T3WorkspaceNavigationView(
   override val shouldUseAndroidLayout = true
 
   private val onTabSelected by EventDispatcher()
-
-  // The indicator follows the tap at once; JS confirms the same tab a few frames later.
-  private fun select(tab: String) {
-    selectedTab = tab
-    onTabSelected(mapOf("tab" to tab))
-  }
-
   private val onNewThread by EventDispatcher()
   private val onOverlayChange by EventDispatcher()
-  var tabs by mutableStateOf(listOf("threads", "pullRequests", "usage", "settings"))
-  var labels by mutableStateOf<Map<String, String>>(emptyMap())
+  var tabs by mutableStateOf(listOf("threads", "pullRequests", "issues", "usage", "settings"))
+  var tabTitles by mutableStateOf(emptyMap<String, String>())
+  var expandedTabTitles by mutableStateOf(emptyMap<String, String>())
+  var newThreadTitle by mutableStateOf("New thread")
   var selectedTab by mutableStateOf("threads")
   var rail by mutableStateOf(false)
   var floating by mutableStateOf(false)
@@ -199,7 +200,7 @@ class T3WorkspaceNavigationView(
                 tabs.forEach { tab ->
                   NavigationBarItem(
                     selected = selectedTab == tab,
-                    onClick = { select(tab) },
+                    onClick = { onTabSelected(mapOf("tab" to tab)) },
                     icon = { Icon(tabIconPainter(tab), contentDescription = null) },
                     label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
                     colors = NavigationBarItemDefaults.colors(
@@ -243,7 +244,7 @@ class T3WorkspaceNavigationView(
               .selectable(
                 selected = selected,
                 role = Role.Tab,
-                onClick = { select(tab) },
+                onClick = { onTabSelected(mapOf("tab" to tab)) },
               )
               .semantics { contentDescription = expandedTabTitle(tab) }
               .padding(4.dp)
@@ -331,20 +332,15 @@ class T3WorkspaceNavigationView(
             )
           }
         }
-        // Other tabs keep the button's slot so the destinations below never move between tabs.
-        if (selectedTab == "threads") {
-          newThreadButton(fraction) {
-            expanded = false
-            onNewThread(emptyMap<String, Any>())
-          }
-        } else {
-          Spacer(Modifier.padding(top = 12.dp).height(FAB_SIZE))
+        newThreadButton(fraction) {
+          expanded = false
+          onNewThread(emptyMap<String, Any>())
         }
         Spacer(Modifier.weight(1f))
         tabs.forEach { tab ->
           railItem(tab, fraction) {
             expanded = false
-            select(tab)
+            onTabSelected(mapOf("tab" to tab))
           }
         }
         Spacer(Modifier.weight(1f))
@@ -367,7 +363,7 @@ class T3WorkspaceNavigationView(
         .height(FAB_SIZE)
         .width(lerp(FAB_SIZE, EXPANDED_RAIL_WIDTH - RAIL_INSET * 2, fraction))
         .alpha(if (newEnabled) 1f else DISABLED_ALPHA)
-        .semantics { contentDescription = newThreadLabel },
+        .semantics { contentDescription = newThreadTitle },
     ) {
       Row(
         Modifier.padding(start = (FAB_SIZE - ICON_SIZE) / 2).clipToBounds(),
@@ -375,7 +371,7 @@ class T3WorkspaceNavigationView(
       ) {
         Icon(painterResource(R.drawable.t3_new_thread), contentDescription = null)
         Text(
-          newThreadLabel,
+          newThreadTitle,
           Modifier.padding(start = 12.dp).alpha(labelAlpha(fraction)).clearAndSetSemantics {},
           style = MaterialTheme.typography.labelLarge,
           fontSize = (14 * textScale).sp,
@@ -423,27 +419,25 @@ class T3WorkspaceNavigationView(
     }
   }
 
-  private val newThreadLabel get() = labels["newThread"] ?: "New thread"
-
-  private fun tabTitle(tab: String) = labels[tab] ?: when (tab) {
+  private fun tabTitle(tab: String) = tabTitles[tab] ?: when (tab) {
     "threads" -> "Chats"
     "pullRequests" -> "Pulls"
+    "issues" -> "Issues"
+    "workflows" -> "Workflows"
     "usage" -> "Usage"
     else -> "Settings"
   }
 
   private fun expandedTabTitle(tab: String) =
-    if (tab == "pullRequests") {
-      labels["pullRequestsExpanded"] ?: "Pull Requests"
-    } else {
-      tabTitle(tab)
-    }
+    expandedTabTitles[tab] ?: if (tab == "pullRequests") "Pull requests" else tabTitle(tab)
 
   @Composable
   private fun tabIconPainter(tab: String) = painterResource(
     when (tab) {
       "threads" -> R.drawable.t3_chats
       "pullRequests" -> R.drawable.t3_pull_requests
+      "issues" -> R.drawable.t3_issues
+      "workflows" -> R.drawable.t3_workflows
       "usage" -> R.drawable.t3_usage
       else -> R.drawable.t3_settings
     }

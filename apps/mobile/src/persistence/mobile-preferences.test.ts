@@ -66,6 +66,27 @@ function makeMemoryPreferenceDependencies() {
 }
 
 describe("sanitizeMobilePreferences", () => {
+  it("initializes the upstream language from the persisted fork choice without overriding a new selection", () => {
+    const stored = sanitizeMobilePreferences({
+        interfaceLocaleSyncRecordV1: {
+          version: 1,
+          preference: "fr",
+          updatedAt: 1,
+          updateId: "device:locale",
+        },
+        planModeEnabled: true,
+        pullRequestHideViewedFiles: true,
+    });
+    expect(finalizeMobilePreferencesMigration(stored, "existing-install-migration")).toMatchObject({
+      language: "fr",
+      pullRequestHideViewedFiles: true,
+      betterT3Device: { flags: { "agent.planMode": true } },
+    });
+    expect(
+      finalizeMobilePreferencesMigration({ ...stored, language: "ja" }, "existing-install-migration").language,
+    ).toBe("ja");
+  });
+
   it.each([
     [undefined, false],
     [true, true],

@@ -1,8 +1,9 @@
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ConnectionTraceId } from "./ConnectionTraceId";
 import {
+  connectionErrorText,
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
@@ -10,32 +11,84 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
-import {
-  connectionNoticeDetail,
-  connectionNoticeSupportsRetryNow,
-  type ConnectionNoticePresentation,
-} from "./environmentRecoveryPresentation";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import type { MessageResolver } from "../../i18n/messages";
 
 function noticeTitle(
   phase: EnvironmentConnectionPhase,
   environmentLabel: string,
-  translator: InterfaceTranslator,
+  awaitingApproval: boolean,
+  resolve: MessageResolver,
 ): string {
   const environment = environmentLabel;
+  if (awaitingApproval) return resolve(msg`Waiting for ${{ environment }} to approve this device`);
   switch (phase) {
     case "offline":
-      return translator.message("mobile.connection.offlineTitle");
+      return resolve(msg("You are offline"));
+    case "connecting":
+      return resolve(msg`Connecting to ${{ environment }}...`);
+    case "reconnecting":
+      return resolve(msg`Reconnecting to ${{ environment }}...`);
+    case "unsupported":
+      return resolve(msg("Client not supported"));
+    case "error":
+      return resolve(msg`${{ environment }} is unavailable`);
+    case "available":
+      return resolve(msg`${{ environment }} is disconnected`);
+    case "connected":
+      return "";
+  }
+}
+
+type ConnectionNoticeResource = "preview" | "review" | "terminal";
+
+const OFFLINE_DETAIL = {
+  preview: msg(
+    "Cached data remains available. The preview will load when your connection returns.",
+  ),
+  review: msg("Cached data remains available. The review will load when your connection returns."),
+  terminal: msg(
+    "Cached data remains available. The terminal will load when your connection returns.",
+  ),
+} satisfies Record<ConnectionNoticeResource, string>;
+
+const CONNECTING_DETAIL = {
+  preview: msg("The preview will load as soon as the environment is ready."),
+  review: msg("The review will load as soon as the environment is ready."),
+  terminal: msg("The terminal will load as soon as the environment is ready."),
+} satisfies Record<ConnectionNoticeResource, string>;
+
+const RECONNECT_DETAIL = {
+  preview: msg("Reconnect the environment to load the preview."),
+  review: msg("Reconnect the environment to load the review."),
+  terminal: msg("Reconnect the environment to load the terminal."),
+} satisfies Record<ConnectionNoticeResource, string>;
+
+function noticeDetail(
+  phase: EnvironmentConnectionPhase,
+  resource: ConnectionNoticeResource,
+  error: string | null,
+  awaitingApproval: boolean,
+  resolve: MessageResolver,
+): string {
+  if (error && awaitingApproval) return error;
+  if (error) {
+    return phase === "reconnecting"
+      ? resolve(msg`The app will keep retrying automatically. ${{ error }}`)
+      : error;
+  }
+
+  switch (phase) {
+    case "offline":
+      return resolve(OFFLINE_DETAIL[resource]);
     case "connecting":
       return translator.message("mobile.connection.connectingTitle", { environment });
     case "reconnecting":
-      return translator.message("mobile.connection.reconnectingTitle", { environment });
+      return resolve(CONNECTING_DETAIL[resource]);
     case "unsupported":
-      return translator.message("cloud.connection.unsupported");
-    case "error":
-      return translator.message("mobile.connection.unavailableTitle", { environment });
+      return resolve(msg("Use compatible versions of the app and server to connect."));
     case "available":
-      return translator.message("mobile.connection.disconnectedTitle", { environment });
+    case "error":
+      return resolve(RECONNECT_DETAIL[resource]);
     case "connected":
       return "";
   }
@@ -43,12 +96,12 @@ function noticeTitle(
 
 export function EnvironmentConnectionNotice(props: {
   readonly environmentLabel: string;
-  readonly connection: ConnectionNoticePresentation &
-    Pick<EnvironmentConnectionPresentation, "traceId">;
-  readonly resourceName: string;
+  readonly connection: EnvironmentConnectionPresentation;
+  readonly resource: ConnectionNoticeResource;
   readonly onRetry: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   const isRetrying =
     props.connection.phase === "connecting" || props.connection.phase === "reconnecting";
 
@@ -67,10 +120,21 @@ export function EnvironmentConnectionNotice(props: {
         )}
 
         <Text className="text-center text-lg font-t3-bold text-foreground">
-          {noticeTitle(props.connection.phase, props.environmentLabel, translator)}
+          {noticeTitle(
+            props.connection.phase,
+            props.environmentLabel,
+            props.connection.awaitingApproval === true,
+            m,
+          )}
         </Text>
         <Text className="text-center text-sm leading-normal text-foreground-muted">
-          {connectionNoticeDetail(props.connection, props.resourceName)}
+          {noticeDetail(
+            props.connection.phase,
+            props.resource,
+            connectionErrorText(props.connection, m),
+            props.connection.awaitingApproval === true,
+            m,
+          )}
           {props.connection.traceId ? (
             <ConnectionTraceId traceId={props.connection.traceId} />
           ) : null}
@@ -78,11 +142,7 @@ export function EnvironmentConnectionNotice(props: {
 
         {connectionNoticeSupportsRetryNow(props.connection) ? (
           <View className="mt-1">
-            <Button
-              label={translator.message("mobile.connection.retryNow")}
-              tone="secondary"
-              onPress={props.onRetry}
-            />
+            <Button label={gt`Retry now`} tone="secondary" onPress={props.onRetry} />
           </View>
         ) : null}
       </View>

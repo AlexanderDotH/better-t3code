@@ -1,3 +1,4 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomRefresh } from "@effect/atom-react";
 import {
   maintainerEditsChoiceInForce,
@@ -6,12 +7,13 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { PullRequestDetail } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { m } from "../../i18n/messages";
 
 export function usePullRequestMaintainerEdits(
   params: PullRequestParams,
@@ -20,6 +22,7 @@ export function usePullRequestMaintainerEdits(
 ) {
   const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
+  const gt = useGT();
   const update = useAtomCommand(composerPullRequests.update, { reportFailure: false });
   const refreshDetail = useAtomRefresh(composerPullRequests.detail(target));
   const pending = useRef(false);
@@ -46,8 +49,8 @@ export function usePullRequestMaintainerEdits(
       setChoice(previousChoice);
       const cause = squashAtomCommandFailure(response);
       Dialog.alert(
-        translator.message("mobile.ui.couldNotSaveMaintainerAccess"),
-        cause instanceof Error ? cause.message : translator.message("settings.panels.tryAgain"),
+        gt`Could not save maintainer access`,
+        cause instanceof Error ? (errorDisplayMessage(cause, m) ?? cause.message) : gt`Try again.`,
       );
       return;
     }
@@ -58,8 +61,8 @@ export function usePullRequestMaintainerEdits(
     value,
     saving,
     subtitle: saving
-      ? translator.message("mobile.settings.agents.saving")
-      : translator.message("mobile.ui.maintainersCanPushToThisBranchIf"),
+      ? gt`Saving…`
+      : gt`Maintainers can push to this branch. If your fork has workflows, this can also give access to its secrets.`,
     toggle: () => void save(!value),
   };
 }

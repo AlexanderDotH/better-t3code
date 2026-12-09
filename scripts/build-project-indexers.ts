@@ -115,10 +115,12 @@ export async function stageProjectIndexerDeclarations(stageRoot: string, destina
     }
   };
   const stageRequire = NodeModule.createRequire(NodePath.join(canonicalStage, "package.json"));
-  const pending = ["typescript", "@typescript/typescript6"].map((name) => ({
-    name,
-    manifest: stageRequire.resolve(`${name}/package.json`),
-  }));
+  const pending = ["@typescript/typescript-native-runtime", "@typescript/typescript6"].map(
+    (name) => ({
+      name,
+      manifest: stageRequire.resolve(`${name}/package.json`),
+    }),
+  );
   const visited = new Set<string>();
   while (pending.length > 0) {
     const item = pending.pop()!;

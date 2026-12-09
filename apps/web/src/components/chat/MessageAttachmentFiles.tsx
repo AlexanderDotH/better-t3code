@@ -140,7 +140,7 @@ function AttachmentThumbnail({
             <span className="min-w-0">
               <span className="block truncate">{file.name}</span>
               <span className="block text-2xs opacity-65">
-                {formatAttachmentSize(file.sizeBytes)}
+                {formatAttachmentSize(file.sizeBytes, undefined, navigator.language)}
               </span>
             </span>
           </span>

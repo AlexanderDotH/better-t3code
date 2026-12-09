@@ -11,7 +11,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -69,9 +69,9 @@ const make = Effect.gen(function* () {
   const adapters = yield* ProviderAdapters.ProviderAdapterRegistryV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const chats = yield* ChatReferences.DeepPlanChatReferences;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
-  const nextCommandId = crypto.randomUUIDv4().pipe(
+  const nextCommandId = crypto.uuidV4().pipe(
     Effect.map(CommandId.make),
     Effect.mapError(
       () =>
@@ -240,7 +240,7 @@ const make = Effect.gen(function* () {
         threadId: run.threadId,
         runId: run.id,
         expectedRevision: run.revision,
-        operationId: yield* crypto.randomUUIDv4().pipe(Effect.orDie),
+        operationId: yield* crypto.uuidV4().pipe(Effect.orDie),
         createdAt: yield* nowIso,
         mutation: { type: "pause", reason: "Stopped by the user." },
       }).pipe(

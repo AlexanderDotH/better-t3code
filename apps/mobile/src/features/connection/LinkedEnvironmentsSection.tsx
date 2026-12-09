@@ -1,11 +1,13 @@
+import { useGT, plural, part } from "gt-react-native";
+import { RegistryContext } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { useAtomValue } from "@effect/atom-react";
 import { peerLinkHealth } from "@t3tools/client-runtime/state/peerLinks";
 import { useFocusEffect } from "@react-navigation/native";
 import { AuthAccessReadScope, type EnvironmentId, type PeerLinkSummary } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { useCallback, useState } from "react";
-import { Alert, AppState, View } from "react-native";
+import { useCallback, useContext, useState } from "react";
+import { AppState, View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useEnvironmentServerConfig } from "../../state/entities";
@@ -24,12 +26,29 @@ export function LinkedEnvironmentsSection(props: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
-  const links = useEnvironmentQuery(
-    supported ? peerLinkEnvironment.list({ environmentId: props.environmentId, input: {} }) : null,
+  const listAtom = supported
+    ? peerLinkEnvironment.list({ environmentId: props.environmentId, input: {} })
+    : null;
+  const links = useEnvironmentQuery(listAtom);
+  const registry = useContext(RegistryContext);
+  // Links change outside this client, and the shared list only revalidates when built, so
+  // showing the screen and bringing the app back ask again.
+  useFocusEffect(
+    useCallback(() => {
+      if (listAtom === null) return;
+      const askAgain = () => {
+        if (!registry.get(listAtom).waiting) registry.refresh(listAtom);
+      };
+      askAgain();
+      const subscription = AppState.addEventListener("change", (state) => {
+        if (state === "active") askAgain();
+      });
+      return () => subscription.remove();
+    }, [listAtom, registry]),
   );
   const mayLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(props.environmentId));
   const mayUnlink = useAtomValue(peerLinkEnvironment.unlink.permissionAtom(props.environmentId));
@@ -82,41 +101,25 @@ export function LinkedEnvironmentsSection(props: {
   const now = DateTime.makeUnsafe(nowMs);
   return (
     <View className="mt-5 gap-3">
-      <SettingsSection
-        title={translator.message("mobile.access.linkedFrom", { label: props.environmentLabel })}
-      >
-        <ListActionRow
-          icon="plus"
-          label={translator.message("mobile.access.linkEnvironment")}
-          disabled={!mayLink || pending !== null}
-          onPress={() => setEditing("new")}
-        />
-        {links.error ? (
-          <ListActionRow
-            icon="arrow.clockwise"
-            label={translator.message("mobile.access.loadFailed")}
-            onPress={links.refresh}
-          />
-        ) : null}
-        {links.data?.links.length === 0 ? (
-          <Text className="p-4 text-foreground-muted">
-            {translator.message("mobile.access.noLinks")}
-          </Text>
-        ) : null}
-        {links.data?.links.map((link) => {
+      <SettingsSection title={gt`Linked from ${{ environment: props.environmentLabel }}`}>
+        {links.data.links.map((link) => {
           const health = peerLinkHealth(link, now);
           const status =
             health.kind === "expired"
-              ? translator.message("mobile.access.linkExpired")
+              ? gt`Expired. Link it again with a new pairing code.`
               : health.kind === "unreachable"
-                ? (health.detail ?? translator.message("mobile.access.unreachable"))
+                ? (health.detail ?? gt`Not answering right now.`)
                 : health.kind === "failing"
                   ? health.detail
                   : health.expiresInDays !== null
-                    ? translator.message("mobile.access.expiresDays", {
-                        days: health.expiresInDays,
-                      })
-                    : translator.message("mobile.ui.reachable");
+                    ? gt`${plural(
+                        { count: health.expiresInDays },
+                        {
+                          one: part`Expires in ${{ count: health.expiresInDays }} day`,
+                          other: part`Expires in ${{ count: health.expiresInDays }} days`,
+                        },
+                      )}`
+                    : gt`Reachable`;
           return (
             <View key={link.environmentId} className="gap-0.5 p-4">
               <Text className="text-base font-t3-bold text-foreground">{link.label}</Text>

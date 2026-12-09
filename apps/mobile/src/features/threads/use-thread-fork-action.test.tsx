@@ -27,7 +27,7 @@ vi.mock("../../localization/useMobileInterfaceTranslator", () => ({
   useMobileInterfaceTranslator: () => ({ message: (key: string) => key }),
 }));
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "fork-thread" }));
-vi.mock("../workspace/useSelectWorkspaceDetail", () => ({
+vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
   useSelectWorkspaceDetail: () => fixture.select,
 }));
 vi.mock("./threadForkNavigation", () => ({ waitForThreadShellReady: async () => true }));

@@ -4,7 +4,7 @@ import * as ReplyThreadLifecycle from "./ReplyThreadLifecycle.ts";
 import * as ContextCompactionRuntime from "../contextCompaction/ContextCompactionRuntime.ts";
 import * as DecisionGeneration from "../decisionGeneration/DecisionGeneration.ts";
 import { CommandId, MessageId, ProviderCompactionError } from "@t3tools/contracts";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { ThreadManagementService } from "./ThreadManagementService.ts";
 import { ProviderAdapterRegistryV2 } from "./ProviderAdapterRegistry.ts";
 import * as Effect from "effect/Effect";
@@ -58,7 +58,7 @@ export const compactThread = Effect.fn("BetterT3Runtime.compactThread")(function
 ) {
   const threads = yield* ThreadManagementService;
   const registry = yield* ProviderAdapterRegistryV2;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const thread = yield* threads
     .getThreadShell(threadId)
     .pipe(
@@ -78,7 +78,7 @@ export const compactThread = Effect.fn("BetterT3Runtime.compactThread")(function
         (cause) => new ProviderCompactionError({ reason: "unavailable", detail: cause.message }),
       ),
     );
-  const id = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
+  const id = yield* crypto.uuidV4().pipe(Effect.orDie);
   yield* threads
     .sendToThread({
       projectId: thread.projectId,

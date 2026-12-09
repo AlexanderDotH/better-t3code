@@ -1,4 +1,4 @@
-import { useErrorsAndWarningsSuppressed } from "../../features/agent-awareness/notificationSuppression";
+import { useGT } from "gt-react-native";
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native";
 
@@ -6,7 +6,7 @@ import { cn } from "../../lib/cn";
 import { AppText } from "./AppText";
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
 import { GlassSurface } from "./GlassSurface";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { useErrorsAndWarningsSuppressed } from "../../features/agent-awareness/notificationSuppression";
 
 function NoticeContent(props: {
   readonly message: string;
@@ -18,7 +18,7 @@ function NoticeContent(props: {
   readonly dismissLabel?: string;
   readonly critical?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const danger = props.tone === "danger";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- announces the message to VoiceOver through AccessibilityInfo
   useEffect(() => {
@@ -56,7 +56,7 @@ function NoticeContent(props: {
       {props.onDismiss ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={props.dismissLabel ?? translator.message("mobile.ui.dismissMessage")}
+          accessibilityLabel={props.dismissLabel ?? gt`Dismiss message`}
           onPress={props.onDismiss}
           hitSlop={10}
           className="min-h-6 min-w-6 items-center justify-center active:opacity-60"

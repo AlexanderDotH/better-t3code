@@ -3,11 +3,11 @@ import {
   type EnvironmentId,
   type ScopedProjectRef,
   type ServerConfig,
-  type ServerSettings,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Atom } from "effect/reactivity";
 
 import {
   projectChatSettingsSnapshot,
@@ -37,7 +37,7 @@ export function createProjectChatSettingsState<E>(input: {
       readonly environmentId: EnvironmentId;
       readonly input: { readonly patch: ServerSettingsPatch };
     },
-    ServerSettings,
+    unknown,
     E
   >;
 }) {
@@ -70,11 +70,9 @@ export function createProjectChatSettingsState<E>(input: {
     E
   > = {
     label: "environment-data:server:remember-project-chat-settings",
-    run: async (registry, target) => {
+    run: Effect.fn("clientRuntime.rememberProjectChatSettings")(function* (registry, target) {
       const source = input.configValueAtom(target.environmentId);
-      if (registry.get(source)?.environment.capabilities.projectChatSettings !== true) {
-        return AsyncResult.success(undefined);
-      }
+      if (registry.get(source)?.environment.capabilities.projectChatSettings !== true) return;
       const pendingAtom = pendingFamily(projectKey(target));
       registry.get(pendingAtom)?.cancelObservation?.();
       const pending: PendingProjectChatSettings = {
@@ -86,55 +84,53 @@ export function createProjectChatSettingsState<E>(input: {
         pending.cancelObservation?.();
       };
       let confirmed = false;
-      try {
-        let reconcile:
-          | ((config: Pick<ServerConfig, "settings" | "environment"> | null) => void)
-          | undefined;
-        let acknowledged = false;
-        const result = await scheduler.schedule(registry, concurrency, target, async () => {
-          const initialConfig = registry.get(source);
-          if (initialConfig?.environment.capabilities.projectChatSettings !== true) {
-            remove();
-            return AsyncResult.success(undefined);
-          }
-          const initialSettings = initialConfig.settings;
-          let observed = false;
-          reconcile = (config) => {
-            const stored = config?.settings.projectChatSettings[target.projectId];
-            // A coalesced stream can skip our value and already carry a later device's choice.
-            observed ||=
-              config?.settings !== initialSettings ||
-              (stored !== undefined && sameProjectChatSettings(stored, pending.settings));
-            if (
-              config?.environment.capabilities.projectChatSettings !== true ||
-              (acknowledged && observed)
-            ) {
-              remove();
-            }
-          };
-          if (registry.get(pendingAtom) === pending) {
-            pending.cancelObservation = registry.subscribe(source, reconcile);
-            reconcile(registry.get(source));
-          }
-          const updated = await input.updateSettings.run(registry, {
-            environmentId: target.environmentId,
-            input: { patch: { projectChatSettings: { [target.projectId]: pending.settings } } },
-          });
-          return AsyncResult.isSuccess(updated)
-            ? AsyncResult.success(undefined)
-            : AsyncResult.failure(updated.cause);
-        });
-        if (!AsyncResult.isSuccess(result)) return AsyncResult.failure(result.cause);
-        if (registry.get(pendingAtom) === pending) {
-          acknowledged = true;
-          reconcile?.(registry.get(source));
+      let reconcile:
+        | ((config: Pick<ServerConfig, "settings" | "environment"> | null) => void)
+        | undefined;
+      let acknowledged = false;
+      const write = Effect.gen(function* () {
+        const initialConfig = registry.get(source);
+        if (initialConfig?.environment.capabilities.projectChatSettings !== true) {
+          remove();
+          return;
         }
-        confirmed = true;
-        return AsyncResult.success(undefined);
-      } finally {
-        if (!confirmed) remove();
-      }
-    },
+        const initialSettings = initialConfig.settings;
+        let observed = false;
+        reconcile = (config) => {
+          const stored = config?.settings.projectChatSettings[target.projectId];
+          // A coalesced stream can skip our value and already carry a later device's choice.
+          observed ||=
+            config?.settings !== initialSettings ||
+            (stored !== undefined && sameProjectChatSettings(stored, pending.settings));
+          if (
+            config?.environment.capabilities.projectChatSettings !== true ||
+            (acknowledged && observed)
+          ) {
+            remove();
+          }
+        };
+        if (registry.get(pendingAtom) === pending) {
+          pending.cancelObservation = registry.subscribe(source, reconcile);
+          reconcile(registry.get(source));
+        }
+        yield* input.updateSettings.run(registry, {
+          environmentId: target.environmentId,
+          input: { patch: { projectChatSettings: { [target.projectId]: pending.settings } } },
+        });
+      });
+      yield* scheduler.schedule(registry, concurrency, target, write).pipe(
+        Effect.tap(() => Effect.sync(() => {
+          if (registry.get(pendingAtom) === pending) {
+            acknowledged = true;
+            reconcile?.(registry.get(source));
+          }
+          confirmed = true;
+        })),
+        Effect.ensuring(Effect.sync(() => {
+          if (!confirmed) remove();
+        })),
+      );
+    }),
   };
   return { projectChatSettingsValueAtom, rememberProjectChatSettings };
 }

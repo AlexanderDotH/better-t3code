@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   DeepPlanRunId,
@@ -9,7 +9,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as McpProviderSession from "../mcp/McpProviderSession.ts";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { buildNativeHarnessToolCatalog } from "./nativeHarness/NativeHarnessTools.ts";
 import {
   makeNativeProviderMcpToolBridge,
@@ -38,12 +38,13 @@ const searchServer = decodeServer({
   headers: {},
 });
 
-describe("ChatGptMcpToolBridge", () => {
+it.layer(McpProviderSessions.layer)("ChatGptMcpToolBridge", (it) => {
   it.effect(
     "keeps bound planning tools and inherits composer approvals for other MCP actions",
     () =>
       Effect.scoped(
         Effect.gen(function* () {
+          const sessions = yield* McpProviderSessions.McpProviderSessions;
           const threadId = ThreadId.make("native-deep-plan");
           const instanceId = ProviderInstanceId.make("openai");
           const config = {
@@ -54,10 +55,11 @@ describe("ChatGptMcpToolBridge", () => {
             providerInstanceId: instanceId,
             endpoint: "http://127.0.0.1:43123/mcp",
             authorizationHeader: "Bearer test",
+            browserToolsAvailable: false,
           };
-          McpProviderSession.setMcpProviderSession(config);
+          yield* sessions.set(config);
           yield* Effect.addFinalizer(() =>
-            Effect.sync(() => McpProviderSession.clearMcpProviderSession(threadId)),
+            sessions.clear(threadId),
           );
           let connections = 0;
           const bridge = yield* makeNativeProviderMcpToolBridge({
@@ -91,7 +93,7 @@ describe("ChatGptMcpToolBridge", () => {
           });
           expect(initialCatalog.map((tool) => tool.name)).not.toContain("deep_plan_publish");
 
-          McpProviderSession.setMcpProviderSession({
+          yield* sessions.set({
             ...config,
             capabilities: new Set(["workspace", "deep-plan"]),
             deepPlan: {
@@ -120,7 +122,7 @@ describe("ChatGptMcpToolBridge", () => {
             bound.declarations.find((tool) => tool.name === "deep_plan_publish")?.requiresApproval,
           ).toBe(false);
           expect(connections).toBe(4);
-          McpProviderSession.setMcpProviderSession({
+          yield* sessions.set({
             ...config,
             capabilities: new Set(["workspace", "deep-plan"]),
             deepPlan: {
@@ -163,9 +165,10 @@ describe("ChatGptMcpToolBridge", () => {
   it.effect("exposes internal T3 tools by name and namespaces configured MCP tools", () =>
     Effect.scoped(
       Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
         const threadId = ThreadId.make("chatgpt-mcp-thread");
         const instanceId = ProviderInstanceId.make("chatgpt_personal");
-        McpProviderSession.setMcpProviderSession({
+        yield* sessions.set({
           capabilities: new Set(["preview", "workspace", "workspace-write", "coordination"]),
           environmentId: EnvironmentId.make("local"),
           threadId,
@@ -173,6 +176,7 @@ describe("ChatGptMcpToolBridge", () => {
           providerInstanceId: instanceId,
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer internal-secret",
+          browserToolsAvailable: false,
         });
         const closed: string[] = [];
         const calls: Array<{ readonly server: string; readonly name: string }> = [];
@@ -245,7 +249,7 @@ describe("ChatGptMcpToolBridge", () => {
 
         yield* bridge.releaseThread(threadId);
         expect(closed.toSorted()).toEqual(["docs", "t3-code"]);
-        McpProviderSession.clearMcpProviderSession(threadId);
+        yield* sessions.clear(threadId);
       }),
     ),
   );
@@ -301,8 +305,9 @@ describe("ChatGptMcpToolBridge", () => {
   it.effect("evicts a rejected MCP setup so the next native provider turn can reconnect", () =>
     Effect.scoped(
       Effect.gen(function* () {
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
         const threadId = ThreadId.make("native-mcp-retry-after-failure-thread");
-        McpProviderSession.setMcpProviderSession({
+        yield* sessions.set({
           capabilities: new Set(["preview", "workspace", "workspace-write", "coordination"]),
           environmentId: EnvironmentId.make("local"),
           threadId,
@@ -310,9 +315,10 @@ describe("ChatGptMcpToolBridge", () => {
           providerInstanceId: ProviderInstanceId.make("openrouter_personal"),
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer internal-secret",
+          browserToolsAvailable: false,
         });
         yield* Effect.addFinalizer(() =>
-          Effect.sync(() => McpProviderSession.clearMcpProviderSession(threadId)),
+          sessions.clear(threadId),
         );
         let connectionAttempt = 0;
         const bridge = yield* makeNativeProviderMcpToolBridge({

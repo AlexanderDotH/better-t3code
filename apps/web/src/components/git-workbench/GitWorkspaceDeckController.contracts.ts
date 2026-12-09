@@ -3,6 +3,7 @@ import type {
   McpServerDefinition,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProjectId,
   RuntimeSessionId,
   ServerProvider,
   ThreadId,
@@ -19,6 +20,8 @@ import type { GitCompactStatus } from "./GitCompactCard";
 export interface GitWorkspaceDeckControllerProps {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
+  readonly threadCheckoutCwd?: string | null;
+  readonly projectId?: ProjectId | null;
   readonly threadId: ThreadId | null;
   readonly turnId: TurnId | null;
   readonly runId?: RunId | null;

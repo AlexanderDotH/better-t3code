@@ -7,17 +7,16 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { m } from "../i18n/messages.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import type { BackendStartupFailure } from "../backend/DesktopBackendManager.ts";
-import {
-  readDesktopInterfaceLanguage,
-  translateDesktopInterfaceMessage as t,
-} from "../settings/DesktopInterfaceLanguage.ts";
+import { readDesktopInterfaceLanguage } from "../settings/DesktopInterfaceLanguage.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopObservability from "./DesktopObservability.ts";
 import * as DesktopState from "./DesktopState.ts";
@@ -36,7 +35,8 @@ export type StartupRecoveryOffer =
   | { readonly _tag: "Update"; readonly version: string }
   | { readonly _tag: "Downloading"; readonly version: string; readonly percent: number | null }
   | { readonly _tag: "Reinstall"; readonly version: string }
-  | { readonly _tag: "Releases" };
+  | { readonly _tag: "Releases" }
+  | { readonly _tag: "ManagedPolicy" };
 
 const STARTUP_RECOVERY_ACTIONS = ["update", "reinstall", "releases", "copy", "quit"] as const;
 type StartupRecoveryAction = (typeof STARTUP_RECOVERY_ACTIONS)[number];
@@ -45,6 +45,7 @@ type StartupRecoveryAction = (typeof STARTUP_RECOVERY_ACTIONS)[number];
 export function resolveStartupRecoveryOffer(
   update: DesktopUpdateState,
   lastStartedVersion: string | null,
+  managedPolicy = false,
 ): StartupRecoveryOffer {
   if (update.status === "downloading" && update.availableVersion !== null) {
     return {
@@ -59,6 +60,8 @@ export function resolveStartupRecoveryOffer(
   if (updateVersion !== null && updateVersion !== update.notAppliedVersion) {
     return { _tag: "Update", version: updateVersion };
   }
+  // A newer release can know a key this one refuses; an older one or the releases page cannot help.
+  if (managedPolicy) return { _tag: "ManagedPolicy" };
   if (update.enabled && (update.status === "idle" || update.status === "checking")) {
     return { _tag: "Checking" };
   }
@@ -81,37 +84,44 @@ const actionLink = (action: StartupRecoveryAction, label: string, primary = fals
 function describeOffer(offer: StartupRecoveryOffer): { text: string; action: string } {
   switch (offer._tag) {
     case "Checking":
-      return { text: t("desktop.recovery.checking"), action: "" };
+      return { text: m(msg("Checking for a newer version…")), action: "" };
     case "Update":
       return {
-        text: t("desktop.recovery.updateAvailable", { version: offer.version }),
-        action: actionLink(
-          "update",
-          t("desktop.recovery.updateTo", { version: offer.version }),
-          true,
-        ),
+        text: m(msg`Version ${{ version: offer.version }} is available. It can contain a fix.`),
+        action: actionLink("update", m(msg`Update to ${{ version: offer.version }}`), true),
       };
     case "Downloading":
       return {
-        text: t("desktop.recovery.downloading", {
-          version: offer.version,
-          progress: offer.percent === null ? "" : ` (${Math.floor(offer.percent / 10) * 10}%)`,
-        }),
+        text:
+          offer.percent === null
+            ? m(
+                msg`Downloading ${{ version: offer.version }}. T3 Code restarts when the download is done.`,
+              )
+            : m(
+                msg`Downloading ${{ version: offer.version }} (${{ percent: String(Math.floor(offer.percent / 10) * 10) }}%). T3 Code restarts when the download is done.`,
+              ),
         action: "",
       };
     case "Reinstall":
       return {
-        text: t("desktop.recovery.reinstall", { version: offer.version }),
-        action: actionLink(
-          "reinstall",
-          t("desktop.recovery.downloadVersion", { version: offer.version }),
-          true,
+        text: m(
+          msg`Version ${{ version: offer.version }} started correctly on this computer. Download it and install it to go back.`,
         ),
+        action: actionLink("reinstall", m(msg`Download ${{ version: offer.version }}`), true),
       };
     case "Releases":
       return {
-        text: t("desktop.recovery.releases"),
-        action: actionLink("releases", t("desktop.recovery.openReleases"), true),
+        text: m(msg("Get a different version from the releases page.")),
+        action: actionLink("releases", m(msg("Open releases")), true),
+      };
+    case "ManagedPolicy":
+      return {
+        text: m(
+          msg(
+            "Your organization's managed policy stopped T3 Code from starting. Send the details below to your IT administrator.",
+          ),
+        ),
+        action: "",
       };
   }
 }
@@ -124,7 +134,8 @@ function buildStartupRecoveryHtml(input: {
 }): string {
   const offer = describeOffer(input.offer);
   const output = input.failure.output.trim();
-  return `<!doctype html><html lang="${readDesktopInterfaceLanguage()}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escapeHtml(t("desktop.recovery.title"))}</title><style>
+  const title = escapeHtml(m(msg("T3 Code could not start")));
+  return `<!doctype html><html lang="${readDesktopInterfaceLanguage()}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${title}</title><style>
 :root{color-scheme:light dark;--bg:#fff;--fg:#111;--muted:#666;--line:#ddd;--code:#f4f4f4}
 @media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--muted:#999;--line:#333;--code:#111}}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
@@ -135,12 +146,12 @@ h1{font-size:18px;margin:0}p{margin:0}.muted{color:var(--muted)}
 .button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 pre{flex:1;min-height:60px;margin:0;overflow:auto;background:var(--code);border:1px solid var(--line);border-radius:6px;padding:10px;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 </style></head><body>
-<h1>${escapeHtml(t("desktop.recovery.title"))}</h1>
+<h1>${title}</h1>
 <p>${escapeHtml(input.failure.reason)}</p>
 <p>${escapeHtml(offer.text)}</p>
-<div class="actions">${offer.action}${actionLink("copy", t("desktop.recovery.copyDetails"))}${actionLink("quit", t("desktop.recovery.quit"))}</div>
-<pre>${escapeHtml(output.length > 0 ? output : t("desktop.recovery.noOutput"))}</pre>
-<p class="muted">${escapeHtml(t("desktop.recovery.versionAndLogs", { version: input.appVersion, logDir: input.logDir }))}</p>
+<div class="actions">${offer.action}${actionLink("copy", m(msg("Copy details")))}${actionLink("quit", m(msg({ context: "button, quits the app" })`Quit`))}</div>
+<pre>${escapeHtml(output.length > 0 ? output : m(msg("The server wrote no output.")))}</pre>
+<p class="muted">${escapeHtml(m(msg`Version ${{ version: input.appVersion }}. T3 Code tries again in the background. Logs: ${{ logDir: input.logDir }}`))}</p>
 </body></html>`;
 }
 
@@ -186,8 +197,14 @@ export const listen: Effect.Effect<
   const { latest, changes: updateChanges } = yield* updates.subscribe;
   const updateStateRef = yield* Ref.make(latest);
 
-  const offer = Ref.get(updateStateRef).pipe(
-    Effect.map((state) => resolveStartupRecoveryOffer(state, lastStartedVersion)),
+  const offer = Effect.all([Ref.get(updateStateRef), Ref.get(failureRef)]).pipe(
+    Effect.map(([state, failure]) =>
+      resolveStartupRecoveryOffer(
+        state,
+        lastStartedVersion,
+        Option.exists(failure, ({ managedPolicy }) => managedPolicy),
+      ),
+    ),
   );
 
   const render = Effect.gen(function* () {
@@ -212,13 +229,15 @@ export const listen: Effect.Effect<
     switch (action) {
       case "update": {
         if (current._tag !== "Update") return;
-        const state = yield* updates.getState;
-        if (state.downloadedVersion === null) {
+        let { downloadedVersion } = yield* updates.getState;
+        if (downloadedVersion === null) {
+          // The download re-checks first, so it can fetch a newer build than the one offered.
           const download = yield* updates.download;
           if (!download.completed) return;
+          downloadedVersion = download.state.downloadedVersion;
         }
-        // Waits for a running background check; plain install would refuse.
-        yield* updates.installPrepared(current.version);
+        if (downloadedVersion === null) return;
+        yield* updates.installPrepared(downloadedVersion);
         return;
       }
       case "reinstall":
@@ -268,7 +287,7 @@ export const listen: Effect.Effect<
           minWidth: 420,
           minHeight: 320,
           show: false,
-          title: t("desktop.recovery.title"),
+          title: m(msg("T3 Code could not start")),
           autoHideMenuBar: true,
           backgroundColor: shouldUseDarkColors ? "#000000" : "#ffffff",
           webPreferences: {
@@ -347,7 +366,8 @@ export const listen: Effect.Effect<
         }
         if (startup._tag !== "Failing") return;
         if (Option.isSome(yield* Ref.get(failureRef))) return;
-        yield* Ref.set(failureRef, Option.some({ reason: startup.reason, output: startup.output }));
+        const { _tag, ...failure } = startup;
+        yield* Ref.set(failureRef, Option.some(failure));
         // The backend manager already logs each failure's reason.
         yield* logWarning("primary backend failing to start");
         yield* show();

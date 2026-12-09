@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 import { ThreadId } from "./baseSchemas.ts";
-import { ProviderSendTurnInput, ProviderUploadFeedbackError } from "./provider.ts";
 import {
+  ProviderSendTurnInput,
+  ProviderUploadFeedbackError,
   ProviderEvent,
   ProviderSession,
   ProviderSessionStartInput,
@@ -10,6 +11,7 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
+
 function getOptionValue(
   options: ReadonlyArray<{ id: string; value: unknown }> | undefined,
   id: string,

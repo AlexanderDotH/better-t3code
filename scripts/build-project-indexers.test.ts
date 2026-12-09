@@ -20,7 +20,7 @@ import { PROJECT_INDEX_SYNTAX_GRAMMARS } from "@t3tools/shared/projectIndexLangu
 const grammarNames = PROJECT_INDEX_SYNTAX_GRAMMARS;
 
 async function linkCompilerFixture(root: string, oldPackage: string) {
-  const native = NodePath.join(root, "node_modules/typescript");
+  const native = NodePath.join(root, "node_modules/@typescript/typescript-native-runtime");
   const compatible = NodePath.join(root, "node_modules/@typescript/typescript6");
   const dependencies = NodePath.join(compatible, "node_modules/@typescript");
   await NodeFSP.mkdir(native, { recursive: true });

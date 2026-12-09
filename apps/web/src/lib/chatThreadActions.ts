@@ -1,4 +1,5 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type {
   ComposerMode,
   EnvironmentId,
@@ -69,34 +70,22 @@ export function hasExplicitComposerModelSelection(
   );
 }
 
-export function readComposerProjectChatSettings(input: {
-  readonly draft: ComposerThreadDraftState | null;
-  readonly fallback: ResolvedProjectChatSettings;
-  readonly changes?: Partial<ResolvedProjectChatSettings>;
-}): ResolvedProjectChatSettings {
-  const activeProvider = input.draft?.activeProvider;
-  const selection = activeProvider
-    ? input.draft?.modelSelectionByProvider[activeProvider]
-    : undefined;
-  return {
-    modelSelection: selection ?? input.fallback.modelSelection,
-    runtimeMode: input.draft?.runtimeMode ?? input.fallback.runtimeMode,
-    composerMode:
-      input.draft?.composerMode ?? input.draft?.interactionMode ?? input.fallback.composerMode,
-    ...input.changes,
-  };
+export function threadHasStarted(
+  thread: Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime"> | null | undefined,
+): boolean {
+  return Boolean(thread && (thread.latestRun !== null || thread.itemCount > 0 || thread.runtime));
 }
 
-export function resolveAvailableComposerMode(input: {
-  readonly mode: ComposerMode;
-  readonly interactionModeEnabled: boolean;
-  readonly deepPlanningSupported: boolean;
-}): ComposerMode {
-  if (input.mode === "chat") return "chat";
-  if (input.mode === "deep-plan") {
-    return input.deepPlanningSupported ? "deep-plan" : "default";
-  }
-  return input.mode === "plan" && input.interactionModeEnabled ? "plan" : "default";
+/**
+ * A draft is seeded from sticky state, project defaults, prompt links, or a carried selection.
+ * That seed is what an unstarted thread sends; once the thread has started, its own selection
+ * wins unless the user picked a model or traits for it.
+ */
+export function draftModelSelectionApplies(
+  draft: Pick<ComposerThreadDraftState, "modelSelectionExplicit"> | null | undefined,
+  threadStarted: boolean,
+): boolean {
+  return !threadStarted || draft?.modelSelectionExplicit === true;
 }
 
 export function resolveThreadActionProjectRef(

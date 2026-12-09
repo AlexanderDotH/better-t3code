@@ -10,7 +10,7 @@ import type {
   McpServerDefinition,
   McpServerId,
   McpServerScope,
-  McpServerTransport,
+  LegacyMcpServerTransport as McpServerTransport,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { mcpRuntimeSelectorKey, mcpRuntimeServerDetailsKey } from "@t3tools/client-runtime/mcp";

@@ -271,7 +271,7 @@ export function useMessageReplies({
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       const presentation = shouldOpenSideChat(rootThreadRef.environmentId) ? "side-chat" : "inline";
       if (presentation === "side-chat") {
-        useRightPanelStore.getState().openSideChat(rootThreadRef, targetThreadId);
+        useRightPanelStore.getState().openThread(rootThreadRef, targetThreadId);
       }
       const store = useComposerDraftStore.getState();
       if (replyDraftMatchesSentContent(store.getComposerDraft(threadRef), draft)) {

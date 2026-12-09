@@ -1,18 +1,24 @@
-import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as Option from "effect/Option";
 // @effect-diagnostics globalFetch:off -- The MCP SDK requires a FetchLike callback for legacy SSE transports.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type { McpServerDefinition, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  mcpServerVariableRecord,
+  type McpServerDefinition,
+  type ProviderInstanceId,
+  type ResolvedMcpServer,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import type { McpConfigEngineShape } from "../mcp/McpConfigEngine.ts";
-import * as McpProviderSession from "../mcp/McpProviderSession.ts";
 import { isDeepPlanReviewerTool, isDeepPlanToolName } from "../mcp/toolkits/deep-plan/toolNames.ts";
-import { deepPlanContextForThread, isBoundDeepPlanTool } from "./DeepPlanToolContext.ts";
+import { deepPlanContextForSession, isBoundDeepPlanTool } from "./DeepPlanToolContext.ts";
 import {
   NATIVE_HARNESS_MAX_TOOL_DEFINITIONS,
   NativeHarnessToolPolicyError,
@@ -196,8 +202,31 @@ function connectionForConfiguredServer(
   };
 }
 
-function internalConnection(threadId: ThreadId): McpConnection | undefined {
-  const session = McpProviderSession.readMcpProviderSession(threadId);
+function connectionForResolvedServer(
+  server: ResolvedMcpServer,
+  environment: NodeJS.ProcessEnv,
+): McpConnection {
+  const { name, transport } = server;
+  if (transport.type === "stdio") {
+    return {
+      kind: "stdio",
+      serverId: name,
+      displayName: name,
+      command: transport.command,
+      args: transport.args,
+      environment: { ...definedEnvironment(environment), ...mcpServerVariableRecord(transport.env) },
+    };
+  }
+  return {
+    kind: "http",
+    serverId: name,
+    displayName: name,
+    url: transport.url,
+    headers: mcpServerVariableRecord(transport.headers),
+  };
+}
+
+function internalConnection(session: McpProviderSessionConfig | undefined): McpConnection | undefined {
   if (!session) return undefined;
   return {
     kind: "internal",
@@ -414,39 +443,28 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
       ThreadId,
       { readonly credentialKey: string; readonly prepared: Promise<SessionTools> }
     >();
-    const providerHost = Option.getOrUndefined(
-      yield* Effect.serviceOption(ProviderHost.ProviderHost),
+    const providerSessions = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
     );
     const runtimeContext = yield* Effect.context<never>();
     const runPromise = Effect.runPromiseWith(runtimeContext);
 
     const buildSession = async (
-      threadId: ThreadId,
+      credential: McpProviderSessionConfig | undefined,
       cwd: string,
       deepPlanChatReadOnly: boolean,
     ): Promise<SessionTools> => {
-      const deepPlan = deepPlanContextForThread(threadId);
+      const deepPlan = deepPlanContextForSession(credential);
       const reviewer = deepPlan?.phase === "review";
       const planner = deepPlan?.phase === "planning";
-      const configured =
-        deepPlanChatReadOnly || reviewer
-          ? []
-          : providerHost?.resolveMcpServers
-            ? await runPromise(
-                providerHost.resolveMcpServers({
-                  cwd,
-                  threadId,
-                  providerInstanceId: input.instanceId,
-                }),
-              )
-            : await runPromise(
-                input.resolveActiveServers({ cwd, providerInstanceId: input.instanceId }),
-              );
-      const internal = internalConnection(threadId);
-      const connections = [
-        ...(internal === undefined ? [] : [internal]),
-        ...configured.map((server) => connectionForConfiguredServer(server, input.environment)),
-      ];
+      const configured = deepPlanChatReadOnly || reviewer
+        ? []
+        : credential?.tools !== undefined
+          ? credential.tools.servers.map((server) => connectionForResolvedServer(server, input.environment))
+          : (await runPromise(input.resolveActiveServers({ cwd, providerInstanceId: input.instanceId })))
+              .map((server) => connectionForConfiguredServer(server, input.environment));
+      const internal = internalConnection(credential);
+      const connections = [...(internal === undefined ? [] : [internal]), ...configured];
       const clients: NativeProviderMcpClient[] = [];
       try {
         const connectedTools: ConnectedTool[] = [];
@@ -481,11 +499,11 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
             if (
               connection.kind === "internal" &&
               isDeepPlanToolName(tool.name) &&
-              !isBoundDeepPlanTool(threadId, tool.name)
+              !isBoundDeepPlanTool(credential, tool.name)
             )
               continue;
             const deepPlanTool =
-              connection.kind === "internal" && isBoundDeepPlanTool(threadId, tool.name);
+              connection.kind === "internal" && isBoundDeepPlanTool(credential, tool.name);
             const selectedChatRead =
               connection.kind === "internal" &&
               (planner || deepPlanChatReadOnly) &&
@@ -520,11 +538,11 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
         connectedTools.sort(
           (left, right) =>
             Number(
-              isBoundDeepPlanTool(threadId, right.exposedName) ||
+              isBoundDeepPlanTool(credential, right.exposedName) ||
                 (planner && right.exposedName === "t3_thread_read"),
             ) -
             Number(
-              isBoundDeepPlanTool(threadId, left.exposedName) ||
+              isBoundDeepPlanTool(credential, left.exposedName) ||
                 (planner && left.exposedName === "t3_thread_read"),
             ),
         );
@@ -626,13 +644,19 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
       }
     };
 
-    const getSession = (threadId: ThreadId, cwd: string, deepPlanChatReadOnly: boolean) => {
-      const credential = McpProviderSession.readMcpProviderSession(threadId);
+    const getSession = (
+      threadId: ThreadId,
+      cwd: string,
+      deepPlanChatReadOnly: boolean,
+      credential: McpProviderSessionConfig | undefined,
+    ) => {
       const credentialKey = JSON.stringify([
         cwd,
         credential?.providerSessionId,
         credential?.endpoint,
         credential?.deepPlan,
+        credential?.tools?.fingerprint,
+        credential?.authorizationHeader,
         deepPlanChatReadOnly,
       ]);
       const existing = sessions.get(threadId);
@@ -645,7 +669,7 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
             /* A failed setup already closed its clients. */
           }
         }
-        return buildSession(threadId, cwd, deepPlanChatReadOnly);
+        return buildSession(credential, cwd, deepPlanChatReadOnly);
       })();
       const entry = { credentialKey, prepared: created };
       sessions.set(threadId, entry);
@@ -683,14 +707,18 @@ export const makeNativeProviderMcpToolBridge = Effect.fn("makeNativeProviderMcpT
     yield* Effect.addFinalizer(() => closeAll);
 
     return {
-      extensionForThread: ({ threadId, cwd, deepPlanChatReadOnly = false }) =>
-        Effect.tryPromise({
-          try: async () => (await getSession(threadId, cwd, deepPlanChatReadOnly)).extension,
+      extensionForThread: Effect.fn("NativeProviderMcpToolBridge.extensionForThread")(function* ({
+        threadId, cwd, deepPlanChatReadOnly = false,
+      }) {
+        const credential = yield* providerSessions?.read(threadId) ?? Effect.succeed(undefined);
+        return yield* Effect.tryPromise({
+          try: async () => (await getSession(threadId, cwd, deepPlanChatReadOnly, credential)).extension,
           catch: (cause) =>
             new NativeHarnessToolPolicyError({
               detail: `Could not prepare native provider MCP tools: ${cause instanceof Error ? cause.message : String(cause)}`,
             }),
-        }),
+        });
+      }),
       releaseThread,
       closeAll,
     } satisfies NativeProviderMcpToolBridge;

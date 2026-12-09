@@ -407,7 +407,11 @@ export const make = Effect.gen(function* () {
         (relativePath) =>
           workspacePaths.resolveRelativePathWithinRoot({ workspaceRoot, relativePath }).pipe(
             Effect.flatMap(() =>
-              workspaceFileSystem.readFile({ cwd: workspaceRoot, relativePath }),
+              workspaceFileSystem.readFile({
+                cwd: workspaceRoot,
+                relativePath,
+                workspaceOnly: true,
+              }),
             ),
             Effect.map((read): CachedRead => ({
               status: "ok",

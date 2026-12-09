@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import type { EnvironmentId, ServerSettingsPatch } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
@@ -11,7 +12,7 @@ import type { ScopedMobileSettingsTarget } from "./settings-scoped-server";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function useSettingsWriter() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "environment settings update",
     reportFailure: true,
@@ -35,12 +36,12 @@ export function useSettingsWriter() {
           targets.find((target) => target.environment.environmentId === entry.environmentId)
             ?.environment.label ?? entry.environmentId;
         const error = squashAtomCommandFailure(result);
-        return `${label}: ${error instanceof Error ? error.message : String(error)}`;
+        return gt`${{ environment: label }}: ${{ error: error instanceof Error ? error.message : String(error) }}`;
       }),
     );
     const failures = outcomes.filter((outcome) => outcome !== null);
     if (failures.length > 0) {
-      Dialog.alert(translator.message("mobile.ui.couldNotSaveSettings"), failures.join("\n\n"));
+      Dialog.alert(gt`Could not save settings`, failures.join("\n\n"));
     }
     return failures.length === 0;
   };

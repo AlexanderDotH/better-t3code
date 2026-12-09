@@ -1,72 +1,90 @@
-import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import config, { IOS_APP_TRANSPORT_SECURITY, MOBILE_IOS_DEPLOYMENT_TARGET } from "./app.config";
+import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
+import assetLinks from "../web/public/.well-known/assetlinks.json";
 
-const ANDROID_CONFIG_PLUGINS = [
-  "./plugins/withAndroidNetworkSecurityConfig.cjs",
-  "./plugins/withAndroidGradleHeap.cjs",
-  "./plugins/withAndroidInputBackground.cjs",
-  "./plugins/withAndroidModernPopupMenu.cjs",
-  "./plugins/withAndroidModernAlertDialog.cjs",
-  "./plugins/withAndroidPredictiveBackCompat.cjs",
-  "./plugins/withAndroidTabletOrientation.cjs",
-] as const;
+// Keep config parsing independent of local env files and build credentials.
+vi.mock("../../scripts/lib/public-config.ts", () => ({
+  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+}));
 
-describe("mobile native configuration", () => {
-  it("permits local servers without globally disabling iOS transport security", () => {
-    expect(IOS_APP_TRANSPORT_SECURITY).toEqual({
-      NSAllowsLocalNetworking: true,
-    });
-    expect(config.ios?.infoPlist?.NSAppTransportSecurity).toEqual(IOS_APP_TRANSPORT_SECURITY);
-  });
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
-  it("pins the supported iOS target", () => {
-    expect(MOBILE_IOS_DEPLOYMENT_TARGET).toBe("18.0");
+async function loadConfig(variant: string | undefined) {
+  vi.resetModules();
+  vi.stubEnv("APP_VARIANT", variant);
+  return (await import("./app.config.ts")).default;
+}
 
-    const buildProperties = config.plugins?.find(
-      (plugin) => Array.isArray(plugin) && plugin[0] === "expo-build-properties",
+it.each(["prod", ""])("rejects APP_VARIANT=%j before selecting production IDs", async (value) => {
+  await expect(loadConfig(value)).rejects.toThrow(
+    "APP_VARIANT must be development, preview, or production.",
+  );
+});
+
+it.each([
+  [undefined, "com.t3tools.t3code", "com.t3tools.bettert3code", "t3code"],
+  ["production", "com.t3tools.t3code", "com.t3tools.bettert3code", "t3code"],
+  ["development", "com.t3tools.t3code.dev", "com.t3tools.t3code.dev", "t3code-dev"],
+  ["preview", "com.t3tools.t3code.preview", "com.t3tools.t3code.preview", "t3code-preview"],
+])(
+  "keeps upgrade and deep-link identity for APP_VARIANT=%j",
+  async (value, iosId, androidId, scheme) => {
+    const config = await loadConfig(value);
+    expect(config.ios?.bundleIdentifier).toBe(iosId);
+    expect(config.android?.package).toBe(androidId);
+    expect(config.scheme).toBe(scheme);
+    const host = new URL(DEFAULT_HOSTED_APP_URL).host;
+    expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
+    expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
+      `${config.ios?.appleTeamId}.${iosId}`,
     );
-    expect(buildProperties).toEqual([
-      "expo-build-properties",
-      expect.objectContaining({
-        ios: expect.objectContaining({ deploymentTarget: MOBILE_IOS_DEPLOYMENT_TARGET }),
-      }),
+    expect(config.android?.intentFilters?.[0]?.data).toEqual([
+      { scheme: "https", host, pathPrefix: "/threads/" },
     ]);
-  });
+    if (value === "development" || value === "preview") {
+      expect(assetLinks.map((link) => link.target.package_name)).toContain(androidId);
+    }
+  },
+);
 
-  it("opts Android into predictive back while retaining the phone portrait default", () => {
-    expect(config.orientation).toBe("portrait");
-    expect(config.android?.predictiveBackGestureEnabled).toBe(true);
-  });
+it("retains local iOS connections without globally disabling transport security", async () => {
+  const config = await loadConfig("production");
+  expect(config.ios?.infoPlist?.NSAppTransportSecurity).toEqual({ NSAllowsLocalNetworking: true });
+});
 
-  it("declares Android microphone recording for runtime voice permission requests", () => {
-    expect(
-      config.plugins?.filter((plugin) => Array.isArray(plugin) && plugin[0] === "expo-audio"),
-    ).toHaveLength(1);
-    expect(config.plugins).toContainEqual([
-      "expo-audio",
-      expect.objectContaining({
-        microphonePermission: expect.stringContaining("voice"),
-        recordAudioAndroid: true,
-      }),
-    ]);
-  });
+it("retains Android microphone permission alongside the photo picker", async () => {
+  const config = await loadConfig("production");
+  expect(config.plugins).toContainEqual([
+    "expo-audio",
+    expect.objectContaining({ recordAudioAndroid: true }),
+  ]);
+  expect(config.plugins).toContainEqual([
+    "expo-image-picker",
+    expect.objectContaining({ microphonePermission: expect.any(String) }),
+  ]);
+});
 
-  it("keeps the image picker from removing Android microphone permission", () => {
-    expect(config.plugins).toContainEqual([
-      "expo-image-picker",
-      expect.objectContaining({
-        microphonePermission: expect.stringContaining("speech"),
-      }),
-    ]);
-  });
-
-  it("registers every Android native configuration plugin in dependency order", () => {
-    const pluginNames = config.plugins?.filter(
-      (plugin): plugin is string => typeof plugin === "string",
-    );
-    const androidPluginNames = pluginNames?.filter((plugin) => plugin.includes("withAndroid"));
-
-    expect(androidPluginNames).toEqual(ANDROID_CONFIG_PLUGINS);
-  });
+it("registers the Android activity plugins in reverse execution order", async () => {
+  const config = await loadConfig("production");
+  expect(config.orientation).toBe("portrait");
+  expect(config.android?.predictiveBackGestureEnabled).toBe(true);
+  expect(
+    config.plugins?.filter(
+      (plugin) => typeof plugin === "string" && plugin.includes("withAndroid"),
+    ),
+  ).toEqual([
+    "./plugins/withAndroidNetworkSecurityConfig.cjs",
+    "./plugins/withAndroidGradleHeap.cjs",
+    "./plugins/withAndroidInputBackground.cjs",
+    "./plugins/withAndroidModernPopupMenu.cjs",
+    "./plugins/withAndroidModernAlertDialog.cjs",
+    "./plugins/withAndroidPredictiveBackCompat.cjs",
+    "./plugins/withAndroidWindowDisplayMetrics.cjs",
+    "./plugins/withAndroidTabletOrientation.cjs",
+    "./plugins/withAndroidFreshLaunchIntent.cjs",
+  ]);
 });

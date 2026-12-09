@@ -1,19 +1,7 @@
-import type {
-  PlanImplementationStrategy,
-  PlanImplementationSuggestion,
-  PlanParallelismReviewStatus,
-} from "@t3tools/client-runtime/plan-implementation";
-import { ComposerInteractionModeButton } from "./ComposerInteractionModeButton";
-import type { ComposerMode } from "@t3tools/contracts";
-import type {
-  ModelSelection,
-  ProviderInstanceId,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@t3tools/contracts";
+import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
-
-import { type ComponentProps, memo, useId, useRef, useState } from "react";
+import { T, useGT, useMessages } from "gt-react";
+import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -23,22 +11,15 @@ import { focusRequestedPermission, useComposerMenuProps } from "./composerEventS
 import { ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { ProviderModelPicker } from "./ProviderModelPicker";
-import { runtimeModeConfig } from "./runtimeModeConfig";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 import { useComposerMenuState } from "./useComposerMenuState";
+import {
+  RuntimeModeLimitsTargetContext,
+  useProviderRuntimeModeLimits,
+} from "../../state/runtimeModeLimits";
 
-export type RuntimeModeOption = {
-  mode: RuntimeMode;
-  disabledReason?: string;
-} & (typeof runtimeModeConfig)[RuntimeMode];
-const supervisedRuntimeModeOption: RuntimeModeOption = {
-  mode: "approval-required" as const,
-  ...runtimeModeConfig["approval-required"],
-};
+export type RuntimeModeOption = ReturnType<typeof resolveRuntimeModeOption>;
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
-  showInteractionModeToggle: boolean;
-  composerMode?: ComposerMode | undefined;
-  deepPlanningDisabledReason?: string | null | undefined;
-  interactionMode: ProviderInteractionMode;
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   size?: "sm" | "xs";
@@ -47,12 +28,10 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   accessDisplay?: "label" | "icon" | "hidden";
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
-  onToggleInteractionMode: () => void;
-  onComposerModeChange?: ((mode: ComposerMode) => void) | undefined;
-  planningEnabled?: boolean | undefined;
-  planningDisabledReason?: string | null | undefined;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const size = props.size ?? "sm";
   const accessDisplay = props.accessDisplay ?? "label";
   const composerFloatingLayerProps = useComposerMenuProps();
@@ -60,23 +39,10 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
   const permissionsChipRef = useRef<HTMLButtonElement>(null);
   const runtimeModeOption =
     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
-    supervisedRuntimeModeOption;
+    resolveRuntimeModeOption("approval-required", messages);
   const RuntimeModeIcon = runtimeModeOption.icon;
-  const interactionModeToggle = props.showInteractionModeToggle ? (
-    <ComposerInteractionModeButton
-      mode={props.composerMode ?? props.interactionMode}
-      size={size}
-      disabledReason={props.deepPlanningDisabledReason}
-      onCycle={props.onToggleInteractionMode}
-      onModeChange={props.onComposerModeChange}
-      planningEnabled={props.planningEnabled}
-      planningDisabledReason={props.planningDisabledReason}
-      hidden={props.hidden}
-    />
-  ) : null;
-
   // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
-  const permissionsTooltip = `Permissions: ${runtimeModeOption.label}. ${runtimeModeOption.description}`;
+  const permissionsTooltip = gt`Permissions: ${{ mode: runtimeModeOption.label }}. ${{ description: runtimeModeOption.description }}`;
   const permissionsChip = (
     <Menu
       open={open}
@@ -96,7 +62,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
                   size={size}
                   // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
                   className="ps-1.5"
-                  aria-label={`Permissions: ${runtimeModeOption.label}`}
+                  aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
                 />
               }
             />
@@ -127,12 +93,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
     </Menu>
   );
 
-  return (
-    <>
-      {accessDisplay === "hidden" ? null : permissionsChip}
-      {interactionModeToggle}
-    </>
-  );
+  return accessDisplay === "hidden" ? null : permissionsChip;
 });
 
 /**
@@ -146,18 +107,24 @@ export function ComposerPermissionsSection(props: {
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   // Hover or keyboard focus previews a mode's name and description before a pick.
   const [previewMode, setPreviewMode] = useState<RuntimeMode | null>(null);
   const shownMode = previewMode ?? props.runtimeMode;
   const shown =
     props.runtimeModeOptions.find((option) => option.mode === shownMode) ??
-    supervisedRuntimeModeOption;
+    resolveRuntimeModeOption("approval-required", messages);
   const descriptionId = useId();
+  // Mounted only while a picker is open, so this asks the server again each time one opens.
+  useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
   return (
     <div data-composer-permissions className="grid w-72 gap-1.5 px-2 py-1.5">
-      <div className="font-medium text-muted-foreground text-xs">Permissions</div>
+      <div className="font-medium text-muted-foreground text-xs">
+        <T>Permissions</T>
+      </div>
       <MenuPrimitive.RadioGroup
-        aria-label="Permissions"
+        aria-label={gt`Permissions`}
         value={props.runtimeMode}
         onValueChange={(value: RuntimeMode) => {
           if (value !== props.runtimeMode) props.onRuntimeModeChange(value);
@@ -225,6 +192,7 @@ export function ComposerPermissionsSection(props: {
 }
 
 export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(props: {
+  children?: React.ReactNode;
   compact: boolean;
   canOperateThread: boolean;
   isPreparingWorktree: boolean;
@@ -237,17 +205,13 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   } | null;
   isRunning: boolean;
   canInterrupt: boolean;
+  runId: string | null;
   followUpBehavior: "queue" | "steer";
   canSteer: boolean;
   alternateShortcutLabel: string | null;
-  showPlanFollowUpPrompt: boolean;
-  showPlanImplementationActions?: boolean;
-  planImplementationSuggestion?: PlanImplementationSuggestion | null;
-  planParallelismReviewStatus?: PlanParallelismReviewStatus;
-  planTone?: "plan" | "deep-plan";
-  onImplementPlan?: (strategy: PlanImplementationStrategy) => void;
-  promptHasText: boolean;
+  voiceInputActive?: boolean;
   isSendBusy: boolean;
+  isSendHeld?: boolean;
   sendDisabledReason: string | null;
   isEnvironmentUnavailable: boolean;
   hasSendableContent: boolean;
@@ -258,45 +222,45 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
   onResume: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
-  onImplementPlanInNewThread: (strategy: PlanImplementationStrategy) => void;
   compactBeforeSendTokens: number | null;
+  hideCompactToggle: boolean;
   keepFullHistory: boolean;
   onToggleKeepFullHistory: () => void;
 }) {
   return (
-    <ComposerPrimaryActions
-      compact={props.compact}
-      canOperateThread={props.canOperateThread}
-      pendingAction={props.pendingAction}
-      isRunning={props.isRunning}
-      canInterrupt={props.canInterrupt}
-      followUpBehavior={props.followUpBehavior}
-      canSteer={props.canSteer}
-      alternateShortcutLabel={props.alternateShortcutLabel}
-      showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
-      showPlanImplementationActions={props.showPlanImplementationActions ?? false}
-      planImplementationSuggestion={props.planImplementationSuggestion ?? null}
-      planParallelismReviewStatus={props.planParallelismReviewStatus ?? "idle"}
-      planTone={props.planTone ?? "plan"}
-      {...(props.onImplementPlan ? { onImplementPlan: props.onImplementPlan } : {})}
-      promptHasText={props.promptHasText}
-      isSendBusy={props.isSendBusy}
-      sendDisabledReason={props.sendDisabledReason}
-      isEnvironmentUnavailable={props.isEnvironmentUnavailable}
-      isPreparingWorktree={props.isPreparingWorktree}
-      hasSendableContent={props.hasSendableContent}
-      canResume={props.canResume}
-      preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
-      isEditingQueuedMessage={props.isEditingQueuedMessage}
-      onSubmitMessage={props.onSubmitMessage}
-      onResume={props.onResume}
-      onPreviousPendingQuestion={props.onPreviousPendingQuestion}
-      onInterrupt={props.onInterrupt}
-      onImplementPlanInNewThread={props.onImplementPlanInNewThread}
-      compactBeforeSendTokens={props.compactBeforeSendTokens}
-      keepFullHistory={props.keepFullHistory}
-      onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-    />
+    <>
+      <ComposerPrimaryActions
+        compact={props.compact}
+        canOperateThread={props.canOperateThread}
+        pendingAction={props.pendingAction}
+        isRunning={props.isRunning}
+        canInterrupt={props.canInterrupt}
+        runId={props.runId}
+        followUpBehavior={props.followUpBehavior}
+        canSteer={props.canSteer}
+        alternateShortcutLabel={props.alternateShortcutLabel}
+        voiceInputActive={props.voiceInputActive ?? false}
+        isSendBusy={props.isSendBusy}
+        isSendHeld={props.isSendHeld ?? false}
+        sendDisabledReason={props.sendDisabledReason}
+        isEnvironmentUnavailable={props.isEnvironmentUnavailable}
+        isPreparingWorktree={props.isPreparingWorktree}
+        hasSendableContent={props.hasSendableContent}
+        canResume={props.canResume}
+        preserveComposerFocusOnPointerDown={props.preserveComposerFocusOnPointerDown ?? false}
+        isEditingQueuedMessage={props.isEditingQueuedMessage}
+        onSubmitMessage={props.onSubmitMessage}
+        onResume={props.onResume}
+        onPreviousPendingQuestion={props.onPreviousPendingQuestion}
+        onInterrupt={props.onInterrupt}
+        compactBeforeSendTokens={props.compactBeforeSendTokens}
+        hideCompactToggle={props.hideCompactToggle}
+        keepFullHistory={props.keepFullHistory}
+        onToggleKeepFullHistory={props.onToggleKeepFullHistory}
+      >
+        {props.children}
+      </ComposerPrimaryActions>
+    </>
   );
 });
 

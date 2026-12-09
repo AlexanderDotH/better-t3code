@@ -1,32 +1,28 @@
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import { Command, Flag } from "effect/cli";
+import { type LauncherOptions, main as runServiceLauncher } from "../serviceLauncher.ts";
 
-import { main as runServiceLauncher } from "../serviceLauncher.ts";
+/** The flags a Windows task passes, parsed here so the launcher starts without the full CLI. */
+export function parseServiceLauncherArgs(args: ReadonlyArray<string>): LauncherOptions | undefined {
+  let baseDir: string | undefined;
+  let logFile: string | undefined;
+  let serviceUnit: string | undefined;
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index];
+    const value = args[index + 1];
+    if (value === undefined) return undefined;
+    if (flag === "--base-dir") baseDir = value;
+    else if (flag === "--log-file") logFile = value;
+    else if (flag === "--service-unit") serviceUnit = value;
+    else return undefined;
+  }
+  return { baseDir, logFile, serviceUnit };
+}
 
-/** The launcher must stop its child before exiting; `runMain` would interrupt that shutdown. */
-export const serviceLauncherCommand = Command.make("__service-launcher", {
-  baseDir: Flag.String("base-dir").pipe(Flag.optional),
-  logPath: Flag.String("log-path").pipe(Flag.optional),
-}).pipe(
-  Command.unlisted,
-  Command.withHandler((options) =>
-    Effect.sync(() => {
-      const args = [
-        ...Option.match(options.baseDir, {
-          onNone: () => [],
-          onSome: (value) => ["--base-dir", value],
-        }),
-        ...Option.match(options.logPath, {
-          onNone: () => [],
-          onSome: (value) => ["--log-path", value],
-        }),
-      ];
-      runServiceLauncher(args).catch((cause: unknown) => {
-        const error = cause instanceof Error ? cause : new Error(String(cause));
-        process.stderr.write(`[service-launcher] ${error.message}\n`);
-        process.exitCode = 1;
-      });
-    }),
-  ),
-);
+export async function runServiceLauncherCli(options?: LauncherOptions): Promise<void> {
+  try {
+    await runServiceLauncher(options);
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    process.stderr.write(`[service-launcher] ${message}\n`);
+    process.exitCode = 1;
+  }
+}

@@ -14,14 +14,13 @@ import {
   ProjectSearchContentsError,
   ProjectSearchEntriesError,
   ProjectWriteFileError,
-} from "./project.ts";
-import {
   ProjectReadFileResult,
   ProjectSearchContentsInput,
   ProjectSearchEntriesInput,
   ProjectWriteConflictError,
   ProjectWriteFileInput,
 } from "./project.ts";
+
 const decodeSearchContentsInput = Schema.decodeUnknownSync(ProjectSearchContentsInput);
 const decodeSearchEntriesInput = Schema.decodeUnknownSync(ProjectSearchEntriesInput);
 const decodeProjectWriteConflict = Schema.decodeUnknownSync(ProjectWriteConflictError);
@@ -182,24 +181,8 @@ effectIt.effect("project favicon paths accept only supported image files", () =>
     assert.strictEqual((yield* Effect.exit(decodeFaviconPath(".env")))._tag, "Failure");
   }),
 );
-
-const decodeStoredIcon = Schema.decodeUnknownEffect(StoredProjectIcon);
 const decodeReceivedIcon = Schema.decodeUnknownEffect(ReceivedProjectIcon);
 const decodeProjectShell = Schema.decodeUnknownEffect(OrchestrationProjectShell);
-
-effectIt.effect("reads monograms stored in the pre-v2 fallback shape", () =>
-  Effect.gen(function* () {
-    const monogram = { kind: "monogram", text: "T3", color: "violet" } as const;
-    const fallback = { kind: "lucide", name: "folder-code", color: "violet" } as const;
-    for (const legacy of [
-      { ...fallback, monogramText: "T3" },
-      { ...fallback, monogram: "T3" },
-    ]) {
-      assert.deepEqual(yield* decodeStoredIcon(legacy), monogram);
-      assert.deepEqual(yield* decodeReceivedIcon(legacy), monogram);
-    }
-  }),
-);
 
 effectIt.effect("an icon kind from a newer server shows the default icon", () =>
   Effect.gen(function* () {

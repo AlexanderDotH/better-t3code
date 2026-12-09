@@ -1,10 +1,12 @@
+import { T, useGT } from "gt-react-native";
 import { NavigationRouteContext } from "@react-navigation/native";
 import { Activity, useState, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
+import { PaneContext } from "../../components/ui/Pane";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
-import { useAndroidWorkspaceRoot } from "../workspace/AndroidWorkspaceTabsProvider";
+import { useAndroidWorkspaceRoot } from "../layout/workspace/AndroidWorkspaceTabsProvider";
 import { SettingsListScreen } from "./SettingsRouteScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -12,7 +14,7 @@ import { useMobileInterfaceTranslator } from "../../localization/useMobileInterf
 const SETTINGS_LIST_ROUTE = { key: "settings-sidebar", name: "Settings" };
 
 export function SettingsWorkspaceLayout(props: { readonly children: ReactNode }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const root = useAndroidWorkspaceRoot();
   const { layout } = useAdaptiveWorkspaceLayout();
   const split = root?.settingsOpen === true && layout.usesSplitView;
@@ -26,13 +28,16 @@ export function SettingsWorkspaceLayout(props: { readonly children: ReactNode })
       {visited ? (
         <Activity mode={split ? "visible" : "hidden"}>
           <View style={{ width: layout.listPaneWidth ?? 0, marginRight: layout.listPaneGap ?? 0 }}>
-            <NavigationRouteContext value={route}>
-              <SettingsListScreen sidebar selected={root?.settingsSelection ?? null} />
-            </NavigationRouteContext>
+            <PaneContext value="sidebar">
+              <NavigationRouteContext value={route}>
+                <SettingsListScreen sidebar selected={root?.settingsPage ?? null} />
+              </NavigationRouteContext>
+            </PaneContext>
           </View>
         </Activity>
       ) : null}
-      <View className="flex-1">
+      {/* A push slides the page underneath to the left; keep it out of the list beside it. */}
+      <View className="flex-1 overflow-hidden">
         <View
           className="flex-1"
           pointerEvents={emptyDetail ? "none" : "auto"}
@@ -45,10 +50,10 @@ export function SettingsWorkspaceLayout(props: { readonly children: ReactNode })
         {emptyDetail ? (
           <View className="absolute inset-0">
             <NavigationRouteContext value={route}>
-              <SettingsScreen title={translator.message("mobile.settings.title")} workspaceRoot>
+              <SettingsScreen title={gt`Settings`} workspaceRoot>
                 <View className="flex-1 items-center justify-center p-6">
                   <AppText className="text-foreground-muted">
-                    {translator.message("mobile.ui.selectASetting")}
+                    <T>Select a setting</T>
                   </AppText>
                 </View>
               </SettingsScreen>

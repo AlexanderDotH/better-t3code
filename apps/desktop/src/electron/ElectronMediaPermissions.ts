@@ -59,18 +59,13 @@ export const make = ElectronMediaPermissions.of({
 
         browserSession.setPermissionCheckHandler(
           (_webContents, permission, _requestingOrigin, _details) => {
-            if (permission !== "media") return true;
-
-            // Returning false makes Chromium continue to the request handler below,
-            // where macOS can show its native prompt in response to the user's click.
-            return false;
+            // Defer media to the request handler; OS protocol links go through ElectronShell.
+            return permission !== "media" && permission !== "openExternal";
           },
         );
         browserSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-          // Keep Electron's existing default behavior for unrelated permissions;
-          // this handler only narrows and coordinates microphone capture.
           if (permission !== "media") {
-            callback(true);
+            callback(permission !== "openExternal");
             return;
           }
           const mediaDetails = details as Electron.MediaAccessPermissionRequest;

@@ -2,6 +2,12 @@ import { Fragment, isValidElement, useMemo, type ReactNode } from "react";
 import { markdownActionBlocks } from "./markdownActionBlocks";
 import { MarkdownTableActions, MarkdownTerminalAction } from "./MarkdownBlockActions";
 import { Platform } from "react-native";
+import { useState } from "react";
+import { useGT } from "gt-react-native";
+import type { AssistantCitation } from "@t3tools/contracts";
+import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
+import { AssistantCitationSheet } from "../components/AssistantCitationSheet";
+import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types";
 
 import { MobileEnrichedMarkdownText } from "./EnrichedMarkdownText";
@@ -22,6 +28,9 @@ export type {
 } from "./SelectableMarkdownText.types";
 
 export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
+  const [citation, setCitation] = useState<AssistantCitation | null>(null);
+  const gt = useGT();
+  const hasCitations = props.markdown.includes("t3-citation:");
   const theme = useUniwindTheme();
   const selectionColor = themeColorWithAlpha(theme["--color-focus"], 0.32);
   const selectionHandleColor = theme["--color-focus"];
@@ -29,50 +38,49 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
     Platform.OS === "android"
       ? { selectionColor, selectionHandleColor, ...props.textStyle }
       : props.textStyle;
-  const blocks = useMemo(() => markdownActionBlocks(props.markdown), [props.markdown]);
-  if (blocks.length === 0) return <MobileEnrichedMarkdownText {...props} textStyle={textStyle} />;
-  const parts: ReactNode[] = [];
-  let offset = 0;
-  for (const block of blocks) {
-    const rendered =
-      block.kind === "table" ? (
-        <MarkdownTableActions
-          markdown={block.markdown}
-          csv={block.csv}
-          textProps={{ ...props, textStyle }}
-        />
-      ) : (
-        (props.renderCodeBlock?.(block.request) ??
-        (props.onRunCommand && block.runnable ? (
-          <MarkdownTerminalAction
-            markdown={block.markdown}
-            command={block.request.code.trim()}
-            textProps={{ ...props, textStyle }}
-          />
-        ) : null))
-      );
-    if (!isValidElement(rendered)) continue;
-    if (block.start > offset)
-      parts.push(
-        <MobileEnrichedMarkdownText
-          key={`text:${offset}`}
-          {...props}
-          markdown={props.markdown.slice(offset, block.start)}
-          textStyle={textStyle}
-        />,
-      );
-    parts.push(<Fragment key={`block:${block.start}`}>{rendered}</Fragment>);
-    offset = block.end;
-  }
-  if (offset === 0) return <MobileEnrichedMarkdownText {...props} textStyle={textStyle} />;
-  if (offset < props.markdown.length)
-    parts.push(
+  return (
+    <>
       <MobileEnrichedMarkdownText
-        key={`text:${offset}`}
         {...props}
-        markdown={props.markdown.slice(offset)}
         textStyle={textStyle}
-      />,
-    );
-  return <>{parts}</>;
+        onLinkPress={
+          hasCitations
+            ? (href) => {
+                const quote = parseAssistantCitationHref(href);
+                if (quote) setCitation(quote);
+                else props.onLinkPress?.(href);
+              }
+            : props.onLinkPress
+        }
+        fileContextMenu={
+          hasCitations
+            ? (href) =>
+                parseAssistantCitationHref(href)
+                  ? {
+                      title: gt`Assistant quote`,
+                      actions: [
+                        { id: "open-quote", title: gt`Open quote` },
+                        { id: "copy-quote", title: gt`Copy quote` },
+                      ],
+                    }
+                  : props.fileContextMenu?.(href)
+            : props.fileContextMenu
+        }
+        onFileContextMenuAction={
+          hasCitations
+            ? (href, actionId) => {
+                const quote = parseAssistantCitationHref(href);
+                if (quote) {
+                  if (actionId === "open-quote") setCitation(quote);
+                  else if (actionId === "copy-quote") copyTextWithHaptic(quote.text);
+                } else props.onFileContextMenuAction?.(href, actionId);
+              }
+            : props.onFileContextMenuAction
+        }
+      />
+      {citation ? (
+        <AssistantCitationSheet citation={citation} onClose={() => setCitation(null)} />
+      ) : null}
+    </>
+  );
 }

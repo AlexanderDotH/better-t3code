@@ -1,6 +1,6 @@
-import { useNavigation } from "@react-navigation/native";
-import { useErrorsAndWarningsSuppressed } from "../agent-awareness/notificationSuppression";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtom, useAtomValue } from "@effect/atom-react";
+import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -31,9 +31,8 @@ export function OutdatedServerUpdateSection({
   readonly environmentId: EnvironmentId;
   readonly label: string;
 }) {
-  const translator = useMobileInterfaceTranslator();
-  const navigation = useNavigation();
-  const suppressed = useErrorsAndWarningsSuppressed();
+  const gt = useGT();
+  const messages = useMessages();
   const describe = useAtomCommand(describeOutdatedServer, { reportFailure: false });
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });
   const state = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
@@ -59,12 +58,12 @@ export function OutdatedServerUpdateSection({
     const targetVersion = release?.targetVersion;
     if (busy || !release || !targetVersion) return;
     Dialog.alert(
-      `Update ${label}?`,
-      `Install T3 Code ${targetVersion}. T3 Code restarts on that machine and reconnects. Running threads may be interrupted.`,
+      gt`Update ${{ environment: label }}?`,
+      gt`Install ${{ product: "T3 Code" }} ${{ version: targetVersion }}. ${{ product: "T3 Code" }} restarts on that machine and reconnects. Running threads may be interrupted.`,
       [
-        { text: translator.message("mobile.settings.projects.settings.cancel"), style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: translator.message("serverUpdate.action.update"),
+          text: gt({ context: "verb, install an update" })`Update`,
           onPress: () => {
             setCheckErrorDismissed(true);
             void update({
@@ -82,32 +81,30 @@ export function OutdatedServerUpdateSection({
     <SettingsSection title="T3 Code">
       <View className="gap-1 p-4">
         <Text className="text-base text-foreground">
-          {release
-            ? `Version ${release.fromVersion}`
-            : translator.message("mobile.ui.updateRequired")}
+          {release ? gt`Version ${{ version: release.fromVersion }}` : gt`Update required`}
         </Text>
         <Text className="text-sm text-foreground-muted">
           {state.status === "running"
             ? state.stage === "resuming"
-              ? translator.message("mobile.ui.restartingAndReconnecting")
+              ? gt`Restarting and reconnecting…`
               : state.stage === "installing"
-                ? translator.message("mobile.ui.installingUpdate")
-                : translator.message("mobile.ui.downloadingUpdate")
+                ? gt`Installing update…`
+                : gt`Downloading update…`
             : release
               ? release.targetVersion
-                ? `Version ${release.targetVersion} is available.`
-                : translator.message("mobile.ui.noNewerVersionIsAvailableYet")
-              : translator.message("mobile.ui.thisAppNeedsANewerVersionOf")}
+                ? gt`Version ${{ version: release.targetVersion }} is available.`
+                : gt`No newer version is available yet.`
+              : gt`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`}
         </Text>
         {(!suppressed && error) || state.status === "failed" ? (
           <Text selectable accessibilityRole="alert" className="text-sm text-danger-foreground">
-            {error ?? (state.status === "failed" ? state.message : null)}
+            {error ?? (state.status === "failed" ? serverUpdateFailureText(state, messages) : null)}
           </Text>
         ) : null}
       </View>
       <SettingsActionRow
         icon="arrow.clockwise"
-        label={translator.message("sidebar.update.check")}
+        label={gt`Check for updates`}
         disabled={busy}
         loading={checking}
         onPress={check}
@@ -122,8 +119,8 @@ export function OutdatedServerUpdateSection({
           icon="arrow.up.circle"
           label={
             state.status === "failed"
-              ? translator.message("mobile.ui.retryUpdate")
-              : `Update to ${release.targetVersion}`
+              ? gt`Retry update`
+              : gt`Update to ${{ version: release.targetVersion }}`
           }
           disabled={busy}
           loading={state.status === "running"}

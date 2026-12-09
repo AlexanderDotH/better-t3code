@@ -13,7 +13,7 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
@@ -99,14 +99,14 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService;
   const providers = yield* ProviderRegistry;
   const settings = yield* ServerSettingsService;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const failure = (cause: unknown) =>
     new GeneralSubagentError({
       reason: "operation-failed",
       detail: cause instanceof Error ? cause.message : String(cause),
     });
   const nextId = () =>
-    crypto.randomUUIDv4().pipe(Effect.map(CommandId.make), Effect.mapError(failure));
+    crypto.uuidV4().pipe(Effect.map(CommandId.make), Effect.mapError(failure));
   const parent = Effect.fn("GeneralSubagentCoordinator.parent")(function* (
     input: GeneralSubagentCaller,
     requireEnabled = true,

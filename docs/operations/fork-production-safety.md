@@ -1,7 +1,7 @@
 # Fork production automation safety
 
 > For maintainers of Better T3 Code forks. The upstream release runbook remains in
-> [release.md](./release.md).
+> [release.md](./03_release.md).
 
 T3 Code includes workflows that can publish packages and releases, deploy hosted infrastructure,
 and submit mobile builds. GitHub copies those workflow files into forks, where scheduled and
@@ -44,7 +44,7 @@ Expected workflow state for the Better T3 Code fork is `disabled_manually`, with
 runs. Repository and production-environment secrets must not be treated as a substitute for the
 guard: missing credentials can become available later.
 
-Run the source-policy regression with Node 24:
+Run the source-policy regression with the Node version pinned in `package.json`:
 
 ```sh
 vp test run scripts/production-workflow-policy.test.ts
@@ -79,7 +79,7 @@ Android Emulator captures. [EAS preview](../../.github/workflows/mobile-eas-prev
 the preview label and `EXPO_TOKEN`; [EAS production](../../.github/workflows/mobile-eas-production.yml)
 requires the repository guard plus `EXPO_TOKEN`. None of those external runs may be inferred from
 unit tests, a generated native project, or a build artifact alone. See
-[CI quality gates](../internals/ci.md) and [Release](./release.md) for the owning runbooks.
+[CI quality gates](../internals/15_testing.md) and [Release](./03_release.md) for the owning runbooks.
 
 ## Disable and drain a fork
 

@@ -1,5 +1,6 @@
 import * as Dialog from "../../components/ui/Dialog";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { useGT } from "gt-react-native";
 import { memo, useState } from "react";
 import { Pressable, type ColorValue } from "react-native";
 
@@ -12,6 +13,7 @@ const COPY_FEEDBACK_DURATION_MS = 1200;
 export const CopyTextButton = memo(function CopyTextButton(props: {
   readonly accessibilityLabel: string;
   readonly text: string;
+  readonly onBeforeCopy?: () => void;
   readonly onCopy?: () => Promise<void>;
   /** Lets a long-press menu wrap the button (`Menu` injects it on Android). */
   readonly onLongPress?: () => void;
@@ -22,7 +24,7 @@ export const CopyTextButton = memo(function CopyTextButton(props: {
   readonly iconSize?: number;
   readonly buttonSize?: number;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const [copiedAtMs, setCopiedAtMs] = useState<number | null>(null);
   const feedbackEnded = useDeadlinePassed(
     copiedAtMs === null ? null : copiedAtMs + COPY_FEEDBACK_DURATION_MS,
@@ -32,27 +34,20 @@ export const CopyTextButton = memo(function CopyTextButton(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        copied ? translator.message("mobile.thread.copied") : props.accessibilityLabel
-      }
+      accessibilityLabel={copied ? gt`Copied` : props.accessibilityLabel}
       disabled={props.text.length === 0}
       hitSlop={8}
       onLongPress={props.onLongPress}
       onPress={async () => {
+        props.onBeforeCopy?.();
         try {
           if (props.onCopy) await props.onCopy();
           else if (!(await tryCopyTextWithHaptic(props.text))) {
-            Dialog.alert(
-              translator.message("mobile.ui.couldNotCopy"),
-              translator.message("settings.panels.tryAgain"),
-            );
+            Dialog.alert(gt`Could not copy`, gt`Try again.`);
             return;
           }
         } catch {
-          Dialog.alert(
-            translator.message("mobile.ui.couldNotCopy"),
-            translator.message("settings.panels.tryAgain"),
-          );
+          Dialog.alert(gt`Could not copy`, gt`Try again.`);
           return;
         }
         setCopiedAtMs(Date.now());

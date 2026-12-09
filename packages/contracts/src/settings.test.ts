@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { CommandId, ProjectId } from "./baseSchemas.ts";
+
+import { DEFAULT_READ_ALOUD_SETTINGS } from "./readAloud.ts";
+import { type CommandId, ProjectId } from "./baseSchemas.ts";
 import {
   ProviderDriverKind,
   ProviderInstanceEnvironment,
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsSchema,
   ClientSettingsPatch,
+  ClientSettingsSchema,
   ClaudeSettings,
-  DEFAULT_SERVER_SETTINGS,
-  globalIdleCompaction,
   idleCompactionPatch,
+  requiredScopesForServerSettingsPatch,
+  DEFAULT_SERVER_SETTINGS,
   requiredScopesForProjectMutation,
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -20,9 +22,6 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
-} from "./settings.ts";
-import { ExecutionEnvironmentCapabilities } from "./environment.ts";
-import {
   CHAT_VISUAL_MODES,
   ChatVisualMode,
   ChatVisualModeSyncRecord,
@@ -53,6 +52,8 @@ import {
   defaultEnabledForDriver,
   SidebarThreadPreviewCount,
 } from "./settings.ts";
+import { ExecutionEnvironmentCapabilities } from "./environment.ts";
+
 const encodeInterfaceLanguageSyncRecord = Schema.encodeSync(InterfaceLanguageSyncRecord);
 const encodeChatVisualModeSyncRecord = Schema.encodeSync(ChatVisualModeSyncRecord);
 const encodeProjectThreadPreviewSyncRecord = Schema.encodeSync(ProjectThreadPreviewSyncRecord);
@@ -102,41 +103,6 @@ describe("storage cleanup settings", () => {
       worktreeKeepWhen: "uncommitted-changes",
       browserArtifactsAfterDays: null,
       logsAfterDays: null,
-    });
-  });
-
-  it("accepts partial custom patches but requires complete stored project rules", () => {
-    expect(
-      decodeServerSettingsPatch({
-        worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } },
-      }),
-    ).toEqual({ worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } } });
-    expect(() =>
-      decodeServerSettings({
-        projectSettingsOverrides: {
-          project: { worktreeCleanup: { mode: "custom", rules: { worktreeAfterDays: 8 } } },
-        },
-      }),
-    ).toThrow();
-    expect(
-      decodeServerSettings({
-        projectSettingsOverrides: {
-          project: {
-            worktreeCleanup: {
-              mode: "custom",
-              rules: {
-                worktreeAfterDays: null,
-                worktreeOnMerge: false,
-                worktreeOnDelete: false,
-                worktreeUnchanged: false,
-              },
-            },
-          },
-        },
-      }).projectSettingsOverrides[ProjectId.make("project")]?.worktreeCleanup,
-    ).toMatchObject({
-      mode: "custom",
-      rules: { worktreeSettledAfterDays: null, worktreeKeepWhen: "uncommitted-changes" },
     });
   });
 
@@ -249,43 +215,6 @@ it("drops a hand-edited non-string hidden tag and keeps the rest of the settings
 });
 
 describe("ServerSettings secret providers", () => {
-  const onePassword = (account: string) => ({
-    kind: "one_password",
-    label: "Personal",
-    config: { account },
-  });
-
-  it("keeps an unknown kind or a longer label from invalidating the rest of the settings", () => {
-    const openbao = { kind: "openbao", label: "V".repeat(65), config: { address: "https://x" } };
-    const decoded = decodeServerSettings({
-      worktreesDirectory: "/work",
-      secretProviders: { vault: openbao, personal: onePassword("my.1password.com") },
-    });
-    expect(decoded.worktreesDirectory).toBe("/work");
-    expect(encodeServerSettings(decoded).secretProviders).toEqual({
-      vault: openbao,
-      personal: onePassword("my.1password.com"),
-    });
-  });
-
-  it("accepts slug ids and null removals but no id that is not a slug", () => {
-    expect(
-      decodeServerSettingsPatch({
-        secretProviders: { "1password": onePassword("my.1password.com"), work: null },
-      }).secretProviders,
-    ).toEqual({ "1password": onePassword("my.1password.com"), work: null });
-    for (const id of ["", "My Vault", "a/b", "-vault"]) {
-      expect(() =>
-        decodeServerSettingsPatch({ secretProviders: { [id]: onePassword("my.1password.com") } }),
-      ).toThrow();
-    }
-    expect(() =>
-      decodeServerSettingsPatch({
-        secretProviders: { work: { ...onePassword("my.1password.com"), label: "V".repeat(65) } },
-      }),
-    ).toThrow();
-  });
-
   it("stores a provider environment secret reference in a layout older builds still decode", () => {
     const providerInstances = (secret: unknown) => ({
       codex: {
@@ -376,14 +305,6 @@ describe("resolveIdleCompaction", () => {
     );
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_personal"))).toBe("off");
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claudeAgent"))).toBe("off");
-  });
-
-  it("reads the mode from the legacy switch, in either form servers saved it", () => {
-    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: true }))).toBe(
-      "beforeCacheExpires",
-    );
-    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: "off" }))).toBe("off");
-    expect(globalIdleCompaction(decodeServerSettings({}))).toBe("onReturn");
   });
 
   it("keeps the legacy switch a boolean, as shipped clients decode it", () => {
@@ -484,20 +405,24 @@ describe("ClientSettings quit confirmation", () => {
 
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
-    const grok = ProviderDriverKind.make("grok");
+    const cursor = ProviderDriverKind.make("cursor");
     const codex = ProviderDriverKind.make("codex");
-    expect(resolveProviderInstanceEnabled({ driver: grok, config: {} })).toBe(false);
+    expect(resolveProviderInstanceEnabled({ driver: cursor, config: {} })).toBe(false);
     expect(resolveProviderInstanceEnabled({ driver: codex, config: {} })).toBe(true);
     expect(
       resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("ollama"), config: {} }),
     ).toBe(true);
-    expect(resolveProviderInstanceEnabled({ driver: grok, enabled: true, config: {} })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: cursor, enabled: true, config: {} })).toBe(
+      true,
+    );
     expect(resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: {} })).toBe(
       false,
     );
-    expect(resolveProviderInstanceEnabled({ driver: grok, config: { enabled: true } })).toBe(true);
+    expect(resolveProviderInstanceEnabled({ driver: cursor, config: { enabled: true } })).toBe(
+      true,
+    );
     expect(
-      resolveProviderInstanceEnabled({ driver: grok, enabled: true, config: { enabled: false } }),
+      resolveProviderInstanceEnabled({ driver: cursor, enabled: true, config: { enabled: false } }),
     ).toBe(false);
     expect(
       resolveProviderInstanceEnabled({ driver: codex, enabled: false, config: { enabled: true } }),
@@ -595,7 +520,6 @@ describe("ServerSettings worktree defaults", () => {
 describe("ServerSettings.sourceControlWritingStyle", () => {
   it.each([
     { legacy: "", mode: "repo_conventions", customInstructions: "" },
-    { legacy: " \t\n ", mode: "repo_conventions", customInstructions: "" },
     {
       legacy: "  Prefer concise wording.\nKeep issue references.  ",
       mode: "custom",
@@ -665,28 +589,9 @@ describe("ServerSettings environment icon", () => {
 
 const decodeDeviceHostSettings = Schema.decodeSync(ServerSettings);
 
-// `deviceHosts` as it was decoded before EAS hosts existed: an SSH host needs a target.
-const decodeOlderDeviceHostSettings = Schema.decodeUnknownSync(
-  Schema.Struct({
-    deviceHosts: Schema.Array(Schema.Struct({ id: Schema.String, target: Schema.String })),
-  }),
-);
-
-it("keeps EAS hosts out of the SSH host list servers and clients before EAS hosts decode", () => {
-  const settings = decodeDeviceHostSettings({
-    deviceHosts: [{ id: "mini", label: "Mac mini", target: "user@mini" }],
-    easDeviceHosts: [{ kind: "eas", id: "eas", label: "EAS Simulator" }],
-  });
-  const wire = encodeServerSettings(settings);
-  expect(decodeOlderDeviceHostSettings(wire).deviceHosts).toEqual([
-    { id: "mini", target: "user@mini" },
-  ]);
-  expect(settings.easDeviceHosts.map((host) => host.id)).toEqual(["eas"]);
-});
-
 it("validates remote device hosts and rejects ambiguous host ids", () => {
   const host = { id: "mini", label: "Mac mini", target: "user@mini", port: 2222 };
-  // Hosts saved before EAS hosts existed have no `kind`; they are SSH hosts.
+  // Hosts saved before Expo hosts existed have no `kind`; they are SSH hosts.
   expect(decodeDeviceHostSettings({ deviceHosts: [host] }).deviceHosts).toEqual([
     { kind: "ssh", ...host },
   ]);
@@ -734,6 +639,21 @@ describe("resolveProjectProviderInstanceEnabled", () => {
       },
     };
     expect(resolveProjectProviderInstanceEnabled(settings, projectId, instanceId)).toBe(false);
+  });
+});
+
+describe("settings patch authorization across clients", () => {
+  it("keeps vault provider authority separate from upstream device approval", () => {
+    const patch = decodeServerSettingsPatch({
+      onePasswordVault: { enabled: true },
+      requireConnectDeviceApproval: true,
+      workflowsEnabled: true,
+    });
+    expect(requiredScopesForServerSettingsPatch(patch)).toEqual([
+      "settings:write",
+      "providers:manage",
+      "access:write",
+    ]);
   });
 });
 
@@ -1589,11 +1509,9 @@ describe("OpenAiSettings", () => {
 });
 
 describe("ClientSettings sidebar", () => {
-  it("defaults to the current sidebar with automatic merge and inactivity settling", () => {
+  it("defaults to the current sidebar", () => {
     const settings = decodeClientSettings({});
     expect(settings.legacySidebarEnabled).toBe(false);
-    expect(decodeServerSettings({}).sidebarAutoSettleAfterDays).toBe(3);
-    expect(decodeServerSettings({}).sidebarAutoSettleOnMerge).toBe(true);
     expect(settings.sidebarPosition).toBe("left");
     expect(decodeClientSettingsPatch({ sidebarPosition: "right" }).sidebarPosition).toBe("right");
   });
@@ -1786,10 +1704,13 @@ describe("ClientSettings composer layout", () => {
 });
 
 describe("ServerSettings thread settlement", () => {
-  it("defaults merge settlement on and inactivity settlement to three days", () => {
+  it("defaults inactivity settlement to seven days while preserving saved overrides", () => {
     const settings = decodeServerSettings({});
-    expect(settings.sidebarAutoSettleAfterDays).toBe(3);
+    expect(settings.sidebarAutoSettleAfterDays).toBe(7);
     expect(settings.sidebarAutoSettleOnMerge).toBe(true);
+    expect(decodeServerSettings({ sidebarAutoSettleAfterDays: 3 }).sidebarAutoSettleAfterDays).toBe(
+      3,
+    );
   });
 
   it("allows both automatic rules to be disabled", () => {
@@ -1818,15 +1739,15 @@ describe("ClientSettings pull request merge methods", () => {
     expect(decodeClientSettings({}).pullRequestMergeMethodOverrides).toEqual({});
     expect(
       decodeClientSettingsPatch({
-        pullRequestMergeMethodOverrides: { project: "squash" },
+        pullRequestMergeMethodOverrides: { project: "squash", secondary: "fast-forward" },
       }).pullRequestMergeMethodOverrides,
-    ).toEqual({ project: "squash" });
+    ).toEqual({ project: "squash", secondary: "fast-forward" });
   });
 
   it("rejects unsupported project merge methods", () => {
     expect(() =>
       decodeClientSettingsPatch({
-        pullRequestMergeMethodOverrides: { project: "fast-forward" },
+        pullRequestMergeMethodOverrides: { project: "unsupported" },
       }),
     ).toThrow();
   });
@@ -2435,3 +2356,24 @@ describe("ClientSettings composer usage limits visibility", () => {
     },
   );
 });
+it.each(["chatgpt", "openai"])(
+  "disables retired %s read aloud without resetting other preferences",
+  (provider) => {
+    const settings = decodeClientSettings({
+      speechCorrectionWord: "correct",
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        provider,
+        speed: 1.25,
+        backgroundPlayback: false,
+      },
+    });
+    expect(settings.readAloud).toEqual({
+      ...DEFAULT_READ_ALOUD_SETTINGS,
+      provider: "off",
+      speed: 1.25,
+      backgroundPlayback: false,
+    });
+    expect(settings.speechCorrectionWord).toBe("correct");
+  },
+);

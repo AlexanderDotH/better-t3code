@@ -17,7 +17,7 @@ import {
   summarizeChangedFileScopes,
 } from "./changedFilesPresentation";
 import { MiddleTruncate } from "../ui/middle-truncate";
-import { MorphIcon } from "~/components/MorphIcon";
+import { Icon } from "lucide-react";
 import { observeResize } from "~/lib/observeResize";
 
 import { ChatDetailPanel } from "./ChatDetailPanel";
@@ -209,9 +209,9 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                 }
               >
                 {allDirectoriesExpanded ? (
-                  <MorphIcon icon={ChevronsDownUp} className="size-3" />
+                  <Icon iconNode={ChevronsDownUp} className="size-3" />
                 ) : (
-                  <MorphIcon icon={ChevronsUpDown} className="size-3" />
+                  <Icon iconNode={ChevronsUpDown} className="size-3" />
                 )}
               </TooltipTrigger>
               <TooltipPopup side="top">
@@ -406,9 +406,9 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                   />
                 }
               >
-                <MorphIcon
+                <Icon
                   className="size-3"
-                  icon={allDirectoriesExpanded ? ChevronsDownUp : ChevronsUpDown}
+                  iconNode={allDirectoriesExpanded ? ChevronsDownUp : ChevronsUpDown}
                 />
               </TooltipTrigger>
               <TooltipPopup side="top">
@@ -525,9 +525,9 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
               isExpanded && "rotate-90",
             )}
           />
-          <MorphIcon
+          <Icon
             className="size-3.5 shrink-0 text-muted-foreground/75"
-            icon={isExpanded ? Folder : FolderClosed}
+            iconNode={isExpanded ? Folder : FolderClosed}
           />
           <span className="truncate font-mono text-2xs text-muted-foreground/90 group-hover:text-foreground/90">
             {node.name}

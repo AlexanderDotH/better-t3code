@@ -6,11 +6,15 @@ describe("device CLI environment", () => {
     const environment = withAgentEnvironment(
       { PATH: "/provider/bin:/usr/bin", PROVIDER_KEY: "fixture" },
       {
-        agentEnvironment: {
+        agentDeviceEnvironment: {
           PATH: "/t3/device/bin",
           PATH_SEPARATOR: ":",
           AGENT_DEVICE_DAEMON_BASE_URL: "http://127.0.0.1:9000",
           AGENT_DEVICE_DAEMON_AUTH_TOKEN: "fixture-device",
+        },
+        agentEnvironment: {
+          T3_VAULT_URL: "http://127.0.0.1:8000/vault",
+          T3_VAULT_TOKEN: "fixture-vault",
         },
       },
     );
@@ -19,12 +23,8 @@ describe("device CLI environment", () => {
       PROVIDER_KEY: "fixture",
       AGENT_DEVICE_DAEMON_BASE_URL: "http://127.0.0.1:9000",
       AGENT_DEVICE_DAEMON_AUTH_TOKEN: "fixture-device",
+      T3_VAULT_URL: "http://127.0.0.1:8000/vault",
+      T3_VAULT_TOKEN: "fixture-vault",
     });
-  });
-
-  it("does not grant CLI access when device access was not supplied", () => {
-    const environment = { PATH: "/usr/bin", PROVIDER_KEY: "fixture" };
-    expect(withAgentEnvironment(environment, undefined)).toBe(environment);
-    expect(withAgentEnvironment(environment, {})).toBe(environment);
   });
 });

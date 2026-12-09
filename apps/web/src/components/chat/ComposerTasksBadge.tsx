@@ -1,7 +1,7 @@
 import { CheckIcon, CircleDotIcon, CircleIcon, ListTodoIcon } from "lucide-react";
 import { memo, type ComponentProps, type ReactNode } from "react";
 
-import { formatDuration } from "../../session-logic";
+import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { cn } from "~/lib/utils";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ComposerBanner } from "./ComposerBanner";

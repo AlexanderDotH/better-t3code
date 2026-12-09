@@ -1,4 +1,5 @@
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import {
   isAtomCommandInterrupted,
@@ -15,8 +16,10 @@ import {
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
-import { Linking, Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { m } from "../../i18n/messages";
 
 import type { MenuAction } from "@react-native-menu/menu";
 
@@ -31,12 +34,11 @@ import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
+import { AddClaudeAccount, ClaudeAccount } from "./ClaudeAccounts";
+import { CLAUDE_DRIVER } from "./claude-accounts";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { MobileProviderSettings } from "./SettingsAgentEnvironmentsRouteScreen";
@@ -45,79 +47,92 @@ import { MobileProviderAdvancedSettings } from "./MobileProviderAdvancedSettings
 import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
 
 export function SettingsProviderAccountsRouteScreen() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const environmentMenu = useSettingsEnvironmentMenu();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   const permittedEnvironments = useEnvironmentsWithScope(selectedTargets, AuthProvidersManageScope);
   const providersByEnvironment = useAtomValue(environmentPresentations.providersByEnvironmentAtom);
   const insets = useSafeAreaInsets();
   return (
-    <>
-      <SettingsEnvironmentFilterHeader />
-      <SettingsScreen
-        title={translator.message("mobile.settings.agents.providers")}
-        trailing={<AndroidSettingsEnvironmentFilter />}
+    <SettingsScreen title={gt`Providers`} menus={[environmentMenu]}>
+      <ScreenScrollView
+        className="flex-1"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-6 px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <ScreenScrollView
-          className="flex-1"
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerClassName="gap-6 px-5 pt-4"
-          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-        >
-          {selectedTargets.length === 0 ? (
-            <Text className="text-foreground-muted">
-              {translator.message("mobile.ui.selectAConnectedEnvironment")}
-            </Text>
-          ) : (
-            selectedTargets.map((environment) => (
-              <View key={environment.environmentId} className="gap-6">
-                <SettingsSection title={environment.label}>
-                  {!permittedEnvironments.has(environment.environmentId) ? (
-                    <View className="gap-1 p-4">
-                      <Text className="text-base text-foreground">
-                        {translator.message("settings.providers.panel.limited")}
-                      </Text>
-                      <Text className="text-sm text-foreground-muted">
-                        {`This session can view ${environment.label}'s providers but can't change their settings.`}
-                      </Text>
-                    </View>
-                  ) : (
-                    <>
-                      {managedProviders(environment, providersByEnvironment)
-                        .filter(canManageProvider)
-                        .map((provider, index) => (
-                          <ProviderAccount
-                            key={provider.instanceId}
-                            environment={environment}
-                            provider={provider}
-                            divider={index > 0}
-                          />
-                        ))}
-                      {!managedProviders(environment, providersByEnvironment).some(
-                        canManageProvider,
-                      ) ? (
-                        <Text className="p-4 text-foreground-muted">
-                          {translator.message("mobile.ui.configureAProviderWithInAppSign")}
-                        </Text>
-                      ) : null}
-                    </>
-                  )}
-                </SettingsSection>
-                <ProviderEnvironmentSettings
+        {selectedTargets.length === 0 ? (
+          <Text className="text-foreground-muted">
+            <T>Select a connected environment.</T>
+          </Text>
+        ) : (
+          selectedTargets.map((environment) => (
+            <SettingsSection key={environment.environmentId} title={environment.label}>
+              {!permittedEnvironments.has(environment.environmentId) ? (
+                <View className="gap-1 p-4">
+                  <Text className="text-base text-foreground">
+                    <T>Limited permissions</T>
+                  </Text>
+                  <Text className="text-sm text-foreground-muted">
+                    {gt`This session can view ${{ environment: environment.label }}'s providers but can't change their settings.`}
+                  </Text>
+                </View>
+              ) : (
+                <EnvironmentProviders
                   environment={environment}
-                  canManage={permittedEnvironments.has(environment.environmentId)}
+                  providers={managedProviders(environment, providersByEnvironment)}
                 />
-              </View>
-            ))
-          )}
-        </ScreenScrollView>
-      </SettingsScreen>
+              )}
+            </SettingsSection>
+          ))
+        )}
+      </ScreenScrollView>
+    </SettingsScreen>
+  );
+}
+
+function EnvironmentProviders({
+  environment,
+  providers,
+}: {
+  readonly environment: SettingsTarget;
+  readonly providers: ReadonlyArray<ServerProvider>;
+}) {
+  const accounts = providers.filter(canManageProvider);
+  // Claude on an older server has no in-app sign-in; each account is its own instance on a signed-in config folder.
+  const claudeAccounts = providers.filter(
+    (provider) => provider.driver === CLAUDE_DRIVER && !canManageProvider(provider),
+  );
+  const canAddClaude = isManagedDriverAllowed(
+    environment.serverConfig.managedPolicy,
+    CLAUDE_DRIVER,
+  );
+  return (
+    <>
+      {accounts.map((provider, index) => (
+        <ProviderAccount
+          key={provider.instanceId}
+          environment={environment}
+          provider={provider}
+          divider={index > 0}
+        />
+      ))}
+      {accounts.length === 0 ? (
+        <Text className="p-4 text-foreground-muted">
+          <T>Configure a provider with in-app sign-in in web or desktop Settings.</T>
+        </Text>
+      ) : null}
+      {claudeAccounts.map((provider) => (
+        <ClaudeAccount key={provider.instanceId} environment={environment} provider={provider} />
+      ))}
+      {canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
+      <ProviderEnvironmentSettings environment={environment} />
     </>
   );
 }
 
 function ProviderEnvironmentSettings(props: {
   readonly environment: SettingsTarget;
-  readonly canManage: boolean;
 }) {
   const translator = useMobileInterfaceTranslator();
   const projects = useProjects();
@@ -142,7 +157,7 @@ function ProviderEnvironmentSettings(props: {
       <MobileProviderSettings
         environmentId={props.environment.environmentId}
         config={config}
-        readOnly={!props.canManage}
+        readOnly={!canWrite}
         hideAuthentication
       />
       <MobileProviderAdvancedSettings
@@ -189,7 +204,7 @@ function ProviderAccount({
   readonly provider: ServerProvider;
   readonly divider: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const environmentId = environment.environmentId;
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
@@ -200,6 +215,10 @@ function ProviderAccount({
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, options);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderAuth, options);
   const logout = useAtomCommand(serverEnvironment.logoutProviderAuth, options);
+  const removeMethod = useAtomCommand(serverEnvironment.removeProviderAuthMethod, options);
+  const canRemoveMethod = useAtomValue(
+    serverEnvironment.removeProviderAuthMethod.permissionAtom(environmentId),
+  );
   // Matches ListRowLayout: large text stacks the action below instead of squeezing the status.
   const stacked = useWindowDimensions().fontScale >= 1.5;
   const [pending, setPending] = useState(false);
@@ -244,8 +263,8 @@ function ProviderAccount({
       const failure = squashAtomCommandFailure(result);
       setError(
         failure instanceof Error
-          ? failure.message
-          : translator.message("mobile.ui.couldNotUpdateProviderSignIn"),
+          ? (errorDisplayMessage(failure, m) ?? failure.message)
+          : gt`Could not update provider sign-in.`,
       );
     }
     return false;
@@ -298,34 +317,49 @@ function ProviderAccount({
     active || state?.phase === "failed" || state?.phase === "cancelled"
       ? state.message
       : !provider.enabled
-        ? currentInterfaceTranslator().message("mobile.ui.turnedOff")
+        ? gt`Turned off`
         : signedIn
-          ? translator.message("mobile.settings.signedIn")
+          ? gt`Signed in`
           : isDiscovering
-            ? translator.message("mobile.ui.discoveringSignInMethods")
+            ? gt`Discovering sign-in methods…`
             : needsExternalSetup
-              ? translator.message("mobile.ui.noInAppSignInAdvertisedFollowThe")
+              ? gt`No in-app sign-in advertised. Follow the provider's docs to finish setup.`
               : !provider.installed
-                ? translator.message("settings.mcp.store.notInstalled")
+                ? gt`Not installed`
                 : usesCredentials
-                  ? translator.message("mobile.ui.connectToLoadModels")
-                  : translator.message("mobile.ui.notSignedIn");
+                  ? gt`Connect to load models`
+                  : gt`Not signed in`;
   // A provider with several sign-in methods picks one from a menu on the same control.
   const methodActions: MenuAction[] = methods.map((method) => ({
     id: `method:${method.id}`,
     title: method.name,
   }));
+  const removableMethods = methods.filter((method) => method.canRemove);
+  const removeActions: MenuAction[] = removableMethods.length
+    ? [
+        {
+          id: "remove",
+          title: gt`Remove incomplete connection`,
+          attributes: { disabled: disabled || active || !canRemoveMethod },
+          subactions: removableMethods.map((method) => ({
+            id: `remove:${method.id}`,
+            title: method.name,
+            attributes: { destructive: true, disabled: disabled || active || !canRemoveMethod },
+          })),
+        },
+      ]
+    : [];
   function startSignIn(methodId?: string) {
     void run(() => start(methodId ? { environmentId, input: { instanceId, methodId } } : target));
   }
   function signOut() {
     Dialog.alert(
-      translator.message("mobile.ui.signOut2"),
-      `Running threads sharing this sign-in on ${environment.label} will stop. Thread history is kept.`,
+      gt`Sign out?`,
+      gt`Running threads sharing this sign-in on ${{ environment: environment.label }} will stop. Thread history is kept.`,
       [
-        { text: translator.message("mobile.settings.projects.settings.cancel"), style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: translator.message("mobile.ui.signOut"),
+          text: gt`Sign out`,
           style: "destructive",
           onPress: () => {
             void run(() => logout(target));
@@ -338,15 +372,21 @@ function ProviderAccount({
     if (id === "signOut") signOut();
     // iOS keeps a disabled submenu's children selectable, so sign-in guards here too.
     else if (signInDisabled) return;
-    else if (id.startsWith("method:")) startSignIn(id.slice("method:".length));
+    else if (id.startsWith("remove:")) {
+      if (active || !canRemoveMethod) return;
+      const methodId = id.slice("remove:".length);
+      if (!removableMethods.some((method) => method.id === methodId)) return;
+      void run(() => removeMethod({ environmentId, input: { instanceId, methodId } }));
+    } else if (id.startsWith("method:")) startSignIn(id.slice("method:".length));
     else if (id === "change") startSignIn();
   }
   const accountActions: MenuAction[] = [
+    ...removeActions,
     ...(canSignIn
       ? [
           {
             id: "change",
-            title: translator.message("mobile.ui.changeAccount"),
+            title: gt`Change account`,
             image: "person.crop.circle",
             attributes: { disabled: signInDisabled },
             ...(methodActions.length > 1
@@ -364,7 +404,7 @@ function ProviderAccount({
       ? [
           {
             id: "signOut",
-            title: translator.message("mobile.ui.signOut"),
+            title: gt`Sign out`,
             image: "rectangle.portrait.and.arrow.right",
             attributes: { destructive: true, disabled: disabled || state === null },
           },
@@ -378,18 +418,18 @@ function ProviderAccount({
   ) : needsExternalSetup && provider.setup?.documentationUrl ? (
     <ControlPill
       variant="pill"
-      label={translator.message("mobile.ui.docs")}
+      label={gt`Docs`}
       onPress={() => {
-        void Linking.openURL(provider.setup!.documentationUrl!).catch(() =>
-          setError(translator.message("mobile.ui.couldNotOpenTheProviderDocs")),
-        );
+        void tryOpenExternalUrl(provider.setup!.documentationUrl!).then((opened) => {
+          if (!opened) setError(gt`Could not open the provider docs.`);
+        });
       }}
     />
   ) : active && state?.flowId ? (
     <ControlPill
       variant="pill"
-      label={translator.message("mobile.settings.projects.settings.cancel")}
-      accessibilityLabel={`Cancel ${name} sign-in`}
+      label={gt`Cancel`}
+      accessibilityLabel={gt`Cancel ${{ provider: name }} sign-in`}
       disabled={disabled}
       onPress={() => {
         void run(() => cancel({ environmentId, input: { instanceId, flowId: state.flowId! } }));
@@ -399,37 +439,37 @@ function ProviderAccount({
     <Menu
       accessible
       accessibilityRole="button"
-      accessibilityLabel={`${name} account options`}
+      accessibilityLabel={gt`${{ provider: name }} account options`}
       title={name}
       actions={accountActions}
       onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
     >
-      <ControlPill icon="ellipsis" accessibilityLabel={`${name} account options`} />
+      <ControlPill icon="ellipsis" accessibilityLabel={gt`${{ provider: name }} account options`} />
     </Menu>
   ) : canSignIn && !signedIn && methodActions.length > 1 && !signInDisabled ? (
     <Menu
       accessible
       accessibilityRole="button"
-      accessibilityLabel={`Sign in to ${name}`}
-      title={translator.message("mobile.ui.signInWith")}
-      actions={methodActions}
+      accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
+      title={gt`Sign in with`}
+      actions={[...methodActions, ...removeActions]}
       onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
     >
       <ControlPill
         variant="primary"
-        label={translator.message("mobile.settings.signIn")}
-        accessibilityLabel={`Sign in to ${name}`}
+        label={gt`Sign in`}
+        accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
       />
     </Menu>
   ) : canSignIn && !signedIn ? (
     <ControlPill
       variant="primary"
-      label={
+      label={usesCredentials ? gt`Connect` : gt`Sign in`}
+      accessibilityLabel={
         usesCredentials
-          ? translator.message("mobile.settings.agents.connect")
-          : translator.message("mobile.settings.signIn")
+          ? gt`Connect to ${{ provider: name }}`
+          : gt`Sign in to ${{ provider: name }}`
       }
-      accessibilityLabel={usesCredentials ? `Connect to ${name}` : `Sign in to ${name}`}
       disabled={signInDisabled}
       onPress={() => startSignIn()}
     />
@@ -455,7 +495,9 @@ function ProviderAccount({
         <View className="gap-2 px-4 pb-3">
           {interaction?.type === "deviceCode" ? (
             <Text selectable className="text-foreground">
-              Enter code {interaction.userCode} on the sign-in page.
+              <T>
+                Enter code <Var>{interaction.userCode}</Var> on the sign-in page.
+              </T>
             </Text>
           ) : null}
           {interaction?.type === "terminal" ? (
@@ -465,10 +507,10 @@ function ProviderAccount({
                   {interaction.output.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")}
                 </Text>
               </ScrollView>
-              {field("input", "Terminal response", true)}
+              {field("input", gt`Terminal response`, true)}
               <SettingsActionRow
                 icon="arrow.up"
-                label={translator.message("mobile.ui.sendResponse")}
+                label={gt`Send response`}
                 disabled={disabled}
                 onPress={() => {
                   void send({ type: "terminal", data: `${values.input ?? ""}\r` }).then((sent) => {
@@ -485,7 +527,7 @@ function ProviderAccount({
               ))}
               <SettingsActionRow
                 icon="person.crop.circle"
-                label={translator.message("mobile.settings.agents.connect")}
+                label={gt`Connect`}
                 disabled={disabled}
                 onPress={() => {
                   void send({ type: "credentials", values }).then((sent) => {
@@ -497,10 +539,10 @@ function ProviderAccount({
           ) : null}
           {showCallback ? (
             <>
-              {field("callback", "Final localhost URL", false)}
+              {field("callback", gt`Final localhost URL`, false)}
               <SettingsActionRow
                 icon="arrow.right"
-                label={translator.message("mobile.settings.connect.continue")}
+                label={gt`Continue`}
                 disabled={disabled || !values.callback?.trim()}
                 onPress={() => {
                   if (!state?.flowId) return;
@@ -526,7 +568,7 @@ function ProviderAccount({
       {url ? (
         <SettingsActionRow
           icon="globe"
-          label={translator.message("mobile.ui.openSignInPage")}
+          label={gt`Open sign-in page`}
           disabled={disabled}
           onPress={() => {
             void (async () => {
@@ -536,8 +578,9 @@ function ProviderAccount({
                 !(await send({ type: "browser", action: "accept" }))
               )
                 return;
-              await Linking.openURL(url);
-            })().catch(() => setError(translator.message("mobile.ui.couldNotOpenTheSignInPage")));
+              if (!(await tryOpenExternalUrl(url, "provider-auth")))
+                setError(gt`Could not open the sign-in page.`);
+            })().catch(() => setError(gt`Could not open the sign-in page.`));
           }}
         />
       ) : null}
@@ -554,7 +597,7 @@ function ProviderAccountSummary({
   readonly status: string | null | undefined;
   readonly email: string | undefined;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const [revealed, setRevealed] = useState(false);
   const content = (
     <>
@@ -581,11 +624,7 @@ function ProviderAccountSummary({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[name, status, revealed ? email : null].filter(Boolean).join(", ")}
-      accessibilityHint={
-        revealed
-          ? translator.message("mobile.ui.hidesTheAccountEmail")
-          : translator.message("mobile.ui.revealsTheAccountEmail")
-      }
+      accessibilityHint={revealed ? gt`Hides the account email` : gt`Reveals the account email`}
       onPress={() => setRevealed((value) => !value)}
       className="min-w-0 shrink grow gap-0.5"
     >

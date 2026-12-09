@@ -6,7 +6,7 @@ import {
   type McpProviderRouting,
   type McpSecretValue,
   type McpServerScope,
-  type McpServerTransport,
+  type LegacyMcpServerTransport as McpServerTransport,
   type ProjectId,
 } from "@t3tools/contracts";
 import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";

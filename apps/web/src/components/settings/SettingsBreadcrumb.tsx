@@ -1,7 +1,8 @@
-import { BETTER_T3_SETTINGS_CATEGORY_IDS } from "@t3tools/client-runtime/better-t3-settings-layout";
+import { msg, useGT, useMessages } from "gt-react";
 import { useLocation } from "@tanstack/react-router";
-
+import { BETTER_T3_SETTINGS_CATEGORY_IDS } from "@t3tools/client-runtime/better-t3-settings-layout";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -9,10 +10,12 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { SETTINGS_SECTION_LABELS } from "./settingsSearch";
 
+const SETTINGS_LABEL = msg("Settings");
+
 const SETTINGS_BREADCRUMB_LABELS: Readonly<Record<string, string>> = {
   ...SETTINGS_SECTION_LABELS,
-  "/settings/diagnostics": "Diagnostics",
-  "/settings/open-source-licenses": "Open source licenses",
+  "/settings/diagnostics": msg("Diagnostics"),
+  "/settings/open-source-licenses": msg("Open source licenses"),
 };
 
 function settingsBreadcrumbLabel(pathname: string): string | null {
@@ -21,6 +24,8 @@ function settingsBreadcrumbLabel(pathname: string): string | null {
 }
 
 export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
+  const gt = useGT();
+  const m = useMessages();
   const translate = useInterfaceTranslator().message;
   const sectionLabel = settingsBreadcrumbLabel(pathname);
   const search: { readonly category?: unknown } = useLocation({
@@ -33,26 +38,24 @@ export function SettingsBreadcrumb({ pathname }: { pathname: string }) {
       : undefined;
 
   return (
-    <WorkspaceBreadcrumb ariaLabel="Settings breadcrumb">
+    <WorkspaceBreadcrumb ariaLabel={gt`Settings breadcrumb`}>
       {sectionLabel ? (
         <>
-          <WorkspaceBreadcrumbItem>Settings</WorkspaceBreadcrumbItem>
+          <WorkspaceBreadcrumbItem>{m(SETTINGS_LABEL)}</WorkspaceBreadcrumbItem>
           <WorkspaceBreadcrumbSeparator />
         </>
       ) : null}
+      <WorkspaceBreadcrumbItem current={!category} className="truncate">
+        {m(sectionLabel ?? SETTINGS_LABEL)}
+      </WorkspaceBreadcrumbItem>
       {category ? (
         <>
-          <WorkspaceBreadcrumbItem>{sectionLabel}</WorkspaceBreadcrumbItem>
           <WorkspaceBreadcrumbSeparator />
           <WorkspaceBreadcrumbItem current className="truncate">
             {translate(`settings.betterT3.tab.${category}`)}
           </WorkspaceBreadcrumbItem>
         </>
-      ) : (
-        <WorkspaceBreadcrumbItem current className="truncate">
-          {sectionLabel ?? "Settings"}
-        </WorkspaceBreadcrumbItem>
-      )}
+      ) : null}
     </WorkspaceBreadcrumb>
   );
 }

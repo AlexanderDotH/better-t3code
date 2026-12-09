@@ -1,7 +1,9 @@
 import type { Action } from "expo-quick-actions";
+import { msg } from "gt-react-native";
 import type { NavigationState } from "@react-navigation/native";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 
+import { m } from "../../i18n/messages";
 import type { RecentThreadShortcut } from "../../persistence/imperative";
 import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
@@ -59,7 +61,7 @@ function threadShortcutLabel(thread: RecentThreadShortcut): string {
   const title = thread.title.trim();
   return title.length > 0
     ? title
-    : currentInterfaceTranslator().message("mobile.thread.settings.thread");
+    : m(msg({ context: "fallback name for an untitled thread" })`Thread`);
 }
 
 /** Launcher shortcuts survive updates; allowlist destinations so malformed or stale paths cannot navigate. */
@@ -95,7 +97,7 @@ export function buildShortcutActions(recents: ReadonlyArray<RecentThreadShortcut
   return [
     {
       id: NEW_TASK_SHORTCUT_ID,
-      title: currentInterfaceTranslator().message("mobile.navigation.newTask"),
+      title: m(msg("New task")),
       icon: SHORTCUT_ICON,
       params: { href: NEW_TASK_SHORTCUT_HREF },
     },

@@ -121,6 +121,9 @@ chat until they support the in-chat display. Your device keeps its saved choice.
 
 ## 1Password
 
+For secret references in provider settings or one-off agent requests, see
+[Secrets](./secrets.md). The Better T3 Vault is separate from those references.
+
 Open **Settings → Better T3 → Integrations → 1Password** to search your 1Password items and let
 agents use them without the values appearing in chat. The same settings are available on mobile.
 
@@ -180,5 +183,5 @@ context-window selector, plan bubble, and prompt improvement.
 Use [appearance and language](./appearance.md#language-and-chat-layout) for visual preferences,
 [resource protection](./resource-protection.md) when work waits for memory, and
 [delegated work](./general-subagents.md) to follow subagent tasks. Set up
-[dictation](./composer.md#dictate-and-refine-a-prompt) under **Better T3 → Voice**, including the
+[dictation](./voice-input.md#better-t3-assemblyai-dictation) under **Better T3 → Voice**, including the
 AssemblyAI key, translation model, and project speech context for the selected environment.

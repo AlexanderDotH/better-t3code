@@ -79,7 +79,7 @@ export function typescriptNativeExecutable(
   architecture = Architecture.defaultValue(),
   moduleUrl = import.meta.url,
 ): string {
-  const compilerPackage = resolveIndexerPackage(moduleUrl, "typescript");
+  const compilerPackage = resolveIndexerPackage(moduleUrl, "@typescript/typescript-native-runtime");
   const platformPackage = resolveIndexerPackage(
     NodeURL.pathToFileURL(compilerPackage).href,
     `@typescript/typescript-${platform}-${architecture}`,

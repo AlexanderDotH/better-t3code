@@ -24,7 +24,7 @@ type AndroidResources = {
   };
 };
 
-type NetworkSecurityPlugin = (config: ExportedConfig) => ExportedConfig;
+type AndroidConfigPlugin = (config: ExportedConfig) => ExportedConfig;
 type GradleProperty = {
   key?: string;
   type: string;
@@ -47,10 +47,18 @@ const loadCjs = (path: string): unknown => require(path);
 
 const networkSecurityPlugin = loadCjs(
   "./withAndroidNetworkSecurityConfig.cjs",
-) as NetworkSecurityPlugin;
+) as AndroidConfigPlugin;
 const gradleHeapPlugin = loadCjs("./withAndroidGradleHeap.cjs") as GradleHeapPlugin;
 const predictiveBackPlugin = loadCjs("./withAndroidPredictiveBackCompat.cjs") as MainActivityPlugin;
-const tabletOrientationPlugin = loadCjs("./withAndroidTabletOrientation.cjs") as MainActivityPlugin;
+const tabletOrientationPlugin = loadCjs(
+  "./withAndroidTabletOrientation.cjs",
+) as AndroidConfigPlugin & MainActivityPlugin;
+const windowDisplayMetricsPlugin = loadCjs(
+  "./withAndroidWindowDisplayMetrics.cjs",
+) as AndroidConfigPlugin;
+const freshLaunchIntentPlugin = loadCjs(
+  "./withAndroidFreshLaunchIntent.cjs",
+) as AndroidConfigPlugin;
 const popupMenuPlugin = loadCjs("./withAndroidModernPopupMenu.cjs") as ResourcePlugin;
 const alertDialogPlugin = loadCjs("./withAndroidModernAlertDialog.cjs") as ResourcePlugin;
 
@@ -101,7 +109,7 @@ function createThemeResources(): AndroidResources {
 function androidModInput<Results>(
   config: ExportedConfig,
   modResults: Results,
-  modName: "manifest" | "dangerous",
+  modName: "manifest" | "dangerous" | "mainActivity",
   projectRoot = "/project",
 ): ExportedConfigWithProps<Results> {
   return {
@@ -252,6 +260,36 @@ describe("Android native config plugins", () => {
       expect(patched).toContain("ActivityInfo.SCREEN_ORIENTATION_FULL_USER");
       expect(patched).toContain("ActivityInfo.SCREEN_ORIENTATION_PORTRAIT");
     }
+  });
+
+  it("updates tablet orientation and density without replaying a consumed launch intent", async () => {
+    // Expo applies mods in reverse registration order.
+    const config = freshLaunchIntentPlugin(
+      tabletOrientationPlugin(
+        windowDisplayMetricsPlugin({ name: "Native config test", slug: "native-config-test" }),
+      ),
+    );
+    const mainActivity = config.mods?.android?.mainActivity;
+    if (mainActivity === undefined) throw new Error("MainActivity mod is missing");
+    const input = androidModInput(
+      config,
+      { contents: MAIN_ACTIVITY_TEMPLATE, language: "kt" as const, path: "MainActivity.kt" },
+      "mainActivity",
+    );
+    const configured = await mainActivity(input);
+    const activity = configured.modResults.contents;
+
+    expect(countOccurrences(activity, "override fun onConfigurationChanged")).toBe(1);
+    expect(activity).toMatch(
+      /super\.onConfigurationChanged\(newConfig\)\s+bindWindowDisplayMetrics\(\)\s+applyTabletOrientation\(\)/,
+    );
+    expect(activity).toMatch(
+      /override fun onCreate\(savedInstanceState: Bundle\?\) \{\s+applyTabletOrientation\(\)\s+dropReplayedLaunchIntent\(savedInstanceState\)\s+super\.onCreate\(null\)/,
+    );
+    const reapplied = await mainActivity(
+      androidModInput(config, configured.modResults, "mainActivity"),
+    );
+    expect(reapplied.modResults.contents).toBe(activity);
   });
 
   it("fails closed when Expo MainActivity anchors drift or the template stops being Kotlin", () => {

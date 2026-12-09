@@ -36,7 +36,7 @@ const DOT_LABELS = {
 
 function ProjectFolderHeader(props: {
   readonly group: GroupedThreadListGroup;
-  readonly onNewThread: () => void;
+  readonly onNewThread?: (() => void) | undefined;
 }) {
   const { group } = props;
   const translator = useMobileInterfaceTranslator();
@@ -162,23 +162,25 @@ function ProjectFolderHeader(props: {
           <SymbolView name="ellipsis" size={18} tintColorClassName="accent-foreground-muted" />
         </View>
       </Menu>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={translator.message("mobile.home.newThreadInProject", {
-          project: group.title,
-        })}
-        className="min-h-11 min-w-11 items-center justify-center"
-        onPress={props.onNewThread}
-      >
-        <SymbolView name="plus" size={18} tintColorClassName="accent-foreground" />
-      </Pressable>
+      {props.onNewThread ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={translator.message("mobile.home.newThreadInProject", {
+            project: group.title,
+          })}
+          className="min-h-11 min-w-11 items-center justify-center"
+          onPress={props.onNewThread}
+        >
+          <SymbolView name="plus" size={18} tintColorClassName="accent-foreground" />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
 
 export function ProjectFolder(props: {
   readonly group: GroupedThreadListGroup;
-  readonly onNewThread: () => void;
+  readonly onNewThread?: (() => void) | undefined;
   readonly onToggleExpanded: () => void;
   readonly children: ReactNode;
 }) {
