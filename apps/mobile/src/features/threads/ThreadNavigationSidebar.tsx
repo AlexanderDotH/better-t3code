@@ -75,7 +75,11 @@ import {
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
+  type HomeProjectListItem,
 } from "../home/homeThreadList";
+import { ProjectFolder, ProjectSettledToggle } from "../home/ProjectFolder";
+import { ProjectOrderMenu } from "../home/ProjectOrderMenu";
+import { useClassicThreadList } from "../home/useClassicThreadList";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
@@ -102,7 +106,6 @@ import {
   threadListV2ListItemsAreEqual,
   THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   THREAD_LIST_V2_SETTLED_PAGE_COUNT,
-  type ThreadListV2ListItem,
 } from "./threadListV2";
 import {
   insertThreadListShelfSpacer,
@@ -118,7 +121,7 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { useThreadListSelection } from "./ThreadListSelectionBar";
 
 type SidebarListItem =
-  | ThreadListV2ListItem
+  | HomeProjectListItem
   | ThreadListV2ShelfSpacerItem
   | {
       readonly type: "v2-show-more";
@@ -166,6 +169,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const floatingTabsEnabled = useAndroidFloatingTabs();
   const { themeVariables: materialTheme } = useAppearancePreferences();
   const drawerColor = materialTheme["--color-drawer"];
+  const classicList = useClassicThreadList();
+  const classic = classicList.enabled;
 
   const insets = useSafeAreaInsets();
   const barInset = useBarInset();
@@ -338,7 +343,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     toggleShowAll: toggleProjectFolderShowAll,
     resolveNewThreadProject,
   } = useThreadListProjectFolders({
-    enabled: boringSidebarEnabled,
+    enabled: !classic && boringSidebarEnabled,
     projectScopes,
     threads: launchingThreads,
     filterScope: selectedProjectScope,
@@ -366,7 +371,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
-    items: threadListV2Items,
+    items: flatThreadListItems,
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
@@ -386,20 +391,31 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     activeReorderEnvironmentIds,
     queuedThreadKeys,
     settledLimit: settledVisibleCount,
+    listAllLoadedSettled: classic,
     now,
     pendingOrder,
     shelfPreferencesLoaded,
-    workingShelfEnabled,
+    workingShelfEnabled: !classic && workingShelfEnabled,
     workingShelfExpanded,
     projectFolders,
-    olderProjectGroups: selectedProjectScope === null ? projectScopes : null,
+    olderProjectGroups: !classic && selectedProjectScope === null ? projectScopes : null,
     olderProjectsExpanded,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
+    snoozedShelfExpanded: classic || snoozedShelfExpanded,
+    settledShelfExpanded: classic || settledShelfExpanded,
     selectedThreadKey,
   });
+  const grouped = classicList.group({
+    rows: flatThreadListItems,
+    scopes: selectedProjectScope === null ? projectScopes : [selectedProjectScope],
+    selectedProjectKeys: selectedProjectKey === null ? [] : [selectedProjectKey],
+    selectedThreadKey,
+    searching,
+    projectSortOrder: options.projectSortOrder,
+  });
+  const classicGroups = grouped?.groups;
+  const threadListV2Items = grouped?.items ?? flatThreadListItems;
   const visibleThreads = threadListV2Items.flatMap((item) =>
-    item.type === "v2-thread" ? [item.item.thread] : [],
+    item.type === "v2-thread" && !classicGroups?.get(item.key)?.collapsed ? [item.item.thread] : [],
   );
   const { selectionMode, selectedThreadKeys, startSelection, toggleSelection, selectionBar } =
     useThreadListSelection({
@@ -416,7 +432,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
       onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
     });
   const baseListItems: readonly Exclude<SidebarListItem, ThreadListV2ShelfSpacerItem>[] =
-    settledShelfExpanded && threadListV2Layout.hiddenSettledCount > 0
+    (classic || settledShelfExpanded) && threadListV2Layout.hiddenSettledCount > 0
       ? [
           ...threadListV2Items,
           {
@@ -453,6 +469,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listItems,
     tabActive &&
       props.visible &&
+      !classic &&
       !searching &&
       pendingOrder === null &&
       activeNewTask === null &&
@@ -506,6 +523,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   });
   // Recycle equality needs project/search data for titles and favicons; keep reorder support and the minute clock on items to limit updates.
   const listExtraData = {
+    classicGroups,
     snoozeMenuLocale,
     activeNewTask,
     selectedThreadKey: selectedThreadKey ?? "",
@@ -529,7 +547,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     threadSearchMatchByKey,
     rowLayout,
   };
-  useThreadJumpShortcuts(threadListV2Items, handleSelectThread, props.onOpenPendingTask);
+  useThreadJumpShortcuts(
+    classic ? threadListV2Items.filter(isThreadListV2ListItem) : flatThreadListItems,
+    handleSelectThread,
+    props.onOpenPendingTask,
+  );
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
     if (previous.type === "v2-shelf-spacer" && item.type === "v2-shelf-spacer") {
       return true;
@@ -542,8 +564,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     }
     return false;
   };
-  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
+  const renderFlatListItem = ({ item }: { readonly item: SidebarListItem }) => {
     switch (item.type) {
+      case "v2-project-header":
+        return null;
+      case "v2-project-settled":
+        return (
+          <ProjectSettledToggle scopeKey={item.scopeKey} count={item.count} open={item.open} />
+        );
       case "v2-shelf-spacer":
         return <ThreadListV2ShelfSpacer store={shelfAnchor.store} />;
       case "v2-pending": {
@@ -739,6 +767,27 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         );
     }
   };
+  const renderListItem = ({ item }: { readonly item: SidebarListItem }) => {
+    const group = classicGroups?.get(item.key);
+    if (!group) return renderFlatListItem({ item });
+    const scope = projectScopes.find((candidate) => candidate.key === group.scopeKey);
+    const project = scope
+      ? resolveNewThreadProject(
+          scope,
+          (id) => rowPermissionsByEnvironmentId.get(id)?.canOperateThread ?? false,
+        )
+      : undefined;
+    return (
+      <ProjectFolder
+        group={group}
+        onNewThread={project ? () => onNewThreadInProject(project) : undefined}
+        onToggleExpanded={() => classicList.toggleExpanded(group.scopeKey)}
+      >
+        {renderFlatListItem({ item })}
+      </ProjectFolder>
+    );
+  };
+  const listHeader = classic ? <ProjectOrderMenu scopes={projectScopes} /> : undefined;
   const header = (
     <WorkspaceListHeader
       accessibilityLabel={gt`${{ appName: "T3 Code" }}, Threads`}
@@ -856,6 +905,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={listHeader}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -919,6 +969,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
+                ListHeaderComponent={listHeader}
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

@@ -57,6 +57,18 @@ export const legacyAssemblyAiAllowedAtom = Atom.make((get) => {
   return AsyncResult.isSuccess(stored) && !stored.value.hasChosenDestination;
 });
 
+// Before any choice, a chat streams through its own environment; a chosen one serves every chat.
+export const assemblyAiStreamingEnvironmentAtom = Atom.family((chatEnvironmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    if (get(legacyAssemblyAiAllowedAtom)) return chatEnvironmentId;
+    const chosen = get(assemblyAiEnvironmentAtom);
+    return chosen !== null &&
+      get(environmentPresentations.presentationAtom(chosen))?.connection.phase === "connected"
+      ? chosen
+      : null;
+  }),
+);
+
 let choiceRevision = 0;
 
 type CloudDestination = Extract<VoiceTranscriptionDestination, { kind: "cloud" }>;

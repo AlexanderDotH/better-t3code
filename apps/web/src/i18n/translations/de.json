@@ -11009,6 +11009,26 @@
   "cc79e9adf707d227": ["Von ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], " % übrig über ", ["accounts"], " Konten"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "in ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "Die Zwischenablage-API ist beim Kopieren der Admin-Anfrage nicht verfügbar.",
   "2009fe299751c846": "Die Admin-Anfrage konnte nicht in die Zwischenablage kopiert werden.",
   "3dcd23340601462b": "Anfrage kopiert",
@@ -18767,6 +18787,7 @@
   "2420c0c7634ef489": "Geräte werden geladen",
   "f2d49e0ae3c10f18": "Verbinde eine Ausführungsumgebung, bevor du Anbieter konfigurierst.",
   "2ecca76dafee06b1": "Verbundene Ausführungsumgebungen werden gelesen.",
+  "c04ca2af75251f30": "Cursor-Kontonutzung",
   "9cc93de0cf9819ba": "Authentifizierungsanfrage abgelaufen",
   "d1b107ee81a58916": "Aktualisiere den Anbieter und starte die Authentifizierung erneut.",
   "2ddfb76a951c7630": "Authentifizierung konnte nicht fortgesetzt werden",
@@ -18794,7 +18815,6 @@
   "414fa5c5df73621c": "Keine Anbieter konfiguriert.",
   "caba0d2991f8a230": "Erweitert",
   "b442d60708f98a49": "Wenn der Zugriff auf Nutzungsdaten aktiviert ist, kann eine bereits zugängliche ältere Cursor-CLI-Anmeldung als Ausweichlösung für Kontoverlauf und Nutzungslimits dienen. Passwortdialoge werden niemals geöffnet.",
-  "c04ca2af75251f30": "Cursor-Kontonutzung",
   "f3198ade4e95d5ae": "Dieses Intervall wird hier konfiguriert; danach entscheidet die gemeinsame Richtlinie für Hintergrundaktivität, ob Anbieterprüfungen beim Ablauf des Timers laufen dürfen. Benutzerdefinierte Intervalle erscheinen in den Wartungseinstellungen als „Erweitert“.",
   "77332cc497e36943": "Anbieterstatus, Versionen und Modelle im Hintergrund aktualisieren. 0 deaktiviert das.",
   "8bd77566bf8f48bb": "Intervall der Anbieter-Zustandsprüfung auf Standard zurücksetzen",
@@ -21455,6 +21475,11 @@
     ["label"],
     " kann Audio nicht lokal transkribieren. Wähle ein anderes Ziel."
   ],
+  "0340530f36bcd11b": [
+    "Deine bisherige ",
+    ["provider"],
+    "-Einstellung bleibt aktiv, bis du hier eine Transkriptionsmethode auswählst."
+  ],
   "74f386d545336418": "Wo deine Sprache in Text umgewandelt wird.",
   "466fedece1f482ae": "Modell",
   "b04d07a7e53f477b": "Das OpenRouter-Modell, das dein Diktat transkribiert.",
@@ -22685,26 +22710,6 @@
   "6bbf019322d4310a": "0-$-Limit",
   "809a44f7d19a7a67": "Nutzung verwalten",
   "a00e74aaa421c524": "übrig",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "in ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
   "87f5d0c61b335f38": "Nutzung in ChatGPT mit deinem verbundenen Konto ansehen.",
   "d57eef71f53204b9": "Kosten",

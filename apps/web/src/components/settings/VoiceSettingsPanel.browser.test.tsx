@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type * as Effect from "effect/Effect";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type EnvironmentSpeechModel,
   type EnvironmentSpeechStatus,
@@ -20,6 +21,7 @@ import {
   useEnvironmentSpeechInput,
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
+import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { toastManager } from "../ui/toast";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
@@ -27,6 +29,7 @@ import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 
 vi.mock(import("../../speech/useEnvironmentSpeechInput"), { spy: true });
 vi.mock(import("../../state/session"), { spy: true });
+vi.mock(import("../../state/environments"), { spy: true });
 
 // The real connection runtime authorizes relay requests with a signed-in cloud session.
 vi.mock("../../connection/runtime", async () => {
@@ -582,4 +585,75 @@ it("records from the first connected microphone in the saved order", async () =>
   await expect
     .element(screen.getByRole("button", { name: "Forget System default" }))
     .not.toBeInTheDocument();
+});
+
+it("keeps AssemblyAI a re-selectable method after choosing another", async () => {
+  const environmentId = EnvironmentId.make("assembly-env");
+  const environment = {
+    environmentId,
+    label: "Studio Mac",
+    connection: { phase: "disconnected" },
+    serverConfig: {
+      environment: {
+        capabilities: { environmentSettingsVersion: 1 },
+        platform: { machine: "laptop" },
+      },
+      settings: {
+        ...DEFAULT_SERVER_SETTINGS,
+        betterT3Environment: {
+          ...DEFAULT_SERVER_SETTINGS.betterT3Environment,
+          flags: { "voice.assemblyAi": true },
+        },
+        speechTranscription: {
+          ...DEFAULT_SERVER_SETTINGS.speechTranscription,
+          assemblyAi: {
+            ...DEFAULT_SERVER_SETTINGS.speechTranscription.assemblyAi,
+            apiKey: { value: "", valueRedacted: true },
+          },
+        },
+      },
+    },
+  };
+  const environments = {
+    isReady: true,
+    environments: [environment],
+    presentationById: new Map(),
+  } as unknown as ReturnType<typeof useEnvironments>;
+  const grant = () =>
+    JSON.parse(localStorage.getItem("t3code:voice-audio-grant:v1") ?? "null") as
+      | { readonly id: string; readonly destination: unknown }
+      | "off"
+      | null;
+  localStorage.removeItem("t3code:voice-audio-grant:v1");
+  await vi.mocked(useEnvironments).withImplementation(
+    () => environments,
+    async () => {
+      await using screen = await render(
+        <SettingsScopeProvider search={{}} onChange={() => {}}>
+          <VoiceSettingsPanel />
+        </SettingsScopeProvider>,
+      );
+      const picker = screen.getByRole("combobox", { name: "Transcribe with" });
+      const choose = async (name: string) => {
+        await userEvent.click(picker);
+        await userEvent.click(screen.getByRole("option", { name }));
+      };
+      await expect
+        .element(screen.getByText(/Your previous AssemblyAI setting remains in use/))
+        .toBeVisible();
+
+      await choose("AssemblyAI via Studio Mac");
+      const first = grant();
+      expect(first).toMatchObject({ destination: { kind: "assembly-ai", environmentId } });
+      await expect.element(picker).toHaveTextContent("AssemblyAI via Studio Mac");
+
+      await choose("Off");
+      expect(grant()).toBe("off");
+      await expect.element(picker).toHaveTextContent("Off");
+
+      await choose("AssemblyAI via Studio Mac");
+      expect(grant()).toMatchObject({ destination: { kind: "assembly-ai", environmentId } });
+      expect(grant()).not.toEqual(first);
+    },
+  );
 });

@@ -10914,6 +10914,26 @@
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], "% restante em ", ["accounts"], " contas"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "em ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "A API da área de transferência não está disponível ao copiar o pedido para o administrador.",
   "2009fe299751c846": "Falha ao copiar o pedido para o administrador para a área de transferência.",
   "3dcd23340601462b": "Pedido copiado",
@@ -18717,6 +18737,7 @@
   "2420c0c7634ef489": "Carregando dispositivos",
   "f2d49e0ae3c10f18": "Conecte um ambiente de execução antes de configurar provedores.",
   "2ecca76dafee06b1": "Lendo os ambientes de execução conectados.",
+  "c04ca2af75251f30": "Uso da conta do Cursor",
   "9cc93de0cf9819ba": "A solicitação de autenticação expirou",
   "d1b107ee81a58916": "Atualize o provedor e inicie o fluxo de autenticação novamente.",
   "2ddfb76a951c7630": "Não foi possível continuar a autenticação",
@@ -18744,7 +18765,6 @@
   "414fa5c5df73621c": "Nenhum provedor configurado.",
   "caba0d2991f8a230": "Avançado",
   "b442d60708f98a49": "Quando o acesso ao uso está ativado, usa como alternativa uma sessão já acessível da versão anterior do Cursor CLI para mostrar o histórico e os limites da conta. Nunca abre caixas de diálogo de senha.",
-  "c04ca2af75251f30": "Uso da conta do Cursor",
   "f3198ade4e95d5ae": "Este intervalo é configurado aqui, e a política compartilhada de atividade em segundo plano decide se as verificações do provedor podem rodar quando o timer dispara. Intervalos personalizados aparecem como Avançado nas configurações de Manutenção.",
   "77332cc497e36943": "Atualiza o status, as versões e os modelos do provedor em segundo plano. Defina como 0 para desativar.",
   "8bd77566bf8f48bb": "Redefinir o intervalo de verificação dos provedores para o padrão",
@@ -21398,6 +21418,11 @@
     ["label"],
     " não consegue transcrever áudio localmente. Escolha outro destino."
   ],
+  "0340530f36bcd11b": [
+    "Sua configuração anterior do ",
+    ["provider"],
+    " continua em uso até você escolher um método de transcrição aqui."
+  ],
   "74f386d545336418": "Onde sua fala é convertida em texto.",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "O modelo do OpenRouter que transcreve seu ditado.",
@@ -22620,26 +22645,6 @@
   "6bbf019322d4310a": "Limite de $0",
   "809a44f7d19a7a67": "Gerenciar uso",
   "a00e74aaa421c524": "restante",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "em ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
   "87f5d0c61b335f38": "Veja o uso no ChatGPT com sua conta conectada.",
   "d57eef71f53204b9": "Custo",

@@ -1,4 +1,4 @@
-import { VoiceTranscriptionDestination } from "@t3tools/contracts";
+import { EnvironmentId, VoiceTranscriptionDestination } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import { randomUUID } from "../lib/utils";
@@ -14,9 +14,11 @@ import {
 const AUDIO_KEY = "t3code:voice-audio-grant:v1";
 const CLEANUP_KEY = "t3code:voice-cleanup-grant:v1";
 // "device" is Apple Speech in the macOS desktop app. Audio stays on this device, so it stays out of the shared contract.
+// "assembly-ai" streams Better T3's AssemblyAI dictation through that environment, stored like the mobile grant.
 const AudioDestination = Schema.Union([
   VoiceTranscriptionDestination,
   Schema.Struct({ kind: Schema.Literal("device") }),
+  Schema.Struct({ kind: Schema.Literal("assembly-ai"), environmentId: EnvironmentId }),
 ]);
 export type AudioDestination = typeof AudioDestination.Type;
 const Grant = Schema.Struct({ id: Schema.String, destination: AudioDestination });

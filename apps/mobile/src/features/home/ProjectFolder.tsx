@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { requestProjectContentSearch } from "../keyboard/ProjectContentSearchSheet";
 import { useNavigation } from "@react-navigation/native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
@@ -204,5 +205,34 @@ export function ProjectFolder(props: {
         </Pressable>
       ) : null}
     </View>
+  );
+}
+
+/** A project's settled threads fold behind this row; whether it is open is saved per project. */
+export function ProjectSettledToggle(props: {
+  readonly scopeKey: string;
+  readonly count: number;
+  readonly open: boolean;
+}) {
+  const gt = useGT();
+  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
+  const { scopeKey } = props;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: props.open }}
+      className="min-h-11 justify-center px-5"
+      onPress={() =>
+        savePreferences({
+          transform: (current) => ({
+            openSettledProjectGroups: current.openSettledProjectGroups?.includes(scopeKey)
+              ? current.openSettledProjectGroups.filter((key) => key !== scopeKey)
+              : [...(current.openSettledProjectGroups ?? []), scopeKey],
+          }),
+        })
+      }
+    >
+      <AppText className="text-sm text-foreground-muted">{gt`Settled (${{ count: props.count }})`}</AppText>
+    </Pressable>
   );
 }

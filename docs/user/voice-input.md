@@ -16,7 +16,7 @@ AssemblyAI is an additional transcription destination. Open **Settings → Bette
 
 Set an input language and, if needed, a different output language. Dictation puts the result in the draft where recording started, even after switching threads. Review or edit it before sending. With a cleanup model enabled, the server sends the transcript for cleanup, not the recording. **Skip** keeps the raw transcript.
 
-For names specific to a project, add terms in its voice settings. On mobile, choose the environment and transcription method in **Settings → Voice**. Microphone and network availability still determine when a recording can start.
+For names specific to a project, add terms in its voice settings. On mobile, choose the environment and transcription method in **Settings → Voice**. That environment transcribes for chats on every environment; project terms and cleanup apply only to chats on that environment. Microphone and network availability still determine when a recording can start.
 
 ## Set up a local transcription model
 

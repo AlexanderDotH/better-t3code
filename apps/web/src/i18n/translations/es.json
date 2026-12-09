@@ -10874,6 +10874,26 @@
   "cc79e9adf707d227": ["De ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": queda un ", ["left"], " % entre ", ["accounts"], " cuentas"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "en ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "La API del portapapeles no está disponible al copiar la solicitud de administrador.",
   "2009fe299751c846": "No se pudo copiar la solicitud de administrador al portapapeles.",
   "3dcd23340601462b": "Solicitud copiada",
@@ -18679,6 +18699,7 @@
   "2420c0c7634ef489": "Cargando dispositivos",
   "f2d49e0ae3c10f18": "Conecta un entorno de ejecución antes de configurar los proveedores.",
   "2ecca76dafee06b1": "Leyendo los entornos de ejecución conectados.",
+  "c04ca2af75251f30": "Uso de la cuenta de Cursor",
   "9cc93de0cf9819ba": "La solicitud de autenticación caducó",
   "d1b107ee81a58916": "Actualiza el proveedor y vuelve a iniciar el flujo de autenticación.",
   "2ddfb76a951c7630": "No se pudo continuar la autenticación",
@@ -18710,7 +18731,6 @@
   "414fa5c5df73621c": "No hay proveedores configurados.",
   "caba0d2991f8a230": "Avanzado",
   "b442d60708f98a49": "Si el acceso al uso está habilitado, se utiliza como alternativa una sesión de la versión anterior de Cursor CLI que ya esté accesible para mostrar el historial y los límites de la cuenta. Nunca se abren cuadros de diálogo de contraseña.",
-  "c04ca2af75251f30": "Uso de la cuenta de Cursor",
   "f3198ade4e95d5ae": "Este intervalo se configura aquí y después la política compartida de actividad en segundo plano decide si las comprobaciones del proveedor pueden ejecutarse cuando vence el temporizador. Los intervalos personalizados aparecen como Avanzado en los ajustes de Mantenimiento.",
   "77332cc497e36943": "Actualiza en segundo plano el estado, las versiones y los modelos de los proveedores. Pon 0 para desactivarlo.",
   "8bd77566bf8f48bb": "Restablecer el intervalo de comprobación de estado de proveedores al valor predeterminado",
@@ -21366,6 +21386,11 @@
   "f48607f0cd00eb41": "Transcripción",
   "4bd49aa9ad3673e4": "Transcribir con",
   "d8f0cf01b570f653": [["label"], " no puede transcribir audio localmente. Elige otro destino."],
+  "0340530f36bcd11b": [
+    "Tu configuración anterior de ",
+    ["provider"],
+    " seguirá en uso hasta que elijas aquí un método de transcripción."
+  ],
   "74f386d545336418": "Dónde se convierte tu voz en texto.",
   "466fedece1f482ae": "Modelo",
   "b04d07a7e53f477b": "El modelo de OpenRouter que transcribe tu dictado.",
@@ -22596,26 +22621,6 @@
   "6bbf019322d4310a": "Límite de 0 $",
   "809a44f7d19a7a67": "Gestionar uso",
   "a00e74aaa421c524": "restante",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "en ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Ningún proveedor de los entornos seleccionados informa de límites de suscripción.",
   "87f5d0c61b335f38": "Consulta el uso en ChatGPT con tu cuenta conectada.",
   "d57eef71f53204b9": "Coste",

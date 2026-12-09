@@ -11879,6 +11879,26 @@
   "cc79e9adf707d227": ["Źródła: ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": pozostało ", ["left"], "% na ", ["accounts"], " kontach"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "w ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "Clipboard API jest niedostępne podczas kopiowania żądania do administratora.",
   "2009fe299751c846": "Nie udało się skopiować żądania dla administratora do schowka.",
   "3dcd23340601462b": "Skopiowano żądanie",
@@ -20108,6 +20128,7 @@
   "2420c0c7634ef489": "Ładowanie urządzeń",
   "f2d49e0ae3c10f18": "Połącz środowisko wykonawcze przed konfigurowaniem dostawców.",
   "2ecca76dafee06b1": "Odczytywanie połączonych środowisk wykonawczych.",
+  "c04ca2af75251f30": "Użycie konta Cursor",
   "9cc93de0cf9819ba": "Żądanie uwierzytelnienia wygasło",
   "d1b107ee81a58916": "Odśwież dostawcę i rozpocznij przepływ uwierzytelniania ponownie.",
   "2ddfb76a951c7630": "Nie udało się kontynuować uwierzytelniania",
@@ -20135,7 +20156,6 @@
   "414fa5c5df73621c": "Brak skonfigurowanych dostawców.",
   "caba0d2991f8a230": "Zaawansowane",
   "b442d60708f98a49": "Gdy dostęp do danych o użyciu jest włączony, używaj dostępnej już sesji logowania ze starszej wersji Cursor CLI jako rozwiązania awaryjnego do wyświetlania historii i limitów konta. Okna dialogowe z prośbą o hasło nie są otwierane.",
-  "c04ca2af75251f30": "Użycie konta Cursor",
   "f3198ade4e95d5ae": "Ten interwał konfiguruje się tutaj, a następnie współdzielona zasada aktywności w tle decyduje, czy sondy dostawców mogą działać, gdy uruchomi się licznik. Niestandardowe interwały pojawiają się jako Zaawansowane w ustawieniach utrzymania.",
   "77332cc497e36943": "Odświeża w tle status, wersje i modele dostawców. Ustaw 0, aby wyłączyć.",
   "8bd77566bf8f48bb": "Przywróć domyślny interwał sprawdzania kondycji dostawcy",
@@ -22870,6 +22890,11 @@
     ["label"],
     " nie może transkrybować audio lokalnie. Wybierz inne miejsce docelowe."
   ],
+  "0340530f36bcd11b": [
+    "Twoje poprzednie ustawienie ",
+    ["provider"],
+    " pozostaje aktywne, dopóki nie wybierzesz tutaj metody transkrypcji."
+  ],
   "74f386d545336418": "Miejsce, w którym Twoja mowa zamienia się w tekst.",
   "466fedece1f482ae": "Model",
   "b04d07a7e53f477b": "Model OpenRouter, który transkrybuje Twoje dyktowanie.",
@@ -24231,26 +24256,6 @@
   "6bbf019322d4310a": "Limit $0",
   "809a44f7d19a7a67": "Zarządzaj użyciem",
   "a00e74aaa421c524": "zostało",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "w ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Żaden dostawca w wybranych środowiskach nie raportuje limitów subskrypcji.",
   "87f5d0c61b335f38": "Zobacz użycie w ChatGPT na swoim połączonym koncie.",
   "d57eef71f53204b9": "Koszt",

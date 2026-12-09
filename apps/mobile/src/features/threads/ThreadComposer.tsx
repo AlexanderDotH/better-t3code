@@ -4,10 +4,7 @@ import {
   assemblyAiCaptureConfigured,
   createAssemblyAiCapture,
 } from "../voice-input/assemblyAiCapture";
-import {
-  assemblyAiEnvironmentAtom,
-  legacyAssemblyAiAllowedAtom,
-} from "../voice-input/voiceDestination";
+import { assemblyAiStreamingEnvironmentAtom } from "../voice-input/voiceDestination";
 import { ProjectIndexChatStatus } from "../project-indexing/ProjectIndexChatStatus";
 import { threadAutoReasoningEffort } from "./thread-settings-summary";
 import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
@@ -29,6 +26,7 @@ import {
   selectDurableDeepPlan,
 } from "@t3tools/client-runtime/deep-planning";
 import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
 import { useThreadMessageReplies } from "../../state/use-thread-message-replies";
 import { ComposerModeControl } from "./ComposerModeControl";
 import { DeepPlanSources } from "./DeepPlanSources";
@@ -702,20 +700,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
+    showSkillsInSlashMenu:
+      (AsyncResult.isSuccess(preferencesResult)
+        ? preferencesResult.value.showSkillsInSlashMenu
+        : undefined) ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.showSkillsInSlashMenu,
   });
-  const legacyVoiceAllowed = useAtomValue(legacyAssemblyAiAllowedAtom);
-  const selectedAssemblyAiEnvironment = useAtomValue(assemblyAiEnvironmentAtom);
+  const assemblyAiEnvironmentId = useAtomValue(
+    assemblyAiStreamingEnvironmentAtom(props.environmentId),
+  );
+  const assemblyAiConfig = useAtomValue(serverEnvironment.configValueAtom(assemblyAiEnvironmentId));
   const assemblyAiPermitted = useAtomValue(
-    serverEnvironment.startSpeechStreamingSession.permissionAtom(props.environmentId),
+    serverEnvironment.startSpeechStreamingSession.permissionAtom(assemblyAiEnvironmentId),
   );
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
     captureFactory:
-      (legacyVoiceAllowed || selectedAssemblyAiEnvironment === props.environmentId) &&
+      assemblyAiEnvironmentId !== null &&
       assemblyAiPermitted &&
-      assemblyAiCaptureConfigured(props.serverConfig)
+      assemblyAiCaptureConfigured(assemblyAiConfig ?? null)
         ? createAssemblyAiCapture({
-            environmentId: props.environmentId,
+            environmentId: assemblyAiEnvironmentId,
+            chatEnvironmentId: props.environmentId,
             projectId: props.selectedThread.projectId,
             threadId: props.isDraft ? undefined : props.selectedThread.id,
             processingSupported:

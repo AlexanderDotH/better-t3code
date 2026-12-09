@@ -91,9 +91,11 @@ import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import {
   useEnvironmentSpeechInput,
   APPLE_SPEECH_LABEL,
+  ASSEMBLY_AI_LABEL,
   useVoiceTranscriptionDestination,
 } from "../../speech/useEnvironmentSpeechInput";
 import { ComposerSpeechRecordingPill } from "../chat/ComposerSpeechButton";
+import { environmentOffersAssemblyAi } from "../chat/voiceInputAvailability";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { SpeechProviderIcon as CloudSpeechLogo } from "./SpeechProviderIcon";
 import { TraitsPicker } from "../chat/TraitsPicker";
@@ -1332,21 +1334,32 @@ export function VoiceSettingsPanel() {
       })),
     }));
   const cloudChoices = cloudGroups.flatMap((group) => group.choices);
+  const assemblyAiChoices = environments
+    .filter((environment) => environmentOffersAssemblyAi(environment.serverConfig))
+    .map((environment) => ({
+      environment,
+      value: JSON.stringify(["assembly-ai", environment.environmentId]),
+    }));
   const destinationValue = destination.device
     ? DEVICE
-    : destination.cloudProvider
-      ? JSON.stringify(["cloud", destination.environmentId, destination.cloudProvider])
-      : destination.environmentId
-        ? JSON.stringify(["environment", destination.environmentId])
-        : destination.offerFirstRunSetup
-          ? UNSET
-          : OFF;
+    : destination.assemblyAiEnvironmentId
+      ? JSON.stringify(["assembly-ai", destination.assemblyAiEnvironmentId])
+      : destination.cloudProvider
+        ? JSON.stringify(["cloud", destination.environmentId, destination.cloudProvider])
+        : destination.environmentId
+          ? JSON.stringify(["environment", destination.environmentId])
+          : destination.offerFirstRunSetup
+            ? UNSET
+            : OFF;
   const cloudEnvironment = environments.find(
     (env) => env.environmentId === pendingCloud?.environmentId,
   );
   const manageLabel = gt`Manage key`;
   const chosenEnvironment = environments.find(
     (environment) => environment.environmentId === destination.environmentId,
+  );
+  const assemblyAiEnvironment = environments.find(
+    (environment) => environment.environmentId === destination.assemblyAiEnvironmentId,
   );
   const chosenUnsupported =
     !destination.cloudProvider &&
@@ -1450,7 +1463,9 @@ export function VoiceSettingsPanel() {
           description={
             destination.environmentId && chosenUnsupported
               ? gt`${{ label: chosenEnvironment.label }} can’t transcribe audio locally. Choose another destination.`
-              : gt`Where your speech is turned into text.`
+              : destination.offerFirstRunSetup && assemblyAiChoices.length > 0
+                ? gt`Your previous ${{ provider: ASSEMBLY_AI_LABEL }} setting remains in use until you choose a transcription method here.`
+                : gt`Where your speech is turned into text.`
           }
           control={
             <div className="flex w-full min-w-0 items-center gap-1.5 @min-[32rem]/settings-row:w-auto">
@@ -1468,8 +1483,14 @@ export function VoiceSettingsPanel() {
                   }
                   setPendingCloud(null);
                   const chosen = environmentChoices.find((choice) => choice.value === value);
+                  const assemblyAi = assemblyAiChoices.find((choice) => choice.value === value);
                   if (value === OFF) chooseAudioDestination(null);
                   else if (value === DEVICE) chooseAudioDestination({ kind: "device" });
+                  else if (assemblyAi)
+                    chooseAudioDestination({
+                      kind: "assembly-ai",
+                      environmentId: assemblyAi.environment.environmentId,
+                    });
                   else if (chosen)
                     chooseAudioDestination({
                       kind: "environment",
@@ -1486,6 +1507,8 @@ export function VoiceSettingsPanel() {
                     <span className="flex min-w-0 items-center gap-2">
                       {destination.device ? (
                         <LaptopIcon aria-hidden className="size-4" />
+                      ) : destination.assemblyAiEnvironmentId ? (
+                        <AudioLinesIcon aria-hidden className="size-4" />
                       ) : destination.cloudProvider ? (
                         <CloudSpeechLogo provider={destination.cloudProvider} />
                       ) : destination.environmentId ? (
@@ -1496,17 +1519,20 @@ export function VoiceSettingsPanel() {
                       <span className="truncate">
                         {destination.device
                           ? appleSpeechLabel
-                          : destination.cloudProvider
-                            ? CLOUD_SPEECH_LABELS[destination.cloudProvider]
-                            : destination.environmentId
-                              ? (chosenEnvironment?.label ?? gt`Chosen environment (unavailable)`)
-                              : destination.offerFirstRunSetup
-                                ? gt`Not set`
-                                : gt`Off`}
-                        {destination.cloudProvider && (
+                          : destination.assemblyAiEnvironmentId
+                            ? ASSEMBLY_AI_LABEL
+                            : destination.cloudProvider
+                              ? CLOUD_SPEECH_LABELS[destination.cloudProvider]
+                              : destination.environmentId
+                                ? (chosenEnvironment?.label ?? gt`Chosen environment (unavailable)`)
+                                : destination.offerFirstRunSetup
+                                  ? gt`Not set`
+                                  : gt`Off`}
+                        {(destination.cloudProvider || destination.assemblyAiEnvironmentId) && (
                           <span className="text-muted-foreground">
                             {" via "}
-                            {chosenEnvironment?.label ?? gt`unavailable environment`}
+                            {(chosenEnvironment ?? assemblyAiEnvironment)?.label ??
+                              gt`unavailable environment`}
                           </span>
                         )}
                       </span>
@@ -1569,10 +1595,29 @@ export function VoiceSettingsPanel() {
                       ))}
                     </SelectGroup>
                   ))}
-                  {destination.environmentId &&
-                  (!chosenEnvironment ||
-                    (destination.cloudProvider &&
-                      !cloudChoices.some((option) => option.value === destinationValue))) ? (
+                  {assemblyAiChoices.length > 0 && (
+                    <SelectGroup>
+                      <SelectGroupLabel>{ASSEMBLY_AI_LABEL}</SelectGroupLabel>
+                      {assemblyAiChoices.map(({ environment, value }) => (
+                        <SelectItem
+                          key={value}
+                          value={value}
+                          aria-label={`${ASSEMBLY_AI_LABEL} via ${environment.label}`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <AudioLinesIcon aria-hidden className="size-4" />
+                            {environment.label}
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  )}
+                  {(destination.environmentId &&
+                    (!chosenEnvironment ||
+                      (destination.cloudProvider &&
+                        !cloudChoices.some((option) => option.value === destinationValue)))) ||
+                  (destination.assemblyAiEnvironmentId &&
+                    !assemblyAiChoices.some((option) => option.value === destinationValue)) ? (
                     <SelectItem value={destinationValue}>
                       <T>Chosen environment (unavailable)</T>
                     </SelectItem>

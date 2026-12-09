@@ -6,8 +6,11 @@ import {
 } from "../lib/pullRequestNavigation";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { AsyncResult } from "effect/reactivity";
 import { useProjects, useThreadShell } from "../state/entities";
 import { tryOpenWebLink } from "../lib/openExternalUrl";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../persistence/mobile-preferences";
+import { mobilePreferencesAtom } from "../state/preferences";
 import { appAtomRegistry } from "../state/atom-registry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { issueTrackerEnvironment } from "../state/issueTrackers";
@@ -47,6 +50,18 @@ export function useNavigateToPullRequest(options?: { readonly replace?: boolean 
     const destination = nativePullRequestDestination(url, context, projects, (environmentId) =>
       serverConfigs.has(environmentId),
     );
+    // Read at press time, like the server configs, so a settings change applies to the next press.
+    const preferences = appAtomRegistry.get(mobilePreferencesAtom);
+    if (
+      destination &&
+      !(
+        (AsyncResult.isSuccess(preferences)
+          ? preferences.value.pullRequestLinksOpenInApp
+          : undefined) ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.pullRequestLinksOpenInApp
+      )
+    ) {
+      return tryOpenWebLink(url, "pull-request");
+    }
     if (!destination) {
       // An issue link from the same text opens the issue; anything else leaves for the browser.
       const environmentId = context && EnvironmentId.make(context.environmentId);

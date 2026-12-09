@@ -10717,6 +10717,26 @@
   "cc79e9adf707d227": ["From ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], "% left across ", ["accounts"], " accounts"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "in ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "Clipboard API is unavailable while copying admin request.",
   "2009fe299751c846": "Failed to copy admin request to the clipboard.",
   "3dcd23340601462b": "Request copied",
@@ -18467,6 +18487,7 @@
   "2420c0c7634ef489": "Loading devices",
   "f2d49e0ae3c10f18": "Connect an execution environment before configuring providers.",
   "2ecca76dafee06b1": "Reading connected execution environments.",
+  "c04ca2af75251f30": "Cursor account usage",
   "9cc93de0cf9819ba": "Authentication request expired",
   "d1b107ee81a58916": "Refresh the provider and start the authentication flow again.",
   "2ddfb76a951c7630": "Could not continue authentication",
@@ -18494,7 +18515,6 @@
   "414fa5c5df73621c": "No providers configured.",
   "caba0d2991f8a230": "Advanced",
   "b442d60708f98a49": "When usage access is enabled, use an already accessible legacy Cursor CLI login as a fallback to show account history and limits. Password dialogs are never opened.",
-  "c04ca2af75251f30": "Cursor account usage",
   "f3198ade4e95d5ae": "This interval is configured here, then the shared Background activity policy decides whether provider probes may run when the timer fires. Custom intervals appear as Advanced in Maintenance settings.",
   "77332cc497e36943": "Refresh provider status, versions, and models in the background. Set to 0 to disable.",
   "8bd77566bf8f48bb": "Reset provider health check interval to default",
@@ -21132,6 +21152,11 @@
   "f48607f0cd00eb41": "Transcription",
   "4bd49aa9ad3673e4": "Transcribe with",
   "d8f0cf01b570f653": [["label"], " can’t transcribe audio locally. Choose another destination."],
+  "0340530f36bcd11b": [
+    "Your previous ",
+    ["provider"],
+    " setting remains in use until you choose a transcription method here."
+  ],
   "74f386d545336418": "Where your speech is turned into text.",
   "466fedece1f482ae": "Model",
   "b04d07a7e53f477b": "The OpenRouter model that transcribes your dictation.",
@@ -22329,26 +22354,6 @@
   "6bbf019322d4310a": "$0 cap",
   "809a44f7d19a7a67": "Manage usage",
   "a00e74aaa421c524": "left",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "in ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "No provider on the selected environments reports subscription limits.",
   "87f5d0c61b335f38": "View usage in ChatGPT with your connected account.",
   "d57eef71f53204b9": "Cost",

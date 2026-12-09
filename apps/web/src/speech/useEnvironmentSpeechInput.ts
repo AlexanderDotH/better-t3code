@@ -49,6 +49,8 @@ import {
 
 /** A product name, shown untranslated. */
 export const APPLE_SPEECH_LABEL = "Apple Speech";
+/** A product name, shown untranslated. */
+export const ASSEMBLY_AI_LABEL = "AssemblyAI";
 
 const INITIAL_SETUP = {
   open: false,
@@ -129,8 +131,13 @@ export function useVoiceTranscriptionDestination() {
   const grant = choice === "off" ? null : choice;
   const appleSpeechAvailable = useAppleSpeechLocales().length > 0;
   const device = hydrated && grant?.destination.kind === "device";
+  const assemblyAiEnvironmentId =
+    hydrated && grant?.destination.kind === "assembly-ai" ? grant.destination.environmentId : null;
   const environmentId =
-    hydrated && grant && grant.destination.kind !== "device"
+    hydrated &&
+    grant &&
+    grant.destination.kind !== "device" &&
+    grant.destination.kind !== "assembly-ai"
       ? grant.destination.environmentId
       : null;
   const environment = useEnvironment(environmentId);
@@ -147,14 +154,17 @@ export function useVoiceTranscriptionDestination() {
     ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
     environmentId,
     ...(device ? { device: true, onDevice: appleSpeechAvailable } : {}),
+    ...(assemblyAiEnvironmentId ? { assemblyAiEnvironmentId } : {}),
     ...(provider ? { cloudProvider: provider } : {}),
     ...(model ? { cloudModel: model } : {}),
     grantId: grant?.id ?? null,
     label: device
       ? APPLE_SPEECH_LABEL
-      : provider && environment
-        ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
-        : (environment?.label ?? null),
+      : assemblyAiEnvironmentId
+        ? ASSEMBLY_AI_LABEL
+        : provider && environment
+          ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
+          : (environment?.label ?? null),
     prepared: supported && canDictate ? connection : null,
   };
 }
@@ -164,8 +174,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const destination = useVoiceTranscriptionDestination();
   const prepared = destination.prepared;
   const onDevice = destination.onDevice === true;
-  const assemblyAi = input.assemblyAi != null && destination.offerFirstRunSetup === true;
-  const grantId = assemblyAi ? `assembly-ai:${input.environmentId}` : destination.grantId;
+  // Until a method is chosen, a configured AssemblyAI streams through the draft's own environment.
+  const assemblyAiEnvironmentId = destination.offerFirstRunSetup
+    ? input.environmentId
+    : destination.assemblyAiEnvironmentId;
+  const assemblyAi = input.assemblyAi != null && assemblyAiEnvironmentId !== undefined;
+  const grantId = assemblyAi
+    ? (destination.grantId ?? `assembly-ai:${input.environmentId}`)
+    : destination.grantId;
   const cloudProvider = destination.cloudProvider;
   const cloudModel = destination.cloudModel;
   const draftCapabilities = useEnvironment(input.environmentId)?.serverConfig?.environment
@@ -204,7 +220,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
 
   const session = useRetainedVoiceInputSession({
     assemblyAi,
-    assemblyAiEnvironmentId: assemblyAi ? input.environmentId : undefined,
+    assemblyAiEnvironmentId: assemblyAi ? assemblyAiEnvironmentId : undefined,
     prepared,
     grantId,
     onDevice,
@@ -534,8 +550,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       Boolean(navigator.mediaDevices?.getUserMedia) &&
       typeof AudioWorkletNode !== "undefined",
     status: currentStatus,
-    transcriptionEnvironmentId: assemblyAi ? input.environmentId : destination.environmentId,
-    transcriptionEnvironmentLabel: assemblyAi ? "AssemblyAI" : destination.label,
+    transcriptionEnvironmentId: assemblyAi
+      ? (assemblyAiEnvironmentId ?? null)
+      : destination.environmentId,
+    transcriptionEnvironmentLabel: assemblyAi ? ASSEMBLY_AI_LABEL : destination.label,
     setup: {
       ...setup,
       setOpen: (open: boolean) => setSetup((current) => ({ ...current, open })),

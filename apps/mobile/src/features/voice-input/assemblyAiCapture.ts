@@ -21,7 +21,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { processNativeDictation } from "../threads/native-dictation-draft";
 import { createNativeServerSpeechSession } from "../threads/native-server-speech-transport";
-import { assemblyAiEnvironmentAtom, legacyAssemblyAiAllowedAtom } from "./voiceDestination";
+import { assemblyAiStreamingEnvironmentAtom } from "./voiceDestination";
 import type { VoiceInputCaptureFactory } from "./voiceInputSession";
 
 export function assemblyAiCaptureConfigured(
@@ -37,17 +37,22 @@ export function assemblyAiCaptureConfigured(
 }
 
 export function createAssemblyAiCapture(input: {
+  /** Streams the audio; differs from the chat's environment for a destination chosen elsewhere. */
   readonly environmentId: EnvironmentId;
+  readonly chatEnvironmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly threadId?: ThreadId;
   readonly processingSupported: boolean;
   readonly outputLanguage: "english" | "native";
 }): VoiceInputCaptureFactory {
   return (events) => {
-    const { environmentId, projectId, threadId } = input;
+    const { environmentId, chatEnvironmentId, projectId, threadId } = input;
+    // The chat's project and thread exist only on the chat's own environment.
+    const ownsProject = environmentId === chatEnvironmentId;
+    const processingSupported = input.processingSupported && ownsProject;
     const permitted = () =>
-      (appAtomRegistry.get(legacyAssemblyAiAllowedAtom) ||
-        appAtomRegistry.get(assemblyAiEnvironmentAtom) === environmentId) &&
+      appAtomRegistry.get(assemblyAiStreamingEnvironmentAtom(chatEnvironmentId)) ===
+        environmentId &&
       appAtomRegistry.get(
         serverEnvironment.startSpeechStreamingSession.permissionAtom(environmentId),
       ) &&
@@ -87,9 +92,10 @@ export function createAssemblyAiCapture(input: {
         rpc(serverEnvironment.startSpeechStreamingSession, {
           environmentId,
           input: {
-            projectId,
             supportsAdvancedMode: true,
-            ...(input.processingSupported && threadId ? { threadId } : {}),
+            ...(ownsProject
+              ? { projectId, ...(processingSupported && threadId ? { threadId } : {}) }
+              : {}),
           },
         }),
       pushAudio: (audio) => {
@@ -206,13 +212,12 @@ export function createAssemblyAiCapture(input: {
         startedAt === undefined ? null : { durationMillis: Date.now() - startedAt, metering },
       postProcess: (raw, { signal }) => {
         if (!permitted()) return null;
-        if (!processed && !input.processingSupported && input.outputLanguage !== "english")
-          return null;
+        if (!processed && !processingSupported && input.outputLanguage !== "english") return null;
         return processNativeDictation({
           transcript: raw,
           signal,
           processed,
-          ...(input.processingSupported
+          ...(processingSupported
             ? {
                 process: (transcript) =>
                   rpc(
@@ -232,7 +237,7 @@ export function createAssemblyAiCapture(input: {
                     await rpc(
                       serverEnvironment.translateSpeechTranscript,
                       {
-                        environmentId,
+                        environmentId: chatEnvironmentId,
                         input: { projectId, text },
                       },
                       signal,

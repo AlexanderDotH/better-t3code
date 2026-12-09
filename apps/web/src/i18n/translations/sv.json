@@ -10839,6 +10839,26 @@
   "cc79e9adf707d227": ["Från ", ["sources"]],
   "bdcef6cf8a531442": [["label"], ": ", ["left"], " % kvar över ", ["accounts"], " konton"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "om ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "Urklipps-API:t är inte tillgängligt vid kopiering av administratörsbegäran.",
   "2009fe299751c846": "Kunde inte kopiera administratörsbegäran till urklipp.",
   "3dcd23340601462b": "Begäran kopierades",
@@ -18569,6 +18589,7 @@
   "2420c0c7634ef489": "Läser in enheter",
   "f2d49e0ae3c10f18": "Anslut en körmiljö innan du konfigurerar leverantörer.",
   "2ecca76dafee06b1": "Läser anslutna körmiljöer.",
+  "c04ca2af75251f30": "Användning av Cursor-kontot",
   "9cc93de0cf9819ba": "Autentiseringsbegäran har gått ut",
   "d1b107ee81a58916": "Uppdatera leverantören och starta autentiseringen igen.",
   "2ddfb76a951c7630": "Kunde inte fortsätta autentiseringen",
@@ -18596,7 +18617,6 @@
   "414fa5c5df73621c": "Inga leverantörer konfigurerade.",
   "caba0d2991f8a230": "Avancerat",
   "b442d60708f98a49": "När åtkomst till användningsdata är aktiverad används vid behov en redan tillgänglig äldre Cursor CLI-inloggning för att visa kontohistorik och användningsgränser. Inga lösenordsdialoger öppnas.",
-  "c04ca2af75251f30": "Användning av Cursor-kontot",
   "f3198ade4e95d5ae": "Intervallet konfigureras här, och sedan avgör den gemensamma policyn för bakgrundsaktivitet om leverantörskontroller får köras när timern löser ut. Anpassade intervall visas som Avancerat i underhållsinställningarna.",
   "77332cc497e36943": "Uppdatera leverantörsstatus, versioner och modeller i bakgrunden. Ange 0 för att inaktivera.",
   "8bd77566bf8f48bb": "Återställ intervall för leverantörens hälsokontroll till standard",
@@ -21257,6 +21277,11 @@
   "f48607f0cd00eb41": "Transkribering",
   "4bd49aa9ad3673e4": "Transkribera med",
   "d8f0cf01b570f653": [["label"], " kan inte transkribera ljud lokalt. Välj ett annat mål."],
+  "0340530f36bcd11b": [
+    "Din tidigare ",
+    ["provider"],
+    "-inställning används tills du väljer en transkriberingsmetod här."
+  ],
   "74f386d545336418": "Var ditt tal omvandlas till text.",
   "466fedece1f482ae": "Modell",
   "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
@@ -22467,26 +22492,6 @@
   "6bbf019322d4310a": "Tak på 0 $",
   "809a44f7d19a7a67": "Hantera användning",
   "a00e74aaa421c524": "kvar",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "om ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
   "87f5d0c61b335f38": "Visa användning i ChatGPT med ditt anslutna konto.",
   "d57eef71f53204b9": "Kostnad",

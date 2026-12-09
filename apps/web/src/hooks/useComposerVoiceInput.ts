@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
-  resolveBetterT3FeatureFlag,
   resolveAssemblyAiVoiceSettings,
   type EnvironmentId,
   type ProjectId,
@@ -16,8 +15,10 @@ import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext"
 
 import { useComposerDraftStore, type ComposerThreadTarget } from "../composerDraftStore";
 import type { AssemblyAiVoiceInput } from "../speech/assemblyAiVoiceInput";
-import { resolveAssemblyAiVoiceInputAvailability } from "../components/chat/voiceInputAvailability";
+import { useVoiceTranscriptionDestination } from "../speech/useEnvironmentSpeechInput";
+import { environmentOffersAssemblyAi } from "../components/chat/voiceInputAvailability";
 import { toastManager } from "../components/ui/toast";
+import { useEnvironment } from "../state/environments";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 
@@ -28,20 +29,17 @@ export function useComposerAssemblyAiVoiceInput(input: {
   readonly draftTarget: ComposerThreadTarget;
   readonly settings: UnifiedSettings;
 }): AssemblyAiVoiceInput | null {
-  const config = useAtomValue(serverEnvironment.configValueAtom(input.environmentId));
-  const apiKey = input.settings.speechTranscription.assemblyAi.apiKey;
+  // AssemblyAI chosen in Voice settings streams for drafts on every environment; before any
+  // choice, the draft's own environment does. Project context exists only on the draft's own.
+  const streamingEnvironmentId =
+    useVoiceTranscriptionDestination().assemblyAiEnvironmentId ?? input.environmentId;
+  const ownsProject = streamingEnvironmentId === input.environmentId;
+  const config = useAtomValue(serverEnvironment.configValueAtom(streamingEnvironmentId));
+  const connected = useEnvironment(streamingEnvironmentId)?.connection.phase === "connected";
   const canStartVoice = useAtomValue(
-    serverEnvironment.createAssemblyAiStreamingToken.permissionAtom(input.environmentId),
+    serverEnvironment.createAssemblyAiStreamingToken.permissionAtom(streamingEnvironmentId),
   );
-  const configured =
-    resolveAssemblyAiVoiceInputAvailability({
-      featureEnabled: resolveBetterT3FeatureFlag(
-        input.settings.betterT3Environment,
-        "voice.assemblyAi",
-      ),
-      environmentSettingsVersion: config?.environment.capabilities.environmentSettingsVersion,
-      apiKeyConfigured: apiKey.value.trim().length > 0 || apiKey.valueRedacted === true,
-    }).configured && canStartVoice;
+  const configured = environmentOffersAssemblyAi(config) && connected && canStartVoice;
   const createToken = useAtomCommand(serverEnvironment.createAssemblyAiStreamingToken, {
     reportFailure: false,
   });
@@ -64,8 +62,9 @@ export function useComposerAssemblyAiVoiceInput(input: {
     reportFailure: false,
   });
   const supportsProcessing =
-    config?.environment.capabilities.supportsSpeechDictationProcessing === true;
+    ownsProject && config?.environment.capabilities.supportsSpeechDictationProcessing === true;
   const advancedMode =
+    ownsProject &&
     config?.environment.capabilities.supportsAdvancedVoiceDictation === true &&
     input.projectId !== null &&
     resolveAssemblyAiVoiceSettings(input.settings.speechTranscription.assemblyAi, input.projectId)
@@ -89,8 +88,8 @@ export function useComposerAssemblyAiVoiceInput(input: {
     createToken: async () => {
       const target = context();
       const result = await createToken({
-        environmentId: input.environmentId,
-        input: supportsProcessing ? target : { projectId: target.projectId },
+        environmentId: streamingEnvironmentId,
+        input: !ownsProject ? {} : supportsProcessing ? target : { projectId: target.projectId },
       });
       if (result._tag === "Failure") throw squashAtomCommandFailure(result);
       return result.value;

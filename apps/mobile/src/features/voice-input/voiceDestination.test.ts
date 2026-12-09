@@ -4,6 +4,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
 import {
   assemblyAiEnvironmentAtom,
+  assemblyAiStreamingEnvironmentAtom,
   chooseAssemblyAiVoiceDestination,
   chooseVoiceDestination,
   voiceGrantAtom,
@@ -141,6 +142,11 @@ it("keeps local as the default and never reuses consent for an offline or resele
     chooseAssemblyAiVoiceDestination(host);
     expect(appAtomRegistry.get(assemblyAiEnvironmentAtom)).toBe(host);
     expect(appAtomRegistry.get(voiceRouteAtom)).toEqual({ transcriber: null });
+    // The chosen environment streams for chats elsewhere, but never while it is offline.
+    const chatHost = EnvironmentId.make("chat-host");
+    expect(appAtomRegistry.get(assemblyAiStreamingEnvironmentAtom(chatHost))).toBe(host);
+    chooseAssemblyAiVoiceDestination(EnvironmentId.make("offline"));
+    expect(appAtomRegistry.get(assemblyAiStreamingEnvironmentAtom(chatHost))).toBeNull();
     chooseVoiceDestination(null);
     expect(appAtomRegistry.get(assemblyAiEnvironmentAtom)).toBeNull();
     expect(appAtomRegistry.get(voiceRouteAtom)).toBeNull();

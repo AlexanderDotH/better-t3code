@@ -30,10 +30,13 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const destination = useVoiceTranscriptionDestination();
   const chosenSession = useRetainedVoiceInputSession(destination);
   const assemblyAiSession = useActiveAssemblyAiVoiceSession();
+  const assemblyAiStillChosen =
+    destination.offerFirstRunSetup === true ||
+    assemblyAiSession?.key.grantId === destination.grantId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a recording if its destination was switched while its editor was detached
   useEffect(() => {
-    if (!destination.offerFirstRunSetup) assemblyAiSession?.cancel();
-  }, [assemblyAiSession, destination.offerFirstRunSetup]);
+    if (!assemblyAiStillChosen) assemblyAiSession?.cancel();
+  }, [assemblyAiSession, assemblyAiStillChosen]);
   const guard = assemblyAiSession?.key.assemblyAiEnvironmentId ? (
     <AssemblyAiRecordingGuard
       session={assemblyAiSession}

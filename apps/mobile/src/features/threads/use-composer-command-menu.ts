@@ -298,6 +298,7 @@ export function useComposerCommandMenu({
   onFreshSession,
   onSelectDeepPlan,
   offersSideChat = false,
+  showSkillsInSlashMenu = true,
 }: {
   readonly draftMessage: string;
   readonly ownerKey: string | null;
@@ -327,6 +328,7 @@ export function useComposerCommandMenu({
   readonly onFreshSession?: () => void;
   readonly onSelectDeepPlan?: () => void;
   readonly offersSideChat?: boolean;
+  readonly showSkillsInSlashMenu?: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -426,7 +428,8 @@ export function useComposerCommandMenu({
 
     if (trigger.kind === "slash-command") {
       const q = trigger.query.toLowerCase();
-      const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
+      const invocableSkills = getProviderSkillsForSlashMenu(skills, true);
+      const visibleSkills = showSkillsInSlashMenu ? invocableSkills : [];
       const commandItems = buildComposerSlashCommandItems(
         {
           query: q,
@@ -442,7 +445,7 @@ export function useComposerCommandMenu({
                 ...selectedProviderStatus,
                 slashCommands: getProviderSlashCommandsForSlashMenu(
                   resolveProviderSlashCommandsForCwd(selectedProviderStatus, projectCwd),
-                  visibleSkills,
+                  invocableSkills,
                 ),
               }
             : null,

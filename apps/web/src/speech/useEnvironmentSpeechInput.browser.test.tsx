@@ -88,11 +88,13 @@ vi.mock("../state/environments", () => ({
     environmentId && mocks.connected.has(environmentId)
       ? {
           environmentId,
+          connection: { phase: "connected" },
           serverConfig: {
             environment: {
               capabilities: {
                 voiceTranscription: mocks.voiceCapable.has(environmentId),
                 cloudVoiceTranscription: mocks.cloudVoiceCapable.has(environmentId),
+                environmentSettingsVersion: 1,
               },
             },
           },
@@ -110,16 +112,30 @@ vi.mock("../hooks/useSettings", () => ({
   },
   useEnvironmentSettings: (
     environmentId: string,
-    selector: (settings: Record<string, unknown>) => unknown,
-  ) =>
-    selector({
+    selector?: (settings: Record<string, unknown>) => unknown,
+  ) => {
+    const settings = {
       ...DEFAULT_SERVER_SETTINGS,
+      // The AssemblyAI recording guard reads these to keep a detached recording alive.
+      betterT3Environment: {
+        ...DEFAULT_SERVER_SETTINGS.betterT3Environment,
+        flags: { ...DEFAULT_SERVER_SETTINGS.betterT3Environment.flags, "voice.assemblyAi": true },
+      },
+      speechTranscription: {
+        ...DEFAULT_SERVER_SETTINGS.speechTranscription,
+        assemblyAi: {
+          ...DEFAULT_SERVER_SETTINGS.speechTranscription.assemblyAi,
+          apiKey: { value: "", valueRedacted: true },
+        },
+      },
       projectSettingsOverrides: Object.fromEntries(
         Object.entries(environmentId === THREAD_ENV ? mocks.projectWords : {}).map(
           ([projectId, words]) => [projectId, { speechProjectCustomWords: words }],
         ),
       ),
-    }),
+    };
+    return selector ? selector(settings) : settings;
+  },
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
 vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
@@ -696,4 +712,56 @@ it("keeps an existing AssemblyAI recording on the captured draft while a queued 
   expect(stop).toHaveBeenCalledOnce();
   expect(commitReferences).toHaveBeenCalledExactlyOnceWith([]);
   expect(vi.mocked(startAssemblyAiStreamingTranscription)).toHaveBeenCalledOnce();
+});
+
+it("routes to AssemblyAI whenever it is the chosen method, also after switching away and back", async () => {
+  setup({ destination: THREAD_ENV });
+  vi.mocked(startAssemblyAiStreamingTranscription).mockImplementation(async ({ onTranscript }) => {
+    onTranscript({ text: "dictated" });
+    return { stop: async () => ({ transcript: "dictated" }), cancel: () => {} };
+  });
+  const assemblyAi: AssemblyAiVoiceInput = {
+    createToken: async () => {
+      throw new Error("The fake recorder must not request a token");
+    },
+    transformTranscript: async (text) => ({ text, references: [] }),
+    commitReferences: () => {},
+    warn: () => {},
+  };
+  const chooseAssemblyAi = (environmentId: string) =>
+    chooseAudioDestination({ kind: "assembly-ai", environmentId: environmentId as EnvironmentId });
+  // The app always mounts the global indicator, which must not cancel a chosen AssemblyAI recording.
+  const view = () => (
+    <>
+      <Probe assemblyAi={assemblyAi} />
+      <GlobalVoiceInputIndicator />
+    </>
+  );
+  await using screen = await render(view());
+  expect(mocks.voice.transcriptionEnvironmentLabel).not.toBe("AssemblyAI");
+
+  for (const round of [1, 2]) {
+    chooseAssemblyAi(THREAD_ENV);
+    await screen.rerender(view());
+    expect(mocks.voice.transcriptionEnvironmentLabel).toBe("AssemblyAI");
+    await act(() => mocks.voice.start());
+    await screen.rerender(view());
+    expect(mocks.voice.state.phase).toBe("recording");
+    await act(() => mocks.voice.stop());
+    await vi.waitFor(() => expect(mocks.committed).toHaveBeenCalledTimes(round));
+    setDestination(THREAD_ENV);
+    await screen.rerender(view());
+    expect(mocks.voice.transcriptionEnvironmentLabel).not.toBe("AssemblyAI");
+  }
+  expect(vi.mocked(startAssemblyAiStreamingTranscription)).toHaveBeenCalledTimes(2);
+
+  // Like any chosen destination, AssemblyAI chosen on another environment serves this draft too.
+  chooseAssemblyAi("env-a");
+  await screen.rerender(view());
+  expect(mocks.voice.transcriptionEnvironmentId).toBe("env-a");
+  await act(() => mocks.voice.start());
+  await screen.rerender(view());
+  expect(mocks.voice.state.phase).toBe("recording");
+  expect(vi.mocked(startAssemblyAiStreamingTranscription)).toHaveBeenCalledTimes(3);
+  expect([...mocks.microphoneRequests, ...mocks.transcribeCalls]).toEqual([]);
 });

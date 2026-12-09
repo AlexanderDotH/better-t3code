@@ -10951,6 +10951,26 @@
   "cc79e9adf707d227": ["Depuis ", ["sources"]],
   "bdcef6cf8a531442": [["label"], " : ", ["left"], " % restants sur ", ["accounts"], " comptes"],
   "fb9a968239b0bfc2": [["label"], " : ", ["value"]],
+  "79dc57b3b1a40f91": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "↻ +",
+        {
+          "i": 2,
+          "v": "v"
+        },
+        "%"
+      ]
+    },
+    " ",
+    "dans ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
   "3484ce88f43275a5": "L’API Presse-papiers n’est pas disponible pour copier la demande à l’administrateur.",
   "2009fe299751c846": "Impossible de copier la demande à l’administrateur dans le presse-papiers.",
   "3dcd23340601462b": "Demande copiée",
@@ -18762,6 +18782,7 @@
   "2420c0c7634ef489": "Chargement des appareils",
   "f2d49e0ae3c10f18": "Connectez un environnement d’exécution avant de configurer les fournisseurs.",
   "2ecca76dafee06b1": "Lecture des environnements d’exécution connectés.",
+  "c04ca2af75251f30": "Utilisation du compte Cursor",
   "9cc93de0cf9819ba": "La demande d’authentification a expiré",
   "d1b107ee81a58916": "Actualisez le fournisseur et relancez l’authentification.",
   "2ddfb76a951c7630": "Impossible de continuer l’authentification",
@@ -18793,7 +18814,6 @@
   "414fa5c5df73621c": "Aucun fournisseur configuré.",
   "caba0d2991f8a230": "Avancé",
   "b442d60708f98a49": "Lorsque l’accès aux données d’utilisation est activé, utiliser une ancienne connexion à Cursor CLI déjà accessible comme solution de secours pour afficher l’historique et les limites du compte. Aucune boîte de dialogue de mot de passe n’est ouverte.",
-  "c04ca2af75251f30": "Utilisation du compte Cursor",
   "f3198ade4e95d5ae": "Cet intervalle se configure ici, puis la règle commune d’activité en arrière-plan décide si les sondes du fournisseur peuvent s’exécuter quand le minuteur se déclenche. Les intervalles personnalisés apparaissent comme Avancé dans les paramètres de maintenance.",
   "77332cc497e36943": "Actualise en arrière-plan le statut, les versions et les modèles des fournisseurs. Réglez sur 0 pour désactiver.",
   "8bd77566bf8f48bb": "Réinitialiser l’intervalle de vérification de l’état des fournisseurs à la valeur par défaut",
@@ -21481,6 +21501,11 @@
     ["label"],
     " ne peut pas transcrire l’audio localement. Choisissez une autre destination."
   ],
+  "0340530f36bcd11b": [
+    "Votre ancien réglage ",
+    ["provider"],
+    " reste utilisé jusqu’à ce que vous choisissiez ici une méthode de transcription."
+  ],
   "74f386d545336418": "Où votre parole est convertie en texte.",
   "466fedece1f482ae": "Modèle",
   "b04d07a7e53f477b": "Le modèle OpenRouter qui transcrit votre dictée.",
@@ -22700,26 +22725,6 @@
   "6bbf019322d4310a": "Plafond de 0 $",
   "809a44f7d19a7a67": "Gérer l’utilisation",
   "a00e74aaa421c524": "restant",
-  "79dc57b3b1a40f91": [
-    {
-      "t": "span",
-      "i": 1,
-      "c": [
-        "↻ +",
-        {
-          "i": 2,
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "dans ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
   "87f5d0c61b335f38": "Consultez l’utilisation dans ChatGPT avec votre compte connecté.",
   "d57eef71f53204b9": "Coût",

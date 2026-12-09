@@ -588,7 +588,8 @@ export const VoiceFileReference = Schema.Struct({
 export type VoiceFileReference = typeof VoiceFileReference.Type;
 
 export const SpeechStreamingStartInput = Schema.Struct({
-  projectId: ProjectId,
+  // Omitted when a chosen destination transcribes for a chat on another environment.
+  projectId: Schema.optionalKey(ProjectId),
   threadId: Schema.optionalKey(ThreadId),
   supportsAdvancedMode: Schema.optionalKey(Schema.Boolean),
 });

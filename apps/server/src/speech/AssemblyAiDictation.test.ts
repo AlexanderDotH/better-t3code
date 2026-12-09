@@ -450,6 +450,18 @@ describe("AssemblyAI whole-dictation processing", () => {
       );
     }).pipe(Effect.provide(fixture.layer));
   });
+  it.effect("streams for a chat on another environment without project context", () => {
+    const fixture = makeLayer({ projectFound: false });
+    return Effect.gen(function* () {
+      const service = yield* Dictation.AssemblyAiDictation;
+      yield* service.createStreamingConfiguration({ supportsAdvancedMode: true });
+      expect(fixture.createStreamingToken).toHaveBeenCalledWith(
+        { source: "basic", prompt: "Software-development dictation.", keyterms: [] },
+        expect.objectContaining({ projectVocabulary: false }),
+      );
+      expect(fixture.snapshot).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(fixture.layer));
+  });
   it.effect("sends a file change between two dictations to the next cleanup", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

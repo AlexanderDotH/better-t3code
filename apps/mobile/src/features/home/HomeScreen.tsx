@@ -17,7 +17,7 @@ import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-gro
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadSelectionState } from "@t3tools/client-runtime/state/thread-selection";
 import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   use,
   useEffect,
@@ -29,7 +29,6 @@ import {
 } from "react";
 import {
   Platform,
-  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -72,12 +71,9 @@ import { useSidebarRowThreadKey } from "../threads/useSidebarRowThreadKey";
 import { useThreadListNow } from "../threads/use-thread-list-now";
 import { useSearchScrollRestoration } from "../layout/workspace/useSearchScrollRestoration";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
-import { AsyncResult } from "effect/reactivity";
-import { AppText } from "../../components/ui/AppText";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
 import { useProjectsByVisibility } from "../../state/hidden-projects";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
-import { ProjectFolder } from "./ProjectFolder";
+import { ProjectFolder, ProjectSettledToggle } from "./ProjectFolder";
 import { ProjectOrderMenu } from "./ProjectOrderMenu";
 import { usePendingThreadOrder } from "../../state/thread-order";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
@@ -118,19 +114,16 @@ import type { HomeListFilterMenuEnvironment } from "./home-list-filter-menu";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
-  buildGroupedThreadListItems,
   resolveHomeProjectFilter,
   type HomeProjectListItem,
   type HomeProjectSortOrder,
   sortHomeProjectScopes,
 } from "./homeThreadList";
 import { createSwipeRowActivation } from "./swipe-row-activation";
+import { useClassicThreadList } from "./useClassicThreadList";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "./thread-swipe-actions";
 import { FabTopContext, useFabScroll } from "./FabScrollContext";
-import {
-  useAndroidFloatingTabs,
-  useAppearancePreferences,
-} from "../settings/appearance/AppearancePreferencesProvider";
+import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePreferencesProvider";
 import { holdLaunchSplashForHomeRows, settleLaunchSplashHomeRows } from "./home-launch-splash";
 import {
   useWorkspaceTabControls,
@@ -271,14 +264,8 @@ function renderHomeScrollView(props: ScrollViewProps) {
 
 export function HomeScreen(props: HomeScreenProps) {
   const gt = useGT();
-  const preferenceResult = useAtomValue(mobilePreferencesAtom);
-  const preferences = AsyncResult.isSuccess(preferenceResult) ? preferenceResult.value : undefined;
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
-  const { appearance } = useAppearancePreferences();
-  const classic = preferences?.legacyThreadListEnabled === true;
-  const [expandedClassicProjects, setExpandedClassicProjects] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const classicList = useClassicThreadList();
+  const classic = classicList.enabled;
   const rowLayout = useThreadRowLayout();
   const m = useMessages();
   const usesNativeWorkspaceColumns = useNativeWorkspaceColumnsSupported();
@@ -592,30 +579,14 @@ export function HomeScreen(props: HomeScreenProps) {
     settledShelfExpanded: classic || settledShelfExpanded,
     selectedThreadKey,
   });
-  const grouped = classic
-    ? buildGroupedThreadListItems({
-        rows: flatThreadListItems,
-        scopes: projectFilter.scopes.length > 0 ? projectFilter.scopes : projectScopes,
-        selectedProjectKeys: projectFilter.keys,
-        projectSortOrder: preferences?.sidebarProjectSortOrder ?? props.projectSortOrder,
-        ...(preferences?.sidebarProjectOrder
-          ? { projectOrder: preferences.sidebarProjectOrder }
-          : {}),
-        boring: false,
-        searching: props.searchQuery.trim().length > 0,
-        previewCount: appearance.projectThreadPreviewCount,
-        projectSortField:
-          (preferences?.sidebarProjectSortOrder ?? props.projectSortOrder) === "created_at"
-            ? "createdAt"
-            : "updatedAt",
-        threadSortField:
-          preferences?.sidebarThreadSortOrder === "created_at" ? "createdAt" : "updatedAt",
-        collapsedGroups: preferences?.collapsedProjectGroups,
-        openSettledGroups: preferences?.openSettledProjectGroups,
-        expandedGroups: expandedClassicProjects,
-        selectedThreadKey,
-      })
-    : null;
+  const grouped = classicList.group({
+    rows: flatThreadListItems,
+    scopes: projectFilter.scopes.length > 0 ? projectFilter.scopes : projectScopes,
+    selectedProjectKeys: projectFilter.keys,
+    selectedThreadKey,
+    searching: hasSearchQuery,
+    projectSortOrder: props.projectSortOrder,
+  });
   const classicGroups = grouped?.groups;
   const threadListV2Items = grouped?.items ?? flatThreadListItems;
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
@@ -739,24 +710,7 @@ export function HomeScreen(props: HomeScreenProps) {
     }
     if (item.type === "v2-project-header") return null;
     if (item.type === "v2-project-settled") {
-      return (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: item.open }}
-          className="min-h-11 justify-center px-5"
-          onPress={() =>
-            savePreferences({
-              transform: (current) => ({
-                openSettledProjectGroups: current.openSettledProjectGroups?.includes(item.scopeKey)
-                  ? current.openSettledProjectGroups.filter((key) => key !== item.scopeKey)
-                  : [...(current.openSettledProjectGroups ?? []), item.scopeKey],
-              }),
-            })
-          }
-        >
-          <AppText className="text-sm text-foreground-muted">{gt`Settled (${{ count: item.count }})`}</AppText>
-        </Pressable>
-      );
+      return <ProjectSettledToggle scopeKey={item.scopeKey} count={item.count} open={item.open} />;
     }
     if (item.type === "v2-pending") {
       const pendingScopeKey = scopedProjectKey(
@@ -954,13 +908,7 @@ export function HomeScreen(props: HomeScreenProps) {
       <ProjectFolder
         group={group}
         onNewThread={project ? () => onNewThreadInProject(project) : undefined}
-        onToggleExpanded={() =>
-          setExpandedClassicProjects((current) => {
-            const next = new Set(current);
-            if (!next.delete(group.scopeKey)) next.add(group.scopeKey);
-            return next;
-          })
-        }
+        onToggleExpanded={() => classicList.toggleExpanded(group.scopeKey)}
       >
         {renderFlatV2Item({ item })}
       </ProjectFolder>
