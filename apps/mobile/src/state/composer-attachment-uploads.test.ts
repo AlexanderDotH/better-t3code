@@ -23,6 +23,10 @@ const native = vi.hoisted(() => ({
 }));
 
 vi.mock("./project-chat-settings", () => ({ rememberMobileProjectChatSettings: vi.fn() }));
+vi.mock("./preferences", async () => {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return { mobilePreferencesAtom: Atom.make(AsyncResult.success({})) };
+});
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("@effect/atom-react", () => ({
   useAtomValue: (atom: Parameters<typeof appAtomRegistry.get>[0]) => appAtomRegistry.get(atom),
@@ -119,7 +123,6 @@ vi.mock("./orchestration", () => ({
   orchestrationEnvironment: { v2: { dispatchCommand: vi.fn() } },
 }));
 vi.mock("./threads", () => ({ threadEnvironment: {} }));
-vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: () => async () => undefined }));
 vi.mock("./session", async () => {
   const { Atom } = await import("effect/reactivity");

@@ -1,3 +1,8 @@
+import { useMemo } from "react";
+import { useEffect } from "react";
+import { watchReviewGuideRun } from "./reviewGuideRuns";
+import { useCallback } from "react";
+import { showReviewGuide } from "./reviewGuideRuns";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import { useFocusEffect } from "@react-navigation/native";
@@ -21,7 +26,6 @@ export function useReviewGuidesEnabled(params: PullRequestParams) {
 }
 
 export function useReviewGuide(params: PullRequestParams, visible = true) {
-  const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
   const enabled = useReviewGuidesEnabled(params);
   const query = useEnvironmentQuery(enabled ? composerPullRequests.reviewGuide(target) : null);

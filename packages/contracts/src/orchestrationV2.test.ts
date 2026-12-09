@@ -25,7 +25,6 @@ import {
   OrchestrationV2RpcSchemas,
   OrchestrationV2RunJson,
   OrchestrationV2Subagent,
-  OrchestrationV2ThreadShellJson,
   OrchestrationV2SubagentJson,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2SubscribeThreadInput,

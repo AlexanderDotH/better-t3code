@@ -3,7 +3,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { ProjectIndexQueryResultV1 } from "@t3tools/contracts";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { expect, it } from "@effect/vitest";
 import {
@@ -165,7 +167,11 @@ it.live(
         expect(report.liveModelCalls).toBe(0);
         expect(report.qualityStatus).toBe("not-evaluated");
         expect(report.baselineComparison?.passes).toBe(true);
-        const outputFile = process.env.T3CODE_PROJECT_INDEX_EVALUATION_OUTPUT;
+        const outputFile = Option.getOrUndefined(
+          yield* Config.option(Config.String("T3CODE_PROJECT_INDEX_EVALUATION_OUTPUT")).pipe(
+            Effect.orElseSucceed(() => Option.none<string>()),
+          ),
+        );
         if (outputFile) {
           yield* Effect.promise(() => NodeFSP.writeFile(outputFile, `${encodeJson(retrievals)}\n`));
         }

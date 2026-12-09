@@ -248,7 +248,7 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   .concat('[data-context-menu="true"]')
   .join(",");
 
-export function surfaceShortcutHasBlockingLayer(root: Pick<Document, "querySelector">): boolean {
+function surfaceShortcutHasBlockingLayer(root: Pick<Document, "querySelector">): boolean {
   return root.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) !== null;
 }
 

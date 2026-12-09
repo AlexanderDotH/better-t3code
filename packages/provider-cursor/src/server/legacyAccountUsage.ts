@@ -1,11 +1,11 @@
-// Node fs reads CLI credentials, and crypto hashes account IDs for deduplication.
+// Authenticated dashboard usage retains account IDs only as stable hashes.
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeTimersPromises from "node:timers/promises";
 
-import type { UsageRecord } from "./usageTranscripts.ts";
-import { readMacCursorAccessToken } from "@t3tools/provider-cursor/server/macKeychainPassword";
+import type { UsageRecord } from "@t3tools/provider-core/server/usage";
+import { cursorRateModel, type CursorAccountUsageReadResult } from "./accountUsage.ts";
+import { readMacCursorAccessToken } from "./macKeychainPassword.ts";
 
 function object(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -15,25 +15,6 @@ function object(value: unknown): Record<string, unknown> {
 
 function tokens(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
-}
-
-/**
- * Maps Cursor's tiered names (`cursor-grok-4.6-high-fast`,
- * `claude-fable-5-1-thinking-high`) to the base model's rate-table key.
- * Grok resolves through xAI's first-party entry, which has no bare alias.
- */
-function cursorRateModel(model: string): string {
-  const base = model
-    .replace(/^cursor-/, "")
-    .replace(/(?:-thinking)?(?:-(?:none|minimal|low|medium|high|xhigh|max))?(?:-fast)?$/, "");
-  return base.startsWith("grok-") ? `xai/${base}` : base;
-}
-
-export interface CursorAccountUsageReadResult {
-  readonly accountKey: string | null;
-  readonly records: readonly UsageRecord[];
-  readonly missing: boolean;
-  readonly error: string | null;
 }
 
 const accountHash = (value: string) => NodeCrypto.createHash("sha256").update(value).digest("hex");
@@ -63,8 +44,7 @@ function boundaryOverlap(previous: readonly string[], current: readonly string[]
 }
 
 /** Dashboard usage includes headless agents and reports fresh input separately from cache reads. */
-export async function readCursorAccountUsage(
-  credentialSource: string | { readonly kind: "keychain" },
+export async function readLegacyCursorAccountUsage(
   sinceMs: number,
   endDate: number,
   request: (url: string, init: RequestInit) => Promise<Response> = globalThis.fetch,
@@ -72,21 +52,13 @@ export async function readCursorAccountUsage(
 ): Promise<CursorAccountUsageReadResult> {
   let accessToken: unknown;
   try {
-    accessToken =
-      typeof credentialSource === "string"
-        ? object(JSON.parse(await NodeFSP.readFile(credentialSource, "utf8"))).accessToken
-        : await keychainToken();
-  } catch (cause) {
-    const missing = typeof credentialSource === "string" && object(cause).code === "ENOENT";
+    accessToken = await keychainToken();
+  } catch {
     return {
       accountKey: null,
       records: [],
-      missing,
-      error: missing
-        ? null
-        : typeof credentialSource === "string"
-          ? "Cursor credentials could not be read."
-          : "Cursor credentials could not be read without a macOS password dialog.",
+      missing: false,
+      error: "Cursor credentials could not be read without a macOS password dialog.",
     };
   }
   if (typeof accessToken !== "string" || !accessToken) {
@@ -95,9 +67,7 @@ export async function readCursorAccountUsage(
       records: [],
       missing: true,
       error:
-        typeof credentialSource === "string"
-          ? null
-          : "Cursor account history needs a Cursor CLI login accessible without a macOS password dialog.",
+        "Cursor account history needs a Cursor CLI login accessible without a macOS password dialog.",
     };
   }
   let accountKey: string | null = null;
@@ -249,7 +219,7 @@ export async function readCursorAccountUsage(
           sessionId,
           totals,
           reportedCostUsd,
-          fast: false,
+          speed: event.model.endsWith("-fast") ? "fast" : "standard",
           dedupeKey: `cursor-account:${accountKey}:${key}:${occurrence}`,
         });
       }

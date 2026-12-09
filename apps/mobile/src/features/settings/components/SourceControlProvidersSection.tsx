@@ -3,6 +3,8 @@ import { isSourceControlProviderOffered } from "@t3tools/client-runtime/operatio
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   readHostCredentialSettings,
+  normalizedCredentialHost,
+  hostTokenSettingsPatch,
   sourceControlClients,
   sourceControlHostSettingsFields,
   sourceControlProviderReady,
@@ -116,7 +118,7 @@ function EnvironmentProviders(props: {
             description={sourceControlProviderSummary(item, messages)}
             ready={sourceControlProviderReady(item)}
             separated={index > 0}
-            {...(definition?.credentials || definition?.settings
+            {...(definition?.credentials || definition?.settings || item.kind === "gitlab"
               ? {
                   onPress: () =>
                     navigation.navigate("SettingsSourceControlProvider", {
@@ -169,24 +171,21 @@ export function SourceControlTokenForm(props: {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const target = host.trim().toLowerCase();
-  const saved = hasToken(tokens[target]);
+  const target = normalizedCredentialHost(host);
+  const saved = target !== null && hasToken(tokens[target]);
   const savedHosts = Object.entries(tokens)
     .filter(([, value]) => hasToken(value))
     .map(([name]) => name);
 
   const save = async (token: string) => {
-    if (!target) return;
+    const patch = hostTokenSettingsPatch({ kind: definition.kind, host, token, tokens });
+    if (patch === null) return;
     setSaving(true);
     setFailure(null);
     const result = await updateSettings({
       environmentId,
       // Send the whole map; other tokens' redaction markers preserve their values.
-      input: {
-        patch: {
-          sourceControlHosts: { [definition.kind]: { tokens: { ...tokens, [target]: token } } },
-        },
-      },
+      input: { patch },
     });
     setSaving(false);
     if (result._tag !== "Success") {

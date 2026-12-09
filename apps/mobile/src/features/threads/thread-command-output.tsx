@@ -9,7 +9,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const FOLLOW_SLACK = 8;
 

@@ -181,10 +181,11 @@ export const readsHistory = <P, A, E, R>(handle: (params: P) => Effect.Effect<A,
 export const readsHistoryChecked = <P, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
   check: RemoteCheck<P>,
-) => declare(
-  (params: P) => Effect.andThen(check(params), historyReads.withPermits(1)(handle(params))),
-  check,
-);
+) =>
+  declare(
+    (params: P) => Effect.andThen(check(params), historyReads.withPermits(1)(handle(params))),
+    check,
+  );
 
 export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);

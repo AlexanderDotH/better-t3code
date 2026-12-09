@@ -1,3 +1,4 @@
+import type { PullRequestsSearch } from "../components/pullRequest/usePullRequestListView";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";

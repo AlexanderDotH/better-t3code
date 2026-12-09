@@ -112,7 +112,7 @@ const EnterPlanModeTool = Tool.make("t3_enter_plan_mode", {
 })
   .annotate(Tool.Title, "Enter Plan Mode")
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hasPlanModeEntry);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hasPlanModeCaller);
 
 const QueueTool = Tool.make("t3_queue", {
   ...commandTool,

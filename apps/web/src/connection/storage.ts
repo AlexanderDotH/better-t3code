@@ -50,7 +50,10 @@ import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
 const DATABASE_NAME = "t3code:connection-runtime";
-const DATABASE_VERSION = 5;
+// Better T3 already shipped version 5 without the query store, and IndexedDB rejects downgrades.
+// Version 5 clears oversized pre-pagination thread snapshots; version 6 adds the query store.
+const LEGACY_THREAD_CACHE_RESET_DATABASE_VERSION = 5;
+const DATABASE_VERSION = 6;
 const CATALOG_STORE_NAME = "catalog";
 const SHELL_STORE_NAME = "shell";
 const THREAD_STORE_NAME = "thread";
@@ -187,6 +190,11 @@ export function upgradeConnectionStorageDatabase(
   if (!database.objectStoreNames.contains(VCS_REFS_STORE_NAME)) {
     database.createObjectStore(VCS_REFS_STORE_NAME);
   }
+  if (!database.objectStoreNames.contains(QUERY_STORE_NAME)) {
+    database
+      .createObjectStore(QUERY_STORE_NAME)
+      .createIndex(QUERY_UPDATED_INDEX_NAME, ["environmentId", "updatedAt", "bytes"]);
+  }
 
   if (oldVersion > 0 && oldVersion < LEGACY_THREAD_CACHE_RESET_DATABASE_VERSION) {
     request.transaction?.objectStore(THREAD_STORE_NAME).clear();
@@ -205,27 +213,8 @@ const openDatabase = Effect.fn("web.connectionStorage.openDatabase")(function* (
     }
     try {
       const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
-      request.addEventListener("upgradeneeded", () => {
-        if (!request.result.objectStoreNames.contains(CATALOG_STORE_NAME)) {
-          request.result.createObjectStore(CATALOG_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(SHELL_STORE_NAME)) {
-          request.result.createObjectStore(SHELL_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(THREAD_STORE_NAME)) {
-          request.result.createObjectStore(THREAD_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(SERVER_CONFIG_STORE_NAME)) {
-          request.result.createObjectStore(SERVER_CONFIG_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(VCS_REFS_STORE_NAME)) {
-          request.result.createObjectStore(VCS_REFS_STORE_NAME);
-        }
-        if (!request.result.objectStoreNames.contains(QUERY_STORE_NAME)) {
-          request.result
-            .createObjectStore(QUERY_STORE_NAME)
-            .createIndex(QUERY_UPDATED_INDEX_NAME, ["environmentId", "updatedAt", "bytes"]);
-        }
+      request.addEventListener("upgradeneeded", (event) => {
+        upgradeConnectionStorageDatabase(request, event.oldVersion);
       });
       request.addEventListener("error", () => {
         resume(

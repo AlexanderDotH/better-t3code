@@ -168,6 +168,7 @@ export function composerContextEditorTokens(
   tokens: readonly ComposerInlineToken[],
   knownSkills: { has(name: string): boolean },
   modelTokens: ReadonlyArray<ComposerModelMentionOccurrence> = [],
+  richTextEnabled = true,
 ) {
   if (!richTextEnabled) return [];
   const references = collectComposerContextReferences(text);

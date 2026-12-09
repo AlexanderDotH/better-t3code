@@ -95,7 +95,8 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
   onDismiss?: () => void;
 }) {
   const gt = useGT();
-  if (!error) return null;
+  const suppressErrorsAndWarnings = useNotificationSuppression();
+  if (!error || suppressErrorsAndWarnings) return null;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";

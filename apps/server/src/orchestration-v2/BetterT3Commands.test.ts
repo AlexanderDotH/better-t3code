@@ -1,3 +1,4 @@
+import * as DeviceService from "../device/DeviceService.ts";
 import * as Path from "effect/Path";
 import * as ResourceCleanup from "./ResourceCleanupService.ts";
 import { readInheritedHandoffItems } from "./ContextHandoffService.ts";
@@ -31,6 +32,7 @@ import { isAutoReasoningEnabled, getModelSelectionStringOptionValue } from "@t3t
 import { contextPrefixFingerprint } from "../contextCompaction/contextCompactionPolicy.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -97,7 +99,7 @@ const reviewCases = [
   { instanceId, mode: "default" },
   { instanceId: noApprovalInstanceId, mode: "plan" },
 ] as const;
-const compactionAdapters = ["opencode", "grok"].map((driver) => ({
+const compactionAdapters = ["opencode", "kiro"].map((driver) => ({
   ...adapter,
   driver: ProviderDriverKind.make(driver),
   instanceId: ProviderInstanceId.make(driver),
@@ -106,7 +108,7 @@ const layerDatabase = SqlitePersistence.layerMemory;
 const layerFor = (settings?: Parameters<typeof ServerSettings.layerTest>[0]) =>
   Layer.mergeAll(
     layerDatabase,
-    ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
     projectStoreLayer.pipe(Layer.provide(layerDatabase)),
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
@@ -216,6 +218,7 @@ it.effect("queues native compaction through registered OpenCode and ACP provider
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
+        NodeCrypto.layer,
         ProviderAdapterRegistry.layerFromAdapters([adapter, ...compactionAdapters]),
         ThreadManagement.layer.pipe(
           Layer.provideMerge(
@@ -1576,7 +1579,9 @@ it.effect(
                 Effect.succeedSome({
                   projectId: ProjectId.make("better-project"),
                   title: "Project",
+                  hasCustomTitle: true,
                   workspaceRoot: "/repo",
+                  trackedFolders: [],
                   defaultModelSelection: null,
                   defaultThreadEnvMode: null,
                   autoPull: false,
@@ -1675,6 +1680,7 @@ it.effect(
               dispatch: orchestrator.dispatch,
             }),
             NodeServices.layer,
+            NodeCrypto.layer,
           ),
         ),
       );
@@ -1801,7 +1807,9 @@ it.effect("uses the destination project's text-generation model for automatic Fe
               Effect.succeedSome({
                 projectId: ProjectId.make("better-project"),
                 title: "Project",
+                hasCustomTitle: true,
                 workspaceRoot: "/project-root",
+                trackedFolders: [],
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,
                 autoPull: false,
@@ -2113,6 +2121,9 @@ it.effect(
               Layer.mock(TerminalManager.TerminalManager)({}),
               Layer.mock(PreviewManager.PreviewManager)({}),
               Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+              Layer.mock(DeviceService.DeviceService)({
+                sessionsForThread: () => Effect.succeed([]),
+              }),
             ),
           ),
           Layer.provideMerge(

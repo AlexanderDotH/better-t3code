@@ -14,7 +14,6 @@ import { browserTabTitle } from "./browserTabs";
 import { PreviewStreamWebView } from "./PreviewStreamWebView";
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import { usePreparedConnection } from "../../state/session";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const PLAYER_LONG_SIDE = 184;
 const PLAYER_ENTERING = FadeIn.duration(180).reduceMotion(ReduceMotion.System);
@@ -88,7 +87,6 @@ function FloatingBrowserPlayer(props: {
   readonly onOpen: () => void;
   readonly onClose: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { themeVariables } = useAppearancePreferences();
   const gt = useGT();
   const resolveMessage = useMessages();

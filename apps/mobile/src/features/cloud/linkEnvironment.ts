@@ -26,7 +26,6 @@ import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import * as MobileStorage from "../../persistence/mobile-storage";
 import { resolveCloudPublicConfig } from "./publicConfig";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 function readRelayUrl(): string | null {
   return resolveCloudPublicConfig().relay.url;

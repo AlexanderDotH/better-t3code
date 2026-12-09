@@ -20,7 +20,6 @@ import { useState } from "react";
 import { NativeThemeHost } from "./NativeThemeHost";
 import { useControlTheme } from "./useControlTheme";
 import type { NumberFieldProps } from "./NumberField.types";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function NumberField(props: NumberFieldProps) {
   const gt = useGT();

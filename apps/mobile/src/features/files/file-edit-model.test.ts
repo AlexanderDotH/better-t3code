@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  canEditWorkspaceFile,
   createFileEdit,
   reconcileFileEdit,
   markdownTasks,
@@ -7,6 +8,17 @@ import {
 } from "./file-edit-model";
 
 describe("file edit reconciliation", () => {
+  it("allows edits only for complete, existing, revisioned workspace files", () => {
+    const file = { revision: "r1", truncated: false };
+    expect(canEditWorkspaceFile(file, "README.md")).toBe(true);
+    expect(canEditWorkspaceFile({ ...file, revision: undefined }, "README.md")).toBe(false);
+    expect(canEditWorkspaceFile({ ...file, truncated: true }, "README.md")).toBe(false);
+    expect(canEditWorkspaceFile({ ...file, readOnly: true }, "README.md")).toBe(false);
+    expect(canEditWorkspaceFile({ ...file, exists: false }, "README.md")).toBe(false);
+    expect(canEditWorkspaceFile(file, "/etc/README.md")).toBe(false);
+    expect(canEditWorkspaceFile(file, "C:\\README.md")).toBe(false);
+  });
+
   it("adopts external updates only when pristine or when they acknowledge the draft", () => {
     const initial = createFileEdit({ contents: "base", revision: "1" });
     expect(reconcileFileEdit(initial, { contents: "agent", revision: "2" }).draft).toBe("agent");

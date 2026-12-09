@@ -15,6 +15,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as Cause from "effect/Cause";
+import * as Config from "effect/Config";
+import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -286,10 +288,15 @@ const reportEarlyStartupFailure = Effect.fn("desktop.reportEarlyStartupFailure")
   cause: Cause.Cause<unknown>,
 ) {
   const timestamp = DateTime.formatIso(yield* DateTime.now);
-  const configuredHome = process.env.T3CODE_HOME?.trim();
+  const configuredHome = Option.getOrUndefined(
+    yield* Config.option(Config.String("T3CODE_HOME")),
+  )?.trim();
+  const devServer = Option.getOrUndefined(
+    yield* Config.option(Config.String("VITE_DEV_SERVER_URL")),
+  );
   const baseDir = configuredHome || NodePath.join(NodeOS.homedir(), ".t3");
   const stateDir =
-    process.env.VITE_DEV_SERVER_URL && !configuredHome
+    devServer && !configuredHome
       ? NodePath.join(baseDir, "dev")
       : NodePath.join(baseDir, "userdata");
   const logDir = NodePath.join(stateDir, "logs");

@@ -41,8 +41,6 @@ import {
   snoozeDateToPickerDate,
   snoozePickerLabels,
 } from "./customSnoozeDate";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 type Props = {
   readonly onClose: () => void;

@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 
 import type {
@@ -14,10 +16,10 @@ export interface GitChangeGroup {
 }
 
 const groupDefinitions: readonly Omit<GitChangeGroup, "changes">[] = [
-  { id: "conflicts", label: "Conflicts" },
-  { id: "staged", label: "Staged" },
-  { id: "unstaged", label: "Unstaged" },
-  { id: "untracked", label: "Untracked" },
+  { id: "conflicts", label: msg("Conflicts") },
+  { id: "staged", label: msg("Staged") },
+  { id: "unstaged", label: msg("Unstaged") },
+  { id: "untracked", label: msg("Untracked") },
 ];
 
 const belongsToGroup = (change: GitWorkbenchChange, group: GitChangeGroup["id"]): boolean => {
@@ -28,10 +30,14 @@ const belongsToGroup = (change: GitWorkbenchChange, group: GitChangeGroup["id"])
   return change.untracked;
 };
 
-export function groupGitChanges(changes: readonly GitWorkbenchChange[]): readonly GitChangeGroup[] {
+export function groupGitChanges(
+  changes: readonly GitWorkbenchChange[],
+  resolve: MessageResolver = m,
+): readonly GitChangeGroup[] {
   return groupDefinitions
     .map((group) => ({
       ...group,
+      label: resolve(group.label),
       changes: changes.filter((change) => belongsToGroup(change, group.id)),
     }))
     .filter((group) => group.changes.length > 0);

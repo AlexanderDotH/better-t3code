@@ -13,7 +13,7 @@ import type {
 import { CheckIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
-import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { ensureLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
@@ -427,7 +427,9 @@ function CopyAction(props: {
   readonly read: () => string | null | Promise<string | null>;
 }) {
   const translate = useInterfaceTranslator().message;
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "1Password value" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: namedClipboardTarget("1Password value"),
+  });
   const copy = async () => {
     const value = await props.read();
     if (value !== null) copyToClipboard(value);

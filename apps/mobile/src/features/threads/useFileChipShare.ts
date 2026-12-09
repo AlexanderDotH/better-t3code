@@ -20,7 +20,6 @@ import { assetEnvironment } from "../../state/assets";
 import { usePreparedConnection } from "../../state/session";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { fileChipShareSource, type FileChipTarget } from "./fileChipMenu";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function useFileChipShare(
   environmentId: EnvironmentId,

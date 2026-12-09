@@ -1,3 +1,4 @@
+import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeSqlite from "node:sqlite";
 

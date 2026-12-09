@@ -32,7 +32,10 @@ import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-package
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
-import { pruneProjectIndexerRuntimeAssets } from "./build-project-indexers.ts";
+import {
+  ProjectIndexerStagingError,
+  pruneProjectIndexerRuntimeAssets,
+} from "./build-project-indexers.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -204,7 +207,15 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     }),
     "vp install --prod (cli archive runtime externals)",
   );
-  yield* Effect.tryPromise(() => pruneProjectIndexerRuntimeAssets(input.stageDir));
+  yield* Effect.tryPromise({
+    try: () => pruneProjectIndexerRuntimeAssets(input.stageDir),
+    catch: (cause) =>
+      new ProjectIndexerStagingError({
+        stageRoot: input.stageDir,
+        operation: "prune runtime assets",
+        cause,
+      }),
+  });
 
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");

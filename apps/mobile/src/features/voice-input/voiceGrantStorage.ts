@@ -1,4 +1,4 @@
-import { VoiceTranscriptionDestination } from "@t3tools/contracts";
+import { EnvironmentId, VoiceTranscriptionDestination } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
@@ -10,20 +10,34 @@ const deviceOnly = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_O
 const markerFile = () => new File(Paths.document, "voice-audio-grant-id");
 const Grant = Schema.Struct({
   id: Schema.NonEmptyString,
-  destination: VoiceTranscriptionDestination,
+  destination: Schema.Union([
+    VoiceTranscriptionDestination,
+    Schema.Struct({ kind: Schema.Literal("assembly-ai"), environmentId: EnvironmentId }),
+  ]),
 });
 export type VoiceGrant = typeof Grant.Type;
 const decodeGrant = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.NullOr(Grant)));
 
-export async function readVoiceGrant() {
+export async function readVoiceGrantState(): Promise<{
+  readonly grant: VoiceGrant | null;
+  readonly hasChosenDestination: boolean;
+}> {
   await whenProtectedDataAvailable();
   try {
     const raw = await SecureStore.getItemAsync(key, deviceOnly);
     const grant = raw ? decodeGrant(raw) : null;
-    return grant && markerFile().textSync() === grant.id ? grant : null;
+    const marker = markerFile();
+    return {
+      grant: grant && marker.textSync() === grant.id ? grant : null,
+      hasChosenDestination: raw !== null || marker.exists,
+    };
   } catch {
-    return null;
+    return { grant: null, hasChosenDestination: true };
   }
+}
+
+export async function readVoiceGrant() {
+  return (await readVoiceGrantState()).grant;
 }
 
 export function writeVoiceGrant(grant: VoiceGrant | null) {

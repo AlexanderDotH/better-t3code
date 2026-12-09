@@ -14,7 +14,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironment } from "../../state/projects";
 import { useDebouncedValue } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const isProjectListEntriesError = Schema.is(ProjectListEntriesError);
 

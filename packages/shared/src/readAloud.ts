@@ -627,6 +627,7 @@ function alignWords(spoken: ReadonlyArray<ComparedWord>, shown: ReadonlyArray<Co
 /** How a renderer shows the reply: `math` when it draws formulas rather than their TeX. */
 export interface ReadAloudShownOptions {
   readonly math?: boolean;
+  readonly sourceRange?: ReadAloudTextRange | undefined;
 }
 
 /**
@@ -636,13 +637,19 @@ export interface ReadAloudShownOptions {
 function alignShown(markdown: string, shown: string, options: ReadAloudShownOptions) {
   const speech = readAloudSpeech(markdown, false);
   const formulas = options.math ? markdownMathRanges(markdown) : [];
-  const spoken = comparedWords(speech.text).map((word) => {
-    const sources = speech.sources.slice(word.start, word.end).filter((at) => at !== ADDED);
-    const sourceStart = Math.min(...sources);
-    const sourceEnd = Math.max(...sources) + 1;
-    const drawn = formulas.some((range) => sourceStart < range.end && sourceEnd > range.start);
-    return { ...word, sourceStart, sourceEnd, drawn };
-  });
+  const spoken = comparedWords(speech.text)
+    .map((word) => {
+      const sources = speech.sources.slice(word.start, word.end).filter((at) => at !== ADDED);
+      const sourceStart = Math.min(...sources);
+      const sourceEnd = Math.max(...sources) + 1;
+      const drawn = formulas.some((range) => sourceStart < range.end && sourceEnd > range.start);
+      return { ...word, sourceStart, sourceEnd, drawn };
+    })
+    .filter(
+      (word) =>
+        !options.sourceRange ||
+        (word.sourceStart < options.sourceRange.end && word.sourceEnd > options.sourceRange.start),
+    );
   const shownWords = comparedWords(shown);
   const matchable = spoken.flatMap((word, index) => (word.drawn ? [] : [index]));
   const matched = alignWords(
@@ -708,6 +715,13 @@ export function readAloudShownText(
       : null;
   };
   return (position: ReadAloudPosition) => {
+    if (
+      options.sourceRange &&
+      (position.word.end <= options.sourceRange.start ||
+        position.word.start >= options.sourceRange.end)
+    ) {
+      return { block: null, word: null };
+    }
     const word = span(
       (entry) => entry.sourceStart < position.word.end && entry.sourceEnd > position.word.start,
     );

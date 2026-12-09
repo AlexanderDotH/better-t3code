@@ -4,6 +4,19 @@ import { type ReactNode } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("gt-react", async (original) => {
+  const actual = await original<typeof import("gt-react")>();
+  return {
+    ...actual,
+    useGT:
+      () =>
+      (strings: TemplateStringsArray, ...holes: ReadonlyArray<Record<string, string | number>>) =>
+        actual.mFallback(actual.msg(strings, ...holes)),
+    useMessages: () => actual.mFallback,
+    T: ({ children }: { children: ReactNode }) => children,
+  };
+});
+
 vi.mock("../../hooks/useInterfaceTranslator", async () => {
   const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");
   const translator = createInterfaceTranslator({ language: "en", locale: "en-US" });

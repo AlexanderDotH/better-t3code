@@ -149,6 +149,8 @@ function curatedCauseMessages(cause: unknown): {
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
         case "ProviderSetupError":
+        case "UsageHardBudgetError":
+        case "DeepPlanProviderBindingError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };

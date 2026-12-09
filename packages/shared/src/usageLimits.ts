@@ -25,7 +25,12 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 import { formatDuration, limitsNotice } from "./usageLimitsCopy.ts";
-export { collectLimitNotices, formatDuration, formatResetsIn, limitsNotice } from "./usageLimitsCopy.ts";
+export {
+  collectLimitNotices,
+  formatDuration,
+  formatResetsIn,
+  limitsNotice,
+} from "./usageLimitsCopy.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -625,7 +630,9 @@ type UsageWindowAccount = {
 };
 
 export function displayLimitWindows(pool: LimitPool): ReadonlyArray<LimitPoolWindow>;
-export function displayLimitWindows(account: UsageWindowAccount): ReadonlyArray<ServerProviderUsageWindow>;
+export function displayLimitWindows(
+  account: UsageWindowAccount,
+): ReadonlyArray<ServerProviderUsageWindow>;
 export function displayLimitWindows(pool: LimitPool | UsageWindowAccount) {
   if (pool.driver !== "cursor") return pool.windows;
   const auto = pool.windows.find((window) => window.id === "autoPercentUsed");
@@ -939,18 +946,6 @@ export type DailyUsagePaceStatus =
   | "good"
   | "fast"
   | "exceeded";
-
-export const DAILY_USAGE_PACE_LABELS: Record<DailyUsagePaceStatus, string> = {
-  unknown: "Pace unavailable",
-  waiting: "Waiting for first usage",
-  estimating: "Measuring pace",
-  good: "Good pace",
-  fast: "Spending too fast today",
-  exceeded: "Daily allowance exceeded",
-};
-
-export const USAGE_PACE_BAR_DESCRIPTION =
-  "The filled bar shows the quota left. Its colored end is available today; the lighter part is catch-up from earlier days. The rest is reserved for later days. A hatched red section beyond the quota boundary is already spent, not available. The boundary remains visible when today's allowance reaches zero.";
 
 export function supportsDailyUsagePace(window: ServerProviderUsageWindow): boolean {
   return (

@@ -144,6 +144,7 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { useOpenLink } from "~/browser/useOpenLink";
+import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 
 /** The folder a Git actions control acts on: a thread's own folder or a tracked repository. */
 export interface GitActionsTarget {
@@ -1073,14 +1074,19 @@ function CheckoutGitActionsControl({
   const hasPrimaryRemote = gitStatus?.hasPrimaryRemote ?? false;
   const gitStatusForActions = gitStatus;
   const openLink = useOpenLink(activeThreadRef);
-  const refreshWorkbench = useAtomCommand(gitWorkbenchEnvironment.refresh, { reportFailure: false });
+  const openChangeRequest = useOpenChangeRequestLink(activeThreadRef ?? undefined);
+  const refreshWorkbench = useAtomCommand(gitWorkbenchEnvironment.refresh, {
+    reportFailure: false,
+  });
   const workbenchCommitInFlight = useRef(false);
   const requestScope = JSON.stringify([activeEnvironmentId, gitCwd, activeThreadRef?.threadId]);
   const activeRequestScope = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pending workbench requests belong to this committed checkout and thread
   useLayoutEffect(() => {
     activeRequestScope.current = requestScope;
-    return () => { activeRequestScope.current = null; };
+    return () => {
+      activeRequestScope.current = null;
+    };
   }, [requestScope]);
   const ignoreWhitespaceSetting = useClientSettings((settings) => settings.diffIgnoreWhitespace);
   const ignoreWhitespace =
@@ -1416,8 +1422,14 @@ function CheckoutGitActionsControl({
   };
 
   const openWorkbenchCommit = () =>
-    activeEnvironmentId !== null && gitCwd !== null && canWriteSourceControl &&
-    requestGitWorkbenchEntry({ environmentId: activeEnvironmentId, cwd: gitCwd, focusCommit: true });
+    activeEnvironmentId !== null &&
+    gitCwd !== null &&
+    canWriteSourceControl &&
+    requestGitWorkbenchEntry({
+      environmentId: activeEnvironmentId,
+      cwd: gitCwd,
+      focusCommit: true,
+    });
   const runPullWithToast = () => {
     void (async () => {
       setInlineSuccess(null);
@@ -1520,11 +1532,16 @@ function CheckoutGitActionsControl({
           if (refreshed._tag === "Failure") {
             if (isAtomCommandInterrupted(refreshed)) return { status: "cancelled" };
             const error = squashAtomCommandFailure(refreshed);
-            return { status: "failure", message: thrownErrorMessage(error, m) ?? gt`An error occurred.` };
+            return {
+              status: "failure",
+              message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+            };
           }
           const snapshot = refreshed.value;
-          if (!snapshot.isRepository || snapshot.truncated) return { status: "blocked", reason: "unavailable" };
-          if (snapshot.stateToken !== request.expectedStateToken) return { status: "blocked", reason: "changed" };
+          if (!snapshot.isRepository || snapshot.truncated)
+            return { status: "blocked", reason: "unavailable" };
+          if (snapshot.stateToken !== request.expectedStateToken)
+            return { status: "blocked", reason: "changed" };
           if (snapshot.operation.kind !== "none" || snapshot.totals.conflicted > 0) {
             return { status: "blocked", reason: "operation" };
           }
@@ -1534,9 +1551,15 @@ function CheckoutGitActionsControl({
           return runGitActionWithToast({
             action: "commit",
             commitSelection: request.commitSelection,
-            ...(request.commitMessage === undefined ? {} : { commitMessage: request.commitMessage }),
-            ...(request.featureBranch === undefined ? {} : { featureBranch: request.featureBranch }),
-            ...(gitStatusForActions?.refName ? { expectedBranch: gitStatusForActions.refName } : {}),
+            ...(request.commitMessage === undefined
+              ? {}
+              : { commitMessage: request.commitMessage }),
+            ...(request.featureBranch === undefined
+              ? {}
+              : { featureBranch: request.featureBranch }),
+            ...(gitStatusForActions?.refName
+              ? { expectedBranch: gitStatusForActions.refName }
+              : {}),
           });
         })()
           .catch((error: unknown): GitCommitOutcome => ({
@@ -1550,8 +1573,33 @@ function CheckoutGitActionsControl({
         return;
       }
       if (request.intent === "open-pull-request") {
-        const url = gitStatusForActions?.pr?.url;
-        if (url) void openLink(url).catch(console.error);
+        const pr = gitStatusForActions?.pr;
+        if (!pr || pr.state !== "open") {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`No open pull request on this branch.`,
+              ...(threadToastData ? { data: threadToastData } : {}),
+            }),
+          );
+          return;
+        }
+        const opened = openChangeRequest(
+          { metaKey: false, ctrlKey: false, preventDefault() {}, stopPropagation() {} },
+          pr.url,
+          activeThreadRef ?? undefined,
+        );
+        if (!opened)
+          void openLink(pr.url).catch((error: unknown) => {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: m(msg("Unable to open pull request link")),
+                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+                ...(threadToastData ? { data: threadToastData } : {}),
+              }),
+            );
+          });
         return;
       }
       if (!canWriteSourceControl || isGitActionRunning) return;
@@ -1568,7 +1616,10 @@ function CheckoutGitActionsControl({
     },
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the active Workbench checkout listens for requests
-  useEffect(() => acceptWorkbenchRequests ? subscribeGitActionsControl(handleWorkbenchAction) : undefined, [acceptWorkbenchRequests]);
+  useEffect(
+    () => (acceptWorkbenchRequests ? subscribeGitActionsControl(handleWorkbenchAction) : undefined),
+    [acceptWorkbenchRequests],
+  );
 
   const openChangedFileInEditor = (filePath: string) => {
     if (workingTreeRoot === null) {

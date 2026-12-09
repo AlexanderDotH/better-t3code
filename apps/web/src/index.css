@@ -2634,6 +2634,70 @@ code {
   max-width: none;
 }
 
+@container chat-column (min-width: 40rem) {
+  .chat-markdown .chat-markdown-table-container {
+    position: relative;
+    left: 50%;
+    width: 100%;
+    transform: translateX(-50%);
+  }
+
+  .chat-markdown .chat-markdown-table-container[data-expanded="true"] {
+    width: min(var(--chat-markdown-table-expanded-width), var(--chat-markdown-table-max-width));
+    max-width: var(--chat-markdown-table-max-width);
+    transform: translateX(-50%);
+  }
+
+  .chat-markdown
+    .chat-markdown-table-container[data-expanded="true"][data-resizable="true"]
+    .chat-markdown-table-resize-handle {
+    display: block;
+  }
+}
+
+.chat-markdown .chat-markdown-table-container[data-table-animating] {
+  overflow: clip;
+}
+
+.chat-markdown .chat-markdown-table-resize-handle {
+  position: absolute;
+  z-index: 10;
+  inset-block: 0 1.75rem;
+  display: none;
+  width: 1rem;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.chat-markdown .chat-markdown-table-resize-handle[data-edge="left"] {
+  left: -1.125rem;
+}
+
+.chat-markdown .chat-markdown-table-resize-handle[data-edge="right"] {
+  right: -1.125rem;
+}
+
+.chat-markdown .chat-markdown-table-resize-handle > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: min(1.75rem, 50%);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--contrast-foreground) 30%, transparent);
+  transform: translate(-50%, -50%);
+}
+
+.chat-markdown .chat-markdown-table-resize-handle:is(:hover, :active, :focus-visible) > span {
+  background: color-mix(in srgb, var(--primary) 72%, transparent);
+}
+
+.chat-markdown .chat-markdown-table-resize-handle:focus-visible > span {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
 /* Keep overflow discoverable when the edge fade falls between columns. */
 .chat-markdown
   .chat-markdown-table-container

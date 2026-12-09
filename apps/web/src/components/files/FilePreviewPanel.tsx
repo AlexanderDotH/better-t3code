@@ -1855,7 +1855,8 @@ function FilePreviewPanelContent({
       !isMedia &&
       !renderBrowserFile &&
       file.data?.truncated &&
-      renderMermaid ? (
+      renderMermaid &&
+      !suppressErrorsAndWarnings ? (
         <div className="shrink-0 border-b border-warning/20 bg-warning-surface px-3 py-1.5 text-2xs text-warning-foreground">
           {gt`${plural(
             { count: file.data.byteLength },
@@ -1978,38 +1979,40 @@ function FilePreviewPanelContent({
               refreshRevision={fileRefreshRevision}
               actionsTarget={showsHeader ? documentActionsSlot : undefined}
             />
-          ) : relativePath && file.error && file.data === null ? suppressErrorsAndWarnings ? null : (
-            <div
-              role="alert"
-              className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-auto"
-            >
-              <div className="my-auto flex shrink-0 flex-col gap-3 px-6 py-6 text-center text-xs leading-relaxed">
-                <p className="text-destructive">
-                  {file.readError ? filePreviewReadErrorMessage(file.readError, m) : file.error}
-                </p>
-                {attemptedPath ? (
-                  <p className="text-muted-foreground">
-                    <T>
-                      Attempted path
-                      <code className="block break-all font-mono text-foreground select-all">
-                        <Var>{attemptedPath}</Var>
-                      </code>
-                    </T>
+          ) : relativePath && file.error && file.data === null ? (
+            suppressErrorsAndWarnings ? null : (
+              <div
+                role="alert"
+                className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-auto"
+              >
+                <div className="my-auto flex shrink-0 flex-col gap-3 px-6 py-6 text-center text-xs leading-relaxed">
+                  <p className="text-destructive">
+                    {file.readError ? filePreviewReadErrorMessage(file.readError, m) : file.error}
                   </p>
-                ) : null}
-                {!isHostFile ? (
-                  <p className="text-muted-foreground">
-                    <T>
-                      Workspace folder:{" "}
-                      <code className="break-all font-mono select-all">
-                        <Var>{file.readError?.cwd ?? cwd}</Var>
-                      </code>
-                      . Check the link's path or locate the file in Files.
-                    </T>
-                  </p>
-                ) : null}
+                  {attemptedPath ? (
+                    <p className="text-muted-foreground">
+                      <T>
+                        Attempted path
+                        <code className="block break-all font-mono text-foreground select-all">
+                          <Var>{attemptedPath}</Var>
+                        </code>
+                      </T>
+                    </p>
+                  ) : null}
+                  {!isHostFile ? (
+                    <p className="text-muted-foreground">
+                      <T>
+                        Workspace folder:{" "}
+                        <code className="break-all font-mono select-all">
+                          <Var>{file.readError?.cwd ?? cwd}</Var>
+                        </code>
+                        . Check the link's path or locate the file in Files.
+                      </T>
+                    </p>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            )
           ) : relativePath && file.data === null ? (
             <div className="flex min-h-0 flex-1 items-center justify-center text-muted-foreground">
               <Spinner size="lg" />

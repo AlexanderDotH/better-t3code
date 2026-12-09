@@ -120,18 +120,23 @@ describe("Android anchored menu navigation", () => {
 
 describe("Android anchored menu accessibility", () => {
   it("exposes checked, disabled, and submenu state", () => {
-    expect(getAndroidMenuActionAccessibility(rootActions[0]!.subactions![0]!)).toEqual({
+    expect(
+      getAndroidMenuActionAccessibility(rootActions[0]!.subactions![0]!, "Opens submenu"),
+    ).toEqual({
       label: "Newest",
       hint: undefined,
       state: { checked: true, disabled: false, expanded: undefined },
     });
     expect(
-      getAndroidMenuActionAccessibility({
-        title: "Choose status",
-        subtitle: "Filters the thread list",
-        attributes: { disabled: true },
-        subactions: [{ id: "open", title: "Open" }],
-      }),
+      getAndroidMenuActionAccessibility(
+        {
+          title: "Choose status",
+          subtitle: "Filters the thread list",
+          attributes: { disabled: true },
+          subactions: [{ id: "open", title: "Open" }],
+        },
+        "Opens submenu",
+      ),
     ).toEqual({
       label: "Choose status, Filters the thread list",
       hint: "Opens submenu",

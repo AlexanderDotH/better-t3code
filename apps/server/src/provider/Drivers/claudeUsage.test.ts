@@ -103,7 +103,8 @@ describe("Claude advisor iterations", () => {
       },
     },
   };
-  const parse = (turn: unknown) => claudeUsageFormat.parseLine(JSON.stringify(turn), undefined);
+  const parse = (turn: unknown) =>
+    claudeUsageFormat.parseLine(JSON.stringify(turn), claudeUsageFormat.state!.initial());
 
   it("reports the advisor model's tokens as their own record beside the unchanged executor record", () => {
     const executor = {

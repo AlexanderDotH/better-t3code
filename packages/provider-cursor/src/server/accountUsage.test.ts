@@ -14,6 +14,10 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as CursorAccountReader from "./CursorAccountReader.ts";
+import * as CursorUsageAccounts from "./CursorUsageAccounts.ts";
+import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ProviderInstanceId } from "@t3tools/contracts";
 
 import { makeCursorAccountUsageReader } from "./accountUsage.ts";
 import type { CursorCredentialSource } from "./accountCache.ts";
@@ -69,7 +73,7 @@ const dashboard = (
   );
 
 const readAccountUsage = (
-  credentialSource: CursorCredentialSource,
+  credentialSource: Extract<CursorCredentialSource, { kind: "apiKey" }>,
   sinceMs: number,
   endDate: number,
   answer: (request: DashboardRequest) => Response | Promise<Response>,
@@ -406,5 +410,104 @@ describe("readCursorAccountUsage", () => {
           ),
         );
       }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+});
+
+describe("legacy account usage consent", () => {
+  it.effect.each([
+    {
+      name: "disabled",
+      enabled: false,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: {},
+      expected: [],
+    },
+    {
+      name: "non-macOS",
+      enabled: true,
+      platform: "linux",
+      instanceId: "cursor",
+      environment: {},
+      expected: [],
+    },
+    {
+      name: "no default account permission",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "named-cursor",
+      environment: {},
+      expected: [],
+    },
+    {
+      name: "file store",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: { AGENT_CLI_CREDENTIAL_STORE: "file" },
+      expected: [],
+    },
+    {
+      name: "memory store",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: { AGENT_CLI_CREDENTIAL_STORE: "memory" },
+      expected: [],
+    },
+    {
+      name: "existing auth token",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: { CURSOR_AUTH_TOKEN: "fixture" },
+      expected: [],
+    },
+    {
+      name: "API key preferred",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: { CURSOR_API_KEY: "fixture" },
+      expected: [{ kind: "apiKey", apiKey: "fixture" }],
+    },
+    {
+      name: "explicit legacy fallback",
+      enabled: true,
+      platform: "darwin",
+      instanceId: "cursor",
+      environment: {},
+      expected: [{ kind: "keychain" }],
+    },
+  ] as const)("$name", ({ enabled, platform, instanceId, environment, expected }) =>
+    Effect.gen(function* () {
+      const reads: CursorCredentialSource[] = [];
+      const context = yield* Layer.build(
+        CursorUsageAccounts.layer.pipe(
+          Layer.provide(
+            Layer.succeed(CursorAccountReader.CursorAccountReader, {
+              read: (credential) =>
+                Effect.sync(() => {
+                  reads.push(credential);
+                  return { accountKey: null, records: [], missing: true, error: null };
+                }),
+            }),
+          ),
+          Layer.provide(TestProviderHost.layer()),
+          Layer.provide(NodeServices.layer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(Layer.succeed(HostProcess.Platform, platform)),
+        ),
+      );
+      const accounts = Context.get(context, CursorUsageAccounts.CursorUsageAccounts);
+      yield* accounts.scan({
+        instances: [{ instanceId: ProviderInstanceId.make(instanceId), environment }],
+        keychainUsageEnabled: enabled,
+        windowStartMs: 0,
+        retentionCutoffMs: 0,
+        awaitRefresh: true,
+      });
+      assert.deepStrictEqual(reads, [...expected]);
+    }),
   );
 });

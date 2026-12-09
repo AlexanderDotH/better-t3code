@@ -40,8 +40,6 @@ import { ThreadScreenFallback } from "./ThreadScreenHost";
 import { NewTaskDraftScreen } from "./NewTaskDraftScreen";
 
 import type { NewTaskDraftRouteParams } from "./thread-route-state";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 export type { NewTaskDraftRouteParams } from "./thread-route-state";
 
 const branchCheckouts = makeNewTaskBranchCheckouts({

@@ -1,6 +1,7 @@
 import type { NavigationState } from "@react-navigation/native";
 import { createContext, use, type ReactNode } from "react";
 import { Platform } from "react-native";
+import { settingsIndexRowId } from "../../settings/components/settings-page-targets";
 import { androidWorkspaceSettingsOpen } from "./android-workspace-tabs";
 import { WorkspaceTabsProvider } from "./WorkspaceTabsContext";
 import { workspaceTabOf } from "./workspace-tabs-state";
@@ -14,7 +15,7 @@ interface AndroidWorkspaceRoot {
   /** Settings is derived from navigation rather than kept in the tab reducer. */
   readonly settingsOpen: boolean;
   readonly settingsRoute: NavigationState["routes"][number] | undefined;
-  readonly settingsPage: string | null;
+  readonly settingsPage: ReturnType<typeof settingsIndexRowId>;
 }
 
 const AndroidWorkspaceRootContext = createContext<AndroidWorkspaceRoot | null>(null);
@@ -33,7 +34,7 @@ export function AndroidWorkspaceTabsProvider(props: {
   const settingsIndex = props.state.routes.findIndex((route) => route.name === "Settings");
   const settingsRoute = settingsIndex < 0 ? undefined : props.state.routes[settingsIndex];
   const settingsPage =
-    settingsIndex < 0 ? null : (props.state.routes[settingsIndex + 1]?.name ?? null);
+    settingsIndex < 0 ? null : settingsIndexRowId(props.state.routes[settingsIndex + 1]);
   const root = { key, settingsOpen, settingsRoute, settingsPage };
   return Platform.OS === "android" ? (
     // A cold-start link lands on a page with no list selection; start on that page's list.

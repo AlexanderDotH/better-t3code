@@ -100,7 +100,8 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="composer-context-strip"
       className={cn(
-        "group/composer-context surface-glass relative flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground",
+        "group/composer-context relative flex items-center gap-2 overflow-x-clip text-muted-foreground",
+        classic ? classicContextStripClasses : "surface-glass w-full px-2 pt-2",
         className,
       )}
       {...props}

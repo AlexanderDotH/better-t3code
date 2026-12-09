@@ -55,7 +55,6 @@ import {
 import type { BackgroundActivityProfile } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 import { SnoozePresetsSettings } from "./SnoozePresetsSettings";
 import { WorktreeCleanupSettings, StorageRetentionSettings } from "./StorageCleanupSettings";
@@ -232,6 +231,7 @@ export function SettingsEnvironmentMaintenanceRouteScreen() {
 function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const gt = useGT();
   const m = useMessages();
+  const translator = useMobileInterfaceTranslator();
   const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
@@ -476,7 +476,32 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
                 </SettingsSection>
+                <BrowserSearchSettings />
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {!projectSelected ? (
+                  <SnoozePresetsSettings
+                    key={`${targetsKey}:${JSON.stringify(reference.settings.snoozePresets)}`}
+                    presets={reference.settings.snoozePresets}
+                    disabled={disabledFor("snoozePresets")}
+                    onSave={(snoozePresets) => write({ snoozePresets })}
+                  />
+                ) : null}
+                <SettingsTextFieldSection
+                  key={targetsKey}
+                  title={translator.message("mobile.ui.threadTitles")}
+                  footer={
+                    managed("threadTitleInstructions") ??
+                    translator.message("mobile.ui.threadTitleInstructionsDescription")
+                  }
+                  label={translator.message("mobile.ui.threadTitleInstructions")}
+                  placeholder={translator.message("mobile.ui.threadTitleInstructionsPlaceholder")}
+                  mixedPlaceholder={translator.message(
+                    "mobile.ui.mixedEnterInstructionsForAllSelectedTargets",
+                  )}
+                  value={uniform("threadTitleInstructions")}
+                  disabled={disabledFor("threadTitleInstructions")}
+                  onCommit={(threadTitleInstructions) => write({ threadTitleInstructions })}
+                />
               </>
             ) : null}
 
@@ -502,6 +527,33 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
                   />
                 </SettingsSection>
+                <SettingsSection title={translator.message("mobile.projects.merge.title")}>
+                  <ProjectSettingsSelect
+                    label={translator.message("mobile.projects.merge.title")}
+                    value={
+                      isMixed("pullRequestMergeMethod")
+                        ? null
+                        : (reference.settings.pullRequestMergeMethod ?? "last")
+                    }
+                    options={(["last", "merge", "squash", "rebase"] as const).map((value) => ({
+                      value,
+                      label: translator.message(`mobile.projects.merge.${value}`),
+                    }))}
+                    disabled={disabledFor("pullRequestMergeMethod")}
+                    onChange={(value) =>
+                      write({ pullRequestMergeMethod: value === "last" ? null : value })
+                    }
+                  />
+                </SettingsSection>
+                <SourceControlWritingSettings
+                  key={targetsKey}
+                  targets={displayTargets}
+                  projectSelected={projectSelected}
+                  pending={pendingWrites > 0}
+                  disabledFor={disabledFor}
+                  managed={managed}
+                  write={write}
+                />
                 <SettingsSection title={gt`Default branch`}>
                   <SettingsSwitchRow
                     icon="arrow.down.circle"
@@ -581,6 +633,29 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   }}
                   onChange={write}
                 />
+                <WorktreeCleanupSettings
+                  key={`worktree-cleanup:${targetsKey}`}
+                  targets={displayTargets}
+                  projectSelected={projectSelected}
+                  disabledFor={disabledFor}
+                  writeEach={writeEach}
+                />
+                {!projectSelected ? (
+                  <SettingsTextFieldSection
+                    key={`worktrees-path:${targetsKey}`}
+                    title={translator.message("mobile.projects.cleanup.directory")}
+                    label={translator.message("mobile.projects.cleanup.directory")}
+                    footer={
+                      managed("worktreesDirectory") ??
+                      translator.message("mobile.projects.cleanup.directoryDescription")
+                    }
+                    placeholder=""
+                    mixedPlaceholder={translator.message("git.operation.mixed")}
+                    value={uniform("worktreesDirectory")}
+                    disabled={disabledFor("worktreesDirectory")}
+                    onCommit={(worktreesDirectory) => write({ worktreesDirectory })}
+                  />
+                ) : null}
               </>
             ) : null}
 
@@ -610,6 +685,50 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       />
                     ))}
                   </SettingsSection>
+                ) : null}
+                {!projectSelected ? (
+                  <SettingsSection
+                    title={translator.message("settings.general.backgroundActivity")}
+                    footer={managed("backgroundActivity")}
+                    trailing={
+                      pendingWrites === 0 &&
+                      uniformBackgroundActivityProfile(displayTargets) === null ? (
+                        <MixedValuesLabel projectSelected={false} />
+                      ) : null
+                    }
+                  >
+                    {BACKGROUND_PROFILES.map(([profile, label, description], index) => (
+                      <SettingsChoiceRow
+                        key={profile}
+                        label={translator.message(label)}
+                        description={translator.message(description)}
+                        selected={uniformBackgroundActivityProfile(displayTargets) === profile}
+                        separated={index > 0}
+                        disabled={disabledFor("backgroundActivity")}
+                        onPress={() =>
+                          writeEach((settings) =>
+                            buildBackgroundActivityProfilePatch(settings, profile),
+                          )
+                        }
+                      />
+                    ))}
+                  </SettingsSection>
+                ) : null}
+                {!projectSelected ? (
+                  <>
+                    <BackgroundActivityOverrides
+                      key={targetsKey}
+                      targets={displayTargets}
+                      disabledFor={disabledFor}
+                      writeEach={writeEach}
+                    />
+                    <StorageRetentionSettings
+                      key={targetsKey}
+                      targets={displayTargets}
+                      disabledFor={disabledFor}
+                      write={write}
+                    />
+                  </>
                 ) : null}
                 <SettingsSection title={gt`Updates`}>
                   <SettingsSwitchRow

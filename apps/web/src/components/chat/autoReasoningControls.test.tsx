@@ -100,7 +100,7 @@ describe("Auto reasoning controls", () => {
         renderer = create(
           <TraitsMenuContent
             {...input}
-            planModeEnabled
+            includePlanAgent
             onModelOptionsChange={onModelOptionsChange}
           />,
         );

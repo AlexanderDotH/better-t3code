@@ -60,7 +60,15 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
     const resolved = yield* registry.resolve(token);
     expect(resolved?.thread.threadId).toBe(threadId);
     expect(resolved?.capabilities).toEqual(
-      new Set(["preview", "orchestration", "worktree", "pull-requests", "issues"]),
+      new Set([
+        "preview",
+        "orchestration",
+        "worktree",
+        "pull-requests",
+        "issues",
+        "workspace",
+        "coordination",
+      ]),
     );
 
     yield* registry.revokeThread(threadId);
@@ -75,11 +83,13 @@ it.effect("always grants pull-requests and gates browser and device access indep
     const registry = yield* makeRegistry(() => 1_000);
     const withPreview = yield* registry.issue({
       threadId: ThreadId.make("thread-preview"),
+      coordinationEnabled: false,
       providerInstanceId: ProviderInstanceId.make("codex"),
       capabilities: new Set(["preview"]),
     });
     const withoutPreview = yield* registry.issue({
       threadId: ThreadId.make("thread-no-preview"),
+      coordinationEnabled: false,
       providerInstanceId: ProviderInstanceId.make("codex"),
       capabilities: new Set(),
     });
@@ -153,7 +163,14 @@ it.effect("gives vault threads a script token that only reaches the vault read r
     expect(script?.capabilities).toEqual(new Set(["vault-script"]));
 
     yield* registry.bindDeepPlan(threadId, undefined, { workspaceWriteEnabled: true });
-    expect((yield* registry.resolve(scriptToken, "vault-script"))?.capabilities).toEqual(new Set(["vault-script"]));
+    expect((yield* registry.resolve(scriptToken, "vault-script"))?.capabilities).toEqual(
+      new Set(["vault-script"]),
+    );
+
+    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "chat" });
+    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();
+    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "default" });
+    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeDefined();
 
     yield* registry.revokeProviderSession(issued.config.providerSessionId);
     expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();

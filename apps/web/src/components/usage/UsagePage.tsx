@@ -665,7 +665,7 @@ function UsageOverview({
   const gt = useGT();
   const locale = useLocale();
   const m = useMessages();
-  const [breakdown, setBreakdown] = useState<"model" | "time">("model");
+  const [breakdown, setBreakdown] = useState<"model" | "project" | "time">("model");
   const shownHourly = shownWindow.resolution === "hour";
   const loading = usageLoading(showingKept, selectedEnvironments, refreshingUsage, hiddenProviders);
   // Copy the primitive; JSX reads of loading.partial would merge all derivations into one compiler cache
@@ -709,25 +709,37 @@ function UsageOverview({
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-xs text-muted-foreground">Inference speed</span>
+        <span className="text-xs text-muted-foreground">
+          <T>Inference speed</T>
+        </span>
         <Select
           value={speed ?? "all"}
           onValueChange={(value) =>
             onSelectSpeed(UsageSpeed.literals.find((option) => option === value))
           }
         >
-          <SelectTrigger aria-label="Inference speed" size="compact" className="w-auto">
+          <SelectTrigger aria-label={gt`Inference speed`} size="compact" className="w-auto">
             <SelectValue />
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            <SelectItem value="all">All speeds</SelectItem>
-            <SelectItem value="standard">Normal</SelectItem>
-            <SelectItem value="fast">Fast</SelectItem>
-            <SelectItem value="ultrafast">Ultrafast</SelectItem>
+            <SelectItem value="all">
+              <T>All speeds</T>
+            </SelectItem>
+            <SelectItem value="standard">
+              <T context="inference speed">Normal</T>
+            </SelectItem>
+            <SelectItem value="fast">
+              <T context="inference speed">Fast</T>
+            </SelectItem>
+            <SelectItem value="ultrafast">
+              <T context="inference speed">Ultrafast</T>
+            </SelectItem>
           </SelectPopup>
         </Select>
         {speed !== undefined && merged.hasUnknownSpeed ? (
-          <p className="text-xs text-muted-foreground">Some usage has no recorded speed.</p>
+          <p className="text-xs text-muted-foreground">
+            <T>Some usage has no recorded speed.</T>
+          </p>
         ) : null}
       </div>
       {sourceMessages.map((message) => (
@@ -966,6 +978,7 @@ function UsageOverview({
             {(
               [
                 { value: "model", label: gt`Model` },
+                { value: "project", label: gt`Project` },
                 { value: "time", label: shownHourly ? gt`Hour` : gt`Day` },
               ] as const
             ).map((option) => (

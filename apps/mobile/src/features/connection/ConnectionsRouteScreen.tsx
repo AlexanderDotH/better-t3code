@@ -1,3 +1,4 @@
+import { useEnvironmentRecoveryNavigation } from "./useEnvironmentRecoveryNavigation";
 import { T, useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 
@@ -90,6 +91,8 @@ export function ConnectionsRouteScreen() {
                 onDraftUrlChange={handleDraftUrlChange}
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
+                onPairAgain={recovery.onPairAgain}
+                onSignIn={recovery.onSignIn}
                 onRemove={onRemoveEnvironmentPress}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}
@@ -116,6 +119,8 @@ export function ConnectionsRouteScreen() {
                 onDraftUrlChange={handleDraftUrlChange}
                 onToggle={handleToggle}
                 onReconnect={onReconnectEnvironment}
+                onPairAgain={recovery.onPairAgain}
+                onSignIn={recovery.onSignIn}
                 onRemove={onRemoveEnvironmentPress}
                 onSetEnabled={onSetEnvironmentEnabled}
                 onSetPinned={onSetEnvironmentPinned}

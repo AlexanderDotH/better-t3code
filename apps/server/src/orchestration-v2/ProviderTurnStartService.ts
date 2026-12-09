@@ -1504,25 +1504,29 @@ export const layer: Layer.Layer<
       });
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const slashCommand = isSlashCommandMessage(providerMessage);
+      const preparedMessage = {
+        ...providerMessage,
+        text: turnPrompt?.text ?? providerMessage.text,
+      };
+      const slashCommand = isSlashCommandMessage(preparedMessage);
+      const providerCommand = isProviderCommand(preparedMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
-      const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      const goalCommand = goalDriver && parseGoalCommand(preparedMessage) !== null;
       const messageText = withMessageSenderNote(providerMessage, turnPrompt?.text ?? projectedText);
       const composedText =
-        slashCommand || isProviderCommand(providerMessage)
+        slashCommand || providerCommand
           ? messageText
           : [run.additionalContext, run.fetchContext, turnPrompt?.projectContext, messageText]
               .filter((text) => text !== undefined && text.length > 0)
               .join("\n\n");
       const userText =
-        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+        run.outputSchema === undefined || goalCommand || providerCommand
           ? composedText
           : `${composedText}\n\n${outputInstructions(run.outputSchema)}`;
-      const memoryContext =
-        slashCommand || isProviderCommand(providerMessage) ? undefined : turnPrompt?.memory;
+      const memoryContext = slashCommand || providerCommand ? undefined : turnPrompt?.memory;
       const withMemory = (text: string, nativeThreadHasTurns: boolean) =>
         nativeThreadHasTurns || memoryContext === undefined ? text : `${memoryContext}\n\n${text}`;
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.

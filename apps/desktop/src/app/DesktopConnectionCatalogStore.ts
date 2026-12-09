@@ -597,11 +597,14 @@ export const make = Effect.gen(function* () {
       if (!(yield* encryptionAvailable)) return false;
       if (expected !== undefined) {
         const current = yield* readCatalog.pipe(
-          Effect.mapError((cause) => new DesktopConnectionCatalogStoreWriteError({
-            operation: "read-current-catalog",
-            path: catalogPath,
-            cause,
-          })),
+          Effect.mapError(
+            (cause) =>
+              new DesktopConnectionCatalogStoreWriteError({
+                operation: "read-current-catalog",
+                path: catalogPath,
+                cause,
+              }),
+          ),
         );
         if (Option.getOrNull(current) !== Option.getOrNull(expected)) {
           yield* Cache.invalidate(catalogCache, undefined);

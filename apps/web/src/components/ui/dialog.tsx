@@ -120,7 +120,7 @@ function DialogPopup({
   showCloseButton?: boolean;
   closeButtonSize?: ButtonSize;
   bottomStickOnMobile?: boolean;
-  variant?: "default" | "media";
+  variant?: "default" | "media" | "panel";
   mediaControlsPlacement?: "inside" | "outside";
 }) {
   const gt = useGT();
@@ -132,7 +132,8 @@ function DialogPopup({
         className={cn(
           variant === "media" ? DIALOG_MEDIA_POPUP_CLASS : DIALOG_POPUP_CLASS,
           "row-start-2 text-popover-foreground",
-          variant === "default" && "max-h-full max-w-lg",
+          variant !== "media" && "max-h-full max-w-lg",
+          variant === "panel" && "bg-background shadow-2xl/20",
           bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
           className,
         )}
@@ -233,7 +234,11 @@ function DialogTitle({
 }: DialogPrimitive.Title.Props & { size?: "default" | "sm" }) {
   return (
     <DialogPrimitive.Title
-      className={cn("wrap-anywhere font-semibold text-xl leading-snug", className)}
+      className={cn(
+        "wrap-anywhere font-semibold leading-snug",
+        size === "sm" ? "text-base" : "text-xl",
+        className,
+      )}
       data-slot="dialog-title"
       {...props}
     />

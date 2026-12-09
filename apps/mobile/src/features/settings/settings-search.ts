@@ -285,7 +285,12 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`terms`,
     msg({ context: "settings search keyword" })`open source licenses`,
   ],
-} satisfies Partial<Record<SettingsPageTarget | "account", readonly (string | Msg)[]>>;
+} satisfies Partial<
+  Record<
+    SettingsPageTarget | "account" | `SettingsBetterT3Category:${BetterT3SettingsCategoryId}`,
+    readonly (string | Msg)[]
+  >
+>;
 const termsById: ReadonlyMap<string, readonly (string | Msg)[]> = new Map(
   Object.entries(SETTINGS_SEARCH_TERMS),
 );

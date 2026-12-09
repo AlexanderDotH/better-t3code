@@ -65,6 +65,14 @@ export function useAvailableSettingsSearchItems() {
         environment.serverConfig !== null &&
         environment.serverConfig.managedPolicy?.limits?.providers?.allowedDrivers === undefined,
     ) === true;
+  const hasCursorKeychainEnvironment =
+    environments.some(
+      (environment) =>
+        isProviderSettingsEnvironmentAvailable({
+          connectionPhase: environment.connection.phase,
+          hasServerConfig: environment.serverConfig !== null,
+        }) && environment.serverConfig?.environment.platform?.os === "darwin",
+    ) === true;
   const hasSecretProvidersEnvironment = useHasSecretProvidersEnvironment();
   const hasMcpGatewayEnvironment = useHasMcpGatewayEnvironment();
   const hasThreadAutoSettlement =
@@ -100,6 +108,7 @@ export function useAvailableSettingsSearchItems() {
     hasFastWorktreeCheckoutEnvironment,
     hasAgentFeedbackEnvironment,
     hasTextGeneratorsEnvironment,
+    hasCursorKeychainEnvironment,
     hasPrimaryEnvironment: primaryEnvironmentId !== null,
     hasSecretProvidersEnvironment,
     hasMcpGatewayEnvironment,

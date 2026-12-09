@@ -6,7 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import { DEFAULT_CLIENT_SETTINGS, type DesktopUpdateCheckResult, type DesktopUpdateState } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopUpdateCheckResult,
+  type DesktopUpdateState,
+} from "@t3tools/contracts";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -173,14 +177,23 @@ const configureMenu = (
         Layer.provideMerge(layerDesktopUpdates(services)),
         Layer.provideMerge(layerElectronDialog(services)),
         Layer.provideMerge(layerElectronApp),
-        Layer.provideMerge(DesktopClientSettings.layerTest(Option.some({
-          ...DEFAULT_CLIENT_SETTINGS,
-          language: services.language ?? "en",
-        }))),
-        Layer.provideMerge(Layer.succeed(DesktopCredentialMigration.DesktopCredentialMigration, services.migration ?? {
-          pending: Effect.succeed(false),
-          run: Effect.die("unexpected credential migration"),
-        })),
+        Layer.provideMerge(
+          DesktopClientSettings.layerTest(
+            Option.some({
+              ...DEFAULT_CLIENT_SETTINGS,
+              language: services.language ?? "en",
+            }),
+          ),
+        ),
+        Layer.provideMerge(
+          Layer.succeed(
+            DesktopCredentialMigration.DesktopCredentialMigration,
+            services.migration ?? {
+              pending: Effect.succeed(false),
+              run: Effect.die("unexpected credential migration"),
+            },
+          ),
+        ),
         Layer.provideMerge(
           DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
             Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
@@ -270,13 +283,18 @@ describe("DesktopApplicationMenu", () => {
         const applicationMenuTemplate =
           yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
         const imported = yield* Deferred.make<void>();
-        yield* configureMenu(selectedAction, applicationMenuTemplate, { platform: "darwin" }, {
-          language: "de",
-          migration: {
-            pending: Effect.succeed(true),
-            run: Deferred.succeed(imported, undefined).pipe(Effect.asVoid),
+        yield* configureMenu(
+          selectedAction,
+          applicationMenuTemplate,
+          { platform: "darwin" },
+          {
+            language: "de",
+            migration: {
+              pending: Effect.succeed(true),
+              run: Deferred.succeed(imported, undefined).pipe(Effect.asVoid),
+            },
           },
-        });
+        );
         const template = yield* Deferred.await(applicationMenuTemplate);
         const appMenu = template.find((item) => item.label === "Better T3 Code (Alpha)");
         assert.isDefined(appMenu);
@@ -296,7 +314,6 @@ describe("DesktopApplicationMenu", () => {
         yield* Deferred.await(imported);
       }),
   );
-
 
   it.effect.each(["linux"] as const)(
     "leaves the %s accelerator to Chromium instead of injecting a paste",

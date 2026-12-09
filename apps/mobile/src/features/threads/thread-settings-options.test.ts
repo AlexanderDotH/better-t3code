@@ -4,7 +4,8 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import {
   ProviderInstanceId,
-  type ManagedPolicySummary,
+  ProviderDriverKind,
+  T3_AUTO_REASONING_OPTION_ID,
   type ProviderOptionDescriptor,
   type RuntimeMode,
 } from "@t3tools/contracts";
@@ -17,9 +18,9 @@ import {
 } from "../../lib/providerOptions";
 import {
   RUNTIME_MODE_CHOICES,
-  resolveNewThreadRuntimeMode,
+  threadReasoningChoices,
+  applyThreadOptionChoice,
   runtimeModeChoicesForBoth,
-  withManagedRuntimeModeLimits,
 } from "./thread-settings-options";
 
 const effortDescriptor: Extract<ProviderOptionDescriptor, { type: "select" }> = {

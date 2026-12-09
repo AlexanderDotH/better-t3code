@@ -9,7 +9,6 @@ import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function ComposerFeedback({
   submission,

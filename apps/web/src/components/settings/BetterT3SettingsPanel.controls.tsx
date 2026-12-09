@@ -281,11 +281,13 @@ function BetterT3ModelSelectionControl(props: {
             ? {
                 fallbackToFirstModel: false,
                 placeholder: props.translate("settings.betterT3.value.chooseModel"),
-                ...(unavailableModel
-                  ? {
-                      triggerLabel: `${displayedSelection.model} · ${props.translate("settings.betterT3.value.unavailable")}`,
-                    }
-                  : {}),
+                ...(displayedSelection === null
+                  ? { triggerLabel: props.translate("settings.betterT3.value.chooseModel") }
+                  : unavailableModel
+                    ? {
+                        triggerLabel: `${displayedSelection.model} · ${props.translate("settings.betterT3.value.unavailable")}`,
+                      }
+                    : {}),
               }
             : {})}
           onInstanceModelChange={(instanceId, model) =>

@@ -1,9 +1,6 @@
-import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
-
-const translator = createInterfaceTranslator({ language: "en", locale: "en-US" });
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -33,16 +30,13 @@ describe("buildThreadActionMenuItems", () => {
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
-      const items = buildThreadActionMenuItems(
-        {
-          ...baseState,
-          canOperate: false,
-          isPinned: reversed,
-          isSettled: reversed,
-          isSnoozed: reversed,
-        },
-        translator,
-      );
+      const items = buildThreadActionMenuItems({
+        ...baseState,
+        canOperate: false,
+        isPinned: reversed,
+        isSettled: reversed,
+        isSnoozed: reversed,
+      });
       const expected = reversed
         ? [
             "unpin",

@@ -185,6 +185,13 @@ vi.mock("../features/sharing/incoming-share-storage", () => ({
 import type { DraftComposerAttachment } from "../lib/composerImages";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { appAtomRegistry } from "./atom-registry";
+import {
+  composerPromptHistory,
+  deleteComposerStash,
+  listComposerStashes,
+  restoreComposerStashState,
+  stashComposerDraftState,
+} from "./composer-library";
 import { moveQuestionAttachmentsToThread } from "./question-attachment-preparation";
 import { threadOutboxManager } from "./thread-outbox";
 import {
@@ -219,6 +226,7 @@ import {
   resetComposerDraftsLoadState,
   restoreCloudComposerDrafts,
   retargetNewTaskDraft,
+  setComposerDraftMessageReply,
   setComposerDraftText,
   cutComposerDraftImageIds,
   insertComposerDraftContext,
@@ -267,6 +275,122 @@ afterEach(() => {
   composerAttachmentCleanupMocks.releaseUploads.mockResolvedValue(undefined);
   incomingShareStorageMocks.load.mockReset();
   incomingShareStorageMocks.load.mockResolvedValue([]);
+});
+
+function contextDraft(start: number, count: number): ComposerDraft {
+  const records = Array.from({ length: count }, (_, index) => ({
+    version: 1 as const,
+    contextId: ComposerContextId.make(`skill-${start + index}`),
+    kind: "skill" as const,
+    label: "Skill",
+    name: "skill",
+  }));
+  return {
+    text: records.map((record) => `[Skill](t3-context://v1/skill/${record.contextId})`).join(" "),
+    context: { version: 1, records },
+    attachments: [],
+  };
+}
+
+describe("composer stash and prompt history", () => {
+  it("persists a complete draft and swaps the current draft on restore", () => {
+    const key = "env:thread";
+    const draft = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: {
+        [key]: {
+          ...contextDraft(0, 1),
+          attachments: [
+            {
+              type: "file",
+              id: "file",
+              name: "notes.md",
+              mimeType: "text/markdown",
+              sizeBytes: 10,
+              fileUri: "file:///notes.md",
+            },
+          ],
+          additionalModelSelections: [
+            { instanceId: ProviderInstanceId.make("codex"), model: "second-model" },
+          ],
+        },
+      },
+    }).drafts[key]!;
+    const stashed = stashComposerDraftState({ [key]: draft }, key, "stash", 100)!;
+    const saved = listComposerStashes(stashed, key)[0]!;
+    expect(stashed[key]?.text ?? "").toBe("");
+    expect(saved.draft).toEqual(draft);
+    const reloaded = decodePersistedComposerState({ schemaVersion: 1, drafts: stashed }).drafts;
+    expect(reloaded[saved.key]).toEqual(draft);
+    const replacement = { text: "new draft", attachments: [] };
+    const restored = restoreComposerStashState(
+      { ...reloaded, [key]: replacement },
+      key,
+      saved.key,
+    )!;
+    expect(restored[key]).toEqual(draft);
+    expect(restored[saved.key]).toEqual(replacement);
+    expect(restoreComposerStashState(restored, "other:thread", saved.key)).toBeNull();
+    expect(stashComposerDraftState({}, key, "empty", 200)).toBeNull();
+  });
+
+  it("keeps new-task stashes scoped to their environment and deletes only the selected stash", () => {
+    const key = "new-task:draft";
+    const project = {
+      environmentId: EnvironmentId.make("env"),
+      projectId: ProjectId.make("project"),
+      createdAt: "2026-11-11T00:00:00.000Z",
+    };
+    const stashed = stashComposerDraftState(
+      { [key]: { text: "unsent", attachments: [], project } },
+      key,
+      "stash",
+      100,
+    )!;
+    const saved = listComposerStashes(stashed, key)[0]!;
+    expect(saved.key.startsWith("env:")).toBe(true);
+    expect(findNewTaskDraftKeys(stashed, project)).not.toContain(saved.key);
+    expect(stashed[key]?.project).toEqual(project);
+    expect(listComposerStashes(stashed, "env:another-thread")[0]?.key).toBe(saved.key);
+    const otherProject = { ...project, projectId: ProjectId.make("other-project") };
+    const restored = restoreComposerStashState(
+      { ...stashed, "new-task:other": { text: "", attachments: [], project: otherProject } },
+      "new-task:other",
+      saved.key,
+      project.environmentId,
+    );
+    expect(restored?.["new-task:other"]).toMatchObject({ text: "unsent", project: otherProject });
+    const primary = { instanceId: ProviderInstanceId.make("codex"), model: "primary" };
+    const emptyDraft = {
+      text: "",
+      attachments: [],
+      project,
+      modelSelection: primary,
+      additionalModelSelections: [{ ...primary, model: "other" }],
+    };
+    expect(
+      decodePersistedComposerState({ schemaVersion: 1, drafts: { [key]: emptyDraft } }).drafts[key]
+        ?.modelSelection,
+    ).toEqual(primary);
+    appAtomRegistry.set(composerDraftsAtom, stashed);
+    deleteComposerStash("other:thread", saved.key);
+    expect(appAtomRegistry.get(composerDraftsAtom)[saved.key]).toBeDefined();
+    deleteComposerStash(key, saved.key);
+    expect(appAtomRegistry.get(composerDraftsAtom)[saved.key]).toBeUndefined();
+  });
+
+  it("recalls durable user prompts newest first without duplicate prompts or operational commands", () => {
+    expect(
+      composerPromptHistory([
+        { role: "user", text: " first " },
+        { role: "assistant", text: "answer" },
+        { role: "user", text: "/compact" },
+        { role: "user", text: "second" },
+        { role: "user", text: "first" },
+        { role: "user", text: " " },
+      ]),
+    ).toEqual(["first", "second"]);
+  });
 });
 
 function modelReconciliationHarness(
@@ -367,6 +491,37 @@ function modelReconciliationHarness(
 }
 
 describe("mobile composer drafts", () => {
+  it("persists reply-only drafts and preserves typed text when changing or cancelling the source", () => {
+    const key = "environment:thread";
+    const reference = {
+      messageId: MessageId.make("source"),
+      role: "assistant" as const,
+      text: "Original answer",
+    };
+    const firstReply = { replyTo: reference, replyTopicId: SubagentId.make("topic-one") };
+    setComposerDraftMessageReply(key, firstReply);
+    const restored = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [key]: getComposerDraftSnapshot(key) },
+    });
+    expect(restored.drafts[key]?.messageReply).toEqual(firstReply);
+    setComposerDraftText(key, "Keep this draft");
+    setComposerDraftMessageReply(key, {
+      replyTo: { ...reference, messageId: MessageId.make("other-source") },
+      replyTopicId: SubagentId.make("topic-two"),
+    });
+    expect(getComposerDraftSnapshot(key).text).toBe("Keep this draft");
+    setComposerDraftMessageReply(key, undefined);
+    expect(getComposerDraftSnapshot(key)).toMatchObject({
+      text: "Keep this draft",
+      messageReply: undefined,
+    });
+    setComposerDraftMessageReply(key, firstReply);
+    expect(clearComposerDraftContentState({ [key]: getComposerDraftSnapshot(key) }, key)).toEqual(
+      {},
+    );
+  });
+
   it.each([false])(
     "restores visible file chips from legacy drafts (archived: %s)",
     async (archived) => {
@@ -861,6 +1016,64 @@ describe("mobile composer drafts", () => {
     expect(clearComposerDraftContentState(restored, draftKey)[draftKey]?.context).toBeUndefined();
     setComposerDraftText(draftKey, "Fix next");
     expect(getComposerDraftSnapshot(draftKey).context).toBeUndefined();
+  });
+
+  it("persists ambiguous voice references with the visible draft and removes them with their chip", async () => {
+    const draftKey = "environment-1:thread-1";
+    setComposerDraftText(draftKey, voicePrompt, [voiceReference]);
+    await flushComposerDrafts();
+    const restored = decodePersistedComposerState(JSON.parse(composerDraftFileMocks.getDocument()));
+    expect(restored.drafts[draftKey]?.text).toBe(voicePrompt);
+    expect(restored.drafts[draftKey]?.voiceFileReferences).toEqual([voiceReference]);
+    setComposerDraftText(draftKey, "Do not change the API.");
+    expect(getComposerDraftSnapshot(draftKey).voiceFileReferences).toBeUndefined();
+  });
+
+  it("recovers hidden candidates when editing a queued message and resends every alternative", () => {
+    const draftKey = "environment-1:thread-1";
+    const outgoing = appendVoiceFileContext(voicePrompt, [voiceReference]);
+    setComposerDraftText(draftKey, outgoing);
+    const restored = getComposerDraftSnapshot(draftKey);
+    expect(restored.text).toBe(voicePrompt);
+    expect(restored.text).not.toContain("voice_file_context");
+    expect(restored.voiceFileReferences).toEqual([voiceReference]);
+    const resent = appendVoiceFileContext(restored.text, restored.voiceFileReferences ?? []);
+    expect(extractVoiceFileContext(resent)).toEqual({
+      text: voicePrompt,
+      references: [voiceReference],
+    });
+  });
+
+  it("merges a failed send without exposing its context or losing existing draft text", () => {
+    const draftKey = "environment-1:thread-1";
+    const restored = mergeComposerDraftContentState({ [draftKey]: DRAFT }, draftKey, {
+      text: appendVoiceFileContext(voicePrompt, [voiceReference]),
+      attachments: [],
+    });
+    expect(restored[draftKey]?.text).toBe(`hello\n\n${voicePrompt}`);
+    expect(restored[draftKey]?.voiceFileReferences).toEqual([voiceReference]);
+    const cleared = clearComposerDraftContentState(restored, draftKey);
+    expect(cleared[draftKey]).toBeUndefined();
+  });
+
+  it("recovers native context chips and dictated file alternatives in one failed draft", () => {
+    const draftKey = "environment-1:thread-1";
+    const nativeContext = contextDraft(1, 1);
+    const restored = mergeComposerDraftContentState({ [draftKey]: nativeContext }, draftKey, {
+      text: appendVoiceFileContext(voicePrompt, [voiceReference]),
+      attachments: [],
+    });
+    expect(restored[draftKey]?.text).toBe(`${nativeContext.text}\n\n${voicePrompt}`);
+    expect(restored[draftKey]?.context).toEqual(nativeContext.context);
+    expect(restored[draftKey]?.voiceFileReferences).toEqual([voiceReference]);
+    expect(decodePersistedComposerState({ schemaVersion: 1, drafts: restored }).drafts).toEqual(
+      restored,
+    );
+  });
+
+  it("keeps backward-compatible drafts readable without reference metadata", () => {
+    const restored = decodePersistedComposerState({ schemaVersion: 1, drafts: { old: DRAFT } });
+    expect(restored.drafts.old).toEqual(DRAFT);
   });
 
   it("reopens persisted reply and planning drafts without dropping their selected mode", () => {
@@ -1494,6 +1707,59 @@ describe("mobile composer drafts", () => {
     });
     retargetNewTaskDraft(key, to);
     expect(getComposerDraftSnapshot(key).workspaceSelection).toBeUndefined();
+  });
+
+  it("initializes an independent task with configuration alone and preserves invested choices", () => {
+    const project = {
+      environmentId: EnvironmentId.make("environment-1"),
+      projectId: ProjectId.make("project-1"),
+    };
+    const source = {
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex-work"),
+        model: "gpt-test",
+        options: [
+          { id: "reasoningEffort", value: "xhigh" },
+          { id: "serviceTier", value: "priority" },
+          { id: "contextWindow", value: "1m" },
+        ],
+      },
+      runtimeMode: "approval-required" as const,
+      composerMode: "deep-plan" as const,
+      text: "Another task's prompt",
+      attachments: [{ id: "source-attachment" }],
+      context: { records: [{ label: "Another task's context" }] },
+      deepPlanSourceRefs: [{ environmentId: "other-environment", projectId: "other-project" }],
+      session: { providerSessionId: "source-session" },
+      workspaceSelection: { mode: "worktree", branch: "source-branch" },
+    };
+    const investedKey = createNewTaskDraft(project);
+    setComposerDraftText(investedKey, "My existing draft");
+    initializeNewTaskDraftChatSettings(investedKey, source);
+    const freshKey = createNewTaskDraft(project);
+    initializeNewTaskDraftChatSettings(freshKey, source);
+
+    expect(freshKey).not.toBe(investedKey);
+    expect(getComposerDraftSnapshot(freshKey)).toEqual({
+      text: "",
+      attachments: [],
+      project: expect.objectContaining(project),
+      modelSelection: source.modelSelection,
+      runtimeMode: source.runtimeMode,
+      composerMode: source.composerMode,
+      interactionMode: "plan",
+    });
+    initializeNewTaskDraftChatSettings(investedKey, {
+      modelSelection: { instanceId: ProviderInstanceId.make("claude"), model: "different-model" },
+      runtimeMode: "full-access",
+      composerMode: "default",
+    });
+    expect(getComposerDraftSnapshot(investedKey)).toMatchObject({
+      text: "My existing draft",
+      modelSelection: source.modelSelection,
+      runtimeMode: source.runtimeMode,
+      composerMode: source.composerMode,
+    });
   });
 
   it("flush waits for pending hydration instead of clobbering disk", async () => {

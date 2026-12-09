@@ -204,6 +204,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
 
   const session = useRetainedVoiceInputSession({
     assemblyAi,
+    assemblyAiEnvironmentId: assemblyAi ? input.environmentId : undefined,
     prepared,
     grantId,
     onDevice,
@@ -518,7 +519,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   });
 
   const destinationReady =
-    assemblyAi || (grantId === null
+    assemblyAi ||
+    (grantId === null
       ? Boolean(destination.offerFirstRunSetup) && input.offerSetup !== false
       : onDevice ||
         (prepared !== null &&

@@ -26,7 +26,11 @@ export function recordedMigrationLedgers(databasePath: string): MigrationLedgers
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
     );
     const ledgers: MigrationLedgers = {};
-    for (const table of [upstreamMigrationTable, forkMigrationTable, legacyMigrationTable]) {
+    for (const table of [
+      upstreamMigrationTable,
+      forkMigrationTable,
+      legacyMigrationTable,
+    ] as const) {
       if (tableExists.get(table) === undefined) continue;
       ledgers[table] = db
         .prepare(`SELECT migration_id, name FROM ${table} ORDER BY migration_id`)

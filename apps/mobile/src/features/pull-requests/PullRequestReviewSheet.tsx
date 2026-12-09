@@ -27,7 +27,6 @@ import { usePullRequestCompletions } from "./usePullRequestCompletions";
 import { m as resolveMessage } from "../../i18n/messages";
 
 function useActionSubmission(params: PullRequestParams) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   const refreshDetail = useAtomRefresh(composerPullRequests.detail(pullRequestTarget(params)));

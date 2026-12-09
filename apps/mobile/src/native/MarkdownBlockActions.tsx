@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../components/ui/AppText";
@@ -14,6 +14,7 @@ export function MarkdownTableActions(props: {
   readonly markdown: string;
   readonly csv: string;
   readonly textProps: SelectableMarkdownTextProps;
+  readonly children: ReactNode;
 }) {
   const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
@@ -23,7 +24,6 @@ export function MarkdownTableActions(props: {
     { id: "markdown", title: translator.message("mobile.timeline.copyMarkdown") },
     { id: "csv", title: translator.message("mobile.timeline.copyCsv") },
   ];
-  const table = <MobileEnrichedMarkdownText {...props.textProps} markdown={props.markdown} />;
   return (
     <View className="my-2 min-w-0">
       <View className="flex-row justify-end">
@@ -45,7 +45,7 @@ export function MarkdownTableActions(props: {
           </Pressable>
         </Menu>
       </View>
-      {table}
+      {props.children}
       {expanded ? (
         <Modal
           animationType="slide"
@@ -85,7 +85,7 @@ export function MarkdownTableActions(props: {
               </Pressable>
             </View>
             <NativeScrollView contentContainerStyle={{ padding: 16 }}>
-              <MobileEnrichedMarkdownText {...props.textProps} markdown={props.markdown} />
+              <MobileEnrichedMarkdownText {...props.textProps} />
             </NativeScrollView>
           </View>
         </Modal>
@@ -95,9 +95,9 @@ export function MarkdownTableActions(props: {
 }
 
 export function MarkdownTerminalAction(props: {
-  readonly markdown: string;
   readonly command: string;
   readonly textProps: SelectableMarkdownTextProps;
+  readonly children: ReactNode;
 }) {
   const translator = useMobileInterfaceTranslator();
   return (
@@ -113,7 +113,7 @@ export function MarkdownTerminalAction(props: {
           {translator.message("mobile.timeline.runTerminal")}
         </AppText>
       </Pressable>
-      <MobileEnrichedMarkdownText {...props.textProps} markdown={props.markdown} />
+      {props.children}
     </View>
   );
 }

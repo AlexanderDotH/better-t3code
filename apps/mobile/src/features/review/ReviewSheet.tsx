@@ -1,3 +1,10 @@
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { updateMobilePreferencesAtom } from "../../state/preferences";
+import { reviewDiffPreferences } from "./review-preferences";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
+import { useWindowDimensions } from "react-native";
+import { useEffect } from "react";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { useAtomValue, useAtomSet } from "@effect/atom-react";
@@ -41,7 +48,7 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
-import { useReviewCacheForThread, updateReviewExpandedFileIds } from "./reviewState";
+import { useReviewCacheForThread } from "./reviewState";
 import {
   isNativeReviewDiffDrawEvent,
   type NativeReviewDiffViewHandle,
@@ -49,6 +56,7 @@ import {
 } from "../diffs/nativeReviewDiffSurface";
 import { NATIVE_REVIEW_DIFF_CONTENT_WIDTH } from "./nativeReviewDiffAdapter";
 import { useAppearanceCodeSurface } from "../settings/appearance/useAppearanceCodeSurface";
+import { ReviewDiffList } from "./ReviewDiffList";
 import { useReviewDiffData } from "./useReviewDiffData";
 import { useReviewDiffPrewarming } from "./useReviewDiffPrewarming";
 import { useReviewFileVisibility } from "./reviewFileVisibility";
@@ -198,7 +206,6 @@ const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 const SPLIT_DIFF_MIN_WIDTH = 800;
 
 const ReviewNotice = function ReviewNotice(props: { readonly notice: string }) {
-  const translator = useMobileInterfaceTranslator();
   return (
     <ContentBand tone="warning">
       <Text className="text-xs font-t3-bold uppercase text-warning-foreground">
@@ -418,6 +425,7 @@ type ReviewSheetProps = StaticScreenProps<{
 
 export function ReviewSheet(props: ReviewSheetProps) {
   const gt = useGT();
+  const translator = useMobileInterfaceTranslator();
   const reduceMotion = useReduceMotionEnabled();
   const { nativeReviewDiffStyle } = useAppearanceCodeSurface();
   const { panes } = useWorkspacePaneState();
@@ -437,7 +445,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const [surfaceWidth, setSurfaceWidth] = useState(width);
   const [splitOverride, setSplitOverride] = useState<boolean | null>(null);
   const supportsSplit = surfaceWidth >= SPLIT_DIFF_MIN_WIDTH;
-  const split = supportsSplit && (splitOverride ?? true);
+  const split = supportsSplit && splitOverride === true;
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
@@ -502,6 +510,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
     environmentId,
     cwd: selectedThreadCwd,
     selectedSection,
+    ignoreWhitespace: diffPreferences.diffIgnoreWhitespace,
     draftMessage,
     draftContext,
     repositoryFilter:
@@ -554,7 +563,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
       : undefined,
     collapsedByDefault: diffPreferences.diffFilesCollapsed,
   });
-  const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
+  const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds, setAllExpanded } =
+    fileVisibility;
   const commentSelection = useReviewCommentSelectionController({
     environmentId,
     threadId,
@@ -829,17 +839,17 @@ export function ReviewSheet(props: ReviewSheetProps) {
             onPress: () => {
               const collapse = !diffPreferences.diffFilesCollapsed;
               updatePreferences({ diffFilesCollapsed: collapse });
-              if (reviewCache.threadKey && selectedSection)
-                updateReviewExpandedFileIds(reviewCache.threadKey, selectedSection.id, () =>
-                  collapse ? [] : reviewFiles.map((file) => file.id),
-                );
+              setAllExpanded(!collapse);
             },
           },
         ]}
       />
 
       <ScreenContent>
-        <View className="flex-1 bg-sheet">
+        <View
+          className="flex-1 bg-sheet"
+          onLayout={(event) => setSurfaceWidth(event.nativeEvent.layout.width)}
+        >
           {showConnectionNotice ? (
             <View className="flex-1" style={{ paddingTop: topContentInset }}>
               <EnvironmentConnectionNotice
@@ -856,6 +866,36 @@ export function ReviewSheet(props: ReviewSheetProps) {
                 }
                 resource="review"
                 onRetry={handleRetryEnvironment}
+              />
+            </View>
+          ) : selectedSection && parsedDiff.kind === "files" && split && !allFilesHidden ? (
+            <View
+              className="min-w-0 flex-1"
+              style={listHeader ? { paddingTop: topContentInset } : undefined}
+            >
+              {listHeader}
+              <ReviewDiffList
+                files={parsedDiff.files}
+                data={nativeReviewDiffData}
+                split
+                ignoreWhitespace={diffPreferences.diffIgnoreWhitespace}
+                blueOrange={diffPreferences.diffColorScheme === "blue-orange"}
+                collapsedFileIds={collapsedFileIds}
+                targetFile={
+                  requestedFile?.sectionId === selectedSection.id
+                    ? requestedFile.fileId
+                    : targetFile
+                }
+                insetTop={listHeader ? 0 : topContentInset}
+                insetBottom={bottomContentInset}
+                onToggleFile={(id) => {
+                  loadVisibleFile(id, true);
+                  toggleExpandedFile(id);
+                }}
+                onPressLine={(rowId, gesture) =>
+                  commentSelection.onPressLine({ nativeEvent: { rowId, gesture } })
+                }
+                onVisibleFile={(id) => loadVisibleFile(id)}
               />
             </View>
           ) : selectedSection &&

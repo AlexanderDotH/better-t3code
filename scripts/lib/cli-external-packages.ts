@@ -4,8 +4,10 @@ export const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "playwright-core",
   "web-tree-sitter",
   "tree-sitter-wasms",
-  "typescript/",
-  "@typescript/",
+  "@typescript/old",
+  "@typescript/typescript-",
+  "@typescript/typescript6",
+  "@tsc-rs/",
   "@types/emscripten",
   "node-pty",
   "ffi-rs",
@@ -51,7 +53,6 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
 
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
-    id === "typescript" ||
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
     CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
   );

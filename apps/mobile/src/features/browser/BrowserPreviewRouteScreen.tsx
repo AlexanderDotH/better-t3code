@@ -1,9 +1,16 @@
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import type { PreviewPickElementResult } from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
+import { useEffectEvent } from "react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useAtomValue } from "@effect/atom-react";
 import * as Dialog from "../../components/ui/Dialog";
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { normalizePreviewUrl, previewPdfAssetUrl } from "@t3tools/shared/preview";
+import { previewPdfAssetUrl } from "@t3tools/shared/preview";
 import * as Option from "effect/Option";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
@@ -120,6 +127,9 @@ function BrowserPreviewScreen({
 }) {
   const gt = useGT();
   const resolveMessage = useMessages();
+  const translator = useMobileInterfaceTranslator();
+  const search = useBrowserSearchSettings();
+  const insets = useSafeAreaInsets();
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
@@ -278,9 +288,8 @@ function BrowserPreviewScreen({
     setSelectedTabId(next);
   };
   const live = (focused && foreground) || pictureInPicture.active;
-  const title = newTab || !tab ? translator.message("mobile.panels.newTab") : browserTabTitle(tab);
 
-  const ready = streaming && canControl;
+  const ready = streaming && canControl && !elementPicking;
   const command: PreviewStreamRef["command"] = (input) => streamRef.current?.command(input);
   const showPictureInPicture =
     // Android WebView cannot play video in picture in picture.
@@ -298,14 +307,14 @@ function BrowserPreviewScreen({
         key={tab ? `address:${tab.tabId}` : "address"}
         scrollsUnderBar={false}
         bar={{
-          url: tab ? browserTabUrl(tab) : "",
-          editable: ready,
+          url: tab && !newTab ? browserTabUrl(tab) : "",
+          editable: ready && !newTab,
           canGoBack: ready && (tab?.canGoBack ?? false),
           onClose,
           onBack: () => command({ type: "history", delta: -1 }),
           onReload: () => command({ type: "reload" }),
           onSubmit: (value) => {
-            const url = normalizedOrNull(value);
+            const url = browserAddress(value, search);
             if (url === null)
               Dialog.alert(
                 m(msg("Could not open this address")),
@@ -315,7 +324,13 @@ function BrowserPreviewScreen({
           },
           trailing: (
             <>
-              {showPictureInPicture ? (
+              <ControlPill
+                icon="plus"
+                accessibilityLabel={translator.message("mobile.panels.newTab")}
+                disabled={recording}
+                onPress={() => setNewTab(true)}
+              />
+              {showPictureInPicture && !newTab ? (
                 <ControlPill
                   icon={{
                     ios: pictureInPicture.active ? "pip.exit" : "pip.enter",
@@ -336,7 +351,8 @@ function BrowserPreviewScreen({
                     id: entry.tabId,
                     title: browserTabTitle(entry, resolveMessage),
                     subtitle: browserTabUrl(entry),
-                    state: entry.tabId === tabId ? "on" : "off",
+                    state: !newTab && entry.tabId === tabId ? "on" : "off",
+                    attributes: { disabled: recording },
                   }))}
                   onPressAction={({ nativeEvent }) => selectTab(nativeEvent.event)}
                 >
@@ -346,11 +362,20 @@ function BrowserPreviewScreen({
                   />
                 </Menu>
               ) : null}
-              {tab ? (
+              {tab && !newTab ? (
                 <BrowserTabMenu
                   environmentId={environmentId}
                   tab={tab}
                   streaming={streaming}
+                  recording={recording}
+                  onCapture={() => streamRef.current?.capture()}
+                  onAnnotate={ready ? () => streamRef.current?.annotate() : undefined}
+                  onPickElement={
+                    ready && canPick && !recording && pdfUri === null
+                      ? () => streamRef.current?.pickElement()
+                      : undefined
+                  }
+                  onRecording={() => streamRef.current?.toggleRecording()}
                   onPaste={ready ? () => streamRef.current?.paste() : undefined}
                   onReleaseControl={ready ? () => command({ type: "releaseControl" }) : undefined}
                 />
@@ -360,25 +385,89 @@ function BrowserPreviewScreen({
         }}
       >
         {({ onScrollDirection }) =>
-          tab ? (
-            live ? (
-              <PreviewStreamWebView
-                key={`stream:${tab.tabId}`}
-                environmentId={environmentId}
-                threadId={threadId}
-                tabId={tab.tabId}
-                pdfUri={pdfUri}
-                ref={streamRef}
-                interactive
-                background={themeVariables["--color-sheet-solid"]}
-                onPictureInPicture={onPictureInPicture}
-                onStreamingChange={setStreaming}
-                onScrollDirection={onScrollDirection}
-                onControl={(control) => setCanControl(control?.controller === "you")}
-              />
-            ) : (
-              <View className="flex-1" />
-            )
+          newTab || (!tab && !initialTabId) ? (
+            <BrowserStartPage
+              environmentId={environmentId}
+              threadId={threadId}
+              onOpen={selectTab}
+            />
+          ) : tab ? (
+            <View className="flex-1">
+              {annotating ? (
+                <View className="flex-row items-center gap-2 px-4 py-2">
+                  <AppText className="flex-1 text-xs text-foreground-muted">
+                    {translator.message("mobile.panels.pickHint")}
+                  </AppText>
+                  <Button
+                    label={translator.message("settings.common.cancel")}
+                    tone="text"
+                    onPress={() => streamRef.current?.annotate()}
+                  />
+                </View>
+              ) : null}
+              {elementPicking ? (
+                <View
+                  className="absolute inset-x-3 z-10 flex-row items-center gap-2 rounded-xl border border-secondary-border bg-secondary p-3"
+                  style={{ bottom: insets.bottom + 12 }}
+                >
+                  <AppText
+                    className="min-w-0 flex-1 text-xs text-foreground-muted"
+                    numberOfLines={2}
+                  >
+                    {pickPending
+                      ? translator.message("mobile.panels.pickingElement")
+                      : picked
+                        ? picked.result?.element.componentName ||
+                          picked.result?.element.selector ||
+                          translator.message("mobile.panels.pickElementFallback")
+                        : translator.message("mobile.panels.pickElementHint")}
+                  </AppText>
+                  <Button
+                    label={translator.message("settings.common.cancel")}
+                    tone="text"
+                    onPress={() => {
+                      elementPickingChanged(false);
+                      streamRef.current?.pickElement();
+                    }}
+                  />
+                  <Button
+                    label={translator.message("mobile.panels.attachElement")}
+                    disabled={!picked || pickPending}
+                    onPress={() => streamRef.current?.confirmElementPick()}
+                  />
+                </View>
+              ) : null}
+              {live ? (
+                <PreviewStreamWebView
+                  key={`stream:${tab.tabId}`}
+                  environmentId={environmentId}
+                  threadId={threadId}
+                  tabId={tab.tabId}
+                  pdfUri={pdfUri}
+                  ref={streamRef}
+                  interactive
+                  background={themeVariables["--color-sheet-solid"]}
+                  onPictureInPicture={onPictureInPicture}
+                  onStreamingChange={(active) => {
+                    setStreaming(active);
+                    if (!active) {
+                      setRecording(false);
+                      setCanControl(false);
+                    }
+                  }}
+                  onCapture={(dataUrl, annotation) => void captureScreenshot(dataUrl, annotation)}
+                  onRecordingChange={setRecording}
+                  onAnnotationChange={setAnnotating}
+                  onElementPickingChange={elementPickingChanged}
+                  onElementPick={(pick) => void pickElement(pick)}
+                  onElementCapture={attachPickedElement}
+                  onScrollDirection={onScrollDirection}
+                  onControl={(control) => setCanControl(control?.controller === "you")}
+                />
+              ) : (
+                <View className="flex-1" />
+              )}
+            </View>
           ) : (
             <View className="flex-1 items-center justify-center">
               {focused && foreground ? (
@@ -390,12 +479,4 @@ function BrowserPreviewScreen({
       </BrowserChrome>
     </SafeAreaView>
   );
-}
-
-function normalizedOrNull(value: string): string | null {
-  try {
-    return normalizePreviewUrl(value);
-  } catch {
-    return null;
-  }
 }

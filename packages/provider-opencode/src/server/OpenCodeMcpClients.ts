@@ -1,8 +1,12 @@
+import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2";
 import type { OpenCodeClient } from "@opencode/client/effect";
 import { Mcp } from "@opencode/schema/mcp";
-import { McpRuntimeError } from "@t3tools/contracts";
-import type { OpenCodeMcpServerConfig } from "@t3tools/provider-core/server/mcpConfiguration";
+import { McpRuntimeError, mcpServerVariableRecord } from "@t3tools/contracts";
+import {
+  toOpenCodeMcpServers,
+  type OpenCodeMcpServerConfig,
+} from "@t3tools/provider-core/server/mcpConfiguration";
 import * as Effect from "effect/Effect";
 import type { OpenCodeMcpClient } from "./OpenCodeMcpRuntime.ts";
 import { runOpenCodeSdk } from "./OpenCodeRuntime.ts";
@@ -213,6 +217,30 @@ export function createOpenCode2McpClient(
             .pipe(Effect.mapError(providerError));
         }
       },
+    ),
+  };
+}
+
+export function openCodeMcpSessionConfiguration(
+  tools: McpProviderSessionTools | undefined,
+): Record<string, OpenCodeMcpServerConfig> {
+  return {
+    ...toOpenCodeMcpServers(tools?.legacyServers ?? []),
+    ...Object.fromEntries(
+      (tools?.servers ?? []).map(({ name, transport }): [string, OpenCodeMcpServerConfig] => [
+        name,
+        transport.type === "stdio"
+          ? {
+              type: "local",
+              command: [transport.command, ...transport.args],
+              environment: mcpServerVariableRecord(transport.env),
+            }
+          : {
+              type: "remote",
+              url: transport.url,
+              headers: mcpServerVariableRecord(transport.headers),
+            },
+      ]),
     ),
   };
 }

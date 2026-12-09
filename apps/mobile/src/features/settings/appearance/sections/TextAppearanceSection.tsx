@@ -17,7 +17,6 @@ import {
 } from "../components/AppearancePreviews";
 import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
 import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
-import { useMobileInterfaceTranslator } from "../../../../localization/useMobileInterfaceTranslator";
 import { FontFamilyChoiceRow } from "../components/FontFamilyChoiceRow";
 
 interface FontChoice<Id extends string> {

@@ -1,3 +1,17 @@
+import { CheckpointDiffQuery } from "../checkpointing/CheckpointDiffQuery.ts";
+import { DeepPlanExploration } from "../deepPlanning/DeepPlanExploration.ts";
+import { DeepPlanWorkflow } from "../deepPlanning/DeepPlanWorkflow.ts";
+import { GeneralSubagentCoordinator } from "../subagents/GeneralSubagentCoordinator.ts";
+import { KnowledgeGraphRuntime } from "../knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
+import { ProjectAgentCoordinator } from "../projectAgent/ProjectAgentCoordinator.ts";
+import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
+import { ProjectMemoryPolicy } from "../projectMemory/ProjectMemoryPolicy.ts";
+import { ProjectMemoryStore } from "../projectMemory/ProjectMemoryStore.ts";
+import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
+import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
+import { WorkspaceContext } from "../workspace/WorkspaceContext.ts";
+import { WorkspaceFileSystem } from "../workspace/WorkspaceFileSystem.ts";
+import { WorkspacePaths } from "../workspace/WorkspacePaths.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -67,6 +81,21 @@ import budget from "./agentContextBudget.json" with { type: "json" };
 
 // Registration only stores tool definitions, so the handlers' services are never called.
 const toolHandlerServices = Layer.mergeAll(
+  Layer.mock(CheckpointDiffQuery)({}),
+  Layer.mock(DeepPlanExploration)({}),
+  Layer.mock(DeepPlanWorkflow)({}),
+  Layer.mock(GeneralSubagentCoordinator)({}),
+  Layer.mock(KnowledgeGraphRuntime)({}),
+  Layer.mock(ProjectAgentCoordinator)({}),
+  Layer.mock(ProjectContextQuery)({}),
+  Layer.mock(ProjectMemoryPolicy)({}),
+  Layer.mock(ProjectMemoryStore)({}),
+  Layer.mock(ProjectStoreV2)({}),
+  Layer.mock(ProjectionStoreV2)({}),
+  Layer.mock(WorkspaceContext)({}),
+  Layer.mock(WorkspaceFileSystem)({}),
+  Layer.mock(WorkspacePaths)({}),
+  Layer.mock(OnePasswordVault)({}),
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),

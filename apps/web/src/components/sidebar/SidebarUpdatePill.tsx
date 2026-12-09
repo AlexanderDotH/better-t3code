@@ -6,10 +6,6 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  createInterfaceTranslator,
-  type InterfaceTranslator,
-} from "@t3tools/shared/interfaceLanguage";
 import { isElectron } from "../../env";
 import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -59,60 +55,6 @@ type SidebarUpdatePopoverChangeDetails = Parameters<
   NonNullable<ComponentProps<typeof Popover>["onOpenChange"]>
 >[1];
 type SidebarUpdatePopoverHandle = ReturnType<typeof PopoverCreateHandle>;
-
-function localizedUpdateTooltip(
-  state: DesktopUpdateState,
-  translator: InterfaceTranslator,
-): string {
-  const notApplied =
-    state.notAppliedVersion !== undefined &&
-    (state.status === "available" || state.status === "downloaded") &&
-    getDesktopUpdateDownloadedVersion(state) === state.notAppliedVersion;
-  if (notApplied) return getDesktopUpdateButtonTooltip(state);
-  if (state.status === "available") {
-    return state.availableVersion
-      ? translator.message("sidebar.update.versionReadyToDownload", {
-          version: state.availableVersion,
-        })
-      : translator.message("sidebar.update.readyToDownload");
-  }
-  if (state.status === "downloading") {
-    return typeof state.downloadPercent === "number"
-      ? translator.message("sidebar.update.downloadingProgress", {
-          percent: Math.floor(state.downloadPercent),
-        })
-      : translator.message("sidebar.update.downloading");
-  }
-  if (state.status === "downloaded") {
-    return translator.message("sidebar.update.downloaded", {
-      version: state.downloadedVersion ?? state.availableVersion ?? "",
-    });
-  }
-  if (state.status === "error") {
-    if (state.errorContext === "download" && state.availableVersion) {
-      return translator.message("sidebar.update.downloadRetry", {
-        version: state.availableVersion,
-      });
-    }
-    if (state.errorContext === "install" && state.downloadedVersion) {
-      return translator.message("sidebar.update.installRetry", {
-        version: state.downloadedVersion,
-      });
-    }
-    if (state.downloadedVersion) {
-      return translator.message("sidebar.update.downloaded", {
-        version: state.downloadedVersion,
-      });
-    }
-    return state.message ?? translator.message("sidebar.update.failed");
-  }
-  return translator.message("sidebar.update.current");
-}
-
-// Update actions also run outside React, from the update-everything flow.
-function updateTranslator(): InterfaceTranslator {
-  return createInterfaceTranslator(readInterfaceLocaleRuntime());
-}
 
 function shouldUseSidebarUpdateReleaseNotesPopover(
   showUpdateDetails: boolean,
@@ -180,7 +122,6 @@ export function SidebarUpdateArchitectureWarning() {
 }
 
 function SidebarUpdateArchitectureWarningContent() {
-  const translator = useInterfaceTranslator();
   const state = useDesktopUpdateState();
   const messages = useMessages();
   const visible = shouldShowArm64IntelBuildWarning(state);
@@ -222,7 +163,6 @@ export async function downloadLocalUpdate(
     if (actionError) reportError(m(msg("Could not download update")), actionError);
     return result.completed;
   } catch (error) {
-    const translator = updateTranslator();
     reportError(
       m(msg("Could not start update download")),
       thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
@@ -249,7 +189,6 @@ export async function installLocalUpdate(
     reportError(m(msg("Could not install update")), actionError);
     return false;
   } catch (error) {
-    const translator = updateTranslator();
     reportError(
       m(msg("Could not install update")),
       thrownErrorMessage(error, m) ?? m(msg("An unexpected error occurred.")),
@@ -263,7 +202,6 @@ export function SidebarUpdatePill() {
 }
 
 function SidebarUpdateControl() {
-  const translator = useInterfaceTranslator();
   const state = useDesktopUpdateState();
   const gt = useGT();
   const messages = useMessages();

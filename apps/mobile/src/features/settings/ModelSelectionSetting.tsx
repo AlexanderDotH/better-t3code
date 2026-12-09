@@ -13,7 +13,7 @@ import { useMobileInterfaceTranslator } from "../../localization/useMobileInterf
 
 export function ModelSelectionSetting(props: {
   readonly config: ServerConfig;
-  readonly icon: "sparkles" | "arrow.triangle.branch" | "mic" | "text.bubble";
+  readonly icon: "brain" | "arrow.triangle.branch" | "mic" | "text.bubble";
   readonly label: string;
   readonly selection: ModelSelection | null;
   readonly purpose: ModelSelectionPurpose;

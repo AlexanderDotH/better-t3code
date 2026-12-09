@@ -1,6 +1,6 @@
 import { environmentThreadShells } from "../state/threads";
 import { waitForAtomValue } from "../state/waitForAtomValue";
-import type { ComposerMode, ProviderInteractionMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
@@ -1853,18 +1853,6 @@ export function shouldShowPlanFollowUpPrompt(
   return input.interactionMode === "plan" && shouldShowPlanAnalysis(input);
 }
 
-export function resolveAvailableComposerMode(input: {
-  readonly mode: ComposerMode;
-  readonly interactionModeEnabled: boolean;
-  readonly deepPlanningSupported: boolean;
-}): ComposerMode {
-  if (input.mode === "chat") return "chat";
-  if (input.mode === "deep-plan") {
-    return input.deepPlanningSupported ? "deep-plan" : "default";
-  }
-  return input.mode === "plan" && input.interactionModeEnabled ? "plan" : "default";
-}
-
 export async function waitForStartedServerThread(
   threadRef: ScopedThreadRef,
   timeoutMs = 1_000,
@@ -1877,4 +1865,3 @@ export async function waitForStartedServerThread(
     timeoutMs,
   });
 }
-

@@ -31,6 +31,10 @@ export function createPreviewEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.threadId]),
   };
   return {
+    pickElementAt: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:pick-element-at",
+      tag: WS_METHODS.previewPickElementAt,
+    }),
     htmlPreviewTheme: (ref: ScopedThreadRef | null, theme: HtmlRenderTheme) =>
       ref === null
         ? idleHtmlPreviewTheme

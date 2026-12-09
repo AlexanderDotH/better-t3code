@@ -19,7 +19,6 @@ import {
   promptLinkSearchFromParams,
   stepPendingPromptLink,
 } from "./prompt-link-model";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const THREAD_LINK_KEYS = ["prompt"];
 

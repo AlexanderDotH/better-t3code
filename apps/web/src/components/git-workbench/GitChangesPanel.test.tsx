@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { initializeGTSPA } from "gt-react/testing";
 import { useState } from "react";
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -6,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { GitChangesPanel } from "./GitChangesPanel";
 import { GitCurrentFilePanel } from "./GitCurrentFilePanel";
 import type { GitCurrentFileState, GitWorkbenchChange } from "./GitWorkbench.types";
+
+await initializeGTSPA({ defaultLocale: "en" });
 
 const editorLifecycle = vi.hoisted(() => ({ created: 0, cleaned: 0 }));
 

@@ -326,8 +326,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       <div
         className="max-h-48 overflow-y-auto border-t px-2 py-2"
         role="group"
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
         aria-label="AssemblyAI Gateway"
       >
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product name */}
         <p className="px-2 pb-1 text-xs text-muted-foreground">AssemblyAI Gateway</p>
         {props.auxiliaryModels?.map((model) => (
           <button

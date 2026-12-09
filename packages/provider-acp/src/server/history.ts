@@ -1,36 +1,20 @@
-import * as Clock from "effect/Clock";
-import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as P from "effect/Predicate";
-import * as Ref from "effect/Ref";
-import type * as Scope from "effect/Scope";
 import * as Schema from "effect/Schema";
-import * as ChildProcess from "effect/process/ChildProcess";
-import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import * as EffectAcpClient from "effect-acp/client";
-import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
 import {
-  makeSupportedProviderHistorySync,
   ProviderHistorySyncError,
   type ProviderHistoryAttachment,
   type ProviderHistoryListInput,
   type ProviderHistorySyncAdapter,
-  type ProviderHistorySyncFacet,
   type ProviderHistorySyncSource,
   type ProviderHistoryThreadSummary,
   type ProviderHistoryTranscriptItem,
 } from "@t3tools/provider-core/server/ProviderHistorySync";
-import type { AcpSpawnInput } from "./AcpSessionRuntime.ts";
-import { type SessionLoadGate, waitForSessionLoadReplayIdle } from "./runtimeModel.ts";
 import {
   makeFallbackNativeItemId,
   normalizeVisibleProviderHistoryTranscript,
@@ -38,13 +22,12 @@ import {
 } from "@t3tools/provider-core/server/historyTranscript";
 
 const UNKNOWN_UPDATED_AT = "1970-01-01T00:00:00.000Z";
-const DEFAULT_LOAD_TIMEOUT = Duration.seconds(90);
-const DEFAULT_REPLAY_IDLE_GAP = Duration.millis(250);
 
-class AcpHistoryGatewayError extends Data.TaggedError("AcpHistoryGatewayError")<{
-  readonly detail: string;
-  readonly cause?: unknown;
-}> {}
+class AcpHistoryGatewayError extends Schema.TaggedError<AcpHistoryGatewayError>()(
+  "AcpHistoryGatewayError",
+  { detail: Schema.String, cause: Schema.optionalKey(Schema.Defect()) },
+) {}
+const isAcpHistoryGatewayError = Schema.is(AcpHistoryGatewayError);
 
 export interface AcpHistoryNativeListResult {
   readonly initializeResult: EffectAcpSchema.InitializeResponse;
@@ -87,7 +70,7 @@ function issueAsError(
 }
 
 function detailFromCause(cause: unknown): string {
-  if (cause instanceof AcpHistoryGatewayError) return cause.detail;
+  if (isAcpHistoryGatewayError(cause)) return cause.detail;
   if (cause instanceof Error && cause.message.trim()) return cause.message.trim();
   return String(cause);
 }
@@ -398,183 +381,4 @@ export function makeAcpHistorySyncAdapter(input: {
     }),
     resumeCursor: ({ sessionId }) => Effect.succeed({ resumeCursor: { sessionId } }),
   };
-}
-
-interface AcpHistoryConnectionOptions {
-  readonly spawn: AcpSpawnInput;
-  readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  readonly authMethodId: string;
-  readonly clientCapabilities?: EffectAcpSchema.InitializeRequest["clientCapabilities"];
-  readonly clientInfo?: EffectAcpSchema.InitializeRequest["clientInfo"];
-  readonly loadTimeout?: Duration.Input;
-  readonly replayIdleGap?: Duration.Input;
-}
-
-interface AcpHistoryConnection {
-  readonly acp: EffectAcpClient.AcpClient["Service"];
-  readonly initializeResult: EffectAcpSchema.InitializeResponse;
-  readonly notificationsRef: Ref.Ref<ReadonlyArray<EffectAcpSchema.SessionNotification>>;
-  readonly activeSessionRef: Ref.Ref<string | undefined>;
-  readonly loadGateRef: Ref.Ref<Option.Option<SessionLoadGate>>;
-}
-
-const withAcpHistoryConnection = <A>(
-  options: AcpHistoryConnectionOptions,
-  use: (
-    connection: AcpHistoryConnection,
-  ) => Effect.Effect<A, AcpHistoryGatewayError | EffectAcpErrors.AcpError, Scope.Scope>,
-): Effect.Effect<A, AcpHistoryGatewayError> =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const resolved = yield* resolveSpawnCommand(
-        options.spawn.command,
-        options.spawn.args,
-        options.spawn.env ? { env: options.spawn.env, extendEnv: true } : {},
-      );
-      const child = yield* options.childProcessSpawner.spawn(
-        ChildProcess.make(resolved.command, resolved.args, {
-          ...(options.spawn.cwd ? { cwd: options.spawn.cwd } : {}),
-          ...(options.spawn.env ? { env: options.spawn.env, extendEnv: true } : {}),
-          shell: resolved.shell,
-        }),
-      );
-      const context = yield* Layer.build(EffectAcpClient.layerChildProcess(child));
-      const acp = yield* Effect.service(EffectAcpClient.AcpClient).pipe(Effect.provide(context));
-      const notificationsRef = yield* Ref.make<ReadonlyArray<EffectAcpSchema.SessionNotification>>(
-        [],
-      );
-      const activeSessionRef = yield* Ref.make<string | undefined>(undefined);
-      const loadGateRef = yield* Ref.make<Option.Option<SessionLoadGate>>(Option.none());
-      yield* acp.handleSessionUpdate(
-        Effect.fn("history.operation")(function* (notification) {
-          const activeSession = yield* Ref.get(activeSessionRef);
-          if (activeSession === undefined || notification.sessionId !== activeSession) return;
-          yield* Ref.update(notificationsRef, (notifications) => [...notifications, notification]);
-          const gate = yield* Ref.get(loadGateRef);
-          if (Option.isNone(gate) || !gate.value.active) return;
-          yield* Ref.set(
-            loadGateRef,
-            Option.some({
-              ...gate.value,
-              lastActivityAtMillis: yield* Clock.currentTimeMillis,
-            }),
-          );
-        }),
-      );
-      const initializeResult = yield* acp.agent.initialize({
-        protocolVersion: 1,
-        clientCapabilities: {
-          fs: {
-            readTextFile: false,
-            writeTextFile: false,
-            ...options.clientCapabilities?.fs,
-          },
-          terminal: options.clientCapabilities?.terminal ?? false,
-          ...(options.clientCapabilities?.auth ? { auth: options.clientCapabilities.auth } : {}),
-          ...(options.clientCapabilities?.elicitation
-            ? { elicitation: options.clientCapabilities.elicitation }
-            : {}),
-          ...(options.clientCapabilities?._meta ? { _meta: options.clientCapabilities._meta } : {}),
-        },
-        clientInfo: options.clientInfo ?? { name: "t3-code", version: "0.0.0" },
-      });
-      yield* acp.agent.authenticate({ methodId: options.authMethodId });
-      return yield* use({
-        acp,
-        initializeResult,
-        notificationsRef,
-        activeSessionRef,
-        loadGateRef,
-      });
-    }),
-  ).pipe(
-    Effect.mapError((cause) =>
-      cause instanceof AcpHistoryGatewayError
-        ? cause
-        : new AcpHistoryGatewayError({ detail: detailFromCause(cause), cause }),
-    ),
-  );
-
-function makeAcpRuntimeHistoryGateway(options: AcpHistoryConnectionOptions): AcpHistoryGateway {
-  return {
-    list: ({ cursor, cwd }) =>
-      withAcpHistoryConnection(options, ({ acp, initializeResult }) => {
-        const capabilityIssue = issueAsError(initializeResult);
-        if (capabilityIssue !== undefined) return Effect.fail(capabilityIssue);
-        return acp.agent
-          .listSessions({
-            ...(cursor === undefined ? {} : { cursor }),
-            ...(cwd === undefined ? {} : { cwd }),
-          })
-          .pipe(Effect.map((response) => ({ initializeResult, response })));
-      }),
-    read: ({ sessionId, cwd }) =>
-      withAcpHistoryConnection(
-        options,
-        Effect.fn("AcpHistorySync.nativeRead")(function* ({
-          acp,
-          initializeResult,
-          notificationsRef,
-          activeSessionRef,
-          loadGateRef,
-        }) {
-          const capabilityIssue = issueAsError(initializeResult);
-          if (capabilityIssue !== undefined) return yield* capabilityIssue;
-          yield* Ref.set(activeSessionRef, sessionId);
-          yield* Ref.set(
-            loadGateRef,
-            Option.some({
-              active: true,
-              sessionId,
-              lastActivityAtMillis: undefined,
-              idleGap: Duration.fromInputUnsafe(options.replayIdleGap ?? DEFAULT_REPLAY_IDLE_GAP),
-              initializeResult,
-            }),
-          );
-          const idleFiber = yield* waitForSessionLoadReplayIdle({ gateRef: loadGateRef }).pipe(
-            Effect.forkScoped,
-          );
-          yield* Effect.raceFirst(
-            acp.agent.loadSession({ sessionId, cwd, mcpServers: [] }),
-            Fiber.join(idleFiber),
-          ).pipe(
-            Effect.ensuring(Fiber.interrupt(idleFiber).pipe(Effect.ignore)),
-            Effect.timeoutOption(options.loadTimeout ?? DEFAULT_LOAD_TIMEOUT),
-            Effect.flatMap(
-              Option.match({
-                onNone: () =>
-                  Effect.fail(
-                    new AcpHistoryGatewayError({ detail: "ACP session/load timed out." }),
-                  ),
-                onSome: Effect.succeed,
-              }),
-            ),
-          );
-          yield* Ref.set(loadGateRef, Option.none());
-          return {
-            initializeResult,
-            notifications: yield* Ref.get(notificationsRef),
-          };
-        }),
-      ),
-  };
-}
-
-export function makeAcpHistorySync(input: {
-  readonly source: ProviderHistorySyncSource;
-  readonly defaultCwd: string;
-  readonly spawn: AcpSpawnInput;
-  readonly childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"];
-  readonly authMethodId: string;
-  readonly clientCapabilities?: EffectAcpSchema.InitializeRequest["clientCapabilities"];
-}): ProviderHistorySyncFacet {
-  const gateway = makeAcpRuntimeHistoryGateway(input);
-  return makeSupportedProviderHistorySync({
-    source: input.source,
-    adapter: makeAcpHistorySyncAdapter({
-      source: input.source,
-      gateway,
-      defaultCwd: input.defaultCwd,
-    }),
-  });
 }

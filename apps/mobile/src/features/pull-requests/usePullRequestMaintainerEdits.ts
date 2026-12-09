@@ -20,7 +20,6 @@ export function usePullRequestMaintainerEdits(
   pr: PullRequestDetail | null,
   canEdit: boolean,
 ) {
-  const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
   const gt = useGT();
   const update = useAtomCommand(composerPullRequests.update, { reportFailure: false });

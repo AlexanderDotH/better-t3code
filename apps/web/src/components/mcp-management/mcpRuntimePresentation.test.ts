@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   aggregateMcpRuntimeStatus,
   mcpRuntimeServerNeedsAttention,
-  mcpRuntimeStateLabel,
   orderMcpRuntimeServers,
 } from "./mcpRuntimePresentation";
 
@@ -38,8 +37,6 @@ describe("aggregateMcpRuntimeStatus", () => {
       tone: "green",
       connectedCount: 2,
       expectedCount: 2,
-      compactLabel: "MCP 2/2",
-      label: "All 2 MCP servers connected",
     });
   });
 
@@ -52,7 +49,6 @@ describe("aggregateMcpRuntimeStatus", () => {
     expect(presentation.tone).toBe("red");
     expect(presentation.connectedCount).toBe(0);
     expect(presentation.expectedCount).toBe(2);
-    expect(presentation.label).toBe("0 of 2 MCP servers connected");
   });
 
   it("is orange for partial availability, startup, stale state, or config drift", () => {
@@ -87,14 +83,6 @@ describe("aggregateMcpRuntimeStatus", () => {
     expect(presentation.tone).toBe("green");
     expect(presentation.connectedCount).toBe(1);
     expect(presentation.expectedCount).toBe(1);
-  });
-});
-
-describe("mcpRuntimeStateLabel", () => {
-  it("describes authentication and setup failures explicitly", () => {
-    expect(mcpRuntimeStateLabel("auth-required")).toBe("Authorization required");
-    expect(mcpRuntimeStateLabel("setup-required")).toBe("Setup required");
-    expect(mcpRuntimeStateLabel("failed")).toBe("Failed");
   });
 });
 

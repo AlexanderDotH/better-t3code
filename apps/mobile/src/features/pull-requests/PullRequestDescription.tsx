@@ -19,7 +19,6 @@ import type { FilePreviewItem } from "../../components/ui/FilePreviewModal";
 import { isBotBadgeImage } from "./botBadgeImages";
 import { PullRequestMarkdown } from "./PullRequestMarkdown";
 import { pullRequestDescriptionContent } from "./pullRequestDescriptionContent";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const COLLAPSED_HEIGHT = 240;
 

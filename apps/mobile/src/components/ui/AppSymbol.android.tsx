@@ -1,4 +1,3 @@
-import type { Icon } from "@tabler/icons-react-native/types";
 /* Package-root imports eagerly register the entire Tabler icon set in Metro. */
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
 import IconAlarm from "@tabler/icons-react-native/IconAlarm";
@@ -150,6 +149,8 @@ import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
 import { withUniwind } from "uniwind";
 
+type Icon = typeof IconAdjustmentsHorizontal;
+
 const ANDROID_ICON_BY_SF_SYMBOL = {
   plusminus: IconPlusMinus,
   "git.pull-request.closed": IconGitPullRequestClosed,
@@ -181,6 +182,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   archivebox: IconArchive,
   "archivebox.fill": IconArchive,
   "bell.badge": IconBellRinging,
+  bolt: IconBolt,
   "bolt.circle": IconBolt,
   "bolt.horizontal.circle": IconBolt,
   brain: IconBrain,
@@ -311,6 +313,15 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   xmark: IconX,
   "xmark.circle": IconCircleX,
   "xmark.circle.fill": IconCircleXFilled,
+  lock: IconLock,
+  sparkles: IconRobot,
+  "wand.and.stars": IconRobot,
+  memorychip: IconBrain,
+  waveform: IconMicrophone,
+  "rectangle.split.3x1": IconLayoutColumns,
+  "checkmark.shield": IconCheck,
+  "clock.arrow.circlepath": IconClock,
+  "arrow.counterclockwise": IconRefresh,
 } satisfies Partial<
   Record<
     | SFSymbol
@@ -337,6 +348,7 @@ const SF_ICON_LOOKUP: Partial<
 > = ANDROID_ICON_BY_SF_SYMBOL;
 
 const ANDROID_ICON_BY_MATERIAL_NAME = {
+  auto_awesome: IconRobot,
   bolt: IconBolt,
   build: IconTool,
   chat: IconMessage,

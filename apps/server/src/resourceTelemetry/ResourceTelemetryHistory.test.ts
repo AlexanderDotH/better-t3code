@@ -74,6 +74,12 @@ function snapshot(
     scannedProcessCount: processes.length,
     retainedProcessCount: processes.length,
     inaccessibleProcessCount: 0,
+    memory: {
+      totalBytes: 16 * 1024 ** 3,
+      availableBytes: 8 * 1024 ** 3,
+      swapTotalBytes: 8 * 1024 ** 3,
+      swapFreeBytes: 8 * 1024 ** 3,
+    },
     ...(externalProcesses === undefined ? {} : { externalProcesses }),
     processes,
   };

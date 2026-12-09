@@ -66,6 +66,7 @@ import { FileMarkdownPreview } from "./FileMarkdownPreview";
 import { FileTreeBrowser } from "./FileTreeBrowser";
 import { useFileTreeEntries } from "./useFileTreeEntries";
 import { preloadWorkspaceFileContents } from "./preload-workspace-file";
+import { WorkspaceTextFileContent } from "./WorkspaceTextFileContent";
 import { SourceFileSurface } from "./SourceFileSurface";
 import { ThreadFileNavigatorPane } from "./thread-file-navigator-pane";
 import { AppBar } from "../../components/ui/AppBar";
@@ -266,8 +267,7 @@ function FileContent(props: {
   readonly mediaSource?: MediaActionsSource;
   readonly resolveVideoUri: () => Promise<string | null>;
   readonly fileContents: string | null;
-  readonly fileRevision?: string;
-  readonly fileExists?: boolean;
+  readonly fileResult: ProjectReadFileResult | null;
   readonly fileError: string | null;
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
@@ -357,6 +357,34 @@ function FileContent(props: {
     return <FilePreviewLoading message={gt`Loading file...`} />;
   }
 
+  const content =
+    props.activeMode === "preview" && delimiter ? (
+      <DelimitedFilePreview
+        table={parseDelimitedPreview(props.fileContents, delimiter, {
+          inputComplete: !props.truncated,
+        })}
+      />
+    ) : props.activeMode === "preview" && isMarkdown ? (
+      <FileMarkdownPreview
+        markdown={props.fileContents}
+        cwd={props.cwd}
+        environmentId={props.environmentId}
+        relativePath={props.relativePath}
+        threadId={props.threadId}
+        onRefresh={props.onRefresh}
+      />
+    ) : (
+      <FileSourceSurface
+        key={props.initialLine}
+        contents={props.fileContents}
+        path={props.relativePath}
+        initialLine={props.initialLine}
+        headerInsetTop={props.truncated ? 0 : undefined}
+        selectable={props.selectable}
+        onRefresh={props.onRefresh}
+      />
+    );
+
   return (
     <View className="flex-1 bg-sheet" style={{ paddingTop: reservedHeaderInset }}>
       {props.truncated ? (
@@ -364,30 +392,24 @@ function FileContent(props: {
           {gt`Preview limited to the first 1 MB of a truncated file.`}
         </FilePreviewNotice>
       ) : null}
-      {props.activeMode === "preview" && delimiter ? (
-        <DelimitedFilePreview
-          table={parseDelimitedPreview(props.fileContents, delimiter, {
-            inputComplete: !props.truncated,
-          })}
-        />
-      ) : props.activeMode === "preview" && isMarkdown ? (
-        <FileMarkdownPreview
+      {props.fileResult &&
+      !props.fileResult.truncated &&
+      props.fileResult.contents === props.fileContents ? (
+        <WorkspaceTextFileContent
+          key={props.relativePath}
           cwd={props.cwd}
           environmentId={props.environmentId}
           relativePath={props.relativePath}
           threadId={props.threadId}
-          onRefresh={props.onRefresh}
-        />
-      ) : (
-        <FileSourceSurface
-          key={props.initialLine}
-          contents={props.fileContents}
-          path={props.relativePath}
+          file={props.fileResult}
+          isMarkdown={isMarkdown}
           initialLine={props.initialLine}
-          headerInsetTop={props.truncated ? 0 : undefined}
-          selectable={props.selectable}
           onRefresh={props.onRefresh}
-        />
+        >
+          {content}
+        </WorkspaceTextFileContent>
+      ) : (
+        content
       )}
     </View>
   );
@@ -779,7 +801,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   });
   const assetPreviewUri = assetPreview._tag === "Success" ? assetPreview.url : null;
   // The server reads only UTF-8. Like web, a file it rejects is decoded from its downloaded bytes,
-  // which covers GBK/GB18030; mobile never saves, so the decoded text cannot rewrite the file.
+  // which covers GBK/GB18030. The downloaded text stays read-only; writes require a server revision.
   const needsDecodedText =
     isProjectReadFileError(fileQuery.failure) && fileQuery.failure.failure === "binary_file";
   const decodedTextResource = useMemo<AssetResource | null>(() => {
@@ -1175,6 +1197,7 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
           mediaSource={mediaSource}
           resolveVideoUri={assetPreview.refresh}
           fileContents={fileContents}
+          fileResult={fileData}
           fileError={decodedTextPending ? null : fileQuery.error}
           initialLine={targetLine}
           relativePath={relativePath}

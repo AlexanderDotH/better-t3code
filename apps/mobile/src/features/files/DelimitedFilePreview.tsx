@@ -5,7 +5,6 @@ import type { parseDelimitedPreview } from "@t3tools/shared/delimitedPreview";
 import { AppText as Text } from "../../components/ui/AppText";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { FilePreviewNotice } from "./FilePreviewFeedback";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function DelimitedFilePreview(props: {
   readonly table: ReturnType<typeof parseDelimitedPreview>;

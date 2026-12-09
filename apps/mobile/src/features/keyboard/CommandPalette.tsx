@@ -1,3 +1,11 @@
+import { useComposerDraft } from "../../state/use-composer-drafts";
+import { useEnvironmentScope } from "../../state/session";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { projectEnvironment } from "../../state/projects";
+import { palettePromptLink } from "./palettePromptLink";
+import { requestProjectContentSearch } from "./ProjectContentSearchSheet";
+import { readEnvironmentScope } from "../../state/session";
+import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -111,7 +119,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   terminal: "terminal",
   review: PullRequestGlyph.pullRequest,
   copyThreadReference: "link",
-  cycleComposerMode: { ios: "list.bullet.clipboard", android: "auto_awesome" },
+  cycleComposerMode: { ios: "list.bullet.clipboard", android: "psychology" },
 };
 
 function itemIcon(item: CommandPaletteItem): AppSymbolName {

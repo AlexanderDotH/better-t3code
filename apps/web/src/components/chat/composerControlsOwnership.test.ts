@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
-import { shouldUseCompactComposerControls } from "../composerFooterLayout";
 
 const base = {
   matchesDefault: true,

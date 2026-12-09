@@ -1,3 +1,11 @@
+import {
+  makeInstanceHistorySyncSource,
+  ProviderHistorySyncError,
+  type ProviderHistorySyncAdapter,
+  type ProviderHistorySyncSource,
+} from "@t3tools/provider-core/server/ProviderHistorySync";
+import { makeOpenCodeHistorySync } from "./history.ts";
+import { makeOpenCode2HistorySyncAdapter } from "./v2/history.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   ProviderDriverKind,
@@ -171,6 +179,44 @@ function workspaceModelsFor(
     : { models: cwdModels.value, workspaceModels: cwdModels.value };
 }
 
+function selectOpenCodeRuntimeHistory(input: {
+  readonly probe: OpenCodeRuntimeProbe;
+  readonly source: ProviderHistorySyncSource;
+  readonly v1: ProviderHistorySyncAdapter;
+  readonly v2: ProviderHistorySyncAdapter;
+}): ProviderHistorySyncAdapter {
+  const route = <A>(
+    operation: string,
+    sessionId: string | undefined,
+    use: (adapter: ProviderHistorySyncAdapter) => Effect.Effect<A, ProviderHistorySyncError>,
+  ) =>
+    input.probe.get.pipe(
+      Effect.mapError(
+        (cause) =>
+          new ProviderHistorySyncError({
+            sourceId: input.source.sourceId,
+            operation,
+            ...(sessionId === undefined ? {} : { sessionId }),
+            detail: "Failed to determine the OpenCode history protocol.",
+            cause,
+          }),
+      ),
+      Effect.flatMap((runtime) => use(runtime.generation === "v2" ? input.v2 : input.v1)),
+    );
+  return {
+    list: (input) => route("list", undefined, (adapter) => adapter.list(input)),
+    read: (input) => route("read", input.sessionId, (adapter) => adapter.read(input)),
+    resumeCursor: (input) =>
+      route("resume", input.sessionId, (adapter) => adapter.resumeCursor(input)),
+    checkActivity: (input) =>
+      route(
+        "status",
+        input.sessionId,
+        (adapter) => adapter.checkActivity?.(input) ?? Effect.succeed("unknown"),
+      ),
+  };
+}
+
 // Hot reads use the last successful probe; session opens await it to select the correct protocol.
 function selectOpenCodeRuntimeAdapter(input: {
   readonly probe: OpenCodeRuntimeProbe;
@@ -207,39 +253,39 @@ function selectOpenCodeRuntimeAdapter(input: {
 
 function selectOpenCodeRuntimeTextGeneration(
   resolve: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>,
-  v1: ProviderTextGeneration,
-  v2: ProviderTextGeneration,
+  v1: Effect.Success<ReturnType<typeof makeOpenCodeTextGeneration>>,
+  v2: Effect.Success<ReturnType<typeof OpenCode2TextGeneration.make>>,
 ): ProviderTextGeneration {
   return {
     summarizeContext: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.summarizeContext(input),
         v2: v2.summarizeContext(input),
       }),
     decideAutoReasoning: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.decideAutoReasoning(input),
         v2: v2.decideAutoReasoning(input),
       }),
     generateThreadMetadata: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.generateThreadMetadata(input),
         v2: v2.generateThreadMetadata(input),
       }),
     translateTranscriptToEnglish: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.translateTranscriptToEnglish(input),
         v2: v2.translateTranscriptToEnglish(input),
       }),
     improvePrompt: (input) =>
-      byOpenCodeRuntime(probe.get, { v1: v1.improvePrompt(input), v2: v2.improvePrompt(input) }),
+      byOpenCodeRuntime(resolve, { v1: v1.improvePrompt(input), v2: v2.improvePrompt(input) }),
     reviewPlanParallelism: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.reviewPlanParallelism(input),
         v2: v2.reviewPlanParallelism(input),
       }),
     planFetchExploration: (input) =>
-      byOpenCodeRuntime(probe.get, {
+      byOpenCodeRuntime(resolve, {
         v1: v1.planFetchExploration(input),
         v2: v2.planFetchExploration(input),
       }),
@@ -910,6 +956,7 @@ export const OpenCodeDriver: ProviderDriver<
       accentColor,
       enabled,
       snapshot,
+      historySync,
       // A scan never installs OpenCode: without an offline probe result it fails and keeps the
       // last inventory rather than guessing 1.x.
       snapshotForCwd: (cwd) =>

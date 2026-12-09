@@ -1,3 +1,4 @@
+import { Alert } from "react-native";
 import { useGT, plural, part } from "gt-react-native";
 import { RegistryContext } from "@effect/atom-react";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
@@ -17,7 +18,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { Button } from "../../components/ui/Button";
-import { ListActionRow } from "../../components/ui/ListActionRow";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { LinkEnvironmentSheet } from "./LinkEnvironmentSheet";
 import { RUNTIME_MODE_CHOICES } from "../threads/thread-settings-options";
@@ -27,6 +27,7 @@ export function LinkedEnvironmentsSection(props: {
   readonly environmentLabel: string;
 }) {
   const gt = useGT();
+  const translator = useMobileInterfaceTranslator();
   const config = useEnvironmentServerConfig(props.environmentId);
   const canRead = useEnvironmentScope(props.environmentId, AuthAccessReadScope);
   const supported = canRead && offersLinkedEnvironments(config);
@@ -102,7 +103,7 @@ export function LinkedEnvironmentsSection(props: {
   return (
     <View className="mt-5 gap-3">
       <SettingsSection title={gt`Linked from ${{ environment: props.environmentLabel }}`}>
-        {links.data.links.map((link) => {
+        {links.data?.links.map((link) => {
           const health = peerLinkHealth(link, now);
           const status =
             health.kind === "expired"

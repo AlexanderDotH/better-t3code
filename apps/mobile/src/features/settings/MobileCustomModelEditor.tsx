@@ -6,12 +6,14 @@ import {
   draftFromDefinition,
   emptyEditorChoice,
   emptyEditorDescriptor,
+  resolveDescriptorPreset,
   validateDraft,
   type EditorChoice,
   type EditorDescriptor,
 } from "@t3tools/client-runtime/custom-model-editor";
 import type { ProviderDriverKind, ServerProviderModel } from "@t3tools/contracts";
 import type { CustomModelDefinition } from "@t3tools/shared/model";
+import { useMessages } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 
@@ -33,6 +35,7 @@ export function MobileCustomModelEditor(props: {
   readonly onSave: (model: CustomModelDefinition) => void;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const resolve = useMessages();
   const [draft, setDraft] = useState(() => draftFromDefinition(props.entry));
   const [error, setError] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
@@ -202,6 +205,7 @@ export function MobileCustomModelEditor(props: {
           </View>
         ))}
         {(DESCRIPTOR_PRESETS_BY_KIND[props.driver] ?? [])
+          .map((preset) => resolveDescriptorPreset(preset, resolve))
           .filter((preset) => !draft.descriptors.some((descriptor) => descriptor.id === preset.id))
           .map((preset) => (
             <AgentSettingsButton

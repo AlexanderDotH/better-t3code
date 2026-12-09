@@ -26,7 +26,6 @@ import { mobileApplicationActiveWakeup } from "./app-state-wakeups";
 import * as EnvironmentOwnedDataCleanup from "./environment-owned-data-cleanup";
 import { createMobileNetworkState } from "./network-state";
 import * as ConnectionStorage from "./storage";
-import { currentInterfaceTranslator } from "../localization/currentInterfaceTranslator";
 
 const mobileNetworkState = createMobileNetworkState({
   getNetworkState: () => Network.getNetworkStateAsync(),

@@ -1,3 +1,5 @@
+import { DEFAULT_ASSEMBLY_AI_VOICE_SETTINGS, McpServerId } from "@t3tools/contracts";
+import * as Duration from "effect/Duration";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -8,6 +10,9 @@ import {
   ProjectScript,
   ProviderDriverKind,
   ProviderInstanceId,
+  resolveBetterT3FeatureFlag,
+  resolveChatVisualModeRecord,
+  resolveProviderInstanceEnabled,
   SecretProviderId,
   ServerSettings,
   ServerSettingsPatch,
@@ -39,6 +44,9 @@ import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import * as ServerSettingsModule from "./serverSettings.ts";
 import { SECRET_REDACTED } from "./settingsSecrets.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
+import { openRouterApiKeySecretName } from "./provider/openrouter/auth/OpenRouterCredentialStore.ts";
+import { openAiCompatibleApiKeySecretName } from "./provider/openaiCompatible/OpenAiCompatibleCredentialStore.ts";
+import { redactServerSettingsForClient, ServerSettingsService } from "./serverSettings.ts";
 
 const encodeServerSettings = Schema.encodeSync(ServerSettings);
 // Clients from before HTTP sources decode only "cliproxy" and reject the whole settings payload.
@@ -80,6 +88,60 @@ const layerServerSettingsWithSecrets = () =>
       ),
     ),
   );
+
+const layerFailingSecretStore = (cause: ServerSecretStore.SecretStoreError) =>
+  Layer.succeed(
+    ServerSecretStore.ServerSecretStore,
+    ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.fail(cause),
+      set: () => Effect.void,
+      create: () => Effect.void,
+      getOrCreateRandom: () => Effect.succeed(new Uint8Array()),
+      remove: () => Effect.void,
+    }),
+  );
+
+const makeCreateFailingSecretStoreLayer = (cause: ServerSecretStore.SecretStoreError) =>
+  Layer.succeed(
+    ServerSecretStore.ServerSecretStore,
+    ServerSecretStore.ServerSecretStore.of({
+      get: () => Effect.succeedNone,
+      set: () => Effect.void,
+      create: () => Effect.fail(cause),
+      getOrCreateRandom: () => Effect.succeed(new Uint8Array()),
+      remove: () => Effect.void,
+    }),
+  );
+
+function driverEnabled(settings: ServerSettings, driver: string): boolean {
+  return resolveProviderInstanceEnabled(
+    settings.providerInstances[ProviderInstanceId.make(driver)] ?? {
+      driver: ProviderDriverKind.make(driver),
+      config: {},
+    },
+  );
+}
+
+const recordProviderUsage = (provider: string, instanceId: string | null = provider) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`
+      INSERT INTO projection_thread_sessions (
+        thread_id,
+        status,
+        provider_name,
+        provider_instance_id,
+        updated_at
+      )
+      VALUES (
+        ${`thread-${instanceId ?? provider}`},
+        ${"ready"},
+        ${provider},
+        ${instanceId},
+        ${"2026-08-25T00:00:00.000Z"}
+      )
+    `;
+  });
 
 /** Paths of fields typed `SettingsSecretValue` that clients decode with the settings schema itself. */
 function strictSecretReferencePaths(
@@ -1329,6 +1391,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         "cloudSpeechCredentials.elevenlabs",
         "easDeviceHosts.[].accessToken",
         "simlockDeviceHosts.[].agentToken",
+        "providers.antigravity.apiKey",
         "usageLimitSources.*.managementKey",
         "textGenerators.*.apiKey",
       ]);
@@ -1550,6 +1613,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
         // The shape servers' docs and other agents' configs use.
         const file = JSON.stringify({
+          betterT3Environment: {
+            version: 1,
+            initialization: "existing-install-migration",
+            flags: {},
+          },
           defaultRuntimeMode: "full-access",
           mcpServers: {
             linear: {
@@ -1924,8 +1992,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   it.effect("identifies provider history query failures", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const sql = yield* SqlClient.SqlClient;
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, '{"providers":{}}');
       yield* sql`DROP TABLE projection_thread_sessions`;
 
       const error = yield* Effect.flip(serverSettings.getSettings);
@@ -2000,7 +2070,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(settings.responseStreamingMode, "token");
       assert.isUndefined(settings.enableLegacyTokenStreaming);
       assert.isUndefined(settings.enableAssistantStreaming);
-      assert.isTrue(redactServerSettingsForClient(settings).enableAssistantStreaming);
+      assert.isTrue(
+        redactServerSettingsForClient(settings, { secretReferences: true })
+          .enableAssistantStreaming,
+      );
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -2234,15 +2307,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const instanceId = ProviderInstanceId.make("openrouter_legacy_client");
         const legacyApiKey = "sk-or-legacy-client-plaintext";
 
-        const clientProjection = redactServerSettingsForClient({
-          ...DEFAULT_SERVER_SETTINGS,
-          providerInstances: {
-            [instanceId]: {
-              driver: ProviderDriverKind.make("openrouter"),
-              config: { apiKey: legacyApiKey, defaultModel: "" },
+        const clientProjection = redactServerSettingsForClient(
+          {
+            ...DEFAULT_SERVER_SETTINGS,
+            providerInstances: {
+              [instanceId]: {
+                driver: ProviderDriverKind.make("openrouter"),
+                config: { apiKey: legacyApiKey, defaultModel: "" },
+              },
             },
           },
-        });
+          { secretReferences: true },
+        );
         assert.notInclude(JSON.stringify(clientProjection), legacyApiKey);
         assert.notProperty(clientProjection.providerInstances[instanceId]?.config ?? {}, "apiKey");
 
@@ -2265,7 +2341,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           contextCompression: false,
           customModels: ["@preset/legacy-client"],
         });
-        assert.notInclude(JSON.stringify(redactServerSettingsForClient(saved)), legacyApiKey);
+        assert.notInclude(
+          JSON.stringify(redactServerSettingsForClient(saved, { secretReferences: true })),
+          legacyApiKey,
+        );
 
         const stored = yield* secretStore.get(openRouterApiKeySecretName(instanceId));
         assert.isTrue(Option.isSome(stored));
@@ -2752,7 +2831,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
-        '{"providerInstances":{"cursor_work":{"driver":"cursor","config":{}},"grok":{"driver":"grok","config":{}},"opencode_work":{"driver":"opencode","config":{"serverUrl":"http://127.0.0.1:4096"}},"opencode_unused":{"driver":"opencode","config":{}}}}',
+        '{"providers":{},"providerInstances":{"cursor_work":{"driver":"cursor","config":{}},"grok":{"driver":"grok","config":{}},"opencode_work":{"driver":"opencode","config":{"serverUrl":"http://127.0.0.1:4096"}},"opencode_unused":{"driver":"opencode","config":{}}}}',
       );
       yield* recordProviderUsage("cursor", "cursor_work");
       yield* recordProviderUsage("grok", null);
@@ -2762,7 +2841,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       assert.isTrue(driverEnabled(settings, "cursor"));
       assert.isTrue(settings.providerInstances[ProviderInstanceId.make("cursor_work")]?.enabled);
-      assert.isTrue(settings.providerInstances[ProviderInstanceId.make("grok")]?.enabled);
+      assert.isFalse(driverEnabled(settings, "grok"));
       assert.isTrue(settings.providerInstances[ProviderInstanceId.make("opencode_work")]?.enabled);
       const unused = settings.providerInstances[ProviderInstanceId.make("opencode_unused")];
       assert.isDefined(unused);
@@ -2809,35 +2888,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("preserves provider history when no settings file exists", () =>
-    Effect.gen(function* () {
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      yield* recordProviderUsage("grok");
-
-      const settings = yield* serverSettings.getSettings;
-
-      assert.isTrue(driverEnabled(settings, "grok"));
-      assert.isFalse(driverEnabled(settings, "opencode"));
-      assert.isFalse(driverEnabled(settings, "cursor"));
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
-  it.effect("preserves provider history when the settings file is invalid", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      yield* fileSystem.writeFileString(serverConfig.settingsPath, "{invalid json");
-      yield* recordProviderUsage("cursor");
-
-      const settings = yield* serverSettings.getSettings;
-
-      assert.isTrue(driverEnabled(settings, "cursor"));
-      assert.isFalse(driverEnabled(settings, "grok"));
-      assert.isFalse(driverEnabled(settings, "opencode"));
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
   it.effect(
     "does not overwrite a decodable settings document when compatibility decoding fails",
     () =>
@@ -2868,22 +2918,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       yield* fileSystem.writeFileString(
         serverConfig.settingsPath,
-        '{"addProjectBaseDirectory":42,"providers":{"cursor":{"enabled":false},"grok":{"enabled":true}}}',
+        '{"addProjectBaseDirectory":42,"providers":{"cursor":{"enabled":false},"opencode":{"enabled":true}}}',
       );
       yield* recordProviderUsage("cursor");
 
       const settings = yield* serverSettings.getSettings;
 
       assert.isFalse(driverEnabled(settings, "cursor"));
-      assert.isTrue(driverEnabled(settings, "grok"));
-      assert.isFalse(driverEnabled(settings, "opencode"));
+      assert.isTrue(driverEnabled(settings, "opencode"));
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("restores providers from persisted runtime sessions", () =>
     Effect.gen(function* () {
+      const serverConfig = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const sql = yield* SqlClient.SqlClient;
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, '{"providers":{}}');
       yield* sql`
         INSERT INTO provider_session_runtime (
           thread_id,
@@ -2916,17 +2968,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
-      yield* recordProviderUsage("grok");
+      yield* fileSystem.writeFileString(serverConfig.settingsPath, '{"providers":{}}');
+      yield* recordProviderUsage("opencode");
 
-      assert.isTrue(driverEnabled(yield* serverSettings.getSettings, "grok"));
+      assert.isTrue(driverEnabled(yield* serverSettings.getSettings, "opencode"));
 
       const settings = yield* serverSettings.updateSettings({
-        providers: { grok: { enabled: false } },
+        providers: { opencode: { enabled: false } },
       });
-      assert.isFalse(driverEnabled(settings, "grok"));
+      assert.isFalse(driverEnabled(settings, "opencode"));
 
       const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      assert.isFalse(JSON.parse(raw).providerInstances.grok.enabled);
+      assert.isFalse(JSON.parse(raw).providerInstances.opencode.enabled);
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -2939,7 +2992,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* serverSettings.updateSettings({
         providers: {
           cursor: { enabled: true },
-          grok: { enabled: true },
           opencode: { enabled: true },
         },
       });
@@ -2948,7 +3000,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const raw = yield* fileSystem.readFileString(serverConfig.settingsPath);
       const persisted = JSON.parse(raw);
       assert.isTrue(driverEnabled(persisted, "cursor"));
-      assert.isTrue(driverEnabled(persisted, "grok"));
       assert.isTrue(driverEnabled(persisted, "opencode"));
     }).pipe(Effect.provide(layerServerSettings())),
   );
@@ -3266,7 +3317,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
 
       assert.deepEqual(saved.projectThreadPreviewSyncRecord, initial);
       assert.deepEqual(
-        redactServerSettingsForClient(saved).projectThreadPreviewSyncRecord,
+        redactServerSettingsForClient(saved, { secretReferences: true })
+          .projectThreadPreviewSyncRecord,
         initial,
       );
       assert.deepEqual(afterUnrelatedPatch.projectThreadPreviewSyncRecord, initial);
@@ -3308,7 +3360,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       });
 
       assert.deepEqual(saved.chatVisualModeSyncRecord, initial);
-      assert.deepEqual(redactServerSettingsForClient(saved).chatVisualModeSyncRecord, initial);
+      assert.deepEqual(
+        redactServerSettingsForClient(saved, { secretReferences: true }).chatVisualModeSyncRecord,
+        initial,
+      );
       assert.deepEqual(afterUnrelatedPatch.chatVisualModeSyncRecord, initial);
       assert.deepEqual(replaced.chatVisualModeSyncRecord, replacement);
 
@@ -3336,7 +3391,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const afterUnrelatedPatch = yield* serverSettings.updateSettings({
         addProjectBaseDirectory: "~/Development",
       });
-      for (const settings of [saved, afterUnrelatedPatch, redactServerSettingsForClient(saved)]) {
+      for (const settings of [
+        saved,
+        afterUnrelatedPatch,
+        redactServerSettingsForClient(saved, { secretReferences: true }),
+      ]) {
         assert.deepEqual(settings.chatVisualModeSyncRecordV2, record);
         assert.deepEqual(settings.chatVisualModeSyncRecord, mirror);
       }
@@ -3564,6 +3623,81 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }),
   );
 
+  it.effect(
+    "does not publish a new endpoint when its previous credential cannot be removed",
+    () => {
+      const instanceId = ProviderInstanceId.make("endpoint");
+      const key = openAiCompatibleApiKeySecretName(instanceId);
+      const previous = new TextEncoder().encode("existing-key");
+      const stored = new Map<string, Uint8Array>();
+      const secrets = Layer.succeed(
+        ServerSecretStore.ServerSecretStore,
+        ServerSecretStore.ServerSecretStore.of({
+          get: (name) => Effect.sync(() => Option.fromUndefinedOr(stored.get(name))),
+          set: (name, value) =>
+            Effect.sync(() => {
+              stored.set(name, value);
+            }),
+          create: (name, value) =>
+            Effect.sync(() => {
+              stored.set(name, value);
+            }),
+          getOrCreateRandom: () => Effect.succeed(new Uint8Array()),
+          remove: (name) =>
+            name === key && stored.has(name)
+              ? Effect.fail(
+                  new ServerSecretStore.SecretStoreRemoveError({
+                    resource: "endpoint credential",
+                    cause: new Error("Test removal failure"),
+                  }),
+                )
+              : Effect.sync(() => {
+                  stored.delete(name);
+                }),
+        }),
+      );
+      const settingsLayer = ServerSettingsModule.layer.pipe(
+        Layer.provideMerge(secrets),
+        Layer.provideMerge(ManagedPolicy.layerTest()),
+        Layer.provideMerge(Layer.fresh(SqlitePersistence.layerMemory)),
+        Layer.provideMerge(
+          ServerConfig.layerTest(process.cwd(), { prefix: "endpoint-secret-removal-" }),
+        ),
+      );
+      return Effect.gen(function* () {
+        const settings = yield* ServerSettingsModule.ServerSettingsService;
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const driver = ProviderDriverKind.make("openaiCompatible");
+        const original = yield* settings.updateSettings({
+          providerInstances: {
+            [instanceId]: { driver, enabled: true, config: { baseUrl: "https://first.test/v1" } },
+          },
+        });
+        stored.set(key, previous);
+        const originalFile = yield* fs.readFileString(config.settingsPath);
+        const result = yield* settings
+          .updateSettings({
+            providerInstances: {
+              [instanceId]: {
+                driver,
+                enabled: true,
+                config: { baseUrl: "https://second.test/v1" },
+              },
+            },
+          })
+          .pipe(Effect.result);
+        assert.strictEqual(result._tag, "Failure");
+        assert.deepEqual(stored.get(key), previous);
+        assert.deepEqual(
+          (yield* settings.getSettings).providerInstances,
+          original.providerInstances,
+        );
+        assert.strictEqual(yield* fs.readFileString(config.settingsPath), originalFile);
+      }).pipe(Effect.provide(settingsLayer));
+    },
+  );
+
   it.effect("stores sensitive provider instance environment values outside settings.json", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
@@ -3650,7 +3784,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.notInclude(raw, "bb-api");
         assert.include(raw, "me@example.com");
 
-        const forClient = ServerSettingsModule.redactServerSettingsForClient(saved).bitbucket;
+        const forClient = ServerSettingsModule.redactServerSettingsForClient(saved, {
+          secretReferences: true,
+        }).bitbucket;
         assert.equal(forClient.email, "me@example.com");
         assert.notInclude(forClient.accessToken, "bb-access");
         assert.notInclude(forClient.apiToken, "bb-api");
@@ -3671,7 +3807,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.equal(cleared.bitbucket.apiToken, "bb-api");
         assert.isTrue(Option.isNone(yield* secrets.get("bitbucket-access-token")));
         assert.equal(
-          ServerSettingsModule.redactServerSettingsForClient(cleared).bitbucket.accessToken,
+          ServerSettingsModule.redactServerSettingsForClient(cleared, { secretReferences: true })
+            .bitbucket.accessToken,
           "",
         );
       }).pipe(Effect.provide(layerServerSettingsWithSecrets())),
@@ -3737,6 +3874,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         // The form resends the redacted token when only the email changes.
         const forClient = ServerSettingsModule.redactServerSettingsForClient(
           yield* serverSettings.getSettings,
+          { secretReferences: true },
         ).bitbucket;
         const updated = yield* serverSettings.updateSettings({
           bitbucket: { email: "new@example.com", apiToken: forClient.apiToken },
@@ -3936,10 +4074,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         value: "assembly-secret-one",
         valueRedacted: true,
       });
-      assert.deepEqual(redactServerSettingsForClient(saved).speechTranscription.assemblyAi.apiKey, {
-        value: "",
-        valueRedacted: true,
-      });
+      assert.deepEqual(
+        redactServerSettingsForClient(saved, { secretReferences: true }).speechTranscription
+          .assemblyAi.apiKey,
+        {
+          value: "",
+          valueRedacted: true,
+        },
+      );
 
       const firstRaw = yield* fileSystem.readFileString(serverConfig.settingsPath);
       assert.notInclude(firstRaw, "assembly-secret-one");
@@ -4624,11 +4766,12 @@ it.effect("publishes edits made before the restored settings watch is registered
     const target = path.join(active, "settings.json");
     yield* fs.makeDirectory(active);
     yield* fs.makeDirectory(restored);
-    yield* fs.writeFileString(target, `{ "responseStreamingMode": "turn" }`);
-    yield* fs.writeFileString(
-      path.join(restored, "settings.json"),
-      `{ "responseStreamingMode": "turn" }`,
-    );
+    const turn = JSON.stringify({
+      betterT3Environment: { version: 1, initialization: "existing-install-migration", flags: {} },
+      responseStreamingMode: "turn",
+    });
+    yield* fs.writeFileString(target, turn);
+    yield* fs.writeFileString(path.join(restored, "settings.json"), turn);
 
     const replaced = yield* Deferred.make<void>();
     const registering = yield* Deferred.make<void>();
@@ -4680,14 +4823,20 @@ it.effect("publishes edits made before the restored settings watch is registered
       yield* TestClock.adjust("1 second");
       yield* Deferred.await(registering);
       yield* service.withSettingsSnapshot(() => Effect.void);
-      yield* fs.writeFileString(target, `{ "responseStreamingMode": "paragraph" }`);
+      yield* fs.writeFileString(
+        target,
+        JSON.stringify({ ...JSON.parse(turn), responseStreamingMode: "paragraph" }),
+      );
       yield* Deferred.succeed(allowRegistration, undefined).pipe(
         Effect.delay(1),
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* TestClock.adjust("1 second");
 
-      const published = yield* changes.pipe(Stream.runHead);
+      const published = yield* changes.pipe(
+        Stream.filter((settings) => settings.responseStreamingMode === "paragraph"),
+        Stream.runHead,
+      );
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

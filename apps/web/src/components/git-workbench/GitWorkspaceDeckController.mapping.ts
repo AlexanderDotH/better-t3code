@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 import type {
   GitChangesDiffResult,
   GitCommitDetailResult,
@@ -86,6 +88,7 @@ export function mapSnapshot(
 export function fallbackCompactStatus(
   status: VcsStatusResult | null,
   pending: boolean,
+  resolve: MessageResolver = m,
 ): GitCompactStatus {
   const changedFiles = status?.workingTree.files.length ?? 0;
   const kind = pending
@@ -111,22 +114,26 @@ export function fallbackCompactStatus(
     kind,
     label:
       kind === "clean"
-        ? "Clean"
+        ? resolve(msg("Clean"))
         : kind === "changed"
-          ? "Changed"
+          ? resolve(msg("Changed"))
           : kind === "stale"
-            ? "Refreshing"
+            ? resolve(msg("Refreshing"))
             : kind === "detached"
-              ? "Detached"
-              : "Unavailable",
+              ? resolve(msg("Detached"))
+              : resolve(msg("Unavailable")),
     staged: 0,
     unstaged: changedFiles,
     untracked: 0,
-    updatedAtLabel: pending ? "Refreshing status" : "Compact status",
+    updatedAtLabel: pending ? resolve(msg("Refreshing status")) : resolve(msg("Compact status")),
   };
 }
 
-export function compactStatus(snapshot: GitWorkbenchSnapshot | null, fallback: GitCompactStatus) {
+export function compactStatus(
+  snapshot: GitWorkbenchSnapshot | null,
+  fallback: GitCompactStatus,
+  resolve: MessageResolver = m,
+) {
   if (!snapshot) return fallback;
   const kind = snapshot.stale ? "stale" : snapshot.repositoryState;
   return {
@@ -141,22 +148,22 @@ export function compactStatus(snapshot: GitWorkbenchSnapshot | null, fallback: G
     kind,
     label:
       kind === "stale"
-        ? "Stale snapshot"
+        ? resolve(msg("Stale snapshot"))
         : kind === "clean"
-          ? "Clean"
+          ? resolve(msg("Clean"))
           : kind === "conflicted"
-            ? "Conflicted"
+            ? resolve(msg("Conflicted"))
             : kind === "unborn"
-              ? "No commits"
+              ? resolve(msg("No commits"))
               : kind === "detached"
-                ? "Detached"
+                ? resolve(msg("Detached"))
                 : kind === "changed"
-                  ? "Changed"
-                  : "Unavailable",
+                  ? resolve(msg("Changed"))
+                  : resolve(msg("Unavailable")),
     staged: snapshot.staged,
     unstaged: snapshot.unstaged,
     untracked: snapshot.untracked,
-    updatedAtLabel: `Updated ${relativeAge(snapshot.generatedAt)}`,
+    updatedAtLabel: resolve(msg`Updated ${{ age: relativeAge(snapshot.generatedAt, resolve) }}`),
   } satisfies GitCompactStatus;
 }
 
@@ -339,7 +346,10 @@ export function mapUndo(snapshot: ContractUndoSnapshot): GitUndoSnapshot {
   };
 }
 
-export function mapOperation(snapshot: ContractWorkbenchSnapshot | null): GitOperationState | null {
+export function mapOperation(
+  snapshot: ContractWorkbenchSnapshot | null,
+  resolve: MessageResolver = m,
+): GitOperationState | null {
   if (!snapshot) return null;
   const operation = snapshot.operation;
   if (
@@ -358,8 +368,10 @@ export function mapOperation(snapshot: ContractWorkbenchSnapshot | null): GitOpe
     conflicts,
     detail:
       operation.currentStep && operation.totalSteps
-        ? `Step ${operation.currentStep} of ${operation.totalSteps}`
-        : "Repository operation is paused.",
+        ? resolve(
+            msg`Step ${{ step: operation.currentStep }} of ${{ total: operation.totalSteps }}`,
+          )
+        : resolve(msg("Repository operation is paused.")),
     kind: operation.kind,
     startedAt: snapshot.generatedAt,
   };

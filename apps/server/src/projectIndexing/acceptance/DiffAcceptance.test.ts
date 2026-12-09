@@ -2,6 +2,7 @@ import { KnownWorkspaces } from "../../workspace/KnownWorkspaces.ts";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProjectId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -62,7 +63,7 @@ function readDiff(root: string, selection: "workingtree" | "staged") {
       Layer.merge(
         WorkspacePaths.layer,
         ServerConfig.ServerConfig.layerTest(root, { prefix: "t3-index-diff-config-" }),
-      ).pipe(Layer.provideMerge(NodeServices.layer)),
+      ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
     ),
   );
 }

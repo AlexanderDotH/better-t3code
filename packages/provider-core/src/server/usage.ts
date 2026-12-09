@@ -67,8 +67,8 @@ export interface TranscriptUsageFormat<State, Row = UsageRecord> {
   readonly selectFields: SelectedFields;
   /** ASCII markers must match every relevant line, including state-only updates. */
   readonly usageMarkers: readonly [string, ...string[]];
-  parseLine(line: string, state: State): readonly UsageRecord[];
-  parseProjected(projected: unknown, state: State): readonly UsageRecord[];
+  parseLine(line: string, state: State): readonly Row[];
+  parseProjected(projected: unknown, state: State): readonly Row[];
   /** Timestamps of malformed or inconsistent usage records, including skipped records. */
   readMalformedRecords?(state: State): readonly number[];
   /**

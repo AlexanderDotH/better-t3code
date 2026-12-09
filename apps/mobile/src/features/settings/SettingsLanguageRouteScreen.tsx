@@ -1,6 +1,8 @@
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
+import { View } from "react-native";
+import { AppText } from "../../components/ui/AppText";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGT } from "gt-react-native";
@@ -41,6 +43,24 @@ export function SettingsLanguageRouteScreen() {
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const preferencesReady = AsyncResult.isSuccess(preferencesResult) && !preferencesResult.waiting;
   const language = useLanguagePreference();
+  const syncStatus = [
+    ...(interfaceLanguage.isSyncing ? [gt`Syncing with connected servers…`] : []),
+    ...(interfaceLanguage.failedEnvironmentLabels.length > 0
+      ? [
+          gt`Couldn’t sync to ${{ environments: interfaceLanguage.failedEnvironmentLabels.join(", ") }}. Retrying automatically.`,
+        ]
+      : []),
+    ...(interfaceLanguage.unsupportedEnvironmentLabels.length > 0
+      ? [
+          gt`Update ${{ environments: interfaceLanguage.unsupportedEnvironmentLabels.join(", ") }} to synchronize this setting.`,
+        ]
+      : []),
+    ...(interfaceLanguage.deferredEnvironmentLabels.length > 0
+      ? [
+          gt`Waiting for ${{ environments: interfaceLanguage.deferredEnvironmentLabels.join(", ") }} to reconnect.`,
+        ]
+      : []),
+  ];
   const options = [
     { language: SYSTEM_LANGUAGE, label: gt`System default` },
     ...SUPPORTED_LOCALES.map((locale) => ({ language: locale, label: nativeLanguageName(locale) })),
@@ -66,13 +86,27 @@ export function SettingsLanguageRouteScreen() {
               onPress={() => {
                 const language = option.language;
                 void savePreferences({ language });
-                if (language === "system" || language === "en" || language === "de" || language === "fr") {
+                if (
+                  language === "system" ||
+                  language === "en" ||
+                  language === "de" ||
+                  language === "fr"
+                ) {
                   interfaceLanguage.setPreference(language);
                 }
               }}
             />
           ))}
         </SettingsSection>
+        {syncStatus.length > 0 ? (
+          <View className="gap-1 px-2">
+            {syncStatus.map((message) => (
+              <AppText key={message} className="text-sm text-foreground-muted">
+                {message}
+              </AppText>
+            ))}
+          </View>
+        ) : null}
       </ScrollView>
     </SettingsScreen>
   );

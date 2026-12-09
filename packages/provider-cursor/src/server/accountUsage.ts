@@ -168,7 +168,7 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
       Exit.isSuccess(exit) ? Duration.millis(exit.value.ttlMs) : Duration.zero,
   });
   return Effect.fn("readCursorAccountUsage")(function* (
-    credentialSource: CursorCredentialSource,
+    credentialSource: Extract<CursorCredentialSource, { kind: "apiKey" }>,
     sinceMs: number,
     endDate: number,
   ) {
@@ -362,7 +362,7 @@ export const makeCursorAccountUsageReader = Effect.gen(function* () {
               sessionId,
               totals,
               reportedCostUsd,
-              speed: "standard",
+              speed: event.model.endsWith("-fast") ? "fast" : "standard",
               dedupeKey: key,
             });
           }

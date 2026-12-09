@@ -1,3 +1,5 @@
+import { msg, plural, part } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   AuthOrchestrationOperateScope,
   defaultInstanceIdForDriver,
@@ -55,29 +57,35 @@ export function skillMutationTarget(skill: SkillDescriptor): SkillTarget {
   };
 }
 
-export function providerStatusLabel(provider: ServerProvider): string {
-  if (provider.availability === "unavailable") return "Unavailable";
-  if (!provider.enabled) return "Disabled";
-  if (!provider.installed) return "Not installed";
+export function providerStatusLabel(
+  provider: ServerProvider,
+  resolve: MessageResolver = m,
+): string {
+  if (provider.availability === "unavailable") return resolve(msg("Unavailable"));
+  if (!provider.enabled) return resolve(msg("Disabled"));
+  if (!provider.installed) return resolve(msg("Not installed"));
   if (provider.auth.status === "unauthenticated") {
-    if (provider.auth.type === "api-key-optional") return "API key required";
-    return "Sign-in required";
+    if (provider.auth.type === "api-key-optional") return resolve(msg("API key required"));
+    return resolve(msg("Sign-in required"));
   }
   return provider.status === "ready"
     ? provider.version
-      ? `Ready · ${provider.version}`
+      ? resolve(msg`Ready · ${{ version: provider.version }}`)
       : currentInterfaceTranslator().message("settings.projects.memory.status.ready")
     : (provider.message ?? provider.status);
 }
 
 export function providerRateLimitLabel(
   rateLimit: ServerProviderRateLimit | undefined,
+  resolve: MessageResolver = m,
 ): string | null {
   if (rateLimit?.status !== "limited" && rateLimit?.status !== "exhausted") return null;
   if (rateLimit.message) return rateLimit.message;
   if (rateLimit.retryAfterSeconds !== undefined) {
     const minutes = Math.ceil(rateLimit.retryAfterSeconds / 60);
-    return `Rate limited · Retry in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+    return resolve(
+      msg`Rate limited · Retry in ${plural({ count: minutes }, { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` })}`,
+    );
   }
   return rateLimit.status === "exhausted"
     ? currentInterfaceTranslator().message("mobile.ui.rateLimitExhausted")
@@ -109,25 +117,31 @@ export type MobileProviderAuthEventPresentation =
 export function mobileProviderAuthEventPresentation(
   event: ProviderAuthConnectEvent,
   providerLabel: string,
+  resolve: MessageResolver = m,
 ): MobileProviderAuthEventPresentation {
   switch (event.type) {
     case "starting":
-      return { kind: "progress", message: `Preparing secure ${providerLabel} sign-in…` };
+      return {
+        kind: "progress",
+        message: resolve(msg`Preparing secure ${{ provider: providerLabel }} sign-in…`),
+      };
     case "browserChallenge":
       return {
         kind: "browser",
-        message: `Continue ${providerLabel} sign-in in your browser.`,
+        message: resolve(msg`Continue ${{ provider: providerLabel }} sign-in in your browser.`),
         authorizationUrl: event.authorizationUrl,
       };
     case "deviceCodeChallenge":
       return {
         kind: "device-code",
-        message: `Enter ${event.userCode} at ${event.verificationUrl}`,
+        message: resolve(
+          msg`Enter ${{ code: event.userCode }} at ${{ url: event.verificationUrl }}`,
+        ),
         verificationUrl: event.verificationUrl,
         userCode: event.userCode,
       };
     case "connected":
-      return { kind: "success", message: `${providerLabel} connected.` };
+      return { kind: "success", message: resolve(msg`${{ provider: providerLabel }} connected.`) };
     case "failed":
       return { kind: "error", message: event.failure.reason };
     case "cancelled":
@@ -152,6 +166,7 @@ export interface ProviderAuthenticationPresentation {
 
 export function providerAuthenticationPresentation(
   provider: ServerProvider,
+  resolve: MessageResolver = m,
 ): ProviderAuthenticationPresentation | null {
   const capabilities = provider.auth.capabilities;
   if (!capabilities) return null;
@@ -176,7 +191,7 @@ export function providerAuthenticationPresentation(
       credentialActionLabel: hasSavedKey
         ? currentInterfaceTranslator().message("mobile.ui.replaceApiKey")
         : currentInterfaceTranslator().message("mobile.ui.saveApiKey"),
-      credentialLabel: "API key (optional)",
+      credentialLabel: resolve(msg("API key (optional)")),
       ...(credential.placeholder ? { credentialPlaceholder: credential.placeholder } : {}),
       detail:
         provider.message ??
@@ -200,12 +215,14 @@ export function providerAuthenticationPresentation(
         : "",
       ...(credential
         ? {
-            credentialActionLabel: `Replace ${credential.label}`,
+            credentialActionLabel: resolve(msg`Replace ${{ credential: credential.label }}`),
             credentialLabel: credential.label,
             ...(credential.placeholder ? { credentialPlaceholder: credential.placeholder } : {}),
           }
         : {}),
-      detail: provider.message ?? (accountDetail || `${providerLabel} connected`),
+      detail:
+        provider.message ??
+        (accountDetail || resolve(msg`${{ provider: providerLabel }} connected`)),
       providerLabel,
       method,
     };
@@ -215,8 +232,8 @@ export function providerAuthenticationPresentation(
   const credentialLabel = credential?.label;
   const credentialActionLabel = credential
     ? reconnect
-      ? `Replace ${credential.label}`
-      : `Save ${credential.label}`
+      ? resolve(msg`Replace ${{ credential: credential.label }}`)
+      : resolve(msg`Save ${{ credential: credential.label }}`)
     : undefined;
   return {
     action: reconnect ? "reconnect" : "connect",
@@ -231,8 +248,8 @@ export function providerAuthenticationPresentation(
     detail:
       provider.message ??
       (credential
-        ? `${providerLabel} ${credential.label} required`
-        : `${providerLabel} sign-in required`),
+        ? resolve(msg`${{ provider: providerLabel }} ${{ credential: credential.label }} required`)
+        : resolve(msg`${{ provider: providerLabel }} sign-in required`)),
     providerLabel,
     method,
   };

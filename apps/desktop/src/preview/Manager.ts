@@ -175,7 +175,7 @@ const DEFAULT_ANNOTATION_THEME: DesktopPreviewAnnotationTheme = {
   fontMono: "ui-monospace, monospace",
 };
 
-export const buildPreviewPictureInPictureDataUrl = (
+const buildPreviewPictureInPictureDataUrl = (
   interfaceLanguage: ResolvedInterfaceLanguage = "en",
 ): string => {
   const previewAlt = translateInterfaceMessage(

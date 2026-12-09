@@ -1,5 +1,9 @@
 import type {
   BranchNamingOptions,
+  DecisionGenerationInput,
+  DecisionGenerationResult,
+  DecisionGenerationError,
+  ProviderInteractionMode,
   ChatAttachment,
   ModelSelection,
   ProjectId,
@@ -122,6 +126,32 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
+  readonly summarizeContext?: (
+    input: ContextSummaryInput,
+  ) => Effect.Effect<ContextSummaryResult, TextGenerationError>;
+  readonly decideAutoReasoning?: (
+    input: AutoReasoningGenerationInput,
+  ) => Effect.Effect<AutoReasoningGenerationResult, TextGenerationError>;
+  readonly generateThreadMetadata?: (
+    input: ThreadMetadataGenerationInput,
+  ) => Effect.Effect<ThreadMetadataGenerationResult, TextGenerationError>;
+  readonly translateTranscriptToEnglish?: (
+    input: TranscriptTranslationInput,
+  ) => Effect.Effect<TranscriptTranslationResult, TextGenerationError>;
+  readonly improvePrompt?: (
+    input: PromptImprovementInput,
+  ) => Effect.Effect<PromptImprovementResult, TextGenerationError>;
+  readonly reviewPlanParallelism?: (
+    input: PlanParallelismReviewGenerationInput,
+  ) => Effect.Effect<PlanParallelismReviewGenerationResult, TextGenerationError>;
+  readonly planFetchExploration?: (
+    input: FetchExplorationGenerationInput,
+  ) => Effect.Effect<FetchExplorationGenerationResult, TextGenerationError>;
+  readonly decisionGeneration?: {
+    readonly decide: (
+      input: DecisionGenerationInput & { readonly cwd: string },
+    ) => Effect.Effect<DecisionGenerationResult, DecisionGenerationError>;
+  };
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;

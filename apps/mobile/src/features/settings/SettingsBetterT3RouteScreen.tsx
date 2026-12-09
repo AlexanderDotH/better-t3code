@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
@@ -126,7 +127,7 @@ function messageKey(value: string, fallback: InterfaceMessageKey): InterfaceMess
 }
 
 const SECTION_ICONS: Readonly<Record<BetterT3FeatureSection, AppSymbolName>> = {
-  "agent-workflows": "sparkles",
+  "agent-workflows": "brain",
   "chat-layout": "rectangle.split.3x1",
   composer: "square.and.pencil",
   "workspace-source-control": "arrow.triangle.branch",
@@ -462,7 +463,7 @@ function OnePasswordVaultSection(props: {
       {enabled ? (
         <SettingsSwitchRow
           disabled={disabled}
-          icon="sparkles"
+          icon="brain"
           label={translate("onePasswordVault.agentAccess.label")}
           subtitle={translate("onePasswordVault.agentAccess.description")}
           value={props.settings?.agentAccess === true}
@@ -518,6 +519,7 @@ function BetterT3SettingsPage(props: {
 }) {
   const navigation = useNavigation<BetterT3SettingsNavigation>();
   const { width } = useWindowDimensions();
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { chatVisualMode } = useAppearancePreferences();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -1186,7 +1188,7 @@ function BetterT3SettingsPage(props: {
             />
             <SettingsSwitchRow
               icon="clock"
-              label="8-hour workday"
+              label={gt`8-hour workday`}
               subtitle={translator.message("mobile.ui.startsWithFirstObservedUsageEachDay")}
               disabled={!deviceAvailable || devicePreferences?.usagePacingEnabled === false}
               value={(devicePreferences?.usagePacingWorkdayHours ?? 8) === 8}

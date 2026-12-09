@@ -30,6 +30,7 @@ import type {
   ChangeRequest,
   GitActionProgressEvent,
   GitPreparePullRequestThreadInput,
+  GitRunStackedActionInput,
   ModelSelection,
   ServerProvider,
 } from "@t3tools/contracts";
@@ -627,6 +628,7 @@ function runStackedAction(
     featureBranch?: boolean;
     expectedBranch?: string;
     filePaths?: readonly string[];
+    commitSelection?: GitRunStackedActionInput["commitSelection"];
   },
   options?: Parameters<GitManager.GitManager["Service"]["runStackedAction"]>[1],
 ) {

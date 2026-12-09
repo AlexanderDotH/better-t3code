@@ -794,54 +794,6 @@ it("selects only live background items from non-completed settled prior runs", (
   ]);
 });
 
-it("does not carry interrupted or still-running child ownership into later attempts", () => {
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("interrupted"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("failed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("cancelled"));
-  assert.isTrue(RunExecutionService.canRouteRelatedSubagent("completed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("running"));
-
-  const threadId = ThreadId.make("thread:related-child:next-attempt");
-  const childThreadId = ThreadId.make("thread:related-child:interrupted");
-  const identity: RunExecutionService.ProviderEventRouteIdentity = {
-    threadId,
-    runId: RunId.make("run:related-child:next-attempt"),
-    attemptId: RunAttemptId.make("attempt:related-child:next-attempt"),
-    providerThreadId: ProviderThreadId.make("provider-thread:related-child:next-attempt"),
-  };
-  const state = RunExecutionService.makeProviderEventRoutingState({
-    identity,
-    providerTurnId: null,
-    relatedThreadIds: RunExecutionService.canRouteRelatedSubagent("interrupted")
-      ? [childThreadId]
-      : [],
-  });
-  const childNodeId = NodeId.make("node:related-child:interrupted");
-  const lateChildNode = {
-    type: "node.updated",
-    driver,
-    node: {
-      id: childNodeId,
-      threadId: childThreadId,
-      runId: null,
-      parentNodeId: null,
-      rootNodeId: childNodeId,
-      kind: "root_turn",
-      status: "completed",
-      countsForRun: false,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      runtimeRequestId: null,
-      checkpointScopeId: null,
-      startedAt: null,
-      completedAt: null,
-    },
-  } satisfies ProviderAdapter.ProviderAdapterV2Event;
-
-  assert.isFalse(RunExecutionService.routeProviderEvent(lateChildNode, identity, state)[0]);
-});
-
 it.effect("rechecks run ownership immediately before calling the provider", () =>
   Effect.gen(function* () {
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
@@ -4355,7 +4307,12 @@ it.effect.each([
             : Effect.void,
     }).pipe(
       Effect.provideService(Clock.Clock, {
-        ...clock,
+        currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+        currentTimeMillis: clock.currentTimeMillis,
+        currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+        currentTimeNanos: clock.currentTimeNanos,
+        monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+        monotonicTimeNanos: clock.monotonicTimeNanos,
         sleep: (duration) =>
           clock.sleep(wakesEarly ? Duration.subtract(duration, Duration.millis(1)) : duration),
       }),

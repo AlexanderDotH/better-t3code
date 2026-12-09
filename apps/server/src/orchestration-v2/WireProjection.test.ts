@@ -207,9 +207,9 @@ describe("orchestration V2 wire projection", () => {
       withoutDeepPlanFromShellStream({ ...deepPlanPatch, patch: { deepPlan, title: "Renamed" } }),
     ).toEqual({ ...deepPlanPatch, patch: { title: "Renamed" } });
     const unknown = {
-      kind: "event" as const,
+      kind: "unknown-event" as const,
       sequence: 4,
-      event: { type: "future-wire-event", payload: 0 },
+      eventType: "future-wire-event",
     };
     expect(withoutDeepPlanFromThreadStream(unknown)).toBe(unknown);
     expect(shellUpdate.thread.deepPlan).toEqual(deepPlan);

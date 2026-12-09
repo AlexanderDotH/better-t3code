@@ -1,11 +1,13 @@
 import {
   createVcsActionManager,
   createVcsEnvironmentAtoms,
+  createVcsStatusRevalidationAtomFamily,
 } from "@t3tools/client-runtime/state/vcs";
 import * as Equal from "effect/Equal";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { subscribeDocumentReturn } from "../lib/documentActivity";
 
 const vcs = createVcsEnvironmentAtoms(connectionAtomRuntime);
 const statusWithEquality = Atom.family((status: ReturnType<typeof vcs.status>) =>

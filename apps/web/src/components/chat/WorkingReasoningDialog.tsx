@@ -159,7 +159,13 @@ export const ReasoningTitle = memo(function ReasoningTitle({
   fallback: string;
 }) {
   return (
-    <ChatMarkdown inline text={title || fallback} parseRawHtml={false} extensions={thoughtPreviewMarkdown(fallback)} />
+    <ChatMarkdown
+      inline
+      cwd={undefined}
+      text={title || fallback}
+      parseRawHtml={false}
+      extensions={thoughtPreviewMarkdown(fallback)}
+    />
   );
 });
 

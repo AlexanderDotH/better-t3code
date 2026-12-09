@@ -202,7 +202,7 @@ it("retains the complete selection when remembering manual traits for a project"
       models: providerModels,
       threadRef,
       modelOptions: selection?.options,
-      planModeEnabled: true,
+      includePlanAgent: true,
       onManualModelSelectionChange: (next: ModelSelection) => {
         remembered = next;
       },
@@ -277,7 +277,7 @@ it("toggles Daybreak while preserving other options and disables it on unsupport
           ],
           model,
           modelOptions: options,
-          planModeEnabled: false,
+          includePlanAgent: false,
           onModelOptionsChange: (next) => {
             savedOptions = next ?? [];
             setOptions(savedOptions);

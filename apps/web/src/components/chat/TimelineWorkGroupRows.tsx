@@ -1,4 +1,3 @@
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ChatDetailPanel } from "./ChatDetailPanel";
 import { ChatThinkingIndicator } from "./ChatThinkingIndicator";
 import { useChatWidthMotion } from "./ChatSizeMotion";
@@ -17,14 +16,14 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
-import { T, useGT, useMessages } from "gt-react";
+import { part, plural, T, useGT, useMessages } from "gt-react";
 import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { escapeAsterisksOutsideMath } from "~/markdown/wordsHast";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, Minimize2Icon, XIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
@@ -32,7 +31,6 @@ import {
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
   workEntryIsVisibleInGroup,
-  workGroupId,
   type MessagesTimelineRow,
 } from "./MessagesTimeline.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
@@ -352,7 +350,6 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   const { chatVisualMode } = use(TimelineRowCtx);
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
-  const translate = useInterfaceTranslator().message;
   const classic = chatVisualMode === "classic";
   const better = chatVisualMode === "better-t3";
   const compacting = row.compacting === true || isCompacting;
@@ -485,31 +482,38 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
     providerStartingLabel,
     providerStarting,
   } = use(TimelineRowActivityCtx);
-  if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
+  const better = ctx.chatVisualMode === "better-t3";
+  // Reserve the activity row during setup so the handoff keeps the same height.
+  if (isPreparingWorktree || isCompacting)
+    return better ? <div className="better-chat-thinking-pill min-h-7" /> : <WorkLogRow label="" />;
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const activity = (
-    <LiveActivityRow
-      label={
-        (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
-        row.label ??
-        liveAnswerPreview ??
-        gt`Thinking`
-      }
-      iconName="brain"
-      iconNode={
-        providerStarting === null ? undefined : (
-          <ProviderStartingIcon
-            environmentId={ctx.activeThreadEnvironmentId ?? null}
-            instanceId={providerStarting.instanceId}
-            driver={providerStarting.driver}
-          />
-        )
-      }
-      active={live}
-      shimmer={live}
-    />
-  );
+  const specificLabel =
+    (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
+    row.label ??
+    liveAnswerPreview;
+  const activity =
+    better && specificLabel == null ? (
+      <div className="better-chat-thinking-pill flex min-h-7 items-center">
+        <ChatThinkingIndicator motion={live && ctx.presentationMotion === true} />
+      </div>
+    ) : (
+      <LiveActivityRow
+        label={specificLabel ?? gt`Thinking`}
+        iconName="brain"
+        iconNode={
+          providerStarting === null ? undefined : (
+            <ProviderStartingIcon
+              environmentId={ctx.activeThreadEnvironmentId ?? null}
+              instanceId={providerStarting.instanceId}
+              driver={providerStarting.driver}
+            />
+          )
+        }
+        active={live}
+        shimmer={live}
+      />
+    );
   const { groupId } = row;
   if (groupId === undefined) return activity;
   return (
@@ -618,7 +622,7 @@ function LiveActivityContent({
               failed ? failedToolIconClassName : "text-icon-muted",
             )}
             role={announceFailure ? "img" : undefined}
-            aria-label={announceFailure ? "Tool call failed" : undefined}
+            aria-label={announceFailure ? gt`Tool call failed` : undefined}
           >
             <ToolActivityIconView
               icon={toolIcon}
@@ -700,6 +704,10 @@ export function LiveWorkEntryTimelineRow({
   );
   const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m, ctx.windowsHost);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
+  const widthRef = useChatWidthMotion<HTMLButtonElement>(
+    label,
+    ctx.chatVisualMode === "better-t3" && ctx.presentationMotion === true,
+  );
 
   const item = row.entry.projectedItem?.item;
   const pendingApproval =
@@ -719,9 +727,11 @@ export function LiveWorkEntryTimelineRow({
   return (
     <button
       type="button"
+      ref={widthRef}
       className={cn(
         "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
         thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
+        ctx.chatVisualMode === "better-t3" && "better-chat-running",
       )}
       aria-label={
         failed
@@ -746,9 +756,9 @@ export function LiveWorkEntryTimelineRow({
           label={
             thoughtIsStatus ? (
               row.active ? (
-                "Thinking"
+                gt`Thinking`
               ) : (
-                "Thought"
+                gt`Thought`
               )
             ) : row.entry.itemType === "reasoning" ? (
               <ChatMarkdown
@@ -806,17 +816,81 @@ export function WorkGroupToggleTimelineRow({
   row: Extract<TimelineRow, { kind: "work-toggle" }>;
 }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const serverIcon = useMcpServerIcon(row.toolSourceKey);
+  const onToggle = () => ctx.onToggleWorkGroup(row.groupId, row.id);
+  const widthRef = useChatWidthMotion<HTMLButtonElement>(
+    row.summary,
+    ctx.chatVisualMode === "better-t3" && ctx.presentationMotion === true,
+  );
+  const iconName = row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind);
+  const toolIcon = row.toolIcon ?? serverIcon;
+  const failedLabel = row.hasFailure ? gt`${{ label: row.summary }}, tool call failed` : undefined;
+  if (ctx.chatVisualMode === "classic") {
+    const count = row.hiddenCount;
+    return (
+      <button
+        type="button"
+        className="flex w-full cursor-pointer items-center gap-1.5 rounded-md px-0.5 py-0.5 text-left text-xs leading-5 hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        aria-expanded={row.expanded}
+        aria-label={failedLabel}
+        onClick={onToggle}
+      >
+        <ChevronDownIcon className={cn("size-3.5 shrink-0", row.expanded && "rotate-180")} />
+        <span className="font-medium">
+          {row.expanded
+            ? gt`Show fewer log entries`
+            : gt`+${plural({ count }, { one: part`${{ count }} previous log entry`, other: part`${{ count }} previous log entries` })}`}
+        </span>
+      </button>
+    );
+  }
+  if (ctx.chatVisualMode === "better-t3") {
+    return (
+      <button
+        type="button"
+        data-presentation-status
+        ref={widthRef}
+        className="better-chat-pill-row group/timeline-row relative flex w-full cursor-pointer items-center gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+        aria-label={failedLabel}
+        aria-expanded={row.expanded}
+        onClick={onToggle}
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center text-icon-muted">
+          <ToolActivityIconView
+            icon={toolIcon}
+            fallbackName={iconName}
+            className="size-4 shrink-0 stroke-2"
+            muted
+          />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-secondary-label">{row.summary}</span>
+        <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
+          <ChevronRightIcon
+            className={cn(
+              "better-chat-chevron size-3 shrink-0 text-muted-foreground",
+              row.expanded && "rotate-90",
+            )}
+          />
+        </span>
+        <TimelineRowTimestamp
+          createdAt={row.createdAt}
+          timestampFormat={ctx.timestampFormat}
+          pill
+        />
+      </button>
+    );
+  }
   return (
     <WorkGroupHeader
       label={row.summary}
-      iconName={row.toolSurface ?? toolGroupSummaryIconName(row.summaryKind)}
-      toolIcon={row.toolIcon ?? serverIcon}
+      iconName={iconName}
+      toolIcon={toolIcon}
       failed={row.hasFailure}
       expanded={row.expanded}
       createdAt={row.createdAt}
       timestampFormat={ctx.timestampFormat}
-      onToggle={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
+      onToggle={onToggle}
     />
   );
 }

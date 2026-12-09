@@ -115,9 +115,9 @@ function memoryStorage() {
   const writes: StoredPreferencesJson[] = [];
   const secureValues = new Map<string, string>();
   const database = MobileDatabase.of({
-    loadCache: () => Effect.succeed(Option.none()),
+    loadCache: () => Effect.succeedNone,
     listCache: () => Effect.succeed([]),
-    loadEnvironmentCacheUpdatedAt: () => Effect.succeed(Option.none()),
+    loadEnvironmentCacheUpdatedAt: () => Effect.succeedNone,
     saveCache: () => Effect.void,
     removeCache: () => Effect.void,
     clearCacheKind: () => Effect.void,

@@ -6,7 +6,6 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { Button } from "./Button";
 import { IconButton } from "./IconButton";
 import type { SheetCloseButtonProps, SheetHeaderProps } from "./SheetHeader.types";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function SheetCloseButton(props: SheetCloseButtonProps) {
   const gt = useGT();

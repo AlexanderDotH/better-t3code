@@ -31,7 +31,6 @@ import {
   parseStartupCrashRecords,
   type StartupCrashRecord,
 } from "./crash-log-model";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 // expo-updates retains only seven days of logs.
 const LOG_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -86,7 +85,6 @@ function appIdentity() {
 }
 
 export function SettingsDiagnosticsRouteScreen() {
-  const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   const state = useCrashLogState();
   const gt = useGT();
@@ -162,7 +160,6 @@ export function SettingsDiagnosticsRouteScreen() {
 }
 
 function CrashReportsSetting() {
-  const translator = useMobileInterfaceTranslator();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences, { reportFailure: false });
   // One change at a time, so a slow save never turns sending back on after a later opt-out.

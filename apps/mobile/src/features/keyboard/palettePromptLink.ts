@@ -4,12 +4,9 @@ import {
   type ModelSelection,
   type ServerProvider,
 } from "@t3tools/contracts";
+import { promptLinkSourceControl } from "@t3tools/client-runtime/prompt-links";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
-import {
-  buildNewThreadLink,
-  parsePromptLinkRepository,
-  PROMPT_LINK_MAX_PROMPT_LENGTH,
-} from "@t3tools/shared/promptLinks";
+import { buildNewThreadLink, PROMPT_LINK_MAX_PROMPT_LENGTH } from "@t3tools/shared/promptLinks";
 
 export function palettePromptLink(input: {
   readonly prompt: string;
@@ -29,9 +26,7 @@ export function palettePromptLink(input: {
   const key = input.project?.repositoryIdentity
     ? repositoryGroupingKeyOf(input.project.repositoryIdentity)
     : null;
-  const repository = key?.startsWith("github.com/")
-    ? parsePromptLinkRepository(key.slice("github.com/".length))
-    : null;
+  const repository = key ? promptLinkSourceControl.repository(`https://${key}`) : null;
   if (repository === null) return null;
   const provider =
     input.providers.find((candidate) => candidate.instanceId === input.modelSelection?.instanceId)

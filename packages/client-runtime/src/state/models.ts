@@ -492,19 +492,6 @@ type ThreadStatusInput = Pick<
   | "runtime"
 > & { readonly blockedOnThreadWait?: boolean | undefined };
 
-type ThreadFailureState = Pick<EnvironmentThreadShell, "latestRun" | "runtime"> & {
-  readonly lastVisitedAt?: string | null | undefined;
-};
-
-export function hasSeenThreadFailure(thread: ThreadFailureState): boolean {
-  if (!thread.lastVisitedAt) return false;
-  const failedRun = thread.latestRun?.status === "failed" ? thread.latestRun : null;
-  if (failedRun === null && thread.runtime?.status !== "failed") return false;
-  // Run completion stays fixed when thread metadata changes.
-  const failedAt = failedRun?.completedAt ?? thread.runtime?.updatedAt;
-  return failedAt != null && Date.parse(thread.lastVisitedAt) >= Date.parse(failedAt);
-}
-
 export function resolveThreadStatus(thread: ThreadStatusInput): ThreadListStatus {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
     return "approval";
@@ -531,13 +518,6 @@ export function resolveThreadStatus(thread: ThreadStatusInput): ThreadListStatus
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
   return "ready";
-}
-
-export function resolveThreadListStatus(
-  thread: ThreadStatusInput & ThreadFailureState,
-): ThreadListStatus {
-  const status = resolveThreadStatus(thread);
-  return status === "failed" && hasSeenThreadFailure(thread) ? "ready" : status;
 }
 
 const THREAD_PROVIDER_STACK_LIMIT = 3;

@@ -89,6 +89,7 @@ export interface SettingsSearchItem {
   readonly fastWorktreeCheckoutOnly?: boolean;
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
+  readonly cursorKeychainOnly?: boolean;
   readonly secondary?: boolean;
   readonly requiresThreadAutoSettlement?: boolean;
 }
@@ -107,6 +108,7 @@ export interface SettingsSearchAvailability {
   readonly hasAgentFeedbackEnvironment?: boolean;
   /** An environment without a provider allow-list, which hides text generators. */
   readonly hasTextGeneratorsEnvironment?: boolean;
+  readonly hasCursorKeychainEnvironment?: boolean;
   readonly hasPrimaryEnvironment?: boolean;
   readonly hasSecretProvidersEnvironment?: boolean;
   readonly hasMcpGatewayEnvironment?: boolean;
@@ -172,7 +174,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     ],
   },
   {
-    heading: "Better T3",
+    heading: msg("Better T3"),
     paths: ["/settings/better-t3", "/settings/mcp", "/settings/skills", "/settings/import-chats"],
   },
   {
@@ -291,10 +293,10 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const SETTINGS_SEARCH_ITEMS = [
+export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "chat-presentation",
-    title: "Chat presentation",
+    title: msg("Chat presentation"),
     to: "/settings/better-t3",
     targetId: "chat.presentation",
     searchTerms: [
@@ -307,14 +309,14 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chat-presentation-motion",
-    title: "Better T3 transitions",
+    title: msg("Better T3 transitions"),
     to: "/settings/better-t3",
     targetId: "chat.presentationMotion",
     searchTerms: ["Better-T3-Übergänge Transitions Better T3 animation motion reduced movement"],
   },
   {
     id: "chat-visualizations",
-    title: "Diagrams & data visualization",
+    title: msg("Diagrams & data visualization"),
     to: "/settings/better-t3",
     targetId: "chat.visualizations",
     searchTerms: [
@@ -323,13 +325,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "better-t3",
-    title: "Better T3",
+    title: msg("Better T3"),
     to: "/settings/better-t3",
     searchTerms: ["features presets workflow chat visual workspace cards provider switching"],
   },
   {
     id: "macos-window-transparency",
-    title: "macOS window transparency",
+    title: msg("macOS window transparency"),
     to: "/settings/better-t3",
     targetId: "macos-window-transparency",
     searchTerms: ["vibrancy glass translucent background"],
@@ -338,7 +340,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "response-metrics",
-    title: "Response details",
+    title: msg("Response details"),
     to: "/settings/better-t3",
     category: "Chat",
     searchTerms: [
@@ -348,7 +350,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "show-reasoning",
-    title: "Thinking trace display",
+    title: msg("Thinking trace display"),
     to: "/settings/better-t3",
     targetId: "agent.reasoningVisibility",
     searchTerms: [
@@ -357,7 +359,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "message-editing",
-    title: "Edit chat messages",
+    title: msg("Edit chat messages"),
     to: "/settings/better-t3",
     targetId: "chat.messageEditing",
     searchTerms: [
@@ -367,7 +369,7 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "harness-chat-sync",
     scope: "project-defaults",
-    title: "Harness chat synchronization",
+    title: msg("Harness chat synchronization"),
     to: "/settings/projects",
     targetId: "harness-chat-sync",
     searchTerms: ["Codex Claude Cursor sessions import history sync"],
@@ -381,27 +383,27 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "skills",
-    title: "Skills",
+    title: msg("Skills"),
     to: "/settings/skills",
     searchTerms: ["install skill workspace instructions"],
   },
   {
     id: "import-chats",
-    title: "Import Chats",
+    title: msg("Import Chats"),
     to: "/settings/import-chats",
     searchTerms: ["conversation history migration"],
   },
 
   {
     id: "voice-input",
-    title: "Voice input",
+    title: msg("Voice input"),
     to: "/settings/better-t3",
     targetId: "better-t3-group-voice",
     searchTerms: ["AssemblyAI microphone dictation transcript speech translation Spracheingabe"],
   },
   {
     id: "voice-credentials",
-    title: "AssemblyAI API key",
+    title: msg("AssemblyAI API key"),
     to: "/settings/better-t3",
     targetId: "voice.credentials",
     searchTerms: ["voice speech credentials token Sprachzugangsdaten"],
@@ -409,31 +411,31 @@ const SETTINGS_SEARCH_ITEMS = [
   {
     id: "voice-translation-model",
     secondary: true,
-    title: "Voice translation model",
+    title: msg("Voice translation model"),
     to: "/settings/better-t3",
     searchTerms: ["dictation translation English Sprache Übersetzung"],
   },
   {
     id: "voice-cleanup-mode",
-    title: "Transcript cleanup",
+    title: msg("Transcript cleanup"),
     to: "/settings/better-t3",
     searchTerms: ["voice cleanup mode Nachbearbeitung Sprachausgabe nettoyage"],
   },
   {
     id: "voice-cleanup-model",
-    title: "Transcript cleanup model",
+    title: msg("Transcript cleanup model"),
     to: "/settings/better-t3",
     searchTerms: ["voice cleanup model Nachbearbeitungsmodell"],
   },
   {
     id: "voice-cleanup-instructions",
-    title: "Transcript cleanup instructions",
+    title: msg("Transcript cleanup instructions"),
     to: "/settings/better-t3",
     searchTerms: ["voice custom cleanup prompt Anweisungen"],
   },
   {
     id: "voice-recording-options",
-    title: "Voice recording and cleanup",
+    title: msg("Voice recording and cleanup"),
     to: "/settings/better-t3",
     searchTerms: [
       "AssemblyAI speech model latency VAD vocabulary file references advanced interpretation three transcripts erweiterter Modus Interpretationsmodell mode avancé interprétation Nachbearbeitung Bereinigung Spracherkennung",
@@ -441,13 +443,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "project-speech-context",
-    title: "Project speech context",
+    title: msg("Project speech context"),
     to: "/settings/better-t3",
     searchTerms: ["voice profile indexing keyterms terminology Sprachkontext"],
   },
   {
     id: "prompt-improvement",
-    title: "Prompt improvement",
+    title: msg("Prompt improvement"),
     to: "/settings/better-t3",
     targetId: "agent.promptImprovement",
     searchTerms: ["improve prompts before sending refine Prompt-Verbesserung"],
@@ -580,7 +582,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "setting-chat-content-width",
-    title: "Adjust chat width",
+    title: msg("Adjust chat width"),
     to: "/settings/better-t3",
     searchTerms: [
       "layout visual conversation messages wide narrow default percentage Chatbreite Breitenanpassung",
@@ -718,7 +720,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "hidden-projects",
-    title: "Hidden projects",
+    title: msg("Hidden projects"),
     to: "/settings/general",
     searchTerms: [
       "hide show unhide restore bring back projects sidebar ausgeblendete Projekte einblenden projets masqués",
@@ -1098,7 +1100,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "composer-layout",
-    title: "Composer layout",
+    title: msg("Composer layout"),
     to: "/settings/chat",
     searchTerms: [
       "classic current legacy composer model picker layout",
@@ -1114,7 +1116,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "legacy-context-window-indicator",
-    title: "Context usage indicator",
+    title: msg("Context usage indicator"),
     to: "/settings/better-t3",
     category: "Composer",
     searchTerms: [
@@ -1124,7 +1126,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "composer-collapse",
-    title: "Collapse composer on scroll",
+    title: msg("Collapse composer on scroll"),
     to: "/settings/chat",
     searchTerms: ["composer rest resting scroll wheel conversation timeline shrink minimize"],
   },
@@ -1263,7 +1265,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "context-compaction-engine",
-    title: "Context compaction engine",
+    title: msg("Context compaction engine"),
     to: "/settings/better-t3",
     targetId: "agent.contextCompaction",
     category: "Agents",
@@ -1276,7 +1278,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "context-compaction-model",
-    title: "Context compaction model",
+    title: msg("Context compaction model"),
     to: "/settings/better-t3",
     targetId: "agent.contextCompactionModel",
     category: "Agents",
@@ -1457,6 +1459,14 @@ const SETTINGS_SEARCH_ITEMS = [
       msg("refresh availability versions auth state models background probes seconds off"),
     ],
     providerSettingsOnly: true,
+  },
+  {
+    id: "cursor-keychain-usage",
+    title: msg("Cursor account usage"),
+    to: "/settings/providers",
+    searchTerms: [msg("legacy Cursor CLI login macOS Keychain Grok Build account usage limits")],
+    providerSettingsOnly: true,
+    cursorKeychainOnly: true,
   },
   {
     id: "scheduled-tasks",
@@ -1879,7 +1889,7 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "one-password-vault",
-    title: "1Password",
+    title: msg("1Password"),
     to: "/settings/better-t3",
     searchTerms: [
       "1password vault passwords logins one-time codes 2fa totp op cli agents Tresor Passwörter Einmalcodes coffre mots de passe",
@@ -2065,6 +2075,7 @@ export function filterAvailableSettingsSearchItems(
         availability.hasFastWorktreeCheckoutEnvironment === true) &&
       (!item.agentFeedbackOnly || availability.hasAgentFeedbackEnvironment === true) &&
       (!item.textGeneratorsOnly || availability.hasTextGeneratorsEnvironment === true) &&
+      (!item.cursorKeychainOnly || availability.hasCursorKeychainEnvironment === true) &&
       (!item.secretProvidersOnly || availability.hasSecretProvidersEnvironment === true) &&
       (!item.mcpGatewayOnly || availability.hasMcpGatewayEnvironment === true),
   );

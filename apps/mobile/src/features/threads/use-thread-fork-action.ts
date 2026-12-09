@@ -36,7 +36,7 @@ import { getComposerDraftSnapshot } from "../../state/use-composer-drafts";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { vcsEnvironment } from "../../state/vcs";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { waitForThreadShellReady } from "./threadForkNavigation";
+import { waitForThreadShell, watchShownPage } from "./threadForkNavigation";
 
 export interface ThreadForkAction {
   readonly disabled: boolean;
@@ -83,6 +83,7 @@ export function useThreadForkAction(input: {
 
   const forkAt = async (boundary: ThreadForkBoundary) => {
     const { environmentId } = input;
+    const stillShown = watchShownPage();
     const thread = appAtomRegistry.get(
       environmentThreadShells.threadShellAtom(scopeThreadRef(environmentId, input.threadId)),
     );
@@ -106,6 +107,8 @@ export function useThreadForkAction(input: {
     ).settings;
     const status = await readStatus({ environmentId, input: { cwd: project.workspaceRoot } });
     if (status._tag === "Failure") throw squashAtomCommandFailure(status);
+    if (!("isRepo" in status.value))
+      throw new Error(translator.message("mobile.thread.forkProjectUnavailable"));
     const workspace = resolveForkWorkspaceSpec({
       defaultMode: settings.defaultThreadEnvMode,
       isGitRepository: status.value.isRepo,
@@ -137,19 +140,15 @@ export function useThreadForkAction(input: {
       throw squashAtomCommandFailure(result);
     }
     void Haptics.selectionAsync().catch(() => undefined);
-    const targetAtom = environmentThreadShells.threadShellAtom(
-      scopeThreadRef(environmentId, targetThreadId),
-    );
-    if (
-      !(await waitForThreadShellReady({ read: () => appAtomRegistry.get(targetAtom) !== null }))
-    ) {
+    if (!(await waitForThreadShell(scopeThreadRef(environmentId, targetThreadId)))) {
       Dialog.alert(
         translator.message("mobile.thread.forkCreated"),
         translator.message("mobile.thread.forkNotSynced"),
       );
       return;
     }
-    selectDetail({ name: "Thread", params: { environmentId, threadId: targetThreadId } });
+    if (stillShown())
+      selectDetail({ name: "Thread", params: { environmentId, threadId: targetThreadId } });
   };
 
   return {

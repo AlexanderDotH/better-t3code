@@ -1007,7 +1007,8 @@ type FocusCandidate = {
 };
 
 // Serialized into the page's main world, so it must not reference module scope.
-const focusTextTarget = (target: FocusCandidate | null) => {
+const focusTextTarget = (input: unknown) => {
+  const target = input as FocusCandidate | null;
   let element =
     target ??
     (globalThis as unknown as { document: { activeElement: FocusCandidate | null } }).document
@@ -1063,11 +1064,10 @@ const pageAnswer = async <A>(answer: Promise<A>, timeout: number) => {
 };
 
 // Serialized into the page's main world, so it must not reference module scope.
-const valueOnlyInput = (
-  target: FocusCandidate & {
+const valueOnlyInput = (input: unknown) => {
+  const target = input as FocusCandidate & {
     closest(selector: string): { readonly control: FocusCandidate | null } | null;
-  },
-) => {
+  };
   // As fill does, a target that is not a control stands for its label's control.
   const element = target.tagName === "INPUT" ? target : target.closest("label")?.control;
   return (

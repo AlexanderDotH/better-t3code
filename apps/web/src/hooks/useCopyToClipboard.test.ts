@@ -2,7 +2,37 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 
-import { writePngToClipboard, writeTextToClipboard } from "./useCopyToClipboard";
+import {
+  ClipboardApiUnavailableError,
+  namedClipboardTarget,
+  writePngToClipboard,
+  writeTextToClipboard,
+} from "./useCopyToClipboard";
+
+function fallbackClipboard(allowCopy: boolean) {
+  const textarea = {
+    value: "",
+    style: {},
+    setAttribute: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    focus: vi.fn(),
+    select: vi.fn(),
+    setSelectionRange: vi.fn(),
+    remove: vi.fn(),
+  };
+  const previousFocus = { focus: vi.fn() };
+  const execCommand = vi.fn(() => allowCopy);
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("navigator", { clipboard: undefined });
+  vi.stubGlobal("document", {
+    execCommand,
+    activeElement: previousFocus,
+    createElement: () => textarea,
+    body: { appendChild: vi.fn() },
+  });
+  return { textarea, previousFocus, execCommand };
+}
 
 describe("writeTextToClipboard", () => {
   afterEach(() => {
@@ -12,7 +42,7 @@ describe("writeTextToClipboard", () => {
   it("copies through execCommand when the async clipboard is unavailable and restores focus", async () => {
     const clipboard = fallbackClipboard(true);
     const text = "| Name |\n| --- |\n| Ada |";
-    await expect(writeTextToClipboard(text, "table")).resolves.toBe(true);
+    await expect(writeTextToClipboard(text, namedClipboardTarget("table"))).resolves.toBe(true);
     expect(clipboard.execCommand).toHaveBeenCalledExactlyOnceWith("copy");
     expect(clipboard.textarea.value).toBe(text);
     expect(clipboard.textarea.setSelectionRange).toHaveBeenCalledExactlyOnceWith(0, text.length);

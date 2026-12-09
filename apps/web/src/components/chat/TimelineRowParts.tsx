@@ -1,11 +1,16 @@
-import { formatShortTimestamp } from "../../timestampFormat";
 import { useMessages } from "gt-react";
-import { type ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import type { MessageResolver } from "~/i18n/messages";
 import { observeResize } from "~/lib/observeResize";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
-import { formatChatTimestampTooltip, formatDayAwareTimestamp } from "../../timestampFormat";
+import {
+  formatChatTimestampTooltip,
+  formatDayAwareTimestamp,
+  formatShortTimestamp,
+} from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { TimelineRowCtx } from "./timelineRowContext";
 
 export const MESSAGE_HEADING_LEVEL = 3;
 
@@ -18,11 +23,11 @@ export function formatTimelineTimestamp(
   createdAt: string,
   timestampFormat: TimestampFormat,
   chatVisualMode: string | undefined,
+  resolve: MessageResolver,
 ) {
-  return (chatVisualMode === "classic" ? formatShortTimestamp : formatDayAwareTimestamp)(
-    createdAt,
-    timestampFormat,
-  );
+  return chatVisualMode === "classic"
+    ? formatShortTimestamp(createdAt, timestampFormat)
+    : formatDayAwareTimestamp(createdAt, timestampFormat, undefined, undefined, resolve);
 }
 
 // The pill animates its width, so it publishes the measured label width to CSS.
@@ -52,13 +57,20 @@ export function TimelineRowTimestamp({
   pill?: boolean;
 }) {
   const m = useMessages();
+  const chatVisualMode = use(TimelineRowCtx)?.chatVisualMode;
+  const revealWidth = pill && chatVisualMode === "better-t3" && !alwaysVisible;
+  const label = pill
+    ? formatDayAwareTimestamp(createdAt, timestampFormat, undefined, undefined, m)
+    : formatTimelineTimestamp(createdAt, timestampFormat, chatVisualMode, m);
   return (
     <SharedTooltipTrigger
       holdPositionOnExit={!alwaysVisible}
       render={
         <span
           className={cn(
-            "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-md text-muted-foreground text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
+            revealWidth
+              ? "better-chat-timestamp text-muted-foreground text-xs tabular-nums"
+              : "pointer-events-none absolute me-1 shrink-0 whitespace-nowrap rounded-md text-muted-foreground text-xs tabular-nums opacity-0 group-hover/timeline-row:pointer-events-auto group-hover/timeline-row:static group-hover/timeline-row:opacity-100 group-focus-within/timeline-row:pointer-events-auto group-focus-within/timeline-row:static group-focus-within/timeline-row:opacity-100",
             alwaysVisible && "pointer-events-auto static opacity-100",
             className,
           )}
@@ -66,11 +78,18 @@ export function TimelineRowTimestamp({
       }
       label={formatChatTimestampTooltip(createdAt, timestampFormat, m)}
     >
-      {formatDayAwareTimestamp(createdAt, timestampFormat, undefined, undefined, m)}
+      {revealWidth ? (
+        <span ref={measurePillLabel} className="better-chat-timestamp-label">
+          {label}
+        </span>
+      ) : (
+        label
+      )}
     </SharedTooltipTrigger>
   );
 }
 
+/** Better T3 keeps live rows still: the shimmer repaints every frame on high-refresh displays. */
 export function ActivityShimmerOverlay({
   children,
   className,
@@ -78,6 +97,7 @@ export function ActivityShimmerOverlay({
   children: ReactNode;
   className?: string;
 }) {
+  if (use(TimelineRowCtx)?.chatVisualMode === "better-t3") return null;
   return (
     <span
       aria-hidden

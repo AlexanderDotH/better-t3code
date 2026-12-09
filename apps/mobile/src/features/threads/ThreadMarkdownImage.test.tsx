@@ -21,7 +21,7 @@ vi.mock("react-native", () => {
     <div data-style={JSON.stringify(style)}>{children}</div>
   );
   return {
-    Platform: { OS: "ios" },
+    Platform: { OS: process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios" },
     Pressable: (props: HandlerProps & { children?: ReactNode; style?: unknown }) => {
       harness.pressable = props;
       return <View style={props.style}>{props.children}</View>;
@@ -178,7 +178,7 @@ const markdownImage = (sourceKey: string, onPressPreview: () => void = () => {})
   </MarkdownImageAvailableWidthContext>
 );
 
-it("does not open the preview when a touch on the inline image pinches or pans it", async () => {
+it("opens Android previews directly and keeps iOS inline zoom gestures from opening them", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement("div"));
   const onPressPreview = vi.fn();
@@ -192,6 +192,13 @@ it("does not open the preview when a touch on the inline image pinches or pans i
     act(async () => harness.pressable.onPress?.({ nativeEvent: { identifier: 1 } }));
   try {
     await act(async () => root.render(markdownImage("hero", onPressPreview)));
+    if (process.env.T3_MOBILE_TEST_PLATFORM === "android") {
+      expect(harness.gestures.pinch).toBeUndefined();
+      expect(harness.gestures.pan).toBeUndefined();
+      await release();
+      expect(onPressPreview).toHaveBeenCalledOnce();
+      return;
+    }
     await touch(1);
     await touch(2);
     await release();
@@ -215,7 +222,7 @@ it("does not open the preview when a touch on the inline image pinches or pans i
   }
 });
 
-it("zooms the inline image around the pinch and keeps it until the source or frame changes", async () => {
+it("uses the platform's image interaction and retains iOS zoom until the source or frame changes", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement("div"));
   const touchPan = () => {
@@ -224,7 +231,16 @@ it("zooms the inline image around the pinch and keeps it until the source or fra
     return manager;
   };
   try {
-    await act(async () => root.render(markdownImage("a")));
+    const onPressPreview = vi.fn();
+    await act(async () => root.render(markdownImage("a", onPressPreview)));
+    if (process.env.T3_MOBILE_TEST_PLATFORM === "android") {
+      await act(async () => root.render(markdownImage("b", onPressPreview)));
+      await act(async () => harness.pressable.onPress?.({ nativeEvent: { identifier: 1 } }));
+      expect(onPressPreview).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "image", uri: "https://example.test/b.png" }),
+      );
+      return;
+    }
     // The frame center is (172.5, 101); the pinch is off center.
     await layout(345, 202);
     await pinch("onStart", 300, 150, 1);

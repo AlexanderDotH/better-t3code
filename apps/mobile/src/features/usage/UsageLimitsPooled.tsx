@@ -38,8 +38,6 @@ import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-con
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import { refillLabel, ResetCredits, resetLabels } from "./UsageLimitsSection";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const PACE_LABEL = {
   ahead: msg("Ahead of pace"),
@@ -192,7 +190,6 @@ function PoolWindowCard({
   readonly description?: string;
   readonly wide: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -348,7 +345,7 @@ function PoolWindowCard({
         window ? (
           <UsagePaceDetails
             key={account.key}
-            accountLabel={accountName(account)}
+            accountLabel={accountName(account, m)}
             window={window}
             now={now}
           />
@@ -616,7 +613,6 @@ type AccountScreenProps = StaticScreenProps<{
 }>;
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
-  const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const { accountKey, windowId, windowKind, environmentIds } = route.params;

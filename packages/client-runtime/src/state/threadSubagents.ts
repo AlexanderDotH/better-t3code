@@ -98,18 +98,6 @@ export function deriveThreadTurnSubagents(
   };
 }
 
-export interface SubagentPillLabels {
-  readonly done: (count: number) => string;
-  readonly doneAccessibility: (count: number) => string;
-  readonly working: (count: number, total: number) => string;
-}
-
-const ENGLISH_SUBAGENT_PILL_LABELS: SubagentPillLabels = {
-  done: (count) => `${count} done`,
-  doneAccessibility: (count) => `${count} ${count === 1 ? "agent" : "agents"} done`,
-  working: (count, total) => `${count} of ${total} agents working`,
-};
-
 export function resolveSubagentPillSegment(
   turn: ThreadTurnSubagents | null,
   resolve: M = mFallback,

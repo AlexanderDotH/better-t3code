@@ -11,6 +11,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { useHarnessChatPages } from "./HarnessChatSyncSettings.query";
 
+vi.mock("gt-react", async (original) => {
+  const actual = await original<typeof import("gt-react")>();
+  return { ...actual, useMessages: () => actual.mFallback };
+});
+
 vi.mock("../../state/agentSettings", async () => {
   const { AsyncResult, Atom } = await import("effect/reactivity");
   const family = Atom.family((key: string) => {

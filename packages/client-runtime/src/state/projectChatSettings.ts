@@ -119,16 +119,20 @@ export function createProjectChatSettingsState<E>(input: {
         });
       });
       yield* scheduler.schedule(registry, concurrency, target, write).pipe(
-        Effect.tap(() => Effect.sync(() => {
-          if (registry.get(pendingAtom) === pending) {
-            acknowledged = true;
-            reconcile?.(registry.get(source));
-          }
-          confirmed = true;
-        })),
-        Effect.ensuring(Effect.sync(() => {
-          if (!confirmed) remove();
-        })),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            if (registry.get(pendingAtom) === pending) {
+              acknowledged = true;
+              reconcile?.(registry.get(source));
+            }
+            confirmed = true;
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (!confirmed) remove();
+          }),
+        ),
       );
     }),
   };

@@ -9,8 +9,6 @@ import { pullRequestAgentActions, pullRequestAgentThreadActions } from "./pullRe
 import type { PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { usePullRequestThreads, type PullRequestAgentContext } from "./usePullRequestThreads";
-import { usePullRequestActingEnvironment } from "./usePullRequestActingEnvironment";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function usePullRequestAgentActions(
   params: PullRequestParams,
@@ -22,7 +20,11 @@ export function usePullRequestAgentActions(
   const connected = usePullRequestConnected(params.environmentId);
   const actions = pr ? pullRequestAgentActions(pr, links.canWatch, m) : [];
   const disabled = links.busy || !pr || (connected && links.isPending && !links.threads.length);
-  const start = (task: PullRequestAgentTask, threadId?: string) => {
+  const start = (
+    task: PullRequestAgentTask,
+    threadId?: string,
+    context?: PullRequestAgentContext,
+  ) => {
     if (disabled) return;
     const thread = pullRequestAgentThread(links.threads, threadId);
     if (threadId && threadId !== "new" && !thread) return;

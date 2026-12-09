@@ -315,7 +315,9 @@ export default function App() {
       <CloudAuthProvider>
         <AppearancePreferencesProvider>
           <I18nProvider>
-            <AppContent />
+            <VisualizationProvider>
+              <AppContent />
+            </VisualizationProvider>
           </I18nProvider>
         </AppearancePreferencesProvider>
       </CloudAuthProvider>

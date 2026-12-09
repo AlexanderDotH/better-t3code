@@ -14,7 +14,6 @@ import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 type ActionDetail = Pick<
   PullRequestDetail,

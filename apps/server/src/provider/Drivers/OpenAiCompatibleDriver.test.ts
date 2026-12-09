@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
@@ -38,7 +39,7 @@ const testLayer = Layer.mergeAll(
   Layer.mock(SubagentResourceGovernor)({}),
   Layer.mock(WorkspaceContext.WorkspaceContext)({}),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
-).pipe(Layer.provideMerge(NodeServices.layer));
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("OpenAI-compatible endpoint drivers", () => {
   it("keeps both provider identities independent with disabled multi-instance defaults", () => {

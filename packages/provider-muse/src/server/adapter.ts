@@ -1804,7 +1804,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const launchHost = Effect.fnUntraced(function* () {
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
-        const environment = McpProviderSession.withAgentDeviceEnvironment(
+        const environment = McpProviderSession.withAgentEnvironment(
           {
             ...options.environment,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.

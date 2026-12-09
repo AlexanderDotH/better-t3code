@@ -36,7 +36,7 @@ it.effect("opens a tracked repository but refuses its tracked non-repository sub
     Layer.mock(ServerEnvironment)({}),
     Layer.mock(TaskFolderStore)({ findContaining: () => Effect.succeed(null) }),
     Layer.mock(WorkspacePaths)({ normalizeWorkspaceRoot: Effect.succeed }),
-    Layer.mock(FileSystem.FileSystem)({ realPath: Effect.succeed }),
+    FileSystem.layerNoop({ realPath: Effect.succeed }),
     Layer.mock(ProjectionStoreV2)({
       getShellSnapshot: () =>
         Effect.succeed({ schemaVersion: 1, snapshotSequence: 0, threads: [], archivedThreads: [] }),
@@ -85,9 +85,9 @@ it.effect("opens a tracked repository but refuses its tracked non-repository sub
     const workbench = yield* Workbench.GitWorkbenchService;
     const history = yield* workbench.history({ cwd: "/work/service", limit: 1 });
     assert.deepEqual(history.items, []);
-    const nested = yield* workbench.history({ cwd: "/work/service/docs", limit: 1 }).pipe(
-      Effect.result,
-    );
+    const nested = yield* workbench
+      .history({ cwd: "/work/service/docs", limit: 1 })
+      .pipe(Effect.result);
     assert.isTrue(Result.isFailure(nested));
     if (Result.isFailure(nested)) assert.equal(nested.failure._tag, "GitWorkbenchError");
   }).pipe(Effect.provide(Workbench.layer.pipe(Layer.provide(dependencies))));

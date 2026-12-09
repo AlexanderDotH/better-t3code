@@ -15,7 +15,6 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useThreadShell, useThreadShells } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { ThreadMcpApp } from "./McpAppWebView";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 type McpAppFullscreenScreenProps = StaticScreenProps<{
   readonly environmentId: string;

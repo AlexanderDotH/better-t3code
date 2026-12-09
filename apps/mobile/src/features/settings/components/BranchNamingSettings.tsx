@@ -6,8 +6,6 @@ import { View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { ListChoiceRow as SettingsChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./SettingsSection";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../../localization/currentInterfaceTranslator";
 
 const MODES = {
   static: {

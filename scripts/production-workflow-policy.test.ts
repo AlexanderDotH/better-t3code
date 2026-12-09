@@ -81,7 +81,10 @@ describe("fork automation policy", () => {
       "mobile-fingerprint-check.yml",
       "web-preview.yml",
     ]) {
-      for (const job of Object.values(readWorkflow(name).jobs) as Array<{ "runs-on"?: string; uses?: string }>) {
+      for (const job of Object.values(readWorkflow(name).jobs) as Array<{
+        "runs-on"?: string;
+        uses?: string;
+      }>) {
         if (job.uses) continue;
         expect(job["runs-on"]).toBe("ubuntu-24.04");
       }

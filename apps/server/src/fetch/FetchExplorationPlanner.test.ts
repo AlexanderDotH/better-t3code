@@ -35,6 +35,7 @@ const makeTextGeneration = (
     generateBranchName: () => Effect.die("unused"),
     generateThreadTitle: () => Effect.die("unused"),
     translateTranscriptToEnglish: () => Effect.die("unused"),
+    generateTranscriptionPostProcessing: () => Effect.die("unused"),
     improvePrompt: () => Effect.die("unused"),
     reviewPlanParallelism: () => Effect.die("unused"),
     planFetchExploration: plan,

@@ -237,6 +237,9 @@ vi.mock("../state/presentation", () => ({
 vi.mock("../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => vi.fn() }));
 vi.mock("../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 vi.mock("../state/v2-item-support", () => ({}));
+vi.mock("../native/EnrichedMarkdownText", () => ({
+  MobileEnrichedMarkdownText: () => null,
+}));
 vi.mock("../native/SelectableMarkdownText", () => ({
   SelectableMarkdownText: (props: {
     markdown: string;
@@ -258,9 +261,25 @@ vi.mock("../native/SelectableMarkdownText", () => ({
     );
   },
 }));
-vi.mock("../features/visualizations/VisualizationMarkdownText", async () => ({
-  VisualizationMarkdownText: (await import("../native/SelectableMarkdownText"))
-    .SelectableMarkdownText,
+vi.mock("../localization/useMobileInterfaceTranslator", async () => {
+  const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");
+  return {
+    useMobileInterfaceTranslator: () =>
+      createInterfaceTranslator({ language: "en", locale: "en-US" }),
+  };
+});
+vi.mock("../state/use-remote-environment-registry", () => ({
+  useRemoteEnvironmentRuntime: () => null,
+}));
+vi.mock("../features/threads/use-chat-presentation-motion", () => ({
+  useNativeChatPresentationMotion: () => ({ motion: null, discardPending: () => {} }),
+}));
+vi.mock("../features/threads/ChatPresentationMotion", () => ({
+  ChatPresentationMotion: (props: { children: ReactNode }) => props.children,
+  ChatPresentationMotionContext: (props: { children: ReactNode }) => props.children,
+}));
+vi.mock("../features/visualizations/useVisualizationCodeBlock", () => ({
+  useVisualizationCodeBlock: () => undefined,
 }));
 vi.mock("@legendapp/list/keyboard", () => ({
   KeyboardAwareLegendList: (props: {
@@ -354,14 +373,26 @@ vi.mock("../native/native-layout-metrics", () => ({
 vi.mock("../features/layout/workspace-content-width", () => ({
   useWorkspaceSettledContentWidth: () => null,
 }));
-vi.mock("../features/settings/appearance/AppearancePreferencesProvider", () => ({
-  useAppearancePreferences: () => ({
-    appearance: { baseFontSize: 14 },
-    themeAppearance: "dark",
-    fontFamilies: { regular: "System", medium: "System", bold: "System" },
-    monoFontFamily: "ui-monospace",
-  }),
-}));
+vi.mock("../features/settings/appearance/AppearancePreferencesProvider", async () => {
+  const { resolveChatPresentation } = await import("@t3tools/client-runtime/chat-presentation");
+  const chatPresentation = resolveChatPresentation({
+    mode: "current",
+    presentationMotion: false,
+    characterStreamingMotion: false,
+    reducedMotion: false,
+  });
+  return {
+    useAppearancePreferences: () => ({
+      appearance: { baseFontSize: 14 },
+      themeAppearance: "dark",
+      fontFamilies: { regular: "System", medium: "System", bold: "System" },
+      monoFontFamily: "ui-monospace",
+      chatVisualMode: "current",
+      chatPresentation,
+      themeVariables: new Proxy({}, { get: () => "#000000" }),
+    }),
+  };
+});
 vi.mock("./useUniwindTheme", () => ({
   useUniwindTheme: () => new Proxy({}, { get: () => "#000000" }),
 }));
@@ -370,8 +401,9 @@ vi.mock("./copyTextWithHaptic", () => ({}));
 vi.mock("./openExternalUrl", () => ({}));
 vi.mock("./attachmentDownload", () => ({}));
 vi.mock("./uuid", () => ({}));
-vi.mock("../features/threads/MessageReplyGesture", () => ({
-  MessageReplyGesture: ({ children }: { children?: ReactNode }) => children,
+vi.mock("../features/threads/MessageReplyAction", () => ({
+  ThreadMessageReplyAction: () => null,
+  ThreadMessageReplyGesture: ({ children }: { children?: ReactNode }) => children,
 }));
 vi.mock("../features/threads/thread-context-divider", () => ({}));
 vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));

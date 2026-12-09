@@ -228,10 +228,10 @@ export const makeFetch = (
 ) => {
   const undici = loadUndici();
   const dispatcher = makeHttp1Dispatcher(undici, { connect: { lookup } }, proxy);
-  const fetch = ((input, init) =>
+  const fetch = ((input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) =>
     undici.fetch(
       input as Undici.RequestInfo,
       { ...init, dispatcher } as Undici.RequestInit,
-    )) as typeof globalThis.fetch;
+    )) as unknown as typeof globalThis.fetch;
   return { fetch, close: () => dispatcher.destroy() };
 };

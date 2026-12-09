@@ -1,3 +1,4 @@
+import { ScrollView } from "react-native";
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { useAtomValue } from "@effect/atom-react";
 import { DevicePicker } from "./DevicePicker";
@@ -488,7 +489,6 @@ function OpenDevicePreview({
   readonly streamRef: RefObject<DeviceStreamRef | null>;
   readonly onInputConnected: (connected: boolean) => Promise<void>;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { session } = preview;
   const { themeVariables } = useAppearancePreferences();
   const gt = useGT();

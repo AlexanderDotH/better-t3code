@@ -15,6 +15,11 @@ vi.mock("../../environments/primary", () => ({
 vi.mock("../../hostedPairing", () => ({
   readHostedPairingRequest: () => ({ host: "backend.example.com", token: "one-time", label: "" }),
 }));
+vi.mock(import("../../branding"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  APP_BASE_NAME: "Better T3 Code",
+  APP_DISPLAY_NAME: "Better T3 Code (Alpha)",
+}));
 
 import { HostedPairingRouteSurface } from "./PairingRouteSurface";
 
@@ -23,6 +28,7 @@ it("sends a link's pairing token only after the user confirms the backend", asyn
   state.connect.mockResolvedValue(AsyncResult.success(undefined));
   await using screen = await render(<HostedPairingRouteSurface />);
 
+  await expect.element(screen.getByText("Better T3 Code (Alpha)")).toBeVisible();
   await expect.element(screen.getByText("https://backend.example.com")).toBeVisible();
   expect(state.connect).not.toHaveBeenCalled();
 

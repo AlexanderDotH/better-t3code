@@ -187,6 +187,7 @@ describe("mobile connection storage", () => {
       baseFontSize: 17,
       pullRequestSavedViews: [validView],
       issueSavedViews: [validIssueView],
+      betterT3Device: migratedBetterT3Settings,
     });
   });
 

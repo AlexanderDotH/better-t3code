@@ -308,7 +308,6 @@ describe("rightPanelStore", () => {
     });
     expect(selectThreadRightPanelState(migrated.byThreadKey, refA)).toEqual({
       isOpen: true,
-      // The saved id no longer names a surface, so the first one left is shown.
       activeSurfaceId: "linked-thread:env-1:env-b:there",
       surfaces: [
         {
@@ -895,23 +894,26 @@ describe("rightPanelStore", () => {
 });
 
 describe("persisted fork panel compatibility", () => {
-  it.each(["agents", "knowledge-graph", "vault"])("keeps only the identity of a saved %s panel", (kind) => {
-    const migrated = migratePersistedRightPanelState({
-      byThreadKey: {
-        "env-1:thread-A": {
-          isOpen: true,
-          activeSurfaceId: kind,
-          surfaces: [{ id: kind, kind, selection: "unsaved selection" }],
+  it.each(["agents", "knowledge-graph", "vault"])(
+    "keeps only the identity of a saved %s panel",
+    (kind) => {
+      const migrated = migratePersistedRightPanelState({
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: kind,
+            surfaces: [{ id: kind, kind, selection: "unsaved selection" }],
+          },
         },
-      },
-    });
-    expect(migrated.byThreadKey["env-1:thread-A"]).toMatchObject({
-      isOpen: true,
-      activeSurfaceId: kind,
-      surfaces: [{ id: kind, kind }],
-    });
-    expect(migrated.byThreadKey["env-1:thread-A"]?.surfaces).toEqual([{ id: kind, kind }]);
-  });
+      });
+      expect(migrated.byThreadKey["env-1:thread-A"]).toMatchObject({
+        isOpen: true,
+        activeSurfaceId: kind,
+        surfaces: [{ id: kind, kind }],
+      });
+      expect(migrated.byThreadKey["env-1:thread-A"]?.surfaces).toEqual([{ id: kind, kind }]);
+    },
+  );
 
   it("discards malformed surfaces and selects the next surviving tab", () => {
     const migrated = migratePersistedRightPanelState({

@@ -659,7 +659,11 @@ export function buildExplicitProviderOptionSelectionsFromDescriptors(
   const explicitIds = new Set(
     withLegacyUltracodeEffort(descriptors, selections).map(({ id }) => id),
   );
-  const normalized = buildProviderOptionSelectionsFromDescriptors(descriptors)?.filter(
+  if (getRawSelectionValueById(selections, T3_AUTO_REASONING_OPTION_ID) === true) {
+    // Auto needs a concrete fallback before the server can evaluate the prompt.
+    explicitIds.add(CODEX_REASONING_EFFORT_OPTION_ID);
+  }
+  const normalized = buildProviderOptionSelectionsFromDescriptors(descriptors, selections)?.filter(
     (selection) => explicitIds.has(selection.id),
   );
   return normalized && normalized.length > 0 ? normalized : undefined;
@@ -673,7 +677,7 @@ export function codexModelFamily(slug: string): string {
   return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
 }
 
-export function formatCodexModelName(name: string): string {
+function formatCodexModelName(name: string): string {
   return name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase());
 }
 

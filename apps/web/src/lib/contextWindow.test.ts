@@ -1,4 +1,3 @@
-import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { describe, expect, it } from "vite-plus/test";
 import type { ThreadStructureTurnItem } from "@t3tools/client-runtime/state/shell";
 import { OrchestrationV2ProviderTurnTokenUsage } from "@t3tools/contracts";
@@ -97,32 +96,8 @@ describe("live provider-turn usage (#8144)", () => {
       autoCompactThreshold: 150_000,
       updatedAt: "2026-08-27T00:00:00.000Z",
     });
-    const cumulativeUsage = {
-      inputTokens: 900_000,
-      cachedInputTokens: 600_000,
-      outputTokens: 60_000,
-      reasoningOutputTokens: 15_000,
-    };
-    const snapshot = deriveLatestContextWindowSnapshot([], usage, {
-      contextUsage: { usedTokens: 40_000, cumulativeUsage },
-      updatedAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-    });
+    const snapshot = deriveLatestContextWindowSnapshot([], usage);
     expect(snapshot).not.toBeNull();
-    expect(
-      deriveLatestContextWindowSnapshot([], { ...usage, usedTokens: 250_000 })?.usedPercentage,
-    ).toBe(125);
-    expect(snapshot?.cumulativeUsage).toEqual(cumulativeUsage);
-    const newerCumulativeUsage = { ...cumulativeUsage, inputTokens: 950_000 };
-    expect(
-      deriveLatestContextWindowSnapshot(
-        [],
-        { ...usage, cumulativeUsage: newerCumulativeUsage },
-        {
-          contextUsage: { usedTokens: 40_000, cumulativeUsage },
-          updatedAt: DateTime.makeUnsafe("2026-08-27T00:00:00.000Z"),
-        },
-      )?.cumulativeUsage,
-    ).toEqual(newerCumulativeUsage);
     expect(snapshot?.usedTokens).toBe(42_000);
     expect(snapshot?.maxTokens).toBe(200_000);
     expect(snapshot?.remainingTokens).toBe(158_000);

@@ -20,6 +20,8 @@ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIn
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import type { AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
+import { startAssemblyAiStreamingTranscription } from "../lib/assemblyAiStreamingTranscription";
 import {
   chooseAudioDestination,
   chooseTranscriptCleanup,
@@ -62,6 +64,9 @@ const mocks = vi.hoisted(() => ({
   storedDraft: "",
 }));
 
+vi.mock("../lib/assemblyAiStreamingTranscription", () => ({
+  startAssemblyAiStreamingTranscription: vi.fn(),
+}));
 vi.mock("../components/sidebar/mainAppLocation", () => ({
   useCloseAppModal: () => () => Promise.resolve(),
 }));
@@ -224,6 +229,7 @@ function mockPlatform(
 const THREAD_ENV = "thread-env";
 
 function setup(options: { readonly destination?: string | null } = {}) {
+  vi.mocked(startAssemblyAiStreamingTranscription).mockReset();
   mocks.settings = {};
   setDestination(options.destination ?? null);
   if (!options.destination) localStorage.removeItem("t3code:voice-audio-grant:v1");
@@ -272,8 +278,10 @@ function Probe(props: {
   readonly showWizard?: boolean;
   readonly ownerKey?: string;
   readonly persistent?: boolean;
+  readonly assemblyAi?: AssemblyAiVoiceInput | undefined;
 }) {
   const value = useEnvironmentSpeechInput({
+    assemblyAi: props.assemblyAi,
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
@@ -653,4 +661,39 @@ it("delivers a queued submission for a persistent draft after switching owners",
   });
   await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("dictated"));
   expect(mocks.storedDraft).toBe("dictated");
+});
+
+it("keeps an existing AssemblyAI recording on the captured draft while a queued send completes", async () => {
+  setup();
+  const submit = vi.fn();
+  const commitReferences = vi.fn();
+  const stop = vi.fn(async () => ({ transcript: "dictated" }));
+  vi.mocked(startAssemblyAiStreamingTranscription).mockImplementation(async ({ onTranscript }) => {
+    onTranscript({ text: "dictated" });
+    return { stop, cancel: () => {} };
+  });
+  const assemblyAi: AssemblyAiVoiceInput = {
+    createToken: async () => {
+      throw new Error("The fake recorder must not request a token");
+    },
+    transformTranscript: async () => ({ text: "Cleaned dictated", references: [] }),
+    commitReferences,
+    warn: () => {},
+  };
+  await using screen = await render(
+    <Probe ownerKey="thread-a" persistent assemblyAi={assemblyAi} />,
+  );
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  expect(mocks.voice.transcriptionEnvironmentLabel).toBe("AssemblyAI");
+  expectNoAudioSent();
+  await act(async () => {
+    mocks.voice.submitAfterDictation(submit);
+    await screen.rerender(<Probe ownerKey="thread-b" persistent assemblyAi={assemblyAi} />);
+  });
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("Cleaned dictated"));
+  expect(mocks.storedDraft).toBe("Cleaned dictated");
+  expect(stop).toHaveBeenCalledOnce();
+  expect(commitReferences).toHaveBeenCalledExactlyOnceWith([]);
+  expect(vi.mocked(startAssemblyAiStreamingTranscription)).toHaveBeenCalledOnce();
 });

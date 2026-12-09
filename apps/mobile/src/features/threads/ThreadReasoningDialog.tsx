@@ -1,13 +1,14 @@
-import type { RunId } from "@t3tools/contracts";
+import type { EnvironmentId, RunId } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
-import type { ThreadFeedActivity } from "../../lib/threadActivity";
+import type { ThreadFeedActivity } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { ThreadReasoningGroup } from "./thread-work-log";
 
 export function ThreadReasoningDialog(props: {
+  readonly environmentId: EnvironmentId;
   readonly activities: ReadonlyArray<ThreadFeedActivity> | undefined;
   readonly edgeFadeColor: string;
   readonly liveRunId: RunId | null;
@@ -42,6 +43,7 @@ export function ThreadReasoningDialog(props: {
         <View className="flex-1 px-5 py-4">
           <ThreadReasoningGroup
             activities={props.activities}
+            environmentId={props.environmentId}
             edgeFadeColor={props.edgeFadeColor}
             renderReasoning={props.renderReasoning}
             followLive={live}

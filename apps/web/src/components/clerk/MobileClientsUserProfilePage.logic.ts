@@ -10,28 +10,17 @@ const NOTIFICATION_PREFERENCES = [
   ["notifyOnCompletion", msg("completions")],
   ["notifyOnFailure", msg("failures")],
 ] as const satisfies ReadonlyArray<
-  readonly [keyof RelayClientDeviceRecord["notifications"], InterfaceMessageKey]
+  readonly [keyof RelayClientDeviceRecord["notifications"], string]
 >;
 
-export function mobileClientPlatformLabel(
-  device: RelayClientDeviceRecord,
-  translator: InterfaceTranslator,
-): string {
+export function mobileClientPlatformLabel(device: RelayClientDeviceRecord): string {
   const platform =
     device.platform === "android"
       ? "Android"
       : device.iosMajorVersion === null
         ? "iOS"
         : `iOS ${device.iosMajorVersion}`;
-  return translator.message(
-    device.appVersion
-      ? "mobileClients.platform.withAppVersion"
-      : "mobileClients.platform.withoutAppVersion",
-    {
-      platform,
-      ...(device.appVersion ? { appVersion: device.appVersion } : {}),
-    },
-  );
+  return `${platform}${device.appVersion ? ` · T3 Code ${device.appVersion}` : ""}`;
 }
 
 /** Components pass `useMessages()` so the detail follows a language switch. */

@@ -13,7 +13,6 @@ import {
   TerminalAppearancePreview,
 } from "../components/AppearancePreviews";
 import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
-import { useMobileInterfaceTranslator } from "../../../../localization/useMobileInterfaceTranslator";
 import { FontFamilyChoiceRow } from "../components/FontFamilyChoiceRow";
 
 export function TerminalAppearanceSection() {

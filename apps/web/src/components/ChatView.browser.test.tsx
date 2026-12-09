@@ -114,7 +114,7 @@ function withUsageLimits(config: ServerConfig): ServerConfig {
 
 function withUsageLimitsConnection(lease: EnvironmentConnectionLease): EnvironmentConnectionLease {
   const subscribeServerConfig: typeof lease.session.subscribeServerConfig = (input) =>
-    Stream.map(lease.session.client.subscribeServerConfig(input), (event) =>
+    Stream.map(lease.session.client.subscribeServerConfig(input ?? {}), (event) =>
       event.type === "snapshot" ? { ...event, config: withUsageLimits(event.config) } : event,
     );
   return {
@@ -137,7 +137,6 @@ function withUsageLimitsConnection(lease: EnvironmentConnectionLease): Environme
     },
   };
 }
-
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {

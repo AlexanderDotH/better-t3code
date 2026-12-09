@@ -1,4 +1,3 @@
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 import { NativeThemeHost } from "./ui/NativeThemeHost.android";
 import { Box, ExtendedFloatingActionButton, Icon, Text } from "@expo/ui/jetpack-compose";
 import {

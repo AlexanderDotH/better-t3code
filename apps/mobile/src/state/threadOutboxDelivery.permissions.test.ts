@@ -62,11 +62,25 @@ const state = vi.hoisted(() => ({
   },
   config: {
     shellThreadFamilies: false,
-    providers: [{ instanceId: "codex", driver: "codex", models: [] }],
-    environment: { capabilities: {} },
+    providers: [
+      {
+        instanceId: "codex",
+        driver: "codex",
+        models: [],
+        enabled: true,
+        installed: true,
+        showInteractionModeToggle: true,
+        deepPlanning: { version: 1, structuredPlans: true, durableExecution: true },
+      },
+    ],
+    environment: { capabilities: { deepPlanning: { version: 2 } } },
   },
 }));
 vi.mock("./project-chat-settings", () => ({ rememberMobileProjectChatSettings: vi.fn() }));
+vi.mock("./preferences", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  return { mobilePreferencesAtom: Atom.make(AsyncResult.success({ planModeEnabled: true })) };
+});
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 vi.mock("../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: state.pendingTaskConfirm }));
 vi.mock("./shell", () => ({ environmentShell: {} }));
@@ -128,7 +142,11 @@ vi.mock("./git", async () => ({
     preparePullRequestThread: state.command(await import("effect/Effect"), state.checkout),
   },
 }));
-vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
+vi.mock("./orchestration", async () => ({
+  orchestrationEnvironment: {
+    v2: { dispatchCommand: state.command(await import("effect/Effect"), state.dispatchDeepPlan) },
+  },
+}));
 vi.mock("../lib/modelOptions", () => ({ isModelSelectionUnavailable: state.modelUnavailable }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "uuid", randomHex: () => "abcd" }));
 vi.mock("../lib/attachmentUpload", () => ({ prepareTurnAttachments: state.prepare }));

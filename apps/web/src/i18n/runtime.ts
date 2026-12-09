@@ -1,8 +1,10 @@
 import { getTranslationsSnapshot } from "gt-react";
+import { resolveInterfaceLocale } from "@t3tools/shared/interfaceLanguage";
+import { setInterfaceLocaleRuntime } from "../interfaceLanguageRuntime";
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
 import { initializeI18n } from "./initializeI18n";
-import { DEFAULT_LOCALE, resolveWebLocaleSelection } from "./locales";
+import { DEFAULT_LOCALE, resolveWebLanguagePreference, resolveWebLocaleSelection } from "./locales";
 import { setActiveLocale } from "./messages";
 
 export interface I18nSnapshot {
@@ -23,13 +25,15 @@ function activateLocale(locale: string): void {
   if (snapshot.locale === locale && snapshot.formattingLocale === formattingLocale) return;
   snapshot = { locale, formattingLocale };
   setActiveLocale(locale);
+  document.documentElement.lang = locale;
+  setInterfaceLocaleRuntime(resolveInterfaceLocale("system", [formattingLocale ?? locale]));
   for (const listener of listeners) listener();
 }
 
 function applyLanguageSetting(): void {
   // Not desktopBridge.getSystemLocale(): that is the regional/time locale, not the UI language.
   requestedLocale = resolveWebLocaleSelection(
-    getClientSettings().language,
+    resolveWebLanguagePreference(getClientSettings()),
     navigator.languages,
     window.desktopBridge?.getPreferredSystemLanguages(),
   );

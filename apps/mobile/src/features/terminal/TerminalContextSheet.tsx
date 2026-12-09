@@ -16,7 +16,6 @@ import { Button } from "../../components/ui/Button";
 import { uuidv4 } from "../../lib/uuid";
 import { m } from "../../i18n/messages";
 import { insertComposerDraftContext } from "../../state/use-composer-drafts";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function TerminalContextSheet(props: {
   text: string;
@@ -27,7 +26,6 @@ export function TerminalContextSheet(props: {
   onClose: () => void;
   onAttach: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   const gt = useGT();
   const lines = props.text.replace(/\n+$/, "").split("\n");

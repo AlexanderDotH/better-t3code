@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
-import * as Data from "effect/Data";
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -27,9 +27,10 @@ export const GEMINI_REASONING_EFFORT_OPTION_ID = "reasoningEffort";
 
 const GEMINI_MODEL_DISCOVERY_TIMEOUT_MS = 12_000;
 
-class GeminiModelDiscoveryError extends Data.TaggedError("GeminiModelDiscoveryError")<{
-  readonly cause: unknown;
-}> {}
+class GeminiModelDiscoveryError extends Schema.TaggedError<GeminiModelDiscoveryError>()(
+  "GeminiModelDiscoveryError",
+  { cause: Schema.Defect() },
+) {}
 
 const GEMINI_PRESENTATION = {
   displayName: "Gemini",

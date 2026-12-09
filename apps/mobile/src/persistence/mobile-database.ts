@@ -359,6 +359,9 @@ function makeUnavailable(error: MobileDatabaseError): MobileDatabase["Service"] 
   return MobileDatabase.of({
     loadCache: Effect.fn("MobileDatabase.loadCache")(() => fail),
     listCache: Effect.fn("MobileDatabase.listCache")(() => fail),
+    loadEnvironmentCacheUpdatedAt: Effect.fn("MobileDatabase.loadEnvironmentCacheUpdatedAt")(
+      () => fail,
+    ),
     saveCache: Effect.fn("MobileDatabase.saveCache")(() => fail),
     removeCache: Effect.fn("MobileDatabase.removeCache")(() => fail),
     clearCacheKind: Effect.fn("MobileDatabase.clearCacheKind")(() => fail),

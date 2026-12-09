@@ -58,7 +58,6 @@ import {
   stepPendingPromptLink,
   withoutPromptLinkParams,
 } from "./prompt-link-model";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 // Found at any depth, both in the parsed link and on the live stack, so the two never disagree on
 // whether the link has landed.

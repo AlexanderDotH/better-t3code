@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import {
   XML,
+  type AndroidConfig,
   type AndroidManifest,
   type ExportedConfig,
   type ExportedConfigWithProps,
@@ -271,9 +272,9 @@ describe("Android native config plugins", () => {
     );
     const mainActivity = config.mods?.android?.mainActivity;
     if (mainActivity === undefined) throw new Error("MainActivity mod is missing");
-    const input = androidModInput(
+    const input = androidModInput<AndroidConfig.Paths.ApplicationProjectFile>(
       config,
-      { contents: MAIN_ACTIVITY_TEMPLATE, language: "kt" as const, path: "MainActivity.kt" },
+      { contents: MAIN_ACTIVITY_TEMPLATE, language: "kt", path: "MainActivity.kt" },
       "mainActivity",
     );
     const configured = await mainActivity(input);

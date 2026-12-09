@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 
 import type { CursorCredentialSource } from "./accountCache.ts";
 import { makeCursorAccountUsageReader, type CursorAccountUsageReadResult } from "./accountUsage.ts";
+import { readLegacyCursorAccountUsage } from "./legacyAccountUsage.ts";
 
 export class CursorAccountReader extends Context.Service<
   CursorAccountReader,
@@ -25,7 +26,9 @@ export const layer = Layer.effect(
     const read = yield* makeCursorAccountUsageReader;
     return CursorAccountReader.of({
       read: Effect.fn("CursorAccountReader.read")(function (credentialSource, sinceMs, untilMs) {
-        return read(credentialSource, sinceMs, untilMs).pipe(Effect.provideContext(context));
+        return credentialSource.kind === "apiKey"
+          ? read(credentialSource, sinceMs, untilMs).pipe(Effect.provideContext(context))
+          : Effect.promise(() => readLegacyCursorAccountUsage(sinceMs, untilMs));
       }),
     });
   }),

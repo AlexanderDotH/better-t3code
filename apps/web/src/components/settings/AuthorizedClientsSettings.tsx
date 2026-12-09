@@ -187,7 +187,9 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
         resolveDesktopPairingUrl(endpointUrl, credential)
       );
     }
-    return resolveCurrentOriginPairingUrl(new URL(window.location.href), credential);
+    return servedByEnvironment
+      ? resolveCurrentOriginPairingUrl(new URL(window.location.href), credential)
+      : null;
   })();
   const endpointCopyOptions = (() => {
     const options: Array<{
@@ -215,13 +217,6 @@ const PairingLinkListRow = memo(function PairingLinkListRow({
     }
     return options;
   })();
-  const shareablePairingUrl =
-    endpointPairingUrl ??
-    (credential && endpointUrl != null && endpointUrl !== ""
-      ? (hostedPairingUrl ?? resolveDesktopPairingUrl(endpointUrl, credential))
-      : servedByEnvironment
-        ? currentOriginPairingUrl
-        : null);
   const [failedCopyValue, setFailedCopyValue] = useState<string | null>(null);
   const revealValue = failedCopyValue ?? shareablePairingUrl ?? credential ?? "";
   const isRevealValueUrl = revealValue !== credential;

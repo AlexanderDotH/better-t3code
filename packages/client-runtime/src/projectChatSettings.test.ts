@@ -247,18 +247,21 @@ function createStateHarness(supported = true) {
     configValueAtom,
     updateSettings: {
       label: "test:update-settings",
-      run: (_registry, request) => Effect.promise(() => {
-        const deferred = Promise.withResolvers<AtomCommandResult<ServerSettings, Error>>();
-        const entry = { ...request, resolve: deferred.resolve };
-        const index = requests.length;
-        requests.push(entry);
-        starts.get(index)?.resolve(entry);
-        return deferred.promise;
-      }).pipe(
-        Effect.flatMap((result) => AsyncResult.isSuccess(result)
-          ? Effect.succeed(result.value)
-          : Effect.failCause(result.cause)),
-      ),
+      run: (_registry, request) =>
+        Effect.promise(() => {
+          const deferred = Promise.withResolvers<AtomCommandResult<ServerSettings, Error>>();
+          const entry = { ...request, resolve: deferred.resolve };
+          const index = requests.length;
+          requests.push(entry);
+          starts.get(index)?.resolve(entry);
+          return deferred.promise;
+        }).pipe(
+          Effect.flatMap((result) =>
+            AsyncResult.isSuccess(result)
+              ? Effect.succeed(result.value)
+              : Effect.failCause(result.cause),
+          ),
+        ),
     },
   });
   const registry = AtomRegistry.make();
@@ -386,12 +389,16 @@ describe("project chat settings writes", () => {
         ...target,
         settings: remembered,
       });
-      (await harness.requestAt(0)).resolve(AsyncResult.failure(Cause.fail(new Error("first failed"))));
+      (await harness.requestAt(0)).resolve(
+        AsyncResult.failure(Cause.fail(new Error("first failed"))),
+      );
       await first;
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(
         remembered,
       );
-      (await harness.requestAt(1)).resolve(AsyncResult.failure(Cause.fail(new Error("second failed"))));
+      (await harness.requestAt(1)).resolve(
+        AsyncResult.failure(Cause.fail(new Error("second failed"))),
+      );
       expect(AsyncResult.isFailure(await second)).toBe(true);
       expect(harness.registry.get(harness.projectChatSettingsValueAtom(target))).toEqual(defaults);
     } finally {

@@ -10,7 +10,6 @@ import {
 } from "../desktopUpdate.logic";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { openDesktopUpdateReleaseNotes } from "../desktopUpdate.toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;

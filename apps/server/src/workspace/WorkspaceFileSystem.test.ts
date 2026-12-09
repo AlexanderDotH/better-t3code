@@ -347,6 +347,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             contents: "outside\n",
             readOnly: true,
           });
+          expect(result.revision).toBeUndefined();
 
           const inside = yield* workspaceFileSystem.readFile({ cwd, relativePath: "inside.md" });
           expect(inside.readOnly).toBeUndefined();

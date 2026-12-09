@@ -176,7 +176,16 @@ describe("remote environment projections", () => {
           ? null
           : {
               entry,
-              connection: { phase: "connected", error: null, traceId: null },
+              connection: {
+                phase: "connected",
+                error: null,
+                traceId: null,
+                network: "online",
+                stage: null,
+                attempt: 1,
+                failure: null,
+                retry: { mode: "none", at: null },
+              },
               serverConfig: null,
               refusedRouteIds: [],
             };

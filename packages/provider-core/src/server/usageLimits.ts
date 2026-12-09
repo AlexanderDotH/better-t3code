@@ -1,3 +1,4 @@
+import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
 import {
   MAX_USAGE_PACE_SAMPLES,
   type ProviderUsageLimitsUpdate,

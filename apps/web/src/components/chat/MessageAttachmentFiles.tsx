@@ -4,6 +4,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { fileThumbnailKind } from "@t3tools/shared/filePreview";
 import { DownloadIcon, EyeIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useGT } from "gt-react";
 
 import { useAssetUrlState } from "../../assets/assetUrls";
 import type { ChatFileAttachment } from "../../types";
@@ -25,12 +26,13 @@ function AttachmentDownload({
 }: Pick<FileActions, "onDownload"> & {
   readonly file: ChatFileAttachment;
 }) {
+  const gt = useGT();
   return (
     <Button
       type="button"
       size="icon-xs"
       variant="ghost-muted"
-      aria-label={`Download ${file.name}`}
+      aria-label={gt`Download ${{ name: file.name }}`}
       onClick={() => onDownload(file)}
     >
       <DownloadIcon />
@@ -50,6 +52,7 @@ function AttachmentThumbnail({
   readonly environmentId: EnvironmentId;
   readonly onUnavailable: (id: string) => void;
 }) {
+  const gt = useGT();
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const [content, setContent] = useState<{ url: string; text: string } | null>(null);
@@ -130,7 +133,7 @@ function AttachmentThumbnail({
               type="button"
               className="better-chat-attachment-open"
               data-chat-media-preview
-              aria-label={`Preview ${file.name}`}
+              aria-label={gt`Preview ${{ name: file.name }}`}
               onClick={() => onOpen(file)}
             />
           }
@@ -166,6 +169,7 @@ export function MessageAttachmentFiles({
   readonly unknownAttachments: ReadonlyArray<{ id: string; name: string }>;
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const [unavailable, setUnavailable] = useState<ReadonlySet<string>>(new Set());
   const onUnavailable = useStableCallback((id: string) => {
     setUnavailable((current) => (current.has(id) ? current : new Set([...current, id])));
@@ -208,7 +212,7 @@ export function MessageAttachmentFiles({
                   <button
                     type="button"
                     onClick={() => onOpen(file)}
-                    aria-label={`Preview ${file.name}`}
+                    aria-label={gt`Preview ${{ name: file.name }}`}
                   >
                     <PierreEntryIcon pathValue={file.name} kind="file" theme={theme} />
                     <span className="min-w-0 truncate">{file.name}</span>

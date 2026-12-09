@@ -5,7 +5,6 @@ import { Pressable } from "react-native";
 import { AppText } from "./AppText";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
 import { ThemedSwitch } from "./ThemedSwitch";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 /**
  * A mixed row flips the value last picked on it, so a pick that some environments dropped can be

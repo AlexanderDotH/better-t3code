@@ -99,7 +99,9 @@ function resolveTailscaleIpAdvertisedEndpoints(input: {
                 provider: TAILSCALE_ENDPOINT_PROVIDER,
                 id: `tailscale-ip:${httpBaseUrl}`,
                 label: "Tailscale IP",
-                description: translateDesktopInterfaceMessage("desktop.endpoint.sameTailnetDescription"),
+                description: translateDesktopInterfaceMessage(
+                  "desktop.endpoint.sameTailnetDescription",
+                ),
               }
             : {
                 provider: VPN_ENDPOINT_PROVIDER,

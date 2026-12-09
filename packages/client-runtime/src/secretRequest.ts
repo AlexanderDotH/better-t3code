@@ -25,15 +25,22 @@ export const secretRequestPrivacyNote = (
   resolve: M = mFallback,
 ) => {
   if (item.confirm !== undefined) {
-    return resolve(msg("Nothing secret is shown here. Approving lets the agent run 1Password on the server's computer"));
+    return resolve(
+      msg(
+        "Nothing secret is shown here. Approving lets the agent run 1Password on the server's computer",
+      ),
+    );
   }
   if (item.delivery !== "file") return resolve(msg("Stored securely, never shown to the agent"));
   return item.fields === undefined
-    ? resolve(msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"))
-    : resolve(msg("Kept out of chat, in private files this agent's commands can read for 24 hours"));
+    ? resolve(
+        msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
+      )
+    : resolve(
+        msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
+      );
 };
 const secretRequestDefaultPlaceholder = msg("Paste the secret");
-export const SECRET_REQUEST_DEFAULT_PLACEHOLDER = mFallback(secretRequestDefaultPlaceholder);
 export const SECRET_REQUEST_APPROVAL_PROMPT = mFallback(msg("Approve this change?"));
 
 export interface SecretRequestInput {
@@ -156,7 +163,9 @@ export function secretRequestDisplay(
       return {
         kind: "answered",
         outcome: "saved",
-        label: approval ? resolve(msg("Approved")) : resolve(msg("Saved securely and kept private")),
+        label: approval
+          ? resolve(msg("Approved"))
+          : resolve(msg("Saved securely and kept private")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };

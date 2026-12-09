@@ -680,7 +680,7 @@ const makeTurnInput = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy: policy,
-  };
+  } satisfies ProviderAdapter.ProviderAdapterV2TurnInput;
 });
 
 const startTurn = Effect.fnUntraced(function* (

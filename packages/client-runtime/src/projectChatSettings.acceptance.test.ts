@@ -11,6 +11,7 @@ import {
 import { CODEX_CONTEXT_WINDOW_OPTION_ID } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
@@ -21,6 +22,7 @@ import {
   type ResolvedProjectChatSettings,
 } from "./projectChatSettings.ts";
 import { createProjectChatSettingsState } from "./state/projectChatSettings.ts";
+import { runAtomCommand } from "./state/runtime.ts";
 
 const LOCAL_PROJECT = {
   environmentId: EnvironmentId.make("local"),
@@ -231,16 +233,17 @@ describe("project chat settings acceptance", () => {
       configValueAtom: configFamily,
       updateSettings: {
         label: "acceptance:update-settings",
-        run: async (_registry, target) => {
-          await acknowledged.promise;
-          savedSettings = applyServerSettingsPatch(savedSettings, target.input.patch);
-          return AsyncResult.success(savedSettings);
-        },
+        run: (_registry, target) =>
+          Effect.promise(async () => {
+            await acknowledged.promise;
+            savedSettings = applyServerSettingsPatch(savedSettings, target.input.patch);
+            return savedSettings;
+          }),
       },
     });
 
     try {
-      const pendingWrite = state.rememberProjectChatSettings.run(registry, {
+      const pendingWrite = runAtomCommand(registry, state.rememberProjectChatSettings, {
         ...LOCAL_PROJECT,
         settings: LAST_CHOICES,
       });

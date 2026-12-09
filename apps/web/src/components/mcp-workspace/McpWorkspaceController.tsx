@@ -15,6 +15,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import type { RefObject } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
@@ -390,13 +391,17 @@ function McpWorkspaceControllerView(props: McpWorkspaceCardControllerProps) {
   const selectedProviderInstanceId = selectedProvider?.instanceId ?? null;
   const selectedProviderDisplayName =
     selectedProvider?.displayName ?? selectedProvider?.instanceId ?? props.providerDisplayName;
-  const summary = deriveMcpWorkspaceSummary({
-    configuredServers: props.configuredServers,
-    projectCwd: props.projectCwd,
-    providerInstanceId: selectedProviderInstanceId,
-    runtimeSnapshot: runtime.snapshot,
-    workspaceSupported: props.workspaceSupported,
-  });
+  const messages = useMessages();
+  const summary = deriveMcpWorkspaceSummary(
+    {
+      configuredServers: props.configuredServers,
+      projectCwd: props.projectCwd,
+      providerInstanceId: selectedProviderInstanceId,
+      runtimeSnapshot: runtime.snapshot,
+      workspaceSupported: props.workspaceSupported,
+    },
+    messages,
+  );
   const runtimeContent = !props.workspaceSupported ? (
     <UpgradeRequired />
   ) : selectedProviderInstanceId && runtime.selectedContext ? (
@@ -561,6 +566,7 @@ export function McpWorkspacePeekController(
   },
 ) {
   const runtime = useContext(McpWorkspaceRuntimeContext);
+  const messages = useMessages();
   const selectedProviderInstanceId =
     runtime.selectedProvider?.instanceId ?? props.providerInstanceId;
   const selectedProviderDisplayName =
@@ -572,13 +578,16 @@ export function McpWorkspacePeekController(
       blocked={props.blocked}
       position={props.position}
       providerDisplayName={selectedProviderDisplayName}
-      summary={deriveMcpWorkspaceSummary({
-        configuredServers: props.configuredServers,
-        projectCwd: props.projectCwd,
-        providerInstanceId: selectedProviderInstanceId,
-        runtimeSnapshot: runtime.snapshot,
-        workspaceSupported: props.workspaceSupported,
-      })}
+      summary={deriveMcpWorkspaceSummary(
+        {
+          configuredServers: props.configuredServers,
+          projectCwd: props.projectCwd,
+          providerInstanceId: selectedProviderInstanceId,
+          runtimeSnapshot: runtime.snapshot,
+          workspaceSupported: props.workspaceSupported,
+        },
+        messages,
+      )}
       requestActivation={props.requestActivation}
     />
   );

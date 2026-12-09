@@ -29,7 +29,6 @@ import { getDesktopOrigin, getDesktopUrl } from "../electron/ElectronProtocol.ts
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { translateDesktopInterfaceMessage } from "../settings/DesktopInterfaceLanguage.ts";
 import {
   MENU_ACTION_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
@@ -943,8 +942,6 @@ export const make = Effect.gen(function* () {
           !input.shift &&
           input.key.toLowerCase() === "w",
       );
-      // A held Cmd/Ctrl+W closes one tab or terminal, not each one behind it.
-      if (input.type !== "keyDown" || !input.isAutoRepeat) return;
       const modifier = environment.platform === "darwin" ? input.meta : input.control;
       const otherModifier = environment.platform === "darwin" ? input.control : input.meta;
       // Match the character across layouts: German + needs no Shift, US + does.
@@ -961,6 +958,7 @@ export const make = Effect.gen(function* () {
         void runPromise(zoomWindow(window, "in"));
         return;
       }
+      // A held Cmd/Ctrl+W closes one tab or terminal, not each one behind it.
       if (input.type !== "keyDown" || !input.isAutoRepeat) return;
       if (modifier && !input.alt && !input.shift && input.key.toLowerCase() === "w") {
         event.preventDefault();

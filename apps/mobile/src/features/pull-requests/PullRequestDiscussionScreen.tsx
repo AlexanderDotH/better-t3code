@@ -49,7 +49,6 @@ export function PullRequestDiscussionScreen({
 }
 
 function Discussion({ params }: { params: PullRequestParams & { readonly discussionId: string } }) {
-  const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
   const navigation = useNavigation();
   const gt = useGT();

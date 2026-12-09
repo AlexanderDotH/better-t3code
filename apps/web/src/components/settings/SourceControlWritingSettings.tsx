@@ -164,7 +164,6 @@ export function SourceControlWritingSettingsSection() {
     projectEffectiveTextGenerationProviders,
     activeSelection.instanceId,
     activeSelection.model,
-    "text-generation",
   );
   const writerModelDisabledReason = useScopedModelDisabledReason(settings, writerEntries, true);
   const writerInstanceEntry = writerEntries.find(

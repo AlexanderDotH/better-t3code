@@ -57,7 +57,6 @@ import {
   useLinkedPullRequestLines,
 } from "../LinkedPullRequestList";
 import { useLinkedPullRequestActions } from "../useLinkedPullRequestActions";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
 
 type GitOverviewSheetProps = StaticScreenProps<
   {
@@ -566,6 +565,14 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
           ) : null}
         </ListSection>
       ) : null}
+
+      <GitWorkbenchSection
+        enabled={mobileGitWorkbenchCanActivate(gitWorkbenchAvailability)}
+        canWrite={canWriteSourceControl}
+        environmentId={environmentId}
+        cwd={selectedThreadCwd}
+        threadId={threadId}
+      />
 
       {currentWorktreePath ? (
         <ListSection title={gt`Worktree`}>

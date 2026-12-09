@@ -2,7 +2,6 @@ import { DownloadIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 import type { RelayClientInstallProgressStage } from "@t3tools/contracts";
-import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
 
 import {
   completeRelayClientInstallDialogClose,
@@ -11,7 +10,6 @@ import {
   subscribeRelayClientInstallDialog,
 } from "../../cloud/relayClientInstallDialog";
 import { Button } from "../ui/button";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import {
   Dialog,
   DialogDescription,
@@ -24,7 +22,7 @@ import {
 } from "../ui/dialog";
 const installSteps: ReadonlyArray<{
   readonly stage: RelayClientInstallProgressStage;
-  readonly label: InterfaceMessageKey;
+  readonly label: string;
 }> = [
   { stage: "checking", label: msg("Checking current installation") },
   { stage: "waiting_for_lock", label: msg("Waiting for installer") },
@@ -36,7 +34,6 @@ const installSteps: ReadonlyArray<{
 ];
 
 export function RelayClientInstallDialog() {
-  const translator = useInterfaceTranslator();
   const state = useSyncExternalStore(
     subscribeRelayClientInstallDialog,
     readRelayClientInstallDialogState,

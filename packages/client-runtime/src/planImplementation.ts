@@ -272,6 +272,7 @@ function buildSubagentPlanImplementationPrompt(input: {
   readonly toolName: string;
 }): string {
   const { count, toolName } = input;
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- prompt sent to the agent
   return `PLEASE IMPLEMENT THIS COMPLETE PLAN USING EXACTLY ${count} SUBAGENTS.
 
 EXECUTION CONTRACT:

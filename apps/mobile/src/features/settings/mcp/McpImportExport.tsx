@@ -123,7 +123,7 @@ export function McpImportPanel(props: {
             onChangeText={setJson}
             multiline
             disabled={disabled}
-            placeholder={'{"mcpServers": {}}'}
+            placeholder={JSON.stringify({ mcpServers: {} })}
           />
         </>
       ) : (

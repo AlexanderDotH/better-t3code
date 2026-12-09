@@ -60,7 +60,6 @@ import {
   type ZipTreeRow,
 } from "./zipTree";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export function isZipFile(file: { readonly name: string; readonly mimeType: string }) {
   const mime = file.mimeType.split(";", 1)[0]?.trim().toLowerCase();
@@ -370,7 +369,6 @@ function ZipArchiveHeader(props: {
   readonly onSave: () => void;
   readonly onRemove: (() => void) | null;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   return (
@@ -404,7 +402,6 @@ function ZipArchiveProgress(props: {
   readonly timeLeft: string | null;
   readonly onCancel: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { timeLeft } = props;
   const gt = useGT();
   const messages = useMessages();

@@ -9,6 +9,9 @@ import type {
   RuntimeSessionId,
   ThreadId,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 import type { McpRuntimeState } from "../settings/McpServersSettings.logic";
 
@@ -144,6 +147,7 @@ export function toMcpRuntimeServerView(
   details?: McpRuntimeServerDetailsResult,
   detailsLoading = false,
   authorizationAvailable = true,
+  resolve: MessageResolver = m,
 ): McpRuntimeServerView {
   const actions = new Set(server.availableActions);
   return {
@@ -155,8 +159,8 @@ export function toMcpRuntimeServerView(
     ...(server.authState === "required"
       ? {
           authLabel: authorizationAvailable
-            ? "Authorization required"
-            : "Authorization required · complete sign-in on the environment host",
+            ? resolve(msg("Authorization required"))
+            : resolve(msg("Authorization required · complete sign-in on the environment host")),
         }
       : {}),
     ...(server.transport ? { transport: server.transport } : {}),

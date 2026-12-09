@@ -60,7 +60,7 @@ export function ChatVisualsAppearanceSection() {
 
       <SettingsSwitchRow
         disabled={!isReady}
-        icon="sparkles"
+        icon="bubble.left.and.bubble.right"
         label={translator.message("betterT3.chat.presentationMotion.label")}
         subtitle={translator.message("mobile.appearance.presentationMotionDescription")}
         onValueChange={setPresentationMotion}

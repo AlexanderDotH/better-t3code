@@ -242,6 +242,42 @@
   ],
   "packageOverrides": [
     {
+      "name": "@react-native-ai/apple",
+      "version": "0.12.0",
+      "sourceUrl": "https://github.com/callstackincubator/ai",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2024 szymonrybczak"]
+      }
+    },
+    {
+      "name": "@react-native-async-storage/async-storage",
+      "version": "3.1.1",
+      "sourceUrl": "https://github.com/react-native-async-storage/async-storage",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2025 Krzysztof Borowy"]
+      }
+    },
+    {
+      "name": "flow-parser",
+      "version": "0.340.0",
+      "sourceUrl": "https://github.com/meta/flow",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+      }
+    },
+    {
+      "name": "flow-estree",
+      "version": "0.340.0",
+      "sourceUrl": "https://github.com/meta/flow",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) Meta Platforms, Inc. and affiliates."]
+      }
+    },
+    {
       "name": "data-uri-to-buffer",
       "version": "4.0.1",
       "sourceUrl": "https://github.com/TooTallNate/node-data-uri-to-buffer/blob/4.0.1/README.md#license",
@@ -259,6 +295,15 @@
     {
       "name": "@nodable/entities",
       "version": "2.1.1",
+      "sourceUrl": "https://github.com/nodable/val-parsers",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2026 Nodable"]
+      }
+    },
+    {
+      "name": "@nodable/entities",
+      "version": "2.2.0",
       "sourceUrl": "https://github.com/nodable/val-parsers",
       "generatedNotice": {
         "licenseId": "MIT",

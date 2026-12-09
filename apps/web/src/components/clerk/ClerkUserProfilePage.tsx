@@ -49,7 +49,6 @@ export function ClerkUserProfileRefreshButton({
   readonly isPending: boolean;
   readonly onClick: () => void;
 }) {
-  const translator = useInterfaceTranslator();
   return (
     <Button
       size="sm"

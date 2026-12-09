@@ -37,6 +37,8 @@ import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { formatOutgoingPrompt, waitForStartedServerThread } from "../ChatView.logic";
 import { type ComposerSendView, draftSendState } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
@@ -45,7 +47,7 @@ type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
 
 function buildPlanImplementationThreadTitle(planMarkdown: string) {
   const title = proposedPlanTitle(planMarkdown);
-  return title ? `Implement ${title}` : "Implement plan";
+  return title ? m(msg`Implement ${{ title }}`) : m(msg("Implement plan"));
 }
 
 interface PlanSendBase {
@@ -234,7 +236,7 @@ export function usePlanFollowUpSend(input: PlanFollowUpSendInput) {
       const error = squashAtomCommandFailure(failure);
       setThreadError(
         threadIdForSend,
-        error instanceof Error ? error.message : "Failed to send plan follow-up.",
+        error instanceof Error ? error.message : m(msg("Failed to send plan follow-up.")),
       );
     }
     sendInFlightRef.current = false;
@@ -310,7 +312,7 @@ export function useImplementPlanInNewThread(input: ImplementPlanInNewThreadInput
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not implement plan",
+          title: m(msg("Could not implement plan")),
           description: implementation.error,
         }),
       );
@@ -418,11 +420,11 @@ export function useImplementPlanInNewThread(input: ImplementPlanInNewThreadInput
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not start implementation thread",
+            title: m(msg("Could not start implementation thread")),
             description:
               error instanceof Error
                 ? error.message
-                : "An error occurred while creating the new thread.",
+                : m(msg("An error occurred while creating the new thread.")),
           }),
         );
       }

@@ -1,13 +1,13 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
-  DAILY_USAGE_PACE_LABELS,
-  USAGE_PACE_BAR_DESCRIPTION,
+  type DailyUsagePaceStatus,
   dailyUsagePace,
   formatResetCountdown,
   formatUsageResetAt,
   paceOf,
   usagePaceBarSegments,
 } from "@t3tools/shared/usageLimits";
+import { msg, useGT, useMessages } from "gt-react";
 import { Clock3Icon } from "lucide-react";
 import { useId } from "react";
 
@@ -15,6 +15,19 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { useInterfaceLocaleRuntime } from "../../interfaceLanguageRuntime";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+
+const DAILY_PACE_LABELS: Record<DailyUsagePaceStatus, string> = {
+  unknown: msg("Pace unavailable"),
+  waiting: msg("Waiting for first usage"),
+  estimating: msg("Measuring pace"),
+  good: msg("Good pace"),
+  fast: msg("Spending too fast today"),
+  exceeded: msg("Daily allowance exceeded"),
+};
+
+const PACE_BAR_DESCRIPTION = msg(
+  "The filled bar shows the quota left. Its colored end is available today; the lighter part is catch-up from earlier days. The rest is reserved for later days. A hatched red section beyond the quota boundary is already spent, not available. The boundary remains visible when today's allowance reaches zero.",
+);
 
 export function UsageWindowDetails({
   window,
@@ -81,25 +94,26 @@ export function UsagePaceTooltip({
 }) {
   const settings = useClientSettings();
   const { number } = useInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   const pace = settings.usagePacingEnabled
     ? dailyUsagePace(window, now, settings.usagePacingWorkdayHours)
     : null;
   if (pace?.todayUsedPercent == null) return null;
-  const percent = (value: number) => `${number(value, { maximumFractionDigits: 1 })}%`;
+  const percent = (value: number) => number(value, { maximumFractionDigits: 1 });
   return (
     <div className="flex flex-col gap-1.5">
-      <span>{DAILY_USAGE_PACE_LABELS[pace.status]}</span>
+      <span>{m(DAILY_PACE_LABELS[pace.status])}</span>
       <span>
-        {percent(pace.todayRemainingPercent)} left today · {percent(pace.dailyBudgetPercent)} budget
-        today
+        {gt`${{ left: percent(pace.todayRemainingPercent) }}% left today · ${{ budget: percent(pace.dailyBudgetPercent) }}% budget today`}
       </span>
       {pace.catchUpRemainingPercent > 0 ? (
-        <span>{percent(pace.catchUpRemainingPercent)} catch-up left</span>
+        <span>{gt`${{ catchUp: percent(pace.catchUpRemainingPercent) }}% catch-up left`}</span>
       ) : null}
       {pace.todayOverdrawPercent !== null && pace.todayOverdrawPercent > 0 ? (
-        <span>{percent(pace.todayOverdrawPercent)} overdrawn today</span>
+        <span>{gt`${{ overdrawn: percent(pace.todayOverdrawPercent) }}% overdrawn today`}</span>
       ) : null}
-      <span>{USAGE_PACE_BAR_DESCRIPTION}</span>
+      <span>{m(PACE_BAR_DESCRIPTION)}</span>
     </div>
   );
 }
@@ -117,10 +131,25 @@ export function UsagePaceBar({
 }) {
   const settings = useClientSettings();
   const { number } = useInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   const pace = settings.usagePacingEnabled
     ? dailyUsagePace(window, now, settings.usagePacingWorkdayHours)
     : null;
   if (pace?.todayUsedPercent == null) return null;
+  const percent = (value: number) => number(value, { maximumFractionDigits: 1 });
+  const valueText = [
+    gt`${{ left: percent(pace.todayRemainingPercent) }}% left today.`,
+    pace.catchUpRemainingPercent > 0
+      ? gt`${{ catchUp: percent(pace.catchUpRemainingPercent) }}% catch-up left.`
+      : null,
+    pace.todayOverdrawPercent !== null && pace.todayOverdrawPercent > 0
+      ? gt`${{ overdrawn: percent(pace.todayOverdrawPercent) }}% overdrawn today; already spent from the quota.`
+      : null,
+    m(DAILY_PACE_LABELS[pace.status]),
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
   const segments = usagePaceBarSegments(window, pace);
   const scale = segments.widthPercent > 0 ? 100 / segments.widthPercent : 0;
   const adjacentPercent =
@@ -139,15 +168,15 @@ export function UsagePaceBar({
       role="meter"
       aria-label={
         pace.todayBalancePercent < 0
-          ? "Today's allowance overdrawn"
+          ? gt`Today's allowance overdrawn`
           : pace.catchUpPercent > 0
-            ? "Today's allowance remaining, including catch-up"
-            : "Today's allowance remaining"
+            ? gt`Today's allowance remaining, including catch-up`
+            : gt`Today's allowance remaining`
       }
       aria-valuemin={-100}
       aria-valuemax={100}
       aria-valuenow={pace.todayBalancePercent}
-      aria-valuetext={`${number(pace.todayRemainingPercent, { maximumFractionDigits: 1 })}% left today.${pace.catchUpRemainingPercent > 0 ? ` ${number(pace.catchUpRemainingPercent, { maximumFractionDigits: 1 })}% catch-up left.` : ""}${pace.todayOverdrawPercent !== null && pace.todayOverdrawPercent > 0 ? ` ${number(pace.todayOverdrawPercent, { maximumFractionDigits: 1 })}% overdrawn today; already spent from the quota.` : ""} ${DAILY_USAGE_PACE_LABELS[pace.status]}`}
+      aria-valuetext={valueText}
       className={`usage-pace-bar ${shape === "segment" ? "rounded-md" : "rounded-full"}`}
       style={{
         right: `${100 - segments.widthPercent}%`,

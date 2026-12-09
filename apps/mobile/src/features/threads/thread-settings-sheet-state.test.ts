@@ -16,6 +16,7 @@ import {
   withRememberedModelOptions,
 } from "../../state/use-model-option-memory";
 import {
+  filterOpenRouterCatalogModels,
   canCommitPendingModel,
   modelMatchesCatalogQuery,
   pendingModelAfterPress,

@@ -1,3 +1,4 @@
+import { useProjectsByVisibility } from "../../state/hidden-projects";
 import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
@@ -86,10 +87,10 @@ import {
   renderThreadListV2ProjectFolderRow,
   ThreadListV2PendingRow,
   ThreadListV2Row,
-  ThreadListV2OlderProjectsShelfHeader,
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
+  ThreadListV2OlderProjectsShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
@@ -163,16 +164,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const rowLayout = useThreadRowLayout();
   const messages = useMessages();
   const floatingTabsEnabled = useAndroidFloatingTabs();
-  const { themeVariables: materialTheme, appearance } = useAppearancePreferences();
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const preferences = AsyncResult.isSuccess(preferencesResult)
-    ? preferencesResult.value
-    : undefined;
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
-  const groupingSettings = useMobileProjectGroupingSettings();
-  const boring = preferences?.boringThreadListEnabled === true;
-  const classic = preferences?.legacyThreadListEnabled === true || boring;
-  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(new Set());
+  const { themeVariables: materialTheme } = useAppearancePreferences();
   const drawerColor = materialTheme["--color-drawer"];
 
   const insets = useSafeAreaInsets();
@@ -180,7 +172,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { fabSize } = useAndroidControlSizing();
   const workspace = useWorkspaceTabControls();
   const listRef = useRef<LegendListRef>(null);
-  const projects = useProjects();
+  const { listed: projects, listedRefs } = useProjectsByVisibility(useProjects());
   const tabActive = use(NativeWorkspaceTabActivityContext)?.active ?? true;
   const searching = props.searchQuery.trim().length > 0;
   // The workspace keeps a hidden sidebar mounted. Search results read live rows, so the held
@@ -223,11 +215,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
-  const {
-    options,
-    setSelectedEnvironmentId,
-    toggleSelectedProjectKey: setSelectedProjectKey,
-  } = useHomeListOptions(availableEnvironmentIds);
+  const { options, setSelectedEnvironmentId, setSelectedProjectKey } =
+    useHomeListOptions(availableEnvironmentIds);
   const searchEnvironmentIds =
     options.selectedEnvironmentId === null
       ? workspaceEnvironments
@@ -283,6 +272,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     [projectScopes],
   );
   const selectedProjectScope = resolveHomeProjectFilterScope(projectScopes, projects, options);
+  const listProjectRefs = selectedProjectScope?.projectRefs ?? listedRefs;
   // This map reaches LegendList's extraData, which re-renders every row whenever it changes
   // identity; the hook keeps it stable.
   const {
@@ -295,7 +285,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     projects,
     environmentLabelsById,
     environmentIds: searchEnvironmentIds,
-    projectRefs: selectedProjectScope?.projectRefs ?? null,
+    projectRefs: listProjectRefs,
     query: props.searchQuery,
   });
   const selectedProjectKey = selectedProjectScope?.key ?? null;
@@ -329,6 +319,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const {
     loaded: shelfPreferencesLoaded,
     olderProjectsExpanded,
+    toggleOlderProjects,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -375,7 +366,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const pendingOrder = usePendingThreadOrder();
   const {
     layout: threadListV2Layout,
-    items: flatThreadListItems,
+    items: threadListV2Items,
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
@@ -395,13 +386,14 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     activeReorderEnvironmentIds,
     queuedThreadKeys,
     settledLimit: settledVisibleCount,
-    listAllLoadedSettled: classic,
     now,
     pendingOrder,
     shelfPreferencesLoaded,
-    workingShelfEnabled: classic ? false : workingShelfEnabled,
+    workingShelfEnabled,
     workingShelfExpanded,
     projectFolders,
+    olderProjectGroups: selectedProjectScope === null ? projectScopes : null,
+    olderProjectsExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
@@ -648,11 +640,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
               scopedThreadKey(thread.environmentId, thread.id) === selectedThreadKey
             }
             fullSwipeWidth={props.width - 20}
-            selectionMode={selection.active}
-            selectionChecked={selection.selectedKeys.has(
-              scopedThreadKey(thread.environmentId, thread.id),
-            )}
-            onToggleSelection={selection.toggle}
             onSelectThread={handleSelectThread}
             onOpenThreadPullRequests={handleOpenThreadPullRequests}
             onDeleteThread={confirmDeleteThread}
@@ -701,6 +688,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           onToggleShowAll: toggleProjectFolderShowAll,
           pane: "sidebar",
         });
+      case "v2-older-projects-shelf":
+        return (
+          <ThreadListV2OlderProjectsShelfHeader
+            count={item.count}
+            disabled={item.disabled}
+            expanded={item.expanded}
+            onToggle={toggleOlderProjects}
+            pane="sidebar"
+          />
+        );
       case "v2-working-shelf":
         return (
           <ThreadListV2WorkingShelfHeader
@@ -859,18 +856,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
-                ListHeaderComponent={
-                  <>
-                    {classic ? <ProjectOrderMenu scopes={projectScopes} /> : null}
-                    {selection.toolbar(
-                      threadListV2Items.flatMap((row) =>
-                        row.type === "v2-thread" && !grouped?.groups.get(row.key)?.collapsed
-                          ? [row.item.thread]
-                          : [],
-                      ),
-                    )}
-                  </>
-                }
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>
@@ -934,18 +919,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 style={styles.threadList}
-                ListHeaderComponent={
-                  <>
-                    {classic ? <ProjectOrderMenu scopes={projectScopes} /> : null}
-                    {selection.toolbar(
-                      threadListV2Items.flatMap((row) =>
-                        row.type === "v2-thread" && !grouped?.groups.get(row.key)?.collapsed
-                          ? [row.item.thread]
-                          : [],
-                      ),
-                    )}
-                  </>
-                }
                 ListEmptyComponent={listEmpty}
               />
             </GestureDetector>

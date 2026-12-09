@@ -706,7 +706,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       }),
     );
     const key = (deepPlan?: { readonly phase: "planning" | "execution" }) =>
-      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, {}, deepPlan);
+      ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, {}, undefined, deepPlan);
 
     assert.notEqual(key({ phase: "planning" }), key());
     assert.notEqual(key({ phase: "planning" }), key({ phase: "execution" }));
@@ -1202,6 +1202,12 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
     launchArgs: string,
     cwd: string,
     disabledSkills: ReadonlyArray<string> = [],
+    gateway?: {
+      readonly resolveGatewayProfile: NonNullable<
+        ClaudeAdapterV2.ClaudeAdapterV2Options["resolveGatewayProfile"]
+      >;
+      readonly modelSelection: ModelSelection;
+    },
   ) {
     const fileSystem = yield* FileSystem.FileSystem;
     const opened: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOptions> = [];
@@ -1300,7 +1306,7 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
       Effect.gen(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
         const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-gateway-" });
-        const { exit, opened } = yield* startTurnWithLaunchArgs("", cwd, {
+        const { exit, opened } = yield* startTurnWithLaunchArgs("", cwd, [], {
           modelSelection: {
             ...CLAUDE_TEST_MODEL_SELECTION,
             model: "Gateway Model",
@@ -1326,7 +1332,12 @@ describe("ClaudeAdapterV2 append-system-prompt-file launch argument", () => {
         assert.equal(opened[0]?.model, "claude-codex-gateway-fast");
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
     ),
@@ -5031,7 +5042,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         }).pipe(
           Effect.scoped,
           Effect.provide(
-            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
           ),
         ),
     );
@@ -5061,7 +5077,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         }).pipe(
           Effect.scoped,
           Effect.provide(
-            Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
           ),
         ),
     );
@@ -5169,7 +5190,12 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }).pipe(
         Effect.scoped,
         Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
     );

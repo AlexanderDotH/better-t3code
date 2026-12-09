@@ -1,6 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomValue } from "@effect/atom-react";
+import { select, useGT, useMessages } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -55,6 +56,8 @@ export function useGitWorkspaceDeckController({
   ...props
 }: GitWorkspaceDeckControllerProps) {
   const translate = useInterfaceTranslator().message;
+  const gt = useGT();
+  const resolve = useMessages();
   const isDesktop = useMediaQuery(DESKTOP_WORKBENCH_MEDIA_QUERY);
   const workspaceCardDeckEnabled = useBetterT3DeviceFeature("chat.workspaceCardDeck");
   const gitWorkbenchEnabled = useBetterT3DeviceFeature("workspace.gitWorkbench");
@@ -180,7 +183,8 @@ export function useGitWorkspaceDeckController({
           request.cwd !== props.cwd
         )
           return false;
-        return openChanges(request);
+        openChanges(request);
+        return true;
       }),
     [gitAvailable, openChanges, props.cwd, props.environmentId],
   );
@@ -291,7 +295,7 @@ export function useGitWorkspaceDeckController({
   });
 
   const queue = mapQueue(projection?.queuedWorkflow ?? null);
-  const operation = mapOperation(contractSnapshot);
+  const operation = mapOperation(contractSnapshot, resolve);
   const undoSnapshots = (projection?.undoSnapshots ?? []).map(mapUndo);
   const branches: readonly GitBranch[] =
     refsQuery.data?.refs.map((branch) => ({
@@ -316,8 +320,12 @@ export function useGitWorkspaceDeckController({
     snapshotOid: historySnapshotOid,
   };
   const selectedCommit = mapCommitDetail(commitDetailQuery.data, commitPatches);
-  const fallbackStatus = fallbackCompactStatus(props.legacyStatus, props.legacyStatusPending);
-  const status = compactStatus(snapshot, fallbackStatus);
+  const fallbackStatus = fallbackCompactStatus(
+    props.legacyStatus,
+    props.legacyStatusPending,
+    resolve,
+  );
+  const status = compactStatus(snapshot, fallbackStatus, resolve);
   const commitBlocked =
     readOnly ||
     !scopeReady ||
@@ -639,10 +647,25 @@ export function useGitWorkspaceDeckController({
                   : operationProgress.latest?._tag === "failed"
                     ? operationProgress.latest.message
                     : operationProgress.latest?._tag === "started"
-                      ? `Starting ${operationProgress.latest.actionKind.replaceAll("_", " ")}`
+                      ? gt`${select(
+                          { action: operationProgress.latest.actionKind },
+                          {
+                            create_branch: "Creating branch",
+                            switch_branch: "Switching branch",
+                            reset: "Starting reset",
+                            revert: "Reverting commit",
+                            cherry_pick: "Cherry-picking commit",
+                            guided_rebase: "Starting guided rebase",
+                            interactive_rebase: "Starting interactive rebase",
+                            continue: "Continuing operation",
+                            skip: "Skipping commit",
+                            abort: "Aborting operation",
+                            force_with_lease: "Starting force-with-lease push",
+                          },
+                        )}`
                       : operationProgress.status === "completed"
-                        ? "Git operation completed"
-                        : "Starting Git operation",
+                        ? gt`Git operation completed`
+                        : gt`Starting Git operation`,
               status: operationProgress.status,
             }
       }
@@ -674,7 +697,7 @@ export function useGitWorkspaceDeckController({
       lastCommit={
         snapshot?.lastCommit
           ? {
-              ageLabel: relativeAge(snapshot.lastCommit.authoredAt),
+              ageLabel: relativeAge(snapshot.lastCommit.authoredAt, resolve),
               summary: snapshot.lastCommit.subject,
             }
           : null

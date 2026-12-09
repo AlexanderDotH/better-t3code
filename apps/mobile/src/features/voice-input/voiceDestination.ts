@@ -34,14 +34,27 @@ import { environmentSession, sessionHasScope } from "../../state/session";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
-import { readVoiceGrant, writeVoiceGrant, type VoiceGrant } from "./voiceGrantStorage";
+import { readVoiceGrantState, writeVoiceGrant, type VoiceGrant } from "./voiceGrantStorage";
 
-const storedGrant = Atom.make(Effect.promise(readVoiceGrant)).pipe(Atom.keepAlive);
+const storedGrant = Atom.make(Effect.promise(readVoiceGrantState)).pipe(Atom.keepAlive);
 const choice = Atom.make<VoiceGrant | null | undefined>(undefined).pipe(Atom.keepAlive);
 export const voiceGrantAtom = Atom.make((get) => {
   const chosen = get(choice);
   if (chosen !== undefined) return chosen;
-  return AsyncResult.getOrElse(get(storedGrant), () => null);
+  const stored = get(storedGrant);
+  return AsyncResult.isSuccess(stored) ? stored.value.grant : null;
+});
+
+// A device choosing on-device speech (or revoking a grant) never falls back to a hosted engine.
+export const assemblyAiEnvironmentAtom = Atom.make((get) => {
+  const grant = get(voiceGrantAtom);
+  return grant?.destination.kind === "assembly-ai" ? grant.destination.environmentId : null;
+});
+
+export const legacyAssemblyAiAllowedAtom = Atom.make((get) => {
+  if (get(choice) !== undefined) return false;
+  const stored = get(storedGrant);
+  return AsyncResult.isSuccess(stored) && !stored.value.hasChosenDestination;
 });
 
 let choiceRevision = 0;
@@ -73,6 +86,14 @@ export function chooseVoiceDestination(
         ? cloudVoiceDestination(environmentId, provider, model)
         : { kind: "environment", environmentId };
   const grant: VoiceGrant | null = destination && { id: uuidv4(), destination };
+  writeVoiceGrant(grant);
+  appAtomRegistry.set(choice, grant);
+}
+
+export function chooseAssemblyAiVoiceDestination(environmentId: EnvironmentId) {
+  choiceRevision++;
+  appAtomRegistry.set(choice, null);
+  const grant: VoiceGrant = { id: uuidv4(), destination: { kind: "assembly-ai", environmentId } };
   writeVoiceGrant(grant);
   appAtomRegistry.set(choice, grant);
 }
@@ -249,6 +270,7 @@ export const voiceSpeechBenchmarksAtom = Atom.family((id: EnvironmentId) =>
 export const voiceRouteAtom = Atom.make((get) => {
   const grant = get(voiceGrantAtom);
   if (!grant) return null;
+  if (grant.destination.kind === "assembly-ai") return { transcriber: null };
   const cloud = grant.destination.kind === "cloud" ? grant.destination : undefined;
   const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
     grant.destination.environmentId,

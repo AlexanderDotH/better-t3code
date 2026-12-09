@@ -9,7 +9,6 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import {
   mobileClientNotificationDetail,
   mobileClientPlatformLabel,
@@ -53,7 +52,7 @@ function MobileClientRow({ device }: { readonly device: RelayClientDeviceRecord 
             {device.label}
           </h3>
           <p className="text-xs leading-4.5 text-muted-foreground">
-            {mobileClientPlatformLabel(device, translator)}
+            {mobileClientPlatformLabel(device)}
           </p>
         </div>
         <p className="shrink-0 text-2xs leading-4 text-muted-foreground/75">
@@ -101,7 +100,6 @@ function MobileClientsSkeleton() {
 }
 
 function EmptyMobileClients() {
-  const translator = useInterfaceTranslator();
   return (
     <Empty size="compact">
       <EmptyMedia variant="icon">
@@ -123,7 +121,6 @@ function EmptyMobileClients() {
 }
 
 export function MobileClientsUserProfilePage() {
-  const translator = useInterfaceTranslator();
   const devicesState = useManagedRelayDevices();
   const gt = useGT();
   const devices = devicesState.data ?? [];

@@ -28,7 +28,6 @@ import {
   SHOWCASE_AVAILABLE_CLOUD_ENVIRONMENTS,
   SHOWCASE_CONNECTED_CLOUD_ENVIRONMENTS,
 } from "../showcase/showcaseEnvironmentRows";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
@@ -165,6 +164,8 @@ export function SettingsEnvironmentsRouteScreen() {
               onToggle={openEnvironment}
               opensDetails
               onReconnect={onReconnectEnvironment}
+              onPairAgain={recovery.onPairAgain}
+              onSignIn={recovery.onSignIn}
               onRemove={onRemoveEnvironmentPress}
               onSetEnabled={onSetEnvironmentEnabled}
               onSetPinned={onSetEnvironmentPinned}
@@ -190,6 +191,8 @@ export function SettingsEnvironmentsRouteScreen() {
               onToggle={openEnvironment}
               opensDetails
               onReconnect={onReconnectEnvironment}
+              onPairAgain={recovery.onPairAgain}
+              onSignIn={recovery.onSignIn}
               onRemove={onRemoveEnvironmentPress}
               onSetEnabled={onSetEnvironmentEnabled}
               onSetPinned={onSetEnvironmentPinned}

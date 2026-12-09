@@ -187,6 +187,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
 
 import { __resetClientSettingsPersistenceForTests } from "~/hooks/useSettings";
 import FilePreviewPanel from "./FilePreviewPanel";
+import { NotificationSuppressionProvider } from "../ui/notificationSuppression";
 
 const environmentId = EnvironmentId.make("markdown-preview-test");
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
@@ -685,7 +686,7 @@ describe("rendered Markdown task saves", () => {
     using _settings = setup();
     const preview = (suppressed: boolean) => (
       <NotificationSuppressionProvider enabled={suppressed}>
-        {markdownPreview(true)}
+        {markdownPreview(true, "graph TD\n  A-->B\n", "diagram.mmd")}
       </NotificationSuppressionProvider>
     );
     await using screen = await render(preview(false));

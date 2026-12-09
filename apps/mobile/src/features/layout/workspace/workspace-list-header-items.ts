@@ -7,6 +7,7 @@ import { msg } from "gt-react-native";
 import type { AppBarMenuItem } from "../../../components/ui/AppBar.types";
 import { m, type MessageResolver } from "../../../i18n/messages";
 import { withNativeGlassHeaderItem } from "../native-glass-header-items";
+import { dispatchHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 
 type NativeHeaderMenuItems = NativeStackHeaderItemMenu["menu"]["items"];
 type NativeHeaderIcon = NonNullable<Extract<NativeStackHeaderItem, { type: "button" }>["icon"]>;
@@ -46,6 +47,14 @@ export function createWorkspaceListHeaderItems(input: {
 }): NativeStackHeaderItem[] {
   const resolve = input.resolve ?? m;
   return [
+    withNativeGlassHeaderItem({
+      type: "button",
+      axisBehavior: "horizontalOnly",
+      label: "",
+      accessibilityLabel: resolve(msg("Command palette")),
+      icon: sfSymbolIcon("keyboard"),
+      onPress: () => dispatchHardwareKeyboardCommand("commandPalette"),
+    }),
     withNativeGlassHeaderItem({
       type: "menu",
       axisBehavior: "horizontalOnly",

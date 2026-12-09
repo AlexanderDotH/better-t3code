@@ -50,7 +50,6 @@ export interface ProviderSettingsFieldModel extends SharedProviderSettingsFieldM
   readonly defaultBooleanValue?: boolean | undefined;
   /** Whether the field's schema decodes a typed string; one it rejects is never stored. */
   readonly accepts?: ((value: string) => boolean) | undefined;
-
 }
 
 // Field text authored in contracts and the provider and source-control packages, which the server
@@ -213,7 +212,9 @@ function packageFieldText(text: string, resolve: MessageResolver): string {
   return entry === undefined ? text : resolve(entry);
 }
 
-function fieldAcceptsString(fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string]) {
+function fieldAcceptsString(
+  fieldSchema: ProviderClientDefinition["settingsSchema"]["fields"][string],
+) {
   const decode = Schema.decodeUnknownOption(fieldSchema as Schema.Decoder<unknown>);
   return (value: string) => Option.isSome(decode(value));
 }
@@ -225,27 +226,44 @@ export function deriveProviderSettingsFields(
   models?: ReadonlyArray<ProviderSettingsModelOption>,
 ): ReadonlyArray<ProviderSettingsFieldModel> {
   const isLocalAcp =
-    definition.driverKind === "acpRegistry" && readProviderConfigString(value, "source") === "local";
+    definition.driverKind === "acpRegistry" &&
+    readProviderConfigString(value, "source") === "local";
   return deriveSharedProviderSettingsFields(definition, { value, models }).flatMap((field) => {
     if (isLocalAcp && field.key !== "source" && field.key !== "commandPath") return [];
     const schema = definition.settingsSchema.fields[field.key]!;
     const isLocalExecutable = isLocalAcp && field.key === "commandPath";
-    return [{
-      ...field,
-      label: isLocalExecutable ? resolve(msg("Executable")) : packageFieldText(field.label, resolve),
-      ...(isLocalExecutable
-        ? { description: resolve(msg("Executable name or path on this environment.")), placeholder: resolve(msg("e.g. dsh")) }
-        : {
-          ...(field.description === undefined ? {} : { description: packageFieldText(field.description, resolve) }),
-          ...(field.placeholder === undefined ? {} : { placeholder: packageFieldText(field.placeholder, resolve) }),
-        }),
-      ...(isSecretSetting(schema) ? { secret: true } : {}),
-      ...(acceptsSecretReference(schema) ? { acceptsSecretReference: true } : {}),
-      ...(field.options === undefined ? {} : { options: field.options.map((option) => ({
-        ...option, label: packageFieldText(option.label, resolve),
-      })) }),
-      accepts: fieldAcceptsString(schema),
-    }];
+    return [
+      {
+        ...field,
+        label: isLocalExecutable
+          ? resolve(msg("Executable"))
+          : packageFieldText(field.label, resolve),
+        ...(isLocalExecutable
+          ? {
+              description: resolve(msg("Executable name or path on this environment.")),
+              placeholder: resolve(msg("e.g. dsh")),
+            }
+          : {
+              ...(field.description === undefined
+                ? {}
+                : { description: packageFieldText(field.description, resolve) }),
+              ...(field.placeholder === undefined
+                ? {}
+                : { placeholder: packageFieldText(field.placeholder, resolve) }),
+            }),
+        ...(isSecretSetting(schema) ? { secret: true } : {}),
+        ...(acceptsSecretReference(schema) ? { acceptsSecretReference: true } : {}),
+        ...(field.options === undefined
+          ? {}
+          : {
+              options: field.options.map((option) => ({
+                ...option,
+                label: packageFieldText(option.label, resolve),
+              })),
+            }),
+        accepts: fieldAcceptsString(schema),
+      },
+    ];
   });
 }
 
@@ -496,7 +514,7 @@ function ProviderSettingsSelect({
 }) {
   const options = field.options ?? [];
   const fallback = options[0]?.value ?? "";
-  const current = readSelectValue(value, field.key, options);
+  const current = readProviderConfigString(value, field.key) || options[0]?.value || "";
   const label = options.find((option) => option.value === current)?.label ?? current;
   return (
     <Select
@@ -916,6 +934,7 @@ function ProviderSettingsFieldControl({
   onChange,
 }: ProviderSettingsFieldRowProps) {
   const id = `${idPrefix}-${field.key}`;
+  const gt = useGT();
   const commit = (next: string | boolean | number | ReadonlyArray<string> | undefined) =>
     onChange(nextProviderConfigWithFieldValue(value, field, next));
   if (field.control === "switch")
@@ -996,9 +1015,9 @@ function ProviderSettingsFieldControl({
         onValueChange={(next) => commit(typeof next === "number" ? next : undefined)}
       >
         <NumberFieldGroup>
-          <NumberFieldDecrement aria-label={`Decrease ${field.label}`} />
+          <NumberFieldDecrement aria-label={gt`Decrease ${{ field: field.label }}`} />
           <NumberFieldInput aria-label={field.label} placeholder={field.placeholder} />
-          <NumberFieldIncrement aria-label={`Increase ${field.label}`} />
+          <NumberFieldIncrement aria-label={gt`Increase ${{ field: field.label }}`} />
         </NumberFieldGroup>
       </NumberField>
     );

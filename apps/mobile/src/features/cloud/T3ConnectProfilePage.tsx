@@ -27,8 +27,6 @@ import {
   useManagedRelayEnvironments,
   useManagedRelayHostRequests,
 } from "./managedRelayState";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 import { TunnelUsageMeter } from "./TunnelUsageMeter";
 
 function linkedAtLabel(value: string, locale: string, resolve: MessageResolver): string {
@@ -176,6 +174,7 @@ Trace ID: ${{ traceId }}`
       }
     >
       <HostRequestsSection />
+      <TunnelUsageMeter />
       <ClerkSectionHeader>{gt`Registered servers`}</ClerkSectionHeader>
 
       {environmentsState.error ? (

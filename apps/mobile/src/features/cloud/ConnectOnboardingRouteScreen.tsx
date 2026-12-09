@@ -22,7 +22,6 @@ import {
 } from "../observability/ConnectionTracesSwitch";
 import { optOutOfConnectOnboarding } from "./connectOnboardingOptOut";
 import { hasCloudPublicConfig } from "./publicConfig";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 // Only reachable with cloud config: onboarding is requested after a T3 Connect
 // sign-in, and appLinking drops the deep link otherwise.

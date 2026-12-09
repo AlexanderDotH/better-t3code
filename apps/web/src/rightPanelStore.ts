@@ -754,135 +754,143 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                 ? validThreadState.surfaces
                 : [];
               const migratedSurfaces = rawSurfaces.flatMap<RightPanelSurface>((surface) => {
-                    if (!surface || typeof surface !== "object" || Array.isArray(surface)) return [];
-                    const kind = (surface as { kind?: string }).kind;
-                    if (kind === "thread" || kind === "side-chat") {
-                      const decoded = decodeThreadSurface(surface);
-                      if (decoded === null) return [];
-                      renamedSurfaceIds.set(surface.id, decoded.id);
-                      return [decoded];
-                    }
-                    if (surface.kind === "agents" || surface.kind === "knowledge-graph" || surface.kind === "vault") {
-                      return surface.id === surface.kind ? [singletonSurface(surface.kind)] : [];
-                    }
-                    // Also drops kinds this build does not know, such as one a newer build saved.
-                    if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
-                    if (surface.kind === "linked-thread") {
-                      const decoded = decodeLinkedThreadSurface(surface);
-                      return decoded === null ? [] : [decoded];
-                    }
-                    if (
-                      (surface.kind === "file" || surface.kind === "files") &&
-                      "folderTrail" in surface &&
-                      typeof surface.folderTrail !== "string"
-                    ) {
-                      const { folderTrail: _invalid, ...rest } = surface;
-                      surface = rest;
-                    }
-                    if (surface.kind === "file") {
-                      const revealLine =
-                        typeof surface.revealLine === "number" &&
-                        Number.isFinite(surface.revealLine)
-                          ? Math.max(1, Math.trunc(surface.revealLine))
-                          : null;
-                      const revealRequestId =
-                        typeof surface.revealRequestId === "number" &&
-                        Number.isSafeInteger(surface.revealRequestId) &&
-                        surface.revealRequestId >= 0
-                          ? surface.revealRequestId
-                          : 0;
-                      const { tabMode, ...rest } = surface;
-                      if (
-                        typeof rest.relativePath !== "string" ||
-                        (rest.id !== `file:${rest.relativePath}` &&
-                          !(rest.attachment && typeof rest.id === "string" && rest.id.startsWith("attachment:")))
-                      ) return [];
-                      return [
-                        {
-                          ...rest,
-                          revealLine,
-                          revealRequestId,
-                          ...(tabMode === "preview" &&
-                          rest.attachment === undefined &&
-                          typeof rest.id === "string" &&
-                          rest.id.startsWith("file:")
-                            ? { tabMode: "preview" as const }
-                            : {}),
-                        },
-                      ];
-                    }
-                    if (surface.kind === "pull-request") {
-                      if (
-                        typeof surface.projectId !== "string" ||
-                        typeof surface.repository !== "string" ||
-                        typeof surface.number !== "number" ||
-                        !Number.isSafeInteger(surface.number) ||
-                        surface.number < 1
-                      ) {
-                        return [];
-                      }
-                      const { environmentId, ...rest } = surface;
-                      const migrated = pullRequestSurface(
-                        withPullRequestUrlHost({
-                          ...rest,
-                          ...(typeof environmentId === "string" ? { environmentId } : {}),
-                        }),
-                      );
-                      if (migrated.id !== surface.id)
-                        renamedSurfaceIds.set(surface.id, migrated.id);
-                      savedIdOf.set(migrated, surface.id);
-                      return [migrated];
-                    }
-                    if (surface.kind === "issue") {
-                      if (
-                        typeof surface.projectId !== "string" ||
-                        typeof surface.tracker !== "string" ||
-                        typeof surface.scope !== "string" ||
-                        typeof surface.key !== "string"
-                      ) {
-                        return [];
-                      }
-                      const { environmentId, ...rest } = surface;
-                      return [
-                        issueSurface({
-                          ...rest,
-                          ...(typeof environmentId === "string" ? { environmentId } : {}),
-                        }),
-                      ];
-                    }
-                    if (surface.kind !== "terminal") return [surface];
-                    if (
-                      !("resourceId" in surface) ||
-                      typeof surface.resourceId !== "string" ||
-                      surface.id !== `terminal:${surface.resourceId}`
-                    ) {
-                      return [];
-                    }
-                    const terminalIds =
-                      "terminalIds" in surface && Array.isArray(surface.terminalIds)
-                        ? [
-                            ...new Set(
-                              surface.terminalIds.filter(
-                                (terminalId): terminalId is string =>
-                                  typeof terminalId === "string",
-                              ),
-                            ),
-                          ]
-                        : [surface.resourceId];
-                    const activeTerminalId =
-                      "activeTerminalId" in surface &&
-                      typeof surface.activeTerminalId === "string" &&
-                      terminalIds.includes(surface.activeTerminalId)
-                        ? surface.activeTerminalId
-                        : (terminalIds[0] ?? surface.resourceId);
-                    return [
-                      {
-                        ...surface,
-                        terminalIds: terminalIds.length > 0 ? terminalIds : [surface.resourceId],
-                        activeTerminalId,
-                      },
-                    ];
-                  });
+                if (!surface || typeof surface !== "object" || Array.isArray(surface)) return [];
+                const kind = (surface as { kind?: string }).kind;
+                if (kind === "thread" || kind === "side-chat") {
+                  const decoded = decodeThreadSurface(surface);
+                  if (decoded === null) return [];
+                  renamedSurfaceIds.set(surface.id, decoded.id);
+                  return [decoded];
+                }
+                if (
+                  surface.kind === "agents" ||
+                  surface.kind === "knowledge-graph" ||
+                  surface.kind === "vault"
+                ) {
+                  return surface.id === surface.kind ? [singletonSurface(surface.kind)] : [];
+                }
+                // Also drops kinds this build does not know, such as one a newer build saved.
+                if (!(RIGHT_PANEL_KINDS as ReadonlyArray<unknown>).includes(kind)) return [];
+                if (surface.kind === "linked-thread") {
+                  const decoded = decodeLinkedThreadSurface(surface);
+                  if (decoded === null) return [];
+                  renamedSurfaceIds.set(surface.id, decoded.id);
+                  return [decoded];
+                }
+                if (
+                  (surface.kind === "file" || surface.kind === "files") &&
+                  "folderTrail" in surface &&
+                  typeof surface.folderTrail !== "string"
+                ) {
+                  const { folderTrail: _invalid, ...rest } = surface;
+                  surface = rest;
+                }
+                if (surface.kind === "file") {
+                  const revealLine =
+                    typeof surface.revealLine === "number" && Number.isFinite(surface.revealLine)
+                      ? Math.max(1, Math.trunc(surface.revealLine))
+                      : null;
+                  const revealRequestId =
+                    typeof surface.revealRequestId === "number" &&
+                    Number.isSafeInteger(surface.revealRequestId) &&
+                    surface.revealRequestId >= 0
+                      ? surface.revealRequestId
+                      : 0;
+                  const { tabMode, ...rest } = surface;
+                  if (
+                    typeof rest.relativePath !== "string" ||
+                    (rest.id !== `file:${rest.relativePath}` &&
+                      !(
+                        rest.attachment &&
+                        typeof rest.id === "string" &&
+                        rest.id.startsWith("attachment:")
+                      ))
+                  )
+                    return [];
+                  return [
+                    {
+                      ...rest,
+                      revealLine,
+                      revealRequestId,
+                      ...(tabMode === "preview" &&
+                      rest.attachment === undefined &&
+                      typeof rest.id === "string" &&
+                      rest.id.startsWith("file:")
+                        ? { tabMode: "preview" as const }
+                        : {}),
+                    },
+                  ];
+                }
+                if (surface.kind === "pull-request") {
+                  if (
+                    typeof surface.projectId !== "string" ||
+                    typeof surface.repository !== "string" ||
+                    typeof surface.number !== "number" ||
+                    !Number.isSafeInteger(surface.number) ||
+                    surface.number < 1
+                  ) {
+                    return [];
+                  }
+                  const { environmentId, ...rest } = surface;
+                  const migrated = pullRequestSurface(
+                    withPullRequestUrlHost({
+                      ...rest,
+                      ...(typeof environmentId === "string" ? { environmentId } : {}),
+                    }),
+                  );
+                  if (migrated.id !== surface.id) renamedSurfaceIds.set(surface.id, migrated.id);
+                  savedIdOf.set(migrated, surface.id);
+                  return [migrated];
+                }
+                if (surface.kind === "issue") {
+                  if (
+                    typeof surface.projectId !== "string" ||
+                    typeof surface.tracker !== "string" ||
+                    typeof surface.scope !== "string" ||
+                    typeof surface.key !== "string"
+                  ) {
+                    return [];
+                  }
+                  const { environmentId, ...rest } = surface;
+                  return [
+                    issueSurface({
+                      ...rest,
+                      ...(typeof environmentId === "string" ? { environmentId } : {}),
+                    }),
+                  ];
+                }
+                if (surface.kind !== "terminal") return [surface];
+                if (
+                  !("resourceId" in surface) ||
+                  typeof surface.resourceId !== "string" ||
+                  surface.id !== `terminal:${surface.resourceId}`
+                ) {
+                  return [];
+                }
+                const terminalIds =
+                  "terminalIds" in surface && Array.isArray(surface.terminalIds)
+                    ? [
+                        ...new Set(
+                          surface.terminalIds.filter(
+                            (terminalId): terminalId is string => typeof terminalId === "string",
+                          ),
+                        ),
+                      ]
+                    : [surface.resourceId];
+                const activeTerminalId =
+                  "activeTerminalId" in surface &&
+                  typeof surface.activeTerminalId === "string" &&
+                  terminalIds.includes(surface.activeTerminalId)
+                    ? surface.activeTerminalId
+                    : (terminalIds[0] ?? surface.resourceId);
+                return [
+                  {
+                    ...surface,
+                    terminalIds: terminalIds.length > 0 ? terminalIds : [surface.resourceId],
+                    activeTerminalId,
+                  },
+                ];
+              });
               const savedActiveSurfaceId = validThreadState?.activeSurfaceId;
               // A host-less tab and a hosted one for the same pull request now share an id; one
               // stays, the saved active one when it is among them.
@@ -929,9 +937,16 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
               const activeSurfaceId =
                 persistedActiveSurfaceId ??
                 (validThreadState?.isOpen === true
-                  ? (rawSurfaces.slice(removedActiveIndex + 1).map(survivingId).find(Boolean) ??
-                     rawSurfaces.slice(0, Math.max(0, removedActiveIndex)).map(survivingId).findLast(Boolean) ??
-                     surfaces[0]?.id ?? null)
+                  ? (rawSurfaces
+                      .slice(removedActiveIndex + 1)
+                      .map(survivingId)
+                      .find(Boolean) ??
+                    rawSurfaces
+                      .slice(0, Math.max(0, removedActiveIndex))
+                      .map(survivingId)
+                      .findLast(Boolean) ??
+                    surfaces[0]?.id ??
+                    null)
                   : null);
               const isOpen =
                 surfaces.length > 0 &&

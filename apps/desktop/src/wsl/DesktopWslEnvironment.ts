@@ -978,7 +978,7 @@ const pruneWslRuntimesImpl = Effect.fn("desktop.wsl.pruneRuntimesImpl")(function
   });
 });
 
-export const probeWslDistros: Effect.Effect<
+const probeWslDistros: Effect.Effect<
   readonly WslDistro[],
   DesktopWslDistroListError,
   ChildProcessSpawner.ChildProcessSpawner
@@ -1040,10 +1040,10 @@ const preWarmImpl = (
     }),
   ).pipe(Effect.timeoutOption(PRE_WARM_TIMEOUT), Effect.ignore);
 
-export const WSL_RESOURCE_MONITOR_PREPARE_SCRIPT =
+const WSL_RESOURCE_MONITOR_PREPARE_SCRIPT =
   'test "$(uname -m)" = "x86_64" && getconf GNU_LIBC_VERSION >/dev/null 2>&1 && test -f "$1" && chmod 755 "$1" && test -x "$1"';
 
-export const prepareWslResourceMonitor = (
+const prepareWslResourceMonitor = (
   distro: string | null,
   linuxPath: string,
 ): Effect.Effect<boolean, never, ChildProcessSpawner.ChildProcessSpawner> =>

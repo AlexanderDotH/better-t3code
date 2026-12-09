@@ -1,3 +1,7 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { ThreadId } from "@t3tools/contracts";
+import { requestTimelineControl } from "./timeline-controls";
+import { useThreadHeaderPanels } from "./useThreadHeaderPanels";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
@@ -35,6 +39,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onOpenKnowledgeGraph?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -80,26 +85,74 @@ export function ThreadHeader(props: {
       },
     });
   }
-  const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
+  const threadRef =
+    !props.draft && props.gitControls.hasThread !== false && String(props.gitControls.threadId)
+      ? scopeThreadRef(environmentId, ThreadId.make(String(props.gitControls.threadId)))
+      : null;
+  const panels = useThreadHeaderPanels(threadRef, props.title);
+  const threadMenu: AppBarMenu | null = threadRef
+    ? {
+        title: gt`Conversation`,
+        icon: "ellipsis",
+        separateBackground: false,
+        items: [
+          {
+            id: "find-thread-messages",
+            title: gt`Find in conversation`,
+            icon: "magnifyingglass",
+            onPress: () =>
+              requestTimelineControl(`${threadRef.environmentId}:${threadRef.threadId}`, "find"),
+          },
+          {
+            id: "jump-thread-messages",
+            title: gt`Jump to message`,
+            icon: "list.bullet",
+            onPress: () =>
+              requestTimelineControl(
+                `${threadRef.environmentId}:${threadRef.threadId}`,
+                "jump-list",
+              ),
+          },
+          ...(props.onOpenKnowledgeGraph
+            ? [
+                {
+                  id: "knowledge-graph",
+                  title: gt`Knowledge graph`,
+                  icon: "doc.text" as const,
+                  onPress: props.onOpenKnowledgeGraph,
+                },
+              ]
+            : []),
+          ...panels.items,
+        ],
+      }
+    : null;
+  const menus = [gitMenu, terminalMenu, threadMenu].filter(
+    (menu): menu is AppBarMenu => menu !== null,
+  );
 
   return (
-    <AppBar
-      title={props.title}
-      subtitle={props.subtitle}
-      subtitleAccent={props.subtitleAccent}
-      onBackToList={goBack}
-      backInSplitView={
-        props.onReturnToThread
-          ? {
-              accessibilityLabel: gt`Return to chat`,
-              icon: "chevron.left",
-              onPress: props.onReturnToThread,
-            }
-          : undefined
-      }
-      actions={actions}
-      menus={menus}
-      hideBottomBorder
-    />
+    <>
+      <AppBar
+        title={props.title}
+        subtitle={props.subtitle}
+        subtitleAccent={props.subtitleAccent}
+        onBackToList={goBack}
+        backInSplitView={
+          props.onReturnToThread
+            ? {
+                accessibilityLabel: gt`Return to chat`,
+                icon: "chevron.left",
+                onPress: props.onReturnToThread,
+              }
+            : undefined
+        }
+        actions={actions}
+        menus={menus}
+        hideBottomBorder
+      />
+      {panels.editor}
+      {panels.panel}
+    </>
   );
 }

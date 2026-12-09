@@ -15,8 +15,14 @@ export {
 export function ChatWorkspaceDeckController(props: GitWorkspaceDeckControllerProps) {
   const presentation = useGitWorkspaceDeckController(props);
   const checkout =
-    presentation.gitAvailable && props.threadCheckoutCwd !== undefined && props.cwd && props.threadId
-      ? { cwd: props.cwd, threadRef: { environmentId: props.environmentId, threadId: props.threadId } }
+    presentation.gitAvailable &&
+    props.threadCheckoutCwd !== undefined &&
+    props.cwd &&
+    props.threadId
+      ? {
+          cwd: props.cwd,
+          threadRef: { environmentId: props.environmentId, threadId: props.threadId },
+        }
       : null;
   return (
     <>
@@ -37,7 +43,7 @@ export function ChatWorkspaceDeckController(props: GitWorkspaceDeckControllerPro
           target={{ key: checkout.cwd, cwd: checkout.cwd, name: checkout.cwd }}
           threadRef={checkout.threadRef}
           owner={{
-            threadId: checkout.threadRef.threadId,
+            ...(props.isServerThread !== false ? { threadId: checkout.threadRef.threadId } : {}),
             ...(props.projectId ? { projectId: props.projectId } : {}),
           }}
         />

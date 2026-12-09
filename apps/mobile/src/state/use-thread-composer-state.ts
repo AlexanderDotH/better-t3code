@@ -685,16 +685,24 @@ export function useThreadComposerState(input: {
     const draft = getComposerDraftSnapshot(threadKey);
     if (appAtomRegistry.get(composerContextImportsAtom)[threadKey]) return null;
     const thread = selectedThreadShell;
-    if (activeMobileHarnessSession(thread.id, selectedThreadProjection?.projection.thread, thread)) {
+    if (
+      activeMobileHarnessSession(thread.id, selectedThreadProjection?.projection.thread, thread)
+    ) {
       setThreadComposerError(
         threadKey,
         currentInterfaceTranslator().message("mobile.ui.sendingIsPausedWhileTheOriginalProvider"),
       );
       return null;
     }
-    const command = beforeDispatch === undefined ? parseDeepPlanComposerCommand(trimMessageText(draft.text)) : null;
+    const command =
+      beforeDispatch === undefined
+        ? parseDeepPlanComposerCommand(trimMessageText(draft.text))
+        : null;
     if (command) {
-      updateComposerDraftSettings(threadKey, { composerMode: "deep-plan", interactionMode: "plan" });
+      updateComposerDraftSettings(threadKey, {
+        composerMode: "deep-plan",
+        interactionMode: "plan",
+      });
       if (command.prompt.length === 0) return null;
     }
     const text = appendVoiceFileContext(
@@ -932,16 +940,19 @@ export function useThreadComposerState(input: {
     const setupRunning = [selectedThreadActivityRun?.status, selectedThreadRuntime?.status].some(
       (status) => status === "preparing" || status === "starting",
     );
-    const followUpDispatchMode = setupRunning
-      ? "queue"
-      : followUpAction === "auto"
-        ? null
-        : followUpAction;
+    const followUpDispatchMode =
+      setupRunning || followUpOverride === "queue"
+        ? "queue"
+        : followUpAction === "auto"
+          ? null
+          : followUpAction;
 
     const sendComposerMode = command
       ? "deep-plan"
       : resolveComposerMode(draft.composerMode, draft.interactionMode ?? thread.interactionMode);
-    const devicePreferences = AsyncResult.isSuccess(preferencesResult) ? preferencesResult.value : null;
+    const devicePreferences = AsyncResult.isSuccess(preferencesResult)
+      ? preferencesResult.value
+      : null;
     // A redirect belongs to the approval it answers; the armed session waits for the next message.
     const freshContext = beforeDispatch === undefined && isFreshSessionPending(threadKey);
     const metadata = makeQueuedMessageMetadata();
@@ -967,14 +978,18 @@ export function useThreadComposerState(input: {
       context: draft.context,
       modelSelection,
       runtimeMode: draft.runtimeMode ?? thread.runtimeMode,
-      interactionMode: resolveProviderInteractionMode(provider, getProviderInteractionMode(sendComposerMode)),
+      interactionMode: resolveProviderInteractionMode(
+        provider,
+        getProviderInteractionMode(sendComposerMode),
+      ),
       composerMode: sendComposerMode,
       deepPlanSourceRefs: draft.deepPlanSourceRefs,
       deepPlanIncludeProjectChats: draft.deepPlanIncludeProjectChats,
       ...resolveComposerSendWorkflow({
         prompt: command?.prompt ?? draft.text,
         composerMode: sendComposerMode,
-        supportsAgentWorkflow: serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined,
+        supportsAgentWorkflow:
+          serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined,
         experimentalFetch: devicePreferences?.experimentalFetch === true,
         improvePromptBeforeSend: devicePreferences?.improvePromptBeforeSend === true,
       }),

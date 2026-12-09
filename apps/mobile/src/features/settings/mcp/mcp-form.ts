@@ -9,7 +9,7 @@ import {
   type LegacyMcpServerTransport as McpServerTransport,
   type ProjectId,
 } from "@t3tools/contracts";
-import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
+import { isInterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
 import * as Schema from "effect/Schema";
 
 const isMcpServerId = Schema.is(McpServerId);
@@ -46,9 +46,12 @@ export interface McpServerDraft extends ManagementScope {
   readonly headers: readonly McpSecretDraft[];
 }
 
-export class ManagementFormError extends Error {
-  constructor(readonly messageKey: InterfaceMessageKey) {
-    super(messageKey);
+export class ManagementFormError extends Schema.TaggedError<ManagementFormError>()(
+  "ManagementFormError",
+  { messageKey: Schema.String.pipe(Schema.refine(isInterfaceMessageKey)) },
+) {
+  override get message(): string {
+    return this.messageKey;
   }
 }
 
@@ -62,7 +65,7 @@ export function managementScopeInput(selection: ManagementScope) {
   if (selection.scope === "global") return { scope: "global" as const };
   const projectId = selection.projectId.trim();
   const projectCwd = selection.projectCwd.trim();
-  if (!projectCwd) throw new ManagementFormError("mobile.mcp.projectRequired");
+  if (!projectCwd) throw new ManagementFormError({ messageKey: "mobile.mcp.projectRequired" });
   return {
     scope: "project" as const,
     ...(projectId ? { projectId: projectId as ProjectId } : {}),
@@ -112,15 +115,15 @@ function secretMap(entries: readonly McpSecretDraft[], kind: "env" | "headers") 
       .map((entry) => {
         const name = entry.name.trim();
         if (!(kind === "env" ? isEnvironmentVariableName : isHeaderName)(name)) {
-          throw new ManagementFormError("mobile.mcp.secretNameInvalid");
+          throw new ManagementFormError({ messageKey: "mobile.mcp.secretNameInvalid" });
         }
         const comparableName = kind === "headers" ? name.toLowerCase() : name;
         if (names.has(comparableName)) {
-          throw new ManagementFormError("mobile.mcp.secretNameDuplicate");
+          throw new ManagementFormError({ messageKey: "mobile.mcp.secretNameDuplicate" });
         }
         names.add(comparableName);
         if (entry.valueRedacted && (!entry.sensitive || name !== entry.storedName)) {
-          throw new ManagementFormError("mobile.mcp.secretReenter");
+          throw new ManagementFormError({ messageKey: "mobile.mcp.secretReenter" });
         }
         return [
           name,
@@ -136,7 +139,7 @@ function secretMap(entries: readonly McpSecretDraft[], kind: "env" | "headers") 
 
 export function validateMcpRouting(routing: McpProviderRouting) {
   if (routing.mode === "selected" && routing.instanceIds.length === 0) {
-    throw new ManagementFormError("mobile.mcp.providerRequired");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.providerRequired" });
   }
   return routing;
 }
@@ -147,10 +150,11 @@ export function mcpServerFromDraft(
   originalId?: string,
 ): McpServerDefinition {
   const id = draft.id.trim();
-  if (!draft.name.trim()) throw new ManagementFormError("mobile.mcp.nameRequired");
-  if (!isMcpServerId(id)) throw new ManagementFormError("mobile.mcp.identifierInvalid");
+  if (!draft.name.trim()) throw new ManagementFormError({ messageKey: "mobile.mcp.nameRequired" });
+  if (!isMcpServerId(id))
+    throw new ManagementFormError({ messageKey: "mobile.mcp.identifierInvalid" });
   if (existingIds.includes(id) && id !== originalId) {
-    throw new ManagementFormError("mobile.mcp.identifierDuplicate");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.identifierDuplicate" });
   }
   const base = {
     id,
@@ -176,15 +180,15 @@ export function mcpServerFromDraft(
           headers: secretMap(draft.headers, "headers"),
         };
   if (draft.transport === "stdio" && !draft.command.trim()) {
-    throw new ManagementFormError("mobile.mcp.commandRequired");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.commandRequired" });
   }
   if (draft.transport !== "stdio" && !/^https?:\/\/.+/i.test(draft.url.trim())) {
-    throw new ManagementFormError("mobile.mcp.urlInvalid");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.urlInvalid" });
   }
   try {
     return decodeMcpServer(definition);
   } catch {
-    throw new ManagementFormError("mobile.mcp.invalidConfig");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.invalidConfig" });
   }
 }
 
@@ -193,7 +197,7 @@ export function validateMcpImportJson(json: string): string {
   try {
     parsed = JSON.parse(json.replace(/^\uFEFF/, ""));
   } catch {
-    throw new ManagementFormError("mobile.mcp.invalidJson");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.invalidJson" });
   }
   if (
     typeof parsed !== "object" ||
@@ -203,7 +207,7 @@ export function validateMcpImportJson(json: string): string {
     parsed.mcpServers === null ||
     Array.isArray(parsed.mcpServers)
   ) {
-    throw new ManagementFormError("mobile.mcp.invalidImport");
+    throw new ManagementFormError({ messageKey: "mobile.mcp.invalidImport" });
   }
   return JSON.stringify(parsed);
 }

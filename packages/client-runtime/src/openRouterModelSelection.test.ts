@@ -63,7 +63,7 @@ describe("resolveOpenRouterBootstrapModelPatch", () => {
         defaultModel: "openai/gpt-5.5",
       },
     });
-    expect(patch?.providers?.openrouter).toEqual(DEFAULT_SERVER_SETTINGS.providers.openrouter);
+    expect(patch?.providers).toEqual({ openrouter: DEFAULT_SERVER_SETTINGS.providers.openrouter });
   });
 
   it("updates only the selected custom instance and preserves its config", () => {

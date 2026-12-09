@@ -1,3 +1,5 @@
+import { T, msg, useGT, useMessages } from "gt-react";
+import { m } from "~/i18n/messages";
 import type {
   EnvironmentId,
   PullRequestCheck,
@@ -29,6 +31,8 @@ export function PullRequestJobLogDialog({
   threadRef: ScopedThreadRef | null;
   onClose: () => void;
 }) {
+  const gt = useGT();
+  const resolve = useMessages();
   const query = useEnvironmentQuery(
     check.logId === undefined
       ? null
@@ -96,7 +100,7 @@ export function PullRequestJobLogDialog({
             </DialogTitle>
             <DialogDescription>
               {currentCheck.stage ? `${currentCheck.stage} · ` : ""}
-              {pullRequestCheckStatusLabel(currentCheck)} · Job #{check.logId}
+              {gt`${{ status: pullRequestCheckStatusLabel(currentCheck, resolve) }} · Job #${{ id: check.logId ?? "" }}`}
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -107,7 +111,7 @@ export function PullRequestJobLogDialog({
         ) : null}
         {query.data?.truncated ? (
           <p className="border-t px-6 py-2 text-xs text-muted-foreground">
-            Showing the latest 256 KiB. Open GitLab for the full log.
+            <T>Showing the latest 256 KiB. Open GitLab for the full log.</T>
           </p>
         ) : null}
         <div
@@ -118,31 +122,31 @@ export function PullRequestJobLogDialog({
             setFollowing(node.scrollHeight - node.scrollTop - node.clientHeight < 32);
           }}
           tabIndex={0}
-          aria-label="Job log"
+          aria-label={gt`Job log`}
         >
           {text ? (
             <pre className="font-mono text-xs leading-5">{text}</pre>
           ) : (
             <p className="text-sm text-muted-foreground">
               {query.isPending
-                ? "Loading job log…"
+                ? gt`Loading job log…`
                 : query.error
-                  ? "The log could not be loaded."
+                  ? gt`The log could not be loaded.`
                   : query.data?.complete
-                    ? "No log output is available for this job."
-                    : "Waiting for job output…"}
+                    ? gt`No log output is available for this job.`
+                    : gt`Waiting for job output…`}
             </p>
           )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 py-3">
           <span className="mr-auto text-xs text-muted-foreground">
             {query.error
-              ? "Retrying automatically every 15 seconds…"
+              ? gt`Retrying automatically every 15 seconds…`
               : query.isPending
-                ? "Updating…"
+                ? gt`Updating…`
                 : query.data?.complete
-                  ? "Job finished"
-                  : "Live · updates every 5 seconds"}
+                  ? gt`Job finished`
+                  : gt`Live · updates every 5 seconds`}
           </span>
           <Button
             variant="ghost"
@@ -150,7 +154,7 @@ export function PullRequestJobLogDialog({
             aria-pressed={following}
             onClick={() => setFollowing(!following)}
           >
-            Follow output
+            {gt`Follow output`}
           </Button>
           {currentCheck.url ? (
             <Button
@@ -158,11 +162,11 @@ export function PullRequestJobLogDialog({
               size="sm"
               onClick={() => {
                 void openLink(currentCheck.url!).catch(() =>
-                  toastManager.add({ type: "error", title: "Unable to open GitLab" }),
+                  toastManager.add({ type: "error", title: m(msg("Unable to open GitLab")) }),
                 );
               }}
             >
-              Open GitLab
+              <T>Open GitLab</T>
             </Button>
           ) : null}
         </div>

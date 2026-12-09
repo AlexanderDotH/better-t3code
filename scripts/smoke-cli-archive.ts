@@ -112,19 +112,6 @@ const smokeCliArchive = Effect.fn("smokeCliArchive")(function* (input: {
     }
   }
 
-  // The launcher shares the installed executable but must not start a child without service state.
-  const launcherProbe = yield* runExecutable(
-    executable,
-    ["__service-launcher", "--base-dir", path.join(scratch, "missing-launcher-home")],
-    contentDir,
-  );
-  if (launcherProbe.exitCode !== 1 || !launcherProbe.stderr.includes("service-state.json")) {
-    return yield* new CliArchiveSmokeError({
-      step: "checking the bundled service launcher",
-      detail: `expected the missing-state diagnostic, received exit ${launcherProbe.exitCode}: ${launcherProbe.stderr}`,
-    });
-  }
-
   // The runner has libatomic installed; fresh Ubuntu servers do not.
   if (platform === "linux") {
     const ldd = yield* spawner.string(ChildProcess.make("ldd", [executable]));

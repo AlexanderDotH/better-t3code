@@ -1,14 +1,58 @@
+import { ChatBubbleSurface } from "./ChatBubble";
+import { MessageImageCard } from "./MessageImageCard";
+import { ThreadThinkingIndicator } from "./ThreadThinkingIndicator";
+import { TimelinePullRequestCards, useTimelinePullRequestLinks } from "./TimelinePullRequestCards";
+import { requestThreadMessageJump } from "./threadMessageJump";
+import {
+  createThreadFindIndex,
+  nextFindMatchIndex,
+  reconcileFindMatchIndex,
+  type ThreadFindMatch,
+} from "../../lib/threadFind";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
+import { ThreadFindBar, ThreadFindText } from "./ThreadFindBar";
+import { TimelineJumpList } from "./TimelineJumpList";
+import { timelineControlAtom } from "./timeline-controls";
+import { useAtomValue } from "@effect/atom-react";
+import { useVisualizationCodeBlock } from "../visualizations/useVisualizationCodeBlock";
+import { appendComposerDraftText } from "../../state/use-composer-drafts";
+import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
+import { useNativeChatPresentationMotion } from "./use-chat-presentation-motion";
+import { ChatPresentationMotion, ChatPresentationMotionContext } from "./ChatPresentationMotion";
+import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
+import {
+  selectV2ResponseMetrics,
+  type ResponseMetrics,
+} from "@t3tools/client-runtime/response-metrics";
+import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+import { ResponseMetricsDetails } from "./ResponseMetricsDetails";
+import { AsyncResult } from "effect/reactivity";
+import type { ReasoningDisplayMode } from "@t3tools/client-runtime/chat-presentation";
+import {
+  createThreadReasoningCache,
+  messageReasoningActivities,
+  presentThreadReasoning,
+  resolveMobileReasoningDisplayMode,
+  workingReasoningForGroup,
+  workingReasoningGroups,
+} from "../../lib/threadReasoning";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { ThreadReasoningDialog } from "./ThreadReasoningDialog";
+import { ThreadReasoningHeader, ThreadReasoningDetails } from "./ThreadReasoningDisclosure";
 import type { MessageReplyReference, OrchestrationV2MessageReply } from "@t3tools/contracts";
 import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
 import type { ReplyTopicSummary } from "../../lib/replyTopicStatus";
 import { mergeReplyFeed } from "./inline-reply-feed";
-import { ThreadMessageReplyGesture } from "./MessageReplyAction";
+import { ThreadMessageReplyAction, ThreadMessageReplyGesture } from "./MessageReplyAction";
 import { MessageReplyPreview } from "./MessageReplyPreview";
 import { MessageReplyTopicStatus, useTimelineReplyTopics } from "./ThreadReplyTopicStatus";
 import { InlineMessageEditor } from "./InlineMessageEditor";
 import { TimelineMessageMenu } from "./TimelineMessageMenu";
-import { useTimelineMessageActions, type TimelineMessageActions } from "./use-timeline-message-actions";
+import {
+  useTimelineMessageActions,
+  type TimelineMessageActions,
+} from "./use-timeline-message-actions";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
@@ -98,6 +142,7 @@ import {
   type ChatAttachment,
   type ChatFileAttachment,
   type ChatImageAttachment,
+  type SnapShotSource,
   type EnvironmentId,
   isThreadMoveMessage,
   type MessageId,
@@ -427,6 +472,7 @@ const FEED_PADDING_TOP = 12;
 const VIEWED_IMAGE_GAP = 8;
 const USER_BUBBLE_HORIZONTAL_PADDING = 3.5 * 3.5;
 const ASSISTANT_ROW_HORIZONTAL_PADDING = 3.5;
+const BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING = 14;
 // Virtualization remounts old rows; only newly created content should replay an entrance.
 const FRESH_ENTRY_WINDOW_MS = 3_000;
 function isFreshTimestamp(input: string): boolean {
@@ -470,7 +516,9 @@ export interface ThreadFeedProps {
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
   readonly inlineReplyFeed?: ReadonlyArray<ThreadFeedEntry> | undefined;
   readonly currentReply?: OrchestrationV2MessageReply | undefined;
-  readonly onOpenReplySource?: ((reference: MessageReplyReference, owner?: ThreadId) => void) | undefined;
+  readonly onOpenReplySource?:
+    | ((reference: MessageReplyReference, owner?: ThreadId) => void)
+    | undefined;
   readonly pendingHandoff?: HandoffEndpoints | null;
   /** Thread states that close the feed: background work, then snooze or settle. */
   readonly statusLines?: ReadonlyArray<ThreadStatusLineModel>;
@@ -749,6 +797,7 @@ function MessageAttachmentImage(props: {
   readonly environmentId: EnvironmentId;
   readonly attachmentId: string;
   readonly name: string;
+  readonly snapshotSource?: SnapShotSource;
   readonly mimeType: string;
   readonly className: string;
   readonly maxWidth?: number;
@@ -774,7 +823,9 @@ function MessageAttachmentImage(props: {
         : null;
 
   if (source === null) {
-    return (
+    return snapshotImage(
+      props.name,
+      props.snapshotSource,
       <View
         className={`${props.className} items-center justify-center`}
         style={
@@ -786,11 +837,13 @@ function MessageAttachmentImage(props: {
         }
       >
         <AppActivityIndicator />
-      </View>
+      </View>,
     );
   }
 
-  return (
+  return snapshotImage(
+    props.name,
+    props.snapshotSource,
     <PresentationSource identifier={sourceIdentifier}>
       <MessageImage
         key={props.attachmentId}
@@ -812,7 +865,17 @@ function MessageAttachmentImage(props: {
           void refreshAssetUrl();
         }}
       />
-    </PresentationSource>
+    </PresentationSource>,
+  );
+}
+
+function snapshotImage(name: string, source: SnapShotSource | undefined, image: ReactNode) {
+  return source ? (
+    <MessageImageCard name={name} source={source}>
+      {image}
+    </MessageImageCard>
+  ) : (
+    image
   );
 }
 
@@ -1054,7 +1117,12 @@ function UserMessageMedia(props: {
   readonly onPlaybackStart: () => void;
 }) {
   const attachments = [...props.pendingAttachments, ...props.attachments];
-  const collage = attachments.length > 1 && attachments.every(isImageAttachment);
+  const collage =
+    attachments.length > 1 &&
+    attachments.every(
+      (attachment) =>
+        isImageAttachment(attachment) && !(attachment.type === "image" && attachment.source),
+    );
   const imageProps = (index: number) => ({
     className: "w-full bg-user-bubble-foreground/15",
     maxWidth: collage ? undefined : props.maxWidth,
@@ -1078,6 +1146,7 @@ function UserMessageMedia(props: {
               attachmentId={attachment.uploadedAttachmentId}
               name={attachment.name}
               mimeType={attachment.mimeType}
+              snapshotSource={attachment.type === "image" ? attachment.source : undefined}
               {...imageProps(index)}
               {...handoffProps(sentImageHandoff(props.messageId, index, attachment.id))}
               onImageLoad={(loaded) => rememberSentImage(props.messageId, index, loaded)}
@@ -1115,6 +1184,7 @@ function UserMessageMedia(props: {
           attachmentId={attachment.id}
           name={attachment.name}
           mimeType={attachment.mimeType}
+          snapshotSource={attachment.type === "image" ? attachment.source : undefined}
           {...imageProps(props.pendingAttachments.length + index)}
           {...handoffProps(sentImageHandoff(props.messageId, index))}
           onPressPreview={props.onPressPreview}
@@ -1198,7 +1268,9 @@ function PendingMessageImage(props: {
   // The composer already showed this image; reuse its pixels and shape instead of a blank box.
   const uri =
     handoff?.uri ?? (fileBacked ? preview.uri : (attachment.dataUrl ?? attachment.previewUri));
-  return (
+  return snapshotImage(
+    attachment.name,
+    attachment.type === "image" ? attachment.source : undefined,
     <MessageImage
       key={attachment.id}
       source={uri == null ? undefined : { uri }}
@@ -1214,7 +1286,7 @@ function PendingMessageImage(props: {
         const source = composerImageGallery([attachment])[0];
         if (source) props.onPressPreview(withGallery(source));
       }}
-    />
+    />,
   );
 }
 
@@ -1296,6 +1368,7 @@ function MessageAttachmentList(props: {
         attachmentId={attachment.id}
         name={attachment.name}
         mimeType={attachment.mimeType}
+        snapshotSource={attachment.type === "image" ? attachment.source : undefined}
         className="mt-1.5 aspect-[1.3] w-full rounded-[18px] bg-subtle-strong"
         onPressPreview={props.onPressPreview}
       />
@@ -1449,6 +1522,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
+  readonly actionThreadId?: ThreadId;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
@@ -1503,6 +1577,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   return (
     <>
       <AssistantMarkdownBlocks
+        environmentId={props.environmentId}
+        actionThreadId={props.actionThreadId}
         markdown={liveMarkdown}
         onCiteText={
           props.onCiteAssistantText && props.citationSource
@@ -1571,6 +1647,8 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
 
 // Folds split first, so an artifact card inside a fold stays inside it.
 function AssistantMarkdownBlocks(props: {
+  readonly environmentId: EnvironmentId;
+  readonly actionThreadId?: ThreadId;
   readonly markdown: string;
   readonly citationPath?: string;
   readonly onCiteText?: (text: string, path: string) => void;
@@ -1644,17 +1722,52 @@ function AssistantMarkdownBlocks(props: {
         ...props.linkHandlers,
         renderImage: props.renderImage,
       };
-      return props.readAloud ? (
-        <ReadAloudMarkdownText
+      return (
+        <AssistantMarkdownSegment
           key={`markdown:${offset}`}
           {...markdownProps}
+          environmentId={props.environmentId}
+          actionThreadId={props.actionThreadId}
           readAloud={props.readAloud}
         />
-      ) : (
-        <SelectableMarkdownText key={`markdown:${offset}`} {...markdownProps} />
       );
     });
   });
+}
+
+function AssistantMarkdownSegment(
+  props: SelectableMarkdownTextProps & {
+    readonly environmentId: EnvironmentId;
+    readonly actionThreadId?: ThreadId;
+    readonly readAloud?: {
+      readonly id: string;
+      readonly markdown: string;
+      readonly readable: boolean;
+    };
+  },
+) {
+  const { environmentId, actionThreadId, readAloud, ...markdownProps } = props;
+  const onAction = useCallback(
+    (prompt: string) => {
+      if (actionThreadId)
+        appendComposerDraftText(scopedThreadKey(environmentId, actionThreadId), prompt);
+    },
+    [actionThreadId, environmentId],
+  );
+  const renderCodeBlock = useVisualizationCodeBlock(
+    environmentId,
+    props.markdown,
+    actionThreadId ? onAction : undefined,
+  );
+  return readAloud ? (
+    <ReadAloudMarkdownText
+      {...markdownProps}
+      readAloud={readAloud}
+      renderCodeBlock={renderCodeBlock}
+    />
+  ) : (
+    <SelectableMarkdownText {...markdownProps} renderCodeBlock={renderCodeBlock} />
+  );
 }
 
 function MarkdownDetailsFold(props: {
@@ -2135,6 +2248,14 @@ function renderFeedEntry(
     readonly replyTopics: ReadonlyMap<MessageId, ReadonlyArray<ReplyTopicSummary>>;
     readonly messageActions: TimelineMessageActions;
     readonly betterChat: boolean;
+    readonly pullRequestLinks: ReturnType<typeof useTimelinePullRequestLinks>;
+    readonly onOpenPullRequest: (url: string) => Promise<boolean>;
+    readonly assistantBubbleColor: ColorValue;
+    readonly betterMotion: boolean;
+    readonly responseMetrics: ReadonlyMap<RunId, ResponseMetrics>;
+    readonly findQuery: string;
+    readonly findMatch: ThreadFindMatch | null;
+    readonly findTextOf: (entry: ThreadFeedEntry) => string;
     readonly formatMessageTime: (input: string) => string;
     readonly copiedRowId: string | null;
     readonly expandedWorkRows: Record<string, boolean>;
@@ -2177,6 +2298,19 @@ function renderFeedEntry(
 ) {
   const entry = info.item;
   const { markdownStyles, iconSubtleColor, userBubbleColor, m } = props;
+  if (props.findQuery && (entry.type === "message" || entry.type === "activity-group")) {
+    const text = props.findTextOf(entry);
+    if (text && text.toLowerCase().includes(props.findQuery.toLowerCase()))
+      return (
+        <View className="mb-2 px-2">
+          <ThreadFindText
+            text={text}
+            query={props.findQuery}
+            activeStart={props.findMatch?.entryId === entry.id ? props.findMatch.start : undefined}
+          />
+        </View>
+      );
+  }
 
   if (entry.type === "guest-pending") {
     return (
@@ -2250,6 +2384,16 @@ function renderFeedEntry(
   }
 
   if (entry.type === "thinking") {
+    if (props.betterChat && !entry.providerStartingLabel && !entry.label) {
+      return (
+        <View
+          className="min-h-8 flex-row items-center py-0"
+          style={{ minHeight: props.workRowSizing.estimatedRowHeight }}
+        >
+          <ThreadThinkingIndicator color={iconSubtleColor} />
+        </View>
+      );
+    }
     return (
       <ThreadThinkingRow
         rowSizing={props.workRowSizing}
@@ -2436,7 +2580,9 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const originalPresentation = resolveUserMessagePresentation(message);
+    const originalPresentation = resolveUserMessagePresentation(message, {
+      deepPlanContinuation: m(msg("Continuing the Deep Plan")),
+    });
     const renderedText = extractVoiceFileContext(originalPresentation.text).text;
     const presentation = { ...originalPresentation, text: renderedText };
     const isInlineReply = props.inlineReplyMessageIds.has(entry.id);
@@ -2517,7 +2663,8 @@ function renderFeedEntry(
         />
       );
     }
-    const canManageMessage = !entry.pendingMessage && !isInlineReply && message.visibility !== "inherited";
+    const canReplyToMessage = !entry.pendingMessage && message.visibility !== "inherited";
+    const canManageMessage = canReplyToMessage && !isInlineReply;
     if (canManageMessage && props.messageActions.editing?.id === message.id) {
       return (
         <InlineMessageEditor
@@ -2537,27 +2684,37 @@ function renderFeedEntry(
     };
     const wrapMessage = (body: ReactNode) => {
       const topics = isInlineReply ? undefined : props.replyTopics.get(message.id);
-      if (!replyTo && !topics?.length && !canManageMessage) return body;
+      if (!replyTo && !topics?.length && !canReplyToMessage) return body;
       return (
-        <ThreadMessageReplyGesture {...replyTarget} disabled={!canManageMessage}>
+        <ThreadMessageReplyGesture {...replyTarget} disabled={!canReplyToMessage}>
           {replyTo ? (
             <MessageReplyPreview
               reference={replyTo}
-              onOpenSource={props.onOpenReplySource ? () => props.onOpenReplySource?.(replyTo, message.sourceThreadId) : undefined}
+              onOpenSource={
+                props.onOpenReplySource
+                  ? () => props.onOpenReplySource?.(replyTo, message.sourceThreadId)
+                  : undefined
+              }
             />
           ) : null}
           {body}
           {topics?.map((topic) => (
-            <MessageReplyTopicStatus key={topic.threadId} environmentId={props.environmentId} topic={topic} />
+            <MessageReplyTopicStatus
+              key={topic.threadId}
+              environmentId={props.environmentId}
+              topic={topic}
+            />
           ))}
         </ThreadMessageReplyGesture>
       );
     };
     const messageMenu = canManageMessage ? (
       <TimelineMessageMenu message={message} actions={props.messageActions} reply={replyTarget} />
+    ) : canReplyToMessage && isInlineReply ? (
+      <ThreadMessageReplyAction {...replyTarget} tintColor={iconSubtleColor} />
     ) : null;
     if (isUser) {
-      const enterAnimated = isFreshTimestamp(message.createdAt);
+      const enterAnimated = !props.betterMotion && isFreshTimestamp(message.createdAt);
       const foldRowId = presentation.attribution === "agent" ? `agent:${message.id}` : null;
       // A linked environment's agent sent it from a thread there.
       const senderRef =
@@ -2675,6 +2832,7 @@ function renderFeedEntry(
               className="min-w-0 rounded-[20px]"
               style={{
                 backgroundColor: userBubbleColor,
+                ...(props.betterChat ? { borderRadius: 25, borderTopRightRadius: 12 } : {}),
                 maxWidth: props.duoColumns ? "85%" : props.userBubbleMaxWidth,
                 ...(!bubbleBodyVisible
                   ? null
@@ -2685,6 +2843,7 @@ function renderFeedEntry(
                       : null),
               }}
             >
+              {props.betterChat ? <ChatBubbleSurface color={userBubbleColor} side="user" /> : null}
               {presentation.attribution === "guest" ? <GuestBubbleTint /> : null}
               {foldRowId !== null ? (
                 <AgentMessageFoldHeader
@@ -2712,31 +2871,37 @@ function renderFeedEntry(
                         attachmentId={attachment.uploadedAttachmentId}
                         name={attachment.name}
                         mimeType={attachment.mimeType}
+                        snapshotSource={attachment.source}
                         className="h-[140px] w-[180px] rounded-[14px]"
                         onPressPreview={props.onPressPreview}
                       />
                     ) : attachment.type === "image" ? (
-                      <Pressable
-                        key={attachment.id}
-                        accessibilityRole="imagebutton"
-                        accessibilityLabel={m(msg`Open ${{ name: attachment.name }}`)}
-                        onPress={() => {
-                          const source = composerImageGallery([attachment])[0];
-                          if (source)
-                            props.onPressPreview({
-                              ...source,
-                              gallery: composerImageGallery(
-                                entry.pendingMessage?.attachments ?? [],
-                                props.environmentId,
-                              ),
-                            });
-                        }}
-                      >
-                        <Image
-                          source={{ uri: attachment.previewUri }}
-                          style={{ width: 180, height: 140, borderRadius: 14 }}
-                        />
-                      </Pressable>
+                      <View key={attachment.id}>
+                        {snapshotImage(
+                          attachment.name,
+                          attachment.source,
+                          <Pressable
+                            accessibilityRole="imagebutton"
+                            accessibilityLabel={m(msg`Open ${{ name: attachment.name }}`)}
+                            onPress={() => {
+                              const source = composerImageGallery([attachment])[0];
+                              if (source)
+                                props.onPressPreview({
+                                  ...source,
+                                  gallery: composerImageGallery(
+                                    entry.pendingMessage?.attachments ?? [],
+                                    props.environmentId,
+                                  ),
+                                });
+                            }}
+                          >
+                            <Image
+                              source={{ uri: attachment.previewUri }}
+                              style={{ width: 180, height: 140, borderRadius: 14 }}
+                            />
+                          </Pressable>,
+                        )}
+                      </View>
                     ) : (
                       <MessageAttachmentUnknown key={attachment.id} name={attachment.name} />
                     ),
@@ -2754,6 +2919,9 @@ function renderFeedEntry(
                             attachmentId={attachment.id}
                             name={attachment.name}
                             mimeType={attachment.mimeType}
+                            snapshotSource={
+                              attachment.type === "image" ? attachment.source : undefined
+                            }
                             className={
                               inlineAttachmentIds.size
                                 ? "h-24 w-24 rounded-[14px] bg-user-bubble-foreground/15"
@@ -2882,7 +3050,15 @@ function renderFeedEntry(
               ) : null}
             </View>
           ) : null}
-        </Animated.View>
+          {bubbleBodyVisible ? (
+            <TimelinePullRequestCards
+              markdown={renderedText}
+              environmentId={props.environmentId}
+              actions={props.pullRequestLinks}
+              onOpen={props.onOpenPullRequest}
+            />
+          ) : null}
+        </Animated.View>,
       );
     }
 
@@ -2890,8 +3066,10 @@ function renderFeedEntry(
       return null;
     }
 
+    const traces = messageReasoningActivities(message);
+    const reasoningKey = `reasoning:${entry.id}`;
     const readAloudId = `${props.environmentId}:${props.threadId}:${message.id}`;
-    const enterAnimated = isFreshTimestamp(message.createdAt);
+    const enterAnimated = !props.betterMotion && isFreshTimestamp(message.createdAt);
     return wrapMessage(
       <Animated.View
         className={cn(
@@ -2899,16 +3077,54 @@ function renderFeedEntry(
             ? "mb-5 px-1"
             : "mb-1 px-1",
           hasWideBlock && "w-full",
-          props.betterChat && "rounded-[25px] rounded-tl-[12px] bg-subtle px-3 py-2",
         )}
+        style={
+          props.betterChat
+            ? {
+                borderRadius: 25,
+                borderTopLeftRadius: 12,
+                paddingHorizontal: BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING,
+                paddingVertical: 12,
+              }
+            : undefined
+        }
         {...(enterAnimated ? { entering: FadeIn.duration(220) } : {})}
       >
+        {props.betterChat ? <ChatBubbleSurface color={props.assistantBubbleColor} /> : null}
+        {traces?.length ? (
+          <View className="mb-2">
+            <ThreadReasoningHeader
+              traces={traces}
+              active={assistantTurnStillInProgress}
+              expanded={props.expandedWorkRows[reasoningKey] === true}
+              iconColor={iconSubtleColor}
+              onToggle={() => props.onToggleWorkRow(reasoningKey, entry.id)}
+            />
+            {props.expandedWorkRows[reasoningKey] ? (
+              <ThreadReasoningDetails
+                traces={traces}
+                expandedRows={props.expandedWorkRows}
+                anchorKey={entry.id}
+                iconColor={iconSubtleColor}
+                onToggleRow={props.onToggleWorkRow}
+                onCopy={(_id, text) => {
+                  void copyTextWithHaptic(text);
+                }}
+                renderMarkdown={props.renderReasoning}
+              />
+            ) : null}
+          </View>
+        ) : null}
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
             <AssistantMarkdownContent
               markdown={renderedText}
               environmentId={props.environmentId}
-              citationSource={{ threadId: message.sourceThreadId ?? props.threadId, messageId: message.id }}
+              actionThreadId={props.threadId}
+              citationSource={{
+                threadId: message.sourceThreadId ?? props.threadId,
+                messageId: message.id,
+              }}
               onCiteAssistantText={props.onCiteAssistantText}
               markdownStyles={styles}
               linkHandlers={props.markdownLinkHandlers}
@@ -2965,7 +3181,23 @@ function renderFeedEntry(
             </Text>
           </View>
         ) : null}
-      </Animated.View>
+        {showAssistantMeta && message.runId && props.responseMetrics.has(message.runId) ? (
+          <View className="flex-row flex-wrap items-center gap-x-3">
+            <ResponseMetricsDetails
+              snapshot={props.responseMetrics.get(message.runId) ?? null}
+              message={message}
+            />
+          </View>
+        ) : null}
+        {!message.streaming ? (
+          <TimelinePullRequestCards
+            markdown={renderedText}
+            environmentId={props.environmentId}
+            actions={props.pullRequestLinks}
+            onOpen={props.onOpenPullRequest}
+          />
+        ) : null}
+      </Animated.View>,
     );
   }
 
@@ -3240,18 +3472,31 @@ function useThreadFeedPresentation(
   expandedTurnIds: ReadonlySet<RunId>,
   expandedWorkGroups: Record<string, boolean>,
   revealedMessageId: MessageId | null,
+  reasoningDisplayMode: ReasoningDisplayMode,
 ) {
+  const [reasoningCache] = useState(createThreadReasoningCache);
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
   const locale = useLocale();
-  return appendPendingThreadMessages(
+  const feed = useMemo(
+    () =>
+      reasoningDisplayMode === "chat"
+        ? props.feed
+        : presentThreadReasoning(props.feed, reasoningDisplayMode, reasoningCache),
+    [props.feed, reasoningDisplayMode, reasoningCache],
+  );
+  const groups = useMemo(
+    () => (reasoningDisplayMode === "working" ? workingReasoningGroups(feed) : new Map()),
+    [feed, reasoningDisplayMode],
+  );
+  const presented = appendPendingThreadMessages(
     deriveThreadFeedPresentation(
-      props.feed,
+      feed,
       props.latestRun,
       expandedTurnIds,
       new Set(
         Object.entries(expandedWorkGroups)
-          .filter(([, expanded]) => expanded)
+          .filter(([groupId, expanded]) => expanded && !groups.has(groupId))
           .map(([groupId]) => groupId),
       ),
       props.activeWorkStartedAt,
@@ -3268,6 +3513,7 @@ function useThreadFeedPresentation(
     props.feed,
     props.queuedMessages,
   );
+  return { presented, groups };
 }
 
 type DisclosureLayout = {
@@ -3372,6 +3618,22 @@ function PerfContentMark(props: { readonly probe: PerfProbe; readonly thread: st
   return null;
 }
 
+const EMPTY_MOTION_CHECKPOINTS: ReadonlyMap<string, ThreadCheckpointSummary> = new Map();
+
+function BetterPresentationRow(props: {
+  readonly motion: ReturnType<typeof useNativeChatPresentationMotion>["motion"];
+  readonly messageId: string | undefined;
+  readonly children: ReactNode;
+}) {
+  return props.messageId ? (
+    <ChatPresentationMotionContext value={props.motion}>
+      <ChatPresentationMotion motionId={props.messageId}>{props.children}</ChatPresentationMotion>
+    </ChatPresentationMotionContext>
+  ) : (
+    props.children
+  );
+}
+
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
   const locale = useLocale();
@@ -3404,6 +3666,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const deviceType = useDeviceType();
   const duoColumns = useNativeWorkspaceColumnsSupported() && isDuoDevice(deviceType);
   const openPullRequest = useOpenPullRequest();
+  const pullRequestLinks = useTimelinePullRequestLinks(props.environmentId, props.threadId);
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const openLocalPreview = useOpenLocalPreview();
@@ -3416,14 +3679,91 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const focused = useIsFocused();
   if (!focused && retainedMediaRowId !== null) setRetainedMediaRowId(null);
   const { themeAppearance, chatPresentation } = useAppearancePreferences();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const reasoningDisplayMode = resolveMobileReasoningDisplayMode(
+    AsyncResult.isSuccess(preferences) ? preferences.value.betterT3Device : undefined,
+  );
+  const [reasoningGroupId, setReasoningGroupId] = useState<string | null>(null);
+  if (reasoningDisplayMode !== "working" && reasoningGroupId !== null) setReasoningGroupId(null);
+  const threadControl = useAtomValue(
+    timelineControlAtom(`${props.environmentId}:${props.threadId}`),
+  );
+  const [lastControl, setLastControl] = useState(threadControl);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [jumpListOpen, setJumpListOpen] = useState(false);
+  const [localJumpId, setLocalJumpId] = useState<string | null>(null);
+  const [selectedMatch, setSelectedMatch] = useState<ThreadFindMatch | null>(null);
+  if (lastControl !== threadControl) {
+    setLastControl(threadControl);
+    if (threadControl?.action === "find") setFindOpen(true);
+    if (threadControl?.action === "jump-list") setJumpListOpen(true);
+  }
+  const [findIndex] = useState(createThreadFindIndex);
+  const searchActive = findOpen && findQuery.length > 0;
+  const timelineFeed = useMemo(
+    () => mergeReplyFeed(props.feed, props.inlineReplyFeed),
+    [props.feed, props.inlineReplyFeed],
+  );
+  const findMatches = useMemo(
+    () =>
+      searchActive
+        ? findIndex(
+            timelineFeed.filter(
+              (entry) => entry.type === "message" || entry.type === "activity-group",
+            ),
+            findQuery,
+          )
+        : [],
+    [searchActive, findIndex, timelineFeed, findQuery],
+  );
+  const findMatchIndex = reconcileFindMatchIndex(findMatches, selectedMatch);
+  const activeFindMatch = findMatches[findMatchIndex] ?? null;
+  const historyGrowthKey = props.feed[0]?.id ?? "";
+  const requestedFindHistory = useRef<string | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read earlier pages while the user searches the conversation.
+  useEffect(() => {
+    if (!searchActive) {
+      requestedFindHistory.current = undefined;
+      return;
+    }
+    if (
+      !props.historyControls?.hasMoreHistory ||
+      props.historyControls.loading ||
+      props.historyControls.error ||
+      requestedFindHistory.current === historyGrowthKey
+    )
+      return;
+    requestedFindHistory.current = historyGrowthKey;
+    props.historyControls.onLoadEarlier();
+  }, [searchActive, props.historyControls, historyGrowthKey]);
   const replyTopics = useTimelineReplyTopics(props.environmentId, props.threadId);
   const inlineReplyMessageIds = new Set(props.inlineReplyFeed?.map((entry) => entry.id));
   const selectedProjection = useSelectedThreadProjection();
+  const projectedData = selectedProjection?.projection;
+  const metricsEnabled =
+    AsyncResult.isSuccess(preferences) && preferences.value.responseMetricsEnabled === true;
+  const metricsProjection =
+    metricsEnabled &&
+    selectedProjection?.environmentId === props.environmentId &&
+    projectedData?.thread.id === props.threadId
+      ? projectedData
+      : undefined;
+  const responseMetrics = useMemo(
+    () =>
+      metricsProjection
+        ? selectV2ResponseMetrics(metricsProjection)
+        : new Map<RunId, ResponseMetrics>(),
+    [metricsProjection],
+  );
   const messageActions = useTimelineMessageActions({
     environmentId: props.environmentId,
     threadId: props.threadId,
     projection: selectedProjection?.projection ?? null,
-    busy: threadFeedRunIsUnsettled(props.latestRun) || props.runlessWorkActive === true || props.queuedMessages.length > 0,
+    busy:
+      threadFeedRunIsUnsettled(props.latestRun) ||
+      props.runlessWorkActive === true ||
+      props.queuedMessages.length > 0,
   });
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const workRowCopyRef = useRef<WorkRowCopyCoordinator | null>(null);
@@ -3563,7 +3903,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   });
   const contentWidth = Math.max(0, usableViewportWidth - contentHorizontalPadding * 2);
   const userBubbleMaxWidth = contentWidth * 0.85;
-  const markdownContentWidth = Math.max(0, contentWidth - ASSISTANT_ROW_HORIZONTAL_PADDING * 2);
+  const markdownContentWidth = Math.max(
+    0,
+    contentWidth -
+      (chatPresentation.variant === "better-t3"
+        ? BETTER_CHAT_BUBBLE_HORIZONTAL_PADDING
+        : ASSISTANT_ROW_HORIZONTAL_PADDING) *
+        2,
+  );
   const reviewCommentBubbleWidth = Math.min(Math.max(280, contentWidth * 0.85), contentWidth);
   const barInset = useBarInset();
   const columnTopInset = useContentTopInset();
@@ -3587,6 +3934,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const screenColor = theme["--color-screen"];
   const userBubbleColor = theme["--color-user-bubble"];
+  const assistantBubbleColor = theme["--color-card"];
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {
@@ -3875,10 +4223,34 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           ],
         };
       }
+      const prActions = pullRequestLinks.actions(href);
+      if (prActions.length > 0) {
+        return {
+          title: href,
+          actions: [
+            { id: "open-pr-link", title: gt`Open link` },
+            ...prActions,
+            { id: "copy-pr-link", title: gt`Copy link` },
+          ],
+        };
+      }
       const target = resolveFileChipTarget(href, props.workspaceRoot);
       return target ? fileChipMenu(target, m, mediaLibraryKind) : undefined;
     },
     onFileContextMenuAction: (href, actionId, reply) => {
+      if (actionId === "timeline-toggle-pr") {
+        pullRequestLinks.perform(href, actionId);
+        return;
+      }
+      if (actionId === "open-pr-link") {
+        onMarkdownLinkPress(href, false, reply);
+        return;
+      }
+      if (actionId === "copy-pr-link") {
+        cancelPendingWorkRowCopy();
+        copyTextWithHaptic(href);
+        return;
+      }
       const skill = enrichedSkillReference(href, props.skills);
       if (skill) {
         const instructionsPath = enrichedSkillInstructionsPath(skill);
@@ -4128,10 +4500,15 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     reviewCommentColors,
     themeAppearance,
     userBubbleColor,
+    assistantBubbleColor,
     viewportWidth,
     contentWidth,
     skills: props.skills,
     workflowOpening,
+    responseMetrics,
+    betterChat: chatPresentation.variant === "better-t3",
+    pullRequestLinks,
+    betterMotion: chatPresentation.presentationMotion,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {
@@ -4195,26 +4572,58 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // Opening at a message: once the filled list has loaded, the render that sees
   // the jump unfolds a run hiding the message and stops following the end, so
   // the committed list holds the target row with end maintenance off.
-  const { jumpToMessageId, jumpToEntryId } = props;
-  const jumpReady = !!jumpToMessageId && loadedListKey === feedThreadKey;
-  if (jumpReady && revealedMessageId !== jumpToMessageId) {
+  const { jumpToMessageId } = props;
+  const jumpToEntryId = localJumpId ?? activeFindMatch?.entryId ?? props.jumpToEntryId;
+  const jumpReady = !!(jumpToMessageId ?? jumpToEntryId) && loadedListKey === feedThreadKey;
+  if (jumpReady && jumpToMessageId != null && revealedMessageId !== jumpToMessageId) {
     setInteractionState((current) => ({ ...current, revealedMessageId: jumpToMessageId }));
   }
   const [appendPendingTurn] = useState(createPendingTurnAppender);
-  const presentedFeed = mergeReplyFeed(appendGuestPendingMessages(
-    appendPendingTurn(
-      useThreadFeedPresentation(props, expandedTurnIds, expandedWorkGroups, revealedMessageId),
-      { zen: props.toolCallVisibility === "zen" },
+  const { presented: ownPresentedFeed, groups: reasoningGroups } = useThreadFeedPresentation(
+    props,
+    expandedTurnIds,
+    expandedWorkGroups,
+    revealedMessageId,
+    reasoningDisplayMode,
+  );
+  const normalPresentedFeed = mergeReplyFeed(
+    appendGuestPendingMessages(
+      appendPendingTurn(ownPresentedFeed, { zen: props.toolCallVisibility === "zen" }, m),
+      guestShare,
       m,
     ),
-    guestShare,
-    m,
-  ), props.inlineReplyFeed);
+    props.inlineReplyFeed,
+  );
+  const presentedFeed = searchActive
+    ? appendGuestPendingMessages(
+        appendPendingThreadMessages(timelineFeed, props.feed, props.queuedMessages),
+        guestShare,
+        m,
+      )
+    : normalPresentedFeed;
+  const environmentConnected =
+    useRemoteEnvironmentRuntime(props.environmentId)?.connectionState === "connected";
+  const { motion, discardPending } = useNativeChatPresentationMotion({
+    threadKey: feedThreadKey,
+    environmentId: props.environmentId,
+    connected: environmentConnected,
+    ready: props.contentPresentation.kind === "ready" && !searchActive && props.syncing !== true,
+    feed: chatPresentation.presentationMotion
+      ? appendPendingThreadMessages(timelineFeed, props.feed, props.queuedMessages)
+      : timelineFeed,
+    presentedFeed: presentedFeed.filter(
+      (entry) => entry.type !== "guest-pending" && entry.type !== "pending-fold",
+    ),
+    checkpointsByMessage: EMPTY_MOTION_CHECKPOINTS,
+  });
   const pendingFoldMessageId =
     presentedFeed.findLast((entry) => entry.type === "pending-fold")?.messageId ?? null;
   const jumpRunId =
     jumpReady &&
-    !presentedFeed.some((entry) => entry.id === jumpToEntryId || threadFeedEntryMatchesSource(entry, jumpToMessageId))
+    typeof jumpToMessageId === "string" &&
+    !presentedFeed.some(
+      (entry) => entry.id === jumpToEntryId || threadFeedEntryMatchesSource(entry, jumpToMessageId),
+    )
       ? messageFoldRunId(props.feed, jumpToMessageId, presentedFeed)
       : null;
   if (jumpRunId && !expandedTurnIds.has(jumpRunId)) {
@@ -4259,6 +4668,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const historyLoading = props.historyControls?.loading ?? false;
   const listExtraData = {
     appearance: listAppearanceData,
+    motion,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -4282,7 +4692,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     if (list && bottom > 0) list.reportContentInset({ bottom });
   };
   const jumpIndex = jumpReady
-    ? presentedFeed.findIndex((entry) => jumpToEntryId == null ? threadFeedEntryMatchesSource(entry, jumpToMessageId) : entry.id === jumpToEntryId)
+    ? presentedFeed.findIndex((entry) =>
+        jumpToEntryId == null
+          ? typeof jumpToMessageId === "string" &&
+            threadFeedEntryMatchesSource(entry, jumpToMessageId)
+          : entry.id === jumpToEntryId,
+      )
     : null;
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;
@@ -4291,7 +4706,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const positioning =
       index === -1 ? undefined : list.scrollToIndex({ index, viewPosition: 0.2, animated: false });
     void Promise.resolve(positioning).then(() => {
-      if (!cancelled && listRef.current === list) props.onJumpedToMessage?.();
+      if (!cancelled && listRef.current === list) {
+        if (localJumpId !== null) setLocalJumpId(null);
+        if (!activeFindMatch && localJumpId === null) props.onJumpedToMessage?.();
+      }
     });
     return () => {
       cancelled = true;
@@ -4726,6 +5144,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
 
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
+    if (reasoningGroups.has(groupId)) {
+      setReasoningGroupId(groupId);
+      return;
+    }
     preserveDisclosurePosition(anchorKey, true);
     setInteractionState((current) => ({
       ...current,
@@ -4842,7 +5264,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // reads getFixedItemSize only when it renders, so its size cache is cleared
   // after the commit that hands it rows at the new geometry; clearing earlier
   // re-caches old sizes.
-  const { textSizeKey } = workRowSizing;
+  const textSizeKey = `${workRowSizing.textSizeKey}:${chatPresentation.variant}`;
   const hasHtmlRenders = presentedFeed.some((entry) => entry.type === "html-render");
   const previousRowGeometry = useRef({ textSizeKey, contentWidth, gapRowsKey });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears LegendList size caches after the commit that brings new row geometry
@@ -4950,65 +5372,89 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
               iconColor={iconSubtleColor}
             />
           ) : null}
-          {renderFeedEntry(info, {
-            m,
-            userMessageGrouping: info.item.userMessageGrouping,
-            formatMessageTime,
-            environmentId: props.environmentId,
-            dispatchingMessageId: props.dispatchingMessageId,
-            pendingFoldMessageId,
-            inlineReplyMessageIds,
-            replyTopics,
-            currentReply: props.currentReply,
-            onOpenReplySource: props.onOpenReplySource,
-            messageActions,
-            betterChat: chatPresentation.variant === "better-t3",
-            setupFoldRowId,
-            worktreeSetup: props.worktreeSetup,
-            setupDetailsOpen,
-            onOpenSetupDetails: openSetupDetails,
-            onEditPendingMessage: props.onEditPendingMessage,
-            onUseArtifactTemplate: props.onUseArtifactTemplate,
-            onCiteAssistantText: props.onCiteAssistantText,
-            threadId: props.threadId,
-            copiedRowId,
-            expandedWorkRows,
-            workRowSizing,
-            workGroupScrollPositions,
-            terminalAssistantMessageIds,
-            unsettledTurnId,
-            compactionLabelsByEntryId,
-            failedRunIds,
-            onCancelPendingWorkRowCopy: cancelPendingWorkRowCopy,
-            onCopyWorkRow,
-            onToggleWorkGroup,
-            onToggleWorkRow,
-            onToggleToolRow,
-            onToggleUserMessage,
-            onToggleTurnFold,
-            onPressPreview,
-            onPlaybackStart: onInlinePlaybackStart,
-            markdownLinkHandlers,
-            renderMarkdownImage,
-            renderViewedImage,
-            renderReasoning,
-            iconSubtleColor,
-            replyActionSize,
-            screenColor,
-            userBubbleColor,
-            markdownStyles,
-            reviewCommentColors,
-            reviewCommentBubbleWidth,
-            themeAppearance,
-            duoColumns,
-            userBubbleMaxWidth,
-            markdownContentWidth,
-            contentWidth,
-            threadTitle: props.threadTitle,
-            skills: props.skills,
-            workspaceRoot: props.workspaceRoot,
-            workflowOpening,
-          })}
+          <BetterPresentationRow
+            motion={motion}
+            messageId={
+              info.item.type === "message"
+                ? info.item.message.role === "assistant"
+                  ? `surface:${info.item.id}`
+                  : info.item.id
+                : info.item.type === "thinking"
+                  ? info.item.id
+                  : undefined
+            }
+          >
+            {renderFeedEntry(info, {
+              m,
+              userMessageGrouping: info.item.userMessageGrouping,
+              formatMessageTime,
+              environmentId: props.environmentId,
+              dispatchingMessageId: props.dispatchingMessageId,
+              pendingFoldMessageId,
+              inlineReplyMessageIds,
+              replyTopics,
+              currentReply: props.currentReply,
+              onOpenReplySource: props.onOpenReplySource,
+              messageActions,
+              betterChat: chatPresentation.variant === "better-t3",
+              pullRequestLinks,
+              onOpenPullRequest: openPullRequest,
+              betterMotion: chatPresentation.presentationMotion,
+              responseMetrics,
+              findQuery: searchActive ? findQuery : "",
+              findMatch: activeFindMatch,
+              findTextOf: (entry) =>
+                entry.type === "message" || entry.type === "activity-group"
+                  ? findIndex.text(entry)
+                  : "",
+              setupFoldRowId,
+              worktreeSetup: props.worktreeSetup,
+              setupDetailsOpen,
+              onOpenSetupDetails: openSetupDetails,
+              onEditPendingMessage: props.onEditPendingMessage,
+              onUseArtifactTemplate: props.onUseArtifactTemplate,
+              onCiteAssistantText: props.onCiteAssistantText,
+              threadId: props.threadId,
+              copiedRowId,
+              expandedWorkRows,
+              workRowSizing,
+              workGroupScrollPositions,
+              terminalAssistantMessageIds,
+              unsettledTurnId,
+              compactionLabelsByEntryId,
+              failedRunIds,
+              onCancelPendingWorkRowCopy: cancelPendingWorkRowCopy,
+              onCopyWorkRow,
+              onToggleWorkGroup,
+              onToggleWorkRow,
+              onToggleToolRow,
+              onToggleUserMessage,
+              onToggleTurnFold,
+              onPressPreview,
+              onPlaybackStart: onInlinePlaybackStart,
+              markdownLinkHandlers,
+              renderMarkdownImage,
+              renderViewedImage,
+              renderReasoning,
+              iconSubtleColor,
+              replyActionSize,
+              screenColor,
+              userBubbleColor,
+              assistantBubbleColor,
+              markdownStyles,
+              reviewCommentColors,
+              reviewCommentBubbleWidth,
+              themeAppearance,
+              duoColumns,
+              userBubbleMaxWidth,
+              markdownContentWidth,
+              contentWidth,
+              threadTitle: props.threadTitle,
+              skills: props.skills,
+              workspaceRoot: props.workspaceRoot,
+              workflowOpening,
+            })}
+          </BetterPresentationRow>
           {props.worktreeSetup && info.index === setupAnchorIndex ? (
             <WorktreeSetupCard
               key={props.threadId}
@@ -5049,6 +5495,33 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
           className="flex-1"
           style={splitLayout && viewportWidth > 0 ? { width: viewportWidth } : undefined}
         >
+          {findOpen ? (
+            <View style={{ paddingTop: usesNativeAutomaticInsets ? anchorTopInset : 0 }}>
+              <ThreadFindBar
+                query={findQuery}
+                count={findMatches.length}
+                index={findMatchIndex}
+                loading={props.historyControls?.loading === true}
+                error={props.historyControls?.error}
+                onChange={(query) => {
+                  setFindQuery(query);
+                  setSelectedMatch(null);
+                }}
+                onNavigate={(direction) =>
+                  setSelectedMatch(
+                    findMatches[
+                      nextFindMatchIndex(findMatchIndex, direction, findMatches.length)
+                    ] ?? null,
+                  )
+                }
+                onClose={() => {
+                  setFindOpen(false);
+                  setFindQuery("");
+                  setSelectedMatch(null);
+                }}
+              />
+            </View>
+          ) : null}
           {perfProbe && !settling && props.feed.length > 0 ? (
             <PerfContentMark key={feedThreadKey} probe={perfProbe} thread={feedThreadKey} />
           ) : null}
@@ -5134,6 +5607,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
             onScrollBeginDrag={(event) => {
+              discardPending();
               isDraggingRef.current = true;
               keyboardDismissDragOriginRef.current =
                 Platform.OS === "ios" && KeyboardController.isVisible()
@@ -5230,6 +5704,42 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onClose={() => setSetupDetailsThreadId(null)}
           />
         ) : null}
+        {jumpListOpen ? (
+          <TimelineJumpList
+            feed={timelineFeed}
+            timestampFormat={
+              (AsyncResult.isSuccess(preferences)
+                ? preferences.value.timestampFormat
+                : undefined) ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.timestampFormat
+            }
+            history={props.historyControls}
+            onJump={(id) => {
+              const entry = timelineFeed.find((row) => row.id === id);
+              if (entry?.type === "message") {
+                // Parent jump handling unfolds the run through its stable message id.
+                requestThreadMessageJump(
+                  `${props.environmentId}:${props.threadId}`,
+                  entry.message.id,
+                  entry.message.sourceThreadId,
+                );
+              } else setLocalJumpId(id);
+              setJumpListOpen(false);
+            }}
+            onClose={() => setJumpListOpen(false)}
+          />
+        ) : null}
+        <ThreadReasoningDialog
+          environmentId={props.environmentId}
+          activities={
+            reasoningGroupId
+              ? workingReasoningForGroup(reasoningGroups, reasoningGroupId)
+              : undefined
+          }
+          edgeFadeColor={screenColor}
+          liveRunId={unsettledTurnId}
+          renderReasoning={renderReasoning}
+          onClose={() => setReasoningGroupId(null)}
+        />
         <FilePreviewModal
           source={expandedFile}
           onRequestClose={closeFilePreview}

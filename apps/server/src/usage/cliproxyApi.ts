@@ -326,16 +326,11 @@ const listedIdentity = (account: AuthFile) => ({
 
 const credits = Effect.fn("CliproxyApi.credits")(function* (call: HubCall) {
   const response = yield* decodeCreditList(yield* call(CREDIT_URL));
-  const now = DateTime.toEpochMillis(yield* DateTime.now);
-  return response.credits
-    .filter(
-      (credit) =>
-        credit.reset_type === "codex_rate_limits" &&
-        credit.status === "available" &&
-        Date.parse(credit.expires_at) > now,
-    )
-    .toSorted((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at));
+  return response.credits.filter((credit) => credit.reset_type === "codex_rate_limits");
 });
+
+const expiryMillis = (credit: (typeof CreditList.Type)["credits"][number]) =>
+  credit.expires_at ? Date.parse(credit.expires_at) : Infinity;
 
 const CODEX_HUB: HubProvider = {
   driver: ProviderDriverKind.make("codex"),
@@ -349,7 +344,7 @@ const CODEX_HUB: HubProvider = {
       : {}),
   }),
   read: Effect.fnUntraced(function* ({ account, call, checkedAt }) {
-    const [usage, available] = yield* Effect.all(
+    const [usage, creditDetails] = yield* Effect.all(
       [
         call(`${CODEX_BASE}/usage`).pipe(Effect.flatMap(decodeCodexUsage)),
         credits(call).pipe(
@@ -370,6 +365,10 @@ const CODEX_HUB: HubProvider = {
               : { windowDurationMins: window.limit_window_seconds / 60 }),
           }
         : null;
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const available = creditDetails
+      ?.filter((credit) => credit.status === "available" && expiryMillis(credit) > now)
+      .toSorted((left, right) => expiryMillis(left) - expiryMillis(right));
     const next = available?.[0];
     const planType =
       usage.plan_type ?? account.id_token?.plan_type ?? account.id_token?.chatgpt_plan_type;
@@ -385,14 +384,30 @@ const CODEX_HUB: HubProvider = {
             secondary: toWindow(usage.rate_limit?.secondary_window),
           },
         }),
+        ...(usage.credits
+          ? {
+              accountCredits: {
+                hasCredits: usage.credits.has_credits,
+                unlimited: usage.credits.unlimited,
+                ...(usage.credits.balance == null || String(usage.credits.balance).trim() === ""
+                  ? {}
+                  : { balance: String(usage.credits.balance).trim() }),
+              },
+            }
+          : {}),
         ...(available
           ? {
               resetCredits: {
                 availableCount: available.length,
+                credits: creditDetails?.slice(0, 200).map(resetCreditDetails),
                 ...(next
                   ? {
                       nextCreditId: next.id,
-                      nextExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(next.expires_at)),
+                      ...(next.expires_at
+                        ? {
+                            nextExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(next.expires_at)),
+                          }
+                        : {}),
                     }
                   : {}),
               },

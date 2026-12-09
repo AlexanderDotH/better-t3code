@@ -52,8 +52,8 @@ export function ComposerModeControl(props: {
             : props.mode === "default"
               ? { ios: "hammer", android: "construction" }
               : props.mode === "deep-plan"
-                ? { ios: "list.bullet.clipboard.fill", android: "auto_awesome" }
-                : { ios: "list.bullet.clipboard", android: "auto_awesome" }
+                ? { ios: "list.bullet.clipboard.fill", android: "build" }
+                : { ios: "list.bullet.clipboard", android: "build" }
         }
         iconOnly={props.iconOnly}
         label={labelForMode(props.mode)}

@@ -99,7 +99,7 @@ export function AiEndpointSettings({
   });
 
   return (
-    <div inert={save.isPending || fetchModels.isPending}>
+    <div inert={readOnly || save.isPending || fetchModels.isPending}>
       <ProviderSettingsForm
         definition={definition}
         value={config}
@@ -112,7 +112,10 @@ export function AiEndpointSettings({
         }
         idPrefix={idPrefix}
         variant="settings"
-        onChange={(next) => setDraft(next ?? {})}
+        environmentId={environmentId}
+        onChange={(next) => {
+          if (!readOnly) setDraft(next ?? {});
+        }}
       />
       <div className="grid gap-3 px-3 py-3 sm:px-4">
         {draft !== null && error ? (

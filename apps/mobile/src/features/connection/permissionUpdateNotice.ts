@@ -10,7 +10,6 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { projectEnvironmentPresentation } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const storageKey = "t3code.permission-update.v1";
 

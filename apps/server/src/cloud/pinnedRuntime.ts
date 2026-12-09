@@ -145,7 +145,10 @@ const isTransientDownloadFailure = (
 
 const CONTENT_RANGE = /^bytes (\d+)-\d+\/(\d+|\*)$/;
 
-const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array => {
+const concatChunks = (
+  chunks: ReadonlyArray<Uint8Array>,
+  length: number,
+): Uint8Array<ArrayBuffer> => {
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
@@ -530,12 +533,30 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
     ),
   );
   const versionMatches = Option.isSome(sentinel) && sentinel.value.trim() === input.version;
-  const legacyEntryPath = input.path.join(paths.versionDir, "node_modules", "t3", "dist", "bin.mjs");
-  const cached = entryExists && versionMatches
-    ? paths
-    : versionMatches && input.nodeExecutablePath !== undefined && (yield* fs.exists(legacyEntryPath))
-      ? { ...paths, entryPath: legacyEntryPath, nodeExecutablePath: input.nodeExecutablePath }
-      : undefined;
+  const legacyEntryPath = input.path.join(
+    paths.versionDir,
+    "node_modules",
+    "t3",
+    "dist",
+    "bin.mjs",
+  );
+  const legacyEntryExists =
+    !entryExists &&
+    versionMatches &&
+    input.nodeExecutablePath !== undefined &&
+    (yield* fs
+      .exists(legacyEntryPath)
+      .pipe(
+        Effect.mapError(
+          (cause) => new PinnedRuntimeInstallError({ step: "checking the pinned runtime", cause }),
+        ),
+      ));
+  const cached =
+    entryExists && versionMatches
+      ? paths
+      : legacyEntryExists && input.nodeExecutablePath !== undefined
+        ? { ...paths, entryPath: legacyEntryPath, nodeExecutablePath: input.nodeExecutablePath }
+        : undefined;
   if (cached !== undefined) {
     if (input.requirePublishedRelease === true) {
       const platformKey = cliArchivePlatformKey(input.platform, input.arch);

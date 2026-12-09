@@ -11,6 +11,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { blocksExternalMcp } from "./McpInvocationPolicy.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
 
@@ -73,6 +74,7 @@ interface AliveMark {
 
 interface CredentialRecord {
   readonly tokenHash: string;
+  readonly ownerTokenHash?: string;
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
   readonly lastAlive: AliveMark;
   /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
@@ -155,6 +157,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         environmentId,
         ownerThreadId: request.threadId,
+        ...(request.workspaceOnly === true ? { workspaceOnly: true } : {}),
         projectMemoryEnabled: request.projectMemoryEnabled !== false,
         ...(request.workspaceContextThreadId === undefined
           ? {}
@@ -178,7 +181,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([
           "workspace",
-          ...(request.workspaceWriteEnabled === true ? (["workspace-write"] as const) : []),
+          ...(request.workspaceWriteEnabled === true && !request.workspaceOnly
+            ? (["workspace-write"] as const)
+            : []),
           ...(request.workspaceOnly === true || request.coordinationEnabled === false
             ? []
             : (["coordination"] as const)),
@@ -189,15 +194,20 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           "worktree",
           "pull-requests",
           "issues",
-          ...[...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : []))]
-            .filter((capability) =>
-              capability !== "vault-script" && (capability !== "preview" || browserToolsAvailable),
-            ),
+          ...[
+            ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
+          ].filter(
+            (capability) =>
+              capability !== "vault-script" &&
+              (capability !== "preview" || browserToolsAvailable) &&
+              (capability !== "workspace-write" || !request.workspaceOnly),
+          ),
         ]),
         issuedAt: issuedAlive.wallMs,
       };
       // Agent shells see this token, so it unlocks only the vault read route, never MCP tools.
-      const scriptToken = scope.capabilities.has("vault") ? yield* mintToken : undefined;
+      const scriptToken =
+        scope.capabilities.has("vault") && !scope.workspaceOnly ? yield* mintToken : undefined;
       const scriptTokenHash = scriptToken === undefined ? undefined : yield* hashToken(scriptToken);
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
@@ -205,6 +215,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         if (scriptTokenHash !== undefined) {
           next.set(scriptTokenHash, {
             tokenHash: scriptTokenHash,
+            ownerTokenHash: tokenHash,
             scope: { ...scope, capabilities: new Set(["vault-script"]) },
             lastAlive: issuedAlive,
             expired: false,
@@ -243,7 +254,18 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         !record ||
         record.expired ||
         record.scope.capabilities.has("vault-script") !== (purpose === "vault-script")
-      ) return [undefined, { records }] as const;
+      )
+        return [undefined, { records }] as const;
+      if (record.ownerTokenHash !== undefined) {
+        const owner = records.get(record.ownerTokenHash);
+        if (
+          owner === undefined ||
+          owner.expired ||
+          idleMs(owner.lastAlive, alive) > livenessWindowMs ||
+          blocksExternalMcp(owner.scope)
+        )
+          return [undefined, { records }] as const;
+      }
       if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
         const next = new Map(records);
         next.set(tokenHash, { ...record, expired: true });
@@ -295,8 +317,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
             const { planModeEntry: _previousEntry, ...thread } = scope.thread;
             if (binding === undefined) capabilities.delete("deep-plan");
             else capabilities.add("deep-plan");
-            if (access?.workspaceWriteEnabled === true) capabilities.add("workspace-write");
-            else if (access?.workspaceWriteEnabled === false)
+            if (access?.workspaceWriteEnabled === true && !scope.workspaceOnly)
+              capabilities.add("workspace-write");
+            else if (access?.workspaceWriteEnabled === false || scope.workspaceOnly)
               capabilities.delete("workspace-write");
             next.set(tokenHash, {
               ...record,

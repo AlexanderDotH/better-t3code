@@ -109,7 +109,11 @@ export type VoiceInputControllerDependencies = {
   readonly postProcess?:
     | ((
         transcript: string,
-        options: { readonly signal: AbortSignal; readonly draft: VoiceDraftSnapshot },
+        options: {
+          readonly signal: AbortSignal;
+          readonly draft: VoiceDraftSnapshot;
+          readonly locale: string;
+        },
       ) => Promise<string> | null)
     | undefined;
   readonly onPostProcessingError?: (error: unknown) => void;
@@ -644,6 +648,7 @@ export class VoiceInputController {
           ? this.dependencies.postProcess?.(transcript, {
               signal: postProcessingAbortController.signal,
               draft: capturedDraft,
+              locale: transcription.locale,
             })
           : null;
       if (cleanup) {

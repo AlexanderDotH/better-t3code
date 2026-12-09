@@ -112,7 +112,6 @@ interface NativeComposerEditorProps extends ViewProps {
   readonly onComposerPasteText?: (event: NativePasteTextEvent) => void;
   readonly onComposerFocus?: () => void;
   readonly onComposerBlur?: () => void;
-  readonly onComposerSubmit?: () => void;
   readonly onComposerContentSizeChange?: (
     event: NativeSyntheticEvent<{ readonly width: number; readonly height: number }>,
   ) => void;
@@ -188,7 +187,13 @@ export function ComposerEditor({
   const chipTextColor = createNativeComposerTheme(theme).text;
   const tokensJson = useMemo(() => {
     return JSON.stringify(
-      composerContextEditorTokens(props.value, tokens, skillLabels, modelTokens).map((token) => {
+      composerContextEditorTokens(
+        props.value,
+        tokens,
+        skillLabels,
+        modelTokens,
+        props.richTextEnabled,
+      ).map((token) => {
         const model = token.type === "model" ? modelsBySource.get(token.source) : undefined;
         const record =
           token.type === "context"
@@ -234,6 +239,7 @@ export function ComposerEditor({
     props.value,
     tokens,
     props.context,
+    props.richTextEnabled,
     skillLabels,
     modelsBySource,
     modelTokens,
@@ -416,7 +422,6 @@ export function ComposerEditor({
           forceNativeEventRender((sequence) => sequence + 1);
         }}
         onComposerFocus={onFocus}
-        onComposerSubmit={() => props.onSubmit?.(false)}
         onComposerBlur={onBlur}
         onComposerContentSizeChange={
           onContentSizeChange === undefined

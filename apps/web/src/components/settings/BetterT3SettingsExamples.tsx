@@ -12,7 +12,6 @@ import {
   MicIcon,
   PencilIcon,
   QuoteIcon,
-  SparklesIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -116,7 +115,7 @@ function ContextExample({ enabled, translate }: { enabled: boolean; translate: T
         <div className="space-y-2 rounded-md border border-primary/20 bg-primary/5 p-2">
           {enabled ? (
             <div className="better-t3-preview-reveal flex items-center gap-1 text-3xs text-primary">
-              <SparklesIcon className="size-3 shrink-0" />
+              <PencilIcon className="size-3 shrink-0" />
               <span className="truncate">
                 {translate("settings.betterT3.preview.examples.context.summary")}
               </span>
@@ -264,11 +263,17 @@ function VoiceExample({ english, translate }: { english: boolean; translate: Tra
     >
       <div className="flex items-center gap-1.5 text-3xs text-muted-foreground">
         <MicIcon className="size-3 shrink-0" />
-        <span>Behebe den Login-Fehler.</span>
+        <span>
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- example utterance before translation */}
+          {"Behebe den Login-Fehler."}
+        </span>
       </div>
       <div className="flex items-center gap-1.5 rounded-md border border-primary/20 bg-primary/5 p-2 text-3xs">
         <ArrowRightIcon className="size-3 shrink-0 text-primary" />
-        <span>{english ? "Fix the login bug." : "Behebe den Login-Fehler."}</span>
+        <span>
+          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- example translation result */}
+          {english ? "Fix the login bug." : "Behebe den Login-Fehler."}
+        </span>
       </div>
     </PreviewWindow>
   );

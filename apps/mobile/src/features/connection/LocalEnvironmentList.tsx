@@ -19,6 +19,8 @@ export function LocalEnvironmentList({
   EnvironmentRowProps,
   | "onDraftUrlChange"
   | "onReconnect"
+  | "onPairAgain"
+  | "onSignIn"
   | "onRemove"
   | "onSetEnabled"
   | "onSetPinned"

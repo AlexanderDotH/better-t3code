@@ -1,7 +1,7 @@
 import {
   createPreviewFramePainter,
   createPreviewStreamClient,
-  previewStreamControlLabelKey,
+  previewStreamControlLabel,
   previewStreamModifiers,
   type PreviewStreamClient,
   type PreviewStreamControl,
@@ -48,7 +48,6 @@ import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
-import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 export interface ServerBrowserHandle {
   readonly navigate: (url: string) => void;

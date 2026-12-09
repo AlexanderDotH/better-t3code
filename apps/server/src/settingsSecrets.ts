@@ -92,7 +92,7 @@ export function mapSettingsSecrets(
     return next;
   };
 
-  return mapSecretFieldGroups(settings, mapFields, (instanceId, environment) =>
+  const mappedSettings = mapSecretFieldGroups(settings, mapFields, (instanceId, environment) =>
     environment.map((variable) => {
       const { valueRedacted: _omit, ...rest } = variable;
       // A secret reference is not itself secret; storage sees the value cleared.
@@ -114,6 +114,53 @@ export function mapSettingsSecrets(
       };
     }),
   );
+
+  const mapValue = <
+    Value extends {
+      readonly value: string;
+      readonly sensitive?: boolean;
+      readonly valueRedacted?: boolean | undefined;
+    },
+  >(
+    value: Value,
+    secretName: string,
+  ) => {
+    const mapped = map({
+      secretName,
+      kind: "field",
+      value: value.value,
+      redacted: value.valueRedacted === true,
+      sensitive: value.sensitive ?? true,
+      carriesRedactionFlag: true,
+    });
+    const { valueRedacted: _omit, ...rest } = value;
+    return { ...rest, value: mapped.value, ...(mapped.redacted ? { valueRedacted: true } : {}) };
+  };
+  const apiKey = mapValue(
+    settings.speechTranscription.assemblyAi.apiKey,
+    "speech-transcription-assembly-ai-api-key",
+  );
+  const servers = settings.mcp.servers.map((server) => {
+    const kind = server.transport === "stdio" ? "env" : "header";
+    const values = server.transport === "stdio" ? server.env : server.headers;
+    const mapped = Object.fromEntries(
+      Object.entries(values).map(([name, value]) => [
+        name,
+        mapValue(value, "mcp-" + kind + "-" + encode(server.id) + "-" + encode(name)),
+      ]),
+    );
+    return server.transport === "stdio"
+      ? { ...server, env: mapped }
+      : { ...server, headers: mapped };
+  });
+  return {
+    ...mappedSettings,
+    speechTranscription: {
+      ...mappedSettings.speechTranscription,
+      assemblyAi: { ...mappedSettings.speechTranscription.assemblyAi, apiKey },
+    },
+    mcp: { ...mappedSettings.mcp, servers },
+  };
 }
 
 /**
@@ -249,44 +296,6 @@ function mapSecretFieldGroups(
       ) as SimlockDeviceHostConfig,
   );
 
-  const mapValue = <
-    Value extends {
-      readonly value: string;
-      readonly sensitive?: boolean;
-      readonly valueRedacted?: boolean | undefined;
-    },
-  >(
-    value: Value,
-    secretName: string,
-  ) => {
-    const mapped = map({
-      secretName,
-      kind: "field",
-      value: value.value,
-      redacted: value.valueRedacted === true,
-      sensitive: value.sensitive ?? true,
-      carriesRedactionFlag: true,
-    });
-    const { valueRedacted: _omit, ...rest } = value;
-    return { ...rest, value: mapped.value, ...(mapped.redacted ? { valueRedacted: true } : {}) };
-  };
-  const apiKey = mapValue(
-    settings.speechTranscription.assemblyAi.apiKey,
-    "speech-transcription-assembly-ai-api-key",
-  );
-  const servers = settings.mcp.servers.map((server) => {
-    const kind = server.transport === "stdio" ? "env" : "header";
-    const values = server.transport === "stdio" ? server.env : server.headers;
-    const mapped = Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [
-        name,
-        mapValue(value, "mcp-" + kind + "-" + encode(server.id) + "-" + encode(name)),
-      ]),
-    );
-    return server.transport === "stdio"
-      ? { ...server, env: mapped }
-      : { ...server, headers: mapped };
-  });
   return {
     ...settings,
     cloudSpeechCredentials: mapFields(

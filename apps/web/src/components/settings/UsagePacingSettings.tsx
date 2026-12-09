@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Switch } from "../ui/switch";
@@ -5,17 +6,18 @@ import { BetterT3SettingsSubgroup } from "./BetterT3SettingsSubgroup";
 import { SettingsRow, SettingsSearchTarget } from "./settingsLayout";
 
 export function UsagePacingSettings({ environmentId }: { environmentId: EnvironmentId }) {
+  const gt = useGT();
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   return (
     <SettingsSearchTarget id="usage-pacing" className="space-y-6">
       <BetterT3SettingsSubgroup groupId="usage-display" hideTitle>
         <SettingsRow
-          title="Show usage pace"
-          description="Show a daily allowance and pace guidance beside subscription limits. Saved on this device."
+          title={gt`Show usage pace`}
+          description={gt`Show a daily allowance and pace guidance beside subscription limits. Saved on this device.`}
           control={
             <Switch
-              aria-label="Show usage pace"
+              aria-label={gt`Show usage pace`}
               checked={settings.usagePacingEnabled}
               onCheckedChange={(usagePacingEnabled) => updateSettings({ usagePacingEnabled })}
             />
@@ -25,11 +27,11 @@ export function UsagePacingSettings({ environmentId }: { environmentId: Environm
       <BetterT3SettingsSubgroup groupId="daily-budget" hideTitle>
         <SettingsRow
           id="usage-hard-budget"
-          title="Hard daily budget"
-          description="Stop requests when the daily allowance, including catch-up, is used up. Applies to every client connected to this environment, using its calendar day. Blocks requests when weekly usage cannot be verified. Provider reporting can delay the stop."
+          title={gt`Hard daily budget`}
+          description={gt`Stop when the environment’s daily allowance and catch-up are used, or weekly usage cannot be verified. Applies to every connected client. Provider usage reporting can delay the stop.`}
           control={
             <Switch
-              aria-label="Hard daily budget"
+              aria-label={gt`Hard daily budget`}
               checked={settings.usageHardBudgetEnabled}
               onCheckedChange={(usageHardBudgetEnabled) =>
                 updateSettings({ usageHardBudgetEnabled })
@@ -41,11 +43,11 @@ export function UsagePacingSettings({ environmentId }: { environmentId: Environm
       <BetterT3SettingsSubgroup groupId="workday" hideTitle>
         <SettingsRow
           id="usage-workday"
-          title="8-hour workday"
-          description="Start with the first observed usage each local day. Turn off for a full 24-hour calendar day. Both modes include weekends."
+          title={gt`8-hour workday`}
+          description={gt`Start with the first observed usage each local day. Turn off for a full 24-hour calendar day. Both modes include weekends.`}
           control={
             <Switch
-              aria-label="8-hour workday"
+              aria-label={gt`8-hour workday`}
               disabled={!settings.usagePacingEnabled}
               checked={settings.usagePacingWorkdayHours === 8}
               onCheckedChange={(enabled) =>

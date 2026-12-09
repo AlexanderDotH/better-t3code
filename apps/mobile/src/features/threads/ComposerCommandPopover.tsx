@@ -26,7 +26,6 @@ import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 export type ComposerCommandItem =
   | {
       readonly id: string;

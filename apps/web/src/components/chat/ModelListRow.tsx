@@ -48,7 +48,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
 }) {
   const gt = useGT();
   const classic = props.layout === "classic";
-  const model = {
+  const model = props.model ?? {
     slug: props.slug,
     name: props.name,
     subProvider: props.subProvider,
@@ -85,49 +85,62 @@ export const ModelListRow = memo(function ModelListRow(props: {
       )}
     >
       {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
-      <ProviderInstanceIcon
-        driverKind={props.driverKind}
-        displayName={props.providerDisplayName}
-        accentColor={props.providerAccentColor}
-        acpRegistryAgentId={props.acpRegistryAgentId}
-        acpRegistryIconUrl={props.acpRegistryIconUrl}
-        showBadge={props.showInstanceBadge}
-        className="size-4"
-        iconClassName="size-4"
-        indicatorBackground="var(--popover)"
-        badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
-      />
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div
-          className="min-w-0 truncate text-sm font-normal leading-snug"
-          // Names the row in full on hover only when it is cut off.
-          onPointerEnter={(event) => {
-            const name = event.currentTarget;
-            name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
-          }}
-        >
-          {getDisplayModelName(model)}
-          {/* The logo is decorative, so name the provider for screen readers. */}
-          <span className="sr-only">, {props.providerDisplayName}</span>
-        </div>
-        {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
-        {props.subProvider ? (
-          <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
-            {props.subProvider}
-          </span>
-        ) : null}
-        {props.showNewBadge ? (
-          <span
-            className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
-            aria-label={gt`New model`}
+      {classic ? null : providerIcon}
+      <div className="min-w-0 flex-1">
+        <div className="flex min-w-0 items-center gap-2 text-left">
+          <div
+            className={cn(
+              "min-w-0 truncate leading-snug",
+              classic ? "text-xs font-medium" : "text-sm font-normal",
+            )}
+            // Names the row in full on hover only when it is cut off.
+            onPointerEnter={(event) => {
+              const name = event.currentTarget;
+              name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
+            }}
           >
-            {gt({ context: "badge on a newly added model" })`New`}
-          </span>
-        ) : null}
-        {props.unavailable ? (
-          <Badge variant="outline" size="sm">
-            <T context="badge on a model that cannot be selected">Unavailable</T>
-          </Badge>
+            {getDisplayModelName(model)}
+            {/* The logo is decorative, so name the provider for screen readers. */}
+            {classic ? null : <span className="sr-only">, {props.providerDisplayName}</span>}
+          </div>
+          {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+          {props.subProvider && !classic ? (
+            <span className="min-w-0 shrink truncate text-xs text-muted-foreground/70">
+              {props.subProvider}
+            </span>
+          ) : null}
+          {props.showNewBadge ? (
+            <span
+              className="shrink-0 rounded border border-update/35 bg-update/15 px-0.5 py-px text-3xs font-bold uppercase leading-none tracking-wide text-update-foreground"
+              aria-label={gt`New model`}
+            >
+              {gt({ context: "badge on a newly added model" })`New`}
+            </span>
+          ) : null}
+          {props.decisionSupport ? (
+            <Badge variant="outline" size="sm">
+              {props.decisionSupport === "native" ? (
+                <T>Native decisions</T>
+              ) : (
+                <T>Prompted decisions</T>
+              )}
+            </Badge>
+          ) : null}
+          {props.unavailable ? (
+            <Badge variant="outline" size="sm">
+              <T context="badge on a model that cannot be selected">Unavailable</T>
+            </Badge>
+          ) : null}
+        </div>
+        {props.presentation === "catalog" ? (
+          <ModelCatalogMetadata model={model} providerLabel={props.providerDisplayName} />
+        ) : classic ? (
+          <div className="mt-1 flex items-center gap-1.5">
+            {providerIcon}
+            <span className="truncate text-xs font-normal leading-snug text-muted-foreground/70">
+              {providerLabel}
+            </span>
+          </div>
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

@@ -10,7 +10,6 @@ import { AppText } from "./ui/AppText";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { PresentationSource } from "./ui/NativePresentation";
 import { VideoThumbnailImage } from "./VideoThumbnailImage";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 export function VideoAttachmentTile(props: {
   readonly name: string;

@@ -17,10 +17,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { managedSettingReason, resolveMobileSettingsTargets } from "./settings-scoped-server";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -34,6 +31,7 @@ export type ProjectScriptsSettingsRouteParams = {
 export function SettingsProjectScriptsRouteScreen(
   props: StaticScreenProps<ProjectScriptsSettingsRouteParams | undefined>,
 ) {
+  const environmentMenu = useSettingsEnvironmentMenu();
   const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   const filter = useSettingsEnvironmentFilter();
@@ -73,7 +71,7 @@ export function SettingsProjectScriptsRouteScreen(
     pending ||
     targets.length === 0 ||
     targets.some((target) => !writable.has(target.environment.environmentId)) ||
-    managedSettingReason(targets, "defaultProjectScripts") !== undefined;
+    managedSettingReason(targets, ["defaultProjectScripts"]) !== undefined;
   const scriptsFor = (target: (typeof targets)[number]) => {
     const project = members.find(
       (member) =>
@@ -119,12 +117,9 @@ export function SettingsProjectScriptsRouteScreen(
   };
   return (
     <>
-      {params?.environmentId === undefined ? <SettingsEnvironmentFilterHeader /> : null}
       <SettingsScreen
         title={translator.message("mobile.projects.scripts.title")}
-        trailing={
-          params?.environmentId === undefined ? <AndroidSettingsEnvironmentFilter /> : undefined
-        }
+        menus={params?.environmentId === undefined ? [environmentMenu] : undefined}
       >
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -133,7 +128,7 @@ export function SettingsProjectScriptsRouteScreen(
         >
           <SettingsSection
             title={translator.message("mobile.projects.scripts.title")}
-            footer={managedSettingReason(targets, "defaultProjectScripts")}
+            footer={managedSettingReason(targets, ["defaultProjectScripts"])}
           >
             {targets.some(
               (target) => JSON.stringify(scriptsFor(target)) !== JSON.stringify(scripts),

@@ -1,3 +1,4 @@
+import { pullRequestStatKey as statKey } from "./pullRequestList";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   editHeldPullRequestListEntries,
@@ -38,7 +39,6 @@ import {
   type EnvironmentPullRequestListEntry,
   type PullRequestListPages,
 } from "./pullRequestList";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 type ListTarget = { readonly environmentId: EnvironmentId; readonly input: PullRequestListInput };
 const STATS_BATCH_SIZE = 500;
@@ -195,7 +195,7 @@ const sessionsFamily = Atom.family((scopeKey: string) =>
 const settledError = (result: AsyncResult.AsyncResult<string | null, never>) =>
   AsyncResult.isSuccess(result) && !result.waiting ? result.value : null;
 
-export function usePullRequestList(targets: readonly ListTarget[]) {
+export function usePullRequestList(targets: readonly ListTarget[], eagerStats = false) {
   const messages = useMessages();
   const registry = use(RegistryContext);
   const scopeKey = JSON.stringify(targets);

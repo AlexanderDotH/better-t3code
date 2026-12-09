@@ -234,6 +234,8 @@ function run(
 export interface FakeThread {
   /** Opts this fixture into server-side read/unread updates. */
   readonly lastVisitedAt?: string | null;
+  readonly settledOverride?: "settled";
+  readonly pinned?: true;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
   /** Makes this a subagent the provider started under that thread, which takes no messages. */
@@ -329,9 +331,15 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     createdAt: AT,
     updatedAt: AT,
     archivedAt: null,
-    settledOverride: thread.olderSettled ? "settled" : null,
-    settledAt: thread.olderSettled ? AT : null,
-    lastVisitedAt: AT,
+    settledOverride: thread.olderSettled ? "settled" : (thread.settledOverride ?? null),
+    ...(thread.pinned ? { pinnedAt: AT, pinOrderKey: "a0" } : {}),
+    settledAt: thread.olderSettled || thread.settledOverride === "settled" ? AT : null,
+    lastVisitedAt:
+      thread.lastVisitedAt === undefined
+        ? AT
+        : thread.lastVisitedAt === null
+          ? null
+          : DateTime.makeUnsafe(thread.lastVisitedAt),
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
   };
@@ -371,7 +379,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       archivedAt: null,
       settledOverride: shell.settledOverride,
       settledAt: shell.settledAt,
-      lastVisitedAt: AT,
+      lastVisitedAt: shell.lastVisitedAt ?? null,
       deletedAt: thread.deleted ? AT : null,
     },
     runs: [...thread.runs],
@@ -464,6 +472,24 @@ const handlers: Record<string, (input: never) => unknown> = {
   [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) =>
     Effect.suspend(() => {
       dispatched.push(command);
+      if (command.type === "thread.visit" || command.type === "thread.mark-unread") {
+        const thread = threads.find((candidate) => candidate.id === command.threadId);
+        if (thread?.lastVisitedAt !== undefined) {
+          const lastVisitedAt =
+            command.type === "thread.visit"
+              ? command.visitedAt
+              : DateTime.formatIso(
+                  DateTime.makeUnsafe(
+                    DateTime.toEpochMillis(thread.runs.at(-1)?.completedAt ?? AT) - 1,
+                  ),
+                );
+          threads = threads.map((item) =>
+            item.id === thread.id ? { ...item, lastVisitedAt } : item,
+          );
+          publishSnapshots();
+          return Effect.succeed({ sequence });
+        }
+      }
       if (acceptCommands && !holdCommand(command)) {
         if (command.type !== "thread.fork" || !command.sideChat || shellSubscriber === null)
           return Effect.succeed({ sequence: sequence + 1 });

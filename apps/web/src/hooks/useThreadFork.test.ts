@@ -148,7 +148,7 @@ it.each([
 
     expect(mocks.refreshStatus).toHaveBeenCalledExactlyOnceWith({
       environmentId,
-      input: { cwd: "/repo" },
+      input: { cwd: "/repo", omitResult: false },
     });
     expect(mocks.fork).toHaveBeenCalledWith(
       expect.objectContaining({

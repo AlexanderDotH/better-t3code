@@ -1,8 +1,9 @@
+import { PullRequestJobLogSheet } from "./PullRequestJobLogSheet";
 import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type { PullRequestAction, PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestAction, PullRequestCheck, PullRequestDetail } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import Animated from "react-native-reanimated";
@@ -36,7 +37,6 @@ import {
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestAction } from "./usePullRequestAction";
 import { usePullRequestAgentActions } from "./usePullRequestAgentActions";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 type RowProps = { readonly pr: PullRequestDetail; readonly params: PullRequestParams };
 const STATUS_ACTIONS: readonly PullRequestAction[] = [
@@ -130,6 +130,7 @@ export function PullRequestStatusMenu(props: RowProps) {
 export function PullRequestChecksRow(props: RowProps) {
   const linked = parsePullRequestAnchor(props.params.navigationUrl)?.kind === "checks";
   const [expanded, setExpanded] = useState(linked);
+  const [log, setLog] = useState<PullRequestCheck | null>(null);
   const [seenNavigation, setSeenNavigation] = useState(props.params.navigationId);
   if (props.params.navigationId !== seenNavigation) {
     setSeenNavigation(props.params.navigationId);
@@ -205,7 +206,13 @@ export function PullRequestChecksRow(props: RowProps) {
                   tint={status.tint}
                   value={status.label}
                   detail={check.description ?? undefined}
-                  onPress={url ? () => void tryOpenExternalUrl(url, "pull-request") : undefined}
+                  onPress={
+                    check.logId
+                      ? () => setLog(check)
+                      : url
+                        ? () => void tryOpenExternalUrl(url, "pull-request")
+                        : undefined
+                  }
                 />
               );
             })}
@@ -231,7 +238,6 @@ export function PullRequestChecksRow(props: RowProps) {
 }
 
 export function PullRequestBranchRow(props: RowProps) {
-  const translator = useMobileInterfaceTranslator();
   const action = usePullRequestAction(props.params, props.pr);
   const agent = usePullRequestAgentActions(props.params, props.pr);
   const gt = useGT();
@@ -302,7 +308,6 @@ export function PullRequestBranchRow(props: RowProps) {
 }
 
 export function PullRequestReviewersRow(props: RowProps) {
-  const translator = useMobileInterfaceTranslator();
   const [expanded, setExpanded] = useState(false);
   const navigation = useNavigation();
   const gt = useGT();

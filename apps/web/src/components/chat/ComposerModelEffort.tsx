@@ -13,7 +13,13 @@ import type { ProviderOptionDescriptor, RuntimeMode } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  SunriseIcon,
+  WorkflowIcon,
+} from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -58,7 +64,11 @@ function splitSpeed(
     ultracodeToggle,
     columnSelects: selects.filter((descriptor) => descriptor !== speedSelect),
     columnToggles: toggles.filter(
-      (descriptor) => descriptor !== fastToggle && descriptor !== ultracodeToggle,
+      (descriptor) =>
+        descriptor !== fastToggle &&
+        descriptor !== ultracodeToggle &&
+        // Codex's Daybreak toggle sits in the footer.
+        descriptor.id !== "daybreak",
     ),
   };
 }
@@ -153,7 +163,7 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !fast && !display.ultracode && !contextWindow)
+  if (!word && !glyph && !fast && !display.ultracode && !daybreak && !contextWindow)
     return { suffix: null, detail: display.label };
   return {
     detail: display.label,
@@ -175,6 +185,13 @@ export function describeComposerEffort(
         {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
+        ) : null}
+        {daybreak ? (
+          <SunriseIcon
+            aria-hidden="true"
+            data-composer-control-icon
+            className={size === "xs" ? "size-3" : "size-3.5"}
+          />
         ) : null}
         {contextWindow ? (
           <span
@@ -817,6 +834,7 @@ export function ComposerPickerFooter(props: {
     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 bg-muted/40 px-3 py-2">
       {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <UltracodeControl traits={props.traits} /> : null}
+      {props.traits ? <DaybreakControl traits={props.traits} /> : null}
       <PermissionsMenu
         runtimeMode={props.runtimeMode}
         options={props.runtimeModeOptions}

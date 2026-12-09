@@ -46,8 +46,7 @@
     "./server/CursorSdk": {
       "types": "./src/server/CursorSdk.ts",
       "import": "./src/server/CursorSdk.ts"
-    },
-    "./server/macKeychainPassword": "./src/server/macKeychainPassword.ts"
+    }
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

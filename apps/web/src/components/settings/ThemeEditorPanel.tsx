@@ -167,7 +167,7 @@ const THEME_EDITOR_ROLE_GROUPS: ReadonlyArray<{
       },
       {
         id: "assistant-message-surface",
-        label: "Assistant message surface",
+        label: msg("Assistant message surface"),
         role: "assistantMessageSurface",
         roles: ["assistantMessageSurface"],
       },

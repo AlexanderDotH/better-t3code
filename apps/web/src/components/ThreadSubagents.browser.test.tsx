@@ -8,21 +8,22 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import { use } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { render } from "../../test/render";
 import { ThreadSubagents } from "./ThreadSubagents";
 import { ChatCanvas } from "./chat/ChatCanvas";
-import { useChatCanvas } from "./chat/ChatCanvasContext";
+import { ChatCanvasTimelineContext } from "./chat/ChatCanvasContext";
 import { createChatCanvasStore } from "./chat/canvasStore";
 
 function ScrollableConversation() {
-  const canvas = useChatCanvas();
+  const timeline = use(ChatCanvasTimelineContext);
   return (
     <section
       aria-label="Conversation"
-      ref={canvas?.registerTimeline}
+      ref={timeline?.registerTimeline}
       className="absolute inset-0 overflow-y-auto"
     >
       <div className="h-[200%]">Chat content</div>
@@ -99,7 +100,13 @@ it("starts with history collapsed and closes it when the conversation scrolls", 
   const store = createChatCanvasStore();
   const chat = (subagents: readonly OrchestrationV2Subagent[]) => (
     <div data-chat-column className="@container/chat-column flex h-96 w-88">
-      <ChatCanvas store={store} threadRef={threadRef} preview={null} composerOverlayElement={null}>
+      <ChatCanvas
+        store={store}
+        rightPanelOpen={false}
+        threadRef={threadRef}
+        preview={null}
+        composerOverlayElement={null}
+      >
         <ScrollableConversation />
         <ThreadSubagents
           threadRef={threadRef}

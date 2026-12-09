@@ -1,10 +1,6 @@
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { ResolvedProjectChatSettings } from "@t3tools/client-runtime/project-chat-settings";
-import {
-  getNextComposerMode,
-  getProviderInteractionMode,
-} from "@t3tools/client-runtime/deep-planning";
 import type { ComposerMode } from "@t3tools/contracts";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { UnifiedSettings } from "@t3tools/contracts";
@@ -338,6 +334,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   };
   return {
     handleInteractionModeChangeStable,
+    handleManualModelSelectionChangeStable,
     getModelDisabledReason,
     handleRuntimeModeChangeStable,
     onEnvModeChangeStable,

@@ -85,7 +85,7 @@ export function resolveUserMessagePresentation(
   // The prompt tells the agent how to resume; people only need to know that it did.
   if (message.createdBy === "agent" && DEEP_PLAN_CONTINUATION_ID.test(message.id ?? "")) {
     return {
-      text: labels?.deepPlanContinuation ?? "Continuing the Deep Plan",
+      text: labels?.deepPlanContinuation ?? msg("Continuing the Deep Plan"),
       attribution: "t3code",
       scheduledTaskId: undefined,
     };

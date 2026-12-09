@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -14,6 +15,7 @@ import {
   TurnItemId,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
 } from "@t3tools/contracts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import type {
@@ -64,7 +66,7 @@ function fakeProvider(cwd: string) {
         const owned = new Set<ThreadId>();
         const turns = new Map<
           ProviderTurnId,
-          { threadId: ThreadId; providerThreadId: ProviderThreadId; ordinal: number }
+          { threadId: ThreadId; snapshot: OrchestrationV2ProviderTurn; runOrdinal: number }
         >();
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
@@ -114,26 +116,23 @@ function fakeProvider(cwd: string) {
               const id = ProviderTurnId.make(`native-turn:${turn.attemptId}`);
               active.add(turn.threadId);
               owned.add(turn.threadId);
-              turns.set(id, {
-                threadId: turn.threadId,
+              const snapshot: OrchestrationV2ProviderTurn = {
+                id,
                 providerThreadId: turn.providerThread.id,
-                ordinal: turn.runOrdinal,
-              });
+                nodeId: turn.rootNodeId,
+                runAttemptId: turn.attemptId,
+                nativeTurnRef: null,
+                ordinal: turn.providerTurnOrdinal,
+                status: "running",
+                startedAt: now,
+                completedAt: null,
+              };
+              turns.set(id, { threadId: turn.threadId, snapshot, runOrdinal: turn.runOrdinal });
               yield* Queue.offer(events, {
                 type: "provider_turn.updated",
                 driver,
                 threadId: turn.threadId,
-                providerTurn: {
-                  id,
-                  providerThreadId: turn.providerThread.id,
-                  nodeId: turn.rootNodeId,
-                  runAttemptId: turn.attemptId,
-                  nativeTurnRef: null,
-                  ordinal: turn.providerTurnOrdinal,
-                  status: "running",
-                  startedAt: now,
-                  completedAt: null,
-                },
+                providerTurn: snapshot,
               });
             }),
           interruptTurn: ({ providerTurnId }) =>
@@ -143,11 +142,21 @@ function fakeProvider(cwd: string) {
               active.delete(turn.threadId);
               interruptions.set(turn.threadId, (interruptions.get(turn.threadId) ?? 0) + 1);
               yield* Queue.offer(events, {
+                type: "provider_turn.updated",
+                driver,
+                threadId: turn.threadId,
+                providerTurn: {
+                  ...turn.snapshot,
+                  status: "interrupted",
+                  completedAt: yield* DateTime.now,
+                },
+              });
+              yield* Queue.offer(events, {
                 type: "turn.terminal",
                 driver,
-                providerThreadId: turn.providerThreadId,
+                providerThreadId: turn.snapshot.providerThreadId,
                 providerTurnId,
-                runOrdinal: turn.ordinal,
+                runOrdinal: turn.runOrdinal,
                 status: "interrupted",
                 failure: null,
                 threadDisposition: "reusable",
@@ -303,9 +312,11 @@ const send = Effect.fn("ReplyLifecycleTest.send")(function* (
 
 function testLayer(adapter: ProviderAdapterV2["Service"]) {
   const database = layerMemory;
-  const stores = Layer.mergeAll(projectionLayer, eventStoreLayer, receiptLayer).pipe(
-    Layer.provide(database),
-  );
+  const stores = Layer.mergeAll(
+    projectionLayer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    eventStoreLayer,
+    receiptLayer,
+  ).pipe(Layer.provide(database));
   return layerService.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
@@ -380,11 +391,8 @@ it.effect.each(["thread.archive", "thread.delete"] as const)(
         expect((yield* engine.getThreadProjection(ownerId)).subagents).toEqual([]);
         expect((yield* engine.getThreadProjection(ownerId)).nodes).toEqual([]);
         yield* lifecycle.start();
-        yield* engine.dispatch({
-          type,
-          commandId: CommandId.make(`close:${type}`),
-          threadId: ownerId,
-        });
+        const closeCommandId = CommandId.make(`close:${type}`);
+        yield* engine.dispatch({ type, commandId: closeCommandId, threadId: ownerId });
         if (type === "thread.archive") {
           const refused = yield* Effect.exit(
             send(replyId, "closed-followup", "queue_after_active"),
@@ -426,18 +434,18 @@ it.effect.each(["thread.archive", "thread.delete"] as const)(
             })
             .pipe(Stream.runLast),
         );
-        const commandId = CommandId.make(
-          `reply-lifecycle:${type === "thread.delete" ? "delete" : "stop"}:${closed.sequence}:${replyId}`,
-        );
+        // A delete now writes the root and reply tombstones in one command.
+        const commandId =
+          type === "thread.delete"
+            ? closeCommandId
+            : CommandId.make(`reply-lifecycle:stop:${closed.sequence}:${replyId}`);
         const receipt = Option.getOrThrow(yield* receipts.getByCommandId(commandId));
         expect(receipt.status).toBe("accepted");
-        const before = yield* events.readByCommandId({ commandId }).pipe(Stream.runCollect);
+        const before = yield* events.read({ threadId: replyId }).pipe(Stream.runCollect);
         yield* lifecycle.handle(closed);
         yield* lifecycle.recover;
         yield* (yield* OrchestrationEffectWorkerV2).drain();
-        expect(yield* events.readByCommandId({ commandId }).pipe(Stream.runCollect)).toEqual(
-          before,
-        );
+        expect(yield* events.read({ threadId: replyId }).pipe(Stream.runCollect)).toEqual(before);
         if (type === "thread.archive") expect(fake.interruptions.get(replyId)).toBe(1);
       }).pipe(Effect.provide(testLayer(fake.adapter)));
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -455,37 +463,34 @@ it.effect.each(["thread.archive", "thread.delete"] as const)(
         const lifecycle = yield* ReplyThreadLifecycle;
         yield* createThread(ownerId, cwd);
         yield* startReply(ownerId, replyId, yield* seedSource(ownerId));
-        yield* engine.dispatch({
-          type,
-          commandId: CommandId.make(`offline-close:${type}`),
-          threadId: ownerId,
-        });
+        if (type === "thread.delete") {
+          // Older builds could commit the source's tombstone before deleting its replies.
+          const { thread } = yield* engine.getThreadProjection(ownerId);
+          const now = yield* DateTime.now;
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make("legacy:offline-source-delete"),
+                type: "thread.deleted",
+                threadId: ownerId,
+                occurredAt: now,
+                payload: { ...thread, deletedAt: now, updatedAt: now },
+              },
+            ],
+          });
+        } else {
+          yield* engine.dispatch({
+            type,
+            commandId: CommandId.make(`offline-close:${type}`),
+            threadId: ownerId,
+          });
+        }
         expect(fake.active.has(replyId)).toBe(true);
-        const afterSequence = yield* sink.latestSequence();
-        yield* lifecycle.start();
-        yield* sink.stream({ threadId: replyId, afterSequence }).pipe(
-          Stream.filter(({ event }) =>
-            type === "thread.delete"
-              ? event.type === "thread.deleted"
-              : (event.type === "turn-item.updated" &&
-                  event.payload.type === "run_interrupt_request") ||
-                (event.type === "run.updated" &&
-                  ["interrupted", "cancelled"].includes(event.payload.status)),
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-        );
-        yield* lifecycle.drain;
+        yield* lifecycle.recover;
+        if (type === "thread.delete") {
+          expect((yield* engine.getThreadProjection(replyId)).thread.deletedAt).not.toBeNull();
+        }
         yield* (yield* OrchestrationEffectWorkerV2).drain();
-        yield* sink.stream({ threadId: replyId, afterSequence }).pipe(
-          Stream.filter(
-            ({ event }) =>
-              event.type === "run.updated" &&
-              ["interrupted", "cancelled"].includes(event.payload.status),
-          ),
-          Stream.take(1),
-          Stream.runDrain,
-        );
         expect(fake.active.has(replyId)).toBe(false);
         const recovered = yield* engine.getThreadProjection(replyId);
         expect(

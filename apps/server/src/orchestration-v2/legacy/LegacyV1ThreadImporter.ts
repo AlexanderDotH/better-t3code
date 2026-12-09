@@ -828,7 +828,7 @@ const make = Effect.gen(function* () {
           yield* sql`
           INSERT INTO orchestration_v2_legacy_imports
             (thread_id, source_updated_at, shell_imported_at, imported_message_count)
-          VALUES (${childId}, ${row.agent_updated_at}, ${now}, 0)
+          VALUES (${childId}, ${row.agent_updated_at}, ${DateTime.formatIso(now)}, 0)
         `;
         }),
       );

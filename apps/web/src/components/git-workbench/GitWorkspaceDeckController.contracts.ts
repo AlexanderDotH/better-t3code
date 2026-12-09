@@ -22,6 +22,7 @@ export interface GitWorkspaceDeckControllerProps {
   readonly cwd: string | null;
   readonly threadCheckoutCwd?: string | null;
   readonly projectId?: ProjectId | null;
+  readonly isServerThread?: boolean;
   readonly threadId: ThreadId | null;
   readonly turnId: TurnId | null;
   readonly runId?: RunId | null;

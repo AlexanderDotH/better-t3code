@@ -1,4 +1,5 @@
 export { buildAssemblyAiStreamingUrl } from "@t3tools/shared/assemblyAiStreamingUrl";
+import { msg } from "gt-i18n";
 
 export type AssemblyAiDictationState =
   | "idle"
@@ -153,7 +154,7 @@ export function parseAssemblyAiStreamingMessage(value: unknown): AssemblyAiStrea
           ? record.error
           : typeof record.message === "string"
             ? record.message
-            : "AssemblyAI reported a streaming service error.",
+            : msg("AssemblyAI reported a streaming service error."),
     };
   }
   return { _tag: "ignore" };

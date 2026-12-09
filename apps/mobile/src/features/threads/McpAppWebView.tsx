@@ -51,8 +51,6 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { mcpAppRelayDocument } from "./mcpAppRelayDocument";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { MCP_APP_INLINE_MAX_HEIGHT, mcpAppInlineHeight } from "./mcpAppSizing";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const ROW_BOTTOM_MARGIN = 8;
 const PRODUCT_NAME = "T3 Code";

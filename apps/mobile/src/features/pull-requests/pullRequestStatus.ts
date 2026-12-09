@@ -11,7 +11,6 @@ import { msg, plural, part, type Msg } from "gt-react-native";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const STATES = {
   open: {

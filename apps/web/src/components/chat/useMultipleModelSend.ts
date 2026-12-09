@@ -86,44 +86,47 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   const { sendInFlight: sendInFlightRef, uncertainSubmissions: uncertainSubmissionsRef } =
     draftSendState(routeThreadKey);
 
-  return async (view: ComposerSendView, {
-    threadId,
-    project,
-    branch,
-    selections,
-    targets,
-    allowAgentPlanMode,
-    voiceFileReferences,
-    fetchMode,
-    sendSnapshot,
-    createdAt,
-    attachmentsPromise,
-    usesAttachmentUploads,
-    readFileBlockReason,
-    buildOutgoingMessageContext,
-    isCurrentSend,
-    draftChangedDuringPreparation,
-  }: {
-    readonly threadId: ThreadId;
-    readonly project: EnvironmentProject;
-    readonly branch: string;
-    readonly selections: ReadonlyArray<ModelSelection>;
-    readonly targets: ReadonlyArray<MultipleModelTarget>;
-    readonly allowAgentPlanMode: boolean;
-    readonly voiceFileReferences: ReadonlyArray<VoiceFileReference>;
-    readonly fetchMode?: "repository-exploration";
-    readonly sendSnapshot: ComposerSendSnapshot;
-    readonly createdAt: string;
-    readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
-    readonly usesAttachmentUploads: boolean;
-    readonly readFileBlockReason: () => string | null;
-    readonly buildOutgoingMessageContext: (
-      attachmentIds: ReadonlyArray<string>,
-    ) => ReturnType<typeof buildMessageContext>;
-    /** False once a newer send from this composer started. */
-    readonly isCurrentSend: () => boolean;
-    readonly draftChangedDuringPreparation: () => boolean;
-  }) => {
+  return async (
+    view: ComposerSendView,
+    {
+      threadId,
+      project,
+      branch,
+      selections,
+      targets,
+      allowAgentPlanMode,
+      voiceFileReferences,
+      fetchMode,
+      sendSnapshot,
+      createdAt,
+      attachmentsPromise,
+      usesAttachmentUploads,
+      readFileBlockReason,
+      buildOutgoingMessageContext,
+      isCurrentSend,
+      draftChangedDuringPreparation,
+    }: {
+      readonly threadId: ThreadId;
+      readonly project: EnvironmentProject;
+      readonly branch: string;
+      readonly selections: ReadonlyArray<ModelSelection>;
+      readonly targets: ReadonlyArray<MultipleModelTarget>;
+      readonly allowAgentPlanMode: boolean;
+      readonly voiceFileReferences: ReadonlyArray<VoiceFileReference>;
+      readonly fetchMode?: "repository-exploration";
+      readonly sendSnapshot: ComposerSendSnapshot;
+      readonly createdAt: string;
+      readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
+      readonly usesAttachmentUploads: boolean;
+      readonly readFileBlockReason: () => string | null;
+      readonly buildOutgoingMessageContext: (
+        attachmentIds: ReadonlyArray<string>,
+      ) => ReturnType<typeof buildMessageContext>;
+      /** False once a newer send from this composer started. */
+      readonly isCurrentSend: () => boolean;
+      readonly draftChangedDuringPreparation: () => boolean;
+    },
+  ) => {
     const { currentRouteThreadKeyRef, promptRef, composerRef } = view;
     const { attachments: attachmentsSnapshot } = sendSnapshot;
     const failedSelections: ModelSelection[] = [];

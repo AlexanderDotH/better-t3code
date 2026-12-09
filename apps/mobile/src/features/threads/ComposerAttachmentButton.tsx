@@ -23,7 +23,7 @@ export function ComposerAttachmentButton(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { scale } = useAndroidControlSizing();
+  const { height, scale } = useComposerButtonSizing(props.size);
   const button = (
     <Pressable
       accessibilityLabel={gt`Add attachment`}
@@ -35,7 +35,7 @@ export function ComposerAttachmentButton(props: {
     >
       <SymbolView
         name="plus"
-        size={Math.round((props.size === "large" && Platform.OS !== "android" ? 26 : 20) * scale)}
+        size={Math.round((props.size === "large" ? 26 : 20) * scale)}
         weight="regular"
         tintColorClassName="accent-icon"
         type="monochrome"

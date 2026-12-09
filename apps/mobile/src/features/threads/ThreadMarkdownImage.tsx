@@ -34,7 +34,6 @@ import {
   resolveMarkdownImageDisplaySize,
   resolveSvgImageSize,
 } from "./markdownImageSize";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 /** Use known feed width immediately; later image measurement would move already-positioned rows. */
 export const MarkdownImageAvailableWidthContext = createContext(0);
@@ -258,7 +257,6 @@ function ThreadMarkdownImageRequest(props: {
 }
 
 function ThreadMarkdownImageLoading() {
-  const translator = useMobileInterfaceTranslator();
   return (
     <View
       pointerEvents="none"

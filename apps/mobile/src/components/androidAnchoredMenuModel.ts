@@ -101,7 +101,7 @@ export function transitionAndroidMenu(
 
 export function getAndroidMenuActionAccessibility(
   action: MenuAction,
-  openSubmenuHint = "Opens submenu",
+  openSubmenuHint: string,
 ): {
   readonly label: string;
   readonly hint: string | undefined;

@@ -321,7 +321,13 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar, side }: { readonly showSidebar: boolean; readonly side: "left" | "right" }) {
+function SidebarControl({
+  showSidebar,
+  side,
+}: {
+  readonly showSidebar: boolean;
+  readonly side: "left" | "right";
+}) {
   const placement = resolveAppSidebarPlacement(side);
   const gt = useGT();
   const router = useRouter();
@@ -436,7 +442,6 @@ export function AppSidebarLayout({
   const gt = useGT();
   const sidebarArea = workspaceAreaProps("sidebar", 0, gt`Threads`);
   const sidebarPosition = useClientSettings((settings) => settings.sidebarPosition);
-  const { providerDirectionClassName } = resolveAppSidebarPlacement(sidebarPosition);
   const legacySidebarEnabled = useClientSettings((settings) => settings.legacySidebarEnabled);
   const classicSidebarEnabled = useBetterT3DeviceFeature("chat.classicSidebar");
   const [sidebarRouteReveal] = useState<SidebarRouteReveal>(() => ({
@@ -489,7 +494,7 @@ export function AppSidebarLayout({
       <SidebarProvider
         className={cn(
           "h-dvh! min-h-0!",
-          providerDirectionClassName,
+          sidebarPosition === "right" ? "flex-row-reverse" : "flex-row",
         )}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         storageKey="chat_thread_sidebar_open"

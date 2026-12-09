@@ -17,7 +17,6 @@ import {
   ModelSelection,
   ProjectScript,
   PROVIDER_DISPLAY_NAMES,
-  keepUnknownOverrideKeys,
   ProjectSettingsOverrides,
   type ProviderInstanceConfig,
   type ProviderInstanceMutation,
@@ -250,6 +249,8 @@ export function redactServerSettingsForClient(
       );
   return redactMcpServerSecrets({
     ...shaped,
+    providers: DEFAULT_SERVER_SETTINGS.providers,
+    enableAssistantStreaming: settings.responseStreamingMode === "token",
     observability: mapObservabilityUrls(shaped.observability, redactConfiguredUrl),
     secretProviders: withoutUnknownSecretProviderConfigs(shaped),
     // Older clients decode only "cliproxy" sources and reject the whole settings payload otherwise.
@@ -600,14 +601,14 @@ export const readServerSettingsFileFailure = Effect.gen(function* () {
     reason: squashed instanceof Error ? squashed.message : String(squashed),
   });
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFileFailure"));
-const LegacyProviderSettingsJson = fromLenientJson(
-  Schema.Struct({
-    providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-    bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-    github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  }),
-);
+const LegacyProviderSettings = Schema.Struct({
+  providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+});
+const LegacyProviderSettingsJson = fromLenientJson(LegacyProviderSettings);
 const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProviderSettingsJson);
+const decodeLegacyProviderSettingsExit = Schema.decodeUnknownExit(LegacyProviderSettings);
 
 /**
  * An MCP server written the way other agents' configs and server docs write one, as
@@ -721,7 +722,10 @@ function decodeSettingsFile(
           ),
         ),
       );
-  const legacy = decodeLegacyProviderSettingsJsonExit(raw);
+  // The OpenRouter migration moves the legacy provider key, so legacy fields come from its output.
+  const legacy = openRouterMigration?.changed
+    ? decodeLegacyProviderSettingsExit(openRouterMigration.settings)
+    : decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
     ? decoded.cause
     : Exit.isFailure(legacy)
@@ -1230,7 +1234,7 @@ const make = Effect.gen(function* () {
           variables: checked.missing,
         });
       }
-      return checked.settings;
+      return { settings: checked.settings, failed, deferred };
     },
   );
 
@@ -1435,7 +1439,10 @@ const make = Effect.gen(function* () {
             secret.sensitive && secret.redacted
               ? (storedSecrets.get(secret.secretName) ?? "")
               : secret.value,
-          redacted: secret.sensitive && secret.kind === "environment" && secret.redacted,
+          redacted:
+            secret.sensitive &&
+            (secret.kind === "environment" || secret.carriesRedactionFlag === true) &&
+            secret.redacted,
         })),
         mcpSecrets,
       );
@@ -1737,15 +1744,34 @@ const make = Effect.gen(function* () {
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.
-        const persisted = yield* persistSettingsSecrets(
-          current,
+        const endpointNormalized = yield* normalizeAiEndpointInstances(
           withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
-        );
+        ).pipe(Effect.flatMap(sanitizeOpenRouterProviderInstances));
+        const persisted = yield* persistSettingsSecrets(current, endpointNormalized);
         const next = yield* normalizeServerSettings(persisted.settings);
+        const endpointRemovals: SecretChange[] = [];
+        for (const [instanceId, instance] of Object.entries(current.providerInstances)) {
+          if (instance.driver !== "openaiCompatible" && instance.driver !== "lmstudio") continue;
+          const replacement = next.providerInstances[ProviderInstanceId.make(instanceId)];
+          if (
+            replacement?.driver === instance.driver &&
+            endpointBaseUrl(replacement) === endpointBaseUrl(instance)
+          )
+            continue;
+          endpointRemovals.push({
+            kind: "remove",
+            operation: "remove-stale-secret",
+            secretName: openAiCompatibleApiKeySecretName(instanceId),
+            providerInstanceId: instanceId,
+          });
+        }
         const resolved = yield* Effect.uninterruptibleMask(() =>
           Effect.gen(function* () {
             yield* bumpSecretWriteGeneration;
-            const rollbackSecretChanges = yield* applySettingsSecretChanges(persisted.changes);
+            const rollbackSecretChanges = yield* applySettingsSecretChanges([
+              ...persisted.changes,
+              ...endpointRemovals,
+            ]);
             const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
             if (Exit.isFailure(materializedExit)) {
               yield* rollbackSecretChanges;
@@ -1765,6 +1791,18 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
         yield* emitChange(resolved);
+        for (const [field, name] of Object.entries(LEGACY_BITBUCKET_SECRET_NAMES)) {
+          const value = next.sourceControlHosts.bitbucket?.[field];
+          if (value === undefined || value === "") {
+            yield* secretStore
+              .remove(name)
+              .pipe(
+                Effect.catch(() =>
+                  Effect.logWarning("failed to remove a retired Bitbucket credential"),
+                ),
+              );
+          }
+        }
         return resolved;
       }),
     );

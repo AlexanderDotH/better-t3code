@@ -35,7 +35,6 @@ import { AppText as Text } from "./ui/AppText";
 import { Sheet } from "./ui/Sheet";
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { getMobileTerminalTheme } from "../features/terminal/terminalTheme";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 function ContextField(props: {
   label: string;
@@ -111,7 +110,6 @@ export function ComposerContextSheet(props: {
   readonly records?: ReadonlyArray<ComposerContextRecord>;
   readonly attachments?: ReadonlyArray<DraftComposerAttachment>;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const openPullRequest = useOpenPullRequest({
     context:
       props.environmentId && props.projectId

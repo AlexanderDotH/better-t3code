@@ -282,6 +282,23 @@ function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: strin
 const TASK_ID = ScheduledTaskId.make("task-1");
 const AUTOMATION_PROMPT = "Triage the inbox\n\nLabel every new issue and close duplicates.";
 
+const presentationMode = vi.hoisted(() => ({
+  mode: "current" as "current" | "classic" | "better-t3",
+  listeners: new Set<() => void>(),
+}));
+vi.mock(import("../../chatVisualModeSync"), async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    presentationMode.listeners.add(listener);
+    return () => presentationMode.listeners.delete(listener);
+  };
+  return { useChatVisualMode: () => useSyncExternalStore(subscribe, () => presentationMode.mode) };
+});
+
+const visualizationFeature = vi.hoisted(() => ({ enabled: false }));
+vi.mock(import("../../hooks/useVisualizationsEnabled"), () => ({
+  useVisualizationsEnabled: () => visualizationFeature.enabled,
+}));
 it("opens Edit on the first destination prompt and only offers a conversation rewind", async () => {
   const props = baseProps();
   const runs = ["failed", "destination", "later"].map((id) => RunId.make(id));

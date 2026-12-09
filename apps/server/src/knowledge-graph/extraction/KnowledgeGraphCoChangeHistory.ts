@@ -69,20 +69,22 @@ export function readKnowledgeGraphCoChangeGroups(
   workspaceRoot: string,
   dependencies: KnowledgeGraphCoChangeHistoryDependencies = defaultDependencies,
 ): Effect.Effect<readonly (readonly string[])[]> {
-  return Effect.tryPromise(() =>
-    dependencies.runGitLog(workspaceRoot, [
-      "-c",
-      "core.quotepath=false",
-      "log",
-      `--max-count=${MAX_COMMITS}`,
-      `--pretty=format:${COMMIT_MARKER}`,
-      "--name-only",
-      "--diff-filter=ACMR",
-      "--no-renames",
-      "--",
-      ".",
-    ]),
-  ).pipe(
+  return Effect.tryPromise({
+    try: () =>
+      dependencies.runGitLog(workspaceRoot, [
+        "-c",
+        "core.quotepath=false",
+        "log",
+        `--max-count=${MAX_COMMITS}`,
+        `--pretty=format:${COMMIT_MARKER}`,
+        "--name-only",
+        "--diff-filter=ACMR",
+        "--no-renames",
+        "--",
+        ".",
+      ]),
+    catch: () => "unreadable" as const,
+  }).pipe(
     Effect.map(parseKnowledgeGraphCoChangeHistory),
     Effect.orElseSucceed(() => []),
   );

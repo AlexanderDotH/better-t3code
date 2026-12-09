@@ -232,6 +232,12 @@ function settingsCommandId(message: QueuedThreadMessage, setting: string): Comma
   return CommandId.make(`${message.commandId}:${setting}`);
 }
 
+class DeepPlanPreparationError extends Schema.TaggedError<
+  DeepPlanPreparationError,
+  { readonly brand: unique symbol }
+>()("DeepPlanPreparationError", { cause: Schema.Defect() }) {}
+const isDeepPlanPreparationError = Schema.is(DeepPlanPreparationError);
+
 /** Outbox or draft storage refused a step; the step decides what that means for the message. */
 class ThreadOutboxStorageError extends Schema.TaggedError<ThreadOutboxStorageError>()(
   "ThreadOutboxStorageError",
@@ -564,7 +570,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
           ? { interactionMode: queuedMessage.interactionMode }
           : {}),
         ...(queuedMessage.composerMode ? { composerMode: queuedMessage.composerMode } : {}),
-        ...(queuedMessage.deepPlanSourceRefs ? { deepPlanSourceRefs: queuedMessage.deepPlanSourceRefs } : {}),
+        ...(queuedMessage.deepPlanSourceRefs
+          ? { deepPlanSourceRefs: queuedMessage.deepPlanSourceRefs }
+          : {}),
         ...(queuedMessage.deepPlanIncludeProjectChats === undefined
           ? {}
           : { deepPlanIncludeProjectChats: queuedMessage.deepPlanIncludeProjectChats }),
@@ -893,81 +901,97 @@ export function createThreadOutboxDelivery(): {
     blockedRecoveries.set(queuedMessage.messageId, { message: queuedMessage, unsubscribe });
   });
 
-  const sendQueuedDeepPlanStart = Effect.fn("ThreadOutbox.sendQueuedDeepPlanStart")(function* (input: {
-    readonly message: QueuedThreadMessage;
-    readonly config: ServerConfig;
-    readonly modelSelection: ModelSelection;
-    readonly deliveryRevision: number;
-    readonly currentRun?: StoredDeepPlanRun | null | undefined;
-    readonly createThread?: OrchestrationV2Command & { readonly type: "thread.create" };
-  }) {
-    const { message, config } = input;
-    let start;
-    try {
-      start = buildQueuedDeepPlanStartCommand({
-        message,
-        capabilities: config.environment.capabilities,
-        provider: config.providers.find((provider) => provider.instanceId === input.modelSelection.instanceId),
-        currentRun: input.currentRun ?? null,
-      });
-    } catch (error) {
-      yield* restoreQueuedMessage(
-        message,
-        error instanceof Error
-          ? error.message
-          : currentInterfaceTranslator().message("mobile.ui.deepPlanningCouldNotStart"),
+  const sendQueuedDeepPlanStart = Effect.fn("ThreadOutbox.sendQueuedDeepPlanStart")(
+    function* (input: {
+      readonly message: QueuedThreadMessage;
+      readonly config: ServerConfig;
+      readonly modelSelection: ModelSelection;
+      readonly deliveryRevision: number;
+      readonly currentRun?: StoredDeepPlanRun | null | undefined;
+      readonly createThread?: OrchestrationV2Command & { readonly type: "thread.create" };
+    }) {
+      const { message, config } = input;
+      const planned = yield* Effect.exit(
+        Effect.try({
+          try: () =>
+            buildQueuedDeepPlanStartCommand({
+              message,
+              capabilities: config.environment.capabilities,
+              provider: config.providers.find(
+                (provider) => provider.instanceId === input.modelSelection.instanceId,
+              ),
+              currentRun: input.currentRun ?? null,
+            }),
+          catch: (cause) => new DeepPlanPreparationError({ cause }),
+        }),
       );
-      return { stage: "stopped" } as const;
-    }
-    if (!start) return { stage: "ready", createdOwner: false } as const;
+      if (Exit.isFailure(planned)) {
+        const failure = Cause.squash(planned.cause);
+        const error = isDeepPlanPreparationError(failure) ? failure.cause : failure;
+        yield* restoreQueuedMessage(
+          message,
+          error instanceof Error
+            ? error.message
+            : currentInterfaceTranslator().message("mobile.ui.deepPlanningCouldNotStart"),
+        );
+        return { stage: "stopped" } as const;
+      }
+      const start = planned.value;
+      if (!start) return { stage: "ready", createdOwner: false } as const;
 
-    for (const command of input.createThread ? [input.createThread, start] : [start]) {
-      const result = yield* deliveryCommand(orchestrationEnvironment.v2.dispatchCommand, {
-        environmentId: message.environmentId,
-        input: command,
-      });
-      if (
-        !readEnvironmentScope(message.environmentId, AuthOrchestrationOperateScope) ||
-        !isQueuedMessagePayloadCurrent(message, input.deliveryRevision) ||
-        isEditingQueuedMessage(message.messageId)
-      ) {
-        return { stage: "stopped" } as const;
+      for (const command of input.createThread ? [input.createThread, start] : [start]) {
+        const result = yield* deliveryCommand(orchestrationEnvironment.v2.dispatchCommand, {
+          environmentId: message.environmentId,
+          input: command,
+        });
+        if (
+          !readEnvironmentScope(message.environmentId, AuthOrchestrationOperateScope) ||
+          !isQueuedMessagePayloadCurrent(message, input.deliveryRevision) ||
+          isEditingQueuedMessage(message.messageId)
+        ) {
+          return { stage: "stopped" } as const;
+        }
+        const failure = reportCommandFailure(message, result, "start-turn");
+        if (failure?.action === "retry") return yield* retryDelivery;
+        if (failure?.action === "restore") {
+          yield* restoreQueuedMessage(message, failure.message);
+          return { stage: "stopped" } as const;
+        }
       }
-      const failure = reportCommandFailure(message, result, "start-turn");
-      if (failure?.action === "retry") return yield* retryDelivery;
-      if (failure?.action === "restore") {
-        yield* restoreQueuedMessage(message, failure.message);
-        return { stage: "stopped" } as const;
-      }
-    }
-    return { stage: "ready", createdOwner: input.createThread !== undefined } as const;
-  });
+      return { stage: "ready", createdOwner: input.createThread !== undefined } as const;
+    },
+  );
 
   const improveQueuedPrompt = (
     message: QueuedThreadMessage,
     projectId: QueuedThreadCreation["projectId"],
-  ) => Effect.promise(() => {
-    const revision = threadOutboxRevision(message.messageId);
-    return prepareQueuedPromptForDelivery({
-      message,
-      projectId,
-      improve: async (text, projectId) => {
-        const result = await Effect.runPromise(deliveryCommand(serverEnvironment.improvePrompt, {
-          environmentId: message.environmentId,
-          input: { text, projectId },
-        }));
-        if (AsyncResult.isFailure(result)) throw Cause.squash(result.cause);
-        if (!AsyncResult.isSuccess(result)) throw new Error("Prompt improvement did not complete.");
-        return result.value.text;
-      },
-      persist: (improved) => updateThreadOutboxMessage(improved, revision),
-      onError: (stage, error) => threadOutboxDebug.log("prompt improvement failed", {
-        stage,
-        messageId: message.messageId,
-        error,
-      }),
+  ) =>
+    Effect.promise(() => {
+      const revision = threadOutboxRevision(message.messageId);
+      return prepareQueuedPromptForDelivery({
+        message,
+        projectId,
+        improve: async (text, projectId) => {
+          const result = await Effect.runPromise(
+            deliveryCommand(serverEnvironment.improvePrompt, {
+              environmentId: message.environmentId,
+              input: { text, projectId },
+            }),
+          );
+          if (AsyncResult.isFailure(result)) throw Cause.squash(result.cause);
+          if (!AsyncResult.isSuccess(result))
+            throw new Error("Prompt improvement did not complete.");
+          return result.value.text;
+        },
+        persist: (improved) => updateThreadOutboxMessage(improved, revision),
+        onError: (stage, error) =>
+          threadOutboxDebug.log("prompt improvement failed", {
+            stage,
+            messageId: message.messageId,
+            error,
+          }),
+      });
     });
-  });
 
   const sendQueuedMessage = Effect.fn("ThreadOutbox.sendQueuedMessage")(function* (
     queuedMessage: QueuedThreadMessage,
@@ -1317,33 +1341,33 @@ export function createThreadOutboxDelivery(): {
     }
     launchedCreations.set(persistedMessage.messageId, { revision: deliveryRevision, workspace });
     const creationInput = buildProjectThreadStartTurnInput({
-        projectId: creation.projectId,
-        projectCwd,
-        threadId: queuedMessage.threadId,
-        commandId: queuedMessage.commandId,
-        messageId: queuedMessage.messageId,
-        createdAt: queuedMessage.createdAt,
-        titleText: queuedMessage.text,
-        ...serializeComposerMessageForServer(
-          trimMessageText(queuedMessage.text),
-          uploadedComposerContext(
-            queuedMessage.context,
-            queuedMessage.attachments,
-            prepared.attachments,
-          ),
+      projectId: creation.projectId,
+      projectCwd,
+      threadId: queuedMessage.threadId,
+      commandId: queuedMessage.commandId,
+      messageId: queuedMessage.messageId,
+      createdAt: queuedMessage.createdAt,
+      titleText: queuedMessage.text,
+      ...serializeComposerMessageForServer(
+        trimMessageText(queuedMessage.text),
+        uploadedComposerContext(
+          queuedMessage.context,
+          queuedMessage.attachments,
+          prepared.attachments,
         ),
-        uploadedAttachments: prepared.attachments,
-        modelSelection: sendSettings.modelSelection,
-        runtimeMode: sendSettings.runtimeMode,
-        interactionMode: sendSettings.interactionMode,
-        workspaceMode: workspace.workspaceMode,
-        branch: workspace.branch,
-        worktreePath: workspace.worktreePath,
-        startFromOrigin: workspace.startFromOrigin ?? false,
-        ...(workspace.repositories === undefined
-          ? {}
-          : { worktreeRepositories: workspace.repositories }),
-        worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
+      ),
+      uploadedAttachments: prepared.attachments,
+      modelSelection: sendSettings.modelSelection,
+      runtimeMode: sendSettings.runtimeMode,
+      interactionMode: sendSettings.interactionMode,
+      workspaceMode: workspace.workspaceMode,
+      branch: workspace.branch,
+      worktreePath: workspace.worktreePath,
+      startFromOrigin: workspace.startFromOrigin ?? false,
+      ...(workspace.repositories === undefined
+        ? {}
+        : { worktreeRepositories: workspace.repositories }),
+      worktreeBranchName: buildTemporaryWorktreeBranchName(randomHex),
     });
     const { createThread, ...remainingBootstrap } = creationInput.bootstrap;
     const deepPlan = yield* sendQueuedDeepPlanStart({
@@ -1509,6 +1533,8 @@ export function createThreadOutboxDelivery(): {
       isCreation: creation !== undefined,
       // A resend goes through the same gates as the first launch.
       threadExists: thread !== undefined && !resendLaunch,
+      deepPlanning: nextQueuedMessage.composerMode === "deep-plan",
+      threadHasTurn: thread?.latestRun !== null,
       shellStatus,
       environmentConnected: environment?.connectionState === "connected",
       ...(familyRead === undefined ? {} : { familyRead }),
@@ -1598,6 +1624,8 @@ export function createThreadOutboxDelivery(): {
         const liveDeliveryAction = resolveThreadOutboxDeliveryAction({
           isCreation: creation !== undefined,
           threadExists: liveThread !== undefined && !resendLaunch,
+          deepPlanning: nextQueuedMessage.composerMode === "deep-plan",
+          threadHasTurn: liveThread?.latestRun !== null,
           shellStatus,
           environmentConnected: environment?.connectionState === "connected",
         });
@@ -1621,7 +1649,8 @@ export function createThreadOutboxDelivery(): {
       const projectId = creation?.projectId ?? thread?.projectId;
       let messageForDelivery = nextQueuedMessage;
       if (projectId && nextQueuedMessage.improvePromptBeforeSend === true) {
-        if (!readEnvironmentScope(nextQueuedMessage.environmentId, AuthOrchestrationOperateScope)) return;
+        if (!readEnvironmentScope(nextQueuedMessage.environmentId, AuthOrchestrationOperateScope))
+          return;
         const prepared = yield* improveQueuedPrompt(nextQueuedMessage, projectId);
         if (prepared._tag === "removed" || isEditingQueuedMessage(messageId)) return;
         if (prepared._tag === "retry") return yield* retryDelivery;

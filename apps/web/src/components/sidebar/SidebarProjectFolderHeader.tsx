@@ -2,13 +2,16 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, CircleCheckIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
+import type { OlderSettledScope } from "@t3tools/client-runtime/state/threads";
+import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
+import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -43,7 +46,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   group: SidebarProjectSnapshot;
   collapsed: boolean;
   hiddenThreads: readonly EnvironmentThreadShell[];
-  onToggle: (group: SidebarProjectSnapshot, click: { readonly button: number; readonly detail: number; readonly shiftKey: boolean }) => void;
+  onToggle: (
+    group: SidebarProjectSnapshot,
+    click: { readonly button: number; readonly detail: number; readonly shiftKey: boolean },
+  ) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
@@ -152,3 +158,75 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     </li>
   );
 });
+
+const FOLDER_DISCLOSURE_CLASS_NAME =
+  "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) ps-9 pe-2.5 text-left text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
+export function SidebarProjectFolderSettledToggle(props: {
+  readonly group: SidebarProjectSnapshot;
+  readonly open: boolean;
+  readonly onToggle: (group: SidebarProjectSnapshot) => void;
+}) {
+  const translate = useInterfaceTranslator().message;
+  const folderRowId = sidebarFolderRowId(props.group.projectKey);
+  return (
+    <li className="list-none">
+      <button
+        type="button"
+        role="treeitem"
+        aria-expanded={props.open}
+        data-sidebar-row={`${folderRowId}:settled`}
+        data-sidebar-parent={folderRowId}
+        onClick={() => props.onToggle(props.group)}
+        className={FOLDER_DISCLOSURE_CLASS_NAME}
+      >
+        <CircleCheckIcon aria-hidden className="size-3 shrink-0" />
+        {translate(props.open ? "sidebar.classic.hideSettled" : "sidebar.classic.showSettled")}
+      </button>
+    </li>
+  );
+}
+
+export function SidebarProjectFolderOlderSettled(props: {
+  readonly group: SidebarProjectSnapshot;
+  readonly scopes: ReadonlyArray<OlderSettledScope>;
+  readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  readonly visibleCount: number;
+  readonly hiddenCount: number;
+  readonly pageSize: number;
+  readonly onShowMore: (group: SidebarProjectSnapshot) => void;
+}) {
+  const translate = useInterfaceTranslator().message;
+  const shelf = useOlderSettledShelf({
+    scopes: props.scopes,
+    expanded: true,
+    visibleCount: props.visibleCount,
+  });
+  useOlderSettledShelfGrowth(shelf, props.threads.filter(shelf.isListed));
+  if (props.hiddenCount === 0 && !shelf.loading && !shelf.failed) return null;
+  const folderRowId = sidebarFolderRowId(props.group.projectKey);
+  return (
+    <li className="list-none">
+      <button
+        type="button"
+        data-sidebar-row={`${folderRowId}:settled-more`}
+        data-sidebar-parent={folderRowId}
+        aria-disabled={shelf.loading}
+        onClick={() => {
+          if (shelf.loading) return;
+          shelf.retry();
+          if (!shelf.failed) props.onShowMore(props.group);
+        }}
+        className={FOLDER_DISCLOSURE_CLASS_NAME}
+      >
+        {shelf.loading
+          ? translate("common.loading")
+          : shelf.failed
+            ? translate("sidebar.section.settledLoadFailed")
+            : translate("sidebar.classic.showMoreCount", {
+                count: Math.min(props.hiddenCount, props.pageSize),
+              })}
+      </button>
+    </li>
+  );
+}

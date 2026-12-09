@@ -778,7 +778,7 @@ export function ThemeLibrary({
           theme={standardTheme}
         />
       ))}
-      {MAINTAINER_THEMES.map((maintainerTheme) => {
+      {BUILT_IN_THEMES.map((maintainerTheme) => {
         const card = getThemeCardDefinition(maintainerTheme);
         return (
           <ThemeLibraryCard

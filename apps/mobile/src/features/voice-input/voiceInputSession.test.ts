@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import type { VoiceFileReference } from "@t3tools/contracts";
+import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
+import { appendVoiceFileContext, extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import type { PreparedVoiceTranscription } from "@t3tools/client-runtime/voice-input";
 import { resetVoiceInputGlobalsForTests } from "../../../../../packages/client-runtime/src/voice-input/controller";
 import {
@@ -140,6 +143,135 @@ describe("global voice input", () => {
         start: cursor,
         end: cursor,
       });
+    },
+  );
+
+  it("uses just the selected streaming capture and commits into its originating draft", async () => {
+    const { session, recorder } = createSession();
+    const spoken = "streamed text";
+    const streaming = {
+      uri: null,
+      prepareToRecordAsync: vi.fn(async () => {}),
+      record: vi.fn((_options: { readonly forDuration: number }) => {}),
+      stop: vi.fn(async () => {}),
+    };
+    const finish = vi.fn(async () => spoken);
+    const commit = vi.fn();
+    let reportPartial = (_text: string) => {};
+    await session.start({
+      ...createVoiceInputTarget("first", () => "prompt", commit, { start: 6, end: 6 }),
+      captureFactory: (events) => {
+        reportPartial = events.partial;
+        return {
+          recorder: {
+            ...streaming,
+            record: (options) => {
+              streaming.record(options);
+              events.partial(spoken);
+            },
+          },
+          transcriber: {
+            prepare: async () => ({ locale: "en", transcribe: finish, streaming: { finish } }),
+          },
+          sampleRecording: () => null,
+          postProcess: () => null,
+        };
+      },
+    });
+    expect(recorder.record).not.toHaveBeenCalled();
+    expect(streaming.record).toHaveBeenCalledOnce();
+    reportPartial(spoken);
+    expect(session.getSnapshot().partialTranscript).toBe(spoken);
+    await session.start(
+      createVoiceInputTarget("second", () => "other", vi.fn(), { start: 5, end: 5 }),
+    );
+    await session.controller.stop();
+    expect(finish).toHaveBeenCalledOnce();
+    expect(commit).toHaveBeenCalledWith("prompt streamed text", { start: 20, end: 20 });
+    expect(session.getSnapshot().partialTranscript).toBeUndefined();
+    expect(session.controller.currentState.phase).toBe("idle");
+  });
+
+  it("does not switch to another audio destination when the selected capture is refused", async () => {
+    const { session, recorder, prepare } = createSession();
+    await session.start({
+      ...createVoiceInputTarget("first", () => "prompt", vi.fn(), { start: 6, end: 6 }),
+      captureFactory: () => null,
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(recorder.record).not.toHaveBeenCalled();
+    expect(session.controller.currentState).toMatchObject({ phase: "error" });
+  });
+
+  it.each(["restore", "manual edit", "other thread", "cancelled"] as const)(
+    "keeps raw dictation and original file context available only to the matching draft: %s",
+    async (outcome) => {
+      const { session, recorder } = createSession();
+      const fileLink = serializeComposerFileLink("apps/web/index.ts");
+      const previousReference: VoiceFileReference = {
+        label: "Old index",
+        previewPath: "apps/web/index.ts",
+        candidates: [{ path: "apps/web/index.ts", symbols: [] }],
+        truncated: false,
+      };
+      const processedReference = {
+        ...previousReference,
+        candidates: [{ path: "apps/server/index.ts", symbols: [] }],
+      };
+      const original = `Fix ${fileLink}. Then edit this.`;
+      let draft = { text: original, references: [previousReference] };
+      const start = original.indexOf("edit");
+      const end = start + "edit".length;
+      const commit = vi.fn((text: string) => {
+        const extracted = extractVoiceFileContext(text);
+        draft = { text: extracted.text, references: extracted.references };
+      });
+      const restore = vi.fn((text: string) => {
+        draft = { text, references: [previousReference] };
+      });
+      await session.start({
+        ...createVoiceInputTarget("first", () => draft.text, commit, { start, end }),
+        commitOriginalDraft: restore,
+        captureFactory: () => ({
+          recorder,
+          transcriber: {
+            prepare: async () => ({
+              locale: "en",
+              transcribe: async () => "um change",
+            }),
+          },
+          sampleRecording: () => null,
+          postProcess: () =>
+            Promise.resolve(appendVoiceFileContext(`Change ${fileLink}`, [processedReference])),
+        }),
+      });
+      if (outcome === "cancelled") {
+        session.cancel("first");
+        expect(session.getSnapshot().restorableDraft).toBeUndefined();
+        expect(restore).not.toHaveBeenCalled();
+        expect(draft.text).toBe(original);
+        return;
+      }
+      await session.controller.stop();
+      expect(draft.references).toEqual([processedReference]);
+      expect(session.getSnapshot().restorableDraft).toEqual({
+        ownerKey: "first",
+        expectedText: draft.text,
+      });
+      if (outcome === "manual edit") {
+        draft = { ...draft, text: "Keep manual edit." };
+      }
+      session.restoreOriginal(outcome === "other thread" ? "second" : "first");
+      if (outcome === "restore") {
+        expect(restore).toHaveBeenCalledExactlyOnceWith(`Fix ${fileLink}. Then um change this.`, {
+          start: start + "um change".length,
+          end: start + "um change".length,
+        });
+        expect(draft.references).toEqual([previousReference]);
+        expect(session.getSnapshot().restorableDraft).toBeUndefined();
+      } else {
+        expect(restore).not.toHaveBeenCalled();
+      }
     },
   );
 

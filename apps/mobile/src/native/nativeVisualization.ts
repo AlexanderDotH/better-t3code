@@ -11,6 +11,7 @@ export function isClosedNativeVisualization(
   }
   const decoder = new TextDecoder();
   const source = decoder.decode(markdown.subarray(beg, end));
+  if (isClosedVisualizationFence(source)) return true;
   // MD4C ends a fenced block at its final content line, before the closing fence.
   const tail = decoder.decode(markdown.subarray(end));
   const closingLine =

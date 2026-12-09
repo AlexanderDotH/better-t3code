@@ -14,7 +14,10 @@ export interface SavedCloudEnvironmentConnectionPresentation {
 
 /** Components pass `useMessages()` so the label follows a language switch. */
 export function presentSavedCloudEnvironmentConnection(
-  connection: EnvironmentConnectionPresentation,
+  connection: Pick<
+    EnvironmentConnectionPresentation,
+    "phase" | "error" | "i18nError" | "traceId" | "awaitingApproval"
+  >,
   resolve: MessageResolver = m,
 ): SavedCloudEnvironmentConnectionPresentation {
   switch (connection.phase) {

@@ -9,7 +9,6 @@ import { cn } from "../../lib/cn";
 import { useSideChats } from "../../state/entities";
 import { useThreadListActions } from "../home/useThreadListActions";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 /**
  * The thread's side chats. Each opens as a normal thread, so its approvals and questions can be
@@ -19,7 +18,6 @@ export function ThreadSideChatsRow(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const sideChats = useSideChats({ environmentId: props.environmentId, threadId: props.threadId });
   const openLinkedThread = useOpenLinkedThread();
   const { confirmDeleteThread } = useThreadListActions();

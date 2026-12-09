@@ -2,11 +2,7 @@ import type { SpeechProcessDictationResult, VoiceFileReference } from "@t3tools/
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  createNativeDictationDraft,
-  processNativeDictation,
-  type NativeDictationDraftSnapshot,
-} from "./native-dictation-draft";
+import { processNativeDictation } from "./native-dictation-draft";
 
 const reference: VoiceFileReference = {
   label: "index.ts",
@@ -19,99 +15,7 @@ const reference: VoiceFileReference = {
 };
 const fileLink = serializeComposerFileLink(reference.previewPath);
 
-function draftHarness(initialText = "Existing instructions.") {
-  let draft: NativeDictationDraftSnapshot = { text: initialText, references: [] };
-  let currentThread = "thread-1";
-  const session = createNativeDictationDraft({
-    original: draft,
-    readText: () => draft.text,
-    isCurrent: () => currentThread === "thread-1",
-    write: (next) => {
-      draft = next;
-    },
-  });
-  return {
-    session,
-    get draft() {
-      return draft;
-    },
-    edit(text: string) {
-      draft = { ...draft, text };
-    },
-    switchThread() {
-      currentThread = "thread-2";
-    },
-  };
-}
-
 afterEach(() => vi.useRealTimers());
-
-describe("native dictated draft ownership", () => {
-  it("keeps the original draft, joins every live turn, and restores the raw dictated suffix", () => {
-    const harness = draftHarness();
-    harness.session.updateTranscript("Change index tee ess.");
-    harness.session.updateTranscript("Change index tee ess. No, keep the API unchanged.");
-    expect(harness.draft.text).toBe(
-      "Existing instructions. Change index tee ess. No, keep the API unchanged.",
-    );
-
-    harness.session.applyProcessed({
-      text: `Change ${fileLink}. Keep the API unchanged.`,
-      references: [reference],
-    });
-    expect(harness.draft.text).toBe(
-      `Existing instructions. Change ${fileLink}. Keep the API unchanged.`,
-    );
-    expect(harness.draft.references[0]?.candidates).toHaveLength(2);
-    expect(harness.session.canRestoreOriginal()).toBe(true);
-    harness.session.restoreOriginal();
-    expect(harness.draft.text).toBe(
-      "Existing instructions. Change index tee ess. No, keep the API unchanged.",
-    );
-    expect(harness.draft.references).toEqual([]);
-  });
-
-  it.each(["manual edit", "thread switch", "cancel"] as const)(
-    "rejects a late processing result after %s",
-    (change) => {
-      const harness = draftHarness();
-      harness.session.updateTranscript("Live dictation");
-      if (change === "manual edit") harness.edit("User changed this manually");
-      if (change === "thread switch") harness.switchThread();
-      if (change === "cancel") harness.session.cancel();
-      const retained = harness.draft;
-      expect(harness.session.applyProcessed({ text: "Late cleanup", references: [] })).toBe(false);
-      expect(harness.draft).toEqual(retained);
-      expect(harness.session.canRestoreOriginal()).toBe(false);
-    },
-  );
-
-  it("does not restore over an edit made after processing", () => {
-    const harness = draftHarness();
-    harness.session.updateTranscript("Please change it um");
-    harness.session.applyProcessed({ text: "Please change it.", references: [] });
-    harness.edit("Please keep the new manual version.");
-    expect(harness.session.restoreOriginal()).toBe(false);
-    expect(harness.draft.text).toBe("Please keep the new manual version.");
-  });
-
-  it("retains a previous dictation's candidates when a later dictated suffix is restored", () => {
-    let draft: NativeDictationDraftSnapshot = { text: `Fix ${fileLink}.`, references: [reference] };
-    const session = createNativeDictationDraft({
-      original: draft,
-      readText: () => draft.text,
-      isCurrent: () => true,
-      write: (next) => {
-        draft = next;
-      },
-    });
-    session.updateTranscript("um don't change the API");
-    session.applyProcessed({ text: "Do not change the API.", references: [] });
-    session.restoreOriginal();
-    expect(draft.text).toBe(`Fix ${fileLink}. um don't change the API`);
-    expect(draft.references).toEqual([reference]);
-  });
-});
 
 describe("native dictation processing", () => {
   it("processes the entire transcript before translating and protects file alternatives", async () => {

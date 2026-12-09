@@ -8,6 +8,7 @@ import * as NodeModule from "node:module";
 import Plist from "plist";
 import sharp from "sharp";
 import {
+  ProjectIndexerStagingError,
   pruneProjectIndexerRuntimeAssets,
   stageProjectIndexerDeclarations,
 } from "./build-project-indexers.ts";
@@ -1058,7 +1059,6 @@ export const WINDOWS_NATIVE_ASAR_UNPACK_GLOB =
 export const PROJECT_INDEXER_ASAR_UNPACK_GLOBS = [
   "**/apps/server/dist/**/*.mjs",
   "**/apps/server/dist/project-indexer/**",
-  "**/node_modules/typescript/**",
   "**/node_modules/@typescript/**",
   "**/node_modules/web-tree-sitter/**",
   "**/node_modules/tree-sitter-wasms/**",
@@ -3345,7 +3345,15 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
 
-  yield* Effect.tryPromise(() => pruneProjectIndexerRuntimeAssets(serverStageDir));
+  yield* Effect.tryPromise({
+    try: () => pruneProjectIndexerRuntimeAssets(serverStageDir),
+    catch: (cause) =>
+      new ProjectIndexerStagingError({
+        stageRoot: serverStageDir,
+        operation: "prune runtime assets",
+        cause,
+      }),
+  });
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
   yield* packWindowsServerAsar({
@@ -4276,13 +4284,28 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
   if (options.platform !== "win") {
-    yield* Effect.tryPromise(() => pruneProjectIndexerRuntimeAssets(stageAppDir));
-    yield* Effect.tryPromise(() =>
-      stageProjectIndexerDeclarations(
-        stageAppDir,
-        path.join(stageAppDir, "apps/desktop/prod-resources/project-indexer-declarations"),
-      ),
-    );
+    yield* Effect.tryPromise({
+      try: () => pruneProjectIndexerRuntimeAssets(stageAppDir),
+      catch: (cause) =>
+        new ProjectIndexerStagingError({
+          stageRoot: stageAppDir,
+          operation: "prune runtime assets",
+          cause,
+        }),
+    });
+    yield* Effect.tryPromise({
+      try: () =>
+        stageProjectIndexerDeclarations(
+          stageAppDir,
+          path.join(stageAppDir, "apps/desktop/prod-resources/project-indexer-declarations"),
+        ),
+      catch: (cause) =>
+        new ProjectIndexerStagingError({
+          stageRoot: stageAppDir,
+          operation: "stage declarations",
+          cause,
+        }),
+    });
   }
 
   if (options.platform === "win" && windowsServerAsarPath) {

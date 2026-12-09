@@ -130,6 +130,7 @@ vi.mock("../lib/utils", () => ({
 }));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
+  peekT3ProjectFile: () => undefined,
 }));
 vi.mock("./useSettings", () => ({
   getClientSettings: () => DEFAULT_CLIENT_SETTINGS,
@@ -514,7 +515,7 @@ describe("new threads with remembered project chat settings", () => {
     });
   });
 
-  it("does not reset a hidden draft that gains content during the project-file read", async () => {
+  it("keeps content a hidden draft gains while the project file is still being read", async () => {
     let completeRead: (value: null) => void = () => undefined;
     testState.projectFileRead = new Promise<null>((resolve) => {
       completeRead = resolve;
@@ -531,9 +532,8 @@ describe("new threads with remembered project chat settings", () => {
     store.setPrompt(draftId, "Written while settings were loading");
     completeRead(null);
 
-    expect(await pending).toBeNull();
+    expect((await pending)?.draftId).toBe(draftId);
     expect(store.getComposerDraft(draftId)?.prompt).toBe("Written while settings were loading");
-    expect(testState.router.navigate).not.toHaveBeenCalled();
   });
 
   it("preserves a human model pick in the same draft and keeps invested drafts separate", async () => {

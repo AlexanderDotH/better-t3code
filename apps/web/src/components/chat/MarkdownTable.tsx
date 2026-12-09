@@ -111,7 +111,11 @@ function measureMarkdownTable(
   return { ...bounds, contentWidth, width };
 }
 
-export function MarkdownTable({ children, stateKey, ...props }: ComponentProps<"table"> & { readonly stateKey: string }) {
+export function MarkdownTable({
+  children,
+  stateKey,
+  ...props
+}: ComponentProps<"table"> & { readonly stateKey: string }) {
   const gt = useGT();
   const chatVisualMode = useChatVisualMode();
   const [rememberedState] = useState(() => markdownTableStateStore.get(stateKey));
@@ -128,7 +132,7 @@ export function MarkdownTable({ children, stateKey, ...props }: ComponentProps<"
     `${expanded}:${sizing?.width ?? ""}`,
     chatVisualMode === "better-t3" && presentationMotion,
   );
-  const expandLabel = expanded ? "Collapse table" : "Expand table";
+  const expandLabel = expanded ? gt`Collapse table` : gt`Expand table`;
   const resizable = expanded && sizing != null && Math.round(sizing.maxWidth - sizing.minWidth) > 0;
 
   const rememberState = useStableCallback((nextExpanded: boolean) => {
@@ -368,12 +372,14 @@ export function MarkdownTable({ children, stateKey, ...props }: ComponentProps<"
       {resizable && sizing
         ? MARKDOWN_TABLE_RESIZE_EDGES.map((edge) => (
             <div
-              aria-label={`Resize table from ${edge} edge`}
+              aria-label={
+                edge === "left" ? gt`Resize table from left edge` : gt`Resize table from right edge`
+              }
               aria-orientation="vertical"
               aria-valuemax={Math.round(sizing.maxWidth)}
               aria-valuemin={Math.round(sizing.minWidth)}
               aria-valuenow={Math.round(sizing.width)}
-              aria-valuetext={`${Math.round((sizing.width / sizing.contentWidth) * 100)}% of normal width`}
+              aria-valuetext={gt`${{ percent: Math.round((sizing.width / sizing.contentWidth) * 100) }}% of normal width`}
               className="chat-markdown-table-resize-handle"
               data-edge={edge}
               key={edge}

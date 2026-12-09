@@ -311,7 +311,7 @@ function nonEmptyProbeString(value: unknown): string | undefined {
 
 export type ClaudeCapabilitiesProbe = {
   readonly gatewayCatalog?: import("./Drivers/ClaudeGatewayCatalog.ts").ClaudeGatewayCatalog;
-  readonly models?: ReadonlyArray<ClaudeDiscoveredModel>;
+  readonly discoveredModels?: ReadonlyArray<ClaudeDiscoveredModel>;
   readonly email: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly subscriptionType: string | undefined;
@@ -601,7 +601,12 @@ const probeClaudeCapabilities = (
           apiKeySource: account?.apiKeySource,
           apiProvider: account?.apiProvider,
           slashCommands: parseClaudeInitializationCommands(init.commands),
-          ...(init.models?.length ? { models: init.models } : {}),
+          ...(init.models?.length
+            ? {
+                models: init.models,
+                discoveredModels: parseClaudeInitializationModels(init.models),
+              }
+            : {}),
           ...(usage ? { usage, usageCheckedAt } : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
         } satisfies ClaudeCapabilitiesProbe;
@@ -794,12 +799,6 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     : undefined;
   const capabilities =
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
-  if (capabilities?.models?.length)
-    models = providerModelsFromSettings(
-      resolveClaudeDiscoveredModels(models, capabilities.models, capabilities.gatewayCatalog),
-      claudeSettings.customModels,
-      DEFAULT_CLAUDE_MODEL_CAPABILITIES,
-    );
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
@@ -810,7 +809,17 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const models = capClaudeCatalogEffort(
     modelCatalog,
     claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+      [
+        ...resolveClaudeModelsForVersion(modelCatalog, parsedVersion),
+        ...reportedModels,
+        ...(capabilities?.gatewayCatalog && capabilities.discoveredModels?.length
+          ? resolveClaudeDiscoveredModels(
+              [],
+              capabilities.discoveredModels,
+              capabilities.gatewayCatalog,
+            )
+          : []),
+      ],
       claudeSettings.customModels,
     ),
     capabilities?.effortCapSources ?? [],

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -149,7 +150,7 @@ it.effect("runs selected-model analysis in a private read-only V2 session and cl
     expect(test.starts[0]?.message.text).toContain(input.prompt);
     expect(test.starts[0]?.threadId.startsWith("project-index:")).toBe(true);
     expect(test.closed()).toBe(true);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
 it.effect("refuses tool use and output overflow and closes each private V2 session", () =>
@@ -160,5 +161,5 @@ it.effect("refuses tool use and output overflow and closes each private V2 sessi
       expect(error.message).toContain(violation === "tool" ? "read-only" : "output bound");
       expect(test.closed()).toBe(true);
     }
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

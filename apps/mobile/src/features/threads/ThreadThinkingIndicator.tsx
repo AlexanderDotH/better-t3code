@@ -9,7 +9,6 @@ import Animated, {
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
-  withRepeat,
   withTiming,
   type SharedValue,
 } from "react-native-reanimated";
@@ -122,20 +121,21 @@ export function ThreadThinkingIndicator({ color }: { color: ColorValue }) {
   useEffect(() => {
     cancelAnimation(phase);
     if (!motion.enabled || !visible) return;
-    phase.set(
-      withRepeat(
+    const pulse = () => {
+      phase.set(0);
+      phase.set(
         withTiming(1, {
           duration: CHAT_THINKING_CYCLE_MS,
           easing: Easing.linear,
           reduceMotion: ReduceMotion.System,
         }),
-        -1,
-      ),
-    );
-    const timer = setInterval(
-      () => setPhrase((index) => (index + 1) % CHAT_THINKING_PHRASE_KEYS.length),
-      CHAT_THINKING_CYCLE_MS * CHAT_THINKING_PHRASE_CYCLES,
-    );
+      );
+    };
+    pulse();
+    const timer = setInterval(() => {
+      setPhrase((index) => (index + 1) % CHAT_THINKING_PHRASE_KEYS.length);
+      pulse();
+    }, CHAT_THINKING_CYCLE_MS * CHAT_THINKING_PHRASE_CYCLES);
     return () => {
       clearInterval(timer);
       cancelAnimation(phase);

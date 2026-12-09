@@ -11,11 +11,12 @@ export function resolveComposerControlsOwnership(input: {
   readonly measuredHiddenBlockCount: number;
 }) {
   const classic = input.layout === "classic";
-  const accessDisplay = !classic && input.matchesDefault
-    ? ("hidden" as const)
-    : input.collapsed
-      ? ("icon" as const)
-      : ("label" as const);
+  const accessDisplay =
+    !classic && input.matchesDefault
+      ? ("hidden" as const)
+      : input.collapsed
+        ? ("icon" as const)
+        : ("label" as const);
   const showModeBlock = accessDisplay !== "hidden";
   const modeHidden = showModeBlock && (input.compact || input.measuredHiddenBlockCount > 0);
   const hiddenBlockIds = modeHidden ? (["mode"] as const) : ([] as const);
@@ -27,7 +28,6 @@ export function resolveComposerControlsOwnership(input: {
     hiddenBlockCount: hiddenBlockIds.length,
     hiddenBlockIds,
     /** Without a visible chip, the model picker answers composer.mode. */
-    pickerOwnsModeShortcut:
-      !classic && (accessDisplay === "hidden" || modeHidden),
+    pickerOwnsModeShortcut: !classic && (accessDisplay === "hidden" || modeHidden),
   };
 }

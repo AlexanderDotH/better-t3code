@@ -9,6 +9,7 @@ import {
   type UsageSummary,
   type UsageProviderKind,
   type UsageSummaryInput,
+  type UsageSpeed,
 } from "@t3tools/contracts";
 import { refreshUsage, usageSummaryInput } from "@t3tools/client-runtime/state/usage";
 import {
@@ -217,13 +218,14 @@ export function useUsage(
   let current = derived;
   if (
     derived.environments !== environments ||
+    derived.speed !== speed ||
     !sameSet(derived.selectedEnvironmentIds, selectedEnvironmentIds) ||
     !sameSet(derived.hiddenProviders, hiddenProviders)
   ) {
     current = deriveSelection(environments, selectedEnvironmentIds, hiddenProviders, speed);
     setDerived(current);
   }
-  const { selectedEnvironments, visibleEnvironments, merged } = current;
+  const { selectedEnvironments, merged } = current;
 
   const refresh = (nextInput?: UsageSummaryInput) =>
     refreshUsage({
@@ -261,7 +263,8 @@ export function useUsage(
     (lastAnswered?.merged !== merged ||
       lastAnswered.window !== input ||
       !sameSet(lastAnswered.selection, selectedEnvironmentIds) ||
-      !sameSet(lastAnswered.hidden, hiddenProviders))
+      !sameSet(lastAnswered.hidden, hiddenProviders) ||
+      lastAnswered.speed !== speed)
   ) {
     setLastAnswered({
       window: input,
@@ -275,7 +278,8 @@ export function useUsage(
   const kept =
     lastAnswered !== null &&
     sameSet(lastAnswered.selection, selectedEnvironmentIds) &&
-    sameSet(lastAnswered.hidden, hiddenProviders)
+    sameSet(lastAnswered.hidden, hiddenProviders) &&
+    lastAnswered.speed === speed
       ? lastAnswered
       : null;
   const fresh = { window: input, merged, environments: selectedEnvironments };

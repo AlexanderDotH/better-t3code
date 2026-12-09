@@ -1,3 +1,5 @@
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { isModelCostUnknown } from "@t3tools/shared/usageMerge";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -66,7 +68,6 @@ import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
 import { UsageBreakdown } from "./UsageInsights";
 import { UsagePriceEditor } from "./UsagePriceEditor";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 type UsageView = UsageChartMetric | "limits";
 const VIEW_OPTIONS = [
@@ -126,6 +127,7 @@ function UsageScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const translator = useMobileInterfaceTranslator();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
     ...option,
@@ -157,12 +159,16 @@ function UsageScreen(props: {
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
   const [speed, setSpeed] = useState<UsageSpeed | "all">("all");
+  const [showBreakdown, setShowBreakdown] = useState(false);
+  const [priceEditor, setPriceEditor] = useState<{ readonly model?: string } | null>(null);
+  const includedSpeed = showBreakdown && speed !== "all" ? speed : undefined;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
     !headerOnly,
+    includedSpeed,
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
@@ -282,6 +288,13 @@ function UsageScreen(props: {
       trailing={props.headerTrailing}
       workspaceRoot={props.workspace}
     >
+      {priceEditor && !headerOnly ? (
+        <UsagePriceEditor
+          environments={selectedEnvironments}
+          {...(priceEditor.model !== undefined ? { initialModel: priceEditor.model } : {})}
+          onClose={() => setPriceEditor(null)}
+        />
+      ) : null}
       {headerOnly ? null : (
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
@@ -355,6 +368,23 @@ function UsageScreen(props: {
                     />
                   )}
                   <ChatGptUsageSummary selectedEnvironmentIds={selectedEnvironmentIds} />
+                  {showBreakdown && canReadDiagnostics ? (
+                    <SegmentedControl
+                      options={[
+                        {
+                          value: "all" as const,
+                          label: translator.message("mobile.insights.speedFilter.all"),
+                        },
+                        ...UsageSpeed.literals.map((value) => ({
+                          value,
+                          label: translator.message(`mobile.insights.speedFilter.${value}`),
+                        })),
+                      ]}
+                      selected={speed}
+                      onSelect={setSpeed}
+                      size="compact"
+                    />
+                  ) : null}
                   {merged.duplicateSources.length > 0 ? (
                     <Text className="text-sm text-foreground-muted">
                       <T>
@@ -430,7 +460,46 @@ function UsageScreen(props: {
                           columns={width >= 900 ? 6 : wide ? 3 : 2}
                         />
                         <CostSection merged={merged} wide={wide} />
-                        <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        <SegmentedControl
+                          options={[
+                            {
+                              value: "models" as const,
+                              label: translator.message("mobile.usage.byModel"),
+                            },
+                            {
+                              value: "breakdown" as const,
+                              label: translator.message("mobile.insights.breakdown"),
+                            },
+                          ]}
+                          selected={showBreakdown ? "breakdown" : "models"}
+                          onSelect={(value) => setShowBreakdown(value === "breakdown")}
+                          size="compact"
+                        />
+                        {showBreakdown ? (
+                          <UsageBreakdown
+                            merged={merged}
+                            environments={selectedEnvironments.flatMap((environment) =>
+                              environment.summary === null
+                                ? []
+                                : [
+                                    {
+                                      environmentId: environment.environmentId,
+                                      label: environment.label,
+                                      summary: environment.summary,
+                                    },
+                                  ],
+                            )}
+                            metric={metric}
+                            speed={includedSpeed}
+                            hourly={isPast24Hours}
+                            days={chartDays}
+                            onSetPrice={(model) =>
+                              setPriceEditor(model === undefined ? {} : { model })
+                            }
+                          />
+                        ) : (
+                          <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        )}
                       </UsageUpdating>
                     </>
                   )}
@@ -499,7 +568,6 @@ function ChartCard(props: {
   /** Grows the chart past `height` to match a taller neighbouring column. */
   readonly fill?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { merged, metric } = props;
   const colors = useProviderColors();
   const locale = useLocale();
@@ -571,7 +639,6 @@ function ChartCard(props: {
 }
 
 function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: UsageChartMetric }) {
-  const translator = useMobileInterfaceTranslator();
   const { merged, metric } = props;
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -606,7 +673,6 @@ function ProviderSection(props: {
   /** Drops the share bar so the list fits beside the chart. */
   readonly compact: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { merged, metric } = props;
   const colors = useProviderColors();
   const gt = useGT();
@@ -688,7 +754,6 @@ function TotalsSection(props: {
   readonly isPast24Hours: boolean;
   readonly columns: number;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { merged } = props;
   const gt = useGT();
   const locale = useFormattingLocale();
@@ -767,7 +832,6 @@ function TotalsSection(props: {
 }
 
 function CostSection(props: { readonly merged: MergedUsage; readonly wide: boolean }) {
-  const translator = useMobileInterfaceTranslator();
   const { categoryCost, speedCost } = props.merged;
   const colors = useUsageMixColors();
   const gt = useGT();
@@ -913,7 +977,6 @@ function ModelsSection(props: {
       ? b.costUsd - a.costUsd || b.totalTokens - a.totalTokens
       : b.totalTokens - a.totalTokens || b.costUsd - a.costUsd,
   );
-  if (!calls.some((call) => call.records > 0 || call.totalTokens > 0)) return null;
 
   return (
     <SettingsSection title={gt`By model`}>

@@ -5,7 +5,10 @@ import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
-import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
+import {
+  dispatchHardwareKeyboardCommand,
+  useHardwareKeyboardCommand,
+} from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
 import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
 import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
@@ -89,13 +92,13 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         onSubmit: () => searchHistory.remember(search.value),
         onClear: () => searchHistory.remember(search.value),
       }}
-      menus={
-        connectionState.hasConnections
-          ? [
-              {
-                title: gt`Filter threads`,
-                icon: workspaceListFilterIcon(props.filter.customized),
-                items: [
+      menus={[
+        {
+          title: gt`Thread list options`,
+          icon: workspaceListFilterIcon(props.filter.customized),
+          items: [
+            ...(connectionState.hasConnections
+              ? [
                   ...props.filter.items,
                   ...(searchHistory.menu
                     ? [
@@ -106,11 +109,17 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
                         },
                       ]
                     : []),
-                ],
-              },
-            ]
-          : undefined
-      }
+                ]
+              : []),
+            {
+              id: "command-palette",
+              title: gt`Command palette`,
+              icon: "keyboard",
+              onPress: () => dispatchHardwareKeyboardCommand("commandPalette"),
+            },
+          ],
+        },
+      ]}
     />
   );
 }

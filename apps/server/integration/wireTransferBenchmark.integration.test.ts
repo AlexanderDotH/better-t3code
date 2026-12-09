@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as AcpRegistryRuntimeCoordinator from "@t3tools/provider-acp-registry/server/AcpRegistryRuntimeCoordinator";
 import * as AcpRegistrySupport from "@t3tools/provider-acp-registry/server/AcpRegistrySupport";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import {
@@ -16,6 +17,8 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  DEEP_PLAN_VERSION_QUERY_PARAM,
+  DEEP_PLAN_VERSION_TEXT,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
@@ -37,6 +40,7 @@ import {
   ProviderThreadId,
   ProviderTurnId,
   PullRequestDiffResult,
+  RESOURCE_MONITOR_PROTOCOL_VERSION,
   RunId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   SourceControlProviderKind,
@@ -104,6 +108,7 @@ import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.t
 import * as NpmRelease from "../src/cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
 import * as ServerConfigModule from "../src/config.ts";
+import * as DeepPlanWorkflow from "../src/deepPlanning/DeepPlanWorkflow.ts";
 import * as DeviceService from "../src/device/DeviceService.ts";
 import * as ProcessDiagnostics from "../src/diagnostics/ProcessDiagnostics.ts";
 import * as ProcessResourceMonitor from "../src/diagnostics/ProcessResourceMonitor.ts";
@@ -114,13 +119,19 @@ import * as ServerEnvironment from "../src/environment/ServerEnvironment.ts";
 import * as EnvironmentTheme from "../src/environmentTheme.ts";
 import { eventStreamResponse } from "../src/eventStreamResponse.ts";
 import * as FeedbackStore from "../src/feedback/FeedbackStore.ts";
+import * as GitWorkbenchService from "../src/git-workbench/GitWorkbenchService.ts";
 import * as GitWorkflowService from "../src/git/GitWorkflowService.ts";
 import * as GuestShareService from "../src/guest/GuestShareService.ts";
 import * as ServerHttp from "../src/http.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../src/keybindings.ts";
+import * as KnowledgeGraphRuntime from "../src/knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
 import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
+import * as McpConfigEngine from "../src/mcp/McpConfigEngine.ts";
+import * as McpConfigurationReconciler from "../src/mcp/McpConfigurationReconciler.ts";
+import * as McpRuntimeRegistry from "../src/mcp/McpRuntimeRegistry.ts";
+import * as PreviewAutomationBroker from "../src/mcp/PreviewAutomationBroker.ts";
 import * as McpAppRequests from "../src/mcpApps/McpAppRequests.ts";
 import * as McpSignIn from "../src/mcpApps/McpSignIn.ts";
 import * as OtlpEndpointCheck from "../src/observability/OtlpEndpointCheck.ts";
@@ -132,6 +143,7 @@ import * as NativeChildWorkQuery from "../src/orchestration-v2/NativeChildWorkQu
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../src/orchestration-v2/ProviderSessionManager.ts";
 import * as PullRequestSyncReactor from "../src/orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadIssueService from "../src/orchestration-v2/ThreadIssueService.ts";
@@ -146,7 +158,9 @@ import * as PeerThreadRelay from "../src/peer/PeerThreadRelay.ts";
 import * as ThreadHandoff from "../src/peer/handoff/ThreadHandoff.ts";
 import * as DatabaseStorage from "../src/persistence/DatabaseStorage.ts";
 import * as OrchestrationEventStore from "../src/persistence/OrchestrationEventStore.ts";
+import * as ProjectionHarnessChatSyncRepository from "../src/persistence/Services/ProjectionHarnessChatSync.ts";
 import * as SqlitePersistence from "../src/persistence/Sqlite.ts";
+import * as PlanParallelismReview from "../src/plan/PlanParallelismReview.ts";
 import * as ManagedPolicy from "../src/policy/ManagedPolicy.ts";
 import * as PreviewManager from "../src/preview/Manager.ts";
 import * as PortScanner from "../src/preview/PortScanner.ts";
@@ -164,6 +178,9 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as ThreadWorkspaceService from "../src/project/ThreadWorkspaceService.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
+import * as ProjectContextQuery from "../src/projectIndexing/query/ProjectContextQuery.ts";
+import * as ProjectIndexingRuntime from "../src/projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
+import * as ProjectMemoryStore from "../src/projectMemory/ProjectMemoryStore.ts";
 import * as AcpRegistrySessions from "../src/provider/AcpRegistrySessions.ts";
 import * as AntigravityInstallation from "../src/provider/AntigravityInstallation.ts";
 import * as CodexInstallation from "../src/provider/CodexInstallation.ts";
@@ -175,9 +192,11 @@ import * as ProviderInstallationGate from "../src/provider/ProviderInstallationG
 import * as ProviderInstanceRegistry from "../src/provider/ProviderInstanceRegistry.ts";
 import * as ProviderMaintenanceRunner from "../src/provider/providerMaintenanceRunner.ts";
 import * as ProviderRegistry from "../src/provider/ProviderRegistry.ts";
+import * as AiEndpointDiscovery from "../src/provider/discovery/AiEndpointDiscovery.ts";
 import * as PullRequestHttp from "../src/pullRequest/http.ts";
 import * as PullRequestReviewGuideService from "../src/pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
+import * as SubagentResourceGovernor from "../src/resourceProtection/SubagentResourceGovernor.ts";
 import * as DesktopTelemetryReceiver from "../src/resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as HostResources from "../src/resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../src/resourceTelemetry/NativeTelemetryClient.ts";
@@ -185,18 +204,24 @@ import * as ResourceAttribution from "../src/resourceTelemetry/ResourceAttributi
 import * as ResourceTelemetry from "../src/resourceTelemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../src/review/ReviewService.ts";
 import * as ScheduledTasks from "../src/scheduledTasks/ScheduledTaskService.ts";
+import * as OnePasswordVault from "../src/secrets/OnePasswordVault.ts";
 import * as SecretCheck from "../src/secrets/SecretCheck.ts";
 import * as SecretRequests from "../src/secrets/SecretRequests.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "../src/serverRuntimeStartup.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
+import * as SkillEngine from "../src/skills/Services/SkillEngine.ts";
 import * as BuiltInDrivers from "../src/sourceControl/builtInDrivers.ts";
 import * as SourceControlDiscovery from "../src/sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlRepositoryService from "../src/sourceControl/SourceControlRepositoryService.ts";
 import * as SourceControlSignIn from "../src/sourceControl/SourceControlSignIn.ts";
+import * as AssemblyAiDictation from "../src/speech/AssemblyAiDictation.ts";
+import * as ProjectSpeechProfileStore from "../src/speech/ProjectSpeechProfileStore.ts";
+import * as ProjectSpeechWorkspaceScanner from "../src/speech/ProjectSpeechWorkspaceScanner.ts";
 import * as StorageCleanup from "../src/storageCleanup.ts";
 import * as AnalyticsService from "../src/telemetry/AnalyticsService.ts";
 import * as TerminalManager from "../src/terminal/Manager.ts";
+import * as TextGeneration from "../src/textGeneration/TextGeneration.ts";
 import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
@@ -247,6 +272,7 @@ import {
 // Keep client opt-ins exhaustive against contracts so newly added wire optimizations fail
 // typecheck here until the benchmark exercises them.
 const CLIENT_BOUNDED_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   compactTurnItems: "1",
   compactItemBodies: "1",
   dedupeBodies: "1",
@@ -256,6 +282,7 @@ const CLIENT_BOUNDED_OPT_INS = {
   pruneOffWindowMessages: "1",
 } satisfies Required<typeof EnvironmentOrchestrationThreadBoundedSnapshotQuery.Type>;
 const CLIENT_HISTORY_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   dedupeBodies: "1",
   compactIds: "1",
   compactItemBodies: "1",
@@ -268,6 +295,7 @@ const CLIENT_HISTORY_OPT_INS = {
   >
 >;
 const CLIENT_SHELL_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   omitIdleSubagents: "1",
   omitOlderSettled: "1",
   compactShell: "1",
@@ -895,7 +923,7 @@ function makeResourceTelemetrySnapshots(
       })),
     ];
     return {
-      version: 3,
+      version: RESOURCE_MONITOR_PROTOCOL_VERSION,
       type: "snapshot",
       sequence: sampleIndex + 1,
       sampledAtUnixMs,
@@ -903,6 +931,12 @@ function makeResourceTelemetrySnapshots(
       scannedProcessCount: 120,
       retainedProcessCount: processes.length,
       inaccessibleProcessCount: 0,
+      memory: {
+        totalBytes: 16 * 1024 ** 3,
+        availableBytes: 8 * 1024 ** 3,
+        swapTotalBytes: 8 * 1024 ** 3,
+        swapFreeBytes: 8 * 1024 ** 3,
+      },
       externalProcesses: [{ pid: rootPid, startTimeMs: 100 }],
       processes,
     };
@@ -990,6 +1024,31 @@ const collectUntil = Effect.fn("wireBench.collectUntil")(function* <T>(
     if (done(item)) return items;
   }
 });
+
+const layerUnusedForkRpcServices = Layer.mergeAll(
+  Layer.mock(AiEndpointDiscovery.AiEndpointDiscovery)({}),
+  Layer.mock(AssemblyAiDictation.AssemblyAiDictation)({}),
+  Layer.mock(DeepPlanWorkflow.DeepPlanWorkflow)({}),
+  Layer.mock(GitWorkbenchService.GitWorkbenchService)({}),
+  IdAllocator.layer,
+  Layer.mock(KnowledgeGraphRuntime.KnowledgeGraphRuntime)({}),
+  Layer.mock(McpConfigEngine.McpConfigEngine)({}),
+  Layer.mock(McpConfigurationReconciler.McpConfigurationReconciler)({}),
+  Layer.mock(McpRuntimeRegistry.McpRuntimeRegistry)({}),
+  Layer.mock(OnePasswordVault.OnePasswordVault)({}),
+  Layer.mock(PlanParallelismReview.PlanParallelismReview)({}),
+  Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
+  Layer.mock(ProjectContextQuery.ProjectContextQuery)({}),
+  Layer.mock(ProjectIndexingRuntime.ProjectIndexingRuntime)({}),
+  Layer.mock(ProjectMemoryStore.ProjectMemoryStore)({}),
+  Layer.mock(ProjectSpeechProfileStore.ProjectSpeechProfileStore)({}),
+  Layer.mock(ProjectSpeechWorkspaceScanner.ProjectSpeechWorkspaceScanner)({}),
+  Layer.mock(ProjectionHarnessChatSyncRepository.ProjectionHarnessChatSyncRepository)({}),
+  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+  Layer.mock(SkillEngine.SkillEngine)({}),
+  Layer.mock(SubagentResourceGovernor.SubagentResourceGovernor)({}),
+  Layer.mock(TextGeneration.TextGeneration)({}),
+);
 
 const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
   mode: WireTransportMode,
@@ -1307,6 +1366,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       );
 
       const layerUnusedServices = Layer.mergeAll(
+        layerUnusedForkRpcServices,
         Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
         Layer.mock(DocumentText.DocumentText)({}),
         Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1663,7 +1723,10 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const address = Context.get(server, HttpServer.HttpServer).address;
       if (!("port" in address)) return yield* Effect.die("Expected TCP server");
       const base = `http://127.0.0.1:${address.port}`;
-      const wsUrl = `${base.replace("http:", "ws:")}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+      const wsUrl = `${base.replace("http:", "ws:")}/ws?${query({
+        [ORCHESTRATION_PROTOCOL_QUERY_PARAM]: String(ORCHESTRATION_PROTOCOL_VERSION),
+        [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
+      })}`;
 
       const httpGet = (
         route: string,

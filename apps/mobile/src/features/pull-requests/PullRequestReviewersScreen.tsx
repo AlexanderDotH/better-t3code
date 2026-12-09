@@ -62,7 +62,6 @@ const TRUNCATED_LABELS: Record<
 };
 
 export function PullRequestReviewersScreen({ route }: StaticScreenProps<PullRequestParams>) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();

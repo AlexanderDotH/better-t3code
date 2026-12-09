@@ -5,7 +5,6 @@ import {
 } from "@t3tools/contracts";
 import type { ComponentProps } from "react";
 import { NumberField } from "../../../components/ui/NumberField";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
 
 export type AutoSettleDaysFieldProps = Pick<
   ComponentProps<typeof NumberField>,

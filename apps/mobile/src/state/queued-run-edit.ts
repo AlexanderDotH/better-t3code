@@ -40,7 +40,6 @@ import {
   setComposerDraftText,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
-import { currentInterfaceTranslator } from "../localization/currentInterfaceTranslator";
 
 export interface QueuedRunEdit {
   readonly modelSelection?: ModelSelection;

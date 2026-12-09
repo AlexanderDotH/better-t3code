@@ -1,10 +1,15 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode, ProviderInteractionMode } from "@t3tools/contracts";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
+import {
+  buildDeepPlanInstructions,
+  type DeepPlanInstructionContext,
+} from "./DeepPlanInstructions.ts";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 
@@ -28,6 +33,8 @@ export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
+  readonly vault?: boolean;
+  readonly deepPlan?: DeepPlanInstructionContext;
 }
 
 const normalizeAvailability = (
@@ -69,6 +76,19 @@ export function buildCodexAdditionalContext(
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
+  const deepPlan = buildDeepPlanInstructions(
+    interactionMode === "chat" ? undefined : availability.deepPlan,
+  );
+  const deepPlanChunks: Array<string> = [];
+  let chunk = "";
+  for (const character of deepPlan) {
+    if (Buffer.byteLength(chunk + character, "utf8") > CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES) {
+      deepPlanChunks.push(chunk);
+      chunk = "";
+    }
+    chunk += character;
+  }
+  if (chunk) deepPlanChunks.push(chunk);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {
     ...Object.fromEntries(

@@ -1,3 +1,4 @@
+import * as ProjectAgentMessageDelivery from "../projectAgent/ProjectAgentMessageDelivery.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -1606,6 +1607,7 @@ function layerStartEffectWorker(
         Layer.mock(ThreadManagementService.ThreadManagementService)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
         Layer.mock(ProjectionMaintenance.ProjectionMaintenanceV2)({}),
+        Layer.mock(ProjectAgentMessageDelivery.ProjectAgentMessageDelivery)({}),
         ServerSettings.layerTest(),
       ),
     ),
@@ -2350,8 +2352,18 @@ effectIt.effect("refuses unsupported resume instead of manufacturing a user prom
 );
 
 effectIt.effect.each([
-  { contextRun: "current", runtimeMode: "full-access", context: "SIDE_CHAT_CONTEXT" },
-  { contextRun: "failed", runtimeMode: "full-access", context: "SIDE_CHAT_CONTEXT" },
+  {
+    contextRun: "current",
+    threadRuntimeMode: "full-access",
+    runtimeMode: "approval-required",
+    context: "SIDE_CHAT_CONTEXT",
+  },
+  {
+    contextRun: "failed",
+    threadRuntimeMode: "full-access",
+    runtimeMode: "approval-required",
+    context: "SIDE_CHAT_CONTEXT",
+  },
   { contextRun: "delivered", runtimeMode: "full-access", context: "" },
   { contextRun: "delivered", runtimeMode: "full-access", context: "", unsentResume: true },
   {

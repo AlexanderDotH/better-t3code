@@ -32,7 +32,6 @@ import {
   pullRequestStatus,
 } from "./pullRequestStatus";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 /** A label as list rows show it: small, tinted by its color, truncating. */
 export function ListRowLabel(props: {
@@ -66,7 +65,6 @@ export const PullRequestListRow = memo(
     readonly getActions: (item: EnvironmentPullRequestListEntry) => MenuProps["actions"];
     readonly onAction: (item: EnvironmentPullRequestListEntry, action: string) => void;
   }) {
-    const translator = useMobileInterfaceTranslator();
     const { item } = props;
     const foreground = props.selected
       ? selectedThreadRowColors.foregroundClassName

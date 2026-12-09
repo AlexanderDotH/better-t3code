@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   DEFAULT_SERVER_SETTINGS,
@@ -188,11 +189,11 @@ describe("scheduled task worktree base", () => {
 describe("scheduled task destination and signature edits", () => {
   it("includes signature configuration and replacement secrets in unsaved changes", () => {
     const initial = createDraft(null, null);
-    expect(initial.destinationThreadId).toBeNull();
+    expect(initial.threadId).toBeNull();
     expect(
       hasScheduledTaskDraftChanges(initial, {
         ...initial,
-        destinationThreadId: ThreadId.make("destination"),
+        threadId: ThreadId.make("destination"),
       }),
     ).toBe(true);
     expect(

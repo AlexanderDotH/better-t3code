@@ -18,7 +18,6 @@ import { viewedOverlay, type ViewedState } from "./pullRequestFilesViewed";
 import { m } from "../../i18n/messages";
 
 export function usePullRequestFilesViewed(params: PullRequestParams, pr: PullRequestDetail | null) {
-  const translator = useMobileInterfaceTranslator();
   const registry = use(RegistryContext);
   const target = pullRequestTarget(params);
   const scopeKey = pullRequestReviewKey(params);

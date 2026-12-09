@@ -211,7 +211,7 @@ it.effect("stops the thread even when its Deep Plan cannot be paused", () =>
       threadId: ThreadId.make("thread-lane"),
     }).pipe(Effect.provide(Layer.merge(layerFailingDispatch(captured), unpausable)), Effect.result);
     expect(captured.map((command) => command.type)).toEqual(["thread.stop"]);
-  }),
+  }).pipe(Effect.provide(layerIntakeTest)),
 );
 
 it.effect("a queued /logout edit without provider management must keep an attachment", () =>

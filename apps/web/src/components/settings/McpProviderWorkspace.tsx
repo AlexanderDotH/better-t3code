@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import type { McpRuntimeAction, ProviderDriverKind } from "@t3tools/contracts";
 import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -267,7 +268,8 @@ function RuntimeServerRow(props: {
   const [open, setOpen] = useState(props.initiallyOpen);
   const autoLoadAttempted = useRef(false);
   const { onLoadDetails } = props;
-  const presentation = runtimeStatePresentation(props.server.state);
+  const messages = useMessages();
+  const presentation = runtimeStatePresentation(props.server.state, messages);
   const countLabel = runtimeCountLabel(props.server, translate);
   const hasDetails =
     props.server.capabilities.reportsTools ||
@@ -519,7 +521,10 @@ function ConfiguredServerRow(props: {
   readonly onLoadDetails: () => void;
 }) {
   const translate = useInterfaceTranslator().message;
-  const runtimePresentation = props.runtime ? runtimeStatePresentation(props.runtime.state) : null;
+  const messages = useMessages();
+  const runtimePresentation = props.runtime
+    ? runtimeStatePresentation(props.runtime.state, messages)
+    : null;
   const [open, setOpen] = useState(props.focused);
   const autoLoadAttempted = useRef(false);
   const { onLoadDetails } = props;

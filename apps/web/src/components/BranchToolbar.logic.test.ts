@@ -11,6 +11,7 @@ import {
   sanitizeNewRefName,
   shouldIncludeBranchPickerItem,
   isBranchHoldCurrent,
+  shouldShowComposerContextStrip,
 } from "./BranchToolbar.logic";
 
 it("keeps collapsed Classic controls reachable without a persistent workspace strip", () => {

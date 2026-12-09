@@ -69,9 +69,10 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
   readonly highlighted: boolean;
   readonly wordBreak: boolean;
   readonly onLongPress?: () => void;
+  readonly onPress?: () => void;
 }) {
   const gt = useGT();
-  const selectable = props.onLongPress === undefined;
+  const selectable = props.onLongPress === undefined && props.onPress === undefined;
   const row = (
     <View
       className={cn("flex-row", props.highlighted && "bg-primary/10")}
@@ -137,12 +138,15 @@ const HighlightedSourceLine = function HighlightedSourceLine(props: {
     </View>
   );
   const onLongPress = props.onLongPress;
-  return onLongPress ? (
+  return onLongPress || props.onPress ? (
     <Pressable
+      onPress={props.onPress}
       onLongPress={onLongPress}
-      accessibilityActions={[{ name: "longpress", label: gt`Select text` }]}
+      accessibilityRole={props.onPress ? "button" : undefined}
+      accessibilityState={props.onPress ? { selected: props.highlighted } : undefined}
+      accessibilityActions={onLongPress ? [{ name: "longpress", label: gt`Select text` }] : []}
       onAccessibilityAction={(event) => {
-        if (event.nativeEvent.actionName === "longpress") onLongPress();
+        if (event.nativeEvent.actionName === "longpress") onLongPress?.();
       }}
     >
       {row}
@@ -177,7 +181,6 @@ function useSourceFileModel(props: SourceFileSurfaceProps) {
 }
 
 function SourceHighlightStatusView(props: { readonly status: SourceHighlightStatus }) {
-  const translator = useMobileInterfaceTranslator();
   if (props.status === "highlighting") {
     return <LoadingStrip />;
   }
@@ -259,8 +262,11 @@ function NativeSourceFileSurface(
         themeJson={themeJson}
         tokensJson={tokensJson}
         onPressLine={({ nativeEvent }) => {
-          if (nativeEvent.gesture === "longPress" && nativeEvent.newLineNumber !== undefined) {
+          if (nativeEvent.newLineNumber === undefined) return;
+          if (nativeEvent.gesture === "longPress") {
             onLongPressLine?.(nativeEvent.newLineNumber);
+          } else if (nativeEvent.gesture === "tap") {
+            props.onSelectLine?.(nativeEvent.newLineNumber - 1);
           }
         }}
         {...(onRefresh
@@ -309,7 +315,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Opening another file at the same line index, or leaving selection mode, scrolls the remounted list to it.
   }, [props.path, targetIndex, usesLineList]);
 
-  const { onLongPressLine } = props;
+  const { onLongPressLine, onSelectLine } = props;
   const renderLine = ({ item, index }: { item: string; index: number }) => (
     <HighlightedSourceLine
       codeSurface={codeSurface}
@@ -323,6 +329,7 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
       }
       wordBreak={codeWordBreak}
       onLongPress={onLongPressLine ? () => onLongPressLine(index + 1) : undefined}
+      onPress={onSelectLine ? () => onSelectLine(index) : undefined}
     />
   );
 
@@ -414,7 +421,15 @@ function JavaScriptSourceFileSurface(props: SourceFileSurfaceProps) {
       refreshControl={refreshControl}
       data={lines}
       keyExtractor={(_line, index) => String(index)}
-      extraData={{ tokens, targetIndex, codeSurface, codeWordBreak, onLongPressLine }}
+      extraData={{
+        tokens,
+        targetIndex,
+        codeSurface,
+        codeWordBreak,
+        onLongPressLine,
+        onSelectLine,
+        selectedLines: props.selectedLines,
+      }}
       estimatedItemSize={codeSurface.rowHeight}
       getFixedItemSize={codeWordBreak ? undefined : () => codeSurface.rowHeight}
       drawDistance={codeSurface.rowHeight * 40}

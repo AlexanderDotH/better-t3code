@@ -75,6 +75,13 @@ const dependencies = Layer.mergeAll(
       generateThreadTitle: () => Effect.die("not used"),
       generateReviewGuide: () => Effect.die("not used"),
       generateTranscriptionPostProcessing: () => Effect.die("not used"),
+      summarizeContext: () => Effect.die("not used"),
+      decideAutoReasoning: () => Effect.die("not used"),
+      generateThreadMetadata: () => Effect.die("not used"),
+      translateTranscriptToEnglish: () => Effect.die("not used"),
+      improvePrompt: () => Effect.die("not used"),
+      reviewPlanParallelism: () => Effect.die("not used"),
+      planFetchExploration: () => Effect.die("not used"),
     }),
   ),
 );
@@ -244,23 +251,23 @@ effectIt.live("rejects oversized chunked audio without invoking transcription", 
         }),
       );
       expect(changeKey.status).toBe(403);
+      // DOM's RequestInit, pulled in through vitest's optional jsdom types, has no `duplex`.
+      const oversizedUpload = {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream" },
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(
+              new Uint8Array(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4),
+            );
+            controller.enqueue(new Uint8Array(4));
+            controller.close();
+          },
+        }),
+        duplex: "half",
+      };
       yield* Effect.promise(() =>
-        expect(
-          fetch(url, {
-            method: "POST",
-            headers: { "content-type": "application/octet-stream" },
-            body: new ReadableStream({
-              start(controller) {
-                controller.enqueue(
-                  new Uint8Array(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4),
-                );
-                controller.enqueue(new Uint8Array(4));
-                controller.close();
-              },
-            }),
-            duplex: "half",
-          }),
-        ).resolves.toMatchObject({ status: 413 }),
+        expect(fetch(url, oversizedUpload)).resolves.toMatchObject({ status: 413 }),
       );
       expect(transcribe).not.toHaveBeenCalled();
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, dependencies)));

@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
@@ -21,10 +22,12 @@ export const PROVIDER_SESSION_EVENT_QUEUE_BYTE_CAPACITY = 32 * MEBIBYTE;
 export const PROVIDER_RUNTIME_EVENT_QUEUE_CAPACITY = 512;
 export const PROVIDER_RUNTIME_EVENT_QUEUE_BYTE_CAPACITY = 64 * MEBIBYTE;
 
-export class ProviderEventOverflow extends Error {
-  readonly _tag = "ProviderEventOverflow";
-  constructor() {
-    super("Provider event subscription overflowed; resubscribe and resync its state.");
+export class ProviderEventOverflow extends Schema.TaggedError<ProviderEventOverflow>()(
+  "ProviderEventOverflow",
+  {},
+) {
+  override get message(): string {
+    return "Provider event subscription overflowed; resubscribe and resync its state.";
   }
 }
 

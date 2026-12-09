@@ -1,4 +1,4 @@
-import type { EnvironmentId, ServerProvider, UsageLimitsReport } from "@t3tools/contracts";
+import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
@@ -11,7 +11,6 @@ import { Button } from "../ui/button";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { LimitWindows } from "../usage/UsageLimits";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -82,7 +81,7 @@ export function usageLimitsBannerItem(
     dismissLabel: resolve(msg("Dismiss usage limits")),
     onDismiss,
     actions: <UsageResetMenu report={report} environmentId={environmentId} />,
-    children: <UsageLimitsBannerBody report={report} environmentId={environmentId} />,
+    children: <UsageLimitsBannerBody report={report} />,
   };
 }
 
@@ -134,22 +133,13 @@ export function modelFallbackBannerItem(
   };
 }
 
-function UsageLimitsBannerBody({
-  report,
-  environmentId,
-}: {
-  readonly report: UsageLimitsReport;
-  readonly environmentId: EnvironmentId;
-}) {
+function UsageLimitsBannerBody({ report }: { readonly report: UsageLimitsReport }) {
   const messages = useMessages();
   const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
         {report.accounts.map((account) => {
-          const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
           const notice = limitsNotice(account.limits, messages);
           const externalUsage = account.limits.externalUsage;
           return (
@@ -165,6 +155,7 @@ function UsageLimitsBannerBody({
                 <LimitWindows
                   compact
                   driver={account.driver}
+                  accentColor={account.accentColor}
                   windows={account.limits.windows}
                   now={now}
                 />

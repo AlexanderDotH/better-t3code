@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/filesystem";
 import {
@@ -32,7 +33,6 @@ import {
   type ReviewSectionItem,
 } from "./reviewModel";
 import { setReviewSelectedSectionId, type ReviewCacheForThread } from "./reviewState";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { reviewTargetSectionId } from "./review-preferences";
 
 const NO_GIT_SECTIONS_ATOM = Atom.make<ReadonlyArray<ReviewDiffPreviewSource>>([]).pipe(
@@ -52,7 +52,6 @@ export function useReviewSections(input: {
   readonly ignoreWhitespace?: boolean;
   readonly revision?: string | number;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { environmentId, reviewCache, threadId } = input;
   const messages = useMessages();
   const enabled = input.enabled ?? true;
@@ -82,7 +81,7 @@ export function useReviewSections(input: {
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const { selectedThreadProject } = useThreadSelection();
   const atomRegistry = useContext(RegistryContext);
-  const diffPreviewQuery = (sourceKind: ReviewGitSectionKind) =>
+  const diffPreviewQuery = (sourceKind: Exclude<ReviewGitSectionKind, "commit">) =>
     canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
@@ -105,6 +104,18 @@ export function useReviewSections(input: {
       ),
   );
   const branchPreview = useEnvironmentQuery(diffPreviewQuery("branch-range"));
+  const commitQuery =
+    canReadFiles &&
+    enabled &&
+    environmentId !== undefined &&
+    selectedThreadCwd !== null &&
+    commitSha
+      ? reviewEnvironment.diffPreview({
+          environmentId,
+          input: { cwd: selectedThreadCwd, commitSha, ignoreWhitespace },
+        })
+      : null;
+  const commitPreview = useEnvironmentQuery(commitQuery);
   const lastGitSections = useAtomValue(
     environmentId !== undefined && selectedThreadCwd !== null
       ? lastReviewGitSectionsAtom(environmentId, selectedThreadCwd)
@@ -116,12 +127,14 @@ export function useReviewSections(input: {
       ["working-tree", workingTreePreview],
       ["branch-range", branchPreview],
     ] as const
-  ).flatMap(([kind, preview]) =>
-    (preview.data?.incomplete
-      ? lastGitSections
-      : (preview.data?.sources ?? lastGitSections)
-    ).filter((source) => source.kind === kind),
-  );
+  )
+    .flatMap(([kind, preview]) =>
+      (preview.data?.incomplete
+        ? lastGitSections
+        : (preview.data?.sources ?? lastGitSections)
+      ).filter((source) => source.kind === kind),
+    )
+    .concat(commitPreview.data?.sources.filter((source) => source.kind === "commit") ?? []);
 
   const lastTurnDiffs = useAtomValue(
     environmentId !== undefined && threadId !== undefined
@@ -144,6 +157,7 @@ export function useReviewSections(input: {
     gitSectionStates: {
       "working-tree": gitSectionState(fileAccess.isPending, workingTreePreview),
       "branch-range": gitSectionState(fileAccess.isPending, branchPreview),
+      ...(commitSha ? { commit: gitSectionState(fileAccess.isPending, commitPreview) } : {}),
     },
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
     resolve: messages,
@@ -196,7 +210,9 @@ export function useReviewSections(input: {
       ? workingTreePreview
       : selectedSection?.kind === "branch-range"
         ? branchPreview
-        : null;
+        : selectedSection?.kind === "commit"
+          ? commitPreview
+          : null;
 
   const refreshSelectedSection = async () => {
     if (!enabled) {
@@ -204,6 +220,10 @@ export function useReviewSections(input: {
     }
     if (selectedSection?.kind === "turn") {
       activeTurnDiff.refresh();
+      return;
+    }
+    if (selectedSection?.kind === "commit" && commitQuery) {
+      commitPreview.refresh();
       return;
     }
     if (environmentId !== undefined && selectedThreadCwd !== null) {

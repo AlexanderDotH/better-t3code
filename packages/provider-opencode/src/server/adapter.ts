@@ -1,9 +1,8 @@
 import * as OpenCodeMcpRuntime from "./OpenCodeMcpRuntime.ts";
-import { createOpenCode1McpClient as openCodeMcpClient } from "./OpenCodeMcpClients.ts";
 import {
-  resolveProviderMcpServers,
-  toOpenCodeMcpServers,
-} from "@t3tools/provider-core/server/mcpConfiguration";
+  createOpenCode1McpClient as openCodeMcpClient,
+  openCodeMcpSessionConfiguration,
+} from "./OpenCodeMcpClients.ts";
 import type {
   Event as OpenCodeEvent,
   Message as OpenCodeMessage,
@@ -41,7 +40,6 @@ import {
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderSessionId,
-  mcpServerVariableRecord,
   type RuntimeRequestId,
   type ThreadId,
   settingsSecretLiteral,
@@ -74,10 +72,7 @@ import {
   summarizeNativeProtocolPayload,
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
-import {
-  t3CapabilityTools,
-  t3OrchestrationSystemPrompt,
-} from "@t3tools/provider-core/server/orchestrationInstructions";
+import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
@@ -1125,6 +1120,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const fileSystem = yield* FileSystem.FileSystem;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
+  const liveMcp = yield* OpenCodeMcpRuntime.make(host, options.instanceId, OPENCODE_PROVIDER);
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
 
   // The user's skill switches ride along, or a turn would drop them. Subagents
@@ -1189,6 +1185,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           hasT3Mcp,
           mcpSession?.capabilities?.has("device") === true,
           mcpSession?.capabilities?.has("preview") === true,
+          mcpSession?.capabilities?.has("vault") === true,
         );
         if (hasT3Mcp) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
@@ -1207,36 +1204,34 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         // added servers with every client in the directory, including threads
         // that switched them off, so it gets none, like T3's own. One that fails
         // to register must not stop the session.
-        for (const server of connection.external ? [] : (mcpSession?.tools?.servers ?? [])) {
+        const userServers = (current: typeof mcpSession, policy: typeof input.runtimePolicy) =>
+          connection.external ||
+          policy.interactionMode === "chat" ||
+          policy.commandExecutionPolicy === "deny" ||
+          current?.deepPlan?.phase === "review"
+            ? {}
+            : openCodeMcpSessionConfiguration(current?.tools);
+        for (const [serverName, serverConfig] of Object.entries(
+          userServers(mcpSession, input.runtimePolicy),
+        )) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
-              name: server.name,
-              config:
-                server.transport.type === "stdio"
-                  ? {
-                      type: "local",
-                      command: [server.transport.command, ...server.transport.args],
-                      environment: mcpServerVariableRecord(server.transport.env),
-                    }
-                  : {
-                      type: "remote",
-                      url: server.transport.url,
-                      headers: mcpServerVariableRecord(server.transport.headers),
-                    },
+              name: serverName,
+              config: serverConfig,
             }),
           ).pipe(
             Effect.flatMap((response) => {
-              const status = response.data?.[server.name]?.status;
+              const status = response.data?.[serverName]?.status;
               return status === undefined || status === "connected"
                 ? Effect.void
                 : Effect.logWarning("OpenCode did not connect an MCP server.", {
-                    server: server.name,
+                    server: serverName,
                     status,
                   });
             }),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not add an MCP server to OpenCode.", {
-                server: server.name,
+                server: serverName,
                 errorTag: causeErrorTag(cause),
                 reasonCount: cause.reasons.length,
               }),
@@ -1244,38 +1239,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           );
         }
 
-        const configuredMcpServers = toOpenCodeMcpServers(
-          yield* resolveProviderMcpServers(host, {
-            cwd,
-            threadId: input.threadId,
-            instanceId: options.instanceId,
-            driver: OPENCODE_PROVIDER,
-            runtimePolicy: input.runtimePolicy,
-          }),
-        );
-        yield* Effect.forEach(
-          Object.entries(configuredMcpServers),
-          ([name, config]) =>
-            OpenCodeRuntime.runOpenCodeSdk("mcp.add", () => client.mcp.add({ name, config })),
-          { concurrency: 8, discard: true },
+        const inventoryConfiguration = Effect.fn("OpenCodeAdapter.inventoryConfiguration")(
+          function* (threadId: ThreadId, policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) {
+            return userServers(yield* mcpSessions.read(threadId), policy);
+          },
         );
         const attachMcp = Effect.fn("OpenCodeAdapter.attachMcp")(function* (
           threadId: ProviderAdapter.ProviderAdapterV2OpenSessionInput["threadId"],
           policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
         ) {
           const directory = policy.cwd ?? cwd;
-          let managed =
-            threadId === input.threadId
-              ? configuredMcpServers
-              : toOpenCodeMcpServers(
-                  yield* resolveProviderMcpServers(host, {
-                    cwd: directory,
-                    threadId,
-                    instanceId: options.instanceId,
-                    driver: OPENCODE_PROVIDER,
-                    runtimePolicy: policy,
-                  }),
-                );
+          let managed = yield* inventoryConfiguration(threadId, policy);
           yield* liveMcp
             .attach({
               threadId,
@@ -1289,13 +1263,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               setConfigured: (next) => {
                 managed = next;
               },
-              resolveConfiguration: resolveProviderMcpServers(host, {
-                cwd: directory,
-                threadId,
-                instanceId: options.instanceId,
-                driver: OPENCODE_PROVIDER,
-                runtimePolicy: policy,
-              }).pipe(Effect.map(toOpenCodeMcpServers)),
+              resolveConfiguration: inventoryConfiguration(threadId, policy),
             })
             .pipe(Effect.provideService(Scope.Scope, scope));
         });
@@ -3722,6 +3690,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 model: turn.modelSelection.model,
                 agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
+                interactionMode: turn.runtimePolicy.interactionMode,
               }),
             ]
               .filter(Boolean)

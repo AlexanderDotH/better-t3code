@@ -14,6 +14,7 @@ import {
   ProviderTurnId,
   SubagentId,
 } from "@t3tools/contracts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -57,6 +58,7 @@ const dependencies = Layer.mergeAll(
   database,
   settings,
   NodeServices.layer,
+  NodeCrypto.layerSecureRandom,
   ProjectStore.layer.pipe(Layer.provide(database)),
   EffectOutbox.layer.pipe(Layer.provide(database)),
   CoordinationRepository.ProjectionProjectAgentCoordinationRepositoryLive.pipe(

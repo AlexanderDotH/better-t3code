@@ -4,6 +4,7 @@ import {
   USAGE_CONTRACT_VERSION,
   type EnvironmentId,
   type UsageAccessRequest,
+  type UsageSpeed,
   type UsageSummary,
   type UsageSummaryInput,
 } from "@t3tools/contracts";
@@ -126,6 +127,7 @@ export function useUsage(
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   /** Off, it lists the environments without loading their usage. */
   load = true,
+  speed?: UsageSpeed,
 ): UsageView {
   const windowKey = useMemo(
     () =>

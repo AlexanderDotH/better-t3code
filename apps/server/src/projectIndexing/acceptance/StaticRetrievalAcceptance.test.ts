@@ -3,7 +3,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { expect, it } from "@effect/vitest";
 
@@ -77,7 +79,11 @@ it.live("finds source and applicable original rules in the first results within 
         }
       }
       const report = evaluateStaticRetrieval(corpus, captures);
-      const outputFile = process.env.T3CODE_STATIC_RETRIEVAL_OUTPUT;
+      const outputFile = Option.getOrUndefined(
+        yield* Config.option(Config.String("T3CODE_STATIC_RETRIEVAL_OUTPUT")).pipe(
+          Effect.orElseSucceed(() => Option.none<string>()),
+        ),
+      );
       if (outputFile)
         yield* Effect.promise(() => NodeFSP.writeFile(outputFile, `${encodeJson(captures)}\n`));
       expect(report.totalCases).toBe(4);

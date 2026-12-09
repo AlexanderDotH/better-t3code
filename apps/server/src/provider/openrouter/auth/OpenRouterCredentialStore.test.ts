@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, type ProviderInstanceEnvironment } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -89,9 +90,10 @@ describe("OpenRouterCredentialStore", () => {
 
   it.effect("does not read OPENROUTER_API_KEY from the ambient process environment", () =>
     Effect.gen(function* () {
+      const hostEnvironment = yield* HostProcess.Environment;
       const memory = makeMemorySecretStore();
-      const previous = process.env.OPENROUTER_API_KEY;
-      process.env.OPENROUTER_API_KEY = "sk-or-ambient-must-not-be-used";
+      const previous = hostEnvironment.OPENROUTER_API_KEY;
+      hostEnvironment.OPENROUTER_API_KEY = "sk-or-ambient-must-not-be-used";
       try {
         const store = yield* makeOpenRouterCredentialStore({
           instanceId: ProviderInstanceId.make("openrouter"),
@@ -101,9 +103,9 @@ describe("OpenRouterCredentialStore", () => {
         expect(Option.isNone(yield* store.resolveOption)).toBe(true);
       } finally {
         if (previous === undefined) {
-          delete process.env.OPENROUTER_API_KEY;
+          delete hostEnvironment.OPENROUTER_API_KEY;
         } else {
-          process.env.OPENROUTER_API_KEY = previous;
+          hostEnvironment.OPENROUTER_API_KEY = previous;
         }
       }
     }),

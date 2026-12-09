@@ -133,6 +133,15 @@ function layerProjectionStore(
     ProjectionStore.ProjectionStoreV2,
     ProjectionStore.ProjectionStoreV2.of({
       apply: () => Effect.void,
+      getInlineReplyScope: () => Effect.die("unused getInlineReplyScope"),
+      getInlineReplyPage: () => Effect.die("unused getInlineReplyPage"),
+      listPendingInlineReplyTranscripts: () =>
+        Effect.die("unused listPendingInlineReplyTranscripts"),
+      getInlineReplyRow: () => Effect.die("unused getInlineReplyRow"),
+      listRemovedInlineReplyMessages: () => Effect.die("unused listRemovedInlineReplyMessages"),
+      hasRetryAssistantOutput: () => Effect.die("unused hasRetryAssistantOutput"),
+      freezeConversationItems: () => Effect.die("unused freezeConversationItems"),
+      getVisibleConversationMessage: () => Effect.die("unused getVisibleConversationMessage"),
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),
       getOpenRemoteDelegatedTasks: Effect.die("unused getOpenRemoteDelegatedTasks"),

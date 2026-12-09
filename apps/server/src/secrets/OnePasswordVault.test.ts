@@ -203,10 +203,11 @@ const withVault = <A, E>(
       ChildProcessSpawner.make((command) =>
         Effect.suspend(() => {
           if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
-          const line = [command.command, ...command.args].join(" ");
+          const args = command.args.map(String);
+          const line = [command.command, ...args].join(" ");
           spawns.push(line);
           Deferred.doneUnsafe(spawned, Effect.void);
-          const template = command.args.find((arg) => arg.startsWith("--template="));
+          const template = args.find((arg) => arg.startsWith("--template="));
           if (template !== undefined) {
             templates.push(NodeFS.readFileSync(template.slice("--template=".length), "utf8"));
           }
@@ -221,13 +222,15 @@ const withVault = <A, E>(
               : line.includes("item create")
                 ? JSON.stringify(createdItem)
                 : "";
+          const exitCode =
+            load && options.gate === true
+              ? Deferred.await(release).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
+              : Effect.succeed(ChildProcessSpawner.ExitCode(0));
           return Effect.succeed(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
-              exitCode:
-                load && options.gate === true
-                  ? Deferred.await(release).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitCode,
+              exitStatus: exitCode.pipe(Effect.map((code) => ({ _tag: "Exited" as const, code }))),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),

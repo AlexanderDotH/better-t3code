@@ -333,10 +333,8 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceContextLive", (it) 
         yield* writeTextFile(
           cwd,
           "src/context.ts",
-          Array.from(
-            { length: markerLine + WORKSPACE_CONTEXT_MAX_CONTEXT_LINES + 2 },
-            (_, index) =>
-              index + 1 === markerLine ? "oversizedContextMarker" : `line-${index + 1}`,
+          Array.from({ length: markerLine + WORKSPACE_CONTEXT_MAX_CONTEXT_LINES + 2 }, (_, index) =>
+            index + 1 === markerLine ? "oversizedContextMarker" : `line-${index + 1}`,
           ).join("\n"),
         );
 

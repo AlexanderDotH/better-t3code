@@ -19,7 +19,7 @@ import {
 } from "../../composer-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import { type EnvironmentContextRecord, type ThreadContextRecord } from "@t3tools/contracts";
-import { composerTargetKey } from "../../composerDraftStore";
+import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";
 import {
   type ComposerListEdit,
   listContinuationForEnter,
@@ -181,6 +181,9 @@ export function composerCommandKeyHandler(input: {
         ? { targetKey: promptHistoryTargetKey, position: step.position }
         : null;
       replacePromptFromHistory(step.prompt, step.mentions);
+      useComposerDraftStore
+        .getState()
+        .setVoiceFileReferences(composerDraftTarget, step.voiceFileReferences ?? []);
       return true;
     };
     const history = readPromptHistory();

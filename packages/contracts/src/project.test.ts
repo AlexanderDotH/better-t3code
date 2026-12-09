@@ -6,7 +6,6 @@ import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import {
   ProjectFaviconPath,
   ReceivedProjectIcon,
-  StoredProjectIcon,
   ProjectReadFileError,
   ProjectCreatePayload,
   ProjectUpdatePayload,

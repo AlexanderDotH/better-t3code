@@ -28,7 +28,7 @@ function toClientResult(
   liveApplyResults: McpMutationResult["liveApplyResults"] = [],
 ): McpMutationResult {
   return {
-    servers: redactServerSettingsForClient(settings).mcp.servers,
+    servers: redactServerSettingsForClient(settings, { secretReferences: true }).mcp.servers,
     liveApplyResults,
   };
 }
@@ -203,8 +203,8 @@ export const makeMcpConfigEngine = Effect.gen(function* () {
               Effect.gen(function* () {
                 const capability = yield* (
                   providerCapability?.(provider.instanceId) ??
-                    reconciler?.providerCapability(provider.instanceId) ??
-                    Effect.succeed("unsupported" as const)
+                  reconciler?.providerCapability(provider.instanceId) ??
+                  Effect.succeed("unsupported" as const)
                 );
                 const nativeServers = input.includeNative
                   ? yield* discoverNativeMcpServers({

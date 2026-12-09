@@ -1,3 +1,7 @@
+import type { NavigationState } from "@react-navigation/native";
+import { canRestoreForwardNavigation } from "./forwardNavigation";
+import { CommonActions } from "@react-navigation/native";
+import { ProjectContentSearchOverlay } from "./ProjectContentSearchSheet";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, useMessages } from "gt-react-native";
 import { Platform } from "react-native";
@@ -217,7 +221,7 @@ export function HardwareKeyboardCommandProvider({
         navigation.navigate("ThreadReview", thread);
       }
     },
-    [copyTarget, navigation, pathname, showCopyFeedback, translator, forwardStates],
+    [copyTarget, navigation, pathname, showCopyFeedback, forwardStates],
   );
 
   const palette = useMemo(

@@ -35,7 +35,7 @@ export function MobileProjectIndexDefaultModelSetting(props: {
     <View className="gap-2">
       <ModelSelectionSetting
         config={props.config}
-        icon="sparkles"
+        icon="brain"
         label={translator.message("projectIndexing.defaultModel")}
         purpose="text-generation"
         defaultLabel={translator.message("mobile.agents.none")}

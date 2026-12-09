@@ -89,6 +89,7 @@ import { showMoreOlderSettled } from "../../state/olderSettledShelf";
 import { useThreadRowLayout } from "../threads/thread-row-layout";
 import {
   renderThreadListV2ProjectFolderRow,
+  ThreadListV2OlderProjectsShelfHeader,
   ThreadListV2PendingRow,
   ThreadListV2Row,
   ThreadListV2SettledShelfHeader,
@@ -507,6 +508,7 @@ export function HomeScreen(props: HomeScreenProps) {
     setSettledVisibleCount((count) => count + THREAD_LIST_V2_SETTLED_PAGE_COUNT);
   const {
     loaded: shelfPreferencesLoaded,
+    olderProjectsExpanded,
     settledShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
@@ -514,6 +516,7 @@ export function HomeScreen(props: HomeScreenProps) {
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
     toggleSettledShelf,
+    toggleOlderProjects,
     toggleSnoozedShelf,
     toggleWorkingShelf,
     toggleProjectFolder,
@@ -580,6 +583,11 @@ export function HomeScreen(props: HomeScreenProps) {
     workingShelfEnabled: !classic && workingShelfEnabled,
     workingShelfExpanded,
     projectFolders,
+    olderProjectGroups:
+      !classic && projectFolders === null && projectFilter.scopes.length === 0
+        ? projectScopes
+        : null,
+    olderProjectsExpanded,
     snoozedShelfExpanded: classic || snoozedShelfExpanded,
     settledShelfExpanded: classic || settledShelfExpanded,
     selectedThreadKey,
@@ -799,6 +807,17 @@ export function HomeScreen(props: HomeScreenProps) {
         onToggleShowAll: toggleProjectFolderShowAll,
         pane: sidebarSurface ? "sidebar" : "screen",
       });
+    }
+    if (item.type === "v2-older-projects-shelf") {
+      return (
+        <ThreadListV2OlderProjectsShelfHeader
+          count={item.count}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleOlderProjects}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+        />
+      );
     }
     if (item.type === "v2-working-shelf") {
       return (

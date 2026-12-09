@@ -231,7 +231,7 @@ function ProjectSettingsCard(props: {
               className="flex-row items-center gap-3 border-t border-border-subtle p-4"
             >
               <SymbolView
-                name="sparkles"
+                name="text.bubble"
                 size={21}
                 tintColorClassName={"accent-icon"}
                 type="monochrome"

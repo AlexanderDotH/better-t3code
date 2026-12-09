@@ -16,7 +16,6 @@ import { type MediaActionsSource } from "../lib/mediaActionsSource";
 import { useMediaVideoPlayback } from "../lib/useMediaVideoPlayback";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { createAudioPlaybackSession } from "../lib/audioSession";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 function LoadedMediaVideo(props: {
   readonly uri: string;

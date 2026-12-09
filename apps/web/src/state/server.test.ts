@@ -1,5 +1,7 @@
 import {
+  AVAILABLE_CONNECTION_STATE,
   BearerConnectionTarget,
+  presentConnectionState,
   PrimaryConnectionTarget,
   RelayConnectionTarget,
   type EnvironmentConnectionPhase,

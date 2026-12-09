@@ -24,6 +24,7 @@ export function GuideOutline({
   readonly progress: GuideProgress;
 }) {
   const gt = useGT();
+  const translator = useMobileInterfaceTranslator();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const files = new Set(guide.stops.flatMap(stopFilePaths));
   return (

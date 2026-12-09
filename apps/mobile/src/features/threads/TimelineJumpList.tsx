@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { formatTimelineTimestamp } from "../../lib/timelineTimestamp";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import type { ThreadFeedHistoryControls } from "./threadFeedHistory";
 
@@ -73,7 +73,7 @@ export function TimelineJumpList(props: {
             >
               <View className="flex-row items-center gap-2">
                 <SymbolView
-                  name={item.message.role === "user" ? "person.crop.circle" : "sparkles"}
+                  name={item.message.role === "user" ? "person.crop.circle" : "bolt"}
                   size={14}
                 />
                 <AppText className="text-xs text-foreground-secondary">

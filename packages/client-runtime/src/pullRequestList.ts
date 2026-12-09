@@ -360,7 +360,7 @@ export function groupPullRequestsByInvolvement<Entry extends ScopedEntry>(
     .map((key) => ({ key, label: GROUP_LABELS[key], entries: buckets[key] }));
 }
 
-export function rankPullRequestsByMergeReadiness<Entry extends PullRequestListEntry>(
+function rankPullRequestsByMergeReadiness<Entry extends PullRequestListEntry>(
   entries: ReadonlyArray<Entry>,
   hasMeasuredSize: (entry: Entry) => boolean = (entry) => entry.additions + entry.deletions > 0,
 ): ReadonlyArray<Entry> {
@@ -381,10 +381,7 @@ export function rankPullRequestsByMergeReadiness<Entry extends PullRequestListEn
   });
 }
 
-export function comparePullRequestsByRecency(
-  left: PullRequestListEntry,
-  right: PullRequestListEntry,
-) {
+function comparePullRequestsByRecency(left: PullRequestListEntry, right: PullRequestListEntry) {
   const leftUpdated = toSortableTimestamp(left.updatedAt);
   const rightUpdated = toSortableTimestamp(right.updatedAt);
   const measured = Number(leftUpdated === null) - Number(rightUpdated === null);
@@ -403,7 +400,7 @@ function rankByTierThenRecency<Entry extends PullRequestListEntry>(
   });
 }
 
-export function rankPullRequestsBlockedOnAuthor<Entry extends PullRequestListEntry>(
+function rankPullRequestsBlockedOnAuthor<Entry extends PullRequestListEntry>(
   entries: ReadonlyArray<Entry>,
 ): ReadonlyArray<Entry> {
   return rankByTierThenRecency(entries, (entry) => {

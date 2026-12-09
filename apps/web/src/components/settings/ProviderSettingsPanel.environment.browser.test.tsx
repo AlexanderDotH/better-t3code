@@ -6,6 +6,8 @@ import {
   ProviderInstanceId,
   type ProviderAuthState,
   type ServerProvider,
+  type ServerConfig,
+  type ManagedPolicySummary,
   type UnifiedSettings,
 } from "@t3tools/contracts";
 import { AsyncResult, type Atom } from "effect/reactivity";
@@ -18,6 +20,8 @@ import { act, render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   providers: null as unknown as Atom.Writable<ReadonlyArray<ServerProvider>>,
+  config: null as unknown as Atom.Writable<ServerConfig | null>,
+  managedPolicy: undefined as ManagedPolicySummary | undefined,
   providerAuthQuery: null as unknown,
   providerAuth: null as ProviderAuthState | null,
   settings: null as unknown as UnifiedSettings,
@@ -32,6 +36,7 @@ const state = vi.hoisted(() => ({
   uninstall: vi.fn(),
   acceptUrlAuth: vi.fn(),
   updateSettings: vi.fn(),
+  updateServerSettings: vi.fn(),
   updateModelPreferences: vi.fn(),
   toggleFavorite: vi.fn(),
   mutateProviderInstance: vi.fn(),
@@ -43,7 +48,8 @@ vi.mock(import("../../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const providers = Atom.make<ReadonlyArray<ServerProvider>>([]).pipe(Atom.keepAlive);
   state.providers = providers;
-  const config = Atom.make(null);
+  const config = Atom.make<ServerConfig | null>(null).pipe(Atom.keepAlive);
+  state.config = config;
   const providerAuth = Atom.make(null);
   state.providerAuthQuery = providerAuth;
   const commandLabels = {
@@ -51,6 +57,7 @@ vi.mock(import("../../state/server"), async (original) => {
     updateProvider: "update",
     uninstallAcpRegistryManagedBinary: "uninstall",
     acceptAcpRegistryUrlAuth: "accept-url-auth",
+    updateSettings: "update-settings",
   } as const;
   const labelled = Object.fromEntries(
     Object.entries(commandLabels).map(([key, label]) => [
@@ -78,6 +85,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       update: state.updateProvider,
       uninstall: state.uninstall,
       "accept-url-auth": state.acceptUrlAuth,
+      "update-settings": state.updateServerSettings,
     })[command.label ?? ""] ?? vi.fn()) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => {
@@ -131,6 +139,10 @@ vi.mock(import("../../state/session"), async (original) => {
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => []) as never,
+}));
+vi.mock(import("../../state/managedPolicy"), async (original) => ({
+  ...(await original()),
+  useManagedPolicy: () => state.managedPolicy,
 }));
 vi.mock(import("./settingsLayout"), async (original) => ({
   ...(await original()),
@@ -231,12 +243,14 @@ async function setup() {
   state.settings = DEFAULT_UNIFIED_SETTINGS;
   state.canManageProviders = true;
   state.canWriteSettings = true;
+  state.managedPolicy = undefined;
   state.searchTargetId = null;
   state.providerAuth = null;
   state.readEnvironmentIds = [];
   state.updateEnvironmentIds = [];
   state.mutationEnvironmentIds = [];
   state.updateSettings.mockReset();
+  state.updateServerSettings.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.updateModelPreferences.mockReset();
   state.toggleFavorite.mockReset();
   state.mutateProviderInstance.mockReset().mockResolvedValue(AsyncResult.success({}));
@@ -246,9 +260,43 @@ async function setup() {
   state.uninstall.mockReset().mockResolvedValue(AsyncResult.success({}));
   state.acceptUrlAuth.mockReset().mockResolvedValue(AsyncResult.success({ accepted: true }));
   await setProviders([]);
+  await act(async () => appAtomRegistry.set(state.config, null));
 }
 
 describe("EnvironmentProviderSettings routing", () => {
+  it("enables the legacy Cursor usage fallback on Darwin only by explicit permissioned choice", async () => {
+    await setup();
+    const config = {
+      environment: { platform: { os: "darwin" }, capabilities: {} },
+    } as ServerConfig;
+    await act(async () => appAtomRegistry.set(state.config, config));
+    await using screen = await render(panel());
+    const toggle = page.getByRole("switch", { name: "Cursor account usage" });
+    await expect.element(toggle).not.toBeChecked();
+    expect(state.updateServerSettings).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    await vi.waitFor(() =>
+      expect(state.updateServerSettings).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { patch: { cursorKeychainUsageEnabled: true } },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(state.refresh).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} }),
+    );
+    state.canManageProviders = false;
+    await screen.rerender(panel());
+    await expect.element(toggle).toBeDisabled();
+    state.canManageProviders = true;
+    await act(async () =>
+      appAtomRegistry.set(state.config, {
+        ...config,
+        environment: { ...config.environment, platform: { os: "linux" } },
+      } as ServerConfig),
+    );
+    await expect.element(toggle).not.toBeInTheDocument();
+  });
+
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);

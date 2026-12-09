@@ -7,7 +7,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 
 import { ConnectionStatusDot } from "../connection/ConnectionStatusDot";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export function DraftEnvironmentControl(props: {
   readonly label: string;

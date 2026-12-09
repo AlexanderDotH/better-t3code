@@ -15,8 +15,10 @@ import type {
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
+import { msg } from "gt-react";
 import { useRef, useState } from "react";
 import { waitForStartedServerThread } from "../components/ChatView.logic";
+import { m } from "../i18n/messages";
 import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { newThreadId } from "../lib/utils";
 import { threadEnvironment } from "../state/threads";
@@ -72,9 +74,10 @@ export function useThreadFork(input: {
       const defaultMode = settings.defaultThreadEnvMode;
       const status = await readStatus({
         environmentId: project.environmentId,
-        input: { cwd: project.workspaceRoot },
+        input: { cwd: project.workspaceRoot, omitResult: false },
       });
       if (status._tag === "Failure") throw squashAtomCommandFailure(status);
+      if ("omitted" in status.value) throw new Error("Could not read the project's git status.");
       const workspace = resolveForkWorkspaceSpec({
         defaultMode,
         isGitRepository: status.value.isRepo,
@@ -111,7 +114,7 @@ export function useThreadFork(input: {
       .catch((error) => {
         input.onError(
           thread.id,
-          error instanceof Error ? error.message : "Could not fork this chat.",
+          error instanceof Error ? error.message : m(msg("Could not fork this chat.")),
         );
       })
       .finally(() => {

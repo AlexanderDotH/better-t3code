@@ -2,9 +2,7 @@ import {
   AuthProvidersManageScope,
   type EnvironmentId,
   type ProviderConsumeResetCreditOutcome,
-  ProviderConsumeResetCreditInput,
   ServerProvider,
-  ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageProviderKind,
 } from "@t3tools/contracts";
@@ -41,7 +39,7 @@ import {
 import { Button } from "../ui/button";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { UsagePaceBar, UsagePaceTooltip } from "./UsagePaceDetails";
-import { formatResetsIn, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -329,51 +327,6 @@ export function ResetCreditDialog({
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
-  );
-}
-
-export function ResetCredits({
-  environmentId,
-  input,
-  credits,
-  now,
-}: {
-  readonly environmentId: EnvironmentId;
-  readonly input: ProviderConsumeResetCreditInput;
-  readonly credits: ServerProviderResetCredits;
-  readonly now: number;
-}) {
-  const { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem } =
-    useResetCredit(environmentId);
-  const gt = useGT();
-  const m = useMessages();
-  if (credits.availableCount === 0 && status === null) return null;
-  return (
-    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {resetCreditChoices(credits, input, now, false, m).map((choice) => (
-        <div key={choice.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="tabular-nums">{choice.summary}</span>
-          {choice.availableCount > 0 ? (
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={busy || !canManageProviders}
-              onClick={() => confirm(choice)}
-            >
-              {busy ? gt`Using…` : choice.actionLabel}
-            </Button>
-          ) : null}
-        </div>
-      ))}
-      {status ? <span className="text-foreground">{status}</span> : null}
-      <ResetCreditDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        choice={choice}
-        onConfirm={() => void redeem()}
-        disabled={!canManageProviders}
-      />
-    </div>
   );
 }
 

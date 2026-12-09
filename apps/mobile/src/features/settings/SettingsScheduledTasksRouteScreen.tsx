@@ -101,11 +101,7 @@ import {
   formatNextScheduledTaskRun,
   formatScheduledTaskInterval,
 } from "./scheduledTaskPresentation";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { ProjectSettingsSelect } from "./ProjectSettingsFields";
 import { WebhookSignatureSettings, WebhookDeliveriesSettings } from "./WebhookTaskSettings";
-import { useThreadShells } from "../../state/entities";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 type ScheduledTaskRoutes = {
   SettingsScheduledTaskNew: undefined;
@@ -621,8 +617,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
           navigation.dispatch(data.action);
         },
       },
-    ],
-    );
+    ]);
   });
   return (
     <SettingsScreen
@@ -915,7 +910,7 @@ function TaskForm({
       failure(gt`Could not save task`, result);
       return;
     }
-    setDraft({ ...draft, schedule: { ...draft.schedule, signatureSecret: "" } });
+    setDraft((current) => ({ ...current, schedule: { ...current.schedule, signatureSecret: "" } }));
     onSaved();
   };
 
@@ -1345,7 +1340,7 @@ function TaskForm({
                 schedule={draft.schedule}
                 hasSavedSecret={draft.task?.webhook?.hasSecret === true}
                 disabled={saving || !canOperate || environmentUnavailable}
-                onChange={(schedule) => setDraft({ ...draft, schedule })}
+                onChange={(schedule) => setDraft((current) => ({ ...current, schedule }))}
               />
               <FormField
                 label={gt`Skip requests older than (minutes)`}
@@ -1567,7 +1562,10 @@ function WebhookScheduleDetails({
           />
         </>
       )}
-      {task.schedule.type === "webhook" && task.schedule.signature ? (
+      {task?.schedule.type === "webhook" && task.webhook ? (
+        <WebhookDeliveriesSettings environmentId={environmentId} task={task} />
+      ) : null}
+      {task?.schedule.type === "webhook" && task.schedule.signature ? (
         <Text className="text-sm text-foreground-muted">
           <T>Signature check configured on desktop/web.</T>
         </Text>

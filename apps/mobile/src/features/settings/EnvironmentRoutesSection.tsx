@@ -44,11 +44,9 @@ import { environmentPresentations } from "../../state/presentation";
 import { environmentSession } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { connectionTone } from "../connection/connectionTone";
-import { accessScopeCopy } from "../connection/access-scope-copy";
 import { ListActionRow as SettingsActionRow } from "../../components/ui/ListActionRow";
 import { SettingsDragHandle } from "./components/SettingsDragHandle";
 import { SettingsSection } from "./components/SettingsSection";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const ICON_SIZE = Platform.OS === "android" ? 24 : 22;
 const REMOVE_SIZE = 20;
@@ -197,7 +195,7 @@ export function EnvironmentRoutesSection({
                   and have not been checked.
                 </T>
               </Text>
-              {AUTH_SCOPE_OPTIONS.map(({ scope }) => (
+              {AUTH_SCOPE_OPTIONS.map(({ scope, title }) => (
                 <Text key={scope} className="text-sm text-foreground">
                   {sessionGrantsScope(session, scope)
                     ? gt`${{ scope: messages(title) }}: Allowed`

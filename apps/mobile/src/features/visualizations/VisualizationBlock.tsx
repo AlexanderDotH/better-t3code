@@ -28,7 +28,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { shareLocalAttachment } from "../../lib/attachmentDownload";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { uuidv4 } from "../../lib/uuid";
-import { FONT_FAMILIES } from "../../lib/fontFamilies";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   VisualizationRuntime,
@@ -210,9 +209,9 @@ export function VisualizationBlock({
   isStreaming?: boolean;
   onAction?: (prompt: string) => void;
 }) {
-  const { themeAppearance, themeVariables, interfaceLanguage, chatVisualMode } =
+  const { themeAppearance, themeVariables, interfaceLanguage, chatVisualMode, fontFamilies } =
     useAppearancePreferences();
-  const fontFamily = FONT_FAMILIES.regular;
+  const fontFamily = fontFamilies.regular;
   const locale = interfaceLanguage.language === "de" ? "de" : "en";
   const labels = visualizationLabels(locale);
   const requestPreview = useVisualizationPreview();

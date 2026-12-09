@@ -1,4 +1,3 @@
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts";
 import { fileDisplayName } from "@t3tools/shared/path";
@@ -81,7 +80,6 @@ interface SettingsScopeMenuProps {
 }
 
 export function SettingsScopeSentence() {
-  const translate = useInterfaceTranslator().message;
   const scope = useOptionalSettingsScope();
   const pathname = useRenderedSettingsPathname();
   const { environments } = useEnvironments();

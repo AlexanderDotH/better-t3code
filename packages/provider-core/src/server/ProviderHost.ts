@@ -17,7 +17,7 @@ import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
 import type { ProviderCompatibilityLookup } from "./compatibility.ts";
-import type { ProviderCredentialError } from "./errors.ts";
+import type { ProviderCredentialError, ProviderMcpConfigurationError } from "./errors.ts";
 
 export interface ProviderHostPaths {
   readonly cwd: string;
@@ -61,6 +61,21 @@ export class ProviderHost extends Context.Service<
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
+    readonly mcpRuntime?: {
+      readonly registerAdapter: (
+        instanceId: ProviderInstanceId,
+        adapter: ProviderAdapterShape<Error>,
+      ) => Effect.Effect<void, never, Scope.Scope>;
+      readonly registerSession: (session: ProviderSession) => Effect.Effect<void>;
+      readonly endSession: (target: ProviderMcpRuntimeTarget) => Effect.Effect<void>;
+    };
+    readonly resolveMcpServers?: (input: {
+      readonly cwd: string;
+      readonly providerInstanceId: ProviderInstanceId;
+      readonly threadId?: ThreadId;
+      readonly projectId?: ProjectId;
+      readonly projectCwd?: string;
+    }) => Effect.Effect<ReadonlyArray<McpServerDefinition>, ProviderMcpConfigurationError>;
     readonly credentials: (
       namespace: string,
       bindingId: string,

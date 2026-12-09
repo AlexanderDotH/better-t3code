@@ -32,7 +32,7 @@ import { SettingsSwitchRow } from "../settings/components/SettingsSwitchRow";
 import { AccessSheet } from "./AccessSheet";
 import { ConnectionFormField } from "./ConnectionFormField";
 import { authAccess, authEnvironment } from "./access-state";
-import { accessScopeCopy } from "./access-scope-copy";
+import { useMessages } from "gt-react-native";
 import {
   pairingScopePreset,
   pairingScopesForSession,
@@ -46,6 +46,7 @@ export function AuthorizedClientsSection({
   readonly environmentId: EnvironmentId;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const messages = useMessages();
   const canRead = useEnvironmentScope(environmentId, AuthAccessReadScope);
   const canWrite = useAtomValue(authAccess.revokeClient.permissionAtom(environmentId));
   const config = useEnvironmentServerConfig(environmentId);
@@ -223,7 +224,7 @@ export function AuthorizedClientsSection({
             const option = AUTH_SCOPE_OPTIONS.find((option) => option.scope === scope);
             return (
               <AppText key={scope} className="text-foreground">
-                {option ? translator.message(accessScopeCopy[option.scope][0]) : scope}
+                {option ? messages(option.title) : scope}
               </AppText>
             );
           })}
@@ -238,6 +239,7 @@ function CreatePairingSheet(props: {
   readonly onClose: () => void;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const messages = useMessages();
   const session = useAtomValue(environmentSession.sessionStateValueAtom(props.environmentId));
   const canWrite = useAtomValue(authAccess.createPairing.permissionAtom(props.environmentId));
   const config = useEnvironmentServerConfig(props.environmentId);
@@ -377,12 +379,12 @@ function CreatePairingSheet(props: {
           <SettingsSection title={translator.message("mobile.access.permissions")}>
             {AUTH_SCOPE_OPTIONS.filter(
               ({ scope }) => pairingScopesForSession(session, [scope]).length > 0,
-            ).map(({ scope }) => (
+            ).map(({ scope, title, description }) => (
               <SettingsSwitchRow
                 key={scope}
                 icon="lock"
-                label={translator.message(accessScopeCopy[scope][0])}
-                subtitle={translator.message(accessScopeCopy[scope][1])}
+                label={messages(title)}
+                subtitle={messages(description)}
                 value={scopes.includes(scope)}
                 disabled={pending}
                 onValueChange={(enabled) =>

@@ -18,6 +18,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -32,6 +33,7 @@ import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import { resolveSettingsSecrets } from "../secrets/settingsSecretValue.ts";
 import * as Settings from "../serverSettings.ts";
 import { windowLimitsModel } from "../provider/claudeUsageLimits.ts";
+import * as UsagePaceHistory from "../provider/UsagePaceHistory.ts";
 import { makeCliproxyApi } from "./cliproxyApi.ts";
 
 const decodeHttpQuotaJson = Schema.decodeUnknownEffect(Schema.fromJsonString(HttpQuotaResponse));
@@ -174,6 +176,7 @@ export const make = Effect.gen(function* () {
   const settingsService = yield* Settings.ServerSettingsService;
   const secrets = yield* SecretResolver.SecretResolver;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
+  const usagePaceHistory = yield* Effect.serviceOption(UsagePaceHistory.UsagePaceHistory);
   const readManagementKey = Effect.fn("UsageLimitSources.readManagementKey")(function* (
     config: UsageLimitSourceConfig,
   ) {
@@ -254,7 +257,25 @@ export const make = Effect.gen(function* () {
     const { unreadProviders } = accounts.success;
     return {
       ...base,
-      accounts: accounts.success.accounts,
+      // Codex reports its own usage history; other accounts keep the history this server observed.
+      accounts: yield* Effect.forEach(accounts.success.accounts, (account) =>
+        account.driver === "codex" || Option.isNone(usagePaceHistory)
+          ? Effect.succeed(account)
+          : usagePaceHistory.value
+              .record({
+                key: JSON.stringify([
+                  "source",
+                  id,
+                  config.url,
+                  account.driver,
+                  account.id,
+                  account.email?.trim().toLowerCase(),
+                  account.workspaceId,
+                ]),
+                limits: account.usageLimits,
+              })
+              .pipe(Effect.map((usageLimits) => ({ ...account, usageLimits }))),
+      ),
       ...(unreadProviders.length > 0 ? { unreadProviders } : {}),
     };
   });
@@ -374,7 +395,7 @@ export const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(UsageLimitSources, make).pipe(
-  Layer.provide(SecretResolverLayer.layer),
+  Layer.provide([SecretResolverLayer.layer, UsagePaceHistory.layer]),
 );
 
 /** A hub returns a usage limit only when every account it routes the model to is spent. */

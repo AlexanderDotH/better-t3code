@@ -3,8 +3,9 @@ import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { useDeferredValue } from "react";
 import {
   deriveLatestContextWindowSnapshot,
+  keptProviderTurns,
   latestProviderTurnTokenUsage,
-} from "../lib/contextWindow";
+} from "@t3tools/client-runtime/state/context-window";
 import { summarizeThreadTokenUsage } from "@t3tools/client-runtime/thread-token-usage";
 
 export function useThreadTokenUsage(threadKey: string, projection: ThreadStructure | null) {
@@ -17,7 +18,7 @@ export function useThreadTokenUsage(threadKey: string, projection: ThreadStructu
       (thread) => thread.id === projectionForUsage.thread.activeProviderThreadId,
     ) ?? null;
   const liveUsage = latestProviderTurnTokenUsage(
-    projectionForUsage.providerTurns,
+    keptProviderTurns(projectionForUsage),
     projectionForUsage,
     providerThread,
   );

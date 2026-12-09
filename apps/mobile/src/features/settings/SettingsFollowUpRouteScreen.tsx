@@ -89,6 +89,7 @@ export function SettingsFollowUpRouteScreen() {
           }}
         />
       </SettingsSection>
+      <MobileClientPreferenceRows group="chat" />
     </ScrollView>
   );
 

@@ -62,7 +62,6 @@ export function resolveOpenRouterBootstrapModelPatch(input: {
     ...(isDefault
       ? {
           providers: {
-            ...input.settings.providers,
             openrouter: DEFAULT_SERVER_SETTINGS.providers.openrouter,
           },
         }

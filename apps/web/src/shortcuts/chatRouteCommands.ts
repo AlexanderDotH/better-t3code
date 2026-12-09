@@ -144,8 +144,14 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
+        // The classic sidebar already shows the context, so it starts in the current project.
+        const settings = getClientSettings();
+        const classicSidebarShown =
+          settings.legacySidebarEnabled &&
+          resolveBetterT3DeviceFeature(settings.betterT3Device, "chat.classicSidebar");
         const groups = readProjectGroups();
         if (
+          !classicSidebarShown &&
           !shouldCreateNewThreadInCurrentProject(
             false,
             groups.filter((group) => !group.archived).length,

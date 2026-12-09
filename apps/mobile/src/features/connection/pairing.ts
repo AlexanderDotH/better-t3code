@@ -1,3 +1,4 @@
+import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 import { readHostedPairingRequest, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -120,6 +121,8 @@ export function resolvePairingRouteIntent(
     shouldAutoConnect: isDevelopment && pairingUrl.length > 0 && autoConnectRequested,
   };
 }
+
+type PairingOnboardingStage = "validating" | "checking-host" | "validating-code" | "saving";
 
 const PAIRING_STAGE_LABELS = {
   validating: "Validating details...",

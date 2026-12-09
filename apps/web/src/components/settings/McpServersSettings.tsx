@@ -1,3 +1,5 @@
+import { msg, useMessages } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import type {
@@ -79,6 +81,9 @@ import {
 } from "./McpServersSettings.logic";
 import { requireSettingsEnvironment, resolveSettingsEnvironmentId } from "./settingsEnvironment";
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+
+const MCP_ENV_EXAMPLE = "GITHUB_TOKEN";
+const MCP_HEADER_EXAMPLE = "Authorization";
 
 const MCP_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const MCP_ENV_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
@@ -378,10 +383,10 @@ function validateDraft(input: {
   readonly projects: ReadonlyArray<ProjectOption>;
 }): string | null {
   const id = input.draft.id.trim() || normalizeServerId(input.draft.name);
-  if (!input.draft.name.trim()) return "Name is required.";
+  if (!input.draft.name.trim()) return m(msg("Name is required."));
   if (!MCP_ID_PATTERN.test(id))
-    return "Identifier must start with a letter and use letters, numbers, '_' or '-'.";
-  if (id.length > 96) return "Identifier must be 96 characters or less.";
+    return m(msg("Identifier must start with a letter and use letters, numbers, '_' or '-'."));
+  if (id.length > 96) return m(msg("Identifier must be 96 characters or less."));
   if ((input.mode === "create" || id !== input.originalId) && input.existingIds.has(id)) {
     return `MCP server '${id}' already exists.`;
   }
@@ -389,17 +394,17 @@ function validateDraft(input: {
     input.draft.providerRouting.mode === "selected" &&
     input.draft.providerRouting.instanceIds.length === 0
   ) {
-    return "Select at least one provider account, or enable this server for all accounts.";
+    return m(msg("Select at least one provider account, or enable this server for all accounts."));
   }
   if (input.draft.scope === "project" && !selectedProject(input.draft, input.projects)) {
-    return "Select a project.";
+    return m(msg("Select a project."));
   }
   if (input.draft.transport === "stdio") {
-    if (!input.draft.command.trim()) return "Command is required.";
+    if (!input.draft.command.trim()) return m(msg("Command is required."));
     return validateSecretEntries(input.draft.env, MCP_ENV_NAME_PATTERN, "Environment variable");
   }
   if (!MCP_HTTP_URL_PATTERN.test(input.draft.url.trim())) {
-    return "URL must start with http:// or https://.";
+    return m(msg("URL must start with http:// or https://."));
   }
   return validateSecretEntries(input.draft.headers, MCP_HEADER_NAME_PATTERN, "Header");
 }
@@ -445,9 +450,9 @@ function serverSecretCount(server: McpServerDefinition): number {
     : Object.keys(server.headers).length;
 }
 
-function scopeLabel(server: McpServerDefinition): string {
-  if (server.scope === "global") return "Global";
-  return server.projectCwd ?? server.projectId ?? "Project";
+function scopeLabel(server: McpServerDefinition, resolve: MessageResolver): string {
+  if (server.scope === "global") return resolve(msg("Global"));
+  return server.projectCwd ?? server.projectId ?? resolve(msg("Project"));
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -784,7 +789,7 @@ function McpServerEditorDialog(props: {
               <SecretEntriesEditor
                 label={translate("settings.mcp.editor.environment")}
                 entries={props.draft.env}
-                namePlaceholder="GITHUB_TOKEN"
+                namePlaceholder={MCP_ENV_EXAMPLE}
                 onChange={(env) => props.onDraftChange({ ...props.draft, env })}
               />
             </>
@@ -803,7 +808,7 @@ function McpServerEditorDialog(props: {
               <SecretEntriesEditor
                 label={translate("settings.mcp.editor.headers")}
                 entries={props.draft.headers}
-                namePlaceholder="Authorization"
+                namePlaceholder={MCP_HEADER_EXAMPLE}
                 onChange={(headers) => props.onDraftChange({ ...props.draft, headers })}
               />
             </>
@@ -1165,6 +1170,7 @@ export function McpServersSettingsPanel(props: {
   readonly onProviderChange?: (providerInstanceId: ProviderInstanceId) => void;
   readonly onBrowseStore?: () => void;
 }) {
+  const messages = useMessages();
   const translate = useInterfaceTranslator().message;
   const runRuntimeDetailsQuery = useAtomQueryRunner(
     agentSettingsEnvironment.mcp.runtimeServerDetailsQuery,
@@ -1226,6 +1232,7 @@ export function McpServersSettingsPanel(props: {
       };
     }),
     selectedServerConfig?.settings,
+    messages,
   );
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(
     props.search?.provider ?? null,
@@ -1449,7 +1456,7 @@ export function McpServersSettingsPanel(props: {
       readonly server: McpServerDefinition;
     }) => {
       const confirmed = await ensureLocalApi().dialogs.confirm(
-        `Delete MCP server '${input.server.name}'?`,
+        m(msg`Delete MCP server '${{ name: input.server.name }}'?`),
       );
       if (!confirmed) return null;
       return deleteServer({ environmentId: input.environmentId, input: { id: input.server.id } });
@@ -1579,15 +1586,15 @@ export function McpServersSettingsPanel(props: {
       importProviderRouting.mode === "selected" &&
       importProviderRouting.instanceIds.length === 0
     ) {
-      setImportError("Select at least one provider account for imported MCP servers.");
+      setImportError(m(msg("Select at least one provider account for imported MCP servers.")));
       return;
     }
     if (importScope === "project" && !selectedImportProject) {
-      setImportError("Select a project before importing.");
+      setImportError(m(msg("Select a project before importing.")));
       return;
     }
     if (importEnvironmentId === null) {
-      setImportError("No environment is available for this import.");
+      setImportError(m(msg("No environment is available for this import.")));
       return;
     }
     importMutation.mutate({
@@ -1679,7 +1686,7 @@ export function McpServersSettingsPanel(props: {
 
   const copyExportJson = () => {
     if (!navigator.clipboard?.writeText) {
-      setExportError("Clipboard copy is unavailable in this browser.");
+      setExportError(m(msg("Clipboard copy is unavailable in this browser.")));
       return;
     }
     void navigator.clipboard
@@ -1792,7 +1799,7 @@ export function McpServersSettingsPanel(props: {
           : false,
       globallyEnabled: server.enabled,
       globalScope: server.scope === "global",
-      scopeLabel: scopeLabel(server),
+      scopeLabel: scopeLabel(server, messages),
       transport: transportLabel(server.transport),
       summary: serverSummary(server),
       secretCount: serverSecretCount(server),
@@ -1815,15 +1822,19 @@ export function McpServersSettingsPanel(props: {
         detailsKey ? runtimeDetails.get(detailsKey) : undefined,
         detailsKey ? loadingRuntimeDetails.has(detailsKey) : false,
         authorizationAvailable,
+        messages,
       );
     }) ?? [];
-  const managementSummary = deriveMcpManagementSummary({
-    applicableConfiguredCount: configuredServerViews.filter(
-      (server) => server.globallyEnabled && server.enabledForProvider,
-    ).length,
-    runtimeSupported: runtimeApiSupported,
-    snapshot: runtimeState.snapshot,
-  });
+  const managementSummary = deriveMcpManagementSummary(
+    {
+      applicableConfiguredCount: configuredServerViews.filter(
+        (server) => server.globallyEnabled && server.enabledForProvider,
+      ).length,
+      runtimeSupported: runtimeApiSupported,
+      snapshot: runtimeState.snapshot,
+    },
+    messages,
+  );
   const selectedContextView = selectedRuntimeContext
     ? toMcpRuntimeContextView(selectedRuntimeContext)
     : undefined;

@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -342,7 +344,8 @@ export function VoiceInputSettings({
       input: { patch: { speechTranscription: { assemblyAi: { apiKey } } } },
     });
     if (result._tag === "Success") modelsQuery.refresh();
-    else toastManager.add({ type: "error", title: "Could not save AssemblyAI credentials" });
+    else
+      toastManager.add({ type: "error", title: m(msg("Could not save AssemblyAI credentials")) });
   };
 
   const persistVoiceOptions = useStableCallback(
@@ -564,7 +567,9 @@ export function VoiceInputSettings({
             resetAction={
               assemblyAiApiKeyConfigured ? (
                 <SettingResetButton
-                  label={translate("settings.voice.apiKey.title")}
+                  ariaLabel={translate("settings.common.resetAria", {
+                    label: translate("settings.voice.apiKey.title"),
+                  })}
                   disabled={disabled}
                   onClick={() => void persistAssemblyAiKey(EMPTY_SECRET_VALUE)}
                 />
@@ -600,7 +605,9 @@ export function VoiceInputSettings({
             resetAction={
               settings.voiceTranslationModelSelection !== null ? (
                 <SettingResetButton
-                  label={translate("settings.voice.model.resetLabel")}
+                  ariaLabel={translate("settings.common.resetAria", {
+                    label: translate("settings.voice.model.resetLabel"),
+                  })}
                   disabled={disabled}
                   onClick={() => updateSettings({ voiceTranslationModelSelection: null })}
                 />

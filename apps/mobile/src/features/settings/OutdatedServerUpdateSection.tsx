@@ -1,3 +1,5 @@
+import { useNavigation } from "@react-navigation/native";
+import { useErrorsAndWarningsSuppressed } from "../agent-awareness/notificationSuppression";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
@@ -32,6 +34,9 @@ export function OutdatedServerUpdateSection({
   readonly label: string;
 }) {
   const gt = useGT();
+  const translator = useMobileInterfaceTranslator();
+  const suppressed = useErrorsAndWarningsSuppressed();
+  const navigation = useNavigation();
   const messages = useMessages();
   const describe = useAtomCommand(describeOutdatedServer, { reportFailure: false });
   const update = useAtomCommand(updateOutdatedServer, { reportFailure: false });

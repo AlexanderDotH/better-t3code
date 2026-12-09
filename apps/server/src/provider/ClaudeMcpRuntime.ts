@@ -1,7 +1,7 @@
 import type { McpServerStatus } from "@anthropic-ai/claude-agent-sdk";
 import {
   McpRuntimeServerKey,
-  McpServerName,
+  LegacyMcpServerName as McpServerName,
   type McpRuntimeServer,
   type McpRuntimeTool,
   type McpServerId,

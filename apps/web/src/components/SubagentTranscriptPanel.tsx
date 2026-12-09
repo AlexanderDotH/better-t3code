@@ -13,6 +13,7 @@ import {
   MessageSquareIcon,
   WrenchIcon,
 } from "lucide-react";
+import { useMessages } from "gt-react";
 import { memo, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
@@ -67,6 +68,7 @@ export const SubagentTranscriptPanel = memo(function SubagentTranscriptPanel({
   onLoadOlderActivities,
 }: SubagentTranscriptPanelProps) {
   const translate = useInterfaceTranslator().message;
+  const m = useMessages();
   const entries = subagent ? deriveSubagentTranscriptEntries(subagent) : [];
   const name = subagent ? resolveSubagentDisplayName(subagent) : "";
   const renderEntry = (entry: SubagentTranscriptEntry) => (
@@ -130,7 +132,7 @@ export const SubagentTranscriptPanel = memo(function SubagentTranscriptPanel({
     );
   }
 
-  const status = resolveSubagentStatusPresentation(subagent);
+  const status = resolveSubagentStatusPresentation(subagent, m);
 
   return (
     <section
@@ -206,7 +208,8 @@ function SubagentTranscriptHeader({
   readonly status: SubagentStatusPresentation;
   readonly errorMessage: string | null;
 }) {
-  const metadata = resolveSubagentTranscriptMetadata(subagent);
+  const m = useMessages();
+  const metadata = resolveSubagentTranscriptMetadata(subagent, m);
 
   return (
     <header className="shrink-0 border-b border-border/60 bg-card/35 py-3 pr-12 pl-4">

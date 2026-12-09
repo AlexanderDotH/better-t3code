@@ -12,7 +12,11 @@ import {
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import type { RelayClientEnvironmentRecord, RelayHostRequest } from "@t3tools/contracts/relay";
+import type {
+  RelayClientEnvironmentRecord,
+  RelayHostRequest,
+  RelayT3ChatLinkResponse,
+} from "@t3tools/contracts/relay";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import * as Runtime from "../../lib/runtime";
@@ -98,4 +102,22 @@ export function useManagedRelayHostRequests() {
     if (accountId) managedRelayQueryManager.refreshHostRequests(appAtomRegistry, accountId);
   };
   return { ...snapshot, accountId, refresh };
+}
+
+const EMPTY_T3CHAT_ATOM = Atom.make(AsyncResult.initial<RelayT3ChatLinkResponse>());
+
+export function useManagedTunnelUsage() {
+  const environments = useManagedRelayEnvironments();
+  const result = useAtomValue(
+    environments.accountId
+      ? managedRelayQueryManager.t3ChatLinkAtom(environments.accountId)
+      : EMPTY_T3CHAT_ATOM,
+  );
+  const account = AsyncResult.getOrElse(result, () => null);
+  const limit = account === null ? null : managedTunnelCap(account).limit;
+  const used =
+    environments.data?.filter(
+      (environment) => environment.endpoint.providerKind === "cloudflare_tunnel",
+    ).length ?? null;
+  return { used, limit };
 }

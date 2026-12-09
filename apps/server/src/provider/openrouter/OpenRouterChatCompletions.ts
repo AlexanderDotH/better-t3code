@@ -167,10 +167,16 @@ const updateToolCalls = (
   if (deltas.length === 0) return previous;
   const next = new Map(previous);
   for (const delta of deltas) {
-    const existing = next.get(delta.index);
+    const index =
+      delta.index ??
+      (delta.id === undefined
+        ? undefined
+        : [...next.values()].find((entry) => entry.sourceId === delta.id)?.index);
+    if (index === undefined) continue;
+    const existing = next.get(index);
     const sourceId = delta.id ?? existing?.sourceId;
-    next.set(delta.index, {
-      index: delta.index,
+    next.set(index, {
+      index,
       ...(sourceId === undefined ? {} : { sourceId }),
       name: `${existing?.name ?? ""}${delta.function?.name ?? ""}`,
       arguments: `${existing?.arguments ?? ""}${delta.function?.arguments ?? ""}`,

@@ -5,20 +5,11 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import "react";
-import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
+import { render } from "../../../test/render";
 
 import { SettingsPageContainer, SettingsRow } from "./settingsLayout";
 import { validateSettingsScopeSearch } from "./settingsScope";
-
-let renderer: ReactTestRenderer | undefined;
-afterEach(async () => {
-  await act(async () => {
-    await renderer?.unmount();
-  });
-  vi.unstubAllGlobals();
-});
 
 it("keeps the project, machine, and checkout selected after scrolling to indexing", async () => {
   const root = createRootRoute();
@@ -41,26 +32,13 @@ it("keeps the project, machine, and checkout selected after scrolling to indexin
     }),
   });
   await router.load();
-  vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
-  const scroll = vi.fn();
-  const focus = vi.fn();
-  await act(async () => {
-    renderer = create(<RouterProvider router={router} />, {
-      createNodeMock: (element) =>
-        (element.props as { id?: string }).id === "project-indexing-enabled"
-          ? {
-              tagName: "DIV",
-              dataset: {},
-              scrollIntoView: scroll,
-              focus,
-              classList: { remove: vi.fn() },
-            }
-          : null,
-    });
+  // This test supplies the complete settings route and its history.
+  await using screen = await render(<RouterProvider router={router} />, { router: false });
+  await expect.element(screen.getByText("Enable indexing")).toBeVisible();
+  await vi.waitFor(() => {
+    expect(router.state.location.hash).toBe("");
+    expect(document.activeElement?.id).toBe("project-indexing-enabled");
   });
-  expect(scroll).toHaveBeenCalled();
-  expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-  expect(router.state.location.hash).toBe("");
   expect(router.state.location.search).toEqual({
     project: "repo-a",
     machine: "remote-b",

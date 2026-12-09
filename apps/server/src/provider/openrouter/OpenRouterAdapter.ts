@@ -438,7 +438,11 @@ export const makeOpenRouterAdapter = Effect.fn("makeOpenRouterAdapter")(function
         },
       };
     }),
-    prepareTurn: Effect.fn("OpenRouterAdapter.prepareTurn")(function* ({ input, session, mcpSession }) {
+    prepareTurn: Effect.fn("OpenRouterAdapter.prepareTurn")(function* ({
+      input,
+      session,
+      mcpSession,
+    }) {
       const catalog = yield* listModels("models/list");
       const requestedModel =
         input.modelSelection?.instanceId === instanceId

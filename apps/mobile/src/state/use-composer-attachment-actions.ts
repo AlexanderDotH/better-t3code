@@ -33,7 +33,6 @@ export function useComposerAttachmentActions(props: {
   readonly serverConfig: ServerConfig | null | undefined;
   readonly locked?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const reservedNames = useRef(new Map<string, Set<string>>());
   const capabilities = props.serverConfig?.environment.capabilities;
   const append = async (

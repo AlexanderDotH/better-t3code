@@ -126,9 +126,9 @@ import {
 import { Skeleton } from "../ui/skeleton";
 import { toastManager } from "../ui/toast";
 import { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { TimelineComposerSpacer } from "./TimelineComposerSpacer";
 import {
   CHAT_TIMELINE_ANCHOR_OFFSET,
-  resolveDisclosureScrollDelta,
   timelineContentOverflowsViewport,
   readTimelinePosition,
   type RememberedTimelinePosition,
@@ -263,7 +263,11 @@ function TimelineListFooter({
         {status === null ? null : (
           <div className="pointer-events-none absolute inset-x-0 top-0">{status}</div>
         )}
-        <div aria-hidden style={{ height: composerInset }} />
+        <TimelineComposerSpacer
+          height={composerInset}
+          transitionDurationMs={transitionDurationMs}
+          onHeightChange={onGrow ?? (() => {})}
+        />
         <div aria-hidden className="h-3 sm:h-4" />
       </div>
     </div>
@@ -672,48 +676,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
-  const disclosureControlRef = useRef<{
-    identity: string;
-    control: HTMLElement;
-    row: HTMLElement;
-    width: number;
-    height: number;
-    preserveViewport: boolean;
-  } | null>(null);
-  const revealExpandedDisclosure = useStableCallback(() => {
-    const disclosure = disclosureControlRef.current;
-    disclosureControlRef.current = null;
-    const list = listRef.current;
-    const viewport = list?.getScrollableNode();
-    if (
-      !disclosure ||
-      disclosure.identity !== listIdentityKey ||
-      !disclosure.control.isConnected ||
-      disclosure.preserveViewport ||
-      liveFollowEnabled ||
-      findActive ||
-      citationRequest !== null ||
-      restoringThreadPosition ||
-      !viewport
-    )
-      return;
-    const row = disclosure.row.getBoundingClientRect();
-    if (row.width === disclosure.width && row.height === disclosure.height) return;
-    const bounds = viewport.getBoundingClientRect();
-    const delta = resolveDisclosureScrollDelta({
-      viewportTop: bounds.top,
-      viewportBottom: bounds.bottom,
-      contentBottom: row.bottom,
-      controlTop: disclosure.control.getBoundingClientRect().top,
-      bottomInset: contentInsetEndAdjustment,
-    });
-    if (delta > 1)
-      void list?.scrollToOffset({
-        offset: viewport.scrollTop + delta,
-        animated: !prefersReducedMotion,
-      });
-  });
-
   const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
@@ -937,7 +899,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     revealedMessageId,
   });
   const rawRows = insertInlineReplyMessageRows(parentRows, inlineReplyEntries);
-  const rowMotion = useChatRowPresence(rawRows, listIdentityKey, presentationMotion, visibleExpandedRunIds);
+  const rowMotion = useChatRowPresence(
+    rawRows,
+    listIdentityKey,
+    presentationMotion,
+    visibleExpandedRunIds,
+  );
   const rows = useStableRows(rowMotion.rows, listIdentityKey);
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
@@ -1067,7 +1034,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
     enabled: presentationMotion,
     textMotion: characterStreamingMotion && !prefersReducedMotion,
     // Text that arrives while history loads or the reader is scrolled away is not new to them.
-    connected: presentationConnected && !historyControls?.loading && !inlineHistoryControls?.loading && liveFollowEnabled,
+    connected:
+      presentationConnected &&
+      !historyControls?.loading &&
+      !inlineHistoryControls?.loading &&
+      liveFollowEnabled,
     entries: timelineEntries,
     rows,
     viewport: timelineViewportElement,
@@ -1888,9 +1859,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           <div className="chat-content-lane">
             <TimelineSystemDivider
               label={translate("chat.timeline.forkedFrom")}
-              detail={forkSourceShell?.title ?? "another thread"}
+              detail={forkSourceShell?.title ?? gt`another thread`}
               icon={GitForkIcon}
-              actionLabel="Open source thread"
+              actionLabel={gt`Open source thread`}
               onAction={() => onOpenThread(forkSourceThreadId)}
             />
           </div>
@@ -2545,24 +2516,28 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
   return (
     <div
       className={cn(
-        isWorkLogRow || isSubagentGroup
-          ? undefined
-          : row.kind === "turn-fold" || row.kind === "working"
-            ? "pb-1.5"
-            : row.kind === "message" && row.groupedWithNext
-              ? "pb-1"
-              : (row.kind === "message" &&
-                    row.message.role === "assistant" &&
-                    !row.showAssistantMeta) ||
-                  row.kind === "worktree-setup" ||
-                  row.kind === "event" ||
-                  row.kind === "attempt-fold" ||
-                  row.kind === "html-render" ||
-                  row.kind === "sent-message" ||
-                  row.kind === "mcp-app" ||
-                  row.kind === "viewed-images"
-                ? "pb-2"
-                : "pb-4",
+        better
+          ? betterT3RowSpacing(row)
+          : chatVisualMode === "classic"
+            ? classicRowSpacing(row)
+            : isWorkLogRow || isSubagentGroup
+              ? undefined
+              : row.kind === "turn-fold" || row.kind === "working"
+                ? "pb-1.5"
+                : row.kind === "message" && row.groupedWithNext
+                  ? "pb-1"
+                  : (row.kind === "message" &&
+                        row.message.role === "assistant" &&
+                        !row.showAssistantMeta) ||
+                      row.kind === "worktree-setup" ||
+                      row.kind === "event" ||
+                      row.kind === "attempt-fold" ||
+                      row.kind === "html-render" ||
+                      row.kind === "sent-message" ||
+                      row.kind === "mcp-app" ||
+                      row.kind === "viewed-images"
+                    ? "pb-2"
+                    : "pb-4",
         (row.kind === "message" && row.message.role === "assistant") ||
           row.kind === "assistant-meta"
           ? "group/assistant"

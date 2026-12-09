@@ -191,8 +191,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const currentHash = useLocation({ select: (location) => location.hash });
   const activeCategory = useLocation({
     select: (location) =>
-      BETTER_T3_SETTINGS_CATEGORY_IDS.find((id) => id === (location.search as { category?: unknown }).category) ??
-      BETTER_T3_SETTINGS_CATEGORY_IDS[0],
+      BETTER_T3_SETTINGS_CATEGORY_IDS.find(
+        (id) => id === (location.search as { category?: unknown }).category,
+      ) ?? BETTER_T3_SETTINGS_CATEGORY_IDS[0],
   });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -505,13 +506,21 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       isActive={isActive}
                                       onClick={() => {
                                         void navigate({
-                                          to, search: (previous) => ({ ...previous, category }),
-                                          hash: "", replace: true, hashScrollIntoView: false,
+                                          to,
+                                          search: { category },
+                                          hash: "",
+                                          replace: true,
+                                          hashScrollIntoView: false,
                                         });
                                       }}
                                     >
                                       <Icon />
-                                      <span className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}>
+                                      <span
+                                        className={cn(
+                                          "truncate",
+                                          !compactSearchOpen && "max-md:sr-only",
+                                        )}
+                                      >
                                         {label}
                                       </span>
                                     </SidebarMenuButton>

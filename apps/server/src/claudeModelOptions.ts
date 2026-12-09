@@ -53,6 +53,7 @@ function compileClaudeGatewaySelection(
     effort,
     promptEffort: undefined,
     settings: {},
+    pinnedAlias: undefined,
     queryIdentity: JSON.stringify({ apiModelId, effort: effort ?? null, settings: {} }),
   };
 }

@@ -1,7 +1,7 @@
 import * as Cause from "effect/Cause";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   EnvironmentId,
   MessageId,
@@ -30,7 +30,10 @@ vi.mock("../../lib/uuid", () => ({ uuidv4: () => "fork-thread" }));
 vi.mock("../layout/workspace/useSelectWorkspaceDetail", () => ({
   useSelectWorkspaceDetail: () => fixture.select,
 }));
-vi.mock("./threadForkNavigation", () => ({ waitForThreadShellReady: async () => true }));
+vi.mock("./threadForkNavigation", () => ({
+  waitForThreadShell: async () => true,
+  watchShownPage: () => () => true,
+}));
 vi.mock("@t3tools/shared/projectSettings", () => ({
   resolveProjectSettings: () => ({ settings: fixture.settings }),
 }));
@@ -103,6 +106,7 @@ async function forkAction() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   fixture.supported = true;
   fixture.canOperate = true;
   fixture.draft = {};
@@ -116,6 +120,8 @@ beforeEach(() => {
   fixture.select.mockReset();
   fixture.alert.mockReset();
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("mobile fork at a boundary", () => {
   it("is offered only when the server and the session allow it", async () => {

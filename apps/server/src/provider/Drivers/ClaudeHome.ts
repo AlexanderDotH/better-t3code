@@ -38,11 +38,12 @@ export const makeClaudeEnvironment = Effect.fn("makeClaudeEnvironment")(function
   config: Pick<ClaudeSettings, "homePath">,
   baseEnv?: NodeJS.ProcessEnv,
 ): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+  const inheritedEnvironment = yield* HostProcess.Environment;
   const resolvedBaseEnv = {
-    ...(baseEnv ?? process.env),
+    ...(baseEnv ?? inheritedEnvironment),
     CLAUDE_CODE_MAX_OUTPUT_TOKENS:
       baseEnv?.CLAUDE_CODE_MAX_OUTPUT_TOKENS ??
-      process.env.CLAUDE_CODE_MAX_OUTPUT_TOKENS ??
+      inheritedEnvironment.CLAUDE_CODE_MAX_OUTPUT_TOKENS ??
       "128000",
   };
   const homePath = config.homePath.trim();

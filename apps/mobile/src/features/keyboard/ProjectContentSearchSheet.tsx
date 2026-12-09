@@ -1,10 +1,12 @@
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentRpcQueryAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AuthFilesystemReadScope, WS_METHODS, type ProjectContentMatch } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { useState } from "react";
-import { FlatList, Modal, Platform, Pressable, TextInput, View } from "react-native";
+import { LegendList } from "@legendapp/list/react-native";
+import { Modal, Platform, Pressable, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../components/ui/AppText";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -226,7 +228,10 @@ function ProjectContentSearchSheet(props: {
                 <AppText className="text-danger">{error}</AppText>
               ) : null}
             </View>
-            <FlatList
+            <LegendList
+              renderScrollComponent={NativeScrollView}
+              estimatedItemSize={68}
+              extraData={environmentId}
               data={pending || error ? [] : (search.data?.matches ?? [])}
               keyExtractor={(match) => `${match.path}:${match.lineNumber}`}
               keyboardShouldPersistTaps="handled"

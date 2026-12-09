@@ -42,8 +42,7 @@ it("resolves an annotation screenshot through its image context record", () => {
         [screenshotRecord.contextId, screenshotRecord],
       ]),
       userImages: [image],
-      previewImages: [],
-      annotationRecordIds: [annotation.contextId],
+      legacy: false,
     }),
   ).toBe(image);
 });
@@ -66,8 +65,7 @@ it("returns no annotation screenshot when its binding cannot be resolved", () =>
       },
       recordsById: new Map(),
       userImages: [],
-      previewImages: [],
-      annotationRecordIds: ["annotation-1"],
+      legacy: false,
     }),
   ).toBeNull();
 });

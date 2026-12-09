@@ -36,6 +36,17 @@ vi.mock("@react-navigation/native", () => ({
   usePreventRemove: () => {},
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("./WebhookTaskSettings", () => ({
+  WebhookSignatureSettings: () => null,
+  WebhookDeliveriesSettings: () => null,
+}));
+vi.mock("../../localization/useMobileInterfaceTranslator", async () => {
+  const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");
+  return {
+    useMobileInterfaceTranslator: () =>
+      createInterfaceTranslator({ language: "en", locale: "en-US" }),
+  };
+});
 vi.mock("@expo/ui/community/datetime-picker", () => ({
   DateTimePicker: (props: NonNullable<typeof mocks.timePicker>) => {
     mocks.timePicker = props;

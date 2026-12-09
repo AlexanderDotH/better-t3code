@@ -33,6 +33,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "./settingsLayout";
+import { chatWidthPresetSettingsPatch } from "./SettingsPanels.logic";
 import { useSearchableSetting } from "./settingsSearch";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
@@ -534,7 +535,6 @@ export function AppearanceSettingsPanel() {
         </AdvancedSettings>
       </SettingsSection>
 
-      <InterfaceLanguageSettings />
       <TypographySection />
     </SettingsPageContainer>
   );

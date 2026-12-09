@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import ReanimatedSwipeable, {
+  SwipeDirection,
   type SwipeableMethods,
 } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
@@ -49,7 +50,6 @@ import {
   buildCancelQueuedRunCommand,
   resolveThreadQueueRowControls,
 } from "./threadQueueControlPresentation";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const REMOVE_ACTION_WIDTH = 76;
 const THUMBNAIL_LIMIT = 3;
@@ -432,7 +432,6 @@ function QueueRowSwipeable(props: {
   readonly onRemove: () => void;
   readonly children: React.ReactNode;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const swipeableRef = useRef<SwipeableMethods | null>(null);
   const gt = useGT();
   const m = useMessages();
@@ -448,7 +447,7 @@ function QueueRowSwipeable(props: {
       containerStyle={{ backgroundColor: props.background, flex: 1 }}
       childrenContainerStyle={{ backgroundColor: props.background }}
       onSwipeableOpen={(direction) => {
-        if (direction !== "right") return;
+        if (direction !== SwipeDirection.RIGHT) return;
         swipeableRef.current?.close();
         props.onRemove();
       }}

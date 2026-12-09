@@ -257,7 +257,7 @@ function layerTest(input: {
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
   readonly createdWindowOptions?: Electron.BrowserWindowConstructorOptions[];
   readonly desktopSettings?: DesktopAppSettings.DesktopSettings;
-  readonly clientSettings?: Ref.Ref<ClientSettings>;
+  readonly clientSettings?: Effect.Effect<Option.Option<ClientSettings>>;
   readonly mainWindowBoundsUpdates?: DesktopAppSettings.DesktopWindowBounds[];
   readonly mainWindowMaximizedUpdates?: boolean[];
   readonly beforeMainWindowBoundsUpdate?: (
@@ -514,19 +514,43 @@ describe("DesktopWindow", () => {
           assert.isFalse(yield* desktopWindow.setRightPanelWindowExpansion(540, "right", 99));
           assert.deepEqual(fakeWindow.setBounds.mock.calls, []);
 
-          assert.isTrue(yield* desktopWindow.setRightPanelWindowExpansion(540, "right", 17));
+          assert.isTrue(
+            yield* desktopWindow.setRightPanelWindowExpansion(
+              540,
+              "right",
+              fakeWindow.window.webContents.id,
+            ),
+          );
           assert.deepEqual(fakeWindow.setBounds.mock.calls, [
             [{ x: 800, y: 80, width: 1120, height: 780 }, true],
           ]);
           yield* desktopWindow.flushMainWindowBounds;
           assert.deepEqual(mainWindowBoundsUpdates, [originalBounds]);
 
-          assert.isFalse(yield* desktopWindow.setRightPanelWindowExpansion(null, "right", 17));
+          assert.isFalse(
+            yield* desktopWindow.setRightPanelWindowExpansion(
+              null,
+              "right",
+              fakeWindow.window.webContents.id,
+            ),
+          );
           assert.deepEqual(fakeWindow.setBounds.mock.calls.at(-1), [originalBounds, true]);
 
-          assert.isTrue(yield* desktopWindow.setRightPanelWindowExpansion(540, "right", 17));
+          assert.isTrue(
+            yield* desktopWindow.setRightPanelWindowExpansion(
+              540,
+              "right",
+              fakeWindow.window.webContents.id,
+            ),
+          );
           fakeWindow.getBounds.mockReturnValue({ x: 830, y: 80, width: 1120, height: 780 });
-          assert.isFalse(yield* desktopWindow.setRightPanelWindowExpansion(null, "right", 17));
+          assert.isFalse(
+            yield* desktopWindow.setRightPanelWindowExpansion(
+              null,
+              "right",
+              fakeWindow.window.webContents.id,
+            ),
+          );
           assert.equal(fakeWindow.setBounds.mock.calls.length, 3);
         }).pipe(Effect.provide(layer));
       }),
@@ -544,9 +568,17 @@ describe("DesktopWindow", () => {
       yield* Effect.gen(function* () {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
-        yield* desktopWindow.setRightPanelWindowExpansion(540, "right", 17);
+        yield* desktopWindow.setRightPanelWindowExpansion(
+          540,
+          "right",
+          fakeWindow.window.webContents.id,
+        );
         fakeWindow.isFullScreen.mockReturnValue(true);
-        yield* desktopWindow.setRightPanelWindowExpansion(null, "right", 17);
+        yield* desktopWindow.setRightPanelWindowExpansion(
+          null,
+          "right",
+          fakeWindow.window.webContents.id,
+        );
         assert.equal(fakeWindow.setBounds.mock.calls.length, 1);
 
         fakeWindow.isFullScreen.mockReturnValue(false);
@@ -568,14 +600,32 @@ describe("DesktopWindow", () => {
       yield* Effect.gen(function* () {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
-        assert.isTrue(yield* desktopWindow.setRightPanelWindowExpansion(540, "right", 17));
-        assert.isTrue(yield* desktopWindow.setRightPanelWindowExpansion(540, "left", 17));
+        assert.isTrue(
+          yield* desktopWindow.setRightPanelWindowExpansion(
+            540,
+            "right",
+            fakeWindow.window.webContents.id,
+          ),
+        );
+        assert.isTrue(
+          yield* desktopWindow.setRightPanelWindowExpansion(
+            540,
+            "left",
+            fakeWindow.window.webContents.id,
+          ),
+        );
         assert.deepEqual(fakeWindow.setBounds.mock.calls, [
           [{ x: 600, y: 80, width: 1320, height: 780 }, true],
           [originalBounds, true],
           [{ x: 60, y: 80, width: 1540, height: 780 }, true],
         ]);
-        assert.isFalse(yield* desktopWindow.setRightPanelWindowExpansion(null, "left", 17));
+        assert.isFalse(
+          yield* desktopWindow.setRightPanelWindowExpansion(
+            null,
+            "left",
+            fakeWindow.window.webContents.id,
+          ),
+        );
         assert.deepEqual(fakeWindow.setBounds.mock.calls.at(-1), [originalBounds, true]);
       }).pipe(Effect.provide(layer));
     }),
@@ -1380,7 +1430,6 @@ describe("DesktopWindow", () => {
         yield* Effect.promise(() => Promise.resolve());
 
         assert.deepEqual(openedExternalUrls, ["https://example.com/docs"]);
-
       }).pipe(Effect.provide(layer));
     }),
   );

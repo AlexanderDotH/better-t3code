@@ -26,6 +26,19 @@ const REQUIRED_GRAMMAR_FILES = new Set(
   PROJECT_INDEX_SYNTAX_GRAMMARS.map((grammar) => `tree-sitter-${grammar}.wasm`),
 );
 
+export class ProjectIndexerStagingError extends Schema.TaggedError<ProjectIndexerStagingError>()(
+  "ProjectIndexerStagingError",
+  {
+    stageRoot: Schema.String,
+    operation: Schema.Literals(["prune runtime assets", "stage declarations"]),
+    cause: Schema.Defect(),
+  },
+) {
+  override get message(): string {
+    return `Could not ${this.operation} for the project indexer at ${this.stageRoot}.`;
+  }
+}
+
 function isWithinDirectory(root: string, filename: string): boolean {
   const relative = NodePath.relative(root, filename);
   return (

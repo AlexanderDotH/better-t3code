@@ -1,3 +1,18 @@
+import {
+  loadClaudeGatewayCatalog,
+  resolveClaudeGatewayDiscoveredModelProfile,
+  resolveClaudeGatewayModelProfile,
+  type ClaudeGatewayCatalog,
+} from "./ClaudeGatewayCatalog.ts";
+import type { ClaudeDiscoveredModel } from "./ClaudeDiscoveredModels.ts";
+import {
+  makeClaudeHomeSessionStore,
+  makeClaudeHistorySyncAdapter,
+} from "../history/ClaudeHistorySync.ts";
+import {
+  makeInstanceHistorySyncSource,
+  makeSupportedProviderHistorySync,
+} from "@t3tools/provider-core/server/ProviderHistorySync";
 import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
@@ -220,6 +235,8 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
+        resolveGatewayProfile: (model) =>
+          resolveClaudeGatewayModelProfile(currentGatewayCatalog, model),
       },
     ).pipe(
       Effect.mapError(
@@ -252,6 +269,13 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+          Effect.map((capabilities) => {
+            currentGatewayCatalog = enrichClaudeGatewayCatalogAliases(
+              gatewayCatalog,
+              capabilities.discoveredModels ?? [],
+            );
+            return { ...capabilities, gatewayCatalog: currentGatewayCatalog };
+          }),
           Effect.flatMap((capabilities) =>
             readOrganizationId.pipe(
               Effect.map((workspaceId) => ({

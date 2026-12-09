@@ -1,7 +1,4 @@
-import {
-  resolveProviderMcpServers,
-  toAcpMcpServers,
-} from "@t3tools/provider-core/server/mcpConfiguration";
+import { toAcpMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
 // @effect-diagnostics nodeBuiltinImport:off
 
 import {
@@ -1293,6 +1290,7 @@ export function acpMcpContext(
   const isRouted = (server: ResolvedMcpServer) =>
     server.transport.type === "http" && server.transport.url.startsWith(gatewayPrefix);
   const bridgedUserServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
+    ...toAcpMcpServers(session.tools?.legacyServers ?? []),
     ...acpUserMcpServers(
       sourceServers.filter((server) => !isRouted(server)),
       resolveCommand,
@@ -1351,6 +1349,7 @@ export function acpMcpContext(
     authorization: session.authorizationHeader,
     ...(bridgeToolExposure === undefined ? {} : { bridgeToolExposure }),
     processEnvironment: {
+      ...McpProviderSession.agentEnvironmentForSession(session),
       // The thread id every process the agent starts inherits, so a tool run
       // from its shell can find its T3 thread. Claude and Codex sessions set
       // the same variable (PortScanner.AGENT_THREAD_ENV; a string literal here
@@ -2695,6 +2694,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
   const { flavor, selfInvocation: self } = options;
+  const runtimePolicyByThread = new Map<ThreadId, ProviderAdapter.ProviderAdapterV2RuntimePolicy>();
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostPlatform = yield* HostProcess.Platform;
@@ -2725,7 +2725,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
         )
       : Effect.gen(function* () {
-          const session = yield* mcpSessions.read(threadId);
+          const configured = yield* mcpSessions.read(threadId);
+          const policy = runtimePolicyByThread.get(threadId);
+          const restrictServers =
+            policy?.interactionMode === "chat" ||
+            policy?.commandExecutionPolicy === "deny" ||
+            configured?.deepPlan?.phase === "review";
+          const session =
+            restrictServers && configured?.tools !== undefined
+              ? { ...configured, tools: { ...configured.tools, servers: [], legacyServers: [] } }
+              : configured;
           const commands = yield* resolveCommands(session);
           return acpMcpContext(
             session,
@@ -2814,7 +2823,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           readonly sessionId: string | null;
         }
         let pendingTerminalEnvironment: PendingTerminalEnvironment | null = {
-          environment: (yield* readTerminalMcpContext(input.threadId)).processEnvironment,
+          environment: (yield* readMcpContext(input.threadId)).processEnvironment,
           claimUnknownSession: input.initialNativeThreadId === undefined,
           sessionId: input.initialNativeThreadId ?? null,
         };
@@ -3769,6 +3778,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             );
           },
         );
+        const nativePolicy = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
+          policy.interactionMode === "chat"
+            ? {
+                ...policy,
+                runtimeMode: "approval-required" as const,
+                maxRuntimeMode: "approval-required" as const,
+              }
+            : policy;
+        let runtimeOpenedForChat = input.runtimePolicy.interactionMode === "chat";
         const makeRuntimeInput = (
           runtimeGeneration: number,
           agentRequests: Set<string>,
@@ -3778,11 +3796,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             handleRuntimeTerminationAtGeneration(runtimeGeneration),
         ): AcpAdapterV2RuntimeInput => {
           return {
-            cwd: input.runtimePolicy.cwd ?? process.cwd(),
-            runtimePolicy: input.runtimePolicy,
-            ...(input.runtimePolicy.workspace === undefined
+            cwd: latestRuntimePolicy.cwd ?? host.paths.cwd,
+            runtimePolicy: nativePolicy(latestRuntimePolicy),
+            ...(latestRuntimePolicy.workspace === undefined
               ? {}
-              : { extraRoots: input.runtimePolicy.workspace.extraRoots }),
+              : { extraRoots: latestRuntimePolicy.workspace.extraRoots }),
             mcpServers: mcpContext.servers,
             acpMcpServers: mcpContext.acpServers,
             httpMcpServers: mcpContext.httpServers,
@@ -9808,7 +9826,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   openAgentRequests = replacementAgentRequests;
                   yield* Ref.set(runtimeCallbackGeneration, replacementGeneration);
                   prepareTerminalEnvironment(
-                    yield* readTerminalMcpContext(threadId),
+                    yield* readMcpContext(threadId),
                     replacementExit.value.started.sessionId,
                   );
                   yield* wireAcpRuntimeTerminalHandlers(replacementExit.value.replacementRuntime);
@@ -9869,10 +9887,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             threadId: ThreadId | null,
             candidate: AcpSessionRuntime.AcpSessionRuntimeStartResult,
           ) {
-            rememberTerminalEnvironment(
-              candidate.sessionId,
-              yield* readTerminalMcpContext(threadId),
-            );
+            rememberTerminalEnvironment(candidate.sessionId, yield* readMcpContext(threadId));
             yield* Ref.set(runtimeRestartRequired, false);
             yield* reportStartupPhase(undefined);
             yield* Ref.set(activeSessionId, candidate.sessionId);
@@ -9953,7 +9968,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               });
               itemIdentityVersion = 2;
               yield* Ref.set(runtimeRestartRequired, false);
-              prepareClaimableTerminalEnvironment(yield* readTerminalMcpContext(input.threadId));
+              prepareClaimableTerminalEnvironment(yield* readMcpContext(input.threadId));
               return yield* startAcpRuntime(input.threadId);
             });
         yield* Ref.set(activeSessionId, started.sessionId);
@@ -10042,7 +10057,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const configureSession = Effect.fnUntraced(function* (
           startResult: AcpSessionRuntime.AcpSessionRuntimeStartResult,
           modelSelection: ModelSelection,
-          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+          turnPolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
           unsetOptionDefaults: NonNullable<ModelSelection["options"]> = [],
         ) {
           const runtimePolicy = nativePolicy(turnPolicy);
@@ -11570,7 +11585,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             // ACP process permissions and configured MCP servers are fixed at launch.
             if (runtimeOpenedForChat !== (turnInput.runtimePolicy.interactionMode === "chat")) {
-              if ((!canLoadSession && !canResumeSession) || (yield* hasPendingBackgroundWork)) {
+              if (
+                (!canLoadSession && !canResumeSession) ||
+                (yield* sessionHasPendingBackgroundWork)
+              ) {
                 return yield* new ProviderAdapter.ProviderAdapterProtocolError({
                   driver,
                   detail:
@@ -13287,7 +13305,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   yield* awaitRuntimeTeardown();
                   itemIdentityVersion = 2;
                   prepareTerminalEnvironment(
-                    yield* readTerminalMcpContext(rollbackInput.providerThread.appThreadId),
+                    yield* readMcpContext(rollbackInput.providerThread.appThreadId),
                   );
                   const replacement = yield* startFreshSession(
                     rollbackInput.providerThread.appThreadId,

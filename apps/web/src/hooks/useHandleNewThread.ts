@@ -5,6 +5,11 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import {
+  resolveProjectChatSettings,
+  type ResolvedProjectChatSettings,
+} from "@t3tools/client-runtime/project-chat-settings";
+import { getProviderInteractionMode } from "@t3tools/client-runtime/deep-planning";
+import {
   DEFAULT_SERVER_SETTINGS,
   type ScopedProjectRef,
   type T3ProjectFile,
@@ -374,10 +379,19 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
           });
         }
-        if (
-          !isDraftAlreadyOpen ||
-          !hasExplicitComposerModelSelection(getComposerDraft(emptyStoredDraftThread.draftId))
-        ) {
+        const storedDraftHasExplicitModelPick =
+          isDraftAlreadyOpen &&
+          hasExplicitComposerModelSelection(getComposerDraft(emptyStoredDraftThread.draftId)) &&
+          (!supportsProjectChatSettings || preserveOpenProjectSettings);
+        const rememberedChatSettings = readProjectChatSettings();
+        if (rememberedChatSettings) {
+          applyProjectChatSettings(
+            emptyStoredDraftThread.draftId,
+            rememberedChatSettings,
+            storedDraftHasExplicitModelPick,
+            preserveOpenProjectSettings,
+          );
+        } else if (!storedDraftHasExplicitModelPick) {
           applyStickyState(emptyStoredDraftThread.draftId);
           const modelSelectionOverride = resolveModelSelectionOverride(
             emptyStoredDraftThread.draftId,

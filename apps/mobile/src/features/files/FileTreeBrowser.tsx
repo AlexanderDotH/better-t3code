@@ -19,7 +19,6 @@ import {
   type FileTreeNode,
   type VisibleFileTreeNode,
 } from "./fileTree";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const fileTreeCache = new WeakMap<ReadonlyArray<ProjectEntry>, ReadonlyArray<FileTreeNode>>();
 const OPTIMISTIC_SELECTION_TIMEOUT_MS = 1_000;
@@ -123,7 +122,6 @@ export function FileTreeBrowser(props: {
   readonly onRefresh: () => void;
   readonly onSelectFile: (path: string) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { expandedPaths, setExpandedPaths } = props;
   const gt = useGT();
   const [pendingSelection, setPendingSelection] = useState<{

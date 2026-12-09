@@ -1,4 +1,5 @@
-import type { McpServerDefinition, ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderMcpInventoryServer } from "./ProviderMcpInventory.ts";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -32,7 +33,7 @@ export interface CodexMcpRuntimeBinding {
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   readonly client: CodexAppServerClient["Service"];
   readonly isRunning: Effect.Effect<boolean>;
-  readonly configuredServers: ReadonlyArray<McpServerDefinition>;
+  readonly configuredServers: ReadonlyArray<ProviderMcpInventoryServer>;
   readonly builtInExpected: boolean;
   readonly createdAt: DateTime.Utc;
 }

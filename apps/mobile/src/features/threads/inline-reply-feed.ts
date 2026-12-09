@@ -4,7 +4,8 @@ import type {
   OrchestrationV2MessageReply,
   ThreadId,
 } from "@t3tools/contracts";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
+import type { ThreadFeedRow } from "./pending-thread-feed";
 import type { ThreadMessageJump } from "./threadMessageJump";
 
 const inlineEntries = new WeakMap<ThreadFeedEntry, ThreadFeedEntry>();
@@ -61,12 +62,20 @@ export function findMessageJumpEntry(
 export function mergeReplyFeed(
   parent: ReadonlyArray<ThreadFeedEntry>,
   replies: ReadonlyArray<ThreadFeedEntry> | undefined,
-): ReadonlyArray<ThreadFeedEntry> {
+): ReadonlyArray<ThreadFeedEntry>;
+export function mergeReplyFeed(
+  parent: ReadonlyArray<ThreadFeedRow>,
+  replies: ReadonlyArray<ThreadFeedEntry> | undefined,
+): ReadonlyArray<ThreadFeedRow>;
+export function mergeReplyFeed(
+  parent: ReadonlyArray<ThreadFeedRow>,
+  replies: ReadonlyArray<ThreadFeedEntry> | undefined,
+): ReadonlyArray<ThreadFeedRow> {
   if (!replies?.length) return parent;
-  const merged: ThreadFeedEntry[] = [];
+  const merged: ThreadFeedRow[] = [];
   let replyIndex = 0;
-  let above: ThreadFeedEntry | undefined;
-  const append = (entry: ThreadFeedEntry, shown = entry) => {
+  let above: ThreadFeedRow | undefined;
+  const append = (entry: ThreadFeedRow, shown = entry) => {
     merged.push(shown);
     above = entry;
   };

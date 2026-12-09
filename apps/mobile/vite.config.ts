@@ -53,10 +53,23 @@ const reactTests = [
   "src/features/threads/ThreadScreenHost.test.tsx",
   "src/features/threads/useThreadListV2.test.tsx",
   "src/features/home/home-route-visibility.test.tsx",
+  "src/features/home/home-list-options.test.tsx",
+  "src/state/use-selected-thread-git-state.test.tsx",
   "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
   "src/features/devices/device-stream.browser.test.ts",
   "src/features/keyboard/keyboardControllerState.test.tsx",
   "src/widgets/SubscriptionUsageCoordinator.test.tsx",
+  "src/features/settings/BetterT3FeaturePreview.test.tsx",
+  "src/features/settings/ContextWindowMeterSettingsPreview.test.tsx",
+  "src/state/use-thread-message-replies.test.tsx",
+  "src/features/threads/use-thread-fork-action.test.tsx",
+  "src/features/threads/use-thread-retry-action.test.tsx",
+  "src/features/threads/use-chat-presentation-motion.test.tsx",
+  "src/features/threads/ResponseMetricsDetails.test.tsx",
+  "src/features/threads/DeepPlanChecklist.visibility.test.tsx",
+  "src/features/threads/ChatPresentationMotion.test.tsx",
+  "src/features/threads/ChangedFilesSummary.test.tsx",
+  "src/features/settings/appearance/sections/ChatVisualsAppearanceSection.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;

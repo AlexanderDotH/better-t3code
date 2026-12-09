@@ -1,4 +1,7 @@
-import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
+import {
+  extractVoiceFileContext,
+  reconcileVoiceFileReferences,
+} from "@t3tools/shared/voiceFileContext";
 import type { VoiceFileReference } from "@t3tools/contracts";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
@@ -163,14 +166,15 @@ export function recallableComposerPrompt(
 export function recallComposerMessage(
   message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
   attachmentChips: ReadonlyMap<string, string> = new Map(),
-): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
+): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions" | "voiceFileReferences"> {
+  const voice = extractVoiceFileContext(message.text);
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
   const prompt = restoreTrailingTokenSpace(
     replaceComposerContextReferences(
       recallableComposerPrompt(
-        message.text,
+        voice.text,
         new Set([
           ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
           ...attachmentChips.keys(),
@@ -184,8 +188,10 @@ export function recallComposerMessage(
   const referenced = new Set<string>(
     collectComposerContextReferences(prompt).map((reference) => reference.contextId),
   );
+  const voiceFileReferences = reconcileVoiceFileReferences(prompt, voice.references);
   return {
     prompt,
+    ...(voiceFileReferences.length > 0 ? { voiceFileReferences } : {}),
     mentions: {
       threadContexts: threadRecords.filter((record) => referenced.has(record.contextId)),
       environmentContexts: environmentRecords.filter((record) => referenced.has(record.contextId)),
@@ -201,9 +207,10 @@ export function buildComposerPromptHistoryEntries(
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
-    const { prompt, mentions } = recallComposerMessage(message);
+    const recalled = recallComposerMessage(message);
+    const { prompt } = recalled;
     if (prompt.length === 0) continue;
-    const entry = { id: message.id, prompt, mentions };
+    const entry = { id: message.id, ...recalled };
     const previous = entries[entries.length - 1];
     if (previous && previous.prompt === prompt) {
       entries[entries.length - 1] = entry;
@@ -219,6 +226,7 @@ function recall(entry: ComposerPromptHistoryEntry): ComposerPromptHistoryStep {
     position: { entryId: entry.id, recalled: entry.prompt },
     prompt: entry.prompt,
     mentions: entry.mentions,
+    ...(entry.voiceFileReferences ? { voiceFileReferences: entry.voiceFileReferences } : {}),
   };
 }
 

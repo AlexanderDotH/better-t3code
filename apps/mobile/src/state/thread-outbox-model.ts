@@ -27,13 +27,13 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import {
+  resolveThreadOutboxDeliveryAction as resolveSharedOutboxDeliveryAction,
   shouldRetryThreadOutboxDelivery,
   type ThreadOutboxDeliveryAction,
 } from "@t3tools/client-runtime/state/thread-outbox";
 import * as Schema from "effect/Schema";
 
 export {
-  resolveThreadOutboxDeliveryAction,
   shouldRetryThreadOutboxDelivery,
   threadOutboxRetryDelayMs,
   type ThreadOutboxDeliveryAction,
@@ -200,6 +200,20 @@ export function encodeQueuedThreadMessage(message: QueuedThreadMessage): unknown
   return encodeStoredQueuedThreadMessage({
     schemaVersion: THREAD_OUTBOX_SCHEMA_VERSION,
     ...message,
+  });
+}
+
+export function resolveThreadOutboxDeliveryAction(
+  input: Parameters<typeof resolveSharedOutboxDeliveryAction>[0] & {
+    readonly deepPlanning?: boolean;
+    readonly threadHasTurn?: boolean;
+  },
+): ThreadOutboxDeliveryAction {
+  // Deep Plan creates its owner before the first turn. Retry by command ID if it died between the two.
+  const awaitingFirstTurn = input.isCreation && input.deepPlanning && input.threadHasTurn === false;
+  return resolveSharedOutboxDeliveryAction({
+    ...input,
+    threadExists: input.threadExists && !awaitingFirstTurn,
   });
 }
 

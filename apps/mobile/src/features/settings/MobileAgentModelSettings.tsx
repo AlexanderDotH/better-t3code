@@ -35,7 +35,7 @@ export function MobileAgentModelSettings(props: {
     <>
       <ModelSelectionSetting
         config={props.config}
-        icon="sparkles"
+        icon="brain"
         label={translator.message("mobile.agents.defaultModel")}
         purpose="agent"
         selection={settings.defaultModelSelection}
@@ -50,7 +50,7 @@ export function MobileAgentModelSettings(props: {
       />
       <ModelSelectionSetting
         config={props.config}
-        icon="sparkles"
+        icon="brain"
         label={translator.message("mobile.agents.fallbackModel")}
         purpose="agent"
         selection={settings.fallbackModelSelection}
@@ -92,7 +92,7 @@ export function MobileAgentModelSettings(props: {
       />
       <ModelSelectionSetting
         config={props.config}
-        icon="sparkles"
+        icon="brain"
         label={translator.message("mobile.settings.agents.fetchWorkers")}
         defaultLabel={translator.message("mobile.settings.agents.automatic")}
         purpose="text-generation"
@@ -138,7 +138,7 @@ export function MobileAgentModelSettings(props: {
       {props.config.environment.capabilities.deepPlanning?.version === 2 ? (
         <ModelSelectionSetting
           config={props.config}
-          icon="sparkles"
+          icon="brain"
           label={translator.message("betterT3.agent.deepPlanReviewModel.label")}
           purpose="agent"
           selection={settings.deepPlanReviewModelSelection}

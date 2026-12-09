@@ -191,42 +191,54 @@ export function ComposerPermissionsSection(props: {
   );
 }
 
-export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(props: {
-  children?: React.ReactNode;
-  compact: boolean;
-  canOperateThread: boolean;
-  isPreparingWorktree: boolean;
-  pendingAction: {
-    questionIndex: number;
-    isLastQuestion: boolean;
-    canAdvance: boolean;
-    isResponding: boolean;
-    isComplete: boolean;
-  } | null;
-  isRunning: boolean;
-  canInterrupt: boolean;
-  runId: string | null;
-  followUpBehavior: "queue" | "steer";
-  canSteer: boolean;
-  alternateShortcutLabel: string | null;
-  voiceInputActive?: boolean;
-  isSendBusy: boolean;
-  isSendHeld?: boolean;
-  sendDisabledReason: string | null;
-  isEnvironmentUnavailable: boolean;
-  hasSendableContent: boolean;
-  canResume: boolean;
-  preserveComposerFocusOnPointerDown?: boolean;
-  isEditingQueuedMessage: boolean;
-  onSubmitMessage: React.MouseEventHandler<HTMLButtonElement>;
-  onResume: () => void;
-  onPreviousPendingQuestion: () => void;
-  onInterrupt: () => void;
-  compactBeforeSendTokens: number | null;
-  hideCompactToggle: boolean;
-  keepFullHistory: boolean;
-  onToggleKeepFullHistory: () => void;
-}) {
+export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryActions(
+  props: {
+    children?: React.ReactNode;
+    compact: boolean;
+    canOperateThread: boolean;
+    isPreparingWorktree: boolean;
+    pendingAction: {
+      questionIndex: number;
+      isLastQuestion: boolean;
+      canAdvance: boolean;
+      isResponding: boolean;
+      isComplete: boolean;
+    } | null;
+    isRunning: boolean;
+    canInterrupt: boolean;
+    runId: string | null;
+    followUpBehavior: "queue" | "steer";
+    canSteer: boolean;
+    alternateShortcutLabel: string | null;
+    voiceInputActive?: boolean;
+    isSendBusy: boolean;
+    isSendHeld?: boolean;
+    sendDisabledReason: string | null;
+    isEnvironmentUnavailable: boolean;
+    hasSendableContent: boolean;
+    canResume: boolean;
+    preserveComposerFocusOnPointerDown?: boolean;
+    isEditingQueuedMessage: boolean;
+    onSubmitMessage: React.MouseEventHandler<HTMLButtonElement>;
+    onResume: () => void;
+    onPreviousPendingQuestion: () => void;
+    onInterrupt: () => void;
+    compactBeforeSendTokens: number | null;
+    hideCompactToggle: boolean;
+    keepFullHistory: boolean;
+    onToggleKeepFullHistory: () => void;
+  } & Pick<
+    React.ComponentProps<typeof ComposerPrimaryActions>,
+    | "promptHasText"
+    | "showPlanFollowUpPrompt"
+    | "showPlanImplementationActions"
+    | "planImplementationSuggestion"
+    | "planParallelismReviewStatus"
+    | "planTone"
+    | "onImplementPlan"
+    | "onImplementPlanInNewThread"
+  >,
+) {
   return (
     <>
       <ComposerPrimaryActions
@@ -240,6 +252,14 @@ export const ComposerFooterPrimaryActions = memo(function ComposerFooterPrimaryA
         canSteer={props.canSteer}
         alternateShortcutLabel={props.alternateShortcutLabel}
         voiceInputActive={props.voiceInputActive ?? false}
+        promptHasText={props.promptHasText}
+        showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
+        showPlanImplementationActions={props.showPlanImplementationActions}
+        planImplementationSuggestion={props.planImplementationSuggestion}
+        planParallelismReviewStatus={props.planParallelismReviewStatus}
+        planTone={props.planTone}
+        onImplementPlan={props.onImplementPlan}
+        onImplementPlanInNewThread={props.onImplementPlanInNewThread}
         isSendBusy={props.isSendBusy}
         isSendHeld={props.isSendHeld ?? false}
         sendDisabledReason={props.sendDisabledReason}

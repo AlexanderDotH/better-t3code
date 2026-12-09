@@ -134,3 +134,24 @@ describe("T3 device instructions", () => {
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });
+
+describe("T3 1Password instructions", () => {
+  it("gather every credential with one prepare before the work, and give Claude the load line", () => {
+    for (const intent of [
+      "Before you start a task",
+      '`action: "prepare"`',
+      "before `request_secret`",
+      "Prepare only what the task needs",
+      "Scripts that read `op://` references get prepared items from T3 through `T3_VAULT_URL`",
+    ]) {
+      assert.include(T3_CODE_VAULT_TOOL_INSTRUCTIONS, intent);
+    }
+    assert.notInclude(T3_CODE_VAULT_TOOL_INSTRUCTIONS, "ToolSearch");
+    const loadLine =
+      " Load them with ToolSearch `select:mcp__t3-code__t3_vault_search,mcp__t3-code__t3_vault_use`.";
+    assert.equal(
+      T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH.replace(loadLine, ""),
+      T3_CODE_VAULT_TOOL_INSTRUCTIONS,
+    );
+  });
+});

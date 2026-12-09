@@ -111,7 +111,6 @@ it.layer(NodeServices.layer)("native MCP configuration discovery", (it) => {
         ["codex", ".codex/config.toml", '[mcp_servers.docs]\ncommand = "docs"'],
         ["claudeAgent", ".claude.json", '{"mcpServers":{"docs":{"url":"https://example.com"}}}'],
         ["cursor", ".cursor/mcp.json", '{"mcpServers":{"docs":{"command":"docs"}}}'],
-        ["grok", ".grok/config.toml", '[mcp_servers.docs]\nurl = "https://example.com"'],
         [
           "opencode",
           ".config/opencode/opencode.jsonc",
@@ -142,6 +141,32 @@ it.layer(NodeServices.layer)("native MCP configuration discovery", (it) => {
         );
         assert.equal(discovered[0]?.configPath, path.join(homeDir, relativePath));
       }
+    }),
+  );
+
+  it.effect("does not advertise the retired Grok ACP instance's direct configuration", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const homeDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-mcp-native-" });
+      yield* writeFile(
+        path.join(homeDir, ".grok/config.toml"),
+        '[mcp_servers.docs]\nurl = "https://example.com"',
+      );
+      const provider = {
+        instanceId: ProviderInstanceId.make("grok"),
+        driver: ProviderDriverKind.make("grok"),
+      };
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          [provider.instanceId]: { driver: provider.driver, enabled: true, config: {} },
+        },
+      };
+      assert.deepEqual(
+        yield* discoverNativeMcpServers({ provider, settings, homeDir, environment: {} }),
+        [],
+      );
     }),
   );
 

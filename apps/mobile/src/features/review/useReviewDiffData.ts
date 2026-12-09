@@ -149,6 +149,7 @@ export function useReviewDiffData(input: {
   readonly environmentId: EnvironmentId | undefined;
   readonly cwd: string | null;
   readonly selectedSection: ReviewSectionItem | null;
+  readonly ignoreWhitespace: boolean;
   readonly draftMessage: string;
   readonly draftContext: OrchestrationMessageContext | undefined;
   /** Shows one folder of a turn's patch; `folders` lists every folder, NUL-separated. */
@@ -184,7 +185,14 @@ export function useReviewDiffData(input: {
   );
   const registry = useContext(RegistryContext);
   const { environmentId, cwd } = input;
-  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
+  const scope = JSON.stringify([
+    environmentId,
+    cwd,
+    lazySource?.kind,
+    source?.baseRef,
+    source?.kind === "commit" ? source.headRef : null,
+    input.ignoreWhitespace,
+  ]);
   const hideTestFilesPreference = useHideTestFilesPreference();
   const { hideTestFiles } = hideTestFilesPreference;
   const lazyFiles = lazySource?.files;
@@ -211,12 +219,19 @@ export function useReviewDiffData(input: {
                   input: {
                     cacheKey: scope,
                     // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: lazySource.kind },
+                    preview:
+                      lazySource.kind === "commit"
+                        ? {
+                            cwd,
+                            commitSha: lazySource.headRef ?? undefined,
+                            ignoreWhitespace: input.ignoreWhitespace,
+                          }
+                        : { cwd, sourceKind: lazySource.kind },
                     request: {
                       cwd,
                       ignoreWhitespace: input.ignoreWhitespace,
-                      ...(source?.kind === "commit" && source.headRef
-                        ? { commitSha: source.headRef }
+                      ...(lazySource.kind === "commit" && lazySource.headRef
+                        ? { commitSha: lazySource.headRef }
                         : {}),
                       ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
                       ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
@@ -231,7 +246,7 @@ export function useReviewDiffData(input: {
                 })
               : null,
           ),
-    [environmentId, cwd, lazySource, indices, scope, input.ignoreWhitespace, source],
+    [environmentId, cwd, lazySource, indices, scope, input.ignoreWhitespace],
   );
   const parsedQuery = useMemo(
     () =>

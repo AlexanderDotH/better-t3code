@@ -162,7 +162,6 @@ import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { WorkflowRunsAbout } from "../workflows/WorkflowRunsAbout";
 
 function usePullRequestActivityRows(params: PullRequestParams, filter: ActivityFilter) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const messages = useMessages();
   const result = useEnvironmentQuery(composerPullRequests.activity(requestTarget(params)));
@@ -230,7 +229,6 @@ function PullRequestIdentity(props: {
   readonly pr: PullRequestDetail | PullRequestListEntry | PullRequestSummary;
   readonly params: PullRequestParams;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { pr } = props;
   const gt = useGT();
   const messages = useMessages();
@@ -320,7 +318,6 @@ function PullRequestLabels(props: {
   readonly pr: PullRequestDetail;
   readonly params: PullRequestParams;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   const connected = usePullRequestConnected(props.params.environmentId);
@@ -1034,7 +1031,6 @@ type PullRequestFileRouteProps = StaticScreenProps<
 >;
 
 export function PullRequestFileRouteScreen(props: PullRequestFileRouteProps) {
-  const translator = useMobileInterfaceTranslator();
   const navigation =
     useNavigation<NativeStackNavigationProp<ReactNavigation.RootParamList, "PullRequestFile">>();
   const ready = usePullRequestDiffEntry(navigation);
@@ -1139,6 +1135,19 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   const [rangeAnchorId, setRangeAnchorId] = useState<string | null>(null);
   const selectedRow = data.rows.find((row) => row.id === selectedRowId);
   const selectedFile = data.files.find((file) => file.id === selectedRow?.fileId);
+  const supportsRangeComments = detail.data?.capabilities.review.rangeComment === true;
+  const commentSelection = useMemo(
+    () =>
+      selectedRowId
+        ? buildReviewCommentRange(
+            data.rows,
+            rangeAnchorId ?? selectedRowId,
+            selectedRowId,
+            supportsRangeComments,
+          )
+        : null,
+    [data.rows, supportsRangeComments, rangeAnchorId, selectedRowId],
+  );
   const { draftId: replacingDraftId, resetOnReload } = reviewDraftReplacement(
     reviewDraft.draft,
     reviewDraft.ready ? diffHead.sha : null,
@@ -1458,20 +1467,24 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
         <View className="flex-row flex-wrap items-center gap-2 px-4 py-2">
           <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
             {rangeAnchorId && commentSelection
-              ? reviewPositionLabel(commentSelection.position, commentSelection.startPosition)
-              : translator.message("mobile.pulls.comment.rangeHint")}
+              ? reviewPositionLabel(
+                  commentSelection.position,
+                  messages,
+                  commentSelection.startPosition,
+                )
+              : gt`Select a line or range to add a comment.`}
           </Text>
           {rangeAnchorId ? (
             <>
               <Button
                 tone="text"
                 disabled={!commentSelection}
-                label={translator.message("mobile.ui.addReviewComment")}
+                label={gt`Add review comment`}
                 onPress={() => commentOnLine()}
               />
               <Button
                 tone="text"
-                label={translator.message("mobile.settings.projects.settings.cancel")}
+                label={gt`Cancel`}
                 onPress={() => {
                   setRangeAnchorId(null);
                   setSelectedRowId(null);

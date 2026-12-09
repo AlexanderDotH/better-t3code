@@ -1,16 +1,19 @@
 import { assert, it } from "@effect/vitest";
 import { KnowledgeGraphScopeId, type KnowledgeGraphScopeV1 } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeKnowledgeGraphWatcherMultiplexer } from "./KnowledgeGraphWatcherMultiplexer.ts";
 
-class SyntheticWatcherFailure extends Data.TaggedError("SyntheticWatcherFailure")<{}> {}
+class SyntheticWatcherFailure extends Schema.TaggedError<SyntheticWatcherFailure>()(
+  "SyntheticWatcherFailure",
+  {},
+) {}
 
 function scope(scopeId: string, root: string): KnowledgeGraphScopeV1 {
   return {

@@ -1,4 +1,3 @@
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { msg } from "gt-react-native";
 

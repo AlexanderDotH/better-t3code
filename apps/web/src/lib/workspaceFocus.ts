@@ -297,7 +297,6 @@ export function createWorkspaceFocusController(doc: Document) {
   // returns to a remounted control, else its area, or the composer for a finished timeline prompt.
   const recover = (event: FocusEvent) => {
     const lost = event.target;
-    if (lost === keyboardFocusedArea) clearKeyboardFocus();
     if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
     const dialog = lost.closest<HTMLElement>(DIALOG_SELECTOR);
     const areaName = workspaceArea(lost)?.dataset.workspaceArea;
@@ -386,17 +385,7 @@ export function createWorkspaceFocusController(doc: Document) {
     deadline = window.setTimeout(cancelRequest, 2000);
     schedule();
   };
-  const onUserInput = (event: Event) => {
-    if (event instanceof KeyboardEvent) {
-      if (
-        !event.altKey &&
-        !event.ctrlKey &&
-        !event.metaKey &&
-        AREA_NAVIGATION_KEYS.has(event.key)
-      ) {
-        showKeyboardFocus();
-      }
-    } else clearKeyboardFocus();
+  const onUserInput = () => {
     if (cancelOnInput) cancelRequest();
   };
   const onPointerDown = () => {
@@ -405,15 +394,11 @@ export function createWorkspaceFocusController(doc: Document) {
   };
   doc.addEventListener("pointerdown", onPointerDown, true);
   doc.addEventListener("keydown", onUserInput, true);
-  doc.addEventListener("wheel", clearKeyboardFocus, { capture: true, passive: true });
-  doc.defaultView?.addEventListener("blur", clearKeyboardFocus);
 
   return {
     move: (direction: 1 | -1, fromArea?: string, closingPalette = false) => {
       cancelRequest();
-      const moved = move(direction, fromArea, closingPalette);
-      if (moved) showKeyboardFocus();
-      return moved;
+      return move(direction, fromArea, closingPalette);
     },
     focus,
     request,
@@ -424,8 +409,6 @@ export function createWorkspaceFocusController(doc: Document) {
       doc.removeEventListener("focusout", recover);
       doc.removeEventListener("pointerdown", onPointerDown, true);
       doc.removeEventListener("keydown", onUserInput, true);
-      doc.removeEventListener("wheel", clearKeyboardFocus, true);
-      doc.defaultView?.removeEventListener("blur", clearKeyboardFocus);
     },
   };
 }

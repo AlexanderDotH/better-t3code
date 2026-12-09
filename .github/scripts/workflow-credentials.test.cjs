@@ -135,7 +135,15 @@ test("every fork preview job that reads a secret or runs the PR's code waits in 
     assert.match(jobSteps[0], /^name: Confirm the PR is still open\n/, name);
     assert.ok(jobSteps.findIndex((step) => /secrets\.|actions\/checkout/.test(step)) > 0, name);
   }
-  assert.match(gated.preview, /^ {4}if: needs\.request\.outputs\.sha != ''$/m);
+  const previewCondition = /^ {4}if: >-\n((?: {6}.+\n)+)/m
+    .exec(gated.preview)?.[1]
+    .trim()
+    .replace(/\s+/g, " ");
+  assert.equal(
+    previewCondition,
+    "(github.repository == 'pingdotgg/t3code' || vars.T3_ENABLE_PRODUCTION_AUTOMATION == 'true')" +
+      " && (needs.request.outputs.sha != '')",
+  );
   assert.doesNotMatch(comment, /secrets\.|^ +ref: |github\.event\.pull_request\.head/m);
 });
 

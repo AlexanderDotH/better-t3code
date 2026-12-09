@@ -16,6 +16,7 @@ import { visualizationLabels } from "@t3tools/client-runtime/visualizations/labe
 import { visualizationPreviewCacheKey } from "@t3tools/client-runtime/visualizations/appearance";
 import { readVisualizationSvgDimensions } from "@t3tools/client-runtime/visualizations/sizing";
 import { prepareVisualizationSvgExport } from "@t3tools/client-runtime/visualizations/export";
+import { useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import {
   CodeIcon,
@@ -30,7 +31,7 @@ import {
   ZoomOutIcon,
 } from "lucide-react";
 import { useInterfaceLanguage } from "~/interfaceLanguageSync";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { namedClipboardTarget, writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { Button } from "../ui/button";
 import { Dialog, DialogClose, DialogDescription, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -85,7 +86,7 @@ function reportExportFailure(cause: unknown, labels: Labels) {
 
 async function copySource(source: string, labels: Labels) {
   try {
-    const copied = await writeTextToClipboard(source, "diagram source");
+    const copied = await writeTextToClipboard(source, namedClipboardTarget("diagram source"));
     toastManager.add(
       copied
         ? { type: "success", title: labels.copied }
@@ -552,6 +553,7 @@ function VisualizationContent({
   theme: Theme;
   onAction?: ((prompt: string) => void) | undefined;
 }) {
+  const gt = useGT();
   const { language } = useInterfaceLanguage();
   const locale = language === "de" ? "de" : "en";
   const labels = visualizationLabels(locale);
@@ -564,7 +566,7 @@ function VisualizationContent({
     try {
       return { document: parseVisualization(format, source) };
     } catch (cause) {
-      return { error: cause instanceof Error ? cause.message : "Invalid diagram." };
+      return { error: cause instanceof Error ? cause.message : gt`Invalid diagram.` };
     }
   })();
   const request = createRenderRequest(format, source, theme, false, appearance);

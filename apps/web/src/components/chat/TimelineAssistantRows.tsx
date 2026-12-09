@@ -1,3 +1,4 @@
+import { checkpointFileTotals } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { useUiStateStore } from "~/uiStateStore";
 import { useProject, useThreadShell } from "../../state/entities";
 import { useFileContextMenuHandler } from "../../fileContextMenu";
@@ -16,7 +17,6 @@ import { ChatSizeMotion } from "./ChatSizeMotion";
 import { MessageAudioAttachments } from "./MessageAudioAttachments";
 import { ForkMessageButton } from "./TimelineMessageActions";
 import { ResponseMetricsDetails } from "./ResponseMetricsDetails";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
   clearReadAloudHover,
@@ -65,76 +65,88 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     ctx.editingMessage?.messageId === row.message.id ? ctx.editingMessage.content : null;
   const isStreaming = Boolean(row.message.streaming);
   const audioAttachments = (row.message.attachments ?? []).filter(isAudioAttachment);
-  const liveMetrics = Boolean(isStreaming && row.message.runId && ctx.responseMetrics?.has(row.message.runId));
+  const liveMetrics = Boolean(
+    isStreaming && row.message.runId && ctx.responseMetrics?.has(row.message.runId),
+  );
   const readAloudId = `${ctx.routeThreadKey}:${row.message.id}`;
   const messageText =
-    !isStreaming && !audioAttachments.length && !row.suppressEmptyResponse && text.trim().length === 0
+    !isStreaming &&
+    !audioAttachments.length &&
+    !row.suppressEmptyResponse &&
+    text.trim().length === 0
       ? gt`(empty response)`
       : text;
 
-  if (!better && editor === null && !ctx.onReplyMessage && !ctx.editAvailable &&
-    !row.message.replyTo && !row.reasoningGroup && audioAttachments.length === 0)
+  if (
+    !better &&
+    editor === null &&
+    !ctx.onReplyMessage &&
+    !ctx.editAvailable &&
+    !row.message.replyTo &&
+    !row.reasoningGroup &&
+    audioAttachments.length === 0
+  )
     return (
-    <>
-      <div className="relative min-w-0 px-1 py-0.5">
-        <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
-        <div
-          data-thread-find-text="true"
-          ref={readAloudHighlightRoot(readAloudId)}
-          onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
-          onMouseLeave={() => clearReadAloudHover(readAloudId)}
-          onClick={(event) => {
-            const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-            if (reading)
-              void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
-          }}
-        >
-          <AssistantCitationSource
-            messageId={row.message.id}
-            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-            itemKey={row.id}
-            request={ctx.citationRequest}
-            listRef={ctx.listRef}
+      <>
+        <div className="relative min-w-0 px-1 py-0.5">
+          <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+          <div
+            data-thread-find-text="true"
+            ref={readAloudHighlightRoot(readAloudId)}
+            onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+            onMouseLeave={() => clearReadAloudHover(readAloudId)}
+            onClick={(event) => {
+              const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
+              if (reading)
+                void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+            }}
           >
-            <ChatMarkdown
-              text={messageText}
-              renderInsights
-              previewMarkdownFences
-              cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                  : []
-              }
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-            />
-          </AssistantCitationSource>
-        </div>
-        {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
-          <div className="mt-1.5 flex">
-            <AssistantStatusBadge status="interrupted" />
+            <AssistantCitationSource
+              messageId={row.message.id}
+              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+              itemKey={row.id}
+              request={ctx.citationRequest}
+              listRef={ctx.listRef}
+            >
+              <ChatMarkdown
+                text={messageText}
+                renderInsights
+                previewMarkdownFences
+                cwd={ctx.markdownCwd}
+                agentDirectories={() =>
+                  ctx.threadRef && row.projectedItem
+                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                    : []
+                }
+                threadRef={ctx.threadRef ?? undefined}
+                isStreaming={Boolean(row.message.streaming)}
+                streamingId={row.message.id}
+                lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
+                skills={ctx.skills}
+                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                onRunShellCommand={ctx.onRunShellCommand}
+                onImageExpand={ctx.onImageExpand}
+              />
+            </AssistantCitationSource>
           </div>
-        ) : null}
-        {row.showAssistantMeta ? (
-          <AssistantMessageMeta
-            className="mt-1.5"
-            projectedItem={row.projectedItem}
-            message={row.message}
-            showCopyButton={row.showAssistantCopyButton}
-            copyStreaming={row.assistantCopyStreaming}
-          />
-        ) : null}
-      </div>
-    </>
-  );
+          {!row.showAssistantMeta && row.projectedItem?.item.status === "interrupted" ? (
+            <div className="mt-1.5 flex">
+              <AssistantStatusBadge status="interrupted" />
+            </div>
+          ) : null}
+          {row.showAssistantMeta ? (
+            <AssistantMessageMeta
+              className="mt-1.5"
+              projectedItem={row.projectedItem}
+              message={row.message}
+              showCopyButton={row.showAssistantCopyButton}
+              copyStreaming={row.assistantCopyStreaming}
+            />
+          ) : null}
+        </div>
+      </>
+    );
   const meta =
     row.showAssistantMeta || liveMetrics ? (
       <AssistantMessageMeta
@@ -203,7 +215,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             onMouseLeave={() => clearReadAloudHover(readAloudId)}
             onClick={(event) => {
               const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
-              if (reading) void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
+              if (reading)
+                void reading.then(() => toastReadAloudError(readAloudId, gt`Could not read aloud`));
             }}
           >
             <AssistantCitationSource
@@ -547,7 +560,8 @@ export function ProposedPlanTimelineRow({
   row: Extract<TimelineRow, { kind: "proposed-plan" }>;
 }) {
   const ctx = use(TimelineRowCtx);
-  const forkFromPlan = useInterfaceTranslator().message("chat.fork.fromPlan");
+  const gt = useGT();
+  const forkFromPlan = gt`Fork from this plan`;
   const deepPlanReview = ctx.deepPlanReview;
   const reviewedPlan =
     deepPlanReview &&
@@ -556,21 +570,47 @@ export function ProposedPlanTimelineRow({
 
   return (
     <div className="min-w-0 px-1 py-0.5">
-      <ProposedPlanCard
-        planMarkdown={row.proposedPlan.planMarkdown}
-        environmentId={ctx.activeThreadEnvironmentId}
-        threadRef={ctx.threadRef ?? undefined}
-        cwd={ctx.markdownCwd}
-        workspaceRoot={ctx.workspaceRoot}
-        findActive={ctx.findActive}
-        citationSource={{
-          messageId: MessageId.make(row.id),
-          ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
-          itemKey: row.id,
-          request: ctx.citationRequest,
-          listRef: ctx.listRef,
-        }}
-      />
+      {reviewedPlan ? (
+        deepPlanReview.content
+      ) : (
+        <ProposedPlanCard
+          actions={
+            ctx.onForkBoundary ? (
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={forkFromPlan}
+                    disabled={ctx.forkAvailable === false || ctx.forkPendingBoundary != null}
+                    onClick={() =>
+                      ctx.onForkBoundary?.({ kind: "proposed-plan", planId: row.proposedPlan.id })
+                    }
+                  />
+                }
+                label={forkFromPlan}
+                side="top"
+              >
+                <GitForkIcon />
+              </SharedTooltipTrigger>
+            ) : undefined
+          }
+          variant={row.proposedPlan.deepPlan ? "deep-plan" : "plan"}
+          planMarkdown={row.proposedPlan.planMarkdown}
+          environmentId={ctx.activeThreadEnvironmentId}
+          threadRef={ctx.threadRef ?? undefined}
+          cwd={ctx.markdownCwd}
+          workspaceRoot={ctx.workspaceRoot}
+          findActive={ctx.findActive}
+          citationSource={{
+            messageId: MessageId.make(row.id),
+            ...(ctx.threadRef ? { threadRef: ctx.threadRef } : {}),
+            itemKey: row.id,
+            request: ctx.citationRequest,
+            listRef: ctx.listRef,
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -664,11 +704,6 @@ function AssistantChangedFilesSectionInner({
   onOpenTurnDiff: (runId: RunId, filePath?: string) => void;
 }) {
   const ctx = use(TimelineRowCtx);
-  const totals = turnSummary.filesTotal ?? {
-    count: checkpointFiles.length,
-    additions: checkpointFiles.reduce((sum, file) => sum + file.additions, 0),
-    deletions: checkpointFiles.reduce((sum, file) => sum + file.deletions, 0),
-  };
   const persistedExpanded = useUiStateStore(
     (store) => store.threadChangedFilesExpandedById[routeThreadKey]?.[turnSummary.runId],
   );
@@ -694,7 +729,7 @@ function AssistantChangedFilesSectionInner({
     <ChangedFilesCard
       runId={turnSummary.runId}
       files={checkpointFiles}
-      totals={totals}
+      totals={checkpointFileTotals(turnSummary)}
       {...(ctx.chatVisualMode === "better-t3"
         ? {
             compactPresentation: {
@@ -728,10 +763,7 @@ function AssistantChangedFilesSectionInner({
             environmentId: ctx.activeThreadEnvironmentId,
             filePath,
             workspaceRoot: ctx.workspaceRoot,
-            repositoryRoot:
-              thread?.worktreePath == null
-                ? activeProject?.workspaceRoot
-                : undefined,
+            repositoryRoot: thread?.worktreePath == null ? activeProject?.workspaceRoot : undefined,
           },
           event,
         )

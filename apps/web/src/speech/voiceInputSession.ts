@@ -32,7 +32,10 @@ import {
 } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCleanupGrant } from "./voiceConsent";
-import { createAssemblyAiVoiceInputPlatform, type AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
+import {
+  createAssemblyAiVoiceInputPlatform,
+  type AssemblyAiVoiceInput,
+} from "./assemblyAiVoiceInput";
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";
 
@@ -82,6 +85,7 @@ export type VoiceInputSessionActivity = {
 
 type SessionKey = {
   readonly assemblyAi: boolean;
+  readonly assemblyAiEnvironmentId?: EnvironmentId | undefined;
   /** Null is Apple Speech, which transcribes on this Mac without an environment. */
   readonly prepared: PreparedConnection | null;
   readonly grantId: string;
@@ -194,17 +198,19 @@ export class VoiceInputSession {
           },
         })
       : null;
-    const platform = assemblyAi ?? (key.prepared
-      ? createBrowserVoiceInputPlatform({
-          ...platformInput,
-          prepared: key.prepared,
-          cloudProvider: key.cloudProvider,
-          cloudModel: key.cloudModel,
-          onText: (preview) => {
-            if (!this.disposed) this.publishActivity({ ...this.activity, preview });
-          },
-        })
-      : createAppleSpeechVoiceInputPlatform(platformInput));
+    const platform =
+      assemblyAi ??
+      (key.prepared
+        ? createBrowserVoiceInputPlatform({
+            ...platformInput,
+            prepared: key.prepared,
+            cloudProvider: key.cloudProvider,
+            cloudModel: key.cloudModel,
+            onText: (preview) => {
+              if (!this.disposed) this.publishActivity({ ...this.activity, preview });
+            },
+          })
+        : createAppleSpeechVoiceInputPlatform(platformInput));
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
       transcript,
       options,
@@ -412,6 +418,7 @@ export function hasActiveVoiceInput(ownerKey: string): boolean {
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (
     session.key.assemblyAi === key.assemblyAi &&
+    session.key.assemblyAiEnvironmentId === key.assemblyAiEnvironmentId &&
     session.key.prepared === key.prepared &&
     session.key.grantId === key.grantId &&
     session.key.cloudProvider === key.cloudProvider &&
@@ -453,7 +460,11 @@ function retainVoiceInputSession(key: SessionKey): () => void {
       sessions.set(session, count);
       return;
     }
-    if (key.assemblyAi && session.getSnapshot().target?.persistent && voiceInputBlocksSubmission(session.state)) {
+    if (
+      key.assemblyAi &&
+      session.getSnapshot().target?.persistent &&
+      voiceInputBlocksSubmission(session.state)
+    ) {
       sessions.set(session, 0);
       return;
     }
@@ -469,22 +480,39 @@ function subscribeRegistry(listener: () => void): () => void {
 /** Holds the destination's shared session while mounted; null until it is retained. */
 export function useRetainedVoiceInputSession(input: {
   readonly assemblyAi?: boolean | undefined;
+  readonly assemblyAiEnvironmentId?: EnvironmentId | undefined;
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
   readonly onDevice?: boolean | undefined;
   readonly cloudProvider?: CloudSpeechProvider | undefined;
   readonly cloudModel?: CloudSpeechModelId | undefined;
 }): VoiceInputSession | null {
-  const { grantId, cloudProvider, cloudModel, assemblyAi = false } = input;
+  const { grantId, cloudProvider, cloudModel, assemblyAi = false, assemblyAiEnvironmentId } = input;
   const prepared = input.onDevice || assemblyAi ? null : input.prepared;
   const ready = (assemblyAi || input.onDevice === true || prepared !== null) && grantId !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
   useEffect(() => {
     if (!ready || !grantId || typeof navigator === "undefined") return;
-    return retainVoiceInputSession({ assemblyAi, prepared, grantId, cloudProvider, cloudModel });
-  }, [ready, assemblyAi, prepared, grantId, cloudProvider, cloudModel]);
+    return retainVoiceInputSession({
+      assemblyAi,
+      assemblyAiEnvironmentId,
+      prepared,
+      grantId,
+      cloudProvider,
+      cloudModel,
+    });
+  }, [ready, assemblyAi, assemblyAiEnvironmentId, prepared, grantId, cloudProvider, cloudModel]);
   return useSyncExternalStore(subscribeRegistry, () =>
-    ready && grantId ? findSession({ assemblyAi, prepared, grantId, cloudProvider, cloudModel }) : null,
+    ready && grantId
+      ? findSession({
+          assemblyAi,
+          assemblyAiEnvironmentId,
+          prepared,
+          grantId,
+          cloudProvider,
+          cloudModel,
+        })
+      : null,
   );
 }
 

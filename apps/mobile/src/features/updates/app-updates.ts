@@ -11,7 +11,6 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 import { m } from "../../i18n/messages";
 

@@ -147,6 +147,7 @@ vi.mock("../threads/HtmlRenderWebView", () => ({ HtmlRenderWebView: () => null }
 vi.mock("../settings/appearance/AppearancePreferencesProvider", () => ({
   useAppearancePreferences: () => ({
     appearance: { codeWordBreak: false },
+    interfaceLanguage: { language: "en", locale: "en-US" },
     themeVariables: { "--color-icon": "#000000" },
     setCodeWordBreak: () => {},
   }),

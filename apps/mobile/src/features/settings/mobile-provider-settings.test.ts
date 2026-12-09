@@ -34,7 +34,7 @@ describe("mobile provider settings", () => {
       claudeAgent: ["binaryPath", "homePath", "autoCompactWindow", "idleCompaction", "launchArgs"],
       cursor: ["binaryPath", "apiEndpoint"],
       opencode: ["binaryPath", "serverUrl", "serverPassword"],
-      antigravity: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"],
+      antigravity: ["authMethod", "binaryPath"],
       acpRegistry: ["source", "agentId", "commandPath", "authMethodId"],
       pi: ["binaryPath", "launchArgs"],
       muse: ["binaryPath"],
@@ -63,6 +63,27 @@ describe("mobile provider settings", () => {
         "customModels",
       ]);
     }
+  });
+
+  it("exposes Antigravity credentials only for the selected auth method", () => {
+    const definition = mobileProviderSettingsDefinition(ProviderDriverKind.make("antigravity"))!;
+    const authFields = (authMethod: string) =>
+      deriveProviderSettingsFields(definition, { value: { authMethod } }).map((field) => field.key);
+    expect(authFields("oauth-personal")).toEqual(["authMethod", "binaryPath"]);
+    expect(authFields("oauth-business")).toEqual([
+      "authMethod",
+      "gcpProject",
+      "gcpLocation",
+      "binaryPath",
+    ]);
+    expect(authFields("gemini-api-key")).toEqual(["authMethod", "apiKey", "binaryPath"]);
+    expect(authFields("agent-platform")).toEqual([
+      "authMethod",
+      "apiKey",
+      "gcpProject",
+      "gcpLocation",
+      "binaryPath",
+    ]);
   });
 
   it("keeps model-backed fields disabled until a catalog is present", () => {

@@ -38,6 +38,7 @@ import { appAtomRegistry } from "../state/atom-registry";
 import { queuedEditAttachmentIds } from "../state/queued-run-edit";
 import { enrichedModelDetails, enrichedModelReference } from "../lib/enrichedLinkPresentation";
 import { useModelMentions } from "../state/model-mentions";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../persistence/mobile-preferences";
 import { mobilePreferencesAtom } from "../state/preferences";
 import { useOpenThreadLink } from "../features/threads/useOpenThreadLink";
 import { useLinkedEnvironments } from "../state/peerLinks";

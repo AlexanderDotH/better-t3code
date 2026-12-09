@@ -1,4 +1,6 @@
-import { useOpenComposerChat } from "../../hooks/useOpenComposerChat";
+import type { PlanImplementationStrategy } from "@t3tools/client-runtime/plan-implementation";
+import type { LatestProposedPlanState } from "./proposedPlanSelection";
+import { usePlanFollowUpSend, useImplementPlanInNewThread } from "./useProposedPlanSend";
 import type { ComposerSendView } from "./chatViewSend";
 import * as Equal from "effect/Equal";
 import { msg } from "gt-react";
@@ -9,7 +11,6 @@ import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   prepareComposerSend,
-  preparedComposerTurnRequest,
   shouldImproveComposerPrompt,
   composerFetchMode,
   type ComposerSendPreparationInput,
@@ -79,7 +80,7 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import { createModelSelection } from "@t3tools/shared/model";
-import { type SetStateAction, useLayoutEffect, useRef } from "react";
+import { type SetStateAction, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   isAtomCommandInterrupted,
@@ -90,6 +91,7 @@ import {
 import {
   type ComposerSubmissionIntent,
   collapseExpandedComposerCursor,
+  parseStandaloneComposerSlashCommand,
 } from "../../composer-logic";
 import { type ChatMessage, type SessionPhase, DEFAULT_INTERACTION_MODE } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
@@ -120,7 +122,6 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import type { TerminalContextDraft } from "../../lib/terminalContext";
 import {
   collectInlineContextIds,
   ensureInlineContextReferences,
@@ -182,10 +183,7 @@ import {
   prepareTurnAttachments,
   restoreComposerDraft,
 } from "./chatViewSend";
-import type {
-  EnvironmentProject,
-  EnvironmentThreadShell,
-} from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { Dispatch } from "react";
 import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -242,6 +240,9 @@ type PendingThreadRequests = ReturnType<typeof usePendingThreadRequests>;
 type DraftEnvironmentRouting = ReturnType<typeof useDraftEnvironmentRouting>;
 
 interface ComposerSendInput extends ComposerSendView {
+  readonly composerRef: ComposerHandleRef;
+  readonly activeProposedPlan: LatestProposedPlanState | null;
+  readonly defaultRuntimeMode: RuntimeMode;
   readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -274,7 +275,6 @@ interface ComposerSendInput extends ComposerSendView {
   readonly composerDraftTarget: ComposerThreadTarget;
   /** Blocks every send from this chat, such as while its history syncs. */
   readonly sendBlockedReason: string | null;
-  readonly canSteer: boolean;
   readonly feedbackUploadsInFlightRef: { readonly current: Set<string> };
   readonly queuedRunEdit: ReturnType<typeof useQueuedRunEdit>;
   readonly isRevertingCheckpoint: boolean;
@@ -359,7 +359,6 @@ export function useComposerSend(input: ComposerSendInput) {
     isLocalDraftThread,
     isGitRepo,
     knownIsGitRepo,
-    phase,
     runtimeMode,
     sendEnvMode,
     worktreeRepositories,
@@ -369,7 +368,6 @@ export function useComposerSend(input: ComposerSendInput) {
     providerInstanceEntries,
     composerDraftTarget,
     sendBlockedReason,
-    canSteer,
     feedbackUploadsInFlightRef,
     queuedRunEdit,
     isRevertingCheckpoint,
@@ -407,10 +405,38 @@ export function useComposerSend(input: ComposerSendInput) {
     linkCheckoutPullRequest,
   } = input;
   const translate = useInterfaceTranslator().message;
+  const submitPlanFollowUp = usePlanFollowUpSend(input);
+  const implementPlanInNewThread = useImplementPlanInNewThread(input);
+  const implementPlanInCurrentThread = useStableCallback(
+    async (strategy: PlanImplementationStrategy) => {
+      const plan = input.activeProposedPlan;
+      const context = input.composerRef.current?.getSendContext();
+      if (
+        !plan ||
+        !context ||
+        sendBlockedReason !== null ||
+        activeEnvironmentUnavailable ||
+        queuedRunEdit.isEditing
+      )
+        return;
+      const result = resolvePlanImplementationDispatch({
+        planMarkdown: plan.planMarkdown,
+        strategy,
+        selectedProviderInstanceId: context.selectedModelSelection.instanceId,
+        providerStatuses: providerInstanceEntries.map((entry) => entry.snapshot),
+      });
+      if (result._tag === "Blocked") {
+        if (activeThread) setThreadError(activeThread.id, result.error);
+        return;
+      }
+      await submitPlanFollowUp(input, { text: result.prompt, interactionMode: "default" });
+    },
+  );
+  const improvePrompt = useAtomCommand(serverEnvironment.improvePrompt, { reportFailure: false });
+  const [preparingPromptFor, setPreparingPromptFor] = useState<object | null>(null);
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
-  const openChat = useOpenComposerChat();
   const clientSettingsHydrated = useClientSettingsHydrated();
   const createDeepPlanThread = useOrchestrationCommand(threadEnvironment.create, {
     reportFailure: false,
@@ -498,6 +524,7 @@ export function useComposerSend(input: ComposerSendInput) {
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     if (
       usageLimitsOffered &&
+      usageLimitsKey !== null &&
       !directAnnotation &&
       !draftHasNonPromptContent(composerDraftTarget) &&
       countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0 &&
@@ -524,10 +551,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ? parseSideChatCommand(promptAtSend)
         : null;
     const deepPlanCommand =
-      sendCtx &&
-      !directAnnotation &&
-      !queuedRunEdit.isEditing &&
-      !activePendingUserInput
+      sendCtx && !directAnnotation && !queuedRunEdit.isEditing && !activePendingUserInput
         ? parseDeepPlanComposerCommand(promptAtSend)
         : null;
     if (sendCtx && deepPlanCommand) {
@@ -560,6 +584,7 @@ export function useComposerSend(input: ComposerSendInput) {
     };
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+      sendBlockedReason !== null ||
       !activeThread ||
       // Saving a queued edit is fine; steering or restarting with it starts a turn.
       (input.workspaceMissing &&
@@ -846,7 +871,7 @@ export function useComposerSend(input: ComposerSendInput) {
         setThreadError(
           activeThread?.id ?? null,
           multipleModelSelections !== null
-            ? "DeepPlan supports one model at a time."
+            ? m(msg("DeepPlan supports one model at a time."))
             : availability.reasonKey
               ? translate(availability.reasonKey)
               : availability.reason,
@@ -889,7 +914,8 @@ export function useComposerSend(input: ComposerSendInput) {
     });
     const composerVoiceFileReferences = reconcileVoiceFileReferences(
       promptAtSend,
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.voiceFileReferences ?? [],
+      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.voiceFileReferences ??
+        [],
     );
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
@@ -1089,6 +1115,18 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       return;
     }
+    const standaloneSlashCommand = composerHoldsOnlyText
+      ? parseStandaloneComposerSlashCommand(trimmed, sendCtx.interactionModeEnabled)
+      : null;
+    if (standaloneSlashCommand && multipleModelSelections === null) {
+      handleInteractionModeChange(standaloneSlashCommand);
+      clearComposerDraftContent(composerDraftTarget);
+      if (currentRouteThreadKeyRef.current === routeThreadKey) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
+      }
+      return;
+    }
     // Read once: an arm made while this send is in flight belongs to the next message.
     const freshArm = freshSessionAvailable ? readFreshSessionArm(routeThreadKey) : undefined;
     if (!hasSendableContent) {
@@ -1140,7 +1178,7 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: originalMessageTextForSend,
     } = sendSnapshot;
-    const messageTextForSend = appendVoiceFileContext(originalMessageTextForSend, composerVoiceFileReferences);
+
     // Until Git status loads the folder counts as a repository, which would refuse a plain
     // folder's worktree send for want of a base branch, so ask once before deciding.
     let projectIsGitRepo = knownIsGitRepo ?? true;
@@ -1273,6 +1311,91 @@ export function useComposerSend(input: ComposerSendInput) {
     );
     const messageIdForSend = newMessageId();
     const messageCreatedAt = new Date().toISOString();
+    const beforeImprovement = useComposerDraftStore
+      .getState()
+      .getComposerDraft(composerDraftTarget);
+    const preferences = getClientSettings();
+    const support = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)
+      ?.environment.capabilities;
+    const approvalIds = () =>
+      pendingApprovalsRef.current.map(({ requestId }) => requestId).join("\0");
+    const originApprovals = approvalIds();
+    const preparedModel = JSON.stringify(ctxSelectedModelSelection);
+    const preparedMode = sendCtx.composerMode;
+    const canDispatchPrepared = () => {
+      if (
+        !(detached || isCurrentRouteThread()) ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
+        approvalIds() !== originApprovals ||
+        composerDraftContentChanged(
+          beforeImprovement,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        )
+      )
+        return false;
+      if (!detached) {
+        const current = composerRef.current?.getSendContext();
+        if (
+          !current ||
+          JSON.stringify(current.selectedModelSelection) !== preparedModel ||
+          (!deepPlanCommand && current.composerMode !== preparedMode)
+        )
+          return false;
+      }
+      if (!isServerThread) return true;
+      const shell = readThreadShell(scopeThreadRef(environmentId, threadIdForSend));
+      return (
+        shell !== null &&
+        shell.hasPendingUserInput === activeThread.hasPendingUserInput &&
+        shell.latestRun?.runId === activeThread.latestRun?.runId &&
+        shell.runtime?.activeRunId === activeThread.runtime?.activeRunId
+      );
+    };
+    const preparation: ComposerSendPreparationInput = {
+      prompt: originalMessageTextForSend,
+      composerMode: sendCtx.composerMode,
+      preferences: {
+        ...preferences,
+        improvePromptBeforeSend:
+          preferences.improvePromptBeforeSend &&
+          !directAnnotation &&
+          !replyTo &&
+          approvalFeedbackTarget === undefined,
+      },
+      supportsAgentWorkflow: (support?.agentWorkflowVersion ?? 0) >= 1,
+      voiceFileReferences: composerVoiceFileReferences,
+      isCurrent: canDispatchPrepared,
+      improve: async (text) => {
+        const response = await improvePrompt({
+          environmentId,
+          input: { projectId: activeProject.id, text },
+        });
+        if (response._tag === "Failure") throw squashAtomCommandFailure(response);
+        return response.value.text;
+      },
+      format: (text) => text,
+    };
+    let preparedText = originalMessageTextForSend;
+    let preparedVoiceReferences: ComposerSendPreparationInput["voiceFileReferences"] =
+      composerVoiceFileReferences;
+    if (shouldImproveComposerPrompt(preparation)) {
+      const token = {};
+      setPreparingPromptFor(token);
+      sendInFlightRef.current = true;
+      const result = await settlePromise(() => prepareComposerSend(preparation)).finally(() => {
+        sendInFlightRef.current = false;
+        setPreparingPromptFor((current) => (current === token ? null : current));
+      });
+      if (result._tag === "Failure") {
+        if (canDispatchPrepared())
+          setThreadError(threadIdForSend, m(msg("Could not improve the prompt.")));
+        return;
+      }
+      if (!result.value) return;
+      preparedText = result.value.prompt;
+      preparedVoiceReferences = result.value.voiceFileReferences;
+    }
+    const messageTextForSend = appendVoiceFileContext(preparedText, preparedVoiceReferences);
     const outgoingMessageText = formatOutgoingPrompt({
       provider: ctxSelectedProvider,
       model: ctxSelectedModel,
@@ -1294,7 +1417,7 @@ export function useComposerSend(input: ComposerSendInput) {
     for (const resolved of resolveMultipleModelTargets({
       selections: multipleModelSelections ?? [],
       providerInstanceEntries,
-      messageText: originalMessageTextForSend,
+      messageText: preparedText,
     })) {
       if ("error" in resolved) {
         setThreadError(threadIdForSend, resolved.error);
@@ -1579,7 +1702,7 @@ export function useComposerSend(input: ComposerSendInput) {
         selections: multipleModelSelections,
         targets: multipleTargets,
         allowAgentPlanMode: planModeEnabled,
-        voiceFileReferences: composerVoiceFileReferences,
+        voiceFileReferences: preparedVoiceReferences,
         ...(fetchMode === undefined ? {} : { fetchMode }),
         sendSnapshot,
         createdAt: messageCreatedAt,
@@ -1666,7 +1789,7 @@ export function useComposerSend(input: ComposerSendInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode: sendInteractionMode,
       });
       if (settingsResult._tag === "Failure") {
         failure = settingsResult;
@@ -1783,7 +1906,12 @@ export function useComposerSend(input: ComposerSendInput) {
               : undefined;
           }
           const run = serverThread?.deepPlan ?? activeThread.deepPlan;
-          if (!run || isDeepPlanLegacyRun(run) || run.phase === "completed" || run.phase === "cancelled") {
+          if (
+            !run ||
+            isDeepPlanLegacyRun(run) ||
+            run.phase === "completed" ||
+            run.phase === "cancelled"
+          ) {
             const started = await dispatchDeepPlan({
               environmentId,
               input: buildDeepPlanStartCommand({
@@ -1798,33 +1926,33 @@ export function useComposerSend(input: ComposerSendInput) {
           }
         }
         return startThreadTurn({
-        environmentId,
-        input: {
-          threadId: threadIdForSend,
-          message: {
-            messageId: messageIdForSend,
-            role: "user",
-            attachments: turnAttachmentsResult.value,
-            ...withMessageContext({
-              text: outgoingMessageText,
-              context: buildOutgoingMessageContext(
-                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-              ),
-            }),
+          environmentId,
+          input: {
+            threadId: threadIdForSend,
+            message: {
+              messageId: messageIdForSend,
+              role: "user",
+              attachments: turnAttachmentsResult.value,
+              ...withMessageContext({
+                text: outgoingMessageText,
+                context: buildOutgoingMessageContext(
+                  boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+                ),
+              }),
+            },
+            modelSelection: ctxSelectedModelSelection,
+            titleSeed: title,
+            runtimeMode,
+            interactionMode: sendInteractionMode,
+            allowAgentPlanMode: planModeEnabled,
+            ...(sendCtx.composerMode === "deep-plan" ? { deepPlanning: true } : {}),
+            ...(fetchMode === undefined ? {} : { fetchMode }),
+            dispatchMode: turnDispatchMode,
+            ...(freshArm === undefined ? {} : { freshContext: true }),
+            ...(dispatchBootstrap ? { bootstrap: dispatchBootstrap } : {}),
+            createdAt: messageCreatedAt,
           },
-          modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
-          runtimeMode,
-          interactionMode: sendInteractionMode,
-          allowAgentPlanMode: planModeEnabled,
-          ...(sendCtx.composerMode === "deep-plan" ? { deepPlanning: true } : {}),
-          ...(fetchMode === undefined ? {} : { fetchMode }),
-          dispatchMode: turnDispatchMode,
-          ...(freshArm === undefined ? {} : { freshContext: true }),
-          ...(dispatchBootstrap ? { bootstrap: dispatchBootstrap } : {}),
-          createdAt: messageCreatedAt,
-        },
-      });
+        });
       })().catch((cause: unknown) => AsyncResult.failure(Cause.fail(cause)));
       if (backgroundThreadRef) {
         try {
@@ -2101,7 +2229,10 @@ export function useComposerSend(input: ComposerSendInput) {
     event?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
-    directAnnotation?: { annotation: PreviewAnnotationPayload; image: ComposerImageAttachment | null },
+    directAnnotation?: {
+      annotation: PreviewAnnotationPayload;
+      image: ComposerImageAttachment | null;
+    },
     detachedOverride?: {
       readonly prompt: string;
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
@@ -2163,27 +2294,42 @@ export function useComposerSend(input: ComposerSendInput) {
   // only time a detached send runs, so the draft keeps the environment it was dictated for.
   const captureDetachedSend = useStableCallback(() => (...args: SendArgs) => {
     const override = args[4];
-    if (!override || queuedRunEdit.isEditing || isUsageLimitsCommand(override.prompt) ||
-      parseSideChatCommand(override.prompt)) return Promise.resolve();
+    if (
+      !override ||
+      queuedRunEdit.isEditing ||
+      isUsageLimitsCommand(override.prompt) ||
+      parseSideChatCommand(override.prompt)
+    )
+      return Promise.resolve();
     const shell = isServerThread ? readThreadShell(scopeThreadRef(environmentId, threadId)) : null;
     if ((isServerThread && shell === null) || shell?.hasPendingUserInput) return Promise.resolve();
-    return send({
-      ...input,
-      activeThread: shell ?? input.activeThread,
-      composerRef: { current: null },
-      currentRouteThreadKeyRef: { current: null },
-      promptRef: { current: override.prompt },
-      composerImagesRef: { current: override.sendContext.images },
-      composerFilesRef: { current: override.sendContext.files },
-      composerTerminalContextsRef: { current: override.sendContext.terminalContexts },
-      beginLocalDispatch: noop,
-      resetLocalDispatch: noop,
-      beginWorktreeSetup: noop,
-      setDockedDraftHeroThreadKey: noop,
-      setSetupQueueSendThreadKey: noop,
-      setOptimisticUserMessages: noop,
-      anchorNewTurn: noop,
-    }, true, ...args);
+    return send(
+      {
+        ...input,
+        activeThread: shell ?? input.activeThread,
+        composerRef: { current: null },
+        currentRouteThreadKeyRef: { current: null },
+        promptRef: { current: override.prompt },
+        composerImagesRef: { current: override.sendContext.images },
+        composerFilesRef: { current: override.sendContext.files },
+        composerTerminalContextsRef: { current: override.sendContext.terminalContexts },
+        beginLocalDispatch: noop,
+        resetLocalDispatch: noop,
+        beginWorktreeSetup: noop,
+        setDockedDraftHeroThreadKey: noop,
+        setSetupQueueSendThreadKey: noop,
+        setOptimisticUserMessages: noop,
+        anchorNewTurn: noop,
+      },
+      true,
+      ...args,
+    );
   });
-  return { onSend: onSendWithRouting, captureDetachedSend };
+  return {
+    onSend: onSendWithRouting,
+    captureDetachedSend,
+    isImprovingPrompt: preparingPromptFor !== null,
+    implementPlanInCurrentThread,
+    implementPlanInNewThread,
+  };
 }

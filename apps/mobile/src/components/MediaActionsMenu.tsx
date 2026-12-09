@@ -6,7 +6,6 @@ import { Platform, View, type PressableProps, type StyleProp, type ViewStyle } f
 import type { useMediaActions } from "../state/mediaActions";
 import { SymbolView } from "./ui/AppSymbol";
 import { Menu } from "./ui/Menu";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 export function MediaActionsMenu(props: {
   readonly media: ReturnType<typeof useMediaActions>;

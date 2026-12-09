@@ -22,7 +22,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 
 function describeSshTarget(request: DesktopSshPasswordPromptRequest): string {
   return request.username ? `${request.username}@${request.destination}` : request.destination;
@@ -138,13 +137,7 @@ function ActiveSshPasswordPrompt({
     if (AsyncResult.isSuccess(result) || nextPassword === null) {
       removeSshPasswordPrompt(requestId);
     } else {
-      setResponseError(
-        getPromptErrorMessage(
-          Cause.squash(result.cause),
-          translator.message("sshPassword.failureFallback"),
-          translator.message("sshPassword.expired"),
-        ),
-      );
+      setResponseError(getPromptErrorMessage(Cause.squash(result.cause)));
     }
     isRespondingRef.current = false;
     setIsResponding(false);

@@ -38,7 +38,6 @@ import { KeyboardController, KeyboardStickyView } from "react-native-keyboard-co
 
 import {
   AuthOrchestrationOperateScope,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
@@ -1110,6 +1109,23 @@ export function NewTaskDraftScreen(props: {
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
+      {flow.selectedModel &&
+      selectedEnvironmentServerConfig?.environment.capabilities.requiredWorktreeBootstrap ===
+        true ? (
+        <View className="px-2 py-1">
+          <ComposerMultiModelPicker
+            options={flow.modelOptions}
+            primary={flow.selectedModel}
+            additional={composerDraft.additionalModelSelections ?? []}
+            disabled={isComposerInteractionLocked}
+            singleModelOnly={flow.composerMode === "deep-plan"}
+            onChange={(additionalModelSelections) =>
+              flow.draftKey &&
+              updateComposerDraftSettings(flow.draftKey, { additionalModelSelections })
+            }
+          />
+        </View>
+      ) : null}
     </View>
   );
 
@@ -1152,7 +1168,7 @@ export function NewTaskDraftScreen(props: {
       threadId: ThreadId.make(creationMetadata.threadId),
       modelSelection: flow.selectedModel,
       runtimeMode: flow.runtimeMode,
-      interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+      interactionMode: flow.interactionMode,
       branch: flow.selectedBranchName,
       worktreePath: flow.selectedWorktreePath,
       createdAt: creationMetadata.createdAt,

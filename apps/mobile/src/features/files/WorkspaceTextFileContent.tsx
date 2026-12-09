@@ -1,11 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import type { EnvironmentId, ProjectReadFileResult, ThreadId } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type EnvironmentId,
+  type ProjectReadFileResult,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Alert, Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "../../components/ui/AppText";
@@ -15,8 +20,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { setReviewCommentTarget } from "../review/reviewCommentSelection";
 import type { ReviewRenderableLineRow } from "../review/reviewModel";
 import { WorkbenchButton } from "../threads/git/WorkbenchControls";
-import { FileMarkdownPreview } from "./FileMarkdownPreview";
-import { markdownTasks, toggleMarkdownTask } from "./file-edit-model";
+import { useEnvironmentScope } from "../../state/session";
+import { canEditWorkspaceFile, markdownTasks, toggleMarkdownTask } from "./file-edit-model";
 import { SourceFileSurface } from "./SourceFileSurface";
 import { WorkspaceFileEditor } from "./WorkspaceFileEditor";
 
@@ -26,7 +31,7 @@ export function WorkspaceTextFileContent(props: {
   readonly relativePath: string;
   readonly threadId: ThreadId | null;
   readonly file: ProjectReadFileResult;
-  readonly markdownPreview: boolean;
+  readonly children: ReactNode;
   readonly isMarkdown: boolean;
   readonly initialLine: number | null;
   readonly headerInsetTop?: number;
@@ -42,27 +47,16 @@ export function WorkspaceTextFileContent(props: {
     readonly initialFile?: ProjectReadFileResult;
   } | null>(null);
   const [showTasks, setShowTasks] = useState(false);
+  const [selectingLines, setSelectingLines] = useState(false);
+  const canComment =
+    useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope) &&
+    props.threadId !== null;
   const [savingTask, setSavingTask] = useState(false);
   const [selection, setSelection] = useState<{
     readonly anchor: number;
     readonly end: number;
     readonly contents: string;
   } | null>(null);
-  const lines = useMemo<ReadonlyArray<ReviewRenderableLineRow>>(
-    () =>
-      props.file.contents.split(/\r?\n/).map((content, index) => ({
-        kind: "line",
-        id: `file:${props.relativePath}:${index}`,
-        change: "context",
-        content,
-        oldLineNumber: index + 1,
-        newLineNumber: index + 1,
-        additionTokenIndex: null,
-        deletionTokenIndex: null,
-        comparison: null,
-      })),
-    [props.file.contents, props.relativePath],
-  );
   const activeSelection = selection?.contents === props.file.contents ? selection : null;
   const selectedLines = activeSelection
     ? {
@@ -74,10 +68,25 @@ export function WorkspaceTextFileContent(props: {
     () => (props.isMarkdown ? markdownTasks(props.file.contents) : []),
     [props.isMarkdown, props.file.contents],
   );
-  const writable = canWrite && !props.file.truncated && !!props.file.revision;
+  const writable = canWrite && canEditWorkspaceFile(props.file, props.relativePath);
   const comment = () => {
-    if (!props.threadId || !selectedLines) return;
+    if (!canComment || !props.threadId || !selectedLines) return;
     const sectionId = `file:${props.relativePath}`;
+    const lines: ReadonlyArray<ReviewRenderableLineRow> = props.file.contents
+      .split(/\r?\n/)
+      .map((content, index) => ({
+        kind: "line",
+        id: `file:${props.relativePath}:${index}`,
+        change: "context",
+        content,
+        oldLineNumber: index + 1,
+        newLineNumber: index + 1,
+        oldPosition: index + 1,
+        newPosition: index + 1,
+        additionTokenIndex: null,
+        deletionTokenIndex: null,
+        comparison: null,
+      }));
     setReviewCommentTarget(
       {
         key: JSON.stringify([props.environmentId, props.threadId, sectionId]),
@@ -125,31 +134,43 @@ export function WorkspaceTextFileContent(props: {
   };
   return (
     <View className="flex-1">
-      <View className="flex-row flex-wrap gap-2 border-b border-border px-3 py-2">
-        <WorkbenchButton
-          label={t.message("mobile.gitParity.edit")}
-          disabled={!writable}
-          onPress={() => setEditor({})}
-        />
-        {tasks.length ? (
-          <WorkbenchButton
-            label={t.message("mobile.gitParity.taskLists")}
-            onPress={() => setShowTasks(true)}
-          />
-        ) : null}
-        {props.threadId && selectedLines ? (
-          <WorkbenchButton label={t.message("mobile.gitParity.commentLines")} onPress={comment} />
-        ) : null}
-      </View>
-      {props.markdownPreview ? (
-        <FileMarkdownPreview {...props} markdown={props.file.contents} />
-      ) : (
-        <>
-          {props.threadId ? (
-            <AppText className="px-3 py-1 text-xs text-foreground-muted">
-              {t.message("mobile.gitParity.selectLines")}
-            </AppText>
+      {writable || tasks.length > 0 || canComment ? (
+        <View className="flex-row flex-wrap gap-2 border-b border-border px-3 py-2">
+          {writable ? (
+            <WorkbenchButton
+              label={t.message("mobile.gitParity.edit")}
+              onPress={() => setEditor({})}
+            />
           ) : null}
+          {tasks.length ? (
+            <WorkbenchButton
+              label={t.message("mobile.gitParity.taskLists")}
+              onPress={() => setShowTasks(true)}
+            />
+          ) : null}
+          {canComment ? (
+            <WorkbenchButton
+              label={
+                selectingLines
+                  ? t.message("common.cancel")
+                  : t.message("mobile.gitParity.commentLines")
+              }
+              onPress={() => {
+                setSelectingLines(!selectingLines);
+                setSelection(null);
+              }}
+            />
+          ) : null}
+          {selectingLines && canComment && selectedLines ? (
+            <WorkbenchButton label={t.message("mobile.gitParity.commentLines")} onPress={comment} />
+          ) : null}
+        </View>
+      ) : null}
+      {selectingLines && canComment ? (
+        <>
+          <AppText className="px-3 py-1 text-xs text-foreground-muted">
+            {t.message("mobile.gitParity.selectLines")}
+          </AppText>
           <SourceFileSurface
             contents={props.file.contents}
             path={props.relativePath}
@@ -173,6 +194,8 @@ export function WorkspaceTextFileContent(props: {
             onRefresh={props.onRefresh}
           />
         </>
+      ) : (
+        props.children
       )}
       {editor ? (
         <WorkspaceFileEditor

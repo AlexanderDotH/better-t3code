@@ -1,13 +1,14 @@
-import type { DeepPlanRun } from "@t3tools/contracts";
 import type { CSSProperties } from "react";
 import { DeepPlanChecklist } from "./DeepPlanProgress";
 import { formatDeepPlanForDisplay } from "@t3tools/client-runtime/deep-planning";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import type { DeepPlanRun } from "@t3tools/contracts";
 import { useChatVisualMode } from "../../chatVisualModeSync";
+import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { useBetterT3DeviceFeature } from "../../hooks/useBetterT3Feature";
+import { ChatSizeMotion } from "./ChatSizeMotion";
 import { proposedPlanTitle, stripDisplayedPlanMarkdown } from "@t3tools/shared/proposedPlanText";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState, useId, type ComponentProps } from "react";
+import { memo, useState, useId, type ComponentProps, type ReactNode } from "react";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { findRevealRef } from "./markdownFindContext";
 import {
@@ -56,9 +57,14 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   findActive = false,
   citationSource,
   deepPlan,
+  actions,
+  variant = "plan",
 }: {
   planMarkdown: string;
   deepPlan?: DeepPlanRun | undefined;
+  /** Icon actions shown before the plan menu, such as forking from this plan. */
+  actions?: ReactNode;
+  variant?: "plan" | "deep-plan";
   environmentId: EnvironmentId;
   threadRef?: ScopedThreadRef | undefined;
   cwd: string | undefined;
@@ -68,6 +74,11 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const translator = useInterfaceTranslator();
+  const better = useChatVisualMode() === "better-t3";
+  const isDeepPlan = variant === "deep-plan" || Boolean(deepPlan);
+  const classicBubbleOnly = useBetterT3DeviceFeature("chat.classicBubbleOnly");
+  const accentedPlanBubble = better || isDeepPlan || classicBubbleOnly;
   const [expanded, setExpanded] = useState(false);
   const expandKey =
     citationSource?.request?.citation.messageId === citationSource?.messageId
@@ -105,12 +116,15 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
       );
     },
   });
-  const title = proposedPlanTitle(planMarkdown) ?? gt`Proposed plan`;
-  const lineCount = planMarkdown.split(/\r\n?|\n/).length;
-  const canCollapse = planMarkdown.length > 900 || lineCount > 20;
-  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(planMarkdown);
+  const title = deepPlan?.plan?.goal ?? proposedPlanTitle(planMarkdown) ?? gt`Proposed plan`;
+  const bodyMarkdown = deepPlan?.plan
+    ? formatDeepPlanForDisplay(deepPlan, translator, { includeImplementation: false })
+    : planMarkdown;
+  const lineCount = bodyMarkdown.split(/\r\n?|\n/).length;
+  const canCollapse = bodyMarkdown.length > 900 || lineCount > 20;
+  const displayedPlanMarkdown = stripDisplayedPlanMarkdown(bodyMarkdown);
   const collapsedPreview = canCollapse
-    ? buildCollapsedProposedPlanPreviewMarkdown(planMarkdown, { maxLines: 10 }, messages)
+    ? buildCollapsedProposedPlanPreviewMarkdown(bodyMarkdown, { maxLines: 10 }, messages)
     : null;
   const isCollapsed = canCollapse && !expanded;
   // Mount clipped plans during find to count hidden matches without revealing them.
@@ -191,54 +205,90 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
   };
 
   return (
-    <div className="rounded-2xl border border-border/80 bg-card/70 p-4 sm:p-5" style={deepPlan ? DEEP_PLAN_ACCENT : undefined}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Badge variant="secondary">{deepPlan ? gt`Deep Plan` : gt({ context: "badge, noun" })`Plan`}</Badge>
-          <h3 data-thread-find-text="true" className="truncate text-sm font-medium text-foreground">
-            {title}
-          </h3>
-        </div>
-        <Menu>
-          <MenuTrigger
-            render={<Button aria-label={gt`Plan actions`} size="icon-xs" variant="outline" />}
-          >
-            <EllipsisIcon aria-hidden="true" className="size-4" />
-          </MenuTrigger>
-          <MenuPopup align="end">
-            <MenuItem onClick={handleCopyPlan}>
-              {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
-            </MenuItem>
-            <MenuItem onClick={handleDownload}>
-              <T>Download as markdown</T>
-            </MenuItem>
-            <MenuItem
-              onClick={openSaveDialog}
-              disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+    <div
+      data-plan-kind={isDeepPlan ? "deep-plan" : "plan"}
+      data-chat-tone={better ? (isDeepPlan ? "warning" : "info") : undefined}
+      className={cn(
+        "rounded-2xl border p-4 sm:p-5",
+        accentedPlanBubble ? "border-primary/35 bg-primary/10" : "border-border/80 bg-card/70",
+        better && "better-chat-bubble better-chat-status better-chat-plan",
+      )}
+      style={isDeepPlan ? DEEP_PLAN_ACCENT : undefined}
+    >
+      <ChatSizeMotion>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Badge
+              variant={accentedPlanBubble ? "label" : "secondary"}
+              style={accentedPlanBubble ? PLAN_BADGE_ACCENT : undefined}
             >
-              <T>Save to workspace</T>
-            </MenuItem>
-          </MenuPopup>
-        </Menu>
-      </div>
-      <div className="mt-4">
-        <div
-          ref={revealRef}
-          className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
-          data-thread-find-text="true"
-          data-thread-find-fold={isCollapsed ? "" : undefined}
-        >
-          {showPreview ? (
-            <ChatMarkdown
-              text={collapsedPreview ?? ""}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          ) : citationSource ? (
-            <AssistantCitationSource {...citationSource}>
+              {isDeepPlan ? gt`Deep Plan` : gt({ context: "badge, noun" })`Plan`}
+            </Badge>
+            <h3
+              data-thread-find-text="true"
+              className={cn(
+                "truncate text-sm font-medium",
+                accentedPlanBubble ? "text-primary" : "text-foreground",
+              )}
+            >
+              {title}
+            </h3>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {actions}
+            <Menu>
+              <MenuTrigger
+                render={<Button aria-label={gt`Plan actions`} size="icon-xs" variant="outline" />}
+              >
+                <EllipsisIcon aria-hidden="true" className="size-4" />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem onClick={handleCopyPlan}>
+                  {isCopied ? gt`Copied!` : gt`Copy to clipboard`}
+                </MenuItem>
+                <MenuItem onClick={handleDownload}>
+                  <T>Download as markdown</T>
+                </MenuItem>
+                <MenuItem
+                  onClick={openSaveDialog}
+                  disabled={!canWriteFiles || !workspaceRoot || isSavingToWorkspace}
+                >
+                  <T>Save to workspace</T>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
+          </div>
+        </div>
+        <div className="mt-4">
+          <div
+            ref={revealRef}
+            className={cn("relative", isCollapsed && "max-h-104 overflow-hidden")}
+            // A mask fades into any card tint, including the accented and Better T3 bubbles.
+            style={isCollapsed ? COLLAPSED_PLAN_FADE : undefined}
+            data-thread-find-text="true"
+            data-thread-find-fold={isCollapsed ? "" : undefined}
+          >
+            {showPreview ? (
+              <ChatMarkdown
+                text={collapsedPreview ?? ""}
+                cwd={cwd}
+                environmentId={environmentId}
+                threadRef={threadRef}
+                isStreaming={false}
+                headingLevelOffset={3}
+              />
+            ) : citationSource ? (
+              <AssistantCitationSource {...citationSource}>
+                <ChatMarkdown
+                  text={displayedPlanMarkdown}
+                  cwd={cwd}
+                  environmentId={environmentId}
+                  threadRef={threadRef}
+                  isStreaming={false}
+                  headingLevelOffset={3}
+                />
+              </AssistantCitationSource>
+            ) : (
               <ChatMarkdown
                 text={displayedPlanMarkdown}
                 cwd={cwd}
@@ -247,31 +297,29 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
                 isStreaming={false}
                 headingLevelOffset={3}
               />
-            </AssistantCitationSource>
-          ) : (
-            <ChatMarkdown
-              text={displayedPlanMarkdown}
-              cwd={cwd}
-              environmentId={environmentId}
-              threadRef={threadRef}
-              isStreaming={false}
-              headingLevelOffset={3}
-            />
-          )}
-          {isCollapsed ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-linear-to-t from-card/95 via-card/80 to-transparent" />
+            )}
+          </div>
+          {canCollapse ? (
+            <div className="mt-4 flex justify-center">
+              <Button
+                size="sm"
+                variant="outline"
+                data-scroll-anchor-ignore
+                onClick={() => setExpanded((value) => !value)}
+              >
+                {expanded ? gt`Collapse plan` : gt`Expand plan`}
+              </Button>
+            </div>
           ) : null}
         </div>
-        {canCollapse ? (
-          <div className="mt-4 flex justify-center">
-            <Button
-              size="sm"
-              variant="outline"
-              data-scroll-anchor-ignore
-              onClick={() => setExpanded((value) => !value)}
-            >
-              {expanded ? gt`Collapse plan` : gt`Expand plan`}
-            </Button>
+        {deepPlan?.plan ? (
+          <div className="mt-4 border-t border-primary/20 pt-3">
+            <DeepPlanChecklist
+              run={deepPlan}
+              environmentId={environmentId}
+              threadId={threadRef?.threadId ?? deepPlan.threadId}
+              placement="plan"
+            />
           </div>
         ) : null}
         <Dialog
@@ -294,7 +342,7 @@ export const ProposedPlanCard = memo(function ProposedPlanCard({
             />
           </DialogPopup>
         </Dialog>
-      </div>
+      </ChatSizeMotion>
     </div>
   );
 });

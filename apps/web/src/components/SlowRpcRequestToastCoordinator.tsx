@@ -1,7 +1,12 @@
+import { resolveBetterT3FeatureFlag } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg, T, Var, plural, part } from "gt-react";
 
-import { useClientSettings } from "../hooks/useSettings";
+import {
+  getClientSettings,
+  subscribeClientSettings,
+  useClientSettings,
+} from "../hooks/useSettings";
 import { m } from "../i18n/messages";
 import { type SlowRpcAckRequest, subscribeSlowRpcAckRequests } from "../rpc/requestLatencyState";
 import { toastManager } from "./ui/toast";

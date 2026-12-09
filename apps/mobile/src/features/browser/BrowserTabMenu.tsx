@@ -1,3 +1,10 @@
+import { useState } from "react";
+import { View } from "react-native";
+import { AppTextInput } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ThreadPanelSheet } from "../threads/ThreadPanelSheet";
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { Schema } from "effect";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -71,13 +78,35 @@ export function BrowserTabMenu({
   streaming,
   onPaste,
   onReleaseControl,
+  recording = false,
+  onCapture,
+  onAnnotate,
+  onPickElement,
+  onRecording,
 }: {
   readonly environmentId: EnvironmentId;
   readonly tab: PreviewSessionSnapshot;
   readonly streaming: boolean;
   readonly onPaste?: () => void;
-  readonly onReleaseControl?: () => void;
+  readonly onReleaseControl?: (() => void) | undefined;
+  readonly recording?: boolean;
+  readonly onCapture?: (() => void) | undefined;
+  readonly onAnnotate?: (() => void) | undefined;
+  readonly onPickElement?: (() => void) | undefined;
+  readonly onRecording?: (() => void) | undefined;
 }) {
+  const translator = useMobileInterfaceTranslator();
+  const [customOpen, setCustomOpen] = useState(false);
+  const [width, setWidth] = useState("1280");
+  const [height, setHeight] = useState("800");
+  const customViewport = {
+    _tag: "freeform",
+    width: Number(width),
+    height: Number(height),
+  } as const;
+  const customValid = isViewportSetting(customViewport);
+  const canAdjust = useAtomValue(previewEnvironment.adjust.permissionAtom(environmentId));
+  const canResize = useAtomValue(previewEnvironment.resize.permissionAtom(environmentId));
   const openLocalPreview = useOpenLocalPreview();
   const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
   const adjust = useAtomCommand(previewEnvironment.adjust, "browser tab change");
@@ -114,6 +143,32 @@ export function BrowserTabMenu({
     : [];
   const actions: MenuAction[] = [
     ...openOnDevice,
+    ...(onPickElement
+      ? [
+          {
+            id: "pick-element",
+            title: translator.message("mobile.panels.pickElement"),
+            image: "cursorarrow.rays",
+          },
+        ]
+      : []),
+    ...(onCapture
+      ? [{ id: "capture", title: translator.message("mobile.panels.capture"), image: "camera" }]
+      : []),
+    ...(onAnnotate
+      ? [{ id: "annotate", title: translator.message("mobile.panels.annotate"), image: "pencil" }]
+      : []),
+    ...(onRecording
+      ? [
+          {
+            id: "record",
+            title: translator.message(
+              recording ? "mobile.panels.stopRecording" : "mobile.panels.record",
+            ),
+            image: recording ? "stop.circle" : "record.circle",
+          },
+        ]
+      : []),
     ...(onPaste
       ? [{ id: "paste", title: gt({ context: "verb" })`Paste`, image: "doc.on.clipboard" }]
       : []),
@@ -147,11 +202,19 @@ export function BrowserTabMenu({
       id: "viewport",
       title: gt`Viewport`,
       image: "rectangle.and.arrow.up.right.and.arrow.down.left",
-      subactions: VIEWPORTS.map((option) => ({
-        id: `viewport:${option.id}`,
-        title: resolveMessage(option.title),
-        state: option.id === viewportId ? "on" : "off",
-      })),
+      attributes: { disabled: !canResize },
+      subactions: [
+        ...VIEWPORTS.map<MenuAction>((option) => ({
+          id: `viewport:${option.id}`,
+          title: resolveMessage(option.title),
+          state: option.id === viewportId ? "on" : "off",
+        })),
+        {
+          id: "viewport:custom",
+          title: translator.message("mobile.panels.customSize"),
+          state: viewportId === "custom" ? "on" : "off",
+        },
+      ],
     },
     {
       id: "site-data",
@@ -179,6 +242,7 @@ export function BrowserTabMenu({
     if (id === "record") return onRecording?.();
     if (id === "viewport:custom" && canResize) return setCustomOpen(true);
     if (id === "close") {
+      if (!canClose || recording) return;
       void close({ environmentId, input: target }).then((result) => {
         if (result._tag === "Failure") Dialog.alert(m(msg("Could not close this browser tab")));
       });
@@ -213,17 +277,54 @@ export function BrowserTabMenu({
   };
 
   return (
-    <Menu
-      // Remount when streaming changes, so an open menu never keeps offering
-      // the other state's actions.
-      key={streaming ? "streaming" : "idle"}
-      accessible
-      accessibilityLabel={gt`Browser tab options`}
-      accessibilityRole="button"
-      actions={streaming ? actions : [...openOnDevice, closeAction]}
-      onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
-    >
-      <ControlPill icon="ellipsis" accessibilityLabel={gt`Browser tab options`} />
-    </Menu>
+    <>
+      <Menu
+        // Remount when streaming changes, so an open menu never keeps offering
+        // the other state's actions.
+        key={streaming ? "streaming" : "idle"}
+        accessible
+        accessibilityLabel={gt`Browser tab options`}
+        accessibilityRole="button"
+        actions={streaming ? actions : [...openOnDevice, closeAction]}
+        onPressAction={({ nativeEvent }) => onAction(nativeEvent.event)}
+      >
+        <ControlPill icon="ellipsis" accessibilityLabel={gt`Browser tab options`} />
+      </Menu>
+      {customOpen ? (
+        <ThreadPanelSheet
+          title={translator.message("mobile.panels.customSize")}
+          onClose={() => setCustomOpen(false)}
+        >
+          <View className="flex-row gap-2">
+            <AppTextInput
+              accessibilityLabel={translator.message("mobile.panels.width")}
+              value={width}
+              onChangeText={setWidth}
+              keyboardType="number-pad"
+              className="flex-1 rounded-xl bg-input px-3 py-3 text-foreground"
+            />
+            <AppTextInput
+              accessibilityLabel={translator.message("mobile.panels.height")}
+              value={height}
+              onChangeText={setHeight}
+              keyboardType="number-pad"
+              className="flex-1 rounded-xl bg-input px-3 py-3 text-foreground"
+            />
+          </View>
+          <Button
+            label={translator.message("mobile.panels.apply")}
+            disabled={!customValid || !canResize}
+            onPress={() => {
+              void resize({ environmentId, input: { ...target, viewport: customViewport } }).then(
+                (result) => {
+                  if (result._tag === "Success") setCustomOpen(false);
+                  else Dialog.alert(translator.message("mobile.ui.couldNotChangeTheViewport"));
+                },
+              );
+            }}
+          />
+        </ThreadPanelSheet>
+      ) : null}
+    </>
   );
 }

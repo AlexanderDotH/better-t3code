@@ -1,3 +1,5 @@
+import { makeContextSummarizer } from "./contextSummaryGeneration.ts";
+import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./autoReasoning.ts";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -27,7 +29,7 @@ import {
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
-export type Operation = keyof ProviderTextGeneration;
+export type Operation = Exclude<keyof ProviderTextGeneration, "decisionGeneration">;
 
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
@@ -124,7 +126,7 @@ export function fromRunner(
   name: string,
   runner: Runner,
   options?: { readonly timesResponse?: boolean },
-): ProviderTextGeneration {
+) {
   const run: Runner = options?.timesResponse
     ? runner
     : (request) => runner(request).pipe(timeoutResponse(request));

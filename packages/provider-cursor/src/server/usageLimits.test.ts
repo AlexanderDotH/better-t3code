@@ -1,3 +1,4 @@
+import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";

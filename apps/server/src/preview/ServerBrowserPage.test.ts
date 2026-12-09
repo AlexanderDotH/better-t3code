@@ -6,6 +6,7 @@ import {
   type Page,
 } from "playwright-core";
 import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 import {
   afterAll,
   afterEach,
@@ -19,6 +20,8 @@ import {
 
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import { SessionControl } from "./SessionControl.ts";
+
+const isServerBrowserOperationError = Schema.is(ServerBrowserPage.ServerBrowserOperationError);
 
 describe("snapshot deadline diagnostics", () => {
   const never = () => new Promise<never>(() => {});
@@ -402,11 +405,9 @@ describe("server browser element refs", () => {
       );
     }
 
-    expect(
-      errors.map(
-        (error) => error instanceof ServerBrowserPage.ServerBrowserOperationError && error.tag,
-      ),
-    ).toEqual(attempts.map(() => "PreviewAutomationTargetNotEditableError"));
+    expect(errors.map((error) => isServerBrowserOperationError(error) && error.tag)).toEqual(
+      attempts.map(() => "PreviewAutomationTargetNotEditableError"),
+    );
     const messages = new Set(errors.map((error) => (error as Error).message));
     expect(messages.size).toBe(1);
     expect([...messages][0]).not.toContain(secret);

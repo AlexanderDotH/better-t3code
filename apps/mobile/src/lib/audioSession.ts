@@ -76,17 +76,19 @@ export function activateAudioSession(
     if (!isAudioSessionOwner(token)) return false;
     // Video configures and activates its own native session, including moviePlayback on iOS.
     if (options.nativePlayback) return true;
+    const recording = token.kind === "recording";
+    const useBuiltInMic = recording && options.allowBluetoothRecording !== true;
     await setAudioModeAsync({
-      allowsRecording: token.kind === "recording",
-      ...(token.kind === "recording" && options.allowBluetoothRecording === false
+      allowsRecording: recording,
+      ...(recording && options.allowBluetoothRecording === false
         ? { allowBluetoothRecording: false }
         : {}),
-      interruptionMode: "doNotMix",
+      interruptionMode: useBuiltInMic ? "mixWithOthers" : "doNotMix",
       playsInSilentMode: true,
       shouldPlayInBackground: options.backgroundPlayback ?? false,
     });
     if (!isAudioSessionOwner(token)) return false;
-    if (recording) {
+    if (useBuiltInMic) {
       await configureMusicFriendlyVoiceRecording();
       if (!isAudioSessionOwner(token)) return false;
     }

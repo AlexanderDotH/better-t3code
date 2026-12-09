@@ -324,7 +324,16 @@ export function planScopedSettingsPatch(
   const unscopableKeys = isProjectScope
     ? [
         ...(refusesClientKeys ? clientKeys : []),
-        ...serverKeys.filter((key) => !isProjectScopedSettingKey(key)),
+        ...serverKeys.filter(
+          (key) =>
+            !isProjectScopedSettingKey(key) ||
+            (key === "responseStreamingMode" &&
+              connectedEnvironments.some(
+                (environment) =>
+                  environment.serverConfig?.environment?.capabilities.responseStreamingModes !==
+                  true,
+              )),
+        ),
       ]
     : [];
   const clientPatch = Object.fromEntries(

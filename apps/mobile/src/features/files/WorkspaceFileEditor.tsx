@@ -12,7 +12,7 @@ import { useMobileInterfaceTranslator } from "../../localization/useMobileInterf
 import { projectEnvironment } from "../../state/projects";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { WorkbenchButton } from "../threads/git/WorkbenchControls";
-import { createFileEdit, reconcileFileEdit } from "./file-edit-model";
+import { canEditWorkspaceFile, createFileEdit, reconcileFileEdit } from "./file-edit-model";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 
 export function WorkspaceFileEditor(props: {
@@ -39,6 +39,7 @@ export function WorkspaceFileEditor(props: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const safeRevision = edit.conflict ? edit.remoteRevision : edit.revision;
+  const writable = canWrite && canEditWorkspaceFile(props.file, props.path);
   const close = () => {
     if (saving) return;
     if (edit.draft === edit.base) {
@@ -55,7 +56,7 @@ export function WorkspaceFileEditor(props: {
     );
   };
   const save = async () => {
-    if (!canWrite || saving || !safeRevision || props.file.truncated) return;
+    if (!writable || saving || !safeRevision) return;
     setSaving(true);
     setError(null);
     const result = await writeFile({
@@ -99,11 +100,7 @@ export function WorkspaceFileEditor(props: {
           </AppText>
           <WorkbenchButton
             disabled={
-              !canWrite ||
-              saving ||
-              !safeRevision ||
-              props.file.truncated ||
-              (!edit.conflict && edit.draft === edit.base)
+              !writable || saving || !safeRevision || (!edit.conflict && edit.draft === edit.base)
             }
             label={t.message(edit.conflict ? "mobile.gitParity.merge" : "git.file.save")}
             onPress={() => void save()}
@@ -155,7 +152,7 @@ export function WorkspaceFileEditor(props: {
               />
               <WorkbenchButton
                 label={t.message("mobile.gitParity.keepMine")}
-                disabled={!canWrite || saving || !safeRevision}
+                disabled={!writable || saving || !safeRevision}
                 onPress={() =>
                   Alert.alert(t.message("mobile.gitParity.keepMine"), props.path, [
                     { text: t.message("common.cancel"), style: "cancel" },
@@ -176,7 +173,7 @@ export function WorkspaceFileEditor(props: {
           autoCapitalize="none"
           autoCorrect={false}
           textAlignVertical="top"
-          editable={canWrite && !saving && !props.file.truncated}
+          editable={writable && !saving}
           value={edit.draft}
           onChangeText={(draft) => setEdit({ ...edit, draft })}
           className="flex-1 rounded-xl border border-border bg-screen p-3 font-mono text-sm text-foreground"

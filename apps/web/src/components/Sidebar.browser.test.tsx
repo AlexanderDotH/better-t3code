@@ -54,6 +54,7 @@ import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useThreadSelectionStore } from "../threadSelectionStore";
 import type { Project } from "../types";
+import { useUiStateStore } from "../uiStateStore";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -66,7 +67,10 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
-vi.mock("../hooks/useNowMinute", { spy: true });
+// Fixture timestamps remain recent relative to this fixed sidebar clock.
+vi.mock("../hooks/useNowMinute", () => ({
+  useNowMinute: vi.fn(() => "2026-01-01T00:00"),
+}));
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
@@ -456,6 +460,63 @@ describe("sidebar thread click", () => {
       expect.objectContaining({ params: expect.objectContaining({ threadId: "thread-1" }) }),
     );
   });
+});
+
+it("keeps grouped chats together and lists older ungrouped chats only in their shelf", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+  const previousExpansion = useUiStateStore.getState().sidebarOlderProjectsExpanded;
+  stack.defer(() => useUiStateStore.getState().setSidebarOlderProjectsExpanded(previousExpansion));
+  useUiStateStore.getState().setSidebarOlderProjectsExpanded(false);
+  const olderProject = project("older");
+  const recentProject = project("recent");
+  const group = { id: "test-group", name: "Grouped work" };
+  const older = {
+    ...threadShell(olderProject.id, 0),
+    createdAt: "2025-12-01T00:00:00.000Z",
+    updatedAt: "2025-12-01T00:00:00.000Z",
+  };
+  const olderGrouped = {
+    ...older,
+    id: ThreadId.make("older-grouped"),
+    title: "Older grouped",
+    group,
+  };
+  const recentGrouped = { ...threadShell(recentProject.id, 1), group };
+  vi.mocked(useProjects).mockReturnValue([olderProject, recentProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([older, olderGrouped, recentGrouped]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: null,
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn(),
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const rowSelector = (thread: EnvironmentThreadShell) =>
+    `[data-sidebar-row="${scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))}"]`;
+  const shelf = screen.getByTestId("sidebar-older-projects-shelf-toggle");
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "false");
+  expect(screen.container.querySelector(rowSelector(older))).toBeNull();
+  await expect.element(screen.getByText(group.name, { exact: true })).toBeVisible();
+  expect(screen.container.querySelector(rowSelector(olderGrouped))).not.toBeNull();
+  expect(screen.container.querySelector(rowSelector(recentGrouped))).not.toBeNull();
+  await shelf.click();
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "true");
+  expect(screen.container.querySelectorAll(rowSelector(older))).toHaveLength(1);
+  expect(screen.container.querySelectorAll(rowSelector(olderGrouped))).toHaveLength(1);
+  await shelf.click();
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "false");
+  await vi.waitFor(() => expect(screen.container.querySelector(rowSelector(older))).toBeNull());
 });
 
 describe("sidebar settled pagination", () => {

@@ -1,3 +1,4 @@
+import { createCodexContextWindowDescriptor } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -153,57 +154,6 @@ const TEST_CONTEXT_WINDOW = {
 } as const;
 const TEST_CONTEXT_WINDOW_DESCRIPTOR = createCodexContextWindowDescriptor(TEST_CONTEXT_WINDOW);
 
-it.each<{
-  programs: CodexSchema.V2ModelListResponse__ModelAccessPrograms | null | undefined;
-  supported: boolean;
-}>([
-  { programs: { cyber: ["standard", "daybreakBlue"] }, supported: true },
-  { programs: { cyber: ["daybreakRed"] }, supported: true },
-  { programs: { cyber: ["daybreakRed", "daybreakBlue"] }, supported: true },
-  { programs: { cyber: ["standard"] }, supported: false },
-  { programs: { cyber: [] }, supported: false },
-  { programs: null, supported: false },
-  { programs: undefined, supported: false },
-])("offers a Daybreak option only for advertised programs: %j", ({ programs, supported }) => {
-  const capabilities = mapCodexModelCapabilities({
-    additionalSpeedTiers: [],
-    defaultReasoningEffort: "medium",
-    description: "Test model",
-    displayName: "GPT Test",
-    hidden: false,
-    id: "gpt-test",
-    isDefault: false,
-    model: "gpt-test",
-    availableAccessPrograms: { cyber: ["standard", "daybreakBlue"] },
-    defaultServiceTier: "flex",
-    serviceTiers: [
-      {
-        id: "priority",
-        name: "Fast",
-        description: "Lower latency responses.",
-      },
-      {
-        id: "flex",
-        name: "Flex",
-        description: "Lower-cost asynchronous routing.",
-      },
-    ],
-    supportedReasoningEfforts: [
-      {
-        description: "Maximum reasoning",
-        reasoningEffort: "super-high",
-      },
-    ],
-  });
-  const descriptor = capabilities.optionDescriptors?.find((option) => option.id === "daybreak");
-  assert.equal(descriptor !== undefined, supported);
-  if (supported) {
-    assert.equal(descriptor?.type, "boolean");
-    assert.equal(descriptor?.label, "Daybreak");
-    assert.isUndefined(descriptor?.currentValue);
-  }
-});
-
 it("maps current Codex model capability fields", () => {
   const capabilities = mapCodexModelCapabilities(
     {
@@ -215,6 +165,7 @@ it("maps current Codex model capability fields", () => {
       id: "gpt-test",
       isDefault: true,
       model: "gpt-test",
+      availableAccessPrograms: { cyber: ["standard", "daybreakBlue"] },
       defaultServiceTier: "flex",
       serviceTiers: [
         {
@@ -276,6 +227,7 @@ it("maps current Codex model capability fields", () => {
       ],
       currentValue: "standard",
     },
+    TEST_CONTEXT_WINDOW_DESCRIPTOR,
   ]);
 });
 

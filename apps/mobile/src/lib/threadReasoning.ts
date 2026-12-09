@@ -4,7 +4,12 @@ import {
   type ReasoningDisplayMode,
 } from "@t3tools/client-runtime/chat-presentation";
 import type { BetterT3SettingsV1, RunId } from "@t3tools/contracts";
-import type { ThreadFeedActivity, ThreadFeedEntry } from "./threadActivity";
+import type { ThreadFeedEntry as LegacyThreadFeedEntry } from "./threadActivity";
+import type {
+  ThreadFeedActivity,
+  ThreadFeedEntry,
+  ThreadFeedMessage,
+} from "@t3tools/client-runtime/work-log/thread-feed";
 
 // Mobile showed traces in chat before the mode existed; keep that until this device picks one.
 export function resolveMobileReasoningDisplayMode(
@@ -13,6 +18,10 @@ export function resolveMobileReasoningDisplayMode(
   if (!settings || !Object.hasOwn(settings.flags, "agent.reasoningVisibility")) return "chat";
   return resolveReasoningDisplayMode(settings);
 }
+
+const attachedReasoning = new WeakMap<ThreadFeedMessage, ReadonlyArray<ThreadFeedActivity>>();
+export const messageReasoningActivities = (message: ThreadFeedMessage) =>
+  attachedReasoning.get(message);
 
 type MessageEntry = Extract<ThreadFeedEntry, { type: "message" }>;
 type ActivityGroup = Extract<ThreadFeedEntry, { type: "activity-group" }>;
@@ -75,6 +84,16 @@ function firstChangedIndex<T>(previous: ReadonlyArray<T>, next: ReadonlyArray<T>
   return index;
 }
 
+export function presentThreadReasoning(
+  feed: ReadonlyArray<LegacyThreadFeedEntry>,
+  mode: ReasoningDisplayMode,
+  cache?: ReturnType<typeof createThreadReasoningCache>,
+): ReadonlyArray<LegacyThreadFeedEntry>;
+export function presentThreadReasoning(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  mode: ReasoningDisplayMode,
+  cache?: ReturnType<typeof createThreadReasoningCache>,
+): ReadonlyArray<ThreadFeedEntry>;
 export function presentThreadReasoning(
   feed: ReadonlyArray<ThreadFeedEntry>,
   mode: ReasoningDisplayMode,
@@ -151,6 +170,7 @@ export function presentThreadReasoning(
         return [previousMessage.entry];
       }
       const next = { ...entry, message: { ...entry.message, reasoning: activities } };
+      attachedReasoning.set(next.message, activities);
       cache.messages.set(entry, { activities, entry: next });
       return [next];
     }

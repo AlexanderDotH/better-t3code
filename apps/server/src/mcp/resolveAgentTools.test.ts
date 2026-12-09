@@ -2,6 +2,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   McpServerDefinition,
   McpServerId,
+  McpStdioServerDefinition,
   ProjectId,
   ProviderInstanceId,
   type ServerProvider,
@@ -94,29 +95,59 @@ describe("listAgentTools", () => {
   });
 });
 
-
 it("exposes legacy servers only to their configured project and provider without overriding an upstream setting", () => {
-  const legacy = (name: string) => McpServerDefinition.make({
-    id: McpServerId.make(name),
-    name,
+  const legacy = (name: string) =>
+    McpStdioServerDefinition.make({
+      id: McpServerId.make(name),
+      name,
+      scope: "project",
+      projectCwd: "/workspace/project-a",
+      enabled: true,
+      providerRouting: { mode: "selected", instanceIds: [codex] },
+      transport: "stdio",
+      command: "node",
+      args: ["legacy.mjs"],
+      env: {},
+    });
+  const legacySse = McpServerDefinition.make({
+    id: McpServerId.make("legacy-sse"),
+    name: "legacy-sse",
     scope: "project",
     projectCwd: "/workspace/project-a",
     enabled: true,
     providerRouting: { mode: "selected", instanceIds: [codex] },
-    transport: "stdio",
-    command: "node",
-    args: ["legacy.mjs"],
-    env: {},
+    transport: "sse",
+    url: "https://example.test/sse",
+    headers: { Authorization: { value: "fixture-token", sensitive: true } },
   });
+  const withCwd = McpStdioServerDefinition.make({ ...legacy("legacy-cwd"), cwd: "/fixtures/mcp" });
   const configured: ServerSettings = {
     ...settings,
-    mcp: { servers: [legacy("legacy"), legacy("github")] },
+    mcp: { servers: [legacy("legacy"), legacy("github"), legacySse, withCwd] },
   };
   const context = { providerInstanceId: codex, projectCwd: "/workspace/project-a" };
   const resolvedNames = (legacyContext?: typeof context) =>
-    resolveAgentTools(configured, projectId, undefined, legacyContext).servers.map(({ name }) => name);
+    resolveAgentTools(configured, projectId, undefined, legacyContext).servers.map(
+      ({ name }) => name,
+    );
   expect(resolvedNames(context)).toEqual(["docs", "legacy", "tracker"]);
+  const compatible = resolveAgentTools(configured, projectId, undefined, context);
+  expect(compatible.legacyServers).toMatchObject([
+    { name: "legacy-cwd", transport: "stdio", cwd: "/fixtures/mcp" },
+    { name: "legacy-sse", transport: "sse" },
+  ]);
+  expect(
+    resolveAgentTools(configured, projectId, undefined, {
+      ...context,
+      providerInstanceId: claude,
+    }).legacyServers,
+  ).toBeUndefined();
+  expect(compatible.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+  expect(compatible.fingerprint).not.toContain("fixture-token");
   expect(resolvedNames({ ...context, providerInstanceId: claude })).toEqual(["docs", "tracker"]);
-  expect(resolvedNames({ ...context, projectCwd: "/workspace/project-b" })).toEqual(["docs", "tracker"]);
+  expect(resolvedNames({ ...context, projectCwd: "/workspace/project-b" })).toEqual([
+    "docs",
+    "tracker",
+  ]);
   expect(resolvedNames()).toEqual(["docs", "tracker"]);
 });

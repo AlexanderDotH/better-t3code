@@ -1,3 +1,13 @@
+import { deriveLatestContextWindowSnapshot } from "@t3tools/client-runtime/context-window";
+import { ThreadContextMeter } from "./ThreadContextMeter";
+import {
+  assemblyAiCaptureConfigured,
+  createAssemblyAiCapture,
+} from "../voice-input/assemblyAiCapture";
+import {
+  assemblyAiEnvironmentAtom,
+  legacyAssemblyAiAllowedAtom,
+} from "../voice-input/voiceDestination";
 import { ProjectIndexChatStatus } from "../project-indexing/ProjectIndexChatStatus";
 import { threadAutoReasoningEffort } from "./thread-settings-summary";
 import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
@@ -66,7 +76,15 @@ import {
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Keyboard, Platform, View } from "react-native";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -93,7 +111,12 @@ import {
 } from "../../state/use-composer-drafts";
 import { keptQueuedEditAttachments, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
-import { useProject, useProjects, useThreadShells, useVisibleThreadShells } from "../../state/entities";
+import {
+  useProject,
+  useProjects,
+  useThreadShells,
+  useVisibleThreadShells,
+} from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
@@ -356,6 +379,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       ? selectedProjection.projection
       : null;
   const threadShells = useThreadShells();
+  const contextSnapshot = projection ? deriveLatestContextWindowSnapshot(projection) : null;
   const projectedThread = projection?.thread;
   const deepPlanOwnerId = (projectedThread ?? props.selectedThread).deepPlanExecution?.runThreadId;
   const supportsThreadFamilies = props.serverConfig?.shellThreadFamilies === true;
@@ -419,6 +443,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
 
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
+  const contextMeterEnabled =
+    AsyncResult.isSuccess(preferencesResult) &&
+    (preferencesResult.value.contextWindowMeterEnabled ??
+      preferencesResult.value.betterT3Device?.initialization === "existing-install-migration");
   const sourceFocused = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -605,6 +633,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       currentModelSelection.instanceId,
       props.serverConfig?.providers ?? [],
       props.serverConfig?.usageLimitSources ?? [],
+      // oxlint-disable-next-line react/purity -- Explicit usage-limits action, not render.
       Date.now(),
       currentModelSelection.model,
     );
@@ -618,15 +647,22 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     return report !== null;
   };
 
-  const unavailableModes = composerModeAvailability({
-    provider: selectedProviderStatus,
-    capabilities: props.serverConfig?.environment.capabilities,
-    connected: props.connectionState === "connected",
-    planningEnabled: AsyncResult.isSuccess(preferencesResult) && preferencesResult.value.planModeEnabled === true,
-    multipleModels: draft.additionalModelSelections?.some(
-      (selection) => selection.instanceId !== currentModelSelection.instanceId || selection.model !== currentModelSelection.model,
-    ),
-  }, translator);
+  const unavailableModes = composerModeAvailability(
+    {
+      provider: selectedProviderStatus,
+      capabilities: props.serverConfig?.environment.capabilities,
+      connected: props.connectionState === "connected",
+      planningEnabled:
+        AsyncResult.isSuccess(preferencesResult) &&
+        preferencesResult.value.planModeEnabled === true,
+      multipleModels: draft.additionalModelSelections?.some(
+        (selection) =>
+          selection.instanceId !== currentModelSelection.instanceId ||
+          selection.model !== currentModelSelection.model,
+      ),
+    },
+    translator,
+  );
   const mentionableEnvironments = useMentionableEnvironments();
   // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
   const mentionModelOptions = buildModelOptions(
@@ -658,23 +694,58 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
+    onSelectDeepPlan:
+      draft.messageReply || unavailableModes["deep-plan"]
+        ? undefined
+        : () => setComposerMode("deep-plan"),
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
   });
+  const legacyVoiceAllowed = useAtomValue(legacyAssemblyAiAllowedAtom);
+  const selectedAssemblyAiEnvironment = useAtomValue(assemblyAiEnvironmentAtom);
+  const assemblyAiPermitted = useAtomValue(
+    serverEnvironment.startSpeechStreamingSession.permissionAtom(props.environmentId),
+  );
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
+    captureFactory:
+      (legacyVoiceAllowed || selectedAssemblyAiEnvironment === props.environmentId) &&
+      assemblyAiPermitted &&
+      assemblyAiCaptureConfigured(props.serverConfig)
+        ? createAssemblyAiCapture({
+            environmentId: props.environmentId,
+            projectId: props.selectedThread.projectId,
+            threadId: props.isDraft ? undefined : props.selectedThread.id,
+            processingSupported:
+              props.serverConfig?.environment.capabilities.supportsSpeechDictationProcessing ===
+              true,
+            outputLanguage:
+              AsyncResult.isSuccess(preferencesResult) &&
+              preferencesResult.value.voiceInputOutputLanguage === "english"
+                ? "english"
+                : "native",
+          })
+        : undefined,
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: composerMenu.selection,
     hidden: props.hidden,
     onChangeDraftMessage: (text) => setComposerDraftText(composerDraftKey, text),
+    captureOriginalDraftCommit: () => {
+      const references = getComposerDraftSnapshot(composerDraftKey).voiceFileReferences ?? [];
+      return (text) => setComposerDraftText(composerDraftKey, text, references);
+    },
     onChangeSelection: composerMenu.onSelectionChange,
   });
   const isSubmissionLocked =
-    props.interactionLocked === true || queuedEdit?.saving === true || voiceInput.blocksSubmission ||
-    improvingPrompt || replies.sending || activeHarness !== null;
+    props.interactionLocked === true ||
+    queuedEdit?.saving === true ||
+    voiceInput.blocksSubmission ||
+    improvingPrompt ||
+    replies.sending ||
+    activeHarness !== null;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     voiceInput.elapsedSeconds,
@@ -792,7 +863,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       );
     };
     const sent = await settlePromise(() =>
-      draftAtSend.messageReply ? replies.sendReply(draftAtSend) : onSendMessage(followUp, stillSendable),
+      draftAtSend.messageReply
+        ? replies.sendReply(draftAtSend)
+        : onSendMessage(followUp, stillSendable),
     );
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
@@ -957,7 +1030,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
-        autoReasoningEffort={threadAutoReasoningEffort(currentModelSelection, projection?.runs.at(-1))}
+        autoReasoningEffort={threadAutoReasoningEffort(
+          currentModelSelection,
+          projection?.runs.at(-1),
+        )}
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={!compactEditor.isExpanded}
@@ -1172,12 +1248,24 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             }
           />
         ) : null}
-        {!draft.messageReply && !queuedEdit && props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined ? (
+        {!draft.messageReply &&
+        !queuedEdit &&
+        props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined ? (
           <View className="flex-row items-center justify-end">
             {canImprovePrompt && draftMessage.trim() ? (
-              <Button tone="text" label={translator.message("mobile.thread.improvePrompt")} disabled={isSubmissionLocked} onPress={() => void improveDraft()} />
+              <Button
+                tone="text"
+                label={translator.message("mobile.thread.improvePrompt")}
+                disabled={isSubmissionLocked}
+                onPress={() => void improveDraft()}
+              />
             ) : null}
-            <Button tone="text" label={gt`Drafts`} disabled={isSubmissionLocked} onPress={() => setDraftLibraryOpen(true)} />
+            <Button
+              tone="text"
+              label={gt`Drafts`}
+              disabled={isSubmissionLocked}
+              onPress={() => setDraftLibraryOpen(true)}
+            />
           </View>
         ) : null}
         {!isSubmissionLocked &&
@@ -1236,6 +1324,11 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
+          {voiceInput.partialTranscript ? (
+            <Text className="px-4 pb-11 pt-2 text-sm text-foreground-muted" numberOfLines={3}>
+              {voiceInput.partialTranscript}
+            </Text>
+          ) : null}
           {isExpanded ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
@@ -1468,10 +1561,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
+                  {contextMeterEnabled && contextSnapshot && !props.isDraft ? (
+                    <ThreadContextMeter snapshot={contextSnapshot} showRing />
+                  ) : null}
                   {fetchToggleOffered ? (
                     <ComposerInlineControl
                       size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={translator.message(fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff")}
+                      accessibilityLabel={translator.message(
+                        fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
+                      )}
+                      label={translator.message(
+                        fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
+                      )}
                       icon="magnifyingglass"
                       iconOnly
                       selected={fetchEnabled}
@@ -1480,7 +1581,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       onPress={() => savePreferences({ experimentalFetch: !fetchEnabled })}
                     />
                   ) : null}
-                  {!draft.messageReply && (props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined || composerMode !== "default") ? (
+                  {!draft.messageReply &&
+                  (props.serverConfig?.environment.capabilities.agentWorkflowVersion !==
+                    undefined ||
+                    composerMode !== "default") ? (
                     <ComposerModeControl
                       mode={composerMode}
                       disabled={isSubmissionLocked}
@@ -1492,6 +1596,16 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   ) : null}
                   {modelControl}
                 </Animated.View>
+                {voiceInput.canRestoreOriginal ? (
+                  <ComposerActionButton
+                    size={usesLargeControls ? "large" : "regular"}
+                    accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
+                    icon="arrow.uturn.backward"
+                    variant="secondary"
+                    disabled={isSubmissionLocked}
+                    onPress={voiceInput.restoreOriginal}
+                  />
+                ) : null}
                 <ComposerDictationStartAction
                   ref={dictationStartRef}
                   size={usesLargeControls ? "large" : "regular"}

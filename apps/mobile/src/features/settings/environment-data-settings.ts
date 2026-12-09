@@ -1,13 +1,17 @@
+import { msg } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
 import type { ProjectSpeechProfile, T3ChatImportRunResult } from "@t3tools/contracts";
 
 export function formatCountLabel(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
-export function formatChatImportLatest(value: string | null): string {
-  if (value === null) return "No dated chats";
+export function formatChatImportLatest(value: string | null, resolve: MessageResolver = m): string {
+  if (value === null) return resolve(msg("No dated chats"));
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : `Latest chat ${date.toLocaleString()}`;
+  return Number.isNaN(date.getTime())
+    ? value
+    : resolve(msg`Latest chat ${{ date: date.toLocaleString() }}`);
 }
 
 export function formatChatImportSummary(result: T3ChatImportRunResult): string {

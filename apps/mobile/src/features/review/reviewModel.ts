@@ -11,15 +11,16 @@ import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 
-export type ReviewSectionKind = "turn" | "working-tree" | "branch-range";
+export type ReviewSectionKind = "turn" | "working-tree" | "branch-range" | "commit";
 export type ReviewGitSectionKind = Exclude<ReviewSectionKind, "turn">;
 type ReviewGitSource = ReviewDiffPreviewSource & { readonly kind: ReviewGitSectionKind };
 
 const CHANGES_SECTION_ID = "git:branch-range";
-const GIT_SECTION_KINDS = ["working-tree", "branch-range"] as const;
+const GIT_SECTION_KINDS = ["working-tree", "branch-range", "commit"] as const;
 const GIT_PLACEHOLDER_TITLES = {
   "working-tree": msg({ context: "diff section: working tree" })`Uncommitted`,
   "branch-range": msg({ context: "diff section: branch changes" })`Changes`,
+  commit: msg({ context: "diff section: single commit" })`Commit`,
 } as const satisfies Record<ReviewGitSectionKind, unknown>;
 const UNCOMMITTED_SUBTITLE = msg("Staged, unstaged, and untracked files");
 
@@ -195,6 +196,7 @@ function gitSubtitle(section: ReviewDiffPreviewSource, resolve: MessageResolver)
   if (section.kind === "working-tree") {
     return resolve(UNCOMMITTED_SUBTITLE);
   }
+  if (section.kind === "commit") return section.headRef;
   if (section.baseRef) {
     return `${section.baseRef} ... ${section.headRef ?? "HEAD"}`;
   }
@@ -588,7 +590,9 @@ export function buildReviewSectionItems(input: {
   readonly checkpoints: ReadonlyArray<ThreadCheckpointSummary>;
   readonly gitSections: ReadonlyArray<ReviewDiffPreviewSource>;
   readonly turnDiffById: Readonly<Record<string, string | undefined>>;
-  readonly gitSectionStates: Readonly<Record<ReviewGitSectionKind, "loading" | "failed" | null>>;
+  readonly gitSectionStates: Readonly<
+    Partial<Record<ReviewGitSectionKind, "loading" | "failed" | null>>
+  >;
   /** Names the thread folder's own files beside its repositories. */
   readonly rootName?: string;
   readonly resolve?: MessageResolver;
@@ -634,7 +638,7 @@ export function buildReviewSectionItems(input: {
       ];
     }
     const state = input.gitSectionStates[kind];
-    return state === null
+    return state == null
       ? []
       : [
           {

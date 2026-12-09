@@ -448,7 +448,9 @@ function PendingApprovalForm(props: {
         </ul>
       ) : null}
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <p className="min-w-0 text-sm text-muted-foreground"><T>Approve this change?</T></p>
+        <p className="min-w-0 text-sm text-muted-foreground">
+          <T>Approve this change?</T>
+        </p>
         <Button
           type="button"
           disabled={submitting}

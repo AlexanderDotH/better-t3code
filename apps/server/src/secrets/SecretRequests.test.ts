@@ -185,11 +185,23 @@ const withService = <A, E>(
         // Reads yield like a real store, so two answers can both see a pending card.
         getThreadRecords: () =>
           Effect.yieldNow.pipe(
-            Effect.andThen(Effect.sync(() => ({
-              thread: { projectId },
-              runs: [{ id: "run-1", status: runStatus, rootNodeId: "node-root", providerInstanceId }],
-              turnItems: [...cards.values()],
-            } as never))),
+            Effect.andThen(
+              Effect.sync(
+                () =>
+                  ({
+                    thread: { projectId },
+                    runs: [
+                      {
+                        id: "run-1",
+                        status: runStatus,
+                        rootNodeId: "node-root",
+                        providerInstanceId,
+                      },
+                    ],
+                    turnItems: [...cards.values()],
+                  }) as never,
+              ),
+            ),
           ),
         dispatch: (command) => {
           if (command.type === "secret_request.record" && failedRecords > 0) {
@@ -740,8 +752,11 @@ it.effect("an approval card waits for the user, and approving stores nothing", (
         .pipe(Effect.forkChild);
       const pending = yield* Queue.take(records);
       // A vault card never reuses request_secret's ids for the same clientRequestId.
-      assert.equal(pending.turnItemId, `turn-item:secret-request:${threadId}:vault%3Awrite%2F1`);
-      assert.equal(pending.commandId, "command:mcp:session-1:vault-pending:write%2F1");
+      assert.match(
+        pending.turnItemId,
+        /^turn-item:secret-request:thread-orchestrator:vault%3A[0-9a-f]{64}$/,
+      );
+      assert.match(pending.commandId, /^command:mcp:session-1:vault-pending:[0-9a-f]{64}$/);
       assert.deepEqual(pending.confirm, vaultWrite);
 
       yield* service.answer({
@@ -806,13 +821,56 @@ it.effect("an ask ends as cancelled with its run, and needs a live run to start"
       yield* TestClock.adjust("1 second");
       assert.equal((yield* Fiber.join(asking)).status, "cancelled");
       const closed = yield* Queue.take(records);
-      assert.equal(closed.commandId, "command:mcp:session-1:vault-cancelled:refresh-1");
+      assert.match(closed.commandId, /^command:mcp:session-1:vault-cancelled:[0-9a-f]{64}$/);
       assert.equal(closed.secretStatus, "cancelled");
 
       const late = yield* service.ask(input).pipe(Effect.flip);
       assert.equal(late.reason, "no_active_run");
     }),
   ),
+);
+
+it.effect(
+  "does not reuse a Vault approval when the request id names a different confirmation",
+  () =>
+    withService(({ service, records }) =>
+      Effect.gen(function* () {
+        const input = {
+          scope,
+          operation: "vault",
+          clientRequestId: "same-id",
+          label: "Save the login",
+          reason: "Used for deploy",
+          confirm: vaultWrite,
+        } as const;
+        const first = yield* service.ask(input).pipe(Effect.forkChild);
+        const approved = yield* Queue.take(records);
+        yield* service.answer({
+          threadId,
+          turnItemId: approved.turnItemId,
+          answer: { type: "approve" },
+        });
+        yield* Queue.take(records);
+        yield* TestClock.adjust("1 second");
+        assert.equal((yield* Fiber.join(first)).status, "saved");
+
+        const second = yield* service
+          .ask({
+            ...input,
+            confirm: { ...vaultWrite, lines: ["Save a different item"] },
+          })
+          .pipe(Effect.forkChild);
+        const changed = yield* Queue.take(records);
+        assert.notEqual(changed.turnItemId, approved.turnItemId);
+        yield* service.answer({
+          threadId,
+          turnItemId: changed.turnItemId,
+          answer: { type: "decline" },
+        });
+        yield* TestClock.adjust("1 second");
+        assert.equal((yield* Fiber.join(second)).status, "declined");
+      }),
+    ),
 );
 
 it.effect("an unanswered ask times out and closes its card", () =>

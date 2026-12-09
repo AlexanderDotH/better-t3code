@@ -1,16 +1,13 @@
+import { toClaudeMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
+import { providerMcpInventory } from "../../provider/ProviderMcpInventory.ts";
 import { providerResponseMetrics } from "../../provider/ResponseMetrics.ts";
 import * as Scope from "effect/Scope";
 import { McpRuntimeRegistry } from "../../mcp/McpRuntimeRegistry.ts";
 import { makeClaudeMcpRuntimeV2 } from "../../provider/ClaudeMcpRuntimeV2.ts";
 import { RuntimeSessionId } from "@t3tools/contracts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
-import {
-  resolveProviderMcpServers,
-  toClaudeMcpServers,
-} from "@t3tools/provider-core/server/mcpConfiguration";
 import * as ResourceProtection from "../../resourceProtection/SubagentResourceGovernor.ts";
 import { readClaudeSubagentUsage } from "../../provider/SubagentUsage.ts";
-import { buildChatModeInstructions } from "../../provider/ChatModeInstructions.ts";
 import {
   buildDeepPlanInstructions,
   type DeepPlanInstructionContext,
@@ -944,13 +941,6 @@ export interface ClaudeAgentSdkQuerySession {
   >;
   readonly interrupt: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly close: Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
-  readonly mcpServerStatus?: Effect.Effect<
-    ReadonlyArray<import("@anthropic-ai/claude-agent-sdk").McpServerStatus>,
-    ClaudeAgentSdkQueryRunnerError
-  >;
-  readonly reconnectMcpServer?: (
-    name: string,
-  ) => Effect.Effect<void, ClaudeAgentSdkQueryRunnerError>;
   readonly setMcpServers?: (
     servers: NonNullable<ClaudeQueryOptions["mcpServers"]>,
   ) => Effect.Effect<"applied" | "pending-next-session", ClaudeAgentSdkQueryRunnerError>;
@@ -2361,6 +2351,11 @@ export const layerQueryRunner: Layer.Layer<
             try: () => queryRuntime.reconnectMcpServer(server),
             catch: (cause) => queryRunnerError(cause, "reconnectMcpServer"),
           }),
+        setMcpServers: (servers) =>
+          Effect.tryPromise({
+            try: () => queryRuntime.setMcpServers(servers),
+            catch: (cause) => queryRunnerError(cause, "setMcpServers"),
+          }).pipe(Effect.as("applied" as const)),
         callMcpTool: (call) =>
           Effect.tryPromise({
             try: () =>
@@ -2740,6 +2735,7 @@ const subagentInstructions =
 export function makeClaudeQueryOptions(input: {
   readonly modelSelection: ModelSelection;
   readonly modelCatalog?: ClaudeModelCatalog;
+  readonly compiledSelection?: CompiledClaudeModelSelection;
   readonly nativeThreadId: string;
   readonly title?: string;
   readonly resume: boolean;
@@ -2773,10 +2769,13 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   readonly deepPlan?: DeepPlanInstructionContext;
   readonly interactionMode?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["interactionMode"];
+  readonly restrictMcp?: boolean;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
-  const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
+  const compiledSelection =
+    input.compiledSelection ??
+    compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
     "add-dir": _launchArgAddDir,
@@ -2868,16 +2867,19 @@ export function makeClaudeQueryOptions(input: {
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const restrictMcp = input.restrictMcp === true || input.interactionMode === "chat";
   const options: ClaudeAgentSdkQueryOptions = {
+    ...(restrictMcp ? { strictMcpConfig: true, settingSources: [] } : {}),
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
     ...(input.title === undefined ? {} : { title: input.title }),
     tools: claudeAgentSdkQueryToolsForSdk(selectedTools),
-    permissionMode:
-      (launchArgPermissionMode as PermissionMode | null | undefined) ??
-      (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
-        ? "bypassPermissions"
-        : (input.permissionMode ?? "default")),
+    permissionMode: restrictMcp
+      ? (input.permissionMode ?? "dontAsk")
+      : ((launchArgPermissionMode as PermissionMode | null | undefined) ??
+        (launchArgSkipPermissions === null || launchArgSkipPermissions === "true"
+          ? "bypassPermissions"
+          : (input.permissionMode ?? "default"))),
     includePartialMessages: true,
     promptSuggestions: input.promptSuggestions === true,
     ...(compiledSelection.effort === undefined
@@ -2890,7 +2892,7 @@ export function makeClaudeQueryOptions(input: {
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
     ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
-    ...(input.allowDangerouslySkipPermissions === true
+    ...(input.allowDangerouslySkipPermissions === true && !restrictMcp
       ? { allowDangerouslySkipPermissions: true }
       : {}),
     ...(requestThinkingSummaries
@@ -2925,6 +2927,8 @@ export function makeClaudeQueryOptions(input: {
           harness: "Claude Code",
           agentFeedback,
           runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+          interactionMode: input.interactionMode,
+          deepPlan: input.interactionMode === "chat" ? undefined : input.deepPlan,
         }) +
           (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
             ? ""
@@ -2934,6 +2938,9 @@ export function makeClaudeQueryOptions(input: {
               (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
+                : "") +
+              (input.vaultToolsAvailable === true
+                ? `\n${T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
@@ -2963,10 +2970,10 @@ export function makeClaudeQueryOptions(input: {
           },
         }
       : {}),
-    ...(pluginDirectories.length === 0
+    ...(restrictMcp || pluginDirectories.length === 0
       ? {}
       : { plugins: pluginDirectories.map((path) => ({ type: "local" as const, path })) }),
-    ...(Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
+    ...(restrictMcp || Object.keys(extraArgs).length === 0 ? {} : { extraArgs }),
   };
   const additionalDirectories = [
     ...(input.cwd === null ? [] : [input.cwd]),
@@ -3111,6 +3118,18 @@ export function claudeMcpQueryOverrides(input: {
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
+  const chatRead =
+    input.readOnlySandbox &&
+    (session.capabilities?.has("deep-plan-chat-read") || session.deepPlan?.phase === "planning")
+      ? ["mcp__t3-code__t3_thread_read"]
+      : [];
+  const deepPlanTools =
+    input.readOnlySandbox && session.deepPlan !== undefined
+      ? Array.from(
+          deepPlanToolNamesForPhase(session.deepPlan.phase),
+          (tool) => `mcp__t3-code__${tool}`,
+        )
+      : [];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
@@ -3118,7 +3137,12 @@ export function claudeMcpQueryOverrides(input: {
       new Set([...(input.allowedTools ?? []), ...mcpAllowedTools, ...chatRead, ...deepPlanTools]),
     ),
     mcpServers: {
-      ...claudeUserMcpServers(tools.servers),
+      ...(input.readOnlySandbox || session.deepPlan?.phase === "review"
+        ? {}
+        : toClaudeMcpServers(tools.legacyServers ?? [])),
+      ...claudeUserMcpServers(
+        input.readOnlySandbox || session.deepPlan?.phase === "review" ? [] : tools.servers,
+      ),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -3769,6 +3793,7 @@ const withClaudeAppContext = (
   appContext: ClaudeAppContext,
   reservation: Effect.Success<ReturnType<typeof reserveClaudePdfBudget>>,
 ): SDKUserMessage => {
+  if (message.message.role !== "user") return message;
   const content = message.message.content;
   if (appContext.length === 0 || (typeof content === "string" && content.startsWith("/"))) {
     return message;
@@ -4437,9 +4462,11 @@ export function claudeEffectiveQueryPolicyKey(
   },
   // Folders are fixed when a query starts, so a changed list needs a new one.
   workspace?: ProviderAdapter.ProviderAdapterV2RuntimePolicy["workspace"],
+  deepPlan?: DeepPlanInstructionContext,
 ): string {
   return JSON.stringify({
     workspace,
+    deepPlanInstructions: buildDeepPlanInstructions(deepPlan),
     runtimePolicy: claudeRuntimeQueryPolicyKey({
       ...queryPolicy,
       ...(mcpOverrides.allowedTools === undefined
@@ -5180,7 +5207,11 @@ function claudeToolResultBlocksFromAssistantMessage(
 function claudeToolResultBlocksFromUserMessage(
   message: SDKMessage,
 ): ReadonlyArray<ClaudeToolResultContentBlock> {
-  if (message.type !== "user" || typeof message.message.content === "string") {
+  if (
+    message.type !== "user" ||
+    message.message.role !== "user" ||
+    typeof message.message.content === "string"
+  ) {
     return [];
   }
   return message.message.content.filter(isClaudeUserToolResultContentBlock);
@@ -5931,6 +5962,7 @@ function formatClaudeUsageLimitWait(waitMs: number): string {
 }
 
 interface ActiveClaudeTurnContext {
+  firstTokenAt?: DateTime.Utc;
   retryBudgetFailure?: OrchestrationV2ProviderFailure;
   // Set when the prompt starts or a request goes out; cleared by the turn's next frame.
   unansweredRequestSince?: DateTime.Utc | undefined;
@@ -6570,6 +6602,7 @@ export interface ClaudeAdapterV2Options {
   readonly instanceId: ProviderInstanceId;
   readonly settings: ClaudeSettings;
   readonly modelCatalog?: Effect.Effect<ClaudeModelCatalog>;
+  readonly resolveGatewayProfile?: (model: string) => ClaudeGatewayModelProfile | undefined;
   readonly environment: NodeJS.ProcessEnv;
   readonly attachmentsDir: string;
   readonly fileSystem: FileSystem.FileSystem;
@@ -6605,6 +6638,15 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   adapterOptions: ClaudeAdapterV2Options,
 ) {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+  const mcpRegistry = Option.getOrUndefined(yield* Effect.serviceOption(McpRuntimeRegistry));
+  const adapterScope = yield* Effect.scope;
+  let mcpAdapterRegistered = false;
+  const mcpHost = Option.getOrUndefined(yield* Effect.serviceOption(ProviderHost.ProviderHost));
+  const mcpRegistration = mcpHost?.mcpRuntime ?? mcpRegistry;
+  const liveMcp = makeClaudeMcpRuntimeV2(adapterOptions.instanceId, mcpRegistration);
+  const resourceGovernor = Option.getOrUndefined(
+    yield* Effect.serviceOption(ResourceProtection.SubagentResourceGovernor),
+  );
   const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
     mcpSessions
       .read(threadId)
@@ -6627,6 +6669,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   );
   // Reloaded at each turn and steer so downloaded manifest updates apply without a release.
   let modelCatalog = yield* loadModelCatalog;
+  const compileSelection = (selection: ModelSelection, catalog = modelCatalog) =>
+    compileClaudeModelSelection(
+      selection,
+      catalog,
+      adapterOptions.resolveGatewayProfile?.(selection.model),
+    );
   // Results report the window Claude Code compacts against; outside the catalog it is the only source.
   const reportedContextWindows = new Map<string, number>();
   // A resumed session's result totals include its earlier turns; this anchor outlives idle release.
@@ -6635,7 +6683,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     resolveClaudeCatalogContextWindowTokens(modelCatalog, modelSelection) ??
     claudeReportedContextWindow(
       reportedContextWindows,
-      compileClaudeModelSelection(modelSelection, modelCatalog).apiModelId,
+      compileSelection(modelSelection, modelCatalog).apiModelId,
     ) ??
     null;
   const continuationRequests = adapterOptions.continuationRequests ?? {
@@ -6795,7 +6843,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     const envWindow =
       envValue === undefined ? undefined : validWindow(parseClaudeEnvTokenCount(envValue));
     if (envWindow !== undefined) return envWindow;
-    const model = compileClaudeModelSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
+    const model = compileSelection(modelSelection).apiModelId.replace(/\[1m\]$/i, "");
     const windowFrom = (settings: unknown) => {
       if (typeof settings !== "object" || settings === null) return undefined;
       const models = Reflect.get(settings, "modelSettings");
@@ -9465,6 +9513,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const model = input.model ?? priorTask?.model ?? null;
           const movesToCurrentRun =
             input.reopen === true && input.status === "running" && existingSubagent !== undefined;
+          const nativeUsage = readClaudeSubagentUsage(input.nativeOutcome ?? input.workflowFrame);
           const task = {
             ...(priorTask ?? {
               id: nodeId,
@@ -11245,24 +11294,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     completedAt: input.completedAt,
                   }),
                   ...(promptDropped ? { promptDropped: true as const } : {}),
-                  turnTokenUsage: normalizeClaudeTurnTokenUsage(
-                    input.result,
-                    input.context.subagentsByTaskId.size > 0 ||
-                      input.context.subagentsByToolUseId.size > 0,
-                    input.status,
-                    input.context.steeredSegmentUsage,
-                    {
-                      rootModels: input.context.rootModels,
-                      ...(input.result === undefined
-                        ? {}
-                        : {
-                            ledger: addClaudeLedgerUsage(
-                              input.context.steeredLedgerUsage,
-                              resultLedgerUsage.get(input.result),
-                            ),
-                          }),
-                    },
-                  ),
+                  turnTokenUsage,
+                  responseMetrics: providerResponseMetrics({
+                    startedAt: input.context.startedAt,
+                    completedAt: input.completedAt,
+                    firstTokenAt: input.context.firstTokenAt,
+                    tokenUsage: turnTokenUsage,
+                  }),
                 },
               }),
               // Emit the roster before root settlement so writeFinalRunEvents preserves it.
@@ -15071,14 +15109,18 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
+          const configuredServers = providerMcpInventory(mcpSession);
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
             turnInput.runtimePolicy.workspace,
+            mcpSession?.deepPlan,
           );
           const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
+            undefined,
+            mcpSession?.deepPlan,
           );
           const resumeSessionAt = yield* getNativeConversationHeadId(turnInput.providerThread);
           const existing = yield* Ref.get(queryContext);
@@ -15090,7 +15132,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             !existing.stopping &&
             isClaudeProviderContinuationTurn(turnInput)
           ) {
-            const continuationSelection = compileClaudeModelSelection(
+            const continuationSelection = compileSelection(
               turnInput.modelSelection,
               yield* routedCatalogFor(existing),
             );
@@ -15166,7 +15208,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
-          let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
+          let compiledSelection = compileSelection(turnInput.modelSelection, catalog);
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
           // it started with moves to the new CLI unless background work is active.
@@ -15245,7 +15287,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               turnInput.runtimePolicy.cwd,
               launchArgSettings,
             );
-            compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
+            compiledSelection = compileSelection(turnInput.modelSelection, catalog);
           }
 
           // Read before closing the live process so a bad path leaves it running.
@@ -15296,8 +15338,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.nativeThreadHasTurns ?? turnInput.providerTurnOrdinal > 1;
           const shouldResume =
             resumeSessionAt !== undefined || openedWithResume || hasPersistedProviderTurn;
+          const restrictMcp =
+            turnInput.runtimePolicy.interactionMode === "chat" ||
+            turnInput.runtimePolicy.commandExecutionPolicy === "deny" ||
+            mcpSession?.deepPlan?.phase === "review";
           const sdkSettings = withThreadSkillSettings(
-            launchArgSettings === undefined
+            restrictMcp || launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings),
             mcpOverrides.sdkSettings,
@@ -15306,6 +15352,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             agentFeedback: turnInput.agentFeedback ?? "off",
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
+            compiledSelection,
             nativeThreadId,
             title: turnInput.appThread.title,
             resume: shouldResume,
@@ -15320,13 +15367,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             promptSuggestions:
               !isDelegatedAppThread(turnInput.appThread) && (yield* promptSuggestionsEnabled),
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
-            environment: claudeQueryEnvironment(
-              adapterOptions.environment,
-              turnInput.appThread,
-              turnInput.appThread.lineage.relationshipToParent === "subagent"
-                ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
-                : undefined,
-              shouldResume,
+            environment: McpProviderSession.withAgentEnvironment(
+              claudeQueryEnvironment(
+                adapterOptions.environment,
+                turnInput.appThread,
+                turnInput.appThread.lineage.relationshipToParent === "subagent"
+                  ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
+                  : undefined,
+                shouldResume,
+              ),
+              mcpSession,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
@@ -15339,6 +15389,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             vaultToolsAvailable: mcpSession?.capabilities?.has("vault") === true,
             ...(mcpSession?.deepPlan === undefined ? {} : { deepPlan: mcpSession.deepPlan }),
+            interactionMode: turnInput.runtimePolicy.interactionMode,
+            restrictMcp,
+            ...(turnInput.appThread.deepPlanExecution?.phase === "review"
+              ? { disallowedTools: CLAUDE_FILE_EDIT_TOOLS }
+              : {}),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}
@@ -15636,27 +15691,16 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 );
               }),
               resolveServers: Effect.gen(function* () {
-                const definitions = mcpHost
-                  ? yield* resolveProviderMcpServers(mcpHost, {
-                      cwd: turnInput.runtimePolicy.cwd ?? (yield* HostProcess.WorkingDirectory),
-                      threadId: turnInput.threadId,
-                      projectId: turnInput.appThread.projectId,
-                      instanceId: adapterOptions.instanceId,
-                      driver: CLAUDE_PROVIDER,
-                      runtimePolicy: turnInput.runtimePolicy,
-                    })
-                  : [];
+                const next = yield* mcpSessions.read(turnInput.threadId);
                 return {
-                  servers: {
-                    ...toClaudeMcpServers(definitions),
-                    ...claudeMcpQueryOverrides({
-                      mcpSession: yield* mcpSessions.read(turnInput.threadId),
+                  definitions: providerMcpInventory(next),
+                  servers:
+                    claudeMcpQueryOverrides({
+                      mcpSession: next,
                       readOnlySandbox:
                         sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) ===
                         "readOnly",
-                    }).mcpServers,
-                  },
-                  definitions,
+                    }).mcpServers ?? {},
                 };
               }),
               createdAt: session.createdAt,
@@ -15774,7 +15818,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             );
             const promptText = applyClaudePromptEffortPrefix(
               turnInput.message.text,
-              compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
+              compileSelection(turnInput.modelSelection, modelCatalog).promptEffort,
             );
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
@@ -16425,10 +16469,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const steerSelection =
               turnInput.modelSelection === undefined
                 ? undefined
-                : compileClaudeModelSelection(
-                    turnInput.modelSelection,
-                    yield* routedCatalogFor(existing),
-                  );
+                : compileSelection(turnInput.modelSelection, yield* routedCatalogFor(existing));
             const liveSteerSelection =
               steerSelection !== undefined &&
               existing.selection.queryIdentity !== steerSelection.queryIdentity &&
@@ -16442,7 +16483,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 turnInput.message.text,
                 (
                   liveSteerSelection ??
-                  compileClaudeModelSelection(currentTurn.input.modelSelection, modelCatalog)
+                  compileSelection(currentTurn.input.modelSelection, modelCatalog)
                 ).promptEffort,
               ),
               attachments: turnInput.message.attachments,
@@ -16911,10 +16952,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               yield* liveQueryForThread(providerThread).pipe(Effect.option),
             );
             if (live === undefined) return;
-            const selection = compileClaudeModelSelection(
-              modelSelection,
-              yield* routedCatalogFor(live),
-            );
+            const selection = compileSelection(modelSelection, yield* routedCatalogFor(live));
             if (
               live.selection.queryIdentity === selection.queryIdentity ||
               !canApplyClaudeSelectionLive(live.selection, selection)
@@ -17415,7 +17453,12 @@ export const createClaudeAdapterV2 = Effect.fn("ClaudeAdapterV2Driver.create")(
     input: ProviderAdapterDriverCreateInput<ClaudeSettings>,
     hooks: Pick<
       ClaudeAdapterV2Options,
-      "scopedLimitNames" | "onUsageLimits" | "onSessionInit" | "modelCatalog" | "routeModelCatalog"
+      | "scopedLimitNames"
+      | "onUsageLimits"
+      | "onSessionInit"
+      | "modelCatalog"
+      | "routeModelCatalog"
+      | "resolveGatewayProfile"
     > = {},
   ) {
     const { instanceId, environment, enabled, config } = input;

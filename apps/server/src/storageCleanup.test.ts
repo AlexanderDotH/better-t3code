@@ -344,6 +344,7 @@ const cleanupFixture = (
     let sessionLiveChecks = 0;
     let onLiveCheck: Effect.Effect<void> = Effect.void;
     let outboxStatus: string | null = null;
+    let branchProbeFailure: string | null = null;
     let scheduledThreadIds: string[] = [];
     let branchPullRequests: Record<string, GitManager.GitBranchPullRequest> = {};
     let fullStatusCalls = 0;
@@ -365,6 +366,14 @@ const cleanupFixture = (
           Effect.gen(function* () {
             gitInspections++;
             if (input.args[0] === "status") statusCommands++;
+            if (input.operation === "StorageCleanup.branchChanged" && branchProbeFailure !== null)
+              return {
+                exitCode: 128,
+                stdout: "",
+                stderr: branchProbeFailure,
+                stdoutTruncated: false,
+                stderrTruncated: false,
+              };
             // Before Git's own clean check: inside `git worktree remove`, or on
             // Windows the same status check the removal makes before deleting.
             if (
@@ -587,6 +596,9 @@ const cleanupFixture = (
       },
       setOutboxStatus: (status: string | null) => {
         outboxStatus = status;
+      },
+      setBranchProbeFailure: (detail: string) => {
+        branchProbeFailure = detail;
       },
       setScheduledThreadIds: (next: string[]) => {
         scheduledThreadIds = next;

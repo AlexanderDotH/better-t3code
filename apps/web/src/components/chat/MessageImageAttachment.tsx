@@ -1,14 +1,11 @@
+import { snapShotAccessibilityDetails } from "@t3tools/shared/snapShot";
 import { ChevronRightIcon, ImageIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import type { ChatImageAttachment } from "../../types";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import {
-  SnapShotAccessibilityData,
-  SnapShotAttachmentDetails,
-  snapShotAccessibilityDetails,
-} from "./SnapShotAttachmentDetails";
+import { SnapShotAccessibilityData, SnapShotAttachmentDetails } from "./SnapShotAttachmentDetails";
 
 export function MessageImageAttachment({
   image,

@@ -185,7 +185,9 @@ function BetterT3ChatWidthSettings(props: {
         resetAction={
           chatWidthIsCustomized ? (
             <SettingResetButton
-              label={props.translate("settings.betterT3.chatWidth.label")}
+              ariaLabel={props.translate("settings.common.resetAria", {
+                label: props.translate("settings.betterT3.chatWidth.label"),
+              })}
               onClick={props.onChatWidthReset}
             />
           ) : null
@@ -280,7 +282,9 @@ function BetterT3AppearanceSettings(props: {
         resetAction={
           props.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity ? (
             <SettingResetButton
-              label={props.translate("settings.appearance.glassOpacity")}
+              ariaLabel={props.translate("settings.common.resetAria", {
+                label: props.translate("settings.appearance.glassOpacity"),
+              })}
               onClick={() => props.onGlassOpacityChange(DEFAULT_UNIFIED_SETTINGS.glassOpacity)}
             />
           ) : null
@@ -369,7 +373,9 @@ export function ContextWindowMeterSettings() {
       resetAction={
         enabled !== DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled ? (
           <SettingResetButton
-            label={translate("settings.contextMeter.label")}
+            ariaLabel={translate("settings.common.resetAria", {
+              label: translate("settings.contextMeter.label"),
+            })}
             onClick={() =>
               updateSettings({
                 contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,

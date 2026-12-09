@@ -14,7 +14,6 @@ import {
   resolveWorkspaceFilePath,
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export interface FileChipTarget {
   readonly fullPath?: string;

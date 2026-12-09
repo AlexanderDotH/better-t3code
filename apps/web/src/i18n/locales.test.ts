@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveWebLocaleSelection } from "./locales";
+import { resolveWebLanguagePreference, resolveWebLocaleSelection } from "./locales";
 
 describe("resolveWebLocaleSelection", () => {
   it.each([
@@ -11,6 +11,23 @@ describe("resolveWebLocaleSelection", () => {
       catalogLocale: catalog,
       formattingLocale: formatting,
     });
+  });
+
+  it("uses a saved Better T3 language until an explicit upstream preference overrides it", () => {
+    const legacy = {
+      interfaceLocaleLocalRecordV1: { version: 1, preference: "de", updatedAt: 1, updateId: "a" },
+      interfaceLanguageLocalRecord: null,
+    } as const;
+    expect(resolveWebLanguagePreference({ language: "system", ...legacy })).toBe("de");
+    expect(resolveWebLanguagePreference({ language: "en", ...legacy })).toBe("de");
+    expect(resolveWebLanguagePreference({ language: "ja", ...legacy })).toBe("ja");
+    expect(
+      resolveWebLanguagePreference({
+        language: "system",
+        interfaceLocaleLocalRecordV1: null,
+        interfaceLanguageLocalRecord: null,
+      }),
+    ).toBe("system");
   });
 
   it("system follows the desktop OS languages over the pinned browser list", () => {

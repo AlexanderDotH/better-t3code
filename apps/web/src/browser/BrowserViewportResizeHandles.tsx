@@ -6,7 +6,6 @@ import type {
 import { useGT } from "gt-react";
 
 import { cn } from "~/lib/utils";
-import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 import {
   BROWSER_VIEWPORT_RESIZE_RAIL_SIZE,
@@ -105,9 +104,6 @@ export function BrowserViewportResizeHandles({
   onPointerDown,
   onKeyDown,
 }: Props) {
-  const translate = useInterfaceTranslator().message;
-  const resizeLabel = (key: Parameters<typeof translate>[0]) =>
-    translate("browser.device.resizeInstructions", { label: translate(key) });
   const left = layout.viewportX;
   const top = layout.viewportY;
   const right = left + layout.viewportWidth;

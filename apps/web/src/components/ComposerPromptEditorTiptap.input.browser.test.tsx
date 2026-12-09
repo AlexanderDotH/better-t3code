@@ -177,6 +177,41 @@ function textWithMark(editor: Editor, name: string) {
   return text;
 }
 
+it("accepts an edit immediately after restoring a controlled draft", async () => {
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  let editor: Editor;
+  function RestorableComposer() {
+    const [draft, setDraft] = useState({ value: "", cursor: 0 });
+    return (
+      <>
+        <button
+          onClick={() => {
+            flushSync(() => setDraft({ value: "Restored ", cursor: 9 }));
+            editor.commands.insertContent("and typed");
+          }}
+        >
+          Restore and edit
+        </button>
+        <output>{draft.value}</output>
+        <ComposerPromptEditor
+          editorRef={editorRef}
+          {...draft}
+          skills={[]}
+          contextRecords={new Map()}
+          disabled={false}
+          placeholder=""
+          onChange={(value, cursor) => setDraft({ value, cursor })}
+          onPaste={() => {}}
+        />
+      </>
+    );
+  }
+  await using screen = await render(<RestorableComposer />);
+  editor = editorIn(screen.container);
+  await screen.getByRole("button", { name: "Restore and edit" }).click();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Restored and typed");
+});
+
 it.each([{ value: "clean _build and node", code: [] }])(
   "keeps a typed underscore literal after $value",
   async ({ value, code }) => {

@@ -28,7 +28,6 @@ import {
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 
 import type { ComposerTrigger } from "../../composer-logic";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import type { DraftId } from "../../composerDraftStore";
 import { basenameOfPath } from "../../pierre-icons";
 import {
@@ -76,6 +75,8 @@ export function useComposerMenuItems({
   threadPullRequests,
   sideChatAvailable,
   sideChatDisabledReason,
+  planModeUiEnabled,
+  deepPlanningDisabledReason,
   freshSessionAvailable,
   compactSlashCommandAvailable,
   selectedProvider,
@@ -96,6 +97,8 @@ export function useComposerMenuItems({
   readonly threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
+  readonly planModeUiEnabled: boolean;
+  readonly deepPlanningDisabledReason: string | null;
   readonly freshSessionAvailable: boolean;
   readonly compactSlashCommandAvailable: boolean;
   readonly selectedProvider: ProviderDriverKind;
@@ -274,6 +277,42 @@ export function useComposerMenuItems({
           label: "/model",
           description: gt`Switch response model for this thread`,
         },
+        // Chat and Build need no planning support, so every provider offers them.
+        {
+          id: "slash:chat",
+          type: "slash-command",
+          command: "chat",
+          label: "/chat",
+          description: gt`Discuss ideas and ask questions without starting work. Switch to Build to make changes.`,
+        },
+        {
+          id: "slash:default",
+          type: "slash-command",
+          command: "default",
+          label: "/default",
+          description: gt`Switch this thread back to normal build mode`,
+        },
+        ...(planModeUiEnabled
+          ? ([
+              {
+                id: "slash:plan",
+                type: "slash-command",
+                command: "plan",
+                label: "/plan",
+                description: gt`Switch this thread into plan mode`,
+              },
+              {
+                id: "slash:deep-plan",
+                type: "slash-command",
+                command: "deep-plan",
+                label: "/deep-plan",
+                description:
+                  deepPlanningDisabledReason ??
+                  gt`Explore the codebase and create a plan with independent reviews`,
+                disabled: deepPlanningDisabledReason !== null,
+              },
+            ] as const)
+          : []),
         ...(sideChatAvailable
           ? ([
               {

@@ -35,7 +35,6 @@ import {
   type WorkflowRailTone,
 } from "./threadAgentsPresentation";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const RAIL_ICON = {
   working: "circle.inset.filled",
@@ -51,7 +50,6 @@ export function ThreadWorkflowGroup(props: {
   readonly group: SubagentWorkflowGroup;
   readonly onOpen: (threadId: ThreadId) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { group } = props;
   const gt = useGT();
   const m = useMessages();
@@ -173,7 +171,6 @@ function WorkflowMemberRow(props: {
   readonly provider: ServerProvider | undefined;
   readonly onOpen: (threadId: ThreadId) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { member } = props;
   const gt = useGT();
   const m = useMessages();

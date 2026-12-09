@@ -47,7 +47,7 @@ import {
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
 import { parseSemver } from "@t3tools/shared/semver";
-import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { resolveSpawnCommand, SpawnExecutableResolution } from "@t3tools/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const OPENCODE_EMPTY_CONFIG_CONTENT = "{}";
 
@@ -537,10 +537,12 @@ export const resolveOpenCodeBinaryPath = Effect.fn("OpenCodeRuntime.resolveOpenC
     const env = environment ?? (yield* HostProcess.Environment);
     const resolveExecutable = yield* SpawnExecutableResolution;
     const nativePath = expandHomePath("~/.opencode/bin/opencode", yield* HostProcess.HomeDirectory);
-    if (
-      resolveExecutable(nativePath, platform, env) &&
-      !resolveExecutable(binaryPath, platform, env)
-    ) {
+    const available = yield* Effect.promise(
+      async () =>
+        (await resolveExecutable(nativePath, platform, env)) !== undefined &&
+        (await resolveExecutable(binaryPath, platform, env)) === undefined,
+    );
+    if (available) {
       return nativePath;
     }
     return binaryPath;

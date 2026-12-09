@@ -3,8 +3,8 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import {
   isKnowledgeGraphWorkspaceRootIndexable,
@@ -12,9 +12,10 @@ import {
   type KnowledgeGraphScopeCatalogDependencies,
 } from "./KnowledgeGraphScopeCatalog.ts";
 
-class MissingWorkspaceRoot extends Data.TaggedError("MissingWorkspaceRoot")<{
-  message: string;
-}> {}
+class MissingWorkspaceRoot extends Schema.TaggedError<MissingWorkspaceRoot>()(
+  "MissingWorkspaceRoot",
+  { message: Schema.String },
+) {}
 
 const environmentId = EnvironmentId.make("environment-1");
 const projectOne = ProjectId.make("project-1");

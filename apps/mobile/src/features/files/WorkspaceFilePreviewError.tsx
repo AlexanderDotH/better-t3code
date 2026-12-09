@@ -13,7 +13,6 @@ export function WorkspaceFilePreviewError(props: {
   readonly reason: AssetUrlFailureReason;
   readonly onRetry: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { environmentId, onRetry } = props;
   const gt = useGT();
   const environment = useEnvironmentPresentation(environmentId);

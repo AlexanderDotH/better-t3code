@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   type UsageLimitsReport,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { usageLimitsBannerItem } from "../chat/ComposerUsageLimits";
 import { ComposerBannerStack } from "../chat/ComposerBannerStack";
@@ -22,6 +23,11 @@ vi.mock("../../state/server", () => ({
   serverEnvironment: {
     consumeResetCredit: "consume",
   },
+}));
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+  readEnvironmentScope: () => true,
 }));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => consume,
@@ -95,9 +101,7 @@ describe("reset management", () => {
     expect(consume).not.toHaveBeenCalled();
     consume.mockResolvedValueOnce({
       _tag: "Failure",
-      cause: {
-        error: new Error("Account disconnected"),
-      },
+      cause: Cause.fail(new Error("Account disconnected")),
     });
     await act(async () => {
       await button("Use reset").click();

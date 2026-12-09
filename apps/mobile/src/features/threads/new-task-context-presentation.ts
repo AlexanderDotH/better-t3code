@@ -6,7 +6,6 @@ import { msg, select, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { ComposerDraftWorkspaceSelection } from "../../state/use-composer-drafts";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 type WorkspaceMode = "local" | "worktree";
 

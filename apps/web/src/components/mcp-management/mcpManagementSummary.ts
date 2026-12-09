@@ -1,4 +1,7 @@
 import type { McpRuntimeServer, McpRuntimeSnapshot } from "@t3tools/contracts";
+import { msg, part, plural } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 export type McpManagementMode = "live" | "next-session" | "upgrade-required";
 
@@ -10,6 +13,7 @@ export interface McpManagementSummary {
   readonly attentionCount: number;
   readonly knownToolCount: number | null;
   readonly observedAt: string | null;
+  readonly runtimeStatusUnavailable: boolean;
   readonly statusLabel: string;
 }
 
@@ -46,11 +50,14 @@ function knownToolCount(
   return servers.reduce((total, server) => total + (server.toolCount ?? 0), 0);
 }
 
-function configurationOnlySummary(input: {
-  readonly applicableConfiguredCount: number;
-  readonly runtimeSupported: boolean;
-}): McpManagementSummary {
-  const suffix = input.runtimeSupported ? "next session" : "upgrade required";
+function configurationOnlySummary(
+  input: {
+    readonly applicableConfiguredCount: number;
+    readonly runtimeSupported: boolean;
+  },
+  resolve: MessageResolver,
+): McpManagementSummary {
+  const count = input.applicableConfiguredCount;
   return {
     mode: input.runtimeSupported ? "next-session" : "upgrade-required",
     configuredCount: input.applicableConfiguredCount,
@@ -59,17 +66,23 @@ function configurationOnlySummary(input: {
     attentionCount: 0,
     knownToolCount: null,
     observedAt: null,
-    statusLabel: `${input.applicableConfiguredCount} configured · ${suffix}`,
+    runtimeStatusUnavailable: false,
+    statusLabel: input.runtimeSupported
+      ? resolve(msg`${{ count }} configured · next session`)
+      : resolve(msg`${{ count }} configured · upgrade required`),
   };
 }
 
-export function deriveMcpManagementSummary(input: {
-  readonly applicableConfiguredCount: number;
-  readonly runtimeSupported: boolean;
-  readonly snapshot: McpRuntimeSnapshot | null;
-}): McpManagementSummary {
+export function deriveMcpManagementSummary(
+  input: {
+    readonly applicableConfiguredCount: number;
+    readonly runtimeSupported: boolean;
+    readonly snapshot: McpRuntimeSnapshot | null;
+  },
+  resolve: MessageResolver = m,
+): McpManagementSummary {
   if (!input.runtimeSupported || input.snapshot === null) {
-    return configurationOnlySummary(input);
+    return configurationOnlySummary(input, resolve);
   }
 
   const servers = userServers(input.snapshot);
@@ -77,6 +90,8 @@ export function deriveMcpManagementSummary(input: {
   const connectedCount = observedServers.filter((server) => server.state === "connected").length;
   const attentionCount = servers.filter(requiresAttention).length;
   const expectedCount = Math.max(input.applicableConfiguredCount, servers.length);
+  const runtimeStatusUnavailable = observedServers.length === 0 && expectedCount > 0;
+  const configuredCount = input.applicableConfiguredCount;
   return {
     mode: "live",
     configuredCount: input.applicableConfiguredCount,
@@ -85,11 +100,20 @@ export function deriveMcpManagementSummary(input: {
     attentionCount,
     knownToolCount: knownToolCount(servers, expectedCount),
     observedAt: input.snapshot.observedAt,
+    runtimeStatusUnavailable,
     statusLabel:
       attentionCount > 0
-        ? `${attentionCount} need attention`
-        : observedServers.length === 0 && expectedCount > 0
-          ? `${input.applicableConfiguredCount} configured · runtime status unavailable`
-          : `${connectedCount}/${expectedCount} connected`,
+        ? resolve(
+            msg`${plural(
+              { count: attentionCount },
+              {
+                one: part`${{ count: attentionCount }} needs attention`,
+                other: part`${{ count: attentionCount }} need attention`,
+              },
+            )}`,
+          )
+        : runtimeStatusUnavailable
+          ? resolve(msg`${{ count: configuredCount }} configured · runtime status unavailable`)
+          : resolve(msg`${{ connected: connectedCount }}/${{ expected: expectedCount }} connected`),
   };
 }

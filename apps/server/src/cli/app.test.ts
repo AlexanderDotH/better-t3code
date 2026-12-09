@@ -17,7 +17,6 @@ import * as Layer from "effect/Layer";
 import { Command } from "effect/cli";
 import { describe, expect } from "vite-plus/test";
 
-import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { makeCli } from "../binCli.ts";
 
 // Node reads this variable itself, so the test must set the real process environment.

@@ -11,6 +11,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import type { BetterT3SettingsSubgroupId } from "@t3tools/client-runtime/better-t3-settings-layout";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useGT } from "gt-react";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { isProviderInstancePickerReady, type ProviderInstanceEntry } from "../../providerInstances";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -50,6 +51,7 @@ export function AssemblyAiVoiceSettingsForm({
   readonly onSave: (settings: AssemblyAiVoiceSettings) => Promise<boolean>;
 }) {
   const translate = useInterfaceTranslator().message;
+  const gt = useGT();
   const save = useStableCallback(onSave);
   const [autosave] = useState(() => createVoiceSettingsAutosave(value, save));
   const { draft, languages, terms, numbers, message } = useSyncExternalStore(
@@ -247,12 +249,12 @@ export function AssemblyAiVoiceSettingsForm({
         "voice-recording",
         <>
           {select("speechModel", "settings.voice.options.speechModel", [
-            { value: "universal-3-5-pro", label: "Universal 3.5 Pro" },
+            { value: "universal-3-5-pro", label: gt`Universal 3.5 Pro` },
             {
               value: "universal-streaming-multilingual",
-              label: "Universal Streaming Multilingual",
+              label: gt`Universal Streaming Multilingual`,
             },
-            { value: "universal-streaming-english", label: "Universal Streaming English" },
+            { value: "universal-streaming-english", label: gt`Universal Streaming English` },
           ])}
           <SettingsRow
             title={translate("settings.voice.options.languages")}
@@ -271,7 +273,7 @@ export function AssemblyAiVoiceSettingsForm({
                 value={languages}
                 disabled={controlsDisabled || !pro}
                 aria-label={translate("settings.voice.options.languages")}
-                placeholder="de, en"
+                placeholder={gt`de, en`}
                 onChange={(event) => autosave.edit("languages", event.target.value)}
                 onBlur={autosave.flush}
               />

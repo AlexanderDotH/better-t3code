@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { useMemo } from "react";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import { resolveThreadListShelfPreferences } from "./thread-list-shelf-preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
 
 export function useThreadListV2ShelfPreferences() {
@@ -15,6 +16,7 @@ export function useThreadListV2ShelfPreferences() {
   const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
+  const olderProjectsExpanded = loaded && preferencesResult.value.olderProjectsExpanded === true;
   const boringSidebarEnabled = loaded && preferencesResult.value.boringSidebarEnabled === true;
   const collapsedFolders = loaded
     ? preferencesResult.value.threadListCollapsedProjectFolders
@@ -76,6 +78,7 @@ export function useThreadListV2ShelfPreferences() {
     workingShelfExpanded,
     boringSidebarEnabled,
     collapsedProjectFolderKeys,
+    toggleOlderProjects,
     toggleSettledShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,

@@ -1,3 +1,4 @@
+import { AppText as Text } from "../../components/ui/AppText";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -79,7 +80,7 @@ import {
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { useDeadlinePassed, useNowMinuteMs } from "../../lib/clock";
+import { useDeadlinePassed } from "../../lib/clock";
 import {
   BACKGROUND_WORK_STOP_RETRY_AFTER_MS,
   type BackgroundWorkStopRequest,
@@ -164,8 +165,15 @@ import type { ComposerMediaSource } from "../../lib/composerImages";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import type { AssistantCitation, MessageReplyReference } from "@t3tools/contracts";
 import { mobileReplyPresentation } from "../../lib/message-replies";
-import { buildThreadFeed, createThreadFeedCache } from "../../lib/threadActivity";
-import { findMessageJumpEntry, replySourceThreadId, withInlineReplyEntryId } from "./inline-reply-feed";
+import {
+  buildThreadFeed,
+  createThreadFeedCache,
+} from "@t3tools/client-runtime/work-log/thread-feed";
+import {
+  findMessageJumpEntry,
+  replySourceThreadId,
+  withInlineReplyEntryId,
+} from "./inline-reply-feed";
 import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
 import {
   ANDROID_READING_MAX_WIDTH,
@@ -1139,15 +1147,19 @@ function ThreadDetailBody(
     pendingThreadMessageJump(selectedThreadKey),
   );
   const jumpMessageId = jumpTarget?.messageId ?? null;
-  const jumpEntry = jumpTarget === null ? undefined : findMessageJumpEntry(
-    selectedThreadFeed,
-    inlineReplyFeed,
-    jumpTarget,
-    props.selectedThread.id,
-  );
+  const jumpEntry =
+    jumpTarget === null
+      ? undefined
+      : findMessageJumpEntry(
+          selectedThreadFeed,
+          inlineReplyFeed,
+          jumpTarget,
+          props.selectedThread.id,
+        );
   const jumpMessageLoaded =
     jumpEntry !== undefined ||
-    (jumpMessageId !== null && jumpTarget?.sourceThreadId === undefined &&
+    (jumpMessageId !== null &&
+      jumpTarget?.sourceThreadId === undefined &&
       selectedThreadFeed.some((entry) => threadFeedEntryMatchesSource(entry, jumpMessageId)));
   const historyForJump = props.historyControls;
   // History down to the message in one request; another page if it is not
@@ -1579,6 +1591,7 @@ function ThreadDetailBody(
       return messageId;
     }
 
+    clearUsageLimitsFor(selectedThreadKey);
     const nextAnchorMessageId = resolveThreadFeedSubmissionAnchor({
       currentAnchorMessageId: anchorMessageId,
       submittedMessageId: messageId,

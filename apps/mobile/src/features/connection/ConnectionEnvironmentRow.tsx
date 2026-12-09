@@ -1,3 +1,5 @@
+import { environmentLastSyncedText, environmentSummaryRecoveryAction } from "./environmentSections";
+import type { EnvironmentRecoveryAction } from "./environmentSections";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -53,6 +55,8 @@ export function ConnectionEnvironmentRow(props: {
   readonly expanded: boolean;
   readonly opensDetails?: boolean;
   readonly onToggle: () => void;
+  readonly onPairAgain?: ((environment: ConnectedEnvironmentSummary) => void) | undefined;
+  readonly onSignIn?: (() => void) | undefined;
   readonly onReconnect: (environmentId: EnvironmentId) => void;
   readonly onRemove: (environmentId: EnvironmentId) => void;
   readonly onSetEnabled: (environmentId: EnvironmentId, enabled: boolean) => void;
@@ -95,6 +99,13 @@ export function ConnectionEnvironmentRow(props: {
     enabled &&
     (props.environment.connectionState === "connecting" ||
       props.environment.connectionState === "reconnecting");
+  const lastSyncedText = environmentLastSyncedText(
+    {
+      phase: props.environment.connectionState,
+      updatedAt: props.environment.cacheUpdatedAt ?? null,
+    },
+    m,
+  );
   const recovery = environmentSummaryRecoveryAction(props.environment);
   const recoveryHandlers: Record<EnvironmentRecoveryAction["kind"], (() => void) | undefined> = {
     retry: () => props.onReconnect(props.environment.environmentId),

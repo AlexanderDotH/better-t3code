@@ -1,6 +1,9 @@
 import { createPortal } from "react-dom";
 import { useAtomValue } from "@effect/atom-react";
-import { getNextComposerMode, getProviderInteractionMode } from "@t3tools/client-runtime/deep-planning";
+import {
+  getNextComposerMode,
+  getProviderInteractionMode,
+} from "@t3tools/client-runtime/deep-planning";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { resolveBetterT3FeatureFlag, type ProviderInteractionMode } from "@t3tools/contracts";
 import { resolvePlanImplementationSuggestion } from "@t3tools/client-runtime/plan-implementation";
@@ -11,6 +14,10 @@ import { useNotificationSuppression } from "../ui/notificationSuppression";
 import { ComposerInteractionModeButton } from "./ComposerInteractionModeButton";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import { ContextWindowMeter } from "./ContextWindowMeter";
+import {
+  resolveContextWindowModelDisplayName,
+  shouldReserveContextWindowMeter,
+} from "./ContextWindowMeter.logic";
 import type { LatestProposedPlanState } from "./proposedPlanSelection";
 import type { ComposerMode } from "@t3tools/contracts";
 import type { PlanImplementationStrategy } from "@t3tools/client-runtime/plan-implementation";
@@ -482,6 +489,10 @@ export interface ChatComposerProps {
   planningEnabled?: boolean | undefined;
   handleInteractionModeChange?: ((mode: ComposerMode) => void) | undefined;
   showPlanFollowUpPrompt?: boolean | undefined;
+  onImplementPlan?: ((strategy: PlanImplementationStrategy) => void | Promise<void>) | undefined;
+  onImplementPlanInNewThread?:
+    | ((strategy: PlanImplementationStrategy) => void | Promise<void>)
+    | undefined;
   activeProposedPlan?: LatestProposedPlanState | null | undefined;
   contextWindow?: ContextWindowSnapshot | null | undefined;
   floatingBubbleHost?: HTMLElement | null | undefined;
@@ -570,6 +581,9 @@ export interface ChatComposerProps {
 
   compactThreadUnavailable: boolean;
   compactDisabled: boolean;
+  compactProviderAvailable?: boolean;
+  compactDisabledReason?: string | null;
+  threadDetailLoading?: boolean;
 
   resolvedTheme: "light" | "dark";
   settings: UnifiedSettings;
@@ -1475,6 +1489,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadPullRequests,
     sideChatAvailable: props.sideChatAvailable === true,
     sideChatDisabledReason: props.sideChatDisabledReason ?? null,
+    planModeUiEnabled,
+    deepPlanningDisabledReason: props.deepPlanningDisabledReason ?? null,
     freshSessionAvailable: props.onFreshSession !== undefined,
     compactSlashCommandAvailable,
     selectedProvider,
@@ -2415,6 +2431,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
+      if (!planModeUiEnabled && item.command !== "chat" && item.command !== "default") return;
+      if (item.command === "deep-plan" && props.deepPlanningDisabledReason) return;
+      handleInteractionModeChange(item.command);
+      const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+        expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
+      });
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
       return;
     }
     if (item.type === "provider-slash-command") {
@@ -2578,7 +2603,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setIsComposerFocused(false);
   };
-
 
   const onVoiceRecordingActiveChange = props.onVoiceRecordingActiveChange;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes browser microphone activity so the shell retains the active recording surface
@@ -3180,6 +3204,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         composerControlsCollapsed={composerControlsCollapsed}
         composerControlsCompact={composerControlsCompact}
         composerLayout={settings.composerLayout}
+        composerMode={composerMode}
+        onComposerModeChange={
+          props.handleInteractionModeChange ? handleInteractionModeChange : undefined
+        }
+        planningEnabled={planModeUiEnabled}
+        deepPlanningDisabledReason={props.deepPlanningDisabledReason}
+        contextWindowSelector={settings.contextWindowSelector}
         autoReasoningEffort={autoReasoningEffort}
         effortDisplay={settings.effortDisplay}
         permissionsShownInStrip={props.permissionsShownInStrip}
@@ -4468,14 +4499,29 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       },
     },
   );
-  const contextWindowMeter = settings.contextWindowMeterEnabled ? (
-    <ContextWindowMeter
-      usage={props.contextWindow ?? null}
-      modelDisplayName={selectedModel}
-      onCompact={compactThreadContextStable}
-      compactDisabled={compactDisabled || noProviderAvailable || isSendBusy}
-    />
-  ) : null;
+  const reserveContextWindowMeter = shouldReserveContextWindowMeter({
+    meterEnabled: settings.contextWindowMeterEnabled,
+    detailLoading: props.threadDetailLoading === true,
+    threadStarted: threadHasStarted(activeThread),
+    providerReportsContextWindow: selectedProviderStatus
+      ? selectedProviderStatus.reportsContextWindow === true
+      : null,
+  });
+  const activeThreadModelDisplayName = resolveContextWindowModelDisplayName(
+    reportedModelSelection ?? activeThreadModelSelection,
+    modelOptionsByInstance,
+  );
+  const contextWindowMeter =
+    settings.contextWindowMeterEnabled && (props.contextWindow || reserveContextWindowMeter) ? (
+      <ContextWindowMeter
+        usage={props.contextWindow ?? null}
+        modelDisplayName={activeThreadModelDisplayName}
+        reserveSpace={reserveContextWindowMeter}
+        onCompact={props.compactProviderAvailable === true ? compactThreadContextStable : undefined}
+        compactDisabled={compactDisabled || noProviderAvailable || isSendBusy}
+        compactDisabledReason={props.compactDisabledReason}
+      />
+    ) : null;
   const restingControls = (
     <div
       ref={attachRestingComposerControls}
@@ -4556,6 +4602,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-composer-layout={settings.composerLayout}
       {...threadContextDropTargetProps()}
     >
+      <div
+        aria-hidden="true"
+        hidden={hideComposerDivider || props.floatingBubbleHost != null}
+        data-chat-composer-idle-divider="true"
+        className="mx-auto mb-3 w-[calc(100%-2.75rem)] border-t border-border/60"
+      />
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
           {compactBannerDock ? null : <ComposerBannerStack items={shelfItems} />}
@@ -4588,31 +4640,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     planTitle={proposedPlanTitle(activeProposedPlan.planMarkdown) ?? null}
                     estimate={planExecutionEstimate}
                   />
-                ) : null}
-                {pendingUserInputs.length === 0 && props.deepPlanImplementation ? (
-                  <ComposerBanner.Actions>
-                    <Button
-                      size="xs"
-                      disabled={!canOperateThread || props.deepPlanImplementation.pending}
-                      onClick={() => props.deepPlanImplementation?.implement(
-                        props.deepPlanImplementation.suggestion?.strategy ?? { kind: "standard" },
-                        false,
-                      )}
-                    >
-                      {gt`Implement plan`}
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      disabled={!canOperateThread || props.deepPlanImplementation.pending}
-                      onClick={() => props.deepPlanImplementation?.implement(
-                        props.deepPlanImplementation.suggestion?.strategy ?? { kind: "standard" },
-                        true,
-                      )}
-                    >
-                      {gt`Implement in new thread`}
-                    </Button>
-                  </ComposerBanner.Actions>
                 ) : null}
               </ComposerBanner.Root>
             </ComposerBanner.Attachment>
@@ -5041,17 +5068,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       dictationTakesFooter && "hidden",
                     )}
                   >
-                    {props.handleInteractionModeChange && canOperateThread ? (
+                    {props.handleInteractionModeChange &&
+                    canOperateThread &&
+                    !composerControlsCompact ? (
                       <ComposerInteractionModeButton
                         mode={composerMode}
                         planningEnabled={planModeUiEnabled}
                         hidden={composerControlsHidden}
                         disabledReason={props.deepPlanningDisabledReason}
                         onModeChange={handleInteractionModeChange}
-                        onCycle={() => handleInteractionModeChange(getNextComposerMode(composerMode, {
-                          planningSupported: planModeUiEnabled,
-                          deepPlanningSupported: !props.deepPlanningDisabledReason,
-                        }))}
+                        onCycle={() =>
+                          handleInteractionModeChange(
+                            getNextComposerMode(composerMode, {
+                              planningSupported: planModeUiEnabled,
+                              deepPlanningSupported: !props.deepPlanningDisabledReason,
+                            }),
+                          )
+                        }
                       />
                     ) : null}
                     {composerControls}
@@ -5069,6 +5102,26 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canSteer={canSteer}
                     alternateShortcutLabel={alternateSendShortcutLabel}
                     voiceInputActive={voiceInputActive}
+                    promptHasText={prompt.trim().length > 0}
+                    showPlanFollowUpPrompt={props.showPlanFollowUpPrompt}
+                    showPlanImplementationActions={planActionsShown}
+                    planImplementationSuggestion={
+                      props.deepPlanImplementation?.suggestion ?? planImplementationSuggestion
+                    }
+                    planParallelismReviewStatus={
+                      props.deepPlanImplementation ? "idle" : planParallelismReview.status
+                    }
+                    planTone={props.deepPlanImplementation ? "deep-plan" : "plan"}
+                    onImplementPlan={(strategy) => {
+                      if (props.deepPlanImplementation)
+                        props.deepPlanImplementation.implement(strategy, false);
+                      else void props.onImplementPlan?.(strategy);
+                    }}
+                    onImplementPlanInNewThread={(strategy) => {
+                      if (props.deepPlanImplementation)
+                        props.deepPlanImplementation.implement(strategy, true);
+                      else void props.onImplementPlanInNewThread?.(strategy);
+                    }}
                     isSendBusy={isSendBusy}
                     isSendHeld={composerSendHeld}
                     sendDisabledReason={primaryActionSendDisabledReason}

@@ -1,5 +1,7 @@
+import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { useMemo, useRef, useEffect } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import type { ReviewRenderableFile, ReviewRenderableLineRow } from "./reviewModel";
 import type { NativeReviewDiffData } from "./nativeReviewDiffAdapter";
@@ -23,7 +25,7 @@ export function ReviewDiffList(props: {
   readonly onPressLine: (rowId: string, gesture: "tap" | "longPress") => void;
   readonly onVisibleFile: (id: string) => void;
 }) {
-  const list = useRef<FlatList>(null);
+  const list = useRef<LegendListRef>(null);
   const { codeSurface } = useAppearanceCodeSurface();
   const lineHeight = codeSurface.rowHeight + 8;
   const rows = useMemo(
@@ -60,23 +62,6 @@ export function ReviewDiffList(props: {
             row.file.previousPath === props.targetFile),
       )
     : -1;
-  const layouts = useMemo(() => {
-    const measured: Array<{
-      readonly index: number;
-      readonly length: number;
-      readonly offset: number;
-    }> = [];
-    for (const [index, row] of rows.entries()) {
-      const length = row.isFile ? FILE_HEADER_HEIGHT : row.header ? HUNK_HEADER_HEIGHT : lineHeight;
-      const previous = measured[index - 1];
-      measured.push({
-        index,
-        length,
-        offset: previous ? previous.offset + previous.length : props.insetTop,
-      });
-    }
-    return measured;
-  }, [rows, lineHeight, props.insetTop]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Scroll the virtual list when a route opens a specific file.
   useEffect(() => {
     if (targetIndex >= 0)
@@ -119,11 +104,24 @@ export function ReviewDiffList(props: {
     );
   };
   return (
-    <FlatList
+    <LegendList
       ref={list}
       data={rows}
       keyExtractor={(row) => row.id}
-      getItemLayout={(_data, index) => layouts[index]!}
+      renderScrollComponent={NativeScrollView}
+      estimatedItemSize={lineHeight}
+      getFixedItemSize={(item) =>
+        item.isFile ? FILE_HEADER_HEIGHT : item.header ? HUNK_HEADER_HEIGHT : lineHeight
+      }
+      extraData={{
+        split: props.split,
+        blueOrange: props.blueOrange,
+        data: props.data,
+        lineHeight,
+        fontSize: codeSurface.fontSize,
+        onToggleFile: props.onToggleFile,
+        onPressLine: props.onPressLine,
+      }}
       contentContainerStyle={{ paddingTop: props.insetTop, paddingBottom: props.insetBottom }}
       onViewableItemsChanged={({ viewableItems }) => {
         const first = viewableItems[0]?.item;

@@ -15,6 +15,8 @@ import {
   type TurnRepositoryChanges,
 } from "./threadRepositories.ts";
 
+export { changedFileTotals as checkpointFileTotals } from "./threadRepositories.ts";
+
 export function findRevertCheckpoint(
   projection:
     | Pick<OrchestrationV2ThreadProjection, "checkpoints" | "checkpointScopes">

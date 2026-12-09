@@ -324,7 +324,10 @@ function ProjectDetail({
       )
         .then(({ failures }) => {
           for (const { member, result } of failures)
-            reportProjectFailure(`Could not update checkpoints for "${member.title}"`, result);
+            reportProjectFailure(
+              gt`Could not update checkpoints for "${{ project: member.title }}"`,
+              result,
+            );
         })
         .finally(() => setIsSavingCheckpoints(false));
     });
@@ -480,7 +483,8 @@ function ProjectDetail({
     if (members) members.push(member);
     else checkoutsByEnvironment.set(member.environmentId, [member]);
   }
-  const singleEnvironmentId = checkoutsByEnvironment.size === 1 ? group.memberProjects[0]!.environmentId : null;
+  const singleEnvironmentId =
+    checkoutsByEnvironment.size === 1 ? group.memberProjects[0]!.environmentId : null;
   // A lone checkout is removed from the Danger section, but it still needs its grouping
   // rule here so "Keep separate" can be undone.
   const checkoutControls = (member: SidebarProjectGroupMember) => (
@@ -762,8 +766,14 @@ function ProjectDetail({
         </SettingsSection>
         {group.memberProjects.map((member) => (
           <div key={member.physicalProjectKey}>
-            <ProjectMemorySettingsController project={member} readOnly={!editableIds.has(member.environmentId)} />
-            <ProjectIndexingProjectSettings environmentId={member.environmentId} projectId={member.id} />
+            <ProjectMemorySettingsController
+              project={member}
+              readOnly={!editableIds.has(member.environmentId)}
+            />
+            <ProjectIndexingProjectSettings
+              environmentId={member.environmentId}
+              projectId={member.id}
+            />
           </div>
         ))}
         <TranscriptPortabilitySettings environmentId={singleEnvironmentId} />

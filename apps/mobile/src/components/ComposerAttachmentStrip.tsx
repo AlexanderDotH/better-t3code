@@ -32,7 +32,6 @@ import {
   retryComposerAttachmentUpload,
   useComposerAttachmentUploadState,
 } from "../state/composer-attachment-uploads";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 export interface ComposerAttachmentStripProps {
   readonly environmentId?: EnvironmentId;

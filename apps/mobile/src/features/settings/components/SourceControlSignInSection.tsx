@@ -30,6 +30,7 @@ const openUrl = (url: string) => void tryOpenExternalUrl(url, "provider-auth");
 export function AppSignInRow(props: {
   readonly environment: SettingsTarget;
   readonly label: string;
+  readonly host: string;
   readonly definition: SourceControlDefinition;
   readonly appSignIn: SourceControlAppSignIn;
   readonly disabled: boolean;

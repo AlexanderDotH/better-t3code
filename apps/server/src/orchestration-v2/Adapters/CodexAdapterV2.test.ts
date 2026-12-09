@@ -265,8 +265,16 @@ describe("CodexAdapterV2 runtime policy", () => {
       };
       const workerConfig = CodexAdapterV2.codexThreadRuntimeParams({
         threadId: ThreadId.make("thread-fetch"),
-        mcpSession,
-        managedMcpConfig: { "mcp_servers.docs": { command: "docs" } },
+        mcpSession: {
+          ...mcpSession,
+          tools: {
+            servers: [
+              { name: "docs", transport: { type: "stdio", command: "docs", args: [], env: [] } },
+            ],
+            disabledSkills: [],
+            fingerprint: "docs",
+          },
+        },
         runtimePolicy: fetchWorkerPolicy,
       }).config;
       assert.equal(workerConfig["features.multi_agent"], false);
@@ -1037,7 +1045,6 @@ function makeCodexReplayTranscript(input: {
               : { cwd: "/workspace", model: "gpt-5.4" }),
             ...params,
             config: {
-              model_auto_compact_token_limit_scope: "body_after_prefix",
               "shell_environment_policy.set.T3CODE_THREAD_ID":
                 input.threadId ?? `thread-${input.scenario}`,
               ...config,
@@ -1349,7 +1356,12 @@ describe("CodexAdapterV2 session initialize", () => {
       }).pipe(
         Effect.scoped,
         Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
   );
@@ -1720,7 +1732,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         [];
       const commandStopWatchers: Array<PortScanner.AgentCommandStopWatcher> = [];
       const driver = yield* CodexReplay.makeReplayDriver(
-        withConfigReads(transcript),
+        transcript.metadata?.preparedConfigReads === true
+          ? transcript
+          : withConfigReads(transcript),
         beforeEmitInbound === undefined ? {} : { beforeEmitInbound },
       );
       const clientFactory: CodexAdapterV2.CodexAppServerClientFactoryShape = {
@@ -12955,6 +12969,48 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             },
           },
         } as CodexReplay.CodexAppServerReplayEntry;
+        const prepared = withConfigReadBeforeTurnStart(preamble);
+        const turnStartIndex = prepared.findIndex(
+          (entry) => entry.type === "expect_outbound" && entry.label === "turn/start",
+        );
+        const threadStarted = prepared.find(
+          (entry) => entry.type === "emit_inbound" && entry.label === "thread/start",
+        )!;
+        // A formerly unrestricted thread is unloaded, with its user MCP servers disabled, before the worker prompt.
+        prepared[turnStartIndex] = withReplayRequestId(prepared[turnStartIndex]!, 8);
+        prepared[turnStartIndex + 1] = withReplayRequestId(prepared[turnStartIndex + 1]!, 8);
+        prepared.splice(
+          turnStartIndex,
+          0,
+          {
+            type: "expect_outbound",
+            label: "protect old thread",
+            frame: { id: 6, method: "thread/unsubscribe", params: { threadId: nativeThreadId } },
+          },
+          {
+            type: "emit_inbound",
+            label: "protected unload",
+            frame: { id: 6, result: { status: "notLoaded" } },
+          },
+          {
+            type: "expect_outbound",
+            label: "load protected thread",
+            frame: {
+              id: 7,
+              method: "thread/resume",
+              params: {
+                threadId: nativeThreadId,
+                excludeTurns: true,
+                config: {
+                  ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                  "features.multi_agent": false,
+                  mcp_servers: {},
+                },
+              },
+            },
+          },
+          withReplayRequestId(threadStarted, 7),
+        );
         const request = (
           id: number,
           method: string,
@@ -12974,11 +13030,11 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         ];
         const read = { fileSystem: { read: ["/w/docs"] } };
         const write = { fileSystem: { write: ["/w/out"] } };
-        const harness = yield* makeCodexReplayHarness(
-          makeCodexReplayTranscript({
+        const harness = yield* makeCodexReplayHarness({
+          ...makeCodexReplayTranscript({
             scenario,
             entries: [
-              ...preamble,
+              ...prepared,
               ...request(
                 0,
                 "item/commandExecution/requestApproval",
@@ -13016,7 +13072,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               turnCompleted(nativeTurnId),
             ],
           }),
-        );
+          metadata: { preparedConfigReads: true },
+        });
         yield* harness.runtime.startTurn({
           ...makeCodexTestTurnInput({
             threadId: harness.threadId,
@@ -13036,7 +13093,12 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(
         Effect.scoped,
         Effect.provide(
-          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
         ),
       ),
     );

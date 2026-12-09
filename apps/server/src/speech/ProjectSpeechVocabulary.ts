@@ -638,9 +638,11 @@ export const make = Effect.gen(function* () {
     const fileEntryLimit = Math.floor(MAX_INDEX_ENTRIES / Math.max(1, paths.length));
     for (const [index, relativePath] of paths.entries()) {
       const entryLimit = fileEntryLimit + (index < MAX_INDEX_ENTRIES % paths.length ? 1 : 0);
-      const file = yield* Effect.tryPromise(() =>
-        readVocabularyFile(canonicalRoot, relativePath, previous.get(relativePath), entryLimit),
-      ).pipe(Effect.orElseSucceed(() => null));
+      const file = yield* Effect.tryPromise({
+        try: () =>
+          readVocabularyFile(canonicalRoot, relativePath, previous.get(relativePath), entryLimit),
+        catch: (cause) => new ProjectSpeechVocabularyError({ cause }),
+      }).pipe(Effect.orElseSucceed(() => null));
       if (file === null) {
         truncated = true;
         continue;
@@ -654,9 +656,10 @@ export const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ProjectSpeechVocabularyError({ cause })),
     );
     if (Buffer.byteLength(serialized) <= MAX_CACHE_BYTES) {
-      yield* Effect.tryPromise(() => writePrivateJson(cachePath(root), serialized)).pipe(
-        Effect.ignore,
-      );
+      yield* Effect.tryPromise({
+        try: () => writePrivateJson(cachePath(root), serialized),
+        catch: (cause) => new ProjectSpeechVocabularyError({ cause }),
+      }).pipe(Effect.ignore);
     }
     return state.snapshot;
   });

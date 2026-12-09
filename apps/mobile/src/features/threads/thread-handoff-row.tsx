@@ -33,7 +33,6 @@ import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSym
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { ThreadContextDivider } from "./thread-context-divider";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 type HandoffProvider = ServerProvider & {
   readonly driverKind: ServerProvider["driver"];

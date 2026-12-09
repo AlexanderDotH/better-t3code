@@ -6,7 +6,10 @@ export function deepPlanContextForSession(session: McpProviderSessionConfig | un
   return session?.capabilities?.has("deep-plan") ? session.deepPlan : undefined;
 }
 
-export function isBoundDeepPlanTool(session: McpProviderSessionConfig | undefined, toolName: string) {
+export function isBoundDeepPlanTool(
+  session: McpProviderSessionConfig | undefined,
+  toolName: string,
+) {
   const context = deepPlanContextForSession(session);
   return context !== undefined && isDeepPlanToolForPhase(context.phase, toolName);
 }

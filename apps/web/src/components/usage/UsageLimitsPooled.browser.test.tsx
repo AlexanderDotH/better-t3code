@@ -182,7 +182,9 @@ it("uses the shared weekly pace and reset display in the thread details sidebar"
   };
   await using screen = await render(
     <ThreadDetailsUsage
+      environmentId={EnvironmentId.make("desk")}
       providerInstanceId={provider.instanceId}
+      model={null}
       providers={[provider]}
       sources={[]}
     />,

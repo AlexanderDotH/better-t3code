@@ -1,3 +1,4 @@
+import { resolveInterfaceLocaleSyncRecord } from "@t3tools/client-runtime/interface-language-sync";
 import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -228,7 +229,7 @@ export interface Preferences {
   readonly diffIgnoreWhitespace?: boolean;
   readonly diffFilesCollapsed?: boolean;
   readonly diffColorScheme?: typeof DiffColorScheme.Type;
-  readonly browserSearchEngine?: typeof BrowserSearchEngine.Type;
+  readonly browserSearchEngine?: BrowserSearchEngine;
   readonly browserCustomSearchUrl?: string;
   readonly inAppNotificationsEnabled?: boolean;
   readonly androidBackgroundConnectionEnabled?: boolean;
@@ -840,8 +841,10 @@ export function finalizeMobilePreferencesMigration(
 ): Preferences & { readonly betterT3Device: BetterT3SettingsV1Type } {
   const language =
     preferences.language ??
-    preferences.interfaceLocaleSyncRecordV1?.preference ??
-    preferences.interfaceLanguageSyncRecord?.preference;
+    resolveInterfaceLocaleSyncRecord({
+      localeRecord: preferences.interfaceLocaleSyncRecordV1 ?? null,
+      legacyRecord: preferences.interfaceLanguageSyncRecord ?? null,
+    })?.preference;
   return {
     ...preferences,
     ...(language !== undefined ? { language } : {}),

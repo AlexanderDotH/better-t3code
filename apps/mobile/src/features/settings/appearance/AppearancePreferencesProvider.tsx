@@ -266,14 +266,14 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   const projectThreadPreviewSync = useProjectThreadPreviewSync();
   const synchronizedLanguage = useInterfaceLanguageSync();
   const language = storedPreferences?.language;
-  const interfaceLanguage = useMemo(() => {
-    if (language === undefined || language === "system") return synchronizedLanguage;
-    const supported = language === "en" || language === "de" || language === "fr";
-    return {
-      ...synchronizedLanguage,
-      ...resolveInterfaceLocale(supported ? language : "en", []),
-    };
-  }, [language, synchronizedLanguage]);
+  const supportedLanguage = language === "en" || language === "de" || language === "fr";
+  const interfaceLanguage =
+    language === undefined || language === "system"
+      ? synchronizedLanguage
+      : {
+          ...synchronizedLanguage,
+          ...resolveInterfaceLocale(supportedLanguage ? language : "en", []),
+        };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Route options and helpers outside React read the language from this module.
   useLayoutEffect(() => setCurrentInterfaceLocale(interfaceLanguage), [interfaceLanguage]);
   const [reducedMotion, setReducedMotion] = useState(true);
@@ -423,12 +423,12 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
 
   const setFontId = (value: MobileFontId) => {
     applyThemeRuntime({ ...currentRuntimeState(), fontId: value });
-    updatePreferences({ fontId: value });
+    updatePreferences({ fontId: value, fontFamilySans: "" });
   };
 
   const setMonoFontId = (value: MobileMonoFontId) => {
     applyThemeRuntime({ ...currentRuntimeState(), monoFontId: value });
-    updatePreferences({ monoFontId: value });
+    updatePreferences({ monoFontId: value, fontFamilyCode: "", fontFamilyTerminal: "" });
   };
 
   const setTerminalFontSize = (value: number | null) => {

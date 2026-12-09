@@ -2,7 +2,7 @@ import {
   McpRuntimeError,
   McpRuntimeServerKey,
   McpServerId,
-  McpServerName,
+  LegacyMcpServerName as McpServerName,
   RuntimeSessionId,
   type McpRuntimeResource,
   type McpRuntimeResourceTemplate,

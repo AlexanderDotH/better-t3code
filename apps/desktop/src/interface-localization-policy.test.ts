@@ -41,7 +41,10 @@ const INTENTIONAL_LITERAL_VALUES = new Map([
   ["VPN IP", "protocol and address family"],
   ["state-write-failed", "structured launcher log reason, not interface copy"],
   ["Could not read media.", "internal error consumed before the RPC returns null"],
-  ["Every ephemeral port tried is already served over IPv6 here.", "loopback port allocation diagnostic"],
+  [
+    "Every ephemeral port tried is already served over IPv6 here.",
+    "loopback port allocation diagnostic",
+  ],
   [
     "html, html * { cursor: none !important; } [data-t3code-recording-cursor]::backdrop, [data-t3code-recording-agent-cursor]::backdrop { display: none !important; } @media (prefers-reduced-motion: reduce) { [data-t3code-recording-agent-cursor] { transition: none !important; } }",
     "injected recording cursor CSS, not interface copy",

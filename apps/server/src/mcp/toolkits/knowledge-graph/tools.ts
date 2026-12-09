@@ -5,6 +5,7 @@ import {
   KnowledgeGraphQueryResultV1,
   WorkspaceContextUnavailableError,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaParser from "effect/SchemaParser";
 import * as SchemaTransformation from "effect/SchemaTransformation";
@@ -37,9 +38,10 @@ const KnowledgeGraphQueryParameters = Schema.declareConstructor<
               Schema.toJsonSchemaDocument(KnowledgeGraphQueryBatchInput, queryParseOptions).schema,
           }),
         ),
-        SchemaTransformation.transform<KnowledgeGraphQueryBatchInput, Schema.Json>({
-          decode: Schema.decodeUnknownSync(KnowledgeGraphQueryBatchInput, queryParseOptions),
-          encode: (input) => input,
+        SchemaTransformation.transformEffect<KnowledgeGraphQueryBatchInput, Schema.Json>({
+          decode: (input, options) =>
+            decodeQueryParameters(input, { ...options, ...queryParseOptions }),
+          encode: (input) => Effect.succeed(input),
         }),
       ),
   },

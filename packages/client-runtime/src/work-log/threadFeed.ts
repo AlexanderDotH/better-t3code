@@ -47,6 +47,7 @@ import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentat
 import type {
   ChatAttachment,
   MessageId,
+  MessageReplyReference,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2ExecutionNode,
@@ -59,6 +60,7 @@ import type {
   OrchestrationV2UserMessageInputIntent,
   RunAttemptId,
   ScheduledTaskId,
+  SubagentId,
   TurnItemId,
 } from "@t3tools/contracts";
 import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
@@ -136,6 +138,8 @@ export interface ThreadFeedActivity {
 
 export interface ThreadFeedMessage {
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+  readonly replyTo?: MessageReplyReference;
+  readonly replyTopicId?: SubagentId;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
   readonly text: string;
@@ -3076,6 +3080,8 @@ export function buildThreadFeed(
           id: item.messageId,
           role: item.type === "user_message" ? "user" : "assistant",
           text: item.text,
+          ...(item.replyTo === undefined ? {} : { replyTo: item.replyTo }),
+          ...(item.replyTopicId === undefined ? {} : { replyTopicId: item.replyTopicId }),
           ...(item.type === "user_message" && item.context ? { context: item.context } : {}),
           attachments: item.attachments ?? [],
           runId: item.runId,

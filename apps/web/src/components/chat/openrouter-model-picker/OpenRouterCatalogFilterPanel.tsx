@@ -21,6 +21,8 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
+import { msg, useMessages } from "gt-react";
+import type { MessageResolver } from "~/i18n/messages";
 import { OpenRouterIcon } from "../../Icons";
 import { Button } from "../../ui/button";
 import {
@@ -84,8 +86,11 @@ function replaceAuthor(
   return { ...state, authors };
 }
 
-function contextLabel(value: OpenRouterModelContextThresholdSelection): string {
-  if (value === "any") return "Any";
+function contextLabel(
+  value: OpenRouterModelContextThresholdSelection,
+  resolve: MessageResolver,
+): string {
+  if (value === "any") return resolve(msg({ context: "minimum context window filter" })`Any`);
   return (
     OPENROUTER_MODEL_CONTEXT_THRESHOLDS.find((threshold) => threshold.id === value)?.label ?? value
   );
@@ -166,6 +171,7 @@ function FacetMenuTrigger(props: {
 export function OpenRouterCatalogFilterPanel(props: OpenRouterCatalogFilterPanelProps) {
   const translator = useInterfaceTranslator();
   const translate = translator.message;
+  const messages = useMessages();
   const defaultState = props.defaultState ?? DEFAULT_OPENROUTER_MODEL_CATALOG_FILTER_STATE;
   const activeFilterCount = countActiveOpenRouterModelCatalogFilters(props.state);
   const isDefaultState = catalogFilterStatesEqual(props.state, defaultState);
@@ -260,7 +266,7 @@ export function OpenRouterCatalogFilterPanel(props: OpenRouterCatalogFilterPanel
           <Menu>
             <FacetMenuTrigger
               label={translate("chat.catalog.contextPrefix", {
-                label: contextLabel(props.state.contextThreshold),
+                label: contextLabel(props.state.contextThreshold, messages),
               })}
               active={props.state.contextThreshold !== "any"}
               icon={<SlidersHorizontalIcon className="size-3" />}

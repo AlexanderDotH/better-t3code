@@ -13,9 +13,11 @@ import {
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import {
   isAtomCommandInterrupted,
+  runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { memo, useMemo } from "react";
+import { memo, useContext, useMemo } from "react";
+import { RegistryContext } from "@effect/atom-react";
 import { Pressable, View } from "react-native";
 import type { Nodes } from "mdast";
 import remarkParse from "remark-parse";
@@ -31,7 +33,6 @@ import { composerPullRequests } from "../../state/pull-requests";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import { PullRequestAvatar } from "../pull-requests/PullRequestPresentation";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
@@ -56,69 +57,85 @@ export function useTimelinePullRequestLinks(environmentId: EnvironmentId, thread
   const thread = useQuietThreadShell(scopeThreadRef(environmentId, threadId));
   const runtime = useRemoteEnvironmentRuntime(environmentId);
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const link = useAtomCommand(threadEnvironment.linkPullRequest, { reportFailure: false });
-  const unlink = useAtomCommand(threadEnvironment.unlinkPullRequest, { reportFailure: false });
-  const reference = (url: string) => {
-    const parsed = sourceControlClients.parseChangeRequestUrl(url)?.link;
-    return parsed
-      ? {
-          ...normalizeThreadPullRequestKey({
-            host: parsed.authority ?? parsed.host,
-            repository: parsed.repository,
-            number: parsed.number,
-          }),
-          url,
-        }
-      : null;
-  };
-  const isLinked = (url: string) => {
-    const key = reference(url);
-    return (
-      key !== null &&
-      thread?.pullRequests.some(
-        (entry) => entry.source !== "stack-dismissed" && threadPullRequestKeysEqual(entry, key),
-      ) === true
-    );
-  };
+  const registry = useContext(RegistryContext);
+  const capabilities = runtime?.serverConfig?.environment.capabilities;
+  const pullRequests = thread?.pullRequests;
   const canEdit =
-    canOperate && runtime?.connectionState === "connected" && runtime.serverConfig !== null;
-  const actions = (url: string) =>
-    reference(url) === null || !canEdit
-      ? []
-      : [
-          {
-            id: "timeline-toggle-pr",
-            title: translator.message(
-              isLinked(url) ? "mobile.timeline.unlinkPr" : "mobile.timeline.linkPr",
-            ),
-          },
-        ];
-  const perform = (url: string, action: string) => {
-    if (action !== "timeline-toggle-pr" || !canEdit) return;
-    const key = reference(url);
-    if (!key) return;
-    const mutation = planThreadPullRequestMutation({
-      capabilities: runtime.serverConfig?.environment.capabilities,
-      threadId,
-      reference: key,
-      linked: !isLinked(url),
-    });
-    if (!mutation) return;
-    const result =
-      mutation.type === "thread.pull-request.link"
-        ? link({ environmentId, input: mutation.input })
-        : unlink({ environmentId, input: mutation.input });
-    void result.then((answer) => {
-      if (answer._tag === "Failure" && !isAtomCommandInterrupted(answer)) {
-        const cause = squashAtomCommandFailure(answer);
-        Dialog.alert(
-          translator.message("mobile.timeline.failed"),
-          cause instanceof Error ? cause.message : String(cause),
-        );
-      }
-    });
-  };
-  return { actions, perform };
+    thread !== null &&
+    canOperate &&
+    runtime?.connectionState === "connected" &&
+    capabilities !== undefined;
+  return useMemo(() => {
+    const reference = (url: string) => {
+      const parsed = sourceControlClients.parseChangeRequestUrl(url)?.link;
+      return parsed
+        ? {
+            ...normalizeThreadPullRequestKey({
+              host: parsed.authority ?? parsed.host,
+              repository: parsed.repository,
+              number: parsed.number,
+            }),
+            url,
+          }
+        : null;
+    };
+    const isLinked = (url: string) => {
+      const key = reference(url);
+      return (
+        key !== null &&
+        pullRequests?.some(
+          (entry) => entry.source !== "stack-dismissed" && threadPullRequestKeysEqual(entry, key),
+        ) === true
+      );
+    };
+    const actions = (url: string) =>
+      reference(url) === null || !canEdit
+        ? []
+        : [
+            {
+              id: "timeline-toggle-pr",
+              title: translator.message(
+                isLinked(url) ? "mobile.timeline.unlinkPr" : "mobile.timeline.linkPr",
+              ),
+            },
+          ];
+    const perform = (url: string, action: string) => {
+      if (action !== "timeline-toggle-pr" || !canEdit) return;
+      const key = reference(url);
+      if (!key) return;
+      const mutation = planThreadPullRequestMutation({
+        capabilities,
+        threadId,
+        reference: key,
+        linked: !isLinked(url),
+      });
+      if (!mutation) return;
+      const result =
+        mutation.type === "thread.pull-request.link"
+          ? runAtomCommand(
+              registry,
+              threadEnvironment.linkPullRequest,
+              { environmentId, input: mutation.input },
+              { reportFailure: false },
+            )
+          : runAtomCommand(
+              registry,
+              threadEnvironment.unlinkPullRequest,
+              { environmentId, input: mutation.input },
+              { reportFailure: false },
+            );
+      void result.then((answer) => {
+        if (answer._tag === "Failure" && !isAtomCommandInterrupted(answer)) {
+          const cause = squashAtomCommandFailure(answer);
+          Dialog.alert(
+            translator.message("mobile.timeline.failed"),
+            cause instanceof Error ? cause.message : String(cause),
+          );
+        }
+      });
+    };
+    return { actions, perform };
+  }, [canEdit, capabilities, environmentId, pullRequests, registry, threadId, translator]);
 }
 
 type LinkActions = ReturnType<typeof useTimelinePullRequestLinks>;

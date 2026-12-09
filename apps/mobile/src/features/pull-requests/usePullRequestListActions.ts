@@ -44,7 +44,6 @@ export function usePullRequestListActions(
     patch: Partial<EnvironmentPullRequestListEntry>,
   ) => void,
 ) {
-  const translator = useMobileInterfaceTranslator();
   const registry = use(RegistryContext);
   const gt = useGT();
   const m = useMessages();

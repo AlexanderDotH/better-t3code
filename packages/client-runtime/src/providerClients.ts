@@ -77,6 +77,7 @@ export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("chatgpt"),
     icon: OPENAI_PROVIDER_ICON,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
     label: "ChatGPT Subscription",
     modelFamilies: ["GPT-", "GPT "],
     settingsSchema: ChatGptSettings,
@@ -84,9 +85,11 @@ export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("openai"),
     icon: OPENAI_PROVIDER_ICON,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
     label: "OpenAI Responses",
     modelFamilies: ["GPT-", "GPT "],
     settingsSchema: OpenAiSettings,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
     environmentFields: [{ name: "OPENAI_API_KEY", label: "API key", sensitive: true }],
   },
   {
@@ -95,11 +98,13 @@ export const providerClients = makeProviderClientRegistry([
     label: "OpenRouter",
     modelFamilies: [],
     settingsSchema: OpenRouterSettings,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
     environmentFields: [{ name: "OPENROUTER_API_KEY", label: "API key", sensitive: true }],
   },
   {
     driverKind: ProviderDriverKind.make("openaiCompatible"),
     icon: SELF_HOSTED_PROVIDER_ICON,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
     label: "OpenAI Compatible",
     modelFamilies: [],
     settingsSchema: OpenAiCompatibleSettings,
@@ -107,6 +112,7 @@ export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("lmstudio"),
     icon: SELF_HOSTED_PROVIDER_ICON,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
     label: "LM Studio",
     modelFamilies: [],
     settingsSchema: LmStudioSettings,
@@ -114,9 +120,11 @@ export const providerClients = makeProviderClientRegistry([
   {
     driverKind: ProviderDriverKind.make("gemini"),
     icon: GEMINI_PROVIDER_ICON,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
     label: "Gemini",
     modelFamilies: ["Gemini "],
     settingsSchema: GeminiSettings,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
     environmentFields: [{ name: "GEMINI_API_KEY", label: "API key", sensitive: true }],
   },
   cursorClient,

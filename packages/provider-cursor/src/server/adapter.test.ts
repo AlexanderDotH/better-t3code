@@ -64,9 +64,37 @@ const cursorBackendUrl = await vi.hoisted(async () => {
 
 describe("CursorAdapterV2", () => {
   it.effect.each([
-    { status: "finished", model: undefined, lateModel: undefined },
-    { status: "cancelled", model: "claude-opus-4-6", lateModel: undefined },
-    { status: "error", model: "custom-fable", lateModel: undefined },
+    {
+      status: "finished",
+      model: undefined,
+      lateModel: undefined,
+      mode: "default",
+      deepPlan: false,
+    },
+    {
+      status: "cancelled",
+      model: "claude-opus-4-6",
+      lateModel: undefined,
+      mode: "default",
+      deepPlan: false,
+    },
+    {
+      status: "error",
+      model: "custom-fable",
+      lateModel: undefined,
+      mode: "default",
+      deepPlan: false,
+    },
+    {
+      status: "finished",
+      model: undefined,
+      lateModel: "gpt-6-sol",
+      mode: "default",
+      deepPlan: false,
+    },
+    { status: "finished", model: "gpt-6-sol", lateModel: null, mode: "default", deepPlan: false },
+    { status: "finished", model: undefined, lateModel: undefined, mode: "plan", deepPlan: true },
+    { status: "finished", model: undefined, lateModel: undefined, mode: "chat", deepPlan: true },
   ] as const)(
     "projects Cursor tasks and unfinished tools: $status, late model $lateModel, mode $mode",
     ({ status, model, lateModel, mode, deepPlan }) =>

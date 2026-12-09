@@ -1,3 +1,6 @@
+import { toServerClock } from "@t3tools/client-runtime/clock";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { useVisibleSecondClock } from "./use-visible-second-clock";
 import * as Dialog from "../../components/ui/Dialog";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { useRememberThreadProject } from "./useRememberThreadProject";
@@ -110,7 +113,6 @@ import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-s
 import { useMobileGitWorkbenchAvailability } from "../../state/use-git-workbench-availability";
 import { mobileGitWorkbenchCanActivate } from "../../state/git-workbench-availability";
 import { mobileKnowledgeGraphThreadEntryTarget } from "../knowledge-graph/mobile-knowledge-graph";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
@@ -575,8 +577,15 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   if (environmentId !== null && threadIdRaw === null) {
     return withInspectorHeader(
       <ThreadUnavailableScreen
-        actionLabel={translator.message("mobile.ui.manageEnvironments")}
-        onAction={() => openSettings(navigation, "SettingsEnvironments")}
+        reason="missing"
+        environment={routeEnvironment?.environmentLabel ?? environmentId}
+        onReconnect={() => onReconnectEnvironment(environmentId)}
+        onOpenConnections={() => {
+          void navigation.navigate("Connections");
+        }}
+        onAddEnvironment={() => {
+          void navigation.navigate("ConnectionsNew", { linked: environmentId });
+        }}
       />,
     );
   }
@@ -685,17 +694,45 @@ function ThreadRouteHeader(
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
+    readonly workingStartedAt?: string | null;
+    readonly workingTokenLabel?: string | null;
   },
 ) {
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
-    props;
+  const {
+    project,
+    statusLabel,
+    statusAccent,
+    environmentLabel,
+    originLabel,
+    workingStartedAt,
+    workingTokenLabel,
+    ...headerProps
+  } = props;
+  const gt = useGT();
+  const messages = useMessages();
+  const now = toServerClock(
+    EnvironmentId.make(String(headerProps.gitControls.environmentId)),
+    useVisibleSecondClock(workingStartedAt != null),
+  );
+  const workingLabel =
+    workingStartedAt != null
+      ? [
+          gt`Working`,
+          formatDuration(Math.max(0, now - Date.parse(workingStartedAt)), messages),
+          workingTokenLabel,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : null;
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    workingLabel ??
+    [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -744,6 +781,12 @@ function ThreadRouteContent(
     startSideChat,
     workspaceMissing: missingWorkspace !== null,
   });
+  const gitWorkbenchEnabled = mobileGitWorkbenchCanActivate(
+    useMobileGitWorkbenchAvailability({
+      environmentId: selectedThread?.environmentId ?? null,
+      threadId: selectedThread?.id ?? null,
+    }),
+  );
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
@@ -894,7 +937,6 @@ function ThreadRouteContent(
   }, [previewTarget]);
   const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
-  const translator = useMobileInterfaceTranslator();
   const knowledgeGraphTarget =
     selectedThread && serverConfig
       ? mobileKnowledgeGraphThreadEntryTarget({
@@ -1450,6 +1492,8 @@ function ThreadRouteContent(
   const delayedConnectionLabel = useDelayedStatus(statusKey, connectionStatusLabel);
   const delayedSyncLabel = useDelayedStatus(statusKey, threadSyncLabel, SYNCING_SHOW_DELAY_MS);
   const threadStatusLabel = delayedConnectionLabel ?? delayedSyncLabel;
+  const workingStatusInHeader = useWorkingStatusInHeader();
+  const workingHeaderTokenLabel = useWorkingHeaderTokenLabel(workingStatusInHeader);
   const syncingMessages =
     delayedConnectionLabel === null &&
     delayedSyncLabel !== null &&
@@ -1476,7 +1520,6 @@ function ThreadRouteContent(
     selectedThreadCreation?.message.creation?.workspaceMode === "worktree" ||
     selectedThreadDetail.runs.findLast((run) => run.workspacePreparation !== undefined)
       ?.workspacePreparation?.type === "worktree";
-  const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
   return (
     <>
       {inspectorHeader}
@@ -1503,6 +1546,8 @@ function ThreadRouteContent(
               title={selectedThread.title}
               project={selectedThreadProject}
               statusLabel={threadStatusLabel}
+              workingStartedAt={workingStatusInHeader ? composer.activeWorkStartedAt : null}
+              workingTokenLabel={workingHeaderTokenLabel}
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
@@ -1511,6 +1556,12 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenKnowledgeGraph={
+                knowledgeGraphTarget
+                  ? () =>
+                      navigation.dispatch(StackActions.push("KnowledgeGraph", knowledgeGraphTarget))
+                  : undefined
+              }
               onReturnToThread={props.onReturnToThread}
             />
           )

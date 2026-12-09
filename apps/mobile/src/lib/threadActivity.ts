@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+import { m } from "../i18n/messages";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,
@@ -314,7 +316,7 @@ export function workEntryRowLabel(entry: WorkLogPresentationEntry, expanded = fa
     if (firstPath) {
       return formatReadToolLabel(firstPath, Math.max(0, (entry.changedFiles?.length ?? 1) - 1));
     }
-    if (!expanded) return "Read file";
+    if (!expanded) return m(msg("Read file"));
   }
   const preview =
     entry.command ??
@@ -389,7 +391,7 @@ export function threadFeedCompactionLabels(feed: ReadonlyArray<ThreadFeedEntry>)
           (age === undefined
             ? undefined
             : {
-                title: `Context compacted after ${age} idle`,
+                title: m(msg`Context compacted after ${{ age }} idle`),
                 compacting: "Compacting…",
               });
         if (labels) labelsByEntryId.set(entry.id, labels);
@@ -598,6 +600,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "lock";
     case "link_request":
       return "globe";
+    default:
+      return "message";
   }
 }
 
@@ -626,41 +630,41 @@ function itemSummary(
   if (title) return toolPresentation?.displayName ?? capitalizePhrase(title);
   switch (item.type) {
     case "reasoning":
-      return "Thinking";
+      return m(msg("Thinking"));
     case "command_execution":
-      return "Command";
+      return m(msg("Command"));
     case "file_change":
       return item.changes !== undefined && item.changes.length > 1
-        ? `Changed ${item.changes.length} files`
-        : `Changed ${item.fileName}`;
+        ? m(msg`Changed ${{ count: item.changes.length }} files`)
+        : m(msg`Changed ${{ file: item.fileName }}`);
     case "file_search":
-      return item.title?.trim() || formatSearchToolLabel(item) || "Searched files";
+      return item.title?.trim() || formatSearchToolLabel(item) || m(msg("Searched files"));
     case "web_search":
-      return "Searched the web";
+      return m(msg("Searched the web"));
     case "approval_request":
-      return "Approval requested";
+      return m(msg("Approval requested"));
     case "user_input_request":
-      return "Input requested";
+      return m(msg("Input requested"));
     case "checkpoint":
-      return "Checkpoint captured";
+      return m(msg("Checkpoint captured"));
     case "run_interrupt_request":
-      return "Interrupt requested";
+      return m(msg("Interrupt requested"));
     case "run_interrupt_result":
-      return "Run interrupted";
+      return m(msg("Run interrupted"));
     case "error":
       return item.failure.class === "usage_limit"
         ? currentInterfaceTranslator().message("sidebar.thread.usageLimitReached")
         : currentInterfaceTranslator().message("mobile.ui.providerError");
     case "handoff":
-      return "Context handed off";
+      return m(msg("Context handed off"));
     case "fork":
-      return "Thread forked";
+      return m(msg("Thread forked"));
     case "thread_created":
-      return "Thread created";
+      return m(msg("Thread created"));
     case "secret_request":
       return item.label;
     case "link_request":
-      return `Link ${item.label ?? item.url ?? "an environment"}`;
+      return m(msg`Link ${{ environment: item.label ?? item.url ?? m(msg("an environment")) }}`);
     case "dynamic_tool": {
       const classified = classifyToolActivity({
         itemType: "dynamic_tool_call",
@@ -671,18 +675,20 @@ function itemSummary(
         return formatReadToolLabel(path ?? "");
       }
       if (classified === "search") {
-        return formatSearchToolLabel({ input: item.input }) ?? item.toolName ?? "Tool call";
+        return formatSearchToolLabel({ input: item.input }) ?? item.toolName ?? m(msg("Tool call"));
       }
-      return toolPresentation?.displayName ?? item.toolName ?? "Tool call";
+      return toolPresentation?.displayName ?? item.toolName ?? m(msg("Tool call"));
     }
     case "proposed_plan":
-      return "Proposed plan";
+      return m(msg("Proposed plan"));
     case "todo_list":
-      return "Plan updated";
+      return m(msg("Plan updated"));
     case "user_message":
-      return "User message";
+      return m(msg("User message"));
     case "assistant_message":
-      return "Assistant message";
+      return m(msg("Assistant message"));
+    default:
+      return m(msg("Activity"));
   }
 }
 
@@ -734,6 +740,8 @@ function itemPreview(item: OrchestrationV2TurnItem): string | null {
     case "user_message":
     case "assistant_message":
       return item.text || null;
+    default:
+      return null;
   }
 }
 
@@ -896,7 +904,7 @@ function singleToolCallLabel(activity: ThreadFeedActivity, expanded: boolean): s
   if (activity.workEntry.itemType === "reasoning")
     return expanded
       ? currentInterfaceTranslator().message("chat.timeline.thought")
-      : compactWorkEntryText(liveThoughtLine(activity.workEntry.detail ?? "")) || "Thought";
+      : compactWorkEntryText(liveThoughtLine(activity.workEntry.detail ?? "")) || m(msg("Thought"));
   const presentation = resolveWorkEntryToolPresentation(activity.workEntry, "completed");
   if (presentation) return presentation.displayName;
   const command = activity.workEntry.command?.trim();
@@ -1260,10 +1268,10 @@ function deriveThreadFeedRunFolds(
       hiddenEntryIds,
       label: interrupted
         ? duration
-          ? `You stopped after ${duration}`
+          ? m(msg`You stopped after ${{ duration }}`)
           : currentInterfaceTranslator().message("mobile.thread.stoppedResponse")
         : duration
-          ? `Worked for ${duration}`
+          ? m(msg`Worked for ${{ duration }}`)
           : currentInterfaceTranslator().message("mobile.thread.worked"),
       foldKind: interrupted ? "stopped" : "worked",
       duration,

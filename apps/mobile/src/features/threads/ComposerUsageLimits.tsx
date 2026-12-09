@@ -7,7 +7,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AccountLimits } from "../usage/UsageLimitsSection";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function ComposerUsageLimits({
   report,
@@ -23,23 +22,28 @@ export function ComposerUsageLimits({
   const gt = useGT();
   const now = Date.parse(report.createdAt);
   const close = (
-    <Pressable
-      accessibilityLabel={gt`Dismiss usage limits`}
-      accessibilityRole="button"
-      hitSlop={12}
-      onPress={onClose}
-      className="-me-1 p-1 active:opacity-60"
-    >
-      <SymbolView name="xmark" size={14} tintColorClassName="accent-icon-muted" type="monochrome" />
-    </Pressable>
+    <View className="flex-row items-center gap-2">
+      <UsageResetMenu report={report} environmentId={environmentId} />
+      <Pressable
+        accessibilityLabel={gt`Dismiss usage limits`}
+        accessibilityRole="button"
+        hitSlop={12}
+        onPress={onClose}
+        className="-me-1 p-1 active:opacity-60"
+      >
+        <SymbolView
+          name="xmark"
+          size={14}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </Pressable>
+    </View>
   );
   return (
     <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
         {report.accounts.map((account, index) => {
-          const resetCreditInput =
-            account.resetCreditInput ??
-            (account.instanceId ? { instanceId: account.instanceId } : undefined);
           const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
           return (
             <AccountLimits

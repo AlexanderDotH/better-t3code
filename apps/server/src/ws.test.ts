@@ -1640,6 +1640,7 @@ const layerUnusedForkRpcServices = Layer.mergeAll(
   Layer.mock(McpConfigurationReconciler.McpConfigurationReconciler)({}),
   Layer.mock(McpRuntimeRegistry.McpRuntimeRegistry)({}),
   Layer.mock(PlanParallelismReview.PlanParallelismReview)({}),
+  Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
   Layer.mock(ProjectContextQuery.ProjectContextQuery)({}),
   Layer.mock(ProjectIndexingRuntime.ProjectIndexingRuntime)({}),
   Layer.mock(ProjectMemoryStore.ProjectMemoryStore)({}),

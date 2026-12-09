@@ -5,6 +5,7 @@ import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
+const THREAD_CHANGED_FILES_EXPANSION_VERSION = 2;
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
   "t3code:renderer-state:v7",
@@ -23,6 +24,8 @@ export interface PersistedUiState {
   projectOrder?: string[];
   sidebarOlderProjectsExpanded?: boolean;
   threadLastVisitedAtById?: Record<string, string>;
+  threadChangedFilesExpansionVersion?: number;
+  threadChangedFilesExpandedById?: Record<string, Record<string, boolean>>;
   collapsedProjectCwds?: string[];
   expandedProjectCwds?: string[];
   projectOrderCwds?: string[];
@@ -41,6 +44,7 @@ export interface UiProjectState {
 
 export interface UiThreadState {
   threadLastVisitedAtById: Record<string, string>;
+  threadChangedFilesExpandedById: Record<string, Record<string, boolean>>;
 }
 
 export interface UiEndpointState {
@@ -60,6 +64,7 @@ const initialState: UiState = {
   projectOrder: [],
   sidebarProjectScopeKeys: [],
   threadLastVisitedAtById: {},
+  threadChangedFilesExpandedById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
 };
@@ -144,6 +149,10 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     projectOrder,
     sidebarOlderProjectsExpanded: parsed.sidebarOlderProjectsExpanded === true,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
+    threadChangedFilesExpandedById:
+      parsed.threadChangedFilesExpansionVersion === THREAD_CHANGED_FILES_EXPANSION_VERSION
+        ? sanitizeThreadChangedFilesExpansion(parsed.threadChangedFilesExpandedById)
+        : {},
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
     sidebarProjectScopeKeys: sanitizeStringArray(
       parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
@@ -152,6 +161,20 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
   };
+}
+
+function sanitizeThreadChangedFilesExpansion(
+  value: unknown,
+): UiThreadState["threadChangedFilesExpandedById"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([threadId, entries]) => {
+      if (!threadId || typeof entries !== "object" || entries === null || Array.isArray(entries))
+        return [];
+      const turns = sanitizeBooleanRecord(entries);
+      return Object.keys(turns).length === 0 ? [] : [[threadId, turns]];
+    }),
+  );
 }
 
 function readPersistedState(): UiState {
@@ -188,6 +211,8 @@ export function persistState(state: UiState): void {
         projectOrder: state.projectOrder,
         sidebarOlderProjectsExpanded: state.sidebarOlderProjectsExpanded,
         threadLastVisitedAtById: state.threadLastVisitedAtById,
+        threadChangedFilesExpansionVersion: THREAD_CHANGED_FILES_EXPANSION_VERSION,
+        threadChangedFilesExpandedById: state.threadChangedFilesExpandedById,
         defaultAdvertisedEndpointKey: state.defaultAdvertisedEndpointKey,
         sidebarProjectScopeKeys: state.sidebarProjectScopeKeys,
         // Older clients read only this field.
@@ -373,6 +398,7 @@ export function reorderProjects(
 
 interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
+  setThreadChangedFilesExpanded: (threadId: string, turnId: string, expanded: boolean) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
@@ -392,6 +418,17 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => markThreadVisited(state, threadId, visitedAt)),
   markThreadUnread: (threadId, latestTurnCompletedAt) =>
     set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
+  setThreadChangedFilesExpanded: (threadId, turnId, expanded) =>
+    set((state) => {
+      const current = state.threadChangedFilesExpandedById[threadId];
+      if (current?.[turnId] === expanded) return state;
+      return {
+        threadChangedFilesExpandedById: {
+          ...state.threadChangedFilesExpandedById,
+          [threadId]: { ...current, [turnId]: expanded },
+        },
+      };
+    }),
   setDefaultAdvertisedEndpointKey: (key) =>
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setSidebarOlderProjectsExpanded: (expanded) =>

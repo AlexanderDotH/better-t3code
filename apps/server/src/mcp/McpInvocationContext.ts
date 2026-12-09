@@ -189,6 +189,7 @@ export interface McpInvocationScope {
   readonly environmentId: EnvironmentId;
   readonly ownerThreadId?: ThreadId;
   readonly workspaceContextThreadId?: ThreadId;
+  readonly workspaceOnly?: boolean;
   readonly projectMemoryEnabled?: boolean;
   readonly messageReply?: McpMessageReplyContext;
   readonly deepPlan?: McpDeepPlanContext;
@@ -410,6 +411,7 @@ export const requireWorkspaceWriteMcpCapability = Effect.fn("mcp.requireWorkspac
     if (
       !invocation.capabilities.has("workspace-write") ||
       invocation.thread === undefined ||
+      invocation.workspaceOnly === true ||
       invocation.deepPlan?.phase === "planning" ||
       invocation.deepPlan?.readOnly === true
     ) {
@@ -442,8 +444,10 @@ export function threadOnlyPredicate(predicate: () => boolean): () => boolean {
 export const isThreadOnlyPredicate = (predicate: unknown): boolean =>
   typeof predicate === "function" && threadOnlyPredicates.has(predicate as () => boolean);
 
-export const hasThreadCapability =
-  (capability: McpCapability, feature?: "agent.generalSubagents" | "agent.projectCoordination") =>
+export const hasThreadCapability = (
+  capability: McpCapability,
+  feature?: "agent.generalSubagents" | "agent.projectCoordination",
+) =>
   threadOnlyPredicate((): boolean => {
     const fiber = Fiber.getCurrent();
     const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
@@ -455,12 +459,16 @@ export const hasThreadCapability =
 
 export const hasVaultCapability = hasThreadCapability("vault");
 
-export const hasPlanModeEntry = threadOnlyPredicate(() => {
+export const hasPlanModeCaller = threadOnlyPredicate(() => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.thread?.planModeEntry !== undefined &&
-    scope.thread.interactionMode === "default" && scope.thread.subagent !== true &&
-    scope.messageReply === undefined && scope.capabilities.has("orchestration");
+  return (
+    scope?.thread !== undefined &&
+    (scope.thread.interactionMode === undefined || scope.thread.interactionMode === "default") &&
+    scope.thread.subagent !== true &&
+    scope.messageReply === undefined &&
+    scope.capabilities.has("orchestration")
+  );
 });
 
 export const hasProjectMemoryCapability = threadOnlyPredicate((): boolean => {

@@ -26,8 +26,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { GUEST_PENDING_BUBBLE_CLASS_NAME, GuestMessageName } from "./guestMessageStyle";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 import { useThreadGuestSharing } from "./useThreadGuestSharing";
 
 const NO_GUEST_SHARE_ATOM = Atom.make<ThreadGuestShare | null>(null);
@@ -67,7 +65,6 @@ export function ThreadGuestShareBar(props: {
   readonly threadRef: ScopedThreadRef | null;
   readonly canOperateThread: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { threadRef } = props;
   const gt = useGT();
   const share = useThreadGuestShare(threadRef);
@@ -120,6 +117,14 @@ export function ThreadGuestShareBar(props: {
             ? gt`Guest link active`
             : gt`${{ guestName: share.guestName }} is a guest`}
       </Text>
+      {sharing.allowed ? (
+        <Button
+          label={gt`Copy guest link`}
+          tone="text"
+          disabled={busy || sharing.pending}
+          onPress={() => void sharing.createAndCopy()}
+        />
+      ) : null}
       <Button label={gt`Stop sharing`} tone="text" disabled={disabled} onPress={stopSharing} />
     </View>
   );
@@ -137,7 +142,6 @@ export function ThreadGuestPendingMessage(props: {
   /** The feed's own attachment rendering, so the owner sees the files before Send. */
   readonly renderAttachments: (attachments: ReadonlyArray<ChatAttachment>) => ReactNode;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { threadRef, guestName, message } = props;
   const gt = useGT();
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);

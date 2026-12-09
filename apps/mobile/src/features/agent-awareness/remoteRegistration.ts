@@ -49,7 +49,6 @@ import {
 import { resolveCloudPublicConfig } from "../cloud/publicConfig";
 import { supportsAgentAwarenessPush } from "./capabilities";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
 

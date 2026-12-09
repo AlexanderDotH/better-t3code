@@ -372,4 +372,3 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     </ThreadDetailsCard>
   );
 }
-

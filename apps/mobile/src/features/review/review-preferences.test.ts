@@ -23,6 +23,8 @@ const line = (
   content,
   oldLineNumber: 1,
   newLineNumber: 1,
+  oldPosition: 1,
+  newPosition: 1,
   additionTokenIndex: null,
   deletionTokenIndex: null,
   comparison: null,

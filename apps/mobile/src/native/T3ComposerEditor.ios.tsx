@@ -43,7 +43,6 @@ import {
 } from "./composerEditorRevision";
 import { DEFAULT_COMPOSER_ENTER_BEHAVIOR } from "../lib/composerEnterBehavior";
 import type { ComposerEditorProps, ComposerEditorSelection } from "./T3ComposerEditor.types";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 const NATIVE_MODULE_NAME = "T3ComposerEditor";
 const EMPTY_SKILLS: NonNullable<ComposerEditorProps["skills"]> = [];
@@ -194,7 +193,13 @@ export function ComposerEditor({
   const chipTextColor = createNativeComposerTheme(theme).text;
   const tokensJson = useMemo(() => {
     return JSON.stringify(
-      composerContextEditorTokens(props.value, tokens, skillLabels, modelTokens).map((token) => {
+      composerContextEditorTokens(
+        props.value,
+        tokens,
+        skillLabels,
+        modelTokens,
+        props.richTextEnabled,
+      ).map((token) => {
         const model = token.type === "model" ? modelsBySource.get(token.source) : undefined;
         const record =
           token.type === "context"
@@ -238,6 +243,7 @@ export function ComposerEditor({
     props.value,
     tokens,
     props.context,
+    props.richTextEnabled,
     skillLabels,
     modelsBySource,
     modelTokens,

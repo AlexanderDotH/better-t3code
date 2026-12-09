@@ -1,6 +1,7 @@
 import type {
   EnvironmentId,
   ServerProviderResetCredit,
+  ServerProviderResetCredits,
   UsageLimitsReport,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
@@ -16,6 +17,8 @@ import {
   type ResetRecommendation,
 } from "@t3tools/shared/resetCredits";
 import { usageWindowLabel } from "@t3tools/shared/usageLimits";
+import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { MoreHorizontalIcon, TicketIcon } from "lucide-react";
 import { useState } from "react";
 import { environmentPresentations } from "../../state/presentation";
@@ -42,6 +45,7 @@ const STAGE_COLOR = {
 };
 
 function RecommendationGauge({ recommendation }: { readonly recommendation: ResetRecommendation }) {
+  const gt = useGT();
   const point = resetGaugePoint(recommendation.score ?? 0, 66);
   const color = STAGE_COLOR[recommendation.stage];
   return (
@@ -50,17 +54,17 @@ function RecommendationGauge({ recommendation }: { readonly recommendation: Rese
         viewBox="0 0 220 136"
         className="w-56 max-w-full"
         role="meter"
-        aria-label="Reset recommendation"
+        aria-label={gt`Reset recommendation`}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={recommendation.score ?? undefined}
         aria-valuetext={
           recommendation.score === null
             ? recommendation.reason
-            : `${recommendation.score} out of 100. ${recommendation.label}.`
+            : gt`${{ score: recommendation.score }} out of 100. ${{ label: recommendation.label }}.`
         }
       >
-        <title>Reset recommendation</title>
+        <title>{gt`Reset recommendation`}</title>
         {RESET_GAUGE_STAGES.map((stage) => (
           <path
             key={stage.stage}
@@ -110,7 +114,7 @@ function RecommendationGauge({ recommendation }: { readonly recommendation: Rese
         {recommendation.reason}
       </p>
       <p className="mt-1 text-2xs text-muted-foreground">
-        0 = keep your reset · 100 = strongest reason to reset
+        <T>0 = keep your reset · 100 = strongest reason to reset</T>
       </p>
     </div>
   );
@@ -127,11 +131,12 @@ function CreditRow({
   readonly credit: ServerProviderResetCredit;
   readonly history?: boolean;
 }) {
+  const gt = useGT();
   return (
     <li className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
       <TicketIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-sm font-medium">{credit.title ?? "Usage limit reset"}</p>
+        <p className="text-sm font-medium">{credit.title ?? gt`Usage limit reset`}</p>
         {credit.description ? (
           <p className="text-xs leading-relaxed text-muted-foreground">{credit.description}</p>
         ) : null}
@@ -139,23 +144,27 @@ function CreditRow({
           {history ? (
             <span>
               {credit.redeemedAt
-                ? `Used ${timestamp(credit.redeemedAt)}`
-                : "Redemption date not reported"}
+                ? gt`Used ${{ date: timestamp(credit.redeemedAt) }}`
+                : gt`Redemption date not reported`}
             </span>
           ) : (
             <>
-              {credit.grantedAt ? <span>Granted {timestamp(credit.grantedAt)}</span> : null}
+              {credit.grantedAt ? (
+                <span>{gt`Granted ${{ date: timestamp(credit.grantedAt) }}`}</span>
+              ) : null}
               <span>
                 {credit.expiresAt
-                  ? `Expires ${timestamp(credit.expiresAt)}`
-                  : "Expiry not reported"}
+                  ? gt`Expires ${{ date: timestamp(credit.expiresAt) }}`
+                  : gt`Expiry not reported`}
               </span>
             </>
           )}
         </div>
       </div>
       <span className="shrink-0 text-2xs text-muted-foreground">
-        {history ? "Used" : "Available"}
+        {history
+          ? gt({ context: "reset credit state" })`Used`
+          : gt({ context: "reset credit state" })`Available`}
       </span>
     </li>
   );
@@ -164,9 +173,11 @@ function CreditRow({
 function ResetAction({
   account,
   environmentId,
+  now,
 }: {
   readonly account: UsageLimitsReport["accounts"][number];
   readonly environmentId: EnvironmentId;
+  readonly now: number;
 }) {
   const input =
     account.resetCreditInput ?? (account.instanceId ? { instanceId: account.instanceId } : null);
@@ -174,7 +185,8 @@ function ResetAction({
     <RedeemAction
       environmentId={environmentId}
       input={input}
-      disabled={!account.limits.resetCredits?.availableCount}
+      credits={account.limits.resetCredits}
+      now={now}
     />
   ) : null;
 }
@@ -182,22 +194,31 @@ function ResetAction({
 function RedeemAction({
   environmentId,
   input,
-  disabled,
+  credits,
+  now,
 }: {
   readonly environmentId: EnvironmentId;
   readonly input: NonNullable<UsageLimitsReport["accounts"][number]["resetCreditInput"]>;
-  readonly disabled: boolean;
+  readonly credits: ServerProviderResetCredits | undefined;
+  readonly now: number;
 }) {
-  const redeem = useResetCredit(environmentId, input);
+  const redeem = useResetCredit(environmentId);
+  const m = useMessages();
+  const gt = useGT();
+  const choice = credits
+    ? (resetCreditChoices(credits, input, now, false, m).find(
+        (option) => option.availableCount > 0,
+      ) ?? null)
+    : null;
   return (
     <div className="flex flex-col items-end gap-2">
       <Button
         size="sm"
         variant="outline"
-        disabled={disabled || redeem.busy}
-        onClick={() => redeem.setConfirming(true)}
+        disabled={choice === null || redeem.busy || !redeem.canManageProviders}
+        onClick={() => choice && redeem.confirm(choice)}
       >
-        {redeem.busy ? "Using…" : "Use reset"}
+        {redeem.busy ? gt`Using…` : gt`Use reset`}
       </Button>
       {redeem.status ? (
         <p role="status" className="max-w-xs text-xs text-muted-foreground">
@@ -207,7 +228,9 @@ function RedeemAction({
       <ResetCreditDialog
         open={redeem.confirming}
         onOpenChange={redeem.setConfirming}
+        choice={redeem.choice}
         onConfirm={() => void redeem.redeem()}
+        disabled={!redeem.canManageProviders}
       />
     </div>
   );
@@ -222,7 +245,9 @@ function AccountDetails({
   readonly environmentId: EnvironmentId;
   readonly now: number;
 }) {
+  const gt = useGT();
   const { limits } = account;
+  const nextExpiresAt = limits.resetCredits?.nextExpiresAt;
   const available = availableResetCredits(limits, now);
   const history = redeemedResetCredits(limits);
   const count = limits.resetCredits?.availableCount;
@@ -232,9 +257,11 @@ function AccountDetails({
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="text-sm font-medium">
-            {account.driver === "codex" ? "ChatGPT credits" : "Account credits"}
+            {account.driver === "codex" ? <T>ChatGPT credits</T> : <T>Account credits</T>}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Balance for extra usage</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            <T>Balance for extra usage</T>
+          </p>
         </div>
         <p className="text-right text-lg font-semibold tabular-nums">
           {accountCreditBalance(limits.accountCredits)}
@@ -244,9 +271,9 @@ function AccountDetails({
       <section aria-labelledby={`available-resets-${account.id}`} className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h3 id={`available-resets-${account.id}`} className="text-sm font-semibold">
-            Available resets{count !== undefined ? ` · ${count}` : ""}
+            {count !== undefined ? gt`Available resets · ${{ count }}` : gt`Available resets`}
           </h3>
-          <ResetAction account={account} environmentId={environmentId} />
+          <ResetAction account={account} environmentId={environmentId} now={now} />
         </div>
         {available.length ? (
           <ul className="divide-y divide-border/60">
@@ -257,22 +284,23 @@ function AccountDetails({
         ) : (
           <p className="text-xs text-muted-foreground">
             {count === 0
-              ? "No reset credits are currently available."
-              : "Individual reset details have not been reported."}
-            {limits.resetCredits?.nextExpiresAt
-              ? ` Next expiry: ${timestamp(limits.resetCredits.nextExpiresAt)}.`
-              : ""}
+              ? gt`No reset credits are currently available.`
+              : gt`Individual reset details have not been reported.`}
+            {nextExpiresAt ? ` ${gt`Next expiry: ${{ date: timestamp(nextExpiresAt) }}.`}` : null}
           </p>
         )}
         {count !== undefined && available.length > 0 && available.length < count ? (
           <p className="text-xs text-muted-foreground">
-            The account reports {count} resets; details are available for {available.length}.
+            <T>
+              The account reports <Var>{count}</Var> resets; details are available for{" "}
+              <Var>{available.length}</Var>.
+            </T>
           </p>
         ) : null}
       </section>
       <section aria-labelledby={`current-usage-${account.id}`} className="space-y-3">
         <h3 id={`current-usage-${account.id}`} className="text-sm font-semibold">
-          Current usage limits
+          <T>Current usage limits</T>
         </h3>
         {limits.windows.length ? (
           <ul className="space-y-3">
@@ -281,7 +309,9 @@ function AccountDetails({
                 <div className="flex justify-between gap-3 text-xs">
                   <span>{usageWindowLabel(window)}</span>
                   <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                    <span className="tabular-nums">{Math.round(window.usedPercent)}% used</span>
+                    <span className="tabular-nums">
+                      {gt`${{ used: Math.round(window.usedPercent) }}% used`}
+                    </span>
                     <UsageWindowDetails window={window} now={now} />
                   </span>
                 </div>
@@ -296,13 +326,13 @@ function AccountDetails({
           </ul>
         ) : (
           <p className="text-xs text-muted-foreground">
-            Current usage limits have not been reported.
+            <T>Current usage limits have not been reported.</T>
           </p>
         )}
       </section>
       <section aria-labelledby={`reset-history-${account.id}`} className="space-y-3">
         <h3 id={`reset-history-${account.id}`} className="text-sm font-semibold">
-          Reset usage history
+          <T>Reset usage history</T>
         </h3>
         {history.length ? (
           <ul className="divide-y divide-border/60">
@@ -312,16 +342,18 @@ function AccountDetails({
           </ul>
         ) : (
           <p className="text-xs text-muted-foreground">
-            No past redemptions were included in the latest account data.
+            <T>No past redemptions were included in the latest account data.</T>
           </p>
         )}
         <p className="text-2xs text-muted-foreground">
-          Shows the reset records reported by your provider. This history may be incomplete.
+          <T>Shows the reset records reported by your provider. This history may be incomplete.</T>
         </p>
       </section>
       <p className="text-2xs text-muted-foreground">
-        Account data checked {timestamp(limits.checkedAt)}. The gauge is a recommendation based on
-        quota usage and reset times.
+        <T>
+          Account data checked <Var>{timestamp(limits.checkedAt)}</Var>. The gauge is a
+          recommendation based on quota usage and reset times.
+        </T>
       </p>
     </div>
   );
@@ -338,6 +370,7 @@ export function ResetManagementDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
+  const gt = useGT();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const [selectedId, setSelectedId] = useState(report.accounts[0]?.id);
   const [openedAt] = useState(Date.now);
@@ -357,12 +390,16 @@ export function ResetManagementDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>Manage resets</DialogTitle>
-          <DialogDescription>Review your credits and usage before using a reset.</DialogDescription>
+          <DialogTitle>
+            <T>Manage resets</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>Review your credits and usage before using a reset.</T>
+          </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {accounts.length > 1 ? (
-            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Account">
+            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label={gt`Account`}>
               {accounts.map((entry) => (
                 <Button
                   key={entry.id}
@@ -384,9 +421,9 @@ export function ResetManagementDialog({
                 {account.label.includes("@") ? (
                   <RedactedSensitiveText
                     value={account.label}
-                    ariaLabel="Toggle account visibility"
-                    revealTooltip="Reveal account"
-                    hideTooltip="Hide account"
+                    ariaLabel={gt`Toggle account visibility`}
+                    revealTooltip={gt`Reveal account`}
+                    hideTooltip={gt`Hide account`}
                   />
                 ) : (
                   account.label
@@ -401,7 +438,9 @@ export function ResetManagementDialog({
               />
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">No account usage data is available.</p>
+            <p className="text-sm text-muted-foreground">
+              <T>No account usage data is available.</T>
+            </p>
           )}
         </DialogPanel>
       </DialogPopup>
@@ -416,19 +455,20 @@ export function UsageResetMenu({
   readonly report: UsageLimitsReport;
   readonly environmentId: EnvironmentId;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Menu>
         <MenuTrigger
-          render={<Button size="icon-xs" variant="ghost" aria-label="Usage limit options" />}
+          render={<Button size="icon-xs" variant="ghost" aria-label={gt`Usage limit options`} />}
         >
           <MoreHorizontalIcon className="size-3.5" />
         </MenuTrigger>
         <MenuPopup align="end">
           <MenuItem onClick={() => setOpen(true)}>
             <TicketIcon />
-            Manage resets
+            <T>Manage resets</T>
           </MenuItem>
         </MenuPopup>
       </Menu>

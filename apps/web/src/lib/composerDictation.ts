@@ -4,9 +4,11 @@ import {
 } from "@t3tools/client-runtime/assembly-ai";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { SpeechStreamingTranscriptResult, VoiceFileReference } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { create } from "zustand";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../composerDraftStore";
+import { m } from "../i18n/messages";
 import type {
   AssemblyAiStreamingSession,
   StartAssemblyAiStreamingTranscriptionInput,
@@ -275,7 +277,7 @@ export async function startComposerDictation(
         if (!isRunning(dictation)) return;
         end(dictation);
         dictation.session?.cancel();
-        services.onNotice({ title: "Voice input failed", error });
+        services.onNotice({ title: m(msg("Voice input failed")), error });
       },
     });
     if (!isRunning(dictation)) {
@@ -288,7 +290,7 @@ export async function startComposerDictation(
     if (!isRunning(dictation)) return;
     end(dictation);
     services.onNotice({
-      title: "Could not start voice input",
+      title: m(msg("Could not start voice input")),
       error: error instanceof Error ? error : new Error("Voice input setup failed."),
     });
   }
@@ -313,7 +315,7 @@ export async function stopComposerDictation(key: string) {
   } catch (error) {
     if (isRunning(dictation)) {
       services.onNotice({
-        title: "Could not stop voice input cleanly",
+        title: m(msg("Could not stop voice input cleanly")),
         error: error instanceof Error ? error : new Error("AssemblyAI streaming stop failed."),
       });
     }
@@ -340,9 +342,9 @@ export async function stopComposerDictation(key: string) {
         },
   );
   if (transformed.error) {
-    services.onNotice({ title: "Could not process voice input", error: transformed.error });
+    services.onNotice({ title: m(msg("Could not process voice input")), error: transformed.error });
   } else if (transformed.warning) {
-    services.onNotice({ title: "Voice input", error: new Error(transformed.warning) });
+    services.onNotice({ title: m(msg("Voice input")), error: new Error(transformed.warning) });
   }
 
   const { queuedSend, sendDetached } = dictation;

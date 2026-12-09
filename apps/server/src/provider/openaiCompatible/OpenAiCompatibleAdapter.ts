@@ -311,7 +311,11 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
         },
       };
     }),
-    prepareTurn: Effect.fn("OpenAiCompatibleAdapter.prepareTurn")(function* ({ input, session, mcpSession }) {
+    prepareTurn: Effect.fn("OpenAiCompatibleAdapter.prepareTurn")(function* ({
+      input,
+      session,
+      mcpSession,
+    }) {
       const resolution = resolveOpenAiCompatibleModel(
         settings,
         input.modelSelection?.instanceId === instanceId

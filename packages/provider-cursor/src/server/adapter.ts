@@ -1,7 +1,4 @@
-import {
-  resolveProviderMcpServers,
-  toClaudeMcpServers,
-} from "@t3tools/provider-core/server/mcpConfiguration";
+import { toClaudeMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
 import type {
   AgentMessage,
   AgentOptions,
@@ -225,12 +222,14 @@ const T3_MCP_SERVER = "t3-code";
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
+  includeConfigured = true,
 ): Record<string, McpServerConfig> | undefined {
   if (session === undefined) {
     return undefined;
   }
-  const servers = session.tools?.servers ?? [];
+  const servers = includeConfigured ? (session.tools?.servers ?? []) : [];
   return {
+    ...(includeConfigured ? toClaudeMcpServers(session.tools?.legacyServers ?? []) : {}),
     ...Object.fromEntries(
       servers.map((server): [string, McpServerConfig] => [
         server.name,
@@ -348,6 +347,18 @@ function cursorLoadsProjectConfig(
   );
 }
 
+const CURSOR_READ_ONLY_TOOLS = ["read", "glob", "grep", "ls"] as const;
+
+// Cursor raises no approval requests, so only its toolset can keep a reviewer from editing.
+function cursorToolPolicy(
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+) {
+  if (runtimePolicy.commandExecutionPolicy === "deny") return "read-only-worker";
+  if (runtimePolicy.interactionMode === "chat") return "chat";
+  return mcpSession?.deepPlan?.phase === "review" ? "reviewer" : "agent";
+}
+
 export function makeCursorAgentOptions(input: {
   readonly apiKey?: string;
   readonly modelSelection: ModelSelection;
@@ -356,9 +367,10 @@ export function makeCursorAgentOptions(input: {
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly threadId: ThreadId;
   readonly platform: NodeJS.Platform;
-  readonly managedMcpServers?: Record<string, McpServerConfig>;
+  readonly mcpSession?: McpProviderSession.McpProviderSessionConfig | undefined;
 }): AgentOptions {
   const policy = cursorRuntimeAgentPolicy(input.runtimePolicy, input.platform);
+  const toolPolicy = cursorToolPolicy(input.runtimePolicy, input.mcpSession);
   return {
     model: cursorSdkModelSelection(input.modelSelection, input.models, input.sdkModels),
     name: `T3 Code ${input.threadId}`,
@@ -378,9 +390,12 @@ export function makeCursorAgentOptions(input: {
         ? {}
         : { dirs: [...input.runtimePolicy.workspace.extraRoots] }),
       autoReview: policy.autoReview,
-      settingSources: cursorLoadsProjectConfig(input.runtimePolicy, input.platform)
-        ? [...CURSOR_AGENT_SETTING_SOURCES]
-        : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
+      settingSources:
+        toolPolicy !== "agent"
+          ? []
+          : cursorLoadsProjectConfig(input.runtimePolicy, input.platform)
+            ? [...CURSOR_AGENT_SETTING_SOURCES]
+            : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
       sandboxOptions: {
         enabled: policy.sandboxEnabled,
       },
@@ -1116,8 +1131,6 @@ export interface CursorAdapterV2Options {
   readonly getModels?: () => ReadonlyArray<ServerProviderModel>;
   readonly getSdkModels?: () => ReadonlyArray<SDKModel>;
 }
-
-const encodeCursorMcpConfiguration = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
   options: CursorAdapterV2Options,
@@ -2886,18 +2899,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           readonly storeCwd?: string | undefined;
           readonly reportLaunch?: boolean;
         }) {
-          const managedMcpServers = toClaudeMcpServers(
-            yield* resolveProviderMcpServers(host, {
-              cwd: openInput.runtimePolicy.cwd ?? host.paths.cwd,
-              threadId: openInput.threadId,
-              instanceId: adapterOptions.instanceId,
-              driver: CursorAgentSdk.CURSOR_PROVIDER,
-              runtimePolicy: openInput.runtimePolicy,
-            }),
-          );
-          const mcpConfigurationKey = yield* encodeCursorMcpConfiguration(managedMcpServers).pipe(
-            Effect.orDie,
-          );
+          const mcpSession = yield* mcpSessions.read(openInput.threadId);
+          const toolPolicyKey = cursorToolPolicy(openInput.runtimePolicy, mcpSession);
+          const mcpConfigurationKey = mcpSession?.tools?.fingerprint ?? "";
           const existing = yield* Ref.get(liveAgent);
           const cwd = openInput.runtimePolicy.cwd ?? process.cwd();
           const storeCwd =
@@ -2912,6 +2916,8 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             existing !== null &&
             openInput.operation === "resume" &&
             existing.nativeThreadId === openInput.agentId &&
+            existing.toolPolicyKey === toolPolicyKey &&
+            existing.mcpConfigurationKey === mcpConfigurationKey &&
             existing.session.isAlive?.() !== false
           ) {
             return existing;
@@ -2928,6 +2934,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             runtimePolicy: openInput.runtimePolicy,
             platform,
             threadId: openInput.threadId,
+            mcpSession,
           });
           if (
             platform === "win32" &&
@@ -3008,6 +3015,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
         const resolveUserMessage = Effect.fnUntraced(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
           mcpServers: Record<string, McpServerConfig> | undefined,
+          mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
           hasDeviceTools: boolean,
           hasBrowserTools: boolean,
           delivered: {
@@ -3086,6 +3094,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
+            interactionMode: turnInput.runtimePolicy.interactionMode,
+            deepPlan:
+              mcpServers !== undefined && turnInput.runtimePolicy.interactionMode !== "chat"
+                ? (mcpSession?.deepPlan ?? null)
+                : null,
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
@@ -3167,7 +3180,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             const sendWithout = Effect.fnUntraced(function* (blocked: ReadonlySet<string>) {
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
-                : cursorMcpServers(mcpSession);
+                : cursorMcpServers(mcpSession, agent.toolPolicyKey === "agent");
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
               const hasBrowserTools =
@@ -3192,6 +3205,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
                     : yield* resolveUserMessage(
                         turnInput,
                         mcpServers,
+                        mcpSession,
                         hasDeviceTools,
                         hasBrowserTools,
                         delivered,
@@ -3201,7 +3215,9 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)),
+                ...(agent.toolPolicyKey === "agent"
+                  ? yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)
+                  : {}),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];

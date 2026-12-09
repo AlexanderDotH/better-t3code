@@ -1,3 +1,7 @@
+import { useFocusEffect } from "@react-navigation/native";
+import { useCallback } from "react";
+import type { PullRequestReviewGuideExcerpt } from "@t3tools/contracts";
+import { Button } from "../../../components/ui/Button";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { parsePatchFiles } from "@pierre/diffs/utils/parsePatchFiles";
 import type { FileDiffMetadata } from "@pierre/diffs";
@@ -60,7 +64,6 @@ export function PullRequestGuideContent({
   readonly params: PullRequestParams;
   readonly visible?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const state = useReviewGuide(params, visible);
   const { guide, stale } = reviewGuideState(state.data);
@@ -246,7 +249,7 @@ export function PullRequestGuideStopScreen({ route }: StaticScreenProps<GuideSto
                   {canActOnGuide && agent.canAsk ? (
                     <Button
                       tone="text"
-                      icon="sparkles"
+                      icon="robot"
                       disabled={agent.disabled}
                       label={translator.message("mobile.pulls.guide.askAgent")}
                       onPress={() => ask()}

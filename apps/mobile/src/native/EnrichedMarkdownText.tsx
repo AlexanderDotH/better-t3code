@@ -42,14 +42,11 @@ import {
   enrichedModelReference,
   enrichedLinkVariantPattern,
 } from "../lib/enrichedLinkPresentation";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
-import { resolveMobileFontFamilies } from "../features/settings/appearance/mobileFontPreferences";
 
 function enrichedStyle(
   style: SelectableMarkdownTextProps["textStyle"],
   dark: boolean,
   fontScale: number,
-  fonts: ReturnType<typeof resolveMobileFontFamilies>,
 ): MarkdownStyle {
   const monospace = style.monoFontFamily;
   // The system family bolds only by weight, and Android bolds fallback glyphs only at a bold weight (app.config.ts).
@@ -64,7 +61,7 @@ function enrichedStyle(
   };
   const body = {
     color: style.color,
-    fontFamily: fonts.sans,
+    fontFamily: style.fontFamily,
     fontSize: style.fontSize,
     lineHeight: style.lineHeight,
     marginTop: 0,
@@ -236,7 +233,6 @@ function codeBlockElement(
 }
 
 export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
-  const translator = useMobileInterfaceTranslator();
   const { renderImage, resolveImageSource, fileEmbedLabel } = props;
   const gt = useGT();
   const { themeAppearance, mathRenderingEnabled } = useAppearancePreferences();

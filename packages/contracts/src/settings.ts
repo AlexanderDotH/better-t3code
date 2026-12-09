@@ -2025,7 +2025,7 @@ export type ProjectChatSettings = typeof ProjectChatSettings.Type;
  * reset do the same thing.
  */
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
-export const keepUnknownOverrideKeys = <Entry extends Schema.Struct<Schema.Struct.Fields>>(
+const keepUnknownOverrideKeys = <Entry extends Schema.Struct<Schema.Struct.Fields>>(
   entry: Entry,
 ): Schema.Codec<
   Entry["Type"],

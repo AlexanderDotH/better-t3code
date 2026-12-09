@@ -33,6 +33,7 @@
     // Browser tests exercise the desktop guest's DOM-only cursor helpers.
     "../desktop/src/preview/RecordingCursor.ts",
     "../desktop/src/preview/RecordingInput.ts",
+    "../desktop/src/preview/SvgIcon.ts",
     "vite",
     "vite.config.ts",
     "vercel.ts",

@@ -11,9 +11,11 @@ import {
   type ProjectThreadPreviewSyncWrite,
 } from "@t3tools/client-runtime/project-thread-preview-sync";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLocalStorage } from "./hooks/useLocalStorage";
+import { m } from "./i18n/messages";
 import {
   useClientSettings,
   useClientSettingsHydrated,
@@ -334,8 +336,8 @@ export function ProjectThreadPreviewSyncCoordinator() {
         toastManager.add({
           type: "error",
           title: settlement.hasPartialFailure
-            ? "Some servers didn’t sync"
-            : "Chats per project didn’t sync",
+            ? m(msg("Some servers didn’t sync"))
+            : m(msg("Chats per project didn’t sync")),
           description:
             projectThreadPreviewSyncStatusText({
               failedEnvironmentLabels,

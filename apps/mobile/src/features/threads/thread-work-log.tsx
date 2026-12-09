@@ -1,3 +1,6 @@
+import type { TimelineToolDiffTarget } from "./use-timeline-review-sections";
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
@@ -90,6 +93,7 @@ import {
   threadReadTarget,
   toolArgumentLanguage,
   toolCallLines,
+  turnItemDetailRevision,
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
@@ -639,7 +643,7 @@ function ThreadReasoningGroupEntry(props: {
   );
 }
 
-function ThreadReasoningGroup(props: {
+export function ThreadReasoningGroup(props: {
   readonly activities: ReadonlyArray<ThreadFeedActivity>;
   readonly environmentId: EnvironmentId;
   readonly edgeFadeColor: string;
@@ -877,7 +881,6 @@ function WorkspacePreparationRetryButton(props: {
   readonly runId: RunId;
   readonly inline?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const retryable = useAtomValue(
     environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, props.threadId)),
     (thread) => {
@@ -1039,6 +1042,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const { row, expanded } = props;
   const gt = useGT();
   const messages = useMessages();
+  const formatMessageTime = useMessageTimeFormatter();
   const serverIcon = useMcpServerIcon(row.workEntry.toolSource?.key);
   const openLinkedThread = useOpenLinkedThread();
   const readTarget = threadReadTarget(row.projectedItem.item, props.environmentId);
@@ -1144,7 +1148,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               accessibilityLabel={timestamp.toLocaleString()}
               className="shrink-0 text-xs text-foreground-muted"
             >
-              {formatTimelineTimestamp(timestamp.toISOString(), timestampFormat, true)}
+              {formatMessageTime(timestamp.toISOString())}
             </Text>
           </View>
           {!warning ? (
@@ -1677,6 +1681,7 @@ export function ThreadWorkGroupToggle(props: {
   readonly onToggle: () => void;
 }) {
   const gt = useGT();
+  const hugsContent = useChatStatusBubbleHugsContent();
   const serverIcon = useMcpServerIcon(props.toolSourceKey);
   const toolIcon = props.toolIcon ?? serverIcon;
   const statusLabel = props.hasFailure

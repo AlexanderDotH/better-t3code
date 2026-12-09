@@ -92,7 +92,6 @@ import {
   withStoredThreadModelOptions,
 } from "../../lib/modelOptions";
 import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubProviders";
-import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
 import {
   rememberModelOptions,
@@ -141,6 +140,7 @@ import {
 import {
   canCommitPendingModel,
   favoriteCatalogModels,
+  filterOpenRouterCatalogModels,
   modelFavoriteKey,
   pendingModelAfterPress,
   providerSectionIsCollapsed,
@@ -149,6 +149,22 @@ import {
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
 import type { MessageResolver } from "../../i18n/messages";
 
+import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
+import {
+  DEFAULT_OPENROUTER_MODEL_FILTERS,
+  type OpenRouterModelFilter,
+} from "@t3tools/shared/modelCatalogFilters";
+
+const OPENROUTER_FILTER_CHIPS: ReadonlyArray<{
+  readonly id: OpenRouterModelFilter;
+  readonly messageKey: InterfaceMessageKey;
+}> = [
+  { id: "agent-ready", messageKey: "mobile.thread.settings.filterAgentReady" },
+  { id: "free", messageKey: "mobile.thread.settings.filterFree" },
+  { id: "reasoning", messageKey: "mobile.thread.settings.filterReasoning" },
+  { id: "vision", messageKey: "mobile.thread.settings.filterVision" },
+  { id: "128k", messageKey: "mobile.thread.settings.filter128k" },
+];
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
   "claudeAgent",
   "codex",
@@ -762,7 +778,7 @@ function ThreadSettingsSessionProvider(
     transcriptExportAvailable: props.transcriptExportAvailable,
     transcriptExportBusy: props.transcriptExportBusy,
     promptTraits,
-    supportsAutoReasoning: displayedModel?.providerDriver === "codex",
+    supportsAutoReasoning: (pendingModel ?? appliedModel)?.providerDriver === "codex",
     displayedModelSelection: pendingModel?.selection ?? props.selectedModel,
     reportedModelSelection: pendingModel ? null : (props.reportedModelSelection ?? null),
     autoReasoningEffort: pendingModel ? null : (props.autoReasoningEffort ?? null),
@@ -1084,7 +1100,14 @@ function buildThreadSettingsCatalogItems(
       }
       const driver = group.models[0]?.providerDriver ?? group.providerKey;
       const visibleModels = visibleCatalogModels({
-        models: group.models,
+        models:
+          driver === "openrouter"
+            ? filterOpenRouterCatalogModels({
+                models: group.models,
+                filters: session.openRouterFilters,
+                keep: session.isDisplayed,
+              })
+            : group.models,
         providerLabel: group.providerLabel,
         query: session.searchQuery,
         favoriteKeys: session.favoriteKeys,
@@ -1101,7 +1124,11 @@ function buildThreadSettingsCatalogItems(
               locale,
             )
           : null;
-      if (visibleModels.length === 0 && !updateRequiredNotice) {
+      if (
+        visibleModels.length === 0 &&
+        !updateRequiredNotice &&
+        !(driver === "openrouter" && group.models.length > 0)
+      ) {
         return [];
       }
       const isPrimary = driver !== undefined && PRIMARY_PROVIDER_DRIVERS.has(driver);
@@ -1132,6 +1159,14 @@ function buildThreadSettingsCatalogItems(
           key: `provider:${group.providerKey}`,
           provider,
         },
+        ...(!provider.collapsed && driver === "openrouter"
+          ? [
+              {
+                kind: "openrouter-filters" as const,
+                key: `openrouter-filters:${group.providerKey}`,
+              },
+            ]
+          : []),
         ...((collapsed ? null : subProviderCatalogItems(session, group, provider.models)) ??
           modelItems(provider.models)),
         ...(!collapsed && updateRequiredNotice
@@ -1222,6 +1257,14 @@ function ThreadSettingsOptionsItem(props: {
           (provider) => provider.instanceId === session.displayedModelSelection?.instanceId,
         ) ?? null)
     : null;
+
+  const daybreak =
+    selectedProvider?.driver === "codex"
+      ? getCodexDaybreakAvailability(
+          selectedProvider.models,
+          session.displayedModelSelection?.model,
+        )
+      : null;
 
   return (
     <View style={{ paddingBottom: insets.bottom + props.bottomInset + 12 }}>
@@ -1327,6 +1370,16 @@ function ThreadSettingsOptionsItem(props: {
           isLast
         />
       </View>
+      {session.onCopyTranscript ? (
+        <View className="mx-4 mt-4">
+          <Button
+            tone="secondary"
+            label={gt`Copy full transcript`}
+            disabled={!session.transcriptExportAvailable || session.transcriptExportBusy}
+            onPress={() => void session.onCopyTranscript?.()}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -1417,6 +1470,7 @@ function ThreadSettingsMainContent(props: {
         />
       );
     }
+    if (item.kind === "openrouter-filters") return <OpenRouterCatalogFilters />;
     if (item.kind === "notice") {
       return <Text className="mx-8 mt-2 text-xs text-foreground-muted">{item.text}</Text>;
     }
@@ -1889,6 +1943,13 @@ export function ExistingThreadSettingsRouteScreen({
       prompt={prompt}
       onPromptChange={(text) => setComposerDraftText(draftKey, text)}
       reportedModelSelection={reportedModelSelection}
+      autoReasoningEffort={threadAutoReasoningEffort(
+        modelSelection,
+        structure?.projection.runs.at(-1),
+      )}
+      onCopyTranscript={onCopyTranscript}
+      transcriptExportAvailable={transcriptExportAvailable}
+      transcriptExportBusy={transcriptExportBusy}
       onSelectModel={(option) => {
         const selection = withStoredThreadModelOptions(
           option.selection,

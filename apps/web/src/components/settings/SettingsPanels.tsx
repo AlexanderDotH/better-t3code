@@ -70,6 +70,10 @@ import {
   useUpdateScopedSettings,
 } from "./useScopedSettings";
 import { useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import {
+  availableResponseStreamingModes,
+  resolveResponseStreamingMode,
+} from "./responseStreamingSettings";
 import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
 import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
@@ -130,8 +134,12 @@ import {
   SettingsSection,
 } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
-import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
-import { SUPPORTED_LOCALES } from "../../i18n/locales";
+import { resolveWebLanguagePreference } from "../../i18n/locales";
+import { InterfaceLanguageSettings } from "./InterfaceLanguageSettings";
+import {
+  isInterfaceLanguagePreference,
+  useSetInterfaceLanguagePreference,
+} from "../../interfaceLanguageSync";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
@@ -147,11 +155,13 @@ import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverythi
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
+  token: msg("Show text as it arrives"),
   turn: msg("Wait for the full response"),
   paragraph: msg("Show finished paragraphs"),
 };
 
 const RESPONSE_STREAMING_MODE_DESCRIPTIONS: Record<ResponseStreamingMode, string> = {
+  token: msg("Text appears as the agent writes it."),
   turn: msg("Text appears once the agent finishes its turn."),
   paragraph: msg("Each paragraph or code block appears as soon as it is complete."),
 };
@@ -503,6 +513,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     themeHalves,
   } = useTheme();
   const settings = useScopedSettings();
+  const setLegacyLanguage = useSetInterfaceLanguagePreference();
   const updateSettings = useUpdateScopedSettings();
   const { count: sidebarPreviewCount, setCount: setSidebarPreviewCount } =
     useProjectThreadPreviewCount();
@@ -525,7 +536,18 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt`Diff colors`]
       : []),
-    ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ? [gt`Chat width`] : []),
+    ...(settings.chatWidth !== DEFAULT_UNIFIED_SETTINGS.chatWidth ||
+    settings.chatWidthCustomizationEnabled !==
+      DEFAULT_UNIFIED_SETTINGS.chatWidthCustomizationEnabled ||
+    settings.chatWidthAdjustmentPercent !== DEFAULT_UNIFIED_SETTINGS.chatWidthAdjustmentPercent
+      ? [gt`Chat width`]
+      : []),
+    ...(settings.responseMetricsEnabled !== DEFAULT_UNIFIED_SETTINGS.responseMetricsEnabled
+      ? [gt`Response details`]
+      : []),
+    ...(settings.contextWindowMeterEnabled !== DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled
+      ? [gt`Context usage indicator`]
+      : []),
     ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth
       ? [gt`HTML preview width`]
       : []),
@@ -542,7 +564,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
       ? [gt`Environment identification`]
       : []),
-    ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
+    ...(resolveWebLanguagePreference(settings) !== DEFAULT_UNIFIED_SETTINGS.language
+      ? [gt`Language`]
+      : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
       ? [gt`Time format`]
       : []),
@@ -737,6 +761,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       appearanceContrast: DEFAULT_UNIFIED_SETTINGS.appearanceContrast,
       diffColorScheme: DEFAULT_UNIFIED_SETTINGS.diffColorScheme,
       chatWidth: DEFAULT_UNIFIED_SETTINGS.chatWidth,
+      chatWidthCustomizationEnabled: DEFAULT_UNIFIED_SETTINGS.chatWidthCustomizationEnabled,
+      chatWidthAdjustmentPercent: DEFAULT_UNIFIED_SETTINGS.chatWidthAdjustmentPercent,
+      responseMetricsEnabled: DEFAULT_UNIFIED_SETTINGS.responseMetricsEnabled,
+      contextWindowMeterEnabled: DEFAULT_UNIFIED_SETTINGS.contextWindowMeterEnabled,
       htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
       effortDisplay: DEFAULT_UNIFIED_SETTINGS.effortDisplay,
       mathRenderingEnabled: DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled,
@@ -816,6 +844,13 @@ export function useSettingsRestore(onRestored?: () => void) {
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
+    const defaultLanguage = DEFAULT_UNIFIED_SETTINGS.language;
+    if (
+      resolveWebLanguagePreference(settings) !== defaultLanguage &&
+      isInterfaceLanguagePreference(defaultLanguage)
+    ) {
+      setLegacyLanguage(defaultLanguage);
+    }
     setHiddenNavigationEntries([]);
     onRestored?.();
   };
@@ -888,9 +923,6 @@ export function GeneralSettingsPanel() {
   const lastEnabledProjectGroupingMode = useRef<SidebarProjectGroupingMode>(
     readLastEnabledProjectGroupingMode(),
   );
-  const languageValue = SUPPORTED_LOCALES.includes(settings.language)
-    ? settings.language
-    : SYSTEM_LANGUAGE;
 
   return (
     <SettingsPageContainer>
@@ -1174,50 +1206,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="display" title={gt`Display`}>
-        <SettingsRow
-          {...setting("language")}
-          description={<T>System default follows your browser or OS language.</T>}
-          resetAction={
-            settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? (
-              <SettingResetButton
-                ariaLabel={gt`Reset language to default`}
-                onClick={() =>
-                  updateSettings({
-                    language: DEFAULT_UNIFIED_SETTINGS.language,
-                  })
-                }
-              />
-            ) : null
-          }
-          control={
-            <Select
-              value={languageValue}
-              onValueChange={(value) => {
-                if (value) {
-                  updateSettings({ language: value });
-                }
-              }}
-            >
-              <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Language`}>
-                <SelectValue>
-                  {languageValue === SYSTEM_LANGUAGE
-                    ? m(TIMESTAMP_FORMAT_LABELS.locale)
-                    : nativeLanguageName(languageValue)}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup align="end" alignItemWithTrigger={false}>
-                <SelectItem hideIndicator value={SYSTEM_LANGUAGE}>
-                  {m(TIMESTAMP_FORMAT_LABELS.locale)}
-                </SelectItem>
-                {SUPPORTED_LOCALES.map((locale) => (
-                  <SelectItem hideIndicator key={locale} value={locale}>
-                    {nativeLanguageName(locale)}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          }
-        />
+        <InterfaceLanguageSettings standard />
         <SettingsRow
           {...setting("time-format")}
           description={<T>System default follows your browser or OS clock preference.</T>}
@@ -1941,6 +1930,20 @@ export function ThreadsSettingsPanel() {
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
   const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
+  const supportsResponseStreamingModes = connectedEnvironments.every(
+    (entry) => entry.serverConfig?.environment.capabilities.responseStreamingModes === true,
+  );
+  const responseStreamingMode = resolveResponseStreamingMode(
+    settings,
+    supportsResponseStreamingModes,
+  );
+  const defaultResponseStreamingMode = resolveResponseStreamingMode(
+    DEFAULT_UNIFIED_SETTINGS,
+    supportsResponseStreamingModes,
+  );
+  const canChooseResponseStreaming = !isProjectScope || supportsResponseStreamingModes;
+  const responseStreamingModes = availableResponseStreamingModes(supportsResponseStreamingModes);
+
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig
@@ -2315,27 +2318,26 @@ export function ThreadsSettingsPanel() {
             description={
               mixedResponseStreamingMode
                 ? gt`The selected targets use different streaming modes.`
-                : messages(RESPONSE_STREAMING_MODE_DESCRIPTIONS[settings.responseStreamingMode])
+                : messages(RESPONSE_STREAMING_MODE_DESCRIPTIONS[responseStreamingMode])
             }
             resetAction={
-              settings.responseStreamingMode !== DEFAULT_UNIFIED_SETTINGS.responseStreamingMode ? (
+              responseStreamingMode !== defaultResponseStreamingMode ? (
                 <SettingResetButton
+                  disabled={!canChooseResponseStreaming}
                   ariaLabel={gt`Reset response streaming to default`}
                   onClick={() =>
-                    updateSettings({
-                      responseStreamingMode: DEFAULT_UNIFIED_SETTINGS.responseStreamingMode,
-                    })
+                    updateSettings({ responseStreamingMode: defaultResponseStreamingMode })
                   }
                 />
               ) : null
             }
             control={
               <Select
-                value={mixedResponseStreamingMode ? null : settings.responseStreamingMode}
+                disabled={!canChooseResponseStreaming}
+                value={mixedResponseStreamingMode ? null : responseStreamingMode}
                 onValueChange={(value) => {
-                  if (value === "turn" || value === "paragraph") {
-                    updateSettings({ responseStreamingMode: value });
-                  }
+                  const mode = responseStreamingModes.find((mode) => mode === value);
+                  if (mode !== undefined) updateSettings({ responseStreamingMode: mode });
                 }}
               >
                 <SelectTrigger
@@ -2350,12 +2352,11 @@ export function ThreadsSettingsPanel() {
                   </SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end" alignItemWithTrigger={false}>
-                  <SelectItem hideIndicator value="turn">
-                    {messages(RESPONSE_STREAMING_MODE_LABELS.turn)}
-                  </SelectItem>
-                  <SelectItem hideIndicator value="paragraph">
-                    {messages(RESPONSE_STREAMING_MODE_LABELS.paragraph)}
-                  </SelectItem>
+                  {responseStreamingModes.map((mode) => (
+                    <SelectItem hideIndicator key={mode} value={mode}>
+                      {messages(RESPONSE_STREAMING_MODE_LABELS[mode])}
+                    </SelectItem>
+                  ))}
                 </SelectPopup>
               </Select>
             }

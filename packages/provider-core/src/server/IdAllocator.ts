@@ -303,6 +303,21 @@ export const derive: IdAllocatorV2Derive = {
   delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
   delegatedTaskThread: (input) =>
     ThreadId.make(`${DELEGATED_TASK_THREAD_PREFIX}${encodePart(input.commandId)}`),
+  deepPlanLaneThread: ({ runId, laneId }) =>
+    ThreadId.make(joinId("thread", "deep-plan", "lane", runId, laneId)),
+  deepPlanReviewThread: ({ runId, planVersion, target, round }) =>
+    ThreadId.make(
+      joinId(
+        "thread",
+        "deep-plan",
+        "review",
+        runId,
+        planVersion,
+        target.kind,
+        ...(target.kind === "step" ? [target.stepId] : []),
+        round,
+      ),
+    ),
   delegatedTaskMessage: (input) =>
     MessageId.make(joinId("message", "delegated-task", input.commandId)),
   delegatedTaskTurnItem: (input) =>

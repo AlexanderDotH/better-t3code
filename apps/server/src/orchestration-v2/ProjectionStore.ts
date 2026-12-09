@@ -1,4 +1,8 @@
-import { readFrozenForkMessages, frozenConversationItem } from "./FrozenMessageHistory.ts";
+import {
+  readFrozenForkMessages,
+  frozenConversationItem,
+  type FrozenForkMessages,
+} from "./FrozenMessageHistory.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
@@ -2710,8 +2714,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
     );
     const readExactForkSource = Effect.fn("ProjectionStore.readExactForkSource")(function* (
-      threadId: ThreadId,
+      thread: OrchestrationV2AppThread,
     ) {
+      if (
+        thread.lineage.sideChat === true ||
+        (thread.forkHistoryItemCount === undefined &&
+          thread.forkedFrom?.type !== "run" &&
+          thread.lineage.relationshipToParent !== "fork")
+      )
+        return null;
       const rows = yield* sql<{
         source_thread_id: string;
         message_id: string | null;
@@ -2722,7 +2733,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           json_extract(payload_json, '$.sourcePoint.planId') AS plan_id,
           json_extract(payload_json, '$.sourcePoint.runId') AS run_id
         FROM orchestration_v2_projection_context_transfers
-        WHERE target_thread_id = ${threadId} AND type = 'fork'
+        WHERE target_thread_id = ${thread.id} AND type = 'fork'
           AND (json_extract(payload_json, '$.sourcePoint.messageId') IS NOT NULL
             OR json_extract(payload_json, '$.sourcePoint.planId') IS NOT NULL)
         ORDER BY updated_at ASC, context_transfer_id ASC LIMIT 1
@@ -6000,8 +6011,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ? ["runs", "attempts", "turnItems"]
             : undefined,
         );
-        const exactFork =
-          projection.thread.lineage.sideChat === true ? null : yield* readExactForkSource(threadId);
+        const exactFork = yield* readExactForkSource(projection.thread);
         if (exactFork !== null && !seenThreadIds.has(exactFork.sourceThreadId)) {
           const index = yield* readTimelineIndex(
             threadId,
@@ -9105,8 +9115,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           items,
         });
         const visible = local.filter((row) => isVisible(row.item));
-        const exactFork =
-          records.thread.lineage.sideChat === true ? null : yield* readExactForkSource(threadId);
+        const exactFork = yield* readExactForkSource(records.thread);
         if (exactFork !== null && !seen.has(exactFork.sourceThreadId)) {
           const source = yield* readTimelineIndex(
             exactFork.sourceThreadId,
@@ -9475,7 +9484,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const ownRowsOnly = yield* sql`
         SELECT 1 FROM orchestration_v2_projection_threads
         WHERE thread_id = ${threadId}
-          AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
+          AND NOT ((json_extract(payload_json, '$.forkedFrom.type') IS 'run'
+            OR json_type(payload_json, '$.forkHistoryItemCount') IS NOT NULL
+            OR json_extract(payload_json, '$.lineage.relationshipToParent') IS 'fork')
             AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
       if (ownRowsOnly.length === 0) return null;
       const records = yield* getThreadRecords(threadId, []);
@@ -9995,7 +10006,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const frozen = yield* frozenForkMessages(threadId);
             // A client that can hold a gap still takes deferred pages; only a far jump differs.
             const detach = mode === "detached" || mode === "detached-turns";
             const deferWorkMode: DeferredWorkMode =
@@ -10022,6 +10032,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : null;
             const full =
               local === null ? yield* readSnapshotTimelineIndex(threadId, withWork) : null;
+            const frozen: FrozenForkMessages =
+              local === null ? yield* frozenForkMessages(threadId) : new Map();
             if ((local ?? full)?.records.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const revisions = yield* sql<{
@@ -10803,7 +10815,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const frozen = yield* frozenForkMessages(threadId);
             const anchor =
               options.itemId !== undefined ||
               options.messageId !== undefined ||
@@ -10820,6 +10831,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 Number.isSafeInteger(options.beforePosition))
                 ? yield* openLocalTimeline(threadId)
                 : null;
+            const frozen: FrozenForkMessages =
+              local === null ? yield* frozenForkMessages(threadId) : new Map();
             const whole = Effect.gen(function* () {
               const index = yield* readSnapshotTimelineIndex(threadId, false);
               const attachmentOwners =

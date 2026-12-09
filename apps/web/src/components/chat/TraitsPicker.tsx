@@ -139,6 +139,7 @@ function getSelectedTraits(
   allowPromptInjectedEffort: boolean,
   includePlanAgent: boolean | undefined,
   resolve: MessageResolver = m,
+  hideContextWindow = false,
 ) {
   const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
   const modelIsUnavailable =
@@ -156,7 +157,10 @@ function getSelectedTraits(
         selections: modelOptions,
       });
   const descriptors = allDescriptors;
-  const selectDescriptors = descriptors.filter(
+  const visibleDescriptors = hideContextWindow
+    ? descriptors.filter(({ id }) => id !== "contextWindow")
+    : descriptors;
+  const selectDescriptors = visibleDescriptors.filter(
     (descriptor): descriptor is Extract<ProviderOptionDescriptor, { type: "select" }> =>
       descriptor.type === "select",
   );
@@ -197,7 +201,7 @@ function getSelectedTraits(
   return {
     caps,
     descriptors,
-    visibleDescriptors: descriptors,
+    visibleDescriptors,
     autoReasoningEnabled:
       provider === "codex" &&
       isAutoReasoningEnabled(
@@ -234,6 +238,7 @@ export function getTraitsSectionVisibility(input: {
   modelOptions?: ProviderOptions | null | undefined;
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
+  hideContextWindow?: boolean | undefined;
   resolve?: MessageResolver;
 }) {
   const selected = getSelectedTraits(
@@ -245,6 +250,7 @@ export function getTraitsSectionVisibility(input: {
     input.allowPromptInjectedEffort ?? true,
     input.includePlanAgent,
     input.resolve,
+    input.hideContextWindow,
   );
 
   const showEffort = selected.primarySelectDescriptor !== null;
@@ -345,6 +351,7 @@ export interface TraitsMenuContentProps {
   modelOptions?: ProviderOptions | null | undefined;
   reportedModelSelection?: ModelSelection | null | undefined;
   autoReasoningEffort?: string | null | undefined;
+  hideContextWindow?: boolean | undefined;
   allowPromptInjectedEffort?: boolean;
   includePlanAgent?: boolean | undefined;
   triggerClassName?: string;
@@ -364,6 +371,7 @@ export function useTraitsSelection({
   reportedModelSelection,
   allowPromptInjectedEffort = true,
   autoReasoningEffort,
+  hideContextWindow,
   includePlanAgent,
   triggerClassName: _triggerClassName,
   ...persistence
@@ -397,6 +405,7 @@ export function useTraitsSelection({
     modelOptions,
     allowPromptInjectedEffort,
     includePlanAgent,
+    hideContextWindow,
     resolve,
   });
   return {
@@ -614,7 +623,10 @@ export const TraitsPicker = memo(function TraitsPicker({
   }
   const { label: triggerLabel } = buildTraitsTriggerDisplay(
     {
-      descriptors: traits.descriptors,
+      descriptors: traits.visibleDescriptors,
+      provider: props.provider,
+      autoReasoningEnabled: traits.autoReasoningEnabled,
+      autoReasoningEffort: props.autoReasoningEffort,
       primarySelectDescriptorId: traits.primarySelectDescriptor?.id ?? null,
       ultrathinkPromptControlled: traits.ultrathinkPromptControlled,
       modelSelection:
@@ -670,7 +682,7 @@ export const TraitsPicker = memo(function TraitsPicker({
           </>
         )}
       </SharedTooltipTrigger>
-      <MenuPopup align="start">
+      <MenuPopup align="start" {...composerMenuProps}>
         <TraitsMenuContent {...props} />
       </MenuPopup>
     </Menu>

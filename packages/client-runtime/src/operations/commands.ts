@@ -22,7 +22,6 @@ import {
   type OrchestrationV2GetThreadProjectionInput,
   type PlanId,
   type ProjectId,
-  type ProjectMutation,
   type ProjectIconOverride,
   type ProjectScript,
   type ProjectTrackedFolder,

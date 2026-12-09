@@ -45,7 +45,6 @@ export function PullRequestMergeControls(props: {
   readonly params: PullRequestParams;
   readonly stack: PullRequestStackState;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { pr, stack } = props;
   const gt = useGT();
   const m = useMessages();
@@ -100,7 +99,7 @@ export function PullRequestMergeControls(props: {
           ? gt`Couldn't check stack membership. Refresh before merging.`
           : gt`Checking stack membership…`
         : null);
-  const canMerge = !busy && settings !== undefined && method !== undefined && !reason;
+  const canMerge = !busy && serverSettings !== undefined && method !== undefined && !reason;
   const label = method
     ? scope && scope.layers.length > 1
       ? gt`${select(
@@ -399,7 +398,7 @@ export function PullRequestMergeControls(props: {
         onPressAction={(id) => {
           const selected = methods.find((method) => method === id);
           if (selected) {
-            setSelectedMethod(selected);
+            setSelection({ key: selectionKey, method: selected });
             void savePreferences({ pullRequestMergeMethod: selected });
           } else if (id === autoAction && canAutoMerge) confirm(autoAction);
         }}

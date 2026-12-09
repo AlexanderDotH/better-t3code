@@ -4,8 +4,6 @@ import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
   presentThreadShell,
-  resolveThreadStatus,
-  type ThreadListStatus,
 } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
@@ -57,6 +55,7 @@ interface NotificationState extends ThreadNotificationObservation {
   readonly subagentRequest: PendingSubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
+  readonly target: ThreadNotificationTarget;
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
@@ -175,13 +174,17 @@ export function startThreadNotifications(
     const active = activeThread();
     const title =
       kind === "completion"
-        ? m(msg("Thread completed"))
+        ? isReply
+          ? m(msg("Reply ready"))
+          : m(msg("Thread completed"))
         : status === "approval"
           ? m(msg("Approval needed"))
           : status === "limited"
             ? m(msg("Usage limit reached"))
             : status === "failed"
-              ? m(msg("Thread failed"))
+              ? isReply
+                ? m(msg("Reply failed"))
+                : m(msg("Thread failed"))
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
@@ -242,7 +245,7 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: target.body,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
@@ -303,10 +306,17 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+      const target =
+        messageReply === undefined
+          ? { threadId: thread.id, body: thread.title }
+          : replyTopicNotificationTarget(
+              { title: thread.title, messageReply },
+              threads.find(({ id }) => id === messageReply.sourceThreadId),
+            );
+      if (target === null) continue;
       const needsAttention =
-        status === "input" ||
-        status === "request" ||
-        status === "approval" ||
+        (messageReply === undefined &&
+          (status === "input" || status === "request" || status === "approval")) ||
         status === "failed" ||
         status === "limited";
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;

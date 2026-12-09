@@ -153,7 +153,6 @@ function AgentRow(props: {
   readonly tickSeconds: boolean;
   readonly onOpen: (child: SubagentThreadTarget, title: string | null) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { subagent } = props;
   const gt = useGT();
   const reach = useLinkedThreadReach(props.environmentId, [subagent]);

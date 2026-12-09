@@ -160,10 +160,11 @@ describe("DesktopConnectionCatalogStore", () => {
         assert.deepStrictEqual(yield* Fiber.join(first), Option.some("before"));
         assert.deepStrictEqual(yield* Fiber.join(second), Option.some("before"));
         assert.isTrue(yield* Fiber.join(write));
-        assert.equal(yield* Ref.get(decryptCalls), 1);
-        assert.deepStrictEqual(yield* store.get, Option.some("after"));
-        assert.deepStrictEqual(yield* store.get, Option.some("after"));
+        // One decryption for both readers, plus the writer's check before replacement.
         assert.equal(yield* Ref.get(decryptCalls), 2);
+        assert.deepStrictEqual(yield* store.get, Option.some("after"));
+        assert.deepStrictEqual(yield* store.get, Option.some("after"));
+        assert.equal(yield* Ref.get(decryptCalls), 3);
         yield* store.clear;
         assert.deepStrictEqual(yield* store.get, Option.none());
       }),

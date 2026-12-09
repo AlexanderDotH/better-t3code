@@ -909,6 +909,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         }
         const items = catchUp;
         catchUp = [];
+        const finishMetrics = streamingPipelineMetrics.beginApply(
+          items,
+          yield* SubscriptionRef.get(lastSequence),
+        );
         let live = !(yield* Ref.get(awaitingCompletion));
         let events: SequencedItem[] = [];
         let resyncing = false;
@@ -939,6 +943,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           attempt = undefined;
           yield* Ref.set(awaitingCompletion, true);
         }
+        finishMetrics(yield* SubscriptionRef.get(lastSequence));
         yield* remember;
       }),
     );
@@ -1629,6 +1634,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         resubscribe: Stream.merge(foregroundResubscriptions, Stream.fromQueue(resubscribes)),
       },
     ).pipe(
+      Stream.map((received) => {
+        streamingPipelineMetrics.receive(received[1]);
+        return received;
+      }),
       Stream.runForEachArray((items) =>
         receiveItems(items).pipe(
           Effect.andThen(

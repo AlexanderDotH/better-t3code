@@ -3,6 +3,7 @@ import { ProviderInstanceId, ModelCapabilities } from "@t3tools/contracts";
 import {
   applyClaudePromptEffortPrefix,
   buildExplicitProviderOptionSelectionsFromDescriptors,
+  buildProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
   createModelSelection,
   getProviderOptionDescriptors,
@@ -164,6 +165,110 @@ describe("descriptor helpers", () => {
       model: "gpt-5.4",
     });
   });
+  it("applies selection values to capability descriptors", () => {
+    expect(
+      getProviderOptionDescriptors({
+        caps: claudeCaps,
+        selections: [
+          { id: "effort", value: "medium" },
+          { id: "contextWindow", value: "200k" },
+        ],
+      }),
+    ).toEqual([
+      {
+        id: "effort",
+        label: "Reasoning",
+        type: "select",
+        options: [
+          { id: "medium", label: "Medium" },
+          { id: "high", label: "High", isDefault: true },
+          { id: "ultrathink", label: "Ultrathink" },
+        ],
+        currentValue: "medium",
+        promptInjectedValues: ["ultrathink"],
+      },
+      {
+        id: "contextWindow",
+        label: "Context Window",
+        type: "select",
+        options: [
+          { id: "200k", label: "200k" },
+          { id: "1m", label: "1M", isDefault: true },
+        ],
+        currentValue: "200k",
+      },
+    ]);
+  });
+  it("builds wire-format option selections from descriptors", () => {
+    const descriptors = getProviderOptionDescriptors({
+      caps: codexCaps,
+      selections: [
+        { id: "reasoningEffort", value: "high" },
+        { id: "fastMode", value: true },
+      ],
+    });
+
+    expect(buildProviderOptionSelectionsFromDescriptors(descriptors)).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: true },
+    ]);
+  });
+  it("preserves reserved Auto reasoning when rebuilding provider options without retaining unknown options", () => {
+    const selections = [
+      { id: "t3AutoReasoning", value: true },
+      { id: "removedOption", value: "old" },
+    ];
+    const descriptors = getProviderOptionDescriptors({ caps: codexCaps, selections });
+
+    expect(buildProviderOptionSelectionsFromDescriptors(descriptors, selections)).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "t3AutoReasoning", value: true },
+    ]);
+    expect(buildExplicitProviderOptionSelectionsFromDescriptors(descriptors, selections)).toEqual([
+      { id: "reasoningEffort", value: "high" },
+      { id: "t3AutoReasoning", value: true },
+    ]);
+    expect(buildExplicitProviderOptionSelectionsFromDescriptors([], selections)).toEqual([
+      { id: "t3AutoReasoning", value: true },
+    ]);
+    expect(
+      buildExplicitProviderOptionSelectionsFromDescriptors(descriptors, [
+        { id: "t3AutoReasoning", value: "true" },
+      ]),
+    ).toBeUndefined();
+  });
+  it("stores option selection arrays in model selections", () => {
+    expect(
+      createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+        { id: "reasoningEffort", value: "high" },
+        { id: "fastMode", value: true },
+      ]),
+    ).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.4",
+      options: [
+        { id: "reasoningEffort", value: "high" },
+        { id: "fastMode", value: true },
+      ],
+    });
+  });
+  it("reads typed option selection values", () => {
+    const selection = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
+      { id: "reasoningEffort", value: "high" },
+      { id: "fastMode", value: true },
+    ]);
+
+    expect(getProviderOptionStringSelectionValue(selection.options, "reasoningEffort")).toBe(
+      "high",
+    );
+    expect(getProviderOptionStringSelectionValue(selection.options, "fastMode")).toBeUndefined();
+    expect(getProviderOptionBooleanSelectionValue(selection.options, "fastMode")).toBe(true);
+    expect(
+      getProviderOptionBooleanSelectionValue(selection.options, "reasoningEffort"),
+    ).toBeUndefined();
+    expect(getModelSelectionStringOptionValue(selection, "reasoningEffort")).toBe("high");
+    expect(getModelSelectionBooleanOptionValue(selection, "fastMode")).toBe(true);
+  });
 });
 
 describe("applyClaudePromptEffortPrefix", () => {
@@ -235,6 +340,33 @@ describe("readCustomModelEntries", () => {
       { slug: "bare", name: "bare", capabilities: null },
       { slug: "named", name: "Named", capabilities },
     ]);
+  });
+
+  it("writes the compact stored shape back", () => {
+    expect(toCustomModelSetting({ slug: "x", name: "x", capabilities: null })).toBe("x");
+    expect(
+      toCustomModelSetting({ slug: "x", name: "x", capabilities: { optionDescriptors: [] } }),
+    ).toBe("x");
+    expect(toCustomModelSetting({ slug: "x", name: "X", capabilities })).toEqual({
+      slug: "x",
+      name: "X",
+      capabilities,
+    });
+    const decisionCapabilities = createModelCapabilities({
+      selectionSupport: { agent: false, textGeneration: false, decision: "native" },
+      optionDescriptors: [],
+    });
+    expect(
+      toCustomModelSetting({
+        slug: "decision",
+        name: "decision",
+        capabilities: decisionCapabilities,
+      }),
+    ).toEqual({ slug: "decision", capabilities: decisionCapabilities });
+    expect(
+      readCustomModelEntries([{ slug: "decision", capabilities: decisionCapabilities }])[0]
+        ?.capabilities?.selectionSupport,
+    ).toEqual({ agent: false, textGeneration: false, decision: "native" });
   });
 });
 

@@ -105,8 +105,7 @@ const make = Effect.gen(function* () {
       reason: "operation-failed",
       detail: cause instanceof Error ? cause.message : String(cause),
     });
-  const nextId = () =>
-    crypto.uuidV4().pipe(Effect.map(CommandId.make), Effect.mapError(failure));
+  const nextId = () => crypto.uuidV4().pipe(Effect.map(CommandId.make), Effect.mapError(failure));
   const parent = Effect.fn("GeneralSubagentCoordinator.parent")(function* (
     input: GeneralSubagentCaller,
     requireEnabled = true,

@@ -1954,96 +1954,97 @@ function ComposerPromptEditorTiptapInner(
     const isFocused = Boolean(rootElement && document.activeElement === rootElement);
     if (!initialSelection && previousSnapshot.value === value && !isFocused) return;
 
-    isApplyingControlledUpdateRef.current = true;
-    const pendingCitation =
-      !draftChanged && citationRequestRef.current?.value === value
-        ? citationRequestRef.current
-        : null;
-    if (draftChanged) {
-      // A question answer borrows the editor, so the draft's state, with its undo history, returns
-      // after it.
-      const setAside = draftSetAsideRef.current;
-      draftSetAsideRef.current = null;
-      if (draftKey === questionAnswerKey(previousDraftKey)) {
-        saveCitationDraft(editor, previousSnapshot.value, previousDraftKey, true);
-        draftSetAsideRef.current = { key: previousDraftKey, state: editor.state };
+    applyControlledEditorUpdate(isApplyingControlledUpdateRef, () => {
+      const pendingCitation =
+        !draftChanged && citationRequestRef.current?.value === value
+          ? citationRequestRef.current
+          : null;
+      if (draftChanged) {
+        // A question answer borrows the editor, so the draft's state, with its undo history, returns
+        // after it.
+        const setAside = draftSetAsideRef.current;
+        draftSetAsideRef.current = null;
+        if (draftKey === questionAnswerKey(previousDraftKey)) {
+          saveCitationDraft(editor, previousSnapshot.value, previousDraftKey, true);
+          draftSetAsideRef.current = { key: previousDraftKey, state: editor.state };
+        }
+        citationRequestRef.current = null;
+        saveCitationDraft(editor, previousSnapshot.value, previousDraftKey);
+        const restoresDraft =
+          setAside?.key === draftKey && serializeEditorDoc(setAside.state.doc).value === value;
+        editor.view.updateState(
+          restoresDraft
+            ? setAside.state.reconfigure({ plugins: editor.state.plugins })
+            : EditorState.create({
+                doc: editor.schema.nodeFromJSON(
+                  buildDocJson(value, skillLabelFor, {
+                    styling: richText,
+                    literalText,
+                    isKnownModel,
+                  }),
+                ),
+                plugins: editor.state.plugins,
+              }),
+        );
+        if (restoresDraft) {
+          // Answer edits were the last ones grouped, so the draft's next edit must start its own step.
+          editor.view.dispatch(closeHistory(editor.state.tr));
+          const replacements = skillChipReplacements(editor.state.doc, skillLabelFor, isKnownModel);
+          if (replacements.length > 0) replaceSkillChips(editor, replacements);
+        }
+      } else if (initialSelection && value.length > 0) {
+        // Hydrate initial drafts here instead of passing content to useEditor, which would rebuild doc JSON on every render.
+        editor.view.updateState(
+          EditorState.create({
+            doc: editor.schema.nodeFromJSON(
+              buildDocJson(value, skillLabelFor, {
+                styling: richText,
+                literalText,
+                isKnownModel,
+              }),
+            ),
+            plugins: editor.state.plugins,
+          }),
+        );
+      } else if (previousSnapshot.value !== value) {
+        saveCitationDraft(editor, previousSnapshot.value, draftKey);
+        editor.commands.setContent(
+          buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
+          {
+            emitUpdate: false,
+          },
+        );
       }
-      citationRequestRef.current = null;
-      saveCitationDraft(editor, previousSnapshot.value, previousDraftKey);
-      const restoresDraft =
-        setAside?.key === draftKey && serializeEditorDoc(setAside.state.doc).value === value;
-      editor.view.updateState(
-        restoresDraft
-          ? setAside.state.reconfigure({ plugins: editor.state.plugins })
-          : EditorState.create({
-              doc: editor.schema.nodeFromJSON(
-                buildDocJson(value, skillLabelFor, {
-                  styling: richText,
-                  literalText,
-                  isKnownModel,
-                }),
-              ),
-              plugins: editor.state.plugins,
-            }),
-      );
-      if (restoresDraft) {
-        // Answer edits were the last ones grouped, so the draft's next edit must start its own step.
-        editor.view.dispatch(closeHistory(editor.state.tr));
-        const replacements = skillChipReplacements(editor.state.doc, skillLabelFor, isKnownModel);
-        if (replacements.length > 0) replaceSkillChips(editor, replacements);
+      selectMarkdownOffset(editor, value, normalizedExpandedCursor);
+      const map = serializeEditorDoc(editor.state.doc);
+      if (isFocused) scrollTiptapCaretIntoView(editor);
+      // A redraw later in this commit drops the editor's scroll offset, so reveal on the next frame.
+      else if (initialSelection) {
+        window.requestAnimationFrame(() => {
+          if (!editor.isDestroyed) revealCaretInEditor(editor);
+        });
       }
-    } else if (initialSelection && value.length > 0) {
-      // Hydrate initial drafts here instead of passing content to useEditor, which would rebuild doc JSON on every render.
-      editor.view.updateState(
-        EditorState.create({
-          doc: editor.schema.nodeFromJSON(
-            buildDocJson(value, skillLabelFor, {
-              styling: richText,
-              literalText,
-              isKnownModel,
-            }),
-          ),
-          plugins: editor.state.plugins,
-        }),
-      );
-    } else if (previousSnapshot.value !== value) {
-      saveCitationDraft(editor, previousSnapshot.value, draftKey);
-      editor.commands.setContent(
-        buildDocJson(value, skillLabelFor, { styling: richText, literalText, isKnownModel }),
-        {
-          emitUpdate: false,
-        },
-      );
-    }
-    selectMarkdownOffset(editor, value, normalizedExpandedCursor);
-    const map = serializeEditorDoc(editor.state.doc);
-    if (isFocused) scrollTiptapCaretIntoView(editor);
-    // A redraw later in this commit drops the editor's scroll offset, so reveal on the next frame.
-    else if (initialSelection) {
-      window.requestAnimationFrame(() => {
-        if (!editor.isDestroyed) revealCaretInEditor(editor);
-      });
-    }
-    if (pendingCitation) {
-      citationRequestRef.current = null;
-      const target = map.runs.find(
-        (run) =>
-          run.kind === "token" &&
-          run.nodeName === "composer-citation" &&
-          run.mdStart === pendingCitation.citationStart,
-      );
-      if (target) {
-        const node = editor.state.doc.nodeAt(target.pmPos);
-        const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
-        if (citeKey) {
-          setOpenCitation({
-            key: citeKey,
-            sourceAnchor: pendingCitation.sourceAnchor,
-            removeOnCancel: pendingCitation.insertedSpaces,
-          });
+      if (pendingCitation) {
+        citationRequestRef.current = null;
+        const target = map.runs.find(
+          (run) =>
+            run.kind === "token" &&
+            run.nodeName === "composer-citation" &&
+            run.mdStart === pendingCitation.citationStart,
+        );
+        if (target) {
+          const node = editor.state.doc.nodeAt(target.pmPos);
+          const citeKey = (node?.attrs as { citeKey?: string } | undefined)?.citeKey;
+          if (citeKey) {
+            setOpenCitation({
+              key: citeKey,
+              sourceAnchor: pendingCitation.sourceAnchor,
+              removeOnCancel: pendingCitation.insertedSpaces,
+            });
+          }
         }
       }
-    }
+    });
   }, [
     cursor,
     draftKey,

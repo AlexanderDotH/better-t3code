@@ -1,3 +1,4 @@
+import { m } from "../../i18n/messages";
 import { act, fakeTimers, render } from "../../../test/render";
 import { getNextComposerMode } from "@t3tools/client-runtime/deep-planning";
 import {
@@ -577,7 +578,13 @@ it("selects Deep Plan from the compact menu and explains unsupported environment
           composerMode={mode}
           deepPlanningDisabledReason={reason}
           runtimeMode="full-access"
-          runtimeModeOptions={[{ mode: "full-access", ...runtimeModeConfig["full-access"] }]}
+          runtimeModeOptions={[
+            {
+              mode: "full-access",
+              ...runtimeModeConfig["full-access"],
+              label: m(runtimeModeConfig["full-access"].label),
+            },
+          ]}
           showInteractionModeToggle
           onToggleInteractionMode={() => {}}
           onComposerModeChange={setMode}

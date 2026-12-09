@@ -80,7 +80,6 @@ import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
 import { useStableCallback } from "../../hooks/useStableCallback";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 
 const OPEN_MODAL_DIALOG_SELECTOR =
   ':is([data-slot="dialog-popup"], [data-slot="alert-dialog-popup"], [data-slot="command-dialog-popup"], [data-slot="sidebar"][data-mobile="true"]):is([data-open],[data-ending-style])';
@@ -135,7 +134,6 @@ export function useComposerStash(input: {
     readonly onMovedToStash: (move: QueuedMessageStashMove) => Promise<boolean>;
   } | null;
 }) {
-  const translate = useInterfaceTranslator().message;
   const {
     environmentId,
     composerDraftTarget,
@@ -332,10 +330,12 @@ export function useComposerStash(input: {
     if (promptChanged) {
       promptRef.current = nextPrompt;
       setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-      useComposerDraftStore.getState().setVoiceFileReferences(composerDraftTarget, [
-        ...(getComposerDraft(composerDraftTarget)?.voiceFileReferences ?? []),
-        ...(entry.voiceFileReferences ?? []),
-      ]);
+      useComposerDraftStore
+        .getState()
+        .setVoiceFileReferences(composerDraftTarget, [
+          ...(getComposerDraft(composerDraftTarget)?.voiceFileReferences ?? []),
+          ...(entry.voiceFileReferences ?? []),
+        ]);
       setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
       setComposerTrigger(null);
     }

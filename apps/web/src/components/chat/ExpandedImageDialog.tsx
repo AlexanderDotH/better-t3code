@@ -1,3 +1,4 @@
+import { snapShotAccessibilityDetails } from "@t3tools/shared/snapShot";
 import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
@@ -24,7 +25,6 @@ import {
   SnapShotAccessibilityData,
   SnapShotCopyButton,
   SnapShotContentsButton,
-  snapShotAccessibilityDetails,
 } from "./SnapShotAttachmentDetails";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
 import {

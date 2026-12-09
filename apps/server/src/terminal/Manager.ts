@@ -3897,6 +3897,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
+    eventType: "started" | "restarted" = "started",
   ) {
     const terminalId = requestedInput.terminalId;
     yield* assertValidCwd(requestedInput.cwd);
@@ -3980,6 +3981,11 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         return [undefined, { ...state, sessions }] as const;
       }).pipe(
         Effect.andThen(() =>
+          eventType === "restarted"
+            ? persistHistory(input.threadId, terminalId, session.history)
+            : Effect.void,
+        ),
+        Effect.andThen(() =>
           startSession(
             session,
             {
@@ -3988,7 +3994,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
               cols,
               rows,
             },
-            "started",
+            eventType,
           ),
         ),
         Effect.uninterruptible,
@@ -4094,9 +4100,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       input.threadId,
       resolveLaunchInputEnvironment(input).pipe(
         Effect.flatMap((resolved) =>
-          withWorkspaceLease(
+          withTerminalLease(
             path.resolve(resolved.worktreePath ?? resolved.cwd),
-            openWithWorkspaceLease(resolved, "restarted"),
+            openWithWorkspaceLease(resolved, "restarted").pipe(
+              Effect.scoped,
+              Effect.map((session) => snapshot(session)),
+            ),
           ),
         ),
       ),

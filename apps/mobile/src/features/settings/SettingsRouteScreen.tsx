@@ -155,7 +155,12 @@ function LocalSettingsRouteScreen() {
     <SettingsList
       connections={[
         environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        { id: "SettingsNotifications", icon: "bell.badge", label: gt`Notifications`, target: "SettingsNotifications" },
+        {
+          id: "SettingsNotifications",
+          icon: "bell.badge",
+          label: gt`Notifications`,
+          target: "SettingsNotifications",
+        },
       ]}
     />
   );
@@ -267,7 +272,11 @@ function useSettingsIndexSections(): SettingsListSection[] {
         page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
         page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
         page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-        page("SettingsDiffs", "chevron.left.forwardslash.chevron.right", translator.message("mobile.prefs.diffs")),
+        page(
+          "SettingsDiffs",
+          "chevron.left.forwardslash.chevron.right",
+          translator.message("mobile.prefs.diffs"),
+        ),
         page("SettingsVoice", "mic", gt`Voice`),
       ],
     },
@@ -276,8 +285,16 @@ function useSettingsIndexSections(): SettingsListSection[] {
       rows: [
         serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
         serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-        serverPage("SettingsAgents", "person.2", translator.message("mobile.settings.agentSettings")),
-        serverPage("SettingsDevices", "iphone", translator.message("mobile.projects.devices.title")),
+        serverPage(
+          "SettingsAgents",
+          "person.2",
+          translator.message("mobile.settings.agentSettings"),
+        ),
+        serverPage(
+          "SettingsDevices",
+          "iphone",
+          translator.message("mobile.projects.devices.title"),
+        ),
         ...(isMobileSecretsFeatureEnabled
           ? [serverPage("SettingsSecrets", "lock", gt`Secrets`)]
           : []),
@@ -300,15 +317,25 @@ function useSettingsIndexSections(): SettingsListSection[] {
         ),
         serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
         serverPage("SettingsProjectScripts", "gearshape", gt`Project scripts`),
-        page("SettingsProjects", "text.bubble", translator.message("settings.application.title.importChats")),
-        page("SettingsProjectIndexing", "folder", translator.message("settings.betterT3.subgroup.project-indexing")),
+        page(
+          "SettingsProjects",
+          "text.bubble",
+          translator.message("settings.application.title.importChats"),
+        ),
+        page(
+          "SettingsProjectIndexing",
+          "folder",
+          translator.message("settings.betterT3.subgroup.project-indexing"),
+        ),
       ],
     },
     {
       title: gt`Better T3`,
       rows: buildBetterT3SettingsRows({
         translate: translator.message,
-        ...(selectedTargets.length === 1 ? { environmentId: selectedTargets[0]!.environmentId } : {}),
+        ...(selectedTargets.length === 1
+          ? { environmentId: selectedTargets[0]!.environmentId }
+          : {}),
       }),
     },
     {

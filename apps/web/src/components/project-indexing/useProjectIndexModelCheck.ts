@@ -7,6 +7,10 @@ import { Atom } from "effect/reactivity";
 
 type CheckModel = (selection: ProjectIndexModelSelection) => Promise<ProjectIndexModelCheckResult>;
 
+class ModelCheckError extends Schema.TaggedError<ModelCheckError>()("ModelCheckError", {
+  cause: Schema.Defect(),
+}) {}
+
 class ModelCheckKey extends Data.Class<{
   readonly checkModel: CheckModel;
   readonly selection: string;
@@ -18,7 +22,10 @@ const encodeSelection = Schema.encodeSync(selectionJson);
 const modelChecks = Atom.family((input: ModelCheckKey) => {
   const selection = decodeSelection(input.selection);
   return Atom.make(
-    Effect.tryPromise(() => input.checkModel(selection)).pipe(
+    Effect.tryPromise({
+      try: () => input.checkModel(selection),
+      catch: (cause) => new ModelCheckError({ cause }),
+    }).pipe(
       Effect.match({
         onSuccess: (result): ProjectIndexModelCheckResult | null => result,
         onFailure: (failure): ProjectIndexModelCheckResult | null => ({

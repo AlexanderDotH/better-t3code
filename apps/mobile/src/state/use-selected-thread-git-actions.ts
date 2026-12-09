@@ -41,7 +41,6 @@ import {
 } from "./use-vcs-action-state";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 function refreshFailureMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
@@ -109,7 +108,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const selectedThreadGitRootCwd = repository?.cwd ?? selectedThreadProject?.workspaceRoot ?? null;
   const branchTarget = {
     environmentId: selectedThread?.environmentId ?? null,
-    cwd: enabled ? selectedThreadGitRootCwd : null,
+    cwd: selectedThreadGitRootCwd,
     query: null,
   };
   const branchState = useBranches(branchTarget);
@@ -144,7 +143,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     readonly quiet?: boolean;
     readonly cwd?: string | null;
   }) => {
-    if (!enabled || !selectedThread || !selectedThreadProject) {
+    if (!selectedThread || !selectedThreadProject) {
       return null;
     }
 
@@ -180,7 +179,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
 
   useAtomMount(
     selectedThreadStatusRevalidation(
-      enabled && selectedThread && selectedThreadProject && selectedThreadCwd
+      selectedThread && selectedThreadProject && selectedThreadCwd
         ? { environmentId: selectedThread.environmentId, cwd: selectedThreadCwd }
         : null,
     ),
@@ -197,7 +196,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     options?: { readonly managedExternally?: boolean; readonly changesThreadBranch?: boolean },
   ): Promise<T | null> => {
     if (
-      !enabled ||
       !selectedThread ||
       !selectedThreadProject ||
       !selectedThreadCwd ||

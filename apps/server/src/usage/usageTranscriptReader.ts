@@ -41,7 +41,7 @@ export interface TranscriptParsePosition {
 export interface TranscriptParseResult<Row = UsageRecord> {
   readonly records: readonly Row[];
   /** Unterminated tail records stay outside records/position so the next scan rereads them. */
-  readonly tailRecords: readonly UsageRecord[];
+  readonly tailRecords: readonly Row[];
   /** Timestamps, including tentative tail diagnostics; position.state only includes committed lines. */
   readonly malformedRecords: readonly number[];
   readonly position: TranscriptParsePosition;
@@ -347,8 +347,8 @@ interface CompiledFormatHelpers<State = unknown> {
 
 const formatHelpersCache = new WeakMap<object, CompiledFormatHelpers<never>>();
 
-function formatHelpersFor<State>(
-  format: TranscriptUsageFormat<State>,
+function formatHelpersFor<State, Row>(
+  format: TranscriptUsageFormat<State, Row>,
 ): CompiledFormatHelpers<State> {
   const cached = formatHelpersCache.get(format) as CompiledFormatHelpers<State> | undefined;
   if (cached !== undefined) return cached;
@@ -413,7 +413,7 @@ export async function readTranscriptRecords<State, Row = UsageRecord>(
       return content.toString("utf8");
     };
 
-    const parseLine = (lineBuffer: Buffer, lineState: State, out: UsageRecord[]): void => {
+    const parseLine = (lineBuffer: Buffer, lineState: State, out: Row[]): void => {
       if (!mightCarryUsage(lineBuffer)) return;
       for (const record of format.parseLine(toLineString(lineBuffer), lineState)) out.push(record);
     };

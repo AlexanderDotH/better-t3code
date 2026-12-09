@@ -11,7 +11,6 @@ import { m } from "../i18n/messages";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { readEnvironmentScope } from "./session";
-import { currentInterfaceTranslator } from "../localization/currentInterfaceTranslator";
 
 function requireAttachmentWriteAccess<W extends { readonly environmentId: EnvironmentId }, A, E>(
   command: AtomCommand<W, A, E>,

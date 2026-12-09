@@ -1,3 +1,8 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
+import { mobilePreferencesAtom } from "../../../../state/preferences";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../../../persistence/mobile-preferences";
+import { useMobileInterfaceTranslator } from "../../../../localization/useMobileInterfaceTranslator";
 import { T } from "gt-react-native";
 import { ScrollView, type StyleProp, type TextStyle, View } from "react-native";
 
@@ -52,7 +57,11 @@ export function TextAppearancePreview(props: { readonly fontSize: number }) {
 }
 
 export function TerminalAppearancePreview(props: { readonly fontSize: number }) {
-  const { themeAppearance: scheme, themeId, monoFontFamily } = useAppearancePreferences();
+  const {
+    themeAppearance: scheme,
+    themeId,
+    fontFamilies: { terminal: monoFontFamily },
+  } = useAppearancePreferences();
   const theme = getMobileTerminalTheme(themeId, scheme);
   const lineHeight = Math.round(props.fontSize * 1.6);
   const lineStyle = {
@@ -146,7 +155,21 @@ export function CodeAppearancePreview(props: {
   readonly wordBreak: boolean;
 }) {
   const surface = resolveMobileCodeSurface(props.fontSize);
-  const { monoFontFamily } = useAppearancePreferences();
+  const { monoFontFamily, themeAppearance } = useAppearancePreferences();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const scheme = AsyncResult.isSuccess(preferences)
+    ? (preferences.value.diffColorScheme ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.diffColorScheme)
+    : MOBILE_CLIENT_PREFERENCE_DEFAULTS.diffColorScheme;
+  const colors =
+    scheme === "blue-orange"
+      ? {
+          add: themeAppearance === "dark" ? "#93c5fd" : "#1d4ed8",
+          remove: themeAppearance === "dark" ? "#fdba74" : "#9a3412",
+        }
+      : {
+          add: themeAppearance === "dark" ? "#86efac" : "#166534",
+          remove: themeAppearance === "dark" ? "#fca5a5" : "#991b1b",
+        };
 
   const lineNumber = (line: CodePreviewLine, index: number) => (
     <Text

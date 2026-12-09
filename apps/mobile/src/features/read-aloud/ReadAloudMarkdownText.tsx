@@ -1,4 +1,4 @@
-import { readAloudShownText } from "@t3tools/shared/read-aloud";
+import { readAloudShownText, type ReadAloudTextRange } from "@t3tools/shared/read-aloud";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react-native";
 import { View, type ViewInstance } from "react-native";
@@ -9,11 +9,16 @@ import type {
 } from "react-native-enriched-markdown";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
+import { MobileEnrichedMarkdownText } from "../../native/EnrichedMarkdownText";
 import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
 import { alertReadAloudError, useReadAloudHighlight } from "./ReadAloudButton";
 import { useReadAloudSettings } from "./useReadAloudSettings";
 import { followReadAloud } from "./readAloudFollow";
-import { readAloudSelectionSource, readAloudTapSource } from "./readAloudTap";
+import {
+  readAloudFragmentSourceRange,
+  readAloudSelectionSource,
+  readAloudTapSource,
+} from "./readAloudTap";
 import { readAloudController } from "./playback";
 
 /** The web's `--read-aloud-block` and `--read-aloud-word`: its info blue at these strengths. */
@@ -29,14 +34,26 @@ const locators = new WeakMap<
   {
     readonly markdown: string;
     readonly math: boolean;
+    readonly sourceRange: ReadAloudTextRange | undefined;
     readonly locate: ReturnType<typeof readAloudShownText>;
   }
 >();
-function locator(markdown: string, shown: RenderedTextChangeEvent, math: boolean) {
+function locator(
+  markdown: string,
+  shown: RenderedTextChangeEvent,
+  math: boolean,
+  sourceRange: ReadAloudTextRange | undefined,
+) {
   const cached = locators.get(shown);
-  if (cached?.markdown === markdown && cached.math === math) return cached.locate;
-  const locate = readAloudShownText(markdown, shown.text, { math });
-  locators.set(shown, { markdown, math, locate });
+  if (
+    cached?.markdown === markdown &&
+    cached.math === math &&
+    cached.sourceRange?.start === sourceRange?.start &&
+    cached.sourceRange?.end === sourceRange?.end
+  )
+    return cached.locate;
+  const locate = readAloudShownText(markdown, shown.text, { math, sourceRange });
+  locators.set(shown, { markdown, math, sourceRange, locate });
   return locate;
 }
 
@@ -55,6 +72,30 @@ export function ReadAloudMarkdownText(
   },
 ) {
   const { readAloud, ...markdownProps } = props;
+  return (
+    <SelectableMarkdownText
+      {...markdownProps}
+      renderNativeFragment={(fragment, range) => {
+        const sourceRange = readAloudFragmentSourceRange(readAloud.markdown, props.markdown, range);
+        return (
+          <ReadAloudNativeFragment {...fragment} readAloud={readAloud} sourceRange={sourceRange} />
+        );
+      }}
+    />
+  );
+}
+
+function ReadAloudNativeFragment(
+  props: SelectableMarkdownTextProps & {
+    readonly readAloud: {
+      readonly id: string;
+      readonly markdown: string;
+      readonly readable: boolean;
+    };
+    readonly sourceRange: ReadAloudTextRange | undefined;
+  },
+) {
+  const { readAloud, sourceRange, ...markdownProps } = props;
   const settings = useReadAloudSettings();
   const highlight = useReadAloudHighlight(readAloud.id);
   const reading = useSyncExternalStore(readAloudController.subscribe, () =>
@@ -64,7 +105,8 @@ export function ReadAloudMarkdownText(
   const { themeAppearance, mathRenderingEnabled: math } = useAppearancePreferences();
   const [shown, setShown] = useState<RenderedTextChangeEvent | null>(null);
   const container = useRef<ViewInstance>(null);
-  const ranges = highlight && shown ? locator(readAloud.markdown, shown, math)(highlight) : null;
+  const ranges =
+    highlight && shown ? locator(readAloud.markdown, shown, math, sourceRange)(highlight) : null;
   // Code blocks and tables are tinted whole, so only the paragraph tint marks them.
   const opaque = shown?.blocks.find(
     (block) =>
@@ -91,14 +133,17 @@ export function ReadAloudMarkdownText(
   };
   return (
     <View ref={container} collapsable={false} style={{ flexShrink: 1, minWidth: 0 }}>
-      <SelectableMarkdownText
+      <MobileEnrichedMarkdownText
         {...markdownProps}
         highlights={highlights}
         // Only while the reply is read, so taps elsewhere keep their native behavior.
         onTextPress={
           reading && shown
             ? (tap) => {
-                const place = readAloudTapSource(readAloud.markdown, shown, tap, { math });
+                const place = readAloudTapSource(readAloud.markdown, shown, tap, {
+                  math,
+                  sourceRange,
+                });
                 const moved = !place
                   ? null
                   : place.word
@@ -113,6 +158,7 @@ export function ReadAloudMarkdownText(
             ? (selection) => {
                 const from = readAloudSelectionSource(readAloud.markdown, shown, selection, {
                   math,
+                  sourceRange,
                 });
                 void (
                   from === null

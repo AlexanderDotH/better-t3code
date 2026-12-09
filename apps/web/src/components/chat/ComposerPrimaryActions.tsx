@@ -1,3 +1,16 @@
+import type {
+  PlanImplementationStrategy,
+  PlanImplementationSuggestion,
+  PlanParallelismReviewStatus,
+} from "@t3tools/client-runtime/plan-implementation";
+import {
+  buildPlanImplementationActionPresentation,
+  resolvePlanImplementationReviewPresentation,
+} from "../../planImplementationActions";
+import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { ChevronDownIcon } from "lucide-react";
+import { composerFloatingLayerProps } from "./composerEventScope";
 import type { CSSProperties } from "react";
 import {
   memo,
@@ -56,6 +69,14 @@ interface ComposerPrimaryActionsProps {
   alternateShortcutLabel?: string | null;
   /** Dictation is running; Send finishes it and submits once the transcript lands. */
   voiceInputActive?: boolean;
+  showPlanFollowUpPrompt?: boolean | undefined;
+  showPlanImplementationActions?: boolean | undefined;
+  planImplementationSuggestion?: PlanImplementationSuggestion | null | undefined;
+  planParallelismReviewStatus?: PlanParallelismReviewStatus | undefined;
+  planTone?: "plan" | "deep-plan" | undefined;
+  onImplementPlan?: ((strategy: PlanImplementationStrategy) => void) | undefined;
+  onImplementPlanInNewThread?: ((strategy: PlanImplementationStrategy) => void) | undefined;
+  promptHasText?: boolean | undefined;
   isSendBusy: boolean;
   /** A send is armed and waiting for its attachments to finish preparing or uploading. */
   isSendHeld?: boolean;
@@ -256,6 +277,14 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   canSteer = true,
   alternateShortcutLabel = null,
   voiceInputActive = false,
+  showPlanFollowUpPrompt = false,
+  showPlanImplementationActions = false,
+  planImplementationSuggestion = null,
+  planParallelismReviewStatus = "idle",
+  planTone = "plan",
+  onImplementPlan,
+  onImplementPlanInNewThread,
+  promptHasText = false,
   isSendBusy,
   isSendHeld = false,
   sendDisabledReason,
@@ -276,6 +305,24 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
 }: ComposerPrimaryActionsProps) {
   const gt = useGT();
   const m = useMessages();
+  const translate = useInterfaceTranslator().message;
+  const planActions = buildPlanImplementationActionPresentation({
+    compact,
+    suggestion: planImplementationSuggestion,
+    deepPlan: planTone === "deep-plan",
+    translate,
+  });
+  const planReview = resolvePlanImplementationReviewPresentation(
+    planParallelismReviewStatus,
+    translate,
+  );
+  const planActionsDisabled =
+    !canOperateThread ||
+    isSendBusy ||
+    sendDisabledReason !== null ||
+    isEnvironmentUnavailable ||
+    isConnecting ||
+    planReview.actionsDisabled;
   const formattingLocale = useFormattingLocale();
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
   const pointerFocusProps = preserveComposerFocusOnPointerDown
@@ -378,6 +425,98 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
           ? renderStopGenerationButton(true)
           : null}
+      </div>
+    );
+  }
+
+  if (
+    !voiceInputActive &&
+    !isEditingQueuedMessage &&
+    !isRunning &&
+    ((showPlanFollowUpPrompt && (promptHasText || !canResume)) ||
+      (showPlanImplementationActions && !promptHasText))
+  ) {
+    if (promptHasText) {
+      return (
+        <button
+          type="submit"
+          className={cn(messageActionPillClassName, "h-9 sm:h-8", compact ? "px-3" : "px-4")}
+          {...pointerFocusProps}
+          disabled={isSendBusy || isSendDisabled || isEnvironmentUnavailable}
+        >
+          {isSendBusy
+            ? translate("chat.composer.sendingProgress")
+            : translate("chat.composer.refine")}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        data-chat-composer-implement-actions="true"
+        data-plan-tone={planTone}
+        className="flex items-center justify-end"
+        style={planTone === "deep-plan" ? DEEP_PLAN_ACTION_TONE : undefined}
+      >
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type={onImplementPlan ? "button" : "submit"}
+                form={formId}
+                className={cn(messageActionPillClassName, "h-9 rounded-r-none px-4 sm:h-8")}
+                {...pointerFocusProps}
+                aria-label={planActions.primaryAriaLabel ?? undefined}
+                onClick={
+                  onImplementPlan
+                    ? () =>
+                        onImplementPlan(
+                          planImplementationSuggestion?.strategy ?? { kind: "standard" },
+                        )
+                    : undefined
+                }
+                disabled={planActionsDisabled}
+              />
+            }
+          >
+            {isSendBusy || isConnecting
+              ? translate("chat.composer.sendingProgress")
+              : (planReview.primaryLabel ?? planActions.primaryLabel)}
+          </TooltipTrigger>
+          {planReview.tooltip ? <TooltipPopup>{planReview.tooltip}</TooltipPopup> : null}
+        </Tooltip>
+        <Menu>
+          <MenuTrigger
+            render={
+              <button
+                type="button"
+                className={cn(
+                  messageActionPillClassName,
+                  "h-9 rounded-l-none border-l border-message-action-foreground/20 px-2 sm:h-8",
+                )}
+                aria-label={translate("chat.composer.implementationActions")}
+                {...pointerFocusProps}
+                disabled={planActionsDisabled}
+              />
+            }
+          >
+            <ChevronDownIcon className="size-3.5" />
+          </MenuTrigger>
+          <MenuPopup align="end" side="top" {...composerFloatingLayerProps}>
+            {planActions.menuActions.map((action) => (
+              <MenuItem
+                key={action.id}
+                disabled={planActionsDisabled}
+                onClick={() => {
+                  if (action.target === "new-thread") onImplementPlanInNewThread?.(action.strategy);
+                  else onImplementPlan?.(action.strategy);
+                }}
+              >
+                {action.label}
+              </MenuItem>
+            ))}
+          </MenuPopup>
+        </Menu>
       </div>
     );
   }

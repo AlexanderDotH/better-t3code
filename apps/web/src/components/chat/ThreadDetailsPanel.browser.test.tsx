@@ -283,6 +283,7 @@ function Panel({
       value={{
         container,
         lane: { padding: 48, minChatWidth: 640 },
+        timelineElement: null,
         layout: resolveChatCanvasLayout({ container, preview: null }),
         previewKey: null,
         measureDetailsCard: noop,

@@ -437,7 +437,7 @@ describe("DesktopBackendConfiguration", () => {
         "/mnt/c/t3/resource-monitor/linux-x64-gnu/t3-resource-monitor",
       ]);
       assert.isTrue(Option.isNone(config.preflightFailure));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("resolveWsl uses an unpackaged Linux cross-build without requiring a marker", () =>
@@ -502,7 +502,7 @@ describe("DesktopBackendConfiguration", () => {
         "/mnt/c/repo/native/resource-monitor/t3-resource-monitor",
       );
       assert.isTrue(Option.isNone(config.preflightFailure));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("resolveWsl omits telemetry for a missing Linux sidecar without leaking the exe", () =>
@@ -568,7 +568,7 @@ describe("DesktopBackendConfiguration", () => {
       assert.notProperty(config.bootstrap, "resourceMonitorPath");
       assert.equal(prepareCalls, 1);
       assert.isTrue(Option.isNone(config.preflightFailure));
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 
   it.effect("resolveWsl treats distro monitor incompatibility as a telemetry-only failure", () =>
@@ -661,7 +661,7 @@ describe("DesktopBackendConfiguration", () => {
           ),
         ),
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
   it.effect("resolveWsl launches a packaged backend from the WSL-local runtime cache", () => {
     const observedArchives: Array<{

@@ -125,6 +125,7 @@ export function buildComposerSlashCommandItems(
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
+    readonly allowDeepPlan?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
   },
   resolve: MessageResolver = m,
@@ -167,6 +168,15 @@ export function buildComposerSlashCommandItems(
       command: "clear",
       label: "/clear",
       description: resolve(msg("Start a fresh session")),
+    });
+  }
+  if (input.allowDeepPlan && "deep-plan".includes(query)) {
+    items.push({
+      id: "cmd:deep-plan",
+      type: "slash-command",
+      command: "deep-plan",
+      label: "/deep-plan",
+      description: resolve(msg("Switch to Deep Plan")),
     });
   }
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
@@ -286,6 +296,7 @@ export function useComposerCommandMenu({
   modelOptions,
   modelProviders,
   onFreshSession,
+  onSelectDeepPlan,
   offersSideChat = false,
 }: {
   readonly draftMessage: string;
@@ -314,6 +325,7 @@ export function useComposerCommandMenu({
   readonly modelProviders?: ReadonlyArray<ServerProvider>;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
+  readonly onSelectDeepPlan?: () => void;
   readonly offersSideChat?: boolean;
 }) {
   const gt = useGT();
@@ -423,6 +435,7 @@ export function useComposerCommandMenu({
           hasCompactableConversation,
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
+          allowDeepPlan: onSelectDeepPlan !== undefined,
           offersSideChat,
           selectedProviderStatus: selectedProviderStatus
             ? {
@@ -695,6 +708,10 @@ export function useComposerCommandMenu({
     };
     if (item.type === "slash-command" && item.command === "model") {
       clearTriggerThen(onOpenModelPicker);
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "deep-plan" && onSelectDeepPlan) {
+      clearTriggerThen(onSelectDeepPlan);
       return;
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {

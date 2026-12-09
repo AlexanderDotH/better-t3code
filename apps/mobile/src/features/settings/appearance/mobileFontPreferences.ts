@@ -11,18 +11,23 @@ export function mobileFontOptions(platform: string, monospace: boolean) {
   const systemMono = platform === "ios" ? "Menlo" : "monospace";
   return [
     { value: "", label: null, family: monospace ? systemMono : "DMSans-Regular" },
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Typeface name.
     { value: "DMSans-Regular", label: "DM Sans", family: "DMSans-Regular" },
     {
       value: systemSans,
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Typeface name.
       label: platform === "ios" ? "San Francisco" : null,
       family: systemSans,
     },
     {
       value: platform === "ios" ? "Georgia" : "serif",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- Typeface name.
       label: platform === "ios" ? "Georgia" : null,
       family: platform === "ios" ? "Georgia" : "serif",
     },
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Typeface name.
     { value: systemMono, label: platform === "ios" ? "Menlo" : null, family: systemMono },
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Typeface name.
     ...(platform === "ios" ? [{ value: "Courier", label: "Courier", family: "Courier" }] : []),
   ];
 }

@@ -23,7 +23,6 @@ import {
 import { vcsEnvironment } from "../../../state/vcs";
 import { useReturnToThread } from "../thread-inspector-navigation";
 import { SheetActionButton } from "./gitSheetComponents";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
 
 type GitConfirmSheetProps = StaticScreenProps<
   {

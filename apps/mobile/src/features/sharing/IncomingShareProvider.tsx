@@ -51,7 +51,6 @@ import {
   removeIncomingShareDraft,
   writeIncomingShareDraft,
 } from "./incoming-share-storage";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 function receiveSharingEnabled(): boolean {
   if (Platform.OS === "android") {

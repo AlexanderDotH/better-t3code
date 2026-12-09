@@ -26,7 +26,15 @@ import {
 } from "./keybindings";
 
 export type ComposerTriggerKind = "path" | "pull-request" | "slash-command" | "skill";
-export type ComposerSlashCommand = "model" | "side" | "btw" | "clear";
+export type ComposerSlashCommand =
+  | "model"
+  | "plan"
+  | "deep-plan"
+  | "chat"
+  | "default"
+  | "side"
+  | "btw"
+  | "clear";
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 export interface ComposerTrigger {
@@ -342,6 +350,21 @@ export function composerStateAtPromptEnd(
       ? null
       : detectComposerTrigger(text, expandCollapsedComposerCursor(text, cursor)),
   };
+}
+
+export function parseStandaloneComposerSlashCommand(
+  text: string,
+  planningEnabled: boolean,
+): Extract<ComposerSlashCommand, "plan" | "deep-plan" | "chat" | "default"> | null {
+  const match = /^\/(plan|deep-plan|default|chat)\s*$/i.exec(text.trim());
+  if (!match) {
+    return null;
+  }
+  const command = match[1]?.toLowerCase();
+  if (command === "chat") return "chat";
+  if (command === "default") return "default";
+  if (!planningEnabled) return null;
+  return command === "deep-plan" ? "deep-plan" : "plan";
 }
 
 /**

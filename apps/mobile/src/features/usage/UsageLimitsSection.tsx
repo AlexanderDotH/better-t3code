@@ -1,3 +1,4 @@
+import { UsagePaceDetails } from "./UsagePaceDetails";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -41,7 +42,6 @@ import {
   refreshEnvironmentLimits,
 } from "./usageLimitsRefresh";
 import { usageProviderKind, useProviderColors } from "./usageProviders";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const PACE_LABEL = {
   ahead: msg("ahead of pace"),
@@ -150,7 +150,6 @@ function WindowRow(props: {
 }
 
 function AccountInstanceLabel({ value }: { readonly value: string }) {
-  const translator = useMobileInterfaceTranslator();
   const [revealed, setRevealed] = useState(false);
   const gt = useGT();
   if (!value.includes("@")) {
@@ -187,7 +186,6 @@ export function AccountLimits(props: {
   readonly trailing?: ReactNode;
   readonly footer?: ReactNode;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { limits, now, dense = false } = props;
   const providerColor = useBarColor(props.driver);
   const color = normalizeProviderAccentColor(props.accentColor) ?? providerColor;
@@ -256,7 +254,6 @@ export function ResetCredits(props: {
   readonly now: number;
   readonly dense?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { environmentId, input, credits, now, dense = false } = props;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, {

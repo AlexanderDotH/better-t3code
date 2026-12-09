@@ -140,7 +140,11 @@ export const layer: Layer.Layer<ProjectionMaintenanceV2, never, SqlClient.SqlCli
       betweenPages: Effect.Effect<void>,
     ) {
       const referenced = yield* readPromptReferences(throughSequence, head, betweenPages);
-      for (const row of yield* readFrozenForkMessageEventSequences(throughSequence)) {
+      const frozenForkEvents = yield* readFrozenForkMessageEventSequences(throughSequence).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        NodeSqliteClient.readOnly,
+      );
+      for (const row of frozenForkEvents) {
         referenced.add(row.sequence);
       }
       // Stream heads at or below the boundary are kept, so the anchors they borrow must stay too.

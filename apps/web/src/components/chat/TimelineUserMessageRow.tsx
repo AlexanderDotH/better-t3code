@@ -1,11 +1,9 @@
-import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { ContextChipFileAppearanceContext } from "../ContextChip";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { useChatWidthMotion } from "./ChatSizeMotion";
 import { EditMessageButton } from "./TimelineMessageActions";
 import { ForkMessageButton } from "./TimelineMessageActions";
 import { RetryMessageButton } from "./TimelineMessageActions";
-import { Link as LinkIconNode } from "lucide";
 import { ReplyMessageButton } from "./TimelineMessageActions";
 import { ChatSizeMotion } from "./ChatSizeMotion";
 import { MessageImageAttachment } from "./MessageImageAttachment";
@@ -968,7 +966,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       {promptLink !== null && (
         <MessageCopyButton
           text={promptLink}
-          label="Copy prompt link"
+          label={gt`Copy prompt link`}
           icon={LinkIcon}
           variant="ghost"
           size={better ? "icon-xs" : "xs"}
@@ -1000,13 +998,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         render={<p className="text-muted-foreground text-xs tabular-nums" />}
         label={formatChatTimestampTooltip(row.message.createdAt, ctx.timestampFormat, m)}
       >
-        {formatDayAwareTimestamp(
-          row.message.createdAt,
-          ctx.timestampFormat,
-          undefined,
-          undefined,
-          m,
-        )}
+        {formatTimelineTimestamp(row.message.createdAt, ctx.timestampFormat, ctx.chatVisualMode, m)}
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
         {typeof revertTurnCount === "number" && (

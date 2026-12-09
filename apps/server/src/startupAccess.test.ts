@@ -36,6 +36,7 @@ it("prefers an explicitly advertised URL over container network interfaces", () 
   expect(
     resolveHeadlessConnectionString("0.0.0.0", 3773, {
       advertisedUrl: new URL("https://code.example.com/t3/ignored"),
+      platform: "linux",
     }),
   ).toBe("https://code.example.com/");
 });

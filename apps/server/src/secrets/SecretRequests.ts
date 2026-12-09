@@ -47,6 +47,7 @@ const SECRET_REF_TTL_MS = 24 * 60 * 60 * 1000;
 const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
 const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
 const ASK_POLL_INTERVAL_MS = 500;
+const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const DEFAULT_ASK_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_ASK_TIMEOUT_MS = 60 * 60 * 1_000;
 
@@ -234,7 +235,10 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
-    if (input.answer.type !== "decline" && (item.confirm !== undefined) !== (input.answer.type === "approve")) {
+    if (
+      input.answer.type !== "decline" &&
+      (item.confirm !== undefined) !== (input.answer.type === "approve")
+    ) {
       return yield* new SecretRequestError({ reason: "answer_mismatch" });
     }
     // Create before recording so racing answers cannot overwrite values or show saved before storage.
@@ -247,7 +251,7 @@ const make = Effect.gen(function* () {
           : input.answer.type === "save"
             ? (answerValues(item, input.answer) ??
               (yield* new SecretRequestError({ reason: "fields_mismatch" })))
-            : (yield* new SecretRequestError({ reason: "fields_mismatch" }));
+            : yield* new SecretRequestError({ reason: "fields_mismatch" });
     if (values !== undefined) {
       const savedAt = yield* Clock.currentTimeMillis;
       // Cleared when interrupted too, or a retry would keep these values beside its own.
@@ -325,9 +329,28 @@ const make = Effect.gen(function* () {
       input.scope.thread.providerInstanceId,
     );
     if (run === undefined) return yield* new SecretRequestError({ reason: "no_active_run" });
-    const key = input.clientRequestId ?? (yield* random.uuidV4());
-    // Another operation's namespace, so one clientRequestId can never reopen the other's card.
-    const itemKey = input.operation === "secret" ? key : `${input.operation}:${key}`;
+    const clientRequestId = input.clientRequestId ?? (yield* random.uuidV4());
+    // Vault approvals authorize the exact confirmation shown in this run, not a reused request id.
+    const key =
+      input.operation === "secret"
+        ? clientRequestId
+        : yield* mac
+            .sign(
+              refKey,
+              new TextEncoder().encode(
+                encodeUnknownJson([
+                  "vault-approval",
+                  run.runId,
+                  run.nodeId,
+                  clientRequestId,
+                  input.label,
+                  input.reason,
+                  input.confirm,
+                ]),
+              ),
+            )
+            .pipe(Effect.orDie, Effect.map(Hex.encode));
+    const itemKey = input.operation === "secret" ? key : `vault:${key}`;
     const turnItemId = TurnItemId.make(
       `turn-item:secret-request:${stablePart(threadId)}:${stablePart(itemKey)}`,
     );
@@ -354,7 +377,6 @@ const make = Effect.gen(function* () {
       dispatchRecord(secretStatus).pipe(
         Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
       );
-    yield* record("pending");
     // Only this call can hand the agent its answer, so the card must not outlive it: a timeout,
     // a failed wait or an aborted call closes it as cancelled.
     const closeCard = dispatchRecord("cancelled").pipe(
@@ -368,33 +390,38 @@ const make = Effect.gen(function* () {
         messageRoles: [],
       });
 
-    const answered = yield* Effect.gen(function* () {
-      while (true) {
-        const projection = yield* readCards(["runs", "turnItems"]).pipe(
-          Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
-        );
-        const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-        if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-          return item.secretStatus;
-        }
-        const current = projection.runs.find((candidate) => candidate.id === run.runId);
-        if (
-          current === undefined ||
-          ThreadManagementService.isTerminalRunStatus(current.status) ||
-          current.rootNodeId !== run.nodeId
-        ) {
-          yield* record("cancelled");
-          return "cancelled" as const;
-        }
-        yield* Effect.sleep(Duration.millis(ASK_POLL_INTERVAL_MS));
-      }
-    }).pipe(
-      Effect.timeoutOption(
-        Duration.millis(Math.min(input.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS, MAX_ASK_TIMEOUT_MS)),
-      ),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
+    const answered = yield* Effect.acquireUseRelease(
+      record("pending"),
+      () =>
+        Effect.gen(function* () {
+          while (true) {
+            const projection = yield* readCards(["runs", "turnItems"]).pipe(
+              Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
+            );
+            const current = projection.runs.find((candidate) => candidate.id === run.runId);
+            if (
+              current === undefined ||
+              ThreadManagementService.isTerminalRunStatus(current.status) ||
+              current.rootNodeId !== run.nodeId
+            ) {
+              yield* record("cancelled");
+              return "cancelled" as const;
+            }
+            const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
+            if (item?.type === "secret_request" && item.secretStatus !== "pending") {
+              return item.secretStatus;
+            }
+            yield* Effect.sleep(Duration.millis(ASK_POLL_INTERVAL_MS));
+          }
+        }).pipe(
+          Effect.timeoutOption(
+            Duration.millis(
+              Math.min(input.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS, MAX_ASK_TIMEOUT_MS),
+            ),
+          ),
+        ),
+      (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
     );
-    if (Option.isNone(answered)) yield* closeCard;
     // An answer recorded just before the close still counts.
     const status: SecretRequestAskStatus = Option.isSome(answered)
       ? answered.value

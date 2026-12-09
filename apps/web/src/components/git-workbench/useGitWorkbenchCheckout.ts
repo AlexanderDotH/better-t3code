@@ -33,7 +33,10 @@ export function useGitWorkbenchCheckout(input: {
       : null,
   );
   const projectFolders = useEnvironmentQuery(
-    input.trackedFolders && environmentId !== null && input.projectId !== null && input.worktreePath === null
+    input.trackedFolders &&
+      environmentId !== null &&
+      input.projectId !== null &&
+      input.worktreePath === null
       ? filesystemEnvironment.listFolders({ environmentId, input: { projectId: input.projectId } })
       : null,
   );
@@ -43,7 +46,9 @@ export function useGitWorkbenchCheckout(input: {
     folders: projectFolders.data?.folders ?? null,
     threadCwd: input.threadCwd,
   });
-  const repositoryPath = useDiffPanelStore((state) => selectThreadGitRepositoryPath(state, threadRef));
+  const repositoryPath = useDiffPanelStore((state) =>
+    selectThreadGitRepositoryPath(state, threadRef),
+  );
   const { cwd, resolving } = resolveThreadGitCheckout({
     repositories,
     repositoryPath,

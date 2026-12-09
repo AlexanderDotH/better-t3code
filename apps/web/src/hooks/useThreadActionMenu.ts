@@ -21,7 +21,6 @@ import {
   type ThreadId,
   type ContextMenuSource,
 } from "@t3tools/contracts";
-import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { useRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
@@ -61,7 +60,6 @@ import {
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
-import { useInterfaceTranslator } from "./useInterfaceTranslator";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
@@ -86,8 +84,6 @@ export function useThreadActionMenu(input: {
 }) {
   const { threadRef, projectCwd, onStartRename, onFind, canShareWithGuest } = input;
   const router = useRouter();
-  const translator = useInterfaceTranslator();
-  const t = translator.message;
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);

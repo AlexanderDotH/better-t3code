@@ -194,7 +194,7 @@ export function DeepPlanChecklist(props: {
           className="min-h-11 flex-row items-center gap-2 px-3 py-2"
         >
           <SymbolView
-            name={{ ios: "list.bullet.clipboard", android: "auto_awesome" }}
+            name={{ ios: "list.bullet.clipboard", android: "build" }}
             size={17}
             tintColorClassName="accent-icon"
           />

@@ -1,16 +1,27 @@
-import { managedRuntimeModeDenial, type ManagedPolicySummary } from "@t3tools/contracts";
 import { selectableProviderOptionChoices as selectableChoices } from "@t3tools/client-runtime/model-traits";
 export { selectableProviderOptionChoices as selectableChoices } from "@t3tools/client-runtime/model-traits";
 import {
   managedRuntimeModeDenial,
   providerRuntimeModeLimitMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import type {
-  ManagedPolicySummary,
-  ProviderRuntimeModeLimit,
-  RuntimeMode,
+import {
+  CODEX_REASONING_EFFORT_OPTION_ID,
+  T3_AUTO_REASONING_OPTION_ID,
+  type ModelSelection,
+  type ProviderDriverKind,
+  type ProviderOptionDescriptor,
+  type ManagedPolicySummary,
+  type ProviderRuntimeModeLimit,
+  type RuntimeMode,
 } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
+import {
+  enableAutoReasoning,
+  isAutoReasoningEnabled,
+  selectManualReasoningEffort,
+} from "@t3tools/shared/model";
+import { applyProviderOptionSelection } from "../../lib/providerOptions";
+import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 

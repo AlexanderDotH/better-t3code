@@ -48,15 +48,15 @@ const runtime = vi.hoisted(() => ({
 
 vi.mock("@effect/atom-react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@effect/atom-react")>()),
-  useAtomValue: () => ({ status: "idle" }),
+  useAtomValue: (query: QueryRequest | undefined) =>
+    (query?.kind === "operationProgress" ? runtime.data.get("operationProgress") : null) ?? {
+      status: "idle",
+    },
 }));
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useBlocker: vi.fn(),
-}));
-vi.mock("~/state/session", async () => {
+vi.mock("~/state/session", async (importOriginal) => {
   const { sessionGrantsScope } = await import("@t3tools/contracts");
   return {
+    ...(await importOriginal<typeof import("~/state/session")>()),
     useEnvironmentScope: (
       _environmentId: EnvironmentId,
       scope: import("@t3tools/contracts").AuthEnvironmentScope,
@@ -111,7 +111,8 @@ vi.mock("~/components/files/WorkspaceFileEditorSurface", () => ({
     />
   ),
 }));
-vi.mock("../../localApi", () => ({
+vi.mock("../../localApi", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../localApi")>()),
   ensureLocalApi: () => ({ dialogs: { confirm: runtime.confirm } }),
 }));
 vi.mock("../../state/query", () => ({
@@ -1081,6 +1082,35 @@ describe("Workbench query activation", () => {
     expect(runtime.queries.some((query) => query.kind === "insights")).toBe(false);
     expect(runtime.queries.some((query) => query.kind === "readFile")).toBe(false);
     expect(runtime.queries.some((query) => query.kind === "interactiveRebasePlan")).toBe(false);
+  });
+});
+
+describe("Workbench operation progress", () => {
+  it("renders a readable operation label until the server reports an actual progress phase", async () => {
+    await using fixture = await createControllerFixture();
+    runtime.realPanel = true;
+    const operationId = "operation-1";
+    runtime.data.set("operationProgress", {
+      status: "running",
+      latest: { _tag: "started", operationId, actionKind: "guided_rebase" },
+      actionKind: "guided_rebase",
+    });
+    await fixture.openReview();
+    await expect.element(fixture.getByText("Starting guided rebase")).toBeVisible();
+
+    runtime.data.set("operationProgress", {
+      status: "running",
+      latest: {
+        _tag: "progress",
+        operationId,
+        phase: "rebase",
+        label: "Applying commits",
+      },
+      actionKind: "guided_rebase",
+    });
+    await fixture.renderController();
+    await expect.element(fixture.getByText("Applying commits")).toBeVisible();
+    expect(fixture.getByText("Starting guided rebase").query()).toBeNull();
   });
 });
 

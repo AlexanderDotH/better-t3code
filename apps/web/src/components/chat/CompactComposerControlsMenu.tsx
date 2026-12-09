@@ -1,4 +1,5 @@
-import type { RuntimeMode } from "@t3tools/contracts";
+import { ComposerModeMenuItems } from "./ComposerInteractionModeButton";
+import type { ComposerMode, ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 import { memo, useRef } from "react";
 import { EllipsisIcon } from "lucide-react";
@@ -11,7 +12,14 @@ import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFo
 export const CompactComposerControlsMenu = memo(function CompactComposerControlsMenu(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
-  showPermissions: boolean;
+  showPermissions?: boolean | undefined;
+  composerMode?: ComposerMode | undefined;
+  interactionMode?: ProviderInteractionMode | undefined;
+  showInteractionModeToggle?: boolean | undefined;
+  planningEnabled?: boolean | undefined;
+  deepPlanningDisabledReason?: string | null | undefined;
+  onComposerModeChange?: ((mode: ComposerMode) => void) | undefined;
+  onToggleInteractionMode?: (() => void) | undefined;
   size?: "sm" | "xs";
   /** Close the portaled popup when its trigger hides. */
   hidden?: boolean;
@@ -43,6 +51,14 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
         <ComposerControlIcon icon={EllipsisIcon} size={size} />
       </MenuTrigger>
       <MenuPopup align="start" {...composerFloatingLayerProps}>
+        {props.showInteractionModeToggle ? (
+          <ComposerModeMenuItems
+            mode={props.composerMode ?? props.interactionMode ?? "default"}
+            planningEnabled={props.planningEnabled}
+            deepPlanningDisabledReason={props.deepPlanningDisabledReason}
+            onModeChange={props.onComposerModeChange ?? (() => props.onToggleInteractionMode?.())}
+          />
+        ) : null}
         {props.showPermissions ? (
           <ComposerPermissionsSection
             runtimeMode={props.runtimeMode}

@@ -28,11 +28,15 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useEnvironments, type EnvironmentPresentation } from "../../state/environments";
 import {
   chooseVoiceDestination,
+  chooseAssemblyAiVoiceDestination,
+  legacyAssemblyAiAllowedAtom,
   cloudVoiceConnectionAtom,
   voiceConnectionAtom,
   voiceGrantAtom,
   hasEnvironmentVoiceCapture,
 } from "../voice-input/voiceDestination";
+import { assemblyAiCaptureConfigured } from "../voice-input/assemblyAiCapture";
+import { serverEnvironment } from "../../state/server";
 import { LocalModelChoice } from "./VoiceModelSection";
 import { CloudVoiceChoice } from "./CloudVoiceSection";
 import type { VoiceGrant } from "../voice-input/voiceGrantStorage";
@@ -137,6 +141,42 @@ function saveDestination(id: EnvironmentId | null) {
   }
 }
 
+function useAssemblyAiAvailability(environment: EnvironmentPresentation) {
+  const config = useAtomValue(serverEnvironment.configValueAtom(environment.environmentId));
+  const configured = assemblyAiCaptureConfigured(config ?? null);
+  const permitted = useAtomValue(
+    serverEnvironment.startSpeechStreamingSession.permissionAtom(environment.environmentId),
+  );
+  return {
+    configured,
+    available: configured && permitted && environment.connection.phase === "connected",
+  };
+}
+
+function confirmAssemblyAi(environment: EnvironmentPresentation) {
+  Dialog.confirm({
+    title: m(msg`Send live microphone audio to ${{ provider: "AssemblyAI" }}?`),
+    message: m(
+      msg`Live microphone audio will be sent through ${{ environment: environment.displayUrl ?? environment.label }} to ${{ provider: "AssemblyAI" }} for transcription. You can switch back to This device at any time.`,
+    ),
+    confirmText: m(msg`Use ${{ provider: "AssemblyAI" }}`),
+    onConfirm: () => {
+      try {
+        chooseAssemblyAiVoiceDestination(environment.environmentId);
+      } catch {
+        Dialog.alert(
+          m(msg("Could not save transcription choice")),
+          m(
+            msg(
+              "Dictation on an environment is off for this session. Save again before closing the app, or your previous choice may return when it restarts.",
+            ),
+          ),
+        );
+      }
+    },
+  });
+}
+
 function EnvironmentChoice({
   environment,
   selected,
@@ -150,7 +190,9 @@ function EnvironmentChoice({
   const gt = useGT();
   const local = useAtomValue(voiceConnectionAtom(environment.environmentId)) !== null;
   const cloud = useAtomValue(cloudVoiceConnectionAtom(environment.environmentId)) !== null;
-  const usable = local || cloud;
+  const assemblyAi = useAssemblyAiAvailability(environment);
+  if (!hasEnvironmentVoiceCapture && !assemblyAi.configured && !selected) return null;
+  const usable = local || cloud || assemblyAi.available;
   return (
     <ListChoiceRow
       label={environment.label}
@@ -161,11 +203,14 @@ function EnvironmentChoice({
           ? gt`Not connected`
           : !usable
             ? gt`Transcription unavailable`
-            : (environment.displayUrl ?? gt`Send finished recordings to this environment.`)
+            : !local && !cloud && assemblyAi.available
+              ? gt`Streams live audio through this environment to ${{ provider: "AssemblyAI" }}.`
+              : (environment.displayUrl ?? gt`Send finished recordings to this environment.`)
       }
       separated
       onPress={() => {
         if (selected) return;
+        if (!local && assemblyAi.available) return confirmAssemblyAi(environment);
         if (!local) return onCloudOnly();
         Dialog.confirm({
           title: gt`Send microphone audio to ${{ environment: environment.label }}?`,
@@ -193,24 +238,38 @@ function EnvironmentMethodSection({
   const gt = useGT();
   const id = environment.environmentId;
   const destination = grant?.destination.environmentId === id ? grant.destination : null;
+  const assemblyAi = useAssemblyAiAvailability(environment);
   const cloudCapable =
     environment.serverConfig?.environment.capabilities.cloudVoiceTranscription === true ||
     destination?.kind === "cloud";
   return (
     <SettingsSection title={gt`Method on ${{ environment: environment.label }}`}>
-      <LocalModelChoice
-        environmentId={id}
-        label={environment.label}
-        selected={destination?.kind === "environment"}
-        // The user already agreed to send audio to this environment.
-        onSelect={() => saveDestination(id)}
-      />
-      {cloudCapable ? (
+      {hasEnvironmentVoiceCapture ? (
+        <LocalModelChoice
+          environmentId={id}
+          label={environment.label}
+          selected={destination?.kind === "environment"}
+          onSelect={() => saveDestination(id)}
+        />
+      ) : null}
+      {hasEnvironmentVoiceCapture && cloudCapable ? (
         <CloudVoiceChoice
           environment={environment}
           active={destination?.kind === "cloud" ? destination : null}
           open={cloudOpen}
           onOpenChange={onCloudOpenChange}
+        />
+      ) : null}
+      {assemblyAi.configured ? (
+        <ListChoiceRow
+          label="AssemblyAI"
+          description={gt`Stream live microphone audio through this environment.`}
+          selected={destination?.kind === "assembly-ai"}
+          disabled={!assemblyAi.available}
+          separated
+          onPress={() => {
+            if (destination?.kind !== "assembly-ai") confirmAssemblyAi(environment);
+          }}
         />
       ) : null}
     </SettingsSection>
@@ -223,6 +282,10 @@ export function SettingsVoiceRouteScreen() {
   const transcriber = useAtomValue(localVoiceTranscriberAtom);
   const grant = useAtomValue(voiceGrantAtom);
   const { environments, isReady } = useEnvironments();
+  const legacyAllowed = useAtomValue(legacyAssemblyAiAllowedAtom);
+  const legacyConfigured =
+    legacyAllowed &&
+    environments.some((environment) => assemblyAiCaptureConfigured(environment.serverConfig));
   const grantEnvironment = grant
     ? environments.find(
         (environment) => environment.environmentId === grant.destination.environmentId,
@@ -298,25 +361,24 @@ export function SettingsVoiceRouteScreen() {
           <ListChoiceRow
             label={gt`This device`}
             description={gt`Audio stays on this device and is transcribed here.`}
-            selected={!grant && !sheetEnvironment}
+            selected={!grant && !sheetEnvironment && !legacyConfigured}
             onPress={() => {
               setCloudSheet(null);
               saveDestination(null);
             }}
           />
-          {hasEnvironmentVoiceCapture &&
-            environments.map((environment) => (
-              <EnvironmentChoice
-                key={environment.environmentId}
-                environment={environment}
-                selected={
-                  sheetEnvironment
-                    ? sheetEnvironment.environmentId === environment.environmentId
-                    : grant?.destination.environmentId === environment.environmentId
-                }
-                onCloudOnly={() => setCloudSheet(environment.environmentId)}
-              />
-            ))}
+          {environments.map((environment) => (
+            <EnvironmentChoice
+              key={environment.environmentId}
+              environment={environment}
+              selected={
+                sheetEnvironment
+                  ? sheetEnvironment.environmentId === environment.environmentId
+                  : grant?.destination.environmentId === environment.environmentId
+              }
+              onCloudOnly={() => setCloudSheet(environment.environmentId)}
+            />
+          ))}
           {isReady && grant && !grantEnvironment ? (
             <ListChoiceRow
               label={gt`Previously selected environment`}
@@ -328,7 +390,12 @@ export function SettingsVoiceRouteScreen() {
             />
           ) : null}
         </SettingsSection>
-        {hasEnvironmentVoiceCapture && methodEnvironment ? (
+        {legacyConfigured ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Your previous ${{ provider: "AssemblyAI" }} setting remains in use until you choose a transcription method here.`}
+          </Text>
+        ) : null}
+        {methodEnvironment ? (
           <EnvironmentMethodSection
             environment={methodEnvironment}
             grant={grant}

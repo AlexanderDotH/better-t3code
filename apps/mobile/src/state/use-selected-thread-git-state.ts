@@ -20,12 +20,12 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
   const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
 
   const selectedThreadGitTarget = {
-    environmentId: enabled ? (selectedThread?.environmentId ?? null) : null,
-    cwd: enabled ? selectedThreadCwd : null,
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
   };
   const gitActionState = useVcsActionState(selectedThreadGitTarget);
   const sourceControlDiscovery = useEnvironmentQuery(
-    !enabled || selectedThread === null
+    selectedThread === null
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: selectedThread.environmentId,
@@ -34,8 +34,8 @@ export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
   );
 
   const selectedThreadBranchTarget = {
-    environmentId: enabled ? (selectedThread?.environmentId ?? null) : null,
-    cwd: enabled ? selectedThreadCwd : null,
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
     query: null,
   };
   const selectedThreadBranchState = useBranches(selectedThreadBranchTarget);

@@ -61,6 +61,7 @@ describe("streaming markdown integration", () => {
       </StreamingTextNode>,
       [],
       undefined,
+      null,
     );
     await using screen = await renderNode(
       <StreamingTextRenderContext

@@ -10,6 +10,8 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
   AuthSessionId,
   AuthOrchestrationReadScope,
+  DEEP_PLAN_VERSION_QUERY_PARAM,
+  DEEP_PLAN_VERSION_TEXT,
   EnvironmentHttpApi,
   EnvironmentId,
   EnvironmentAuthenticatedAuth,
@@ -99,6 +101,7 @@ import {
 // so an opt-in added to a contract fails typecheck here until this test sends it. An omitted field
 // differs per request (a cursor, or what the client holds), so each scenario sends its own.
 const CLIENT_BOUNDED_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   compactTurnItems: "1",
   dedupeBodies: "1",
   compactIds: "1",
@@ -108,6 +111,7 @@ const CLIENT_BOUNDED_OPT_INS = {
   deferTurns: "1",
 } satisfies Required<typeof EnvironmentOrchestrationThreadBoundedSnapshotQuery.Type>;
 const CLIENT_HISTORY_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   dedupeBodies: "1",
   compactIds: "1",
   compactItemBodies: "1",
@@ -120,6 +124,7 @@ const CLIENT_HISTORY_OPT_INS = {
   >
 >;
 const CLIENT_SHELL_OPT_INS = {
+  [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
   omitIdleSubagents: "1",
   omitOlderSettled: "1",
   compactShell: "1",

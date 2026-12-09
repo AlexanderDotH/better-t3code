@@ -343,7 +343,6 @@ function SidebarThreadTooltip({
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
 }) {
-  const translator = useInterfaceTranslator();
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
@@ -746,6 +745,7 @@ type SidebarThreadRowProps = {
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
+  onPin?: ((threadRef: ScopedThreadRef) => void) | undefined;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
@@ -760,7 +760,6 @@ function ThreadRenameInput(props: {
   onCancel: () => void;
   className?: string | undefined;
 }) {
-  const translator = useInterfaceTranslator();
   // Enter and Escape blur the input as it unmounts; that blur must not commit again.
   const settledRef = useRef(false);
   const gt = useGT();
@@ -1416,40 +1415,71 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
-  const pinIndicator = showPin ? (
-    props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
+  const pinLabel = translator.message(
+    props.isPinned ? "sidebar.classic.removeFavorite" : "sidebar.classic.addFavorite",
+  );
+  const pinIndicator =
+    props.onPin && props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
         render={
           <button
             type="button"
-            aria-label={gt`Unpin thread`}
-            onClick={handleUnpinClick}
-            className="group/unpin inline-flex cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            aria-label={pinLabel}
+            aria-pressed={props.isPinned}
+            data-testid={`sidebar-favorite-${thread.id}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              event.preventDefault();
+              if (props.isPinned) onUnpin(threadRef);
+              else props.onPin?.(threadRef);
+            }}
+            className={cn(
+              "inline-flex shrink-0 cursor-pointer items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              props.isPinned ? "text-warning" : "text-muted-foreground",
+            )}
           />
         }
-        label={
-          <>
-            <T>Unpin thread</T>
-          </>
-        }
+        label={pinLabel}
       >
-        <PinIcon
+        <StarIcon
           aria-hidden
-          className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
-        />
-        <PinOffIcon
-          aria-hidden
-          className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
+          className={cn("size-3.5 shrink-0", props.isPinned && "fill-current")}
         />
       </SharedTooltipTrigger>
-    ) : (
-      <PinIcon
-        aria-label={gt`Pinned`}
-        role="img"
-        className="size-3 shrink-0 text-muted-foreground/65"
-      />
-    )
-  ) : null;
+    ) : showPin ? (
+      props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
+        <SharedTooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={gt`Unpin thread`}
+              onClick={handleUnpinClick}
+              className="group/unpin inline-flex cursor-pointer items-center rounded-sm text-muted-foreground/65 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            />
+          }
+          label={
+            <>
+              <T>Unpin thread</T>
+            </>
+          }
+        >
+          <PinIcon
+            aria-hidden
+            className="size-3 shrink-0 group-hover/unpin:hidden group-focus-visible/unpin:hidden"
+          />
+          <PinOffIcon
+            aria-hidden
+            className="hidden size-3 shrink-0 group-hover/unpin:block group-focus-visible/unpin:block"
+          />
+        </SharedTooltipTrigger>
+      ) : (
+        <PinIcon
+          aria-label={gt`Pinned`}
+          role="img"
+          className="size-3 shrink-0 text-muted-foreground/65"
+        />
+      )
+    ) : null;
 
   const hostPressureIcon = (
     <SidebarThreadHostPressureIcon environmentId={thread.environmentId} threadId={thread.id} />

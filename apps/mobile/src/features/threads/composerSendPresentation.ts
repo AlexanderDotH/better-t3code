@@ -7,7 +7,6 @@ import { msg, type Msg } from "gt-react-native";
 import { m, type MessageResolver } from "../../i18n/messages";
 
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export interface ComposerSendPresentation {
   readonly label: string;

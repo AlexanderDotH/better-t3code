@@ -1,3 +1,6 @@
+import { AiEndpointDiscovery } from "./AiEndpointDiscovery";
+import { adoptAiEndpoint, aiEndpointBaseUrl, isAiEndpointDriver } from "./AiEndpointSettings.logic";
+import type { ProviderSettingsModelOption } from "@t3tools/client-runtime/providerSettingsForm";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m as resolveMessage } from "~/i18n/messages";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";

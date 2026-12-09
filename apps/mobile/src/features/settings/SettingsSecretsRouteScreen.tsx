@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthProvidersManageScope, SecretProviderId } from "@t3tools/contracts";
 import { useRef, useState } from "react";
@@ -14,26 +15,20 @@ import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AccessSheet } from "../connection/AccessSheet";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { isMobileSecretsFeatureEnabled, secretProviderPatch } from "./secret-provider-settings";
 
 export function SettingsSecretsRouteScreen() {
+  const environmentMenu = useSettingsEnvironmentMenu();
   const translator = useMobileInterfaceTranslator();
   const { selectedTargets, selectedProjectKey } = useSettingsEnvironmentFilter();
   const insets = useSafeAreaInsets();
   return (
     <>
-      <SettingsEnvironmentFilterHeader />
-      <SettingsScreen
-        title={translator.message("mobile.access.secrets")}
-        trailing={<AndroidSettingsEnvironmentFilter />}
-      >
+      <SettingsScreen title={translator.message("mobile.access.secrets")} menus={[environmentMenu]}>
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"
           contentContainerClassName="gap-5 px-5 pt-4"
@@ -165,6 +160,7 @@ function SecretProviderEditor(props: {
   readonly editingId?: SecretProviderId;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const environmentId = props.environment.environmentId;
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
@@ -205,7 +201,7 @@ function SecretProviderEditor(props: {
       onClose={props.onClose}
     >
       <AppText className="text-foreground">
-        {translator.message("mobile.access.providerKind")}: 1Password
+        {gt`${{ label: translator.message("mobile.access.providerKind") }}: ${{ provider: "1Password" }}`}
       </AppText>
       <ConnectionFormField
         label={translator.message("mobile.access.providerLabel")}

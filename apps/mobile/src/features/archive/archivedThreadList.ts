@@ -90,7 +90,8 @@ export function buildArchivedThreadGroups(input: {
       const key = scopedProjectKey(ref.environmentId, ref.projectId);
       const project = projectsByKey.get(key);
       if (!project) return [];
-      const threads = threadsByProject.get(key) ?? [];
+      const projectThreads = threadsByProject.get(key) ?? [];
+      const environmentLabel = input.environmentLabels[ref.environmentId] ?? null;
       const groupMatches =
         query.length === 0 ||
         matchesQuery(project.title, query) ||
@@ -105,6 +106,7 @@ export function buildArchivedThreadGroups(input: {
               picks: false,
             }),
           ).map(({ item }) => item);
+      return matchingThreads;
     });
     if (matchingThreads.length === 0) return [];
     return [

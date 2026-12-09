@@ -58,9 +58,7 @@ it.layer(McpProviderSessions.layer)("ChatGptMcpToolBridge", (it) => {
             browserToolsAvailable: false,
           };
           yield* sessions.set(config);
-          yield* Effect.addFinalizer(() =>
-            sessions.clear(threadId),
-          );
+          yield* Effect.addFinalizer(() => sessions.clear(threadId));
           let connections = 0;
           const bridge = yield* makeNativeProviderMcpToolBridge({
             instanceId,
@@ -317,9 +315,7 @@ it.layer(McpProviderSessions.layer)("ChatGptMcpToolBridge", (it) => {
           authorizationHeader: "Bearer internal-secret",
           browserToolsAvailable: false,
         });
-        yield* Effect.addFinalizer(() =>
-          sessions.clear(threadId),
-        );
+        yield* Effect.addFinalizer(() => sessions.clear(threadId));
         let connectionAttempt = 0;
         const bridge = yield* makeNativeProviderMcpToolBridge({
           instanceId: ProviderInstanceId.make("openrouter_personal"),

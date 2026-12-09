@@ -1,3 +1,4 @@
+import { connectionNoticeSupportsRetryNow } from "./environmentRecoveryPresentation";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -81,7 +82,6 @@ function noticeDetail(
     case "offline":
       return resolve(OFFLINE_DETAIL[resource]);
     case "connecting":
-      return translator.message("mobile.connection.connectingTitle", { environment });
     case "reconnecting":
       return resolve(CONNECTING_DETAIL[resource]);
     case "unsupported":
@@ -96,7 +96,10 @@ function noticeDetail(
 
 export function EnvironmentConnectionNotice(props: {
   readonly environmentLabel: string;
-  readonly connection: EnvironmentConnectionPresentation;
+  readonly connection: Pick<
+    EnvironmentConnectionPresentation,
+    "phase" | "error" | "i18nError" | "traceId" | "awaitingApproval"
+  >;
   readonly resource: ConnectionNoticeResource;
   readonly onRetry: () => void;
 }) {

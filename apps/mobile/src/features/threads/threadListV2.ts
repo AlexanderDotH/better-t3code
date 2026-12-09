@@ -17,10 +17,7 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  resolveThreadListStatus,
-  resolveThreadProviderStack,
-} from "@t3tools/client-runtime/state/models";
+import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import {
   filterSearchableThreads,
   threadSearchMatchKey,
@@ -494,6 +491,7 @@ export type ThreadListV2ListItem =
   | ThreadListV2PendingListItem
   | ThreadListV2ProjectFolderListItem
   | ThreadListV2ProjectFolderMoreListItem
+  | ThreadListV2OlderProjectsShelfListItem
   | ThreadListV2WorkingShelfListItem
   | ThreadListV2SnoozedShelfListItem
   | ThreadListV2SettledShelfListItem;
@@ -506,6 +504,7 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-pending" ||
     value.type === "v2-project-folder" ||
     value.type === "v2-project-folder-more" ||
+    value.type === "v2-older-projects-shelf" ||
     value.type === "v2-working-shelf" ||
     value.type === "v2-snoozed-shelf" ||
     value.type === "v2-settled-shelf" ||
@@ -550,6 +549,13 @@ export function threadListV2ListItemsAreEqual(
     case "v2-project-folder":
     case "v2-project-folder-more":
       return projectFolderListItemsAreEqual(previous, item);
+    case "v2-older-projects-shelf":
+      return (
+        previous.type === "v2-older-projects-shelf" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
     case "v2-working-shelf":
       return (
         previous.type === "v2-working-shelf" &&
@@ -610,6 +616,9 @@ export function buildThreadListV2ListItems(input: {
   readonly items: ReadonlyArray<ThreadListV2Item>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly projectFolders?: ThreadListV2Layout["projectFolders"];
+  readonly olderProjectCount?: number;
+  readonly olderProjectsExpanded?: boolean;
+  readonly olderProjectsShelfHeaderIndex?: number | null;
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfHeaderIndex?: number | null;
@@ -686,7 +695,8 @@ export function buildThreadListV2ListItems(input: {
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
   const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
-  const activeEnd = workingShelfHeaderIndex ?? workingEnd;
+  const olderEnd = workingShelfHeaderIndex ?? workingEnd;
+  const activeEnd = olderProjectsShelfHeaderIndex ?? olderEnd;
   const shelfDisabled = input.shelfPreferencesLoading === true;
   const result: ThreadListV2ListItem[] = [
     ...pendingItems,
@@ -694,6 +704,16 @@ export function buildThreadListV2ListItems(input: {
       ? spliceProjectFolderListItems(threadItems, activeEnd, input.projectFolders, shelfDisabled)
       : threadItems.slice(0, activeEnd)),
   ];
+  if (olderProjectsShelfHeaderIndex !== null && olderProjectCount > 0) {
+    result.push({
+      type: "v2-older-projects-shelf",
+      key: "v2-older-projects-shelf",
+      count: olderProjectCount,
+      expanded: input.olderProjectsExpanded === true,
+      disabled: shelfDisabled,
+    });
+    result.push(...threadItems.slice(olderProjectsShelfHeaderIndex, olderEnd));
+  }
   if (workingShelfHeaderIndex !== null && workingCount > 0) {
     result.push({
       type: "v2-working-shelf",
@@ -869,7 +889,23 @@ export function buildThreadListV2Items(input: {
     projectFolders !== null || workingShelfEnabled
       ? partition.activeThreads
       : adjacentGroupMembers(applyPendingThreadOrder(partition.activeThreads, "active", pending));
+  const olderGroups = projectFolders === null ? input.olderProjectGroupByMemberKey : undefined;
+  const olderGroupOf = (thread: EnvironmentThreadShell) =>
+    olderGroups?.get(`${thread.environmentId}:${thread.projectId}`);
+  const recentActive = olderGroups?.size
+    ? orderedActive.filter((thread) => olderGroupOf(thread) === undefined)
+    : orderedActive;
+  const olderActive =
+    recentActive === orderedActive
+      ? []
+      : orderedActive.filter((thread) => olderGroupOf(thread) !== undefined);
   const selectedThreadKey = input.selectedThreadKey ?? null;
+  const visibleOlderActive =
+    input.olderProjectsExpanded === true
+      ? olderActive
+      : olderActive.filter(
+          (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
+        );
   const shelves = deriveThreadListShelves({
     workingThreads: partition.workingThreads,
     snoozedThreads: partition.snoozedThreads,
@@ -902,18 +938,31 @@ export function buildThreadListV2Items(input: {
       ? null
       : buildProjectFolderSections({
           projectFolders,
-          activeThreads: orderedActive,
+          activeThreads: recentActive,
           startIndex: items.length,
           selectedThreadKey,
         });
-  const orderedActiveGroups = builtFolders ? null : threadGroupRows(orderedActive);
-  for (const thread of builtFolders ? builtFolders.visibleThreads : orderedActive) {
+  const orderedActiveGroups = builtFolders ? null : threadGroupRows(recentActive);
+  for (const thread of builtFolders ? builtFolders.visibleThreads : recentActive) {
     items.push({
       thread,
       outline: orderedActiveGroups?.get(thread),
       variant: builtFolders ? "folder" : "card",
       snoozed: false,
       pinned: thread.pinnedAt != null,
+      wokeAt: resolveThreadListV2WokeAt(thread, { now }),
+      isLast: false,
+    });
+  }
+  const olderProjectsShelfHeaderIndex = olderActive.length > 0 ? items.length : null;
+  const olderActiveGroups = threadGroupRows(visibleOlderActive);
+  for (const thread of visibleOlderActive) {
+    items.push({
+      thread,
+      outline: olderActiveGroups.get(thread),
+      variant: "card",
+      snoozed: false,
+      pinned: false,
       wokeAt: resolveThreadListV2WokeAt(thread, { now }),
       isLast: false,
     });
@@ -967,6 +1016,8 @@ export function buildThreadListV2Items(input: {
   return {
     items,
     projectFolders: builtFolders?.folders ?? null,
+    olderProjectCount: new Set(olderActive.map(olderGroupOf)).size,
+    olderProjectsShelfHeaderIndex,
     hiddenSettledCount: shelves.hiddenSettledCount,
     listedSettledThreads: shelves.listedSettledThreads,
     workingCount: shelves.workingCount,

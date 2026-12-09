@@ -15,7 +15,10 @@ import {
   NativePrimaryColumnContext,
   NativeWorkspaceTabActivityContext,
 } from "../../../native/v5-workspace-context";
-import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
+import {
+  dispatchHardwareKeyboardCommand,
+  useHardwareKeyboardCommand,
+} from "../../keyboard/hardwareKeyboardCommands";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { shouldRestoreNativeSearch } from "./workspace-tabs-state";
@@ -241,6 +244,14 @@ export function WorkspaceToolbar(props: {
           {selectedTab === "threads" && searchHistory.menu
             ? createNativeHeaderMenu(searchHistory.menu)
             : null}
+          {selectedTab === "threads" ? (
+            <Toolbar.Button
+              identifier="workspace-command-palette"
+              accessibilityLabel={gt`Command palette`}
+              icon="keyboard"
+              onPress={() => dispatchHardwareKeyboardCommand("commandPalette")}
+            />
+          ) : null}
           {nativeToolbarCompose ? composeButton : null}
           {headerComposeButton}
           {NATIVE_LIQUID_GLASS_SUPPORTED ? null : (

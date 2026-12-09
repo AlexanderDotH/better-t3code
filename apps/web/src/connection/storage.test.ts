@@ -53,7 +53,8 @@ describe("upgradeConnectionStorageDatabase", () => {
   });
 
   it("preserves current snapshots and initializes all stores on a fresh install", () => {
-    const createObjectStore = vi.fn();
+    const createIndex = vi.fn();
+    const createObjectStore = vi.fn(() => ({ createIndex }));
     const objectStore = vi.fn();
     const request = {
       result: {
@@ -70,7 +71,9 @@ describe("upgradeConnectionStorageDatabase", () => {
       ["thread"],
       ["server-config"],
       ["vcs-refs"],
+      ["query"],
     ]);
+    expect(createIndex).toHaveBeenCalledOnce();
     upgradeConnectionStorageDatabase(request, 5);
     expect(objectStore).not.toHaveBeenCalled();
   });

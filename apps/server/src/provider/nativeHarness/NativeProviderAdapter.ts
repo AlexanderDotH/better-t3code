@@ -523,7 +523,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
             yield* emit({ type: "provider_thread.updated", driver, providerThread: thread });
           }
           yield* emit({ type: "provider_turn.updated", driver, providerTurn });
-          const mcpSession = yield* providerMcpSessions?.read(request.threadId) ?? Effect.succeed(undefined);
+          const mcpSession = yield* providerMcpSessions?.read(request.threadId) ?? Effect.undefined;
           const plan = yield* definition.prepareTurn({
             mcpSession,
             input: {
@@ -906,6 +906,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
                         cwd,
                         environment: definition.environment ?? process.env,
                         fetchWorker,
+                        interactionMode: request.runtimePolicy.interactionMode,
                       })
                       .pipe(
                         Effect.catch((cause) =>

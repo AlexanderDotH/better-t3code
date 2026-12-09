@@ -1,6 +1,5 @@
 import type { ProviderOptionDescriptor } from "@t3tools/contracts";
 import { effortBarHeights } from "@t3tools/client-runtime/model-traits";
-export { effortBarHeights } from "@t3tools/client-runtime/model-traits";
 import { ZapIcon } from "lucide-react";
 
 import type { ComposerControlSize } from "./ComposerControl";
@@ -46,7 +45,6 @@ export function resolveEffortGlyph(descriptor: SelectDescriptor, current: string
 }
 
 /** Bar heights that rise by one whole-pixel step, from about half height up to `maxBar`. */
-
 
 /**
  * Rising bars on whole pixels so they stay sharp on 1x displays. Color follows the text.

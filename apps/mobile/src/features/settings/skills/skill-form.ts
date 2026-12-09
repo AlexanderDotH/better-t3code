@@ -27,7 +27,7 @@ export function skillDraftFromDescriptor(skill: SkillDescriptor | null): SkillDr
 
 export function validateSkillDraft(draft: SkillDraft) {
   if (!draft.name.trim() || !draft.description.trim()) {
-    throw new ManagementFormError("settings.skills.required");
+    throw new ManagementFormError({ messageKey: "settings.skills.required" });
   }
   return {
     name: draft.name.trim(),

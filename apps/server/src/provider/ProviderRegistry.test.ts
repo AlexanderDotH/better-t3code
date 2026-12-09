@@ -1,3 +1,7 @@
+import { NoOpMcpConfigEngineLayer } from "../mcp/testUtils.ts";
+import { SubagentResourceGovernor } from "../resourceProtection/SubagentResourceGovernor.ts";
+import { WorkspaceContext } from "../workspace/WorkspaceContext.ts";
+import { WorkspaceFileSystem } from "../workspace/WorkspaceFileSystem.ts";
 import { vi } from "vite-plus/test";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as CodexInstallation from "./CodexInstallation.ts";

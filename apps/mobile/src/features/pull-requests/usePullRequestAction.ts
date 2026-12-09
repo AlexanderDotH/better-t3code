@@ -20,7 +20,6 @@ import { usePullRequestPermissions } from "./usePullRequestPermissions";
 import { m as resolveMessage } from "../../i18n/messages";
 
 export function usePullRequestAction(params: PullRequestParams, pr: PullRequestDetail | null) {
-  const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
   const gt = useGT();
   const m = useMessages();

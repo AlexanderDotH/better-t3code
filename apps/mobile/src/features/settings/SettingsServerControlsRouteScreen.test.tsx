@@ -64,6 +64,14 @@ vi.mock("./StorageCleanupSettings", () => ({
 }));
 vi.mock("./BackgroundActivityOverrides", () => ({ BackgroundActivityOverrides: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+vi.mock("../browser/BrowserSearchSettings", () => ({ BrowserSearchSettings: () => null }));
+vi.mock("../../localization/useMobileInterfaceTranslator", async () => {
+  const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");
+  return {
+    useMobileInterfaceTranslator: () =>
+      createInterfaceTranslator({ language: "en", locale: "en-US" }),
+  };
+});
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({}) }));
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => true,

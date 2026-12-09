@@ -170,6 +170,12 @@ describe("Antigravity usage limits", () => {
           ["3p-5h", "Claude and GPT models · 5-hour"],
           ["3p-weekly", "Claude and GPT models · Weekly"],
         ]);
+        expect(
+          limits.windows
+            .filter(supportsDailyUsagePace)
+            .map((window) => window.id)
+            .toSorted(),
+        ).toEqual(["3p-weekly", "gemini-weekly"]);
       }).pipe(Effect.scoped),
     );
 

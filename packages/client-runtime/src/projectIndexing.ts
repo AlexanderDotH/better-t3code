@@ -33,6 +33,7 @@ import {
   type ProjectIndexUsageV1,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-i18n";
 
 const decodeProjectContext = Schema.decodeUnknownSync(ProjectContextInput, {
   onExcessProperty: "error",
@@ -271,7 +272,7 @@ export function applyProjectIndexActivityEvent(
 }
 
 export function formatProjectIndexUsage(usage: ProjectIndexUsageV1): string {
-  if (usage.usageStatus === "unavailable") return "Token usage unavailable";
+  if (usage.usageStatus === "unavailable") return msg("Token usage unavailable");
   const input = usage.inputTokens?.toLocaleString() ?? "unknown";
   const output = usage.outputTokens?.toLocaleString() ?? "unknown";
   return `${input} input · ${output} output tokens${usage.usageStatus === "partial" ? " (partial)" : ""}`;
@@ -363,7 +364,7 @@ export interface ProjectIndexControllerState extends ProjectIndexClientState {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The project index request failed.";
+  return error instanceof Error ? error.message : msg("The project index request failed.");
 }
 
 /** A lazy, environment-bound controller; constructing one starts no work. */

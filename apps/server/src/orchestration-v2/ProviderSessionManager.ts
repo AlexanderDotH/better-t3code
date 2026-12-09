@@ -561,7 +561,7 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills);
+        return agentTools(expanded.servers, tools.disabledSkills, tools.legacyServers);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -900,6 +900,7 @@ export const layerWithOptions = (
                         interactionMode: policy?.interactionMode ?? thread.interactionMode,
                       }).pipe(Effect.orDie);
                 if (deepPlan !== undefined) capabilities.add("deep-plan");
+                const workspaceOnly = thread?.fetchWorker !== undefined;
                 const explorer = thread?.fetchWorker?.deepPlanRunId !== undefined;
                 if (explorer) capabilities.add("deep-plan-chat-read");
                 if (
@@ -934,6 +935,7 @@ export const layerWithOptions = (
                     resolved !== undefined &&
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
+                    (resolved.workspaceOnly === true) === workspaceOnly &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
                     resolved.capabilities.has("vault") === vaultToolsAvailable &&
@@ -994,6 +996,7 @@ export const layerWithOptions = (
                   providerInstanceId,
                   browserToolsAvailable,
                   capabilities,
+                  workspaceOnly,
                   coordinationEnabled: coordination,
                   subagent,
                   ...(deepPlan === undefined
@@ -1005,7 +1008,9 @@ export const layerWithOptions = (
                       }),
                   ...(policy === undefined ? {} : { interactionMode: policy.interactionMode }),
                   workspaceWriteEnabled:
-                    thread !== null && mcpWorkspaceWriteEnabled(policy ?? thread, deepPlan),
+                    !workspaceOnly &&
+                    thread !== null &&
+                    mcpWorkspaceWriteEnabled(policy ?? thread, deepPlan),
                   ...(policy?.projectMemoryMode === undefined
                     ? {}
                     : { projectMemoryEnabled: policy.projectMemoryMode === "project" }),
@@ -3124,7 +3129,9 @@ export const layerWithOptions = (
                   reason: "provider-mismatch",
                 });
             }
-            const workspaceWriteEnabled = mcpWorkspaceWriteEnabled(input.runtimePolicy, binding);
+            const workspaceWriteEnabled =
+              input.appThread.fetchWorker === undefined &&
+              mcpWorkspaceWriteEnabled(input.runtimePolicy, binding);
             const projectMemoryMode = input.runtimePolicy.projectMemoryMode;
             return yield* mcpPrepareLock.withLock(
               input.threadId,

@@ -31,7 +31,7 @@ export const frozenMessageEditsQuery = (
   ORDER BY event.sequence ASC
 `;
 
-export const readForkLineage = Effect.fn("FrozenMessageHistory.readForkLineage")(function* (
+const readForkLineage = Effect.fn("FrozenMessageHistory.readForkLineage")(function* (
   threadId: ThreadId,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -41,21 +41,29 @@ export const readForkLineage = Effect.fn("FrozenMessageHistory.readForkLineage")
   while (!seen.has(targetId)) {
     seen.add(targetId);
     const rows = yield* sql<{ source_thread_id: string | null; fork_sequence: number | null }>`
-      SELECT COALESCE(
-        CASE WHEN json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
-          THEN json_extract(thread.payload_json, '$.forkedFrom.threadId') ELSE NULL END,
-        (SELECT transfer.source_thread_id FROM orchestration_v2_projection_context_transfers transfer
-          WHERE transfer.target_thread_id = thread.thread_id AND transfer.type = 'fork'
-          ORDER BY transfer.updated_at ASC LIMIT 1)
-      ) AS source_thread_id,
+      SELECT CASE WHEN json_extract(thread.payload_json, '$.forkedFrom.type') = 'run'
+        THEN json_extract(thread.payload_json, '$.forkedFrom.threadId') ELSE NULL END AS source_thread_id,
       (SELECT MIN(event.sequence) FROM orchestration_events event INDEXED BY orchestration_events_v2_created_threads_idx
         WHERE event.application_event_version = 2 AND event.aggregate_kind = 'thread'
           AND event.stream_id = thread.thread_id AND event.event_type = 'thread.created') AS fork_sequence
       FROM orchestration_v2_projection_threads thread WHERE thread.thread_id = ${targetId}
+        AND json_extract(thread.payload_json, '$.lineage.sideChat') IS NOT 1
+        AND (json_extract(thread.payload_json, '$.forkedFrom.type') IS 'run'
+          OR json_type(thread.payload_json, '$.forkHistoryItemCount') IS NOT NULL
+          OR json_extract(thread.payload_json, '$.lineage.relationshipToParent') IS 'fork')
     `;
     const edge = rows[0];
-    if (edge?.source_thread_id == null || seen.has(ThreadId.make(edge.source_thread_id))) break;
-    const sourceId = ThreadId.make(edge.source_thread_id);
+    if (edge === undefined) break;
+    const sourceThreadId =
+      edge.source_thread_id ??
+      (yield* sql<{ source_thread_id: string }>`
+        SELECT source_thread_id FROM orchestration_v2_projection_context_transfers
+        WHERE target_thread_id = ${targetId} AND type = 'fork'
+        ORDER BY updated_at ASC LIMIT 1
+      `)[0]?.source_thread_id;
+    if (sourceThreadId === undefined) break;
+    const sourceId = ThreadId.make(sourceThreadId);
+    if (seen.has(sourceId)) break;
     lineage.push({ sourceId, cutoff: edge.fork_sequence });
     targetId = sourceId;
   }

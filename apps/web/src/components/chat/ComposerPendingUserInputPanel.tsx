@@ -1,4 +1,3 @@
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";

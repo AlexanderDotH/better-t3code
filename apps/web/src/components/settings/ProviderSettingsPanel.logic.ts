@@ -163,3 +163,12 @@ export function classifyProviderEnvironmentAccess(input: {
   }
   return { kind: "editable" };
 }
+
+export type ProviderAuthFlow = "browser" | "device-code";
+
+export function resolveProviderAuthFlow(input: {
+  readonly surface: "web" | "desktop" | "mobile";
+  readonly local: boolean;
+}): ProviderAuthFlow {
+  return input.surface !== "mobile" && input.local ? "browser" : "device-code";
+}

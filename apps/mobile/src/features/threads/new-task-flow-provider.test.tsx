@@ -70,12 +70,22 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("../../state/threads", () => ({ olderSettledThreads: {}, threadFamilies: {} }));
 vi.mock("../../state/pull-requests", () => ({ composerPullRequests: {} }));
+vi.mock("../../state/olderSettledShelf", () => ({ useOlderSettledCount: () => 0 }));
+vi.mock("../../state/project-chat-settings", () => ({
+  useRememberedProjectChatSettings: () => undefined,
+}));
+vi.mock("../../state/preferences", () => ({
+  mobilePreferencesAtom: Atom.make(AsyncResult.success({ planModeEnabled: true })),
+}));
 vi.mock("../../state/project-grouping", () => ({
   useMobileProjectGroupingSettings: () => ({ sidebarProjectGroupingMode: "none" }),
 }));
 vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => mocks.openScratch }));
 vi.mock("../triage/usePrepareTriage", () => ({ usePrepareTriage: () => mocks.prepareTriage }));
+vi.mock("../connection/useLoadBalancedDraftProject", () => ({
+  useLoadBalancedDraftProject: () => {},
+}));
 vi.mock("../../state/use-remote-environment-registry", () => ({
   useSavedRemoteConnections: () => ({ savedConnectionsById: {} }),
   useRemoteConnectionStatus: () => ({ connectedEnvironments: [] }),
@@ -92,6 +102,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
   createNewTaskDraft: mocks.createDraft,
   retargetNewTaskDraft: mocks.retargetDraft,
   updateComposerDraftSettings: mocks.writeSettings,
+  initializeNewTaskDraftChatSettings: vi.fn(),
   setComposerDraftText: mocks.writeText,
   useStickyComposerModelSelection: () => null,
   isNewTaskDraftKey: (key: string) => key.startsWith("new-task:"),
@@ -145,6 +156,7 @@ function setup() {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   vi.clearAllMocks();
+  mocks.serverConfig.mockReturnValue(null);
   mocks.appActive.clear();
   mocks.repositoryChoices.mockReturnValue({
     choices: [],
@@ -311,6 +323,7 @@ it("does not send a saved draft to another project after its project is removed"
   using screen = setup();
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
+    environment: { capabilities: {} },
     providers: [
       {
         instanceId: "codex",
@@ -360,6 +373,7 @@ it("keeps the first line's indentation in a multiline first message", async () =
   using screen = setup();
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
+    environment: { capabilities: {} },
     providers: [
       {
         instanceId: "codex",
@@ -458,6 +472,7 @@ it("saves the effort chosen in the picker over the previously remembered effort"
   using screen = setup();
   mocks.serverConfig.mockReturnValue({
     settings: DEFAULT_SERVER_SETTINGS,
+    environment: { capabilities: {} },
     providers: [
       {
         instanceId: "codex",

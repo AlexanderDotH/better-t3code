@@ -1003,10 +1003,6 @@
     "./better-t3-settings-layout": {
       "types": "./src/betterT3SettingsLayout.ts",
       "default": "./src/betterT3SettingsLayout.ts"
-    },
-    "./settings-navigation": {
-      "types": "./src/settingsNavigation.ts",
-      "default": "./src/settingsNavigation.ts"
     }
   },
   "scripts": {
@@ -1030,6 +1026,7 @@
     "@t3tools/source-control-core": "workspace:*",
     "@t3tools/source-control-definitions": "workspace:*",
     "@zip.js/zip.js": "2.25.0",
+    "culori": "^4.0.2",
     "effect": "catalog:",
     "emojibase-data": "18.0.0",
     "gt-i18n": "2.0.0-samsara.15",
@@ -1040,6 +1037,8 @@
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@plantuml/core": "1.2026.8",
+    "@types/culori": "^4.0.1",
+    "@types/jsdom": "30.0.0",
     "@types/mdast": "^4.0.4",
     "@types/three": "0.180.0",
     "@viz-js/viz": "3.30.0",

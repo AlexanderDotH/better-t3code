@@ -20,6 +20,7 @@ export function backgroundConnectionNotification(
   translator: InterfaceTranslator,
 ) {
   return {
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Product name.
     title: "Better T3 Code",
     body: translator.message(
       connectedEnvironmentCount === 0

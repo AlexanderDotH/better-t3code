@@ -1,6 +1,8 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { act, render } from "../../test/render";
+import { writeLocalStorageValue } from "./useLocalStorage";
 import { useResizableWidth } from "./useResizableWidth";
 
 const STORAGE_KEY = "test:responsive-panel-width";

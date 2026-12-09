@@ -30,6 +30,8 @@ import {
   type ComposerControlSize,
 } from "./ComposerControl";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
@@ -76,7 +78,7 @@ function contextWindowDescriptor(input: {
 
 export function buildContextWindowSliderState(
   descriptor: SelectDescriptor,
-  modelDefaultLabel = "Model default",
+  modelDefaultLabel?: string,
 ): {
   readonly currentIndex: number;
   readonly currentLabel: string;
@@ -88,7 +90,8 @@ export function buildContextWindowSliderState(
   const selectedIndex = descriptor.options.findIndex((option) => option.id === currentValue);
   const currentIndex = selectedIndex >= 0 ? selectedIndex : 0;
   const maxIndex = Math.max(0, descriptor.options.length - 1);
-  const currentLabel = descriptor.options[currentIndex]?.label ?? modelDefaultLabel;
+  const currentLabel =
+    descriptor.options[currentIndex]?.label ?? modelDefaultLabel ?? m(msg("Model default"));
   return {
     currentIndex,
     currentLabel,

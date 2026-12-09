@@ -34,6 +34,7 @@ export function ReviewGuideExcerpt({
   readonly onComment?: () => void;
 }) {
   const gt = useGT();
+  const translator = useMobileInterfaceTranslator();
   const messages = useMessages();
   const { nativeReviewDiffStyle, codeWordBreak } = useAppearanceCodeSurface();
   const { themeAppearance } = useAppearancePreferences();
@@ -134,7 +135,7 @@ export function ReviewGuideExcerpt({
           {onAsk ? (
             <Button
               tone="text"
-              icon="sparkles"
+              icon="robot"
               label={translator.message("mobile.pulls.guide.askAgent")}
               onPress={onAsk}
             />

@@ -178,14 +178,16 @@ const handlers = {
   ),
   t3_thread_read: McpToolAccess.afterForwarding(
     McpToolAccess.readsHistoryChecked(
-      (input) => Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        return yield* service.readThread(scope, input);
-      }),
-      (input) => McpInvocationContext.McpInvocationContext.pipe(
-        Effect.flatMap((scope) => assertDeepPlanChatRead(scope, input)),
-      ),
+      (input) =>
+        Effect.gen(function* () {
+          const scope = yield* McpInvocationContext.McpInvocationContext;
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          return yield* service.readThread(scope, input);
+        }),
+      (input) =>
+        McpInvocationContext.McpInvocationContext.pipe(
+          Effect.flatMap((scope) => assertDeepPlanChatRead(scope, input)),
+        ),
     ),
     (_input, _environmentId, read) =>
       Effect.map(groupsHidden, (hidden) =>

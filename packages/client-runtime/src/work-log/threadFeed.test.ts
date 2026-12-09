@@ -10,6 +10,7 @@ import {
   ProviderTurnId,
   RunId,
   RunAttemptId,
+  SubagentId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2RunAttempt,
@@ -516,7 +517,13 @@ function assistantMessage(updatedAt = "2026-06-20T00:00:03.000Z") {
 
 describe("buildThreadFeed", () => {
   it("hides a withdrawn reply after its replacement completes", () => {
-    const reply = assistantMessage();
+    const replyTo = {
+      messageId: MessageId.make("message-source"),
+      role: "user" as const,
+      text: "Run checks",
+    };
+    const replyTopicId = SubagentId.make("reply-topic");
+    const reply = { ...assistantMessage(), replyTo, replyTopicId };
     const withdrawn: OrchestrationV2TurnItem = {
       ...reply,
       ...base("item-draft", "2026-06-20T00:00:02.000Z", 1),
@@ -525,7 +532,9 @@ describe("buildThreadFeed", () => {
       text: "",
     };
     const feed = buildThreadFeed([projected(withdrawn, 0), projected(reply, 1)]);
-    expect(feed).toMatchObject([{ type: "message", message: { text: "Done" } }]);
+    expect(feed).toMatchObject([
+      { type: "message", message: { text: "Done", replyTo, replyTopicId } },
+    ]);
   });
 
   it("times a run from its own rows when the prompt above it is another run's", () => {

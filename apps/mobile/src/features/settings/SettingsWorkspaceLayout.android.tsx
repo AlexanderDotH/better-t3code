@@ -9,7 +9,6 @@ import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context
 import { useAndroidWorkspaceRoot } from "../layout/workspace/AndroidWorkspaceTabsProvider";
 import { SettingsListScreen } from "./SettingsRouteScreen";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const SETTINGS_LIST_ROUTE = { key: "settings-sidebar", name: "Settings" };
 
@@ -20,7 +19,7 @@ export function SettingsWorkspaceLayout(props: { readonly children: ReactNode })
   const split = root?.settingsOpen === true && layout.usesSplitView;
   const [visited, setVisited] = useState(split);
   if (split && !visited) setVisited(true);
-  const emptyDetail = split && root.settingsSelection === null;
+  const emptyDetail = split && root.settingsPage === null;
   const route = root?.settingsRoute ?? SETTINGS_LIST_ROUTE;
 
   return (

@@ -787,7 +787,7 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
 
     aggregateSchemas[file.exportName] = pipe(
       rewriteExternalRefs(
-        withExperimentalTurnProperties(topLevelSchema),
+        topLevelSchema,
         localDefinitionNames,
         file.namespace,
         exportNameByQualifiedName,

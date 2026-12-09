@@ -107,7 +107,9 @@ describe("secretRequestAnswerInput", () => {
       answer: { type: "approve" },
     });
     expect(secretRequestAnswerInput(item, { type: "save", secret: "  " })).toBeNull();
-    expect(secretRequestAnswerInput({ ...item, confirm }, { type: "save", secret: "token" })).toBeNull();
+    expect(
+      secretRequestAnswerInput({ ...item, confirm }, { type: "save", secret: "token" }),
+    ).toBeNull();
   });
 });
 

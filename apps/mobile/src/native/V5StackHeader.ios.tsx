@@ -23,7 +23,6 @@ import {
   type HeaderBarButtonItemWithMenu,
   type HeaderBarButtonSearchBarPlacementItem,
 } from "react-native-screens";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 // UIKit's bar margins, and the width of a glass bar button.
 const BAR_MARGINS = 32;
@@ -159,7 +158,6 @@ export function V5StackHeader(props: {
   /** UIKit morphs search items that share an identifier between bars as columns change. */
   readonly searchIdentifier?: string;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { options } = props;
   const gt = useGT();
   const theme = useMobileNavigationTheme();

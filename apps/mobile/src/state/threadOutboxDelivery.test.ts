@@ -65,6 +65,11 @@ const harness = vi.hoisted(() => ({
   })(),
 }));
 
+vi.mock("./project-chat-settings", () => ({ rememberMobileProjectChatSettings: vi.fn() }));
+vi.mock("./preferences", async () => {
+  const { Atom, AsyncResult } = await import("effect/reactivity");
+  return { mobilePreferencesAtom: Atom.make(AsyncResult.success({ planModeEnabled: true })) };
+});
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
 
 vi.mock("expo-file-system", () => ({

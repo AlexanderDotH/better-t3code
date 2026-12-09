@@ -1,7 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off -- synchronous comparison fingerprints must not retain secret values.
+import * as NodeCrypto from "node:crypto";
 import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
+  type McpServerDefinition,
   McpServerName,
   mcpServerTransportSummary,
   type ProjectId,
@@ -18,6 +21,8 @@ import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpS
 import * as Schema from "effect/Schema";
 import type { ResolveActiveMcpServersInput } from "./McpConfigService.ts";
 import { resolveActiveMcpServers } from "./McpServerResolution.ts";
+
+const validServerName = Schema.is(McpServerName);
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -39,18 +44,19 @@ export function resolveAgentTools(
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([, server]) => server.enabled)
     .map(([name, server]) => ({ name, transport: server.transport }));
+  const legacyServers: McpServerDefinition[] = [];
   if (legacyContext !== undefined) {
     const claimed = new Set(Object.keys(effective.mcpServers));
     const legacy = resolveActiveMcpServers(settings, { ...legacyContext, projectId }).toSorted(
       (left, right) => Number(right.scope === "project") - Number(left.scope === "project"),
     );
-    const validName = Schema.is(McpServerName);
     for (const server of legacy) {
       if (
         claimed.has(server.name) ||
-        !validName(server.name) ||
-        threadOverrides?.mcpServers[server.name] === false
-      ) continue;
+        !validServerName(server.name) ||
+        threadOverrides?.mcpServers?.[server.name] === false
+      )
+        continue;
       if (server.transport === "stdio" && server.cwd === undefined) {
         servers.push({
           name: server.name,
@@ -61,7 +67,6 @@ export function resolveAgentTools(
             env: Object.entries(server.env).map(([name, entry]) => ({ name, ...entry })),
           },
         });
-        claimed.add(server.name);
       } else if (server.transport === "http") {
         servers.push({
           name: server.name,
@@ -71,26 +76,37 @@ export function resolveAgentTools(
             headers: Object.entries(server.headers).map(([name, entry]) => ({ name, ...entry })),
           },
         });
-        claimed.add(server.name);
+      } else {
+        legacyServers.push(server);
       }
+      claimed.add(server.name);
     }
   }
   return agentTools(
     servers.toSorted((left, right) => left.name.localeCompare(right.name)),
     effective.disabledSkills,
+    legacyServers.toSorted((left, right) => left.name.localeCompare(right.name)),
   );
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
+  legacyServers: ReadonlyArray<McpServerDefinition> = [],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0
+    servers.length === 0 && disabledSkills.length === 0 && legacyServers.length === 0
       ? ""
-      : JSON.stringify({ servers, disabledSkills });
-  return { servers, disabledSkills, fingerprint };
+      : NodeCrypto.createHash("sha256")
+          .update(JSON.stringify({ servers, disabledSkills, legacyServers }))
+          .digest("hex");
+  return {
+    servers,
+    disabledSkills,
+    fingerprint,
+    ...(legacyServers.length === 0 ? {} : { legacyServers }),
+  };
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>

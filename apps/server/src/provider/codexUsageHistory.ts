@@ -211,6 +211,6 @@ export function makeCodexUsageHistoryReader(homePath: string) {
   };
 
   return Effect.fn("CodexUsageHistory.read")(function* (limits: ServerProviderUsageLimits) {
-    return yield* Effect.tryPromise(() => read(limits)).pipe(Effect.orElseSucceed(() => limits));
+    return yield* Effect.promise(() => read(limits).catch(() => limits));
   });
 }

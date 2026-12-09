@@ -209,13 +209,15 @@ const buildFetchRepositoryOrientation = Effect.fn(
   "FetchExplorationPlanner.buildRepositoryOrientation",
 )(function* (input: { readonly cwd: string; readonly userRequest: string }) {
   const query = requestSearchQuery(input.userRequest);
-  const discovery = yield* Effect.tryPromise(() =>
-    discoverWorkspaceContext({
-      workspaceRoot: input.cwd,
-      queries: [{ text: query, mode: "auto", maxResults: FETCH_EXPLORATION_MATCH_LIMIT }],
-      includeInventoryFilePaths: true,
-    }),
-  ).pipe(Effect.option);
+  const discovery = yield* Effect.tryPromise({
+    try: () =>
+      discoverWorkspaceContext({
+        workspaceRoot: input.cwd,
+        queries: [{ text: query, mode: "auto", maxResults: FETCH_EXPLORATION_MATCH_LIMIT }],
+        includeInventoryFilePaths: true,
+      }),
+    catch: () => "unavailable" as const,
+  }).pipe(Effect.option);
   if (Option.isNone(discovery)) {
     return "Repository orientation unavailable; the worker must establish bounded orientation itself.";
   }

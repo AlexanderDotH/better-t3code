@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useContext, useEffect, useState } from "react";
 
+import { useGT } from "gt-react";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { serverEnvironment } from "../../state/server";
 import { Badge } from "../ui/badge";
@@ -36,6 +37,7 @@ export function AiEndpointDiscovery({
   onAdopt,
 }: AiEndpointDiscoveryProps) {
   const translate = useInterfaceTranslator().message;
+  const gt = useGT();
   const registry = useContext(RegistryContext);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const result = useAtomValue(serverEnvironment.aiEndpointDiscovery(environmentId));
@@ -133,7 +135,9 @@ export function AiEndpointDiscovery({
               <div className="min-w-0 flex-1 space-y-1">
                 <code className="block break-all text-xs">{endpoint.baseUrl}</code>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>{endpoint.kind === "lmstudio" ? "LM Studio" : "OpenAI Compatible"}</span>
+                  <span>
+                    {endpoint.kind === "lmstudio" ? gt`LM Studio` : gt`OpenAI Compatible`}
+                  </span>
                   {configuredUrls.has(normalizeAiEndpointBaseUrl(endpoint.baseUrl)) ? (
                     <Badge size="sm" variant="secondary">
                       {translate("settings.providers.endpoint.discoveryExisting")}

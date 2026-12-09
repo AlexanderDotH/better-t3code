@@ -575,7 +575,10 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const terminology = sourceControlClients.get(detail.provider).changeRequest;
   const viewKey = `${environmentId}:${detail.url}`;
   const suppressErrorsAndWarnings = useNotificationSuppression();
-  const [logSelection, setLogSelection] = useState<{ viewKey: string; check: PullRequestCheck } | null>(null);
+  const [logSelection, setLogSelection] = useState<{
+    viewKey: string;
+    check: PullRequestCheck;
+  } | null>(null);
   const rememberView = (patch: Partial<SummaryView>) => {
     const view = summaryViewByScopeKey.get(viewKey) ?? {
       order: "newest",
@@ -682,31 +685,36 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     const finding = { kind: "check", check } as const;
     const failing = check.status === "failure" || check.status === "cancelled";
     const actionable = check.url !== null || check.logId !== undefined;
+    const openJob = (
+      <button
+        type="button"
+        disabled={!actionable}
+        onClick={() => {
+          if (check.logId !== undefined) setLogSelection({ viewKey, check });
+          else if (check.url) openCheck(check.url);
+        }}
+        className={cn(
+          "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
+          actionable ? "cursor-pointer" : "cursor-default",
+        )}
+      >
+        <PullRequestCheckStatusIcon status={check.status} pendingState={check.pendingState} />
+        <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
+        <span className="shrink-0 text-muted-foreground">
+          {pullRequestCheckStatusLabel(check, resolve)}
+        </span>
+      </button>
+    );
     return (
-      /* oxlint-disable react/no-array-index-key -- Check names and URLs can repeat; these status rows have no local state. */
       <div
         key={`${index}:${check.name}:${check.url ?? ""}`}
         className="group flex items-center gap-2 rounded-md pr-1 hover:bg-accent/60"
       >
-        <button
-          type="button"
-          disabled={!actionable}
-          onClick={() => {
-            if (check.logId !== undefined) setLogSelection({ viewKey, check });
-            else if (check.url) openCheck(check.url);
-          }}
-          title={check.description ?? undefined}
-          className={cn(
-            "flex min-w-0 flex-1 items-start gap-2 rounded-md px-2 py-2 text-left text-xs leading-5 [&>svg]:mt-0.5",
-            actionable ? "cursor-pointer" : "cursor-default",
-          )}
-        >
-          <PullRequestCheckStatusIcon status={check.status} pendingState={check.pendingState} />
-          <span className="min-w-0 flex-1 wrap-anywhere">{check.name}</span>
-          <span className="shrink-0 text-muted-foreground">
-            {pullRequestCheckStatusLabel(check, resolve)}
-          </span>
-        </button>
+        {check.description ? (
+          <SharedTooltipTrigger render={openJob} label={check.description} />
+        ) : (
+          openJob
+        )}
         {onFixFinding && failing ? (
           <Button
             size="xs"
@@ -720,7 +728,6 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
           </Button>
         ) : null}
       </div>
-      /* oxlint-enable react/no-array-index-key */
     );
   };
 

@@ -79,7 +79,7 @@ export const CursorDriver: ProviderDriver<
     kind: "scan",
     provider: "cursor",
     rateModel: cursorRateModel,
-    scan: ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh }) =>
+    scan: ({ instances, settings, windowStartMs, retentionCutoffMs, awaitRefresh }) =>
       CursorUsageAccounts.CursorUsageAccounts.pipe(
         Effect.flatMap((accounts) =>
           accounts.scan({
@@ -87,6 +87,13 @@ export const CursorDriver: ProviderDriver<
             windowStartMs,
             retentionCutoffMs,
             awaitRefresh,
+            keychainUsageEnabled:
+              settings.cursorKeychainUsageEnabled &&
+              !instances.some(({ instanceId }) =>
+                settings.providerInstances[instanceId]?.environment?.some(
+                  ({ name }) => name === "CURSOR_API_KEY" || name === "CURSOR_AUTH_TOKEN",
+                ),
+              ),
           }),
         ),
       ),

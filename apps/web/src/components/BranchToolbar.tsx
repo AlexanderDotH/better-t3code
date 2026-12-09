@@ -943,6 +943,19 @@ export const BranchToolbar = memo(function BranchToolbar({
         </div>
       ) : null}
 
+      {composerControlsHostRef ? (
+        // The host takes whatever the workspace and branch controls leave
+        // over, in both strip layouts, so a collapsed composer can show its
+        // model and mode controls wherever they fit.
+        <div
+          ref={composerControlsHostRef}
+          data-composer-context-control
+          data-chat-resting-composer-controls-host="true"
+          className="flex min-w-0 flex-1 items-center justify-start overflow-x-clip overflow-y-visible"
+        />
+      ) : null}
+
+      {gitControl}
       {offersRepositoryChoice ? (
         <WorktreeRepositoriesControl
           project={activeProject}

@@ -2,9 +2,6 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as Fiber from "effect/Fiber";
-import * as Duration from "effect/Duration";
-import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -22,9 +19,6 @@ import {
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
-  probeWslDistros,
-  DesktopWslDistroListError,
-  prepareWslResourceMonitor,
   parseWslRuntimeRoot,
   windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
@@ -33,7 +27,6 @@ import {
 // runs it, so find one that has the tools it needs: bash directly on Linux, and
 // the WSL distro on a Windows dev box, where Git Bash ships no flock. Anywhere
 // else the executed suite skips and the generated-text assertions stand alone.
-const encoder = new TextEncoder();
 const REQUIRED_SHELL_TOOLS = ["flock", "sha256sum", "tar", "mktemp"] as const;
 
 const posixShellRunner = (() => {

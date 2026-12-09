@@ -49,6 +49,11 @@ function queryError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+class ProjectIndexQueryError extends Schema.TaggedError<ProjectIndexQueryError>()(
+  "ProjectIndexQueryError",
+  { cause: Schema.Defect() },
+) {}
+
 class ProjectIndexQueryKey extends Data.Class<{
   readonly owner: string;
   readonly generation: number;
@@ -72,9 +77,10 @@ const projectIndexQueries = Atom.family((input: ProjectIndexQueryKey) => {
   };
   const continuation = request.cursor !== undefined;
   return Atom.make(
-    Effect.tryPromise(() =>
-      input.query ? input.query(request) : input.api.query({ ...scope, ...request }),
-    ).pipe(
+    Effect.tryPromise({
+      try: () => (input.query ? input.query(request) : input.api.query({ ...scope, ...request })),
+      catch: (cause) => new ProjectIndexQueryError({ cause }),
+    }).pipe(
       Effect.match({
         onSuccess: (result): QueryState | null => {
           const scopeChanged =

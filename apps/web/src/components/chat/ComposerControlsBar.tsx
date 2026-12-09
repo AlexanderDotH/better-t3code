@@ -1,23 +1,16 @@
 import {
   ContextWindowPicker,
-  ContextWindowMenuContent,
   shouldRenderContextWindowControl,
   type ContextWindowPickerProps,
 } from "./ContextWindowPicker";
 import type { ContextWindowSelector } from "@t3tools/contracts";
 import type { ComposerMode } from "@t3tools/contracts";
 import type { ChatComposerProps } from "./ChatComposer";
-import {
-  getTraitsSectionVisibility,
-  TraitsMenuContent,
-  TraitsPicker,
-  type PromptUltrathink,
-} from "./TraitsPicker";
+import { getTraitsSectionVisibility, TraitsPicker, type PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl, ComposerControlSeparator } from "./ComposerControl";
 import {
@@ -79,6 +72,11 @@ export function ComposerControlsBar(props: {
   composerControlsCollapsed: boolean;
   composerControlsCompact: boolean;
   composerLayout?: "current" | "classic" | undefined;
+  composerMode?: ComposerMode | undefined;
+  onComposerModeChange?: ((mode: ComposerMode) => void) | undefined;
+  planningEnabled?: boolean | undefined;
+  deepPlanningDisabledReason?: string | null | undefined;
+  contextWindowSelector?: ContextWindowSelector | undefined;
   autoReasoningEffort?: string | null | undefined;
   composerControlsHidden: boolean;
   restingHiddenBlockCount: number;
@@ -152,7 +150,6 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
   } = props;
-  const translate = useInterfaceTranslator().message;
   const classic = props.composerLayout === "classic";
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -174,6 +171,25 @@ export function ComposerControlsBar(props: {
   const m = useMessages();
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() => applyThreadModelPick(routeThreadRef));
+  const contextWindowProps = {
+    provider: selectedProvider,
+    instanceId: selectedInstanceId,
+    ...(routeKind === "server" ? { threadRef: routeThreadRef } : {}),
+    ...(routeKind === "draft" && draftId ? { draftId } : {}),
+    model: selectedModel,
+    models: selectedProviderModels,
+    modelOptions: composerModelOptions?.[selectedInstanceId],
+    size: controlSize,
+    isComposerOwned: true,
+    hidden: composerControlsHidden,
+    ...(props.onManualModelSelectionChange
+      ? { onManualModelSelectionChange: props.onManualModelSelectionChange }
+      : {}),
+  } satisfies ContextWindowPickerProps;
+  const showContextWindowPicker =
+    (routeKind === "server" || draftId !== null) &&
+    props.contextWindowSelector === "better-t3" &&
+    shouldRenderContextWindowControl(contextWindowProps);
   const traitsInput = resolveComposerTraitsInput({
     onManualModelSelectionChange: props.onManualModelSelectionChange,
     provider: selectedProvider,
@@ -187,10 +203,16 @@ export function ComposerControlsBar(props: {
     modelOptions: composerModelOptions?.[selectedInstanceId],
     reportedModelSelection,
     autoReasoningEffort: props.autoReasoningEffort,
+    hideContextWindow: showContextWindowPicker,
     promptUltrathink,
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  // Classic keeps traits out of the model picker, so they need their own control.
+  const showClassicTraits =
+    classic &&
+    traitsInput !== null &&
+    getTraitsSectionVisibility({ ...traitsInput, resolve: m }).hasAnyControls;
   const restingBlockDefs = showModeBlock
     ? [
         {
@@ -210,6 +232,9 @@ export function ComposerControlsBar(props: {
       ]
     : [];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
+  const showInteractionModeInOverflow =
+    props.composerControlsCompact && props.onComposerModeChange !== undefined;
+  const showOverflow = hiddenRestingBlockIds.length > 0 || showInteractionModeInOverflow;
   const composerModelPicker = (
     <ComposerModelPicker
       environmentId={environmentId}
@@ -299,6 +324,13 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {showClassicTraits && traitsInput ? (
+        <TraitsPicker {...traitsInput} size={controlSize} hidden={composerControlsHidden} />
+      ) : null}
+      {showClassicTraits && showContextWindowPicker ? (
+        <ComposerControlSeparator size={controlSize} />
+      ) : null}
+      {showContextWindowPicker ? <ContextWindowPicker {...contextWindowProps} /> : null}
 
       <>
         {restingBlockDefs.map((def, index) => {
@@ -325,18 +357,23 @@ export function ComposerControlsBar(props: {
         })}
         <div
           data-resting-controls-overflow
-          aria-hidden={hiddenRestingBlockIds.length === 0 || undefined}
-          inert={hiddenRestingBlockIds.length === 0 || undefined}
+          aria-hidden={!showOverflow || undefined}
+          inert={!showOverflow || undefined}
           className={cn(
             "min-w-0 shrink-0",
-            hiddenRestingBlockIds.length === 0 && "pointer-events-none invisible absolute",
+            !showOverflow && "pointer-events-none invisible absolute",
           )}
         >
           <CompactComposerControlsMenu
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
-            hidden={composerControlsHidden || hiddenRestingBlockIds.length === 0}
+            hidden={composerControlsHidden || !showOverflow}
+            composerMode={props.composerMode}
+            showInteractionModeToggle={showInteractionModeInOverflow}
+            planningEnabled={props.planningEnabled}
+            deepPlanningDisabledReason={props.deepPlanningDisabledReason}
+            onComposerModeChange={props.onComposerModeChange}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}

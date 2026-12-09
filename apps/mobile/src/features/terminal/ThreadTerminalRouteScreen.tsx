@@ -321,7 +321,6 @@ function useTerminalAccess(environmentId: EnvironmentId | null) {
 }
 
 export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps) {
-  const translator = useMobileInterfaceTranslator();
   const connectionsReady = useConnectionsReady();
   const params = props.route.params;
   const selection = useThreadSelection();
@@ -415,7 +414,6 @@ function ThreadTerminal(props: {
   readonly access: ReturnType<typeof useTerminalAccess>;
   readonly knownSessions: ReturnType<typeof useKnownTerminalSessions>;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { params, routeEnvironmentId, thread: selectedThread, terminalId } = props;
   const gt = useGT();
   const messages = useMessages();

@@ -128,7 +128,7 @@ function singleToolCallLabel(entry: WorkLogEntry, resolve: MessageResolver): str
       : null;
   if (title) return title;
   if (entry.itemType === "web_search") return entry.toolTitle ?? resolve(msg("Web search"));
-  return undefined;
+  return entry.command?.trim() || undefined;
 }
 
 function workEntryToolDataRecord(entry: WorkLogEntry): Record<string, unknown> | undefined {
@@ -818,7 +818,7 @@ export function timelineMessageMatchesReplySource(
   );
 }
 
-export function workGroupId(timelineEntryId: string): string {
+function workGroupId(timelineEntryId: string): string {
   return `work-group:${timelineEntryId}`;
 }
 
@@ -1844,6 +1844,8 @@ function deriveTimelineTurnFolds(
     | "runningRunId"
     | "toolCallVisibility"
     | "revealedMessageId"
+    | "showReasoning"
+    | "showWorkingReasoning"
   >,
 ) {
   if (input.toolCallVisibility === "zen") return new Map<string, TurnFold>();
@@ -1865,6 +1867,7 @@ function deriveTimelineTurnFolds(
       ...retainedAssistantReplyEntryIds(timelineEntries),
       ...deriveFoldRetainedAssistantEntryIds(input.timelineEntries),
     ]),
+    showReasoning: input.showReasoning === true && !input.showWorkingReasoning,
     resolve: m,
   });
 }
@@ -1895,6 +1898,9 @@ export function deriveMessagesTimelineRows(
 ): MessagesTimelineRow[] {
   const allTimelineEntries = timelineRowEntries(input);
   const timelineEntries = timelinePresentationEntries(allTimelineEntries, input);
+  const turnDiffByRunId = new Map(
+    input.turnDiffSummaries.map((summary) => [summary.runId, summary]),
+  );
   const embeddedResultRunIds = new Set<RunId>();
   for (const entry of timelineEntries) {
     if ((entry.kind === "html-render" || entry.kind === "mcp-app") && entry.runId !== null) {
@@ -1956,6 +1962,7 @@ export function deriveMessagesTimelineRows(
             ...retainedAssistantReplyIds,
             ...deriveFoldRetainedAssistantEntryIds(input.timelineEntries),
           ]),
+          showReasoning: input.showReasoning === true && !input.showWorkingReasoning,
           resolve,
         });
   const standaloneTrailingWorkEntryIds =
@@ -2421,7 +2428,9 @@ export function deriveMessagesTimelineRows(
         const groupId = workGroupId(timelineEntry.id);
         const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
         for (const entry of expanded ? visibleGroupedEntries : visibleGroupedEntries.slice(-1)) {
-          const label = workLogEntryIsToolLike(entry) ? singleToolCallLabel(entry, resolve) : undefined;
+          const label = workLogEntryIsToolLike(entry)
+            ? singleToolCallLabel(entry, resolve)
+            : undefined;
           nextRows.push({
             kind: "work",
             id: entry.id,
@@ -2675,8 +2684,9 @@ export function deriveMessagesTimelineRows(
         terminalAssistantMessageIds.has(timelineEntry.message.id),
       assistantTurnDiffSummary:
         timelineEntry.message.role === "assistant" &&
+        timelineEntry.message.runId !== null &&
         terminalAssistantMessageIds.has(timelineEntry.message.id)
-          ? input.turnDiffSummaries.find((summary) => summary.runId === timelineEntry.message.runId)
+          ? turnDiffByRunId.get(timelineEntry.message.runId)
           : undefined,
       suppressEmptyResponse:
         timelineEntry.message.role === "assistant" &&

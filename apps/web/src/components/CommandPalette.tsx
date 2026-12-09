@@ -471,6 +471,11 @@ function OpenCommandPaletteDialog(props: {
   const gt = useGT();
   const messages = useMessages();
   const composerHandleRef = useComposerHandleContext();
+  const setComposerMode = useStableCallback(
+    (mode: Parameters<ChatComposerHandle["setComposerMode"]>[0]) => {
+      composerHandleRef?.current?.setComposerMode(mode);
+    },
+  );
   const translate = useInterfaceTranslator().message;
   const [composerModeState, setComposerModeState] = useState<ReturnType<
     ChatComposerHandle["getComposerModeState"]
@@ -1728,7 +1733,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:open-one-password",
       searchTerms: ["1password", "passwords", "logins", "vault", "one-time code", "2fa", "otp"],
-      title: "Open 1Password",
+      title: gt`Open 1Password`,
       icon: <OnePasswordIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "vault");
@@ -1902,7 +1907,7 @@ function OpenCommandPaletteDialog(props: {
             composerModeState.planningEnabled === false) ||
           (mode === "deep-plan" && !!composerModeState.deepPlanningDisabledReason),
         run: async () => {
-          composerHandleRef?.current?.setComposerMode(mode);
+          setComposerMode(mode);
         },
       });
     }
@@ -2068,7 +2073,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:project-hide",
       searchTerms: ["hide", "show", "unhide", "project", "sidebar"],
-      title: currentProjectHidden ? "Show project in sidebar" : "Hide project from sidebar",
+      title: currentProjectHidden ? gt`Show project in sidebar` : gt`Hide project from sidebar`,
       description: currentProjectGroup.displayName,
       icon: currentProjectHidden ? (
         <EyeIcon className={ITEM_ICON_CLASS} />

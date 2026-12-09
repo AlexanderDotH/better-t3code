@@ -2,7 +2,10 @@ import type { Nodes, Table } from "mdast";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
 import { unified } from "unified";
-import type { MarkdownCodeBlockRequest } from "./SelectableMarkdownText.types";
+import type {
+  MarkdownCodeBlockRequest,
+  SelectableMarkdownTextProps,
+} from "./SelectableMarkdownText.types";
 import { markdownCodeBlocks } from "./markdownCodeBlocks";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
@@ -66,4 +69,15 @@ export function markdownActionBlocks(markdown: string): ReadonlyArray<ActionBloc
   };
   visit(parser.parse(markdown));
   return blocks.sort((left, right) => left.start - right.start);
+}
+
+export function markdownFragmentTaskPress(
+  taskOffsets: ReadonlyArray<number>,
+  start: number,
+  onPress: SelectableMarkdownTextProps["onTaskListItemPress"],
+): SelectableMarkdownTextProps["onTaskListItemPress"] {
+  const before = taskOffsets.filter((offset) => offset < start).length;
+  return onPress && before > 0
+    ? (event) => onPress({ ...event, index: before + event.index })
+    : onPress;
 }

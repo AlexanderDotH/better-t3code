@@ -131,12 +131,12 @@ it.each(["current", "classic"] as const)(
     }
 
     await userEvent.keyboard("{Enter}");
-  await expect.element(search).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("status", { name: "Selected model" }))
-    .toHaveTextContent("target");
-  await page.getByRole("button", { name: "Choose model" }).click();
-  await expect.element(search).toBeVisible();
+    await expect.element(search).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("status", { name: "Selected model" }))
+      .toHaveTextContent("target");
+    await page.getByRole("button", { name: "Choose model" }).click();
+    await expect.element(search).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(search).not.toBeInTheDocument();
   },

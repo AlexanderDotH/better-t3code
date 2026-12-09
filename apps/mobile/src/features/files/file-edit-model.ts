@@ -1,3 +1,19 @@
+import type { ProjectReadFileResult } from "@t3tools/contracts";
+import { isAbsolutePath } from "./filePath";
+
+export function canEditWorkspaceFile(
+  file: Pick<ProjectReadFileResult, "revision" | "truncated" | "exists" | "readOnly">,
+  relativePath: string,
+): boolean {
+  return (
+    !!file.revision &&
+    !file.truncated &&
+    file.exists !== false &&
+    file.readOnly !== true &&
+    !isAbsolutePath(relativePath)
+  );
+}
+
 export interface FileEdit {
   readonly base: string;
   readonly revision: string | null;

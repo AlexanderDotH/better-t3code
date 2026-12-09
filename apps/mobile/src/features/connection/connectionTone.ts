@@ -3,7 +3,6 @@ import { msg } from "gt-react-native";
 import type { StatusTone } from "../../components/StatusPill";
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { RemoteClientConnectionState } from "../../lib/connection";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export function connectionTone(
   state: RemoteClientConnectionState,

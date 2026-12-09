@@ -1,6 +1,7 @@
 import type { ServerProvider, SubagentId } from "@t3tools/contracts";
 import type { OrchestrationSubagentSummary } from "@t3tools/contracts/legacy";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { useMessages } from "gt-react";
 import { ArchiveIcon, PlusIcon } from "lucide-react";
 import {
   memo,
@@ -186,7 +187,8 @@ function ChatAgentRow({
 }) {
   const name = resolveSubagentDisplayName(agent);
   const displayName = formatSubagentDisplayTitle(name);
-  const status = resolveSubagentStatusPresentation(agent);
+  const m = useMessages();
+  const status = resolveSubagentStatusPresentation(agent, m);
   const statusLabel =
     agent.status === "unavailable" ? status.label : threadRelationshipStatusLabel(agent.status);
   const tooltip = [

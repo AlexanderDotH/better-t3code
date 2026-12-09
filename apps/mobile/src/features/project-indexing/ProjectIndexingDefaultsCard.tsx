@@ -103,7 +103,7 @@ export function ProjectIndexingDefaultsCard(props: {
             <>
               <SettingsRow
                 disabled={disabled}
-                icon="sparkles"
+                icon="brain"
                 label={translator.message("betterT3.knowledge.projectIndexingDecisionModel.label")}
                 value={
                   config.settings.projectIndexingDecisionModelSelection === null

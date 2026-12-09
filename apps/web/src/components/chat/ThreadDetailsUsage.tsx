@@ -1,5 +1,4 @@
 import { usePrimarySettings } from "../../hooks/useSettings";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -183,7 +182,6 @@ function UsageAccessRow({
 
 /** The thread's context window. The bar fills as context is used; the tick marks auto-compaction. */
 export function ThreadDetailsContext({ usage }: { readonly usage: ContextWindowSnapshot }) {
-  const translator = useInterfaceTranslator();
   const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
   const used =
     maxTokens !== null && usage.usedPercentage !== null

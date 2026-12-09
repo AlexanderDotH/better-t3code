@@ -27,18 +27,7 @@ function renderedTexts(item: ListItem): string[] {
   );
 }
 
-/**
- * Marker offset of the task at the native renderer's document-wide task index, or null unless its
- * text and pre-tap state match the tap.
- */
-export function markdownTaskMarkerOffset(
-  markdown: string,
-  index: number,
-  renderedText: string,
-  checked: boolean,
-): number | null {
-  // Native attachments replace their labels, so the remaining text could name another task.
-  if (renderedText.includes("\uFFFC")) return null;
+function nativeMarkdownTasks(markdown: string) {
   const tasks: Array<{ readonly item: ListItem; readonly offset: number }> = [];
   const collect = (node: Nodes) => {
     if (node.type === "listItem") {
@@ -63,6 +52,27 @@ export function markdownTaskMarkerOffset(
     if ("children" in node) node.children.forEach(collect);
   };
   collect(parser.parse(markdown));
+  return tasks;
+}
+
+/** Task marker offsets in the same document order as the native renderer's task indices. */
+export function markdownNativeTaskOffsets(markdown: string): ReadonlyArray<number> {
+  return nativeMarkdownTasks(markdown).map((task) => task.offset);
+}
+
+/**
+ * Marker offset of the task at the native renderer's document-wide task index, or null unless its
+ * text and pre-tap state match the tap.
+ */
+export function markdownTaskMarkerOffset(
+  markdown: string,
+  index: number,
+  renderedText: string,
+  checked: boolean,
+): number | null {
+  // Native attachments replace their labels, so the remaining text could name another task.
+  if (renderedText.includes("\uFFFC")) return null;
+  const tasks = nativeMarkdownTasks(markdown);
   const task = tasks[index];
   return task?.item.checked === !checked &&
     renderedTexts(task.item).includes(lettersAndDigits(renderedText))

@@ -204,7 +204,7 @@ describe("inline reply timeline", () => {
         isWorking: false,
         activeTurnStartedAt: null,
         supportsConversationRollback: true,
-        threadStartCheckpointReady: true,
+        threadStartCheckpointAvailable: true,
         turnDiffSummaries: [
           {
             runId: rootAssistant.runId!,

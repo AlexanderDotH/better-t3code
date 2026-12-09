@@ -27,9 +27,10 @@ describe("Better T3 mobile settings index", () => {
       { title: "Agents", rows: [{ id: "SettingsSecrets", label: "Secrets" }] },
       { title: "Better T3", rows },
     ];
-    const ids = (query: string) => filterSettingsSections(sections, query).flatMap(
-      (section) => section.rows.map((row) => row.id),
-    );
+    const ids = (query: string) =>
+      filterSettingsSections(sections, query).flatMap((section) =>
+        section.rows.map((row) => row.id),
+      );
     expect(ids("1password")).toContain("SettingsBetterT3Category:integrations");
     expect(ids("secrets")).toContain("SettingsSecrets");
   });

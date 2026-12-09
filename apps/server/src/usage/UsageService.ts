@@ -547,7 +547,6 @@ export const make = Effect.gen(function* () {
   let ratesStatus: UsagePricing["status"] = "unavailable";
   let backgroundRatesRefreshRunning = false;
   const ratesLock = yield* Semaphore.make(1);
-  const checkedMissingRates = new Set<string>();
 
   const pricing = (): UsagePricing => ({
     status: ratesStatus,

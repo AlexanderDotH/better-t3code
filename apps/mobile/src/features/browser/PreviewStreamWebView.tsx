@@ -1,10 +1,10 @@
+import { previewStreamControlLabel } from "@t3tools/client-runtime/preview/server-browser-stream";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import * as Dialog from "../../components/ui/Dialog";
 import previewStreamScript from "@t3tools/mobile-preview-stream";
 import {
-  previewStreamControlLabelKey,
   previewStreamHostSetupMessage,
   type PreviewStreamControl,
   type PreviewStreamDownload,
@@ -49,7 +49,6 @@ import {
   type PreviewStreamMessage,
 } from "./preview-stream-document";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export interface PreviewStreamRef {
   readonly command: (input: PreviewStreamInput) => void;
@@ -155,7 +154,6 @@ export function PreviewStreamWebView(
       readonly paused?: boolean;
     },
 ) {
-  const translator = useMobileInterfaceTranslator();
   const { access, error, refresh, retryAfter } = usePreviewStreamAccess(props.environmentId);
   const gt = useGT();
   if (access && !props.paused) {

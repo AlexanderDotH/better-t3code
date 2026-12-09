@@ -24,6 +24,63 @@ function reviewPosition(
     };
   return null;
 }
+export function buildReviewCommentRange(
+  rows: readonly NativeReviewDiffRow[],
+  firstId: string,
+  lastId: string,
+  supportsRange = true,
+  requestedSide?: "left" | "right",
+) {
+  const first = rows.find((row) => row.id === firstId);
+  const last = rows.find((row) => row.id === lastId);
+  if (
+    !first ||
+    !last ||
+    first.kind !== "line" ||
+    last.kind !== "line" ||
+    !first.fileId ||
+    first.fileId !== last.fileId
+  )
+    return null;
+  if (
+    (first.change === "add" && last.change === "delete") ||
+    (first.change === "delete" && last.change === "add")
+  )
+    return null;
+  const side =
+    requestedSide ?? (first.change === "delete" || last.change === "delete" ? "left" : "right");
+  if (
+    side === "left"
+      ? first.change === "add" || last.change === "add"
+      : first.change === "delete" || last.change === "delete"
+  )
+    return null;
+  const start = reviewPosition(first, side);
+  const end = reviewPosition(last, side);
+  if (!start || !end) return null;
+  const lower = Math.min(reviewLine(start), reviewLine(end));
+  const upper = Math.max(reviewLine(start), reviewLine(end));
+  const selected = rows.filter((row) => {
+    if (row.fileId !== first.fileId || row.kind !== "line") return false;
+    const line = side === "left" ? row.oldLineNumber : row.newLineNumber;
+    return line != null && line >= lower && line <= upper;
+  });
+  if (selected.length !== upper - lower + 1) return null;
+  const startRow = selected[0];
+  const endRow = selected.at(-1);
+  if (!startRow || !endRow) return null;
+  const position = reviewPosition(endRow, side);
+  const startPosition =
+    supportsRange && selected.length > 1 ? reviewPosition(startRow, side) : null;
+  if (!position) return null;
+  return {
+    position,
+    ...(startPosition ? { startPosition } : {}),
+    code: (supportsRange ? selected : [endRow]).map((row) => row.content ?? "").join("\n"),
+    rowIds: selected.map((row) => row.id),
+  };
+}
+
 export function discussionCommentCountLabel(count: number, resolve: MessageResolver = m) {
   return resolve(
     msg`${plural(
@@ -38,10 +95,13 @@ export function discussionCommentCountLabel(count: number, resolve: MessageResol
 export function reviewPositionLabel(
   position: PullRequestReviewPosition,
   resolve: MessageResolver = m,
+  startPosition?: PullRequestReviewPosition,
 ) {
   const oldSide =
     position.kind === "deleted" || (position.kind === "context" && position.side === "left");
-  const line = reviewLine(position);
+  const line = startPosition
+    ? `${reviewLine(startPosition)}–${reviewLine(position)}`
+    : reviewLine(position);
   return oldSide ? resolve(msg`Old line ${{ line }}`) : resolve(msg`Line ${{ line }}`);
 }
 function reviewLine(position: PullRequestReviewPosition) {

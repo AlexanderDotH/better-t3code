@@ -1,3 +1,4 @@
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { usePaneRole } from "../../components/ui/Pane";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
@@ -96,6 +97,19 @@ function PullRequestListError(props: { readonly message: string }) {
     </Pressable>
   );
 }
+
+type PullRequestListItem =
+  | EnvironmentPullRequestListEntry
+  | {
+      readonly groupKey: PullRequestGroupKey;
+      readonly count: number;
+    };
+const listItemKey = (item: PullRequestListItem) =>
+  "groupKey" in item ? `group:${item.groupKey}` : pullRequestKey(item);
+const listItemsEqual = (previous: PullRequestListItem, next: PullRequestListItem) =>
+  "groupKey" in previous
+    ? "groupKey" in next && previous.groupKey === next.groupKey && previous.count === next.count
+    : !("groupKey" in next) && pullRequestListRowsAreEqual(previous, next);
 
 export function PullRequestsScreen(
   props: {
@@ -464,6 +478,41 @@ export function PullRequestsScreen(
               }
               filters={filters}
             />
+            <View className="flex-row flex-wrap items-center gap-2 px-4 py-2">
+              <Button
+                label={
+                  selectionMode
+                    ? translator.message("mobile.settings.projects.settings.cancel")
+                    : translator.message("mobile.pulls.select")
+                }
+                tone="text"
+                disabled={closingMany}
+                onPress={() => {
+                  setSelectionMode(!selectionMode);
+                  setSelectedKeys(new Set());
+                }}
+              />
+              {selectionMode ? (
+                <>
+                  <Button
+                    tone="text"
+                    label={translator.message("mobile.pulls.selectAll")}
+                    disabled={closingMany}
+                    onPress={() =>
+                      setSelectedKeys(new Set(entries.filter(canClose).map(pullRequestKey)))
+                    }
+                  />
+                  <Button
+                    label={translator.message("mobile.pulls.closeSelected", {
+                      count: selectedEntries.length,
+                    })}
+                    disabled={selectedEntries.length === 0 || busyKey !== null || closingMany}
+                    loading={closingMany}
+                    onPress={closeSelection}
+                  />
+                </>
+              ) : null}
+            </View>
             {result.data?.errors.length ? (
               <View key={JSON.stringify(targets)}>
                 {result.data.errors.map((error) => (

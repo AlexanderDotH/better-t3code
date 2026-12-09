@@ -41,8 +41,10 @@ const chatTools = new Set([
 ]);
 
 export const blocksExternalMcp = (scope: McpInvocationScope) =>
-  scope.thread?.interactionMode === "chat" ||
+  (scope.thread?.interactionMode !== undefined && scope.thread.interactionMode !== "default") ||
+  scope.workspaceOnly === true ||
   scope.capabilities.has("deep-plan-chat-read") ||
+  scope.deepPlan?.phase === "planning" ||
   scope.deepPlan?.phase === "review" ||
   scope.deepPlan?.readOnly === true;
 
@@ -55,17 +57,31 @@ export function denial(
   if (scope.capabilities.has("deep-plan-chat-read") && !isDeepPlanExplorerTool(name)) {
     return "Deep Plan explorers can only inspect their workspace and selected chats.";
   }
+  if (
+    scope.workspaceOnly &&
+    !scope.capabilities.has("deep-plan-chat-read") &&
+    (name === "t3_thread_read" || !isDeepPlanExplorerTool(name))
+  ) {
+    return "Fetch workers can only inspect their workspace.";
+  }
   if (scope.deepPlan?.phase === "review" && !isDeepPlanReviewerTool(name)) {
     return "Deep Plan reviewers can only inspect their workspace and assigned review.";
   }
-  if ((scope.deepPlan?.phase === "planning" || scope.deepPlan?.readOnly) && name === "workspace_edit") {
+  if (
+    (scope.deepPlan?.phase === "planning" || scope.deepPlan?.readOnly) &&
+    name === "workspace_edit"
+  ) {
     return "This Deep Plan turn cannot edit workspace files.";
   }
   if (
-    (scope.thread?.interactionMode === "chat" || scope.client?.narrowedTo?.interactionMode === "chat") &&
+    (scope.thread?.interactionMode === "chat" ||
+      scope.client?.narrowedTo?.interactionMode === "chat") &&
     (!chatTools.has(name) ||
       (name === "preview_snapshot" &&
-        typeof payload === "object" && payload !== null && "save" in payload && payload.save === true))
+        typeof payload === "object" &&
+        payload !== null &&
+        "save" in payload &&
+        payload.save === true))
   ) {
     return "Chat mode only reads. Tell the user to switch to Build to carry this out; do not retry.";
   }

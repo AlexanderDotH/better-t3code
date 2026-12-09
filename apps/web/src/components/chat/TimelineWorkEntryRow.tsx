@@ -630,21 +630,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       workEntry.changedFiles?.length ||
       viewedImage,
     );
-  const expandedBody =
-    expanded && !isReasoning && (plainOutput !== undefined || item === undefined)
-      ? plainOutput !== undefined
-        ? plainOutput
-        : buildToolCallExpandedBody(
-            workEntry,
-            workspaceRoot,
-            previewText,
-            viewedImage ? viewedImagePath : null,
-            m,
-          )
-      : null;
-  const plainBody = expandedBody ? (
-    <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
-  ) : null;
   const showsPlainToolOutput =
     plainOutput !== undefined &&
     item !== undefined &&
@@ -721,26 +706,30 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         <button
           type="button"
           className="shrink-0 rounded-sm text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={`Open ${createdThread.title ?? "created thread"}`}
+          aria-label={
+            createdThread.title != null
+              ? gt`Open ${{ title: createdThread.title }}`
+              : gt`Open created thread`
+          }
           onClick={(event) => {
             event.stopPropagation();
             ctx.onOpenThread(createdThread.targetThreadId);
           }}
           onKeyDown={stopRowToggle}
         >
-          Open chat
+          <T>Open chat</T>
         </button>
       ) : null}
       {notifiedSubagentThreadId ? (
         <InlineButton
-          aria-label="Open subagent thread"
+          aria-label={gt`Open subagent thread`}
           onClick={(event) => {
             event.stopPropagation();
             ctx.onOpenThread(notifiedSubagentThreadId);
           }}
           onKeyDown={stopRowToggle}
         >
-          Open subagent
+          <T>Open subagent</T>
         </InlineButton>
       ) : null}
       {showFailedIndicator && !showDestructiveRowStyle && !toolIconAcceptsTint(entryToolIcon) ? (
@@ -819,7 +808,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <span
             className={cn(iconWrapperClass, "size-6 shrink-0")}
             role={showFailedIndicator ? "img" : undefined}
-            aria-label={showFailedIndicator ? "Tool call failed" : undefined}
+            aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
           >
             <ToolActivityIconView
               icon={entryToolIcon}
@@ -1041,7 +1030,8 @@ function WorkEntryDetails({
   onExpandImage: (preview: ExpandedImagePreview) => void;
 }) {
   const ctx = use(TimelineRowCtx);
-  const { threadRef, onImageExpand } = ctx;
+  const m = useMessages();
+  const { threadRef } = ctx;
   const better = ctx.chatVisualMode === "better-t3";
   const isReasoning = workEntry.itemType === "reasoning";
   const expandedBody = isReasoning
@@ -1054,7 +1044,11 @@ function WorkEntryDetails({
           // The Better T3 pill shows only the first line; the rest belongs to the output.
           better ? (previewText.split("\n", 1)[0] ?? "") : previewText,
           viewedImage ? viewedImagePath : null,
+          m,
         ) ?? (better && !viewedImage ? previewText : null));
+  const plainBody = expandedBody ? (
+    <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
+  ) : null;
   const output =
     !isReasoning &&
     !workEntry.questionAnswer &&
@@ -1069,28 +1063,23 @@ function WorkEntryDetails({
           cwd={ctx.markdownCwd}
           workspaceRoot={workspaceRoot}
           onOpenToolDiff={ctx.onOpenToolDiff}
-          onImageExpand={ctx.onImageExpand}
+          onImageExpand={onExpandImage}
           source={ctx.turnItemSource}
         />
+      ) : plainOutputFetches && workEntry.projectedItem ? (
+        <FetchedToolOutput
+          projectedItem={workEntry.projectedItem}
+          environmentId={ctx.activeThreadEnvironmentId}
+          fileRead={toolGroupAction(workEntry) === "read"}
+          cwd={ctx.markdownCwd ?? workspaceRoot}
+          workspaceRoot={workspaceRoot}
+          fallbackBody={plainBody}
+          onImageExpand={onExpandImage}
+          source={ctx.turnItemSource}
+          showsViewedImage={Boolean(viewedImage)}
+        />
       ) : (
-        <>
-          {expandedBody ? (
-            <pre className={toolCallExpandedBodyClassName}>{expandedBody}</pre>
-          ) : null}
-          {plainOutputFetches && workEntry.projectedItem ? (
-            <FetchedToolOutput
-              projectedItem={workEntry.projectedItem}
-              environmentId={ctx.activeThreadEnvironmentId}
-              fileRead={toolGroupAction(workEntry) === "read"}
-              cwd={ctx.markdownCwd ?? workspaceRoot}
-              workspaceRoot={workspaceRoot}
-              fallbackBody={expandedBody}
-              onImageExpand={onExpandImage}
-              source={ctx.turnItemSource}
-              showsViewedImage={Boolean(viewedImage)}
-            />
-          ) : null}
-        </>
+        plainBody
       )
     ) : null;
   return (
@@ -1115,7 +1104,13 @@ function WorkEntryDetails({
         />
       ) : null}
       {isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
-      {output ? <WorkLogDetails kind="panel">{output}</WorkLogDetails> : null}
+      {output ? (
+        <WorkLogDetails
+          kind={workEntry.projectedItem?.item.type === "file_change" ? "compact-panel" : "panel"}
+        >
+          {output}
+        </WorkLogDetails>
+      ) : null}
     </>
   );
 }

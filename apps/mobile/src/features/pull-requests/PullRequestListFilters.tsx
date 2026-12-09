@@ -89,7 +89,6 @@ export function usePullRequestListFilters(props: {
   /** Opens a picker that searches the host, for a label or author no loaded row carries. */
   readonly onSearch: (kind: "labels" | "authors") => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { value } = props;
   const m = useMessages();
   const projects = useProjectsInSidebarOrder(props.projects);
@@ -375,7 +374,6 @@ export function PullRequestListFilters(props: {
   readonly filters: ReturnType<typeof usePullRequestListFilters>;
   readonly savedViewsMenu: ReactNode;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { count, more, reset, select, author, selectedLabelCount } = props.filters;
   const gt = useGT();
   const m = useMessages();

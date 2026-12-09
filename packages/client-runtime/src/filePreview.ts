@@ -53,7 +53,7 @@ export async function readFilePreviewBytes(
     throw translatableError(msg("The file could not be loaded. Reconnect and try again."));
   }
   if (signal.aborted) throw translatableError(msg("Preview cancelled."));
-  const limit = FILE_TEXT_PREVIEW_MAX_BYTES + 1;
+  const limit = maxBytes + 1;
   const reader = response.body?.getReader();
   if (!reader)
     throw translatableError(msg("Streaming file previews are unavailable in this runtime."));

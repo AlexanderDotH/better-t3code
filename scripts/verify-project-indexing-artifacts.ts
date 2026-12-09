@@ -95,7 +95,7 @@ const ts = require(fallbackEntry);
 const library = await contained(ts.getDefaultLibFilePath({ target: ts.ScriptTarget.ESNext }));
 const parsed = ts.createSourceFile("fixture.ts", "export function fixture(): number { return 1; }", ts.ScriptTarget.Latest, true);
 if (parsed.parseDiagnostics.length !== 0 || !library) throw new Error("Packaged compatible TypeScript parser failed.");
-const compilerRequire = createRequire(require.resolve("typescript/package.json"));
+const compilerRequire = createRequire(require.resolve("@typescript/typescript-native-runtime/package.json"));
 const compilerManifest = await contained(compilerRequire.resolve("@typescript/typescript-" + process.platform + "-" + process.arch + "/package.json"));
 const nativeCompiler = await contained(NodePath.join(NodePath.dirname(compilerManifest), "lib", process.platform === "win32" ? "tsc.exe" : "tsc"));
 process.stdout.write(JSON.stringify({ grammars, typescriptFallback: ts.version, nativeCompiler: NodePath.relative(root, nativeCompiler) }));

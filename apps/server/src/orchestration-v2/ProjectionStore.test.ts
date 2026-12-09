@@ -7297,7 +7297,11 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           ('subagent:turn-start-commands:delegated', ${threadId}, NULL, 'node', 'codex',
            'app_owned', 'completed', ${nowIso}, '{}'),
           ('subagent:turn-start-commands:running', ${threadId}, NULL, 'node', 'codex',
-           'provider_native', 'running', ${nowIso}, '{}')
+           'provider_native', 'running', ${nowIso}, '{}'),
+          ('subagent:turn-start-commands:interrupted', ${threadId}, NULL, 'node', 'codex',
+           'provider_native', 'interrupted', ${nowIso}, '{}'),
+          ('subagent:turn-start-commands:cancelled', ${threadId}, NULL, 'node', 'codex',
+           'provider_native', 'cancelled', ${nowIso}, '{}')
       `;
         yield* sql`
         INSERT INTO orchestration_v2_projection_context_transfers (

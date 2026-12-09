@@ -12,6 +12,10 @@ import {
   resolveOlderSettledScopes,
   type ThreadListV2ProjectFolders,
 } from "@t3tools/client-runtime/state/thread-list";
+import {
+  resolveOlderProjectMemberKeys,
+  type ProjectActivityGroup,
+} from "@t3tools/client-runtime/state/project-activity";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
 import { useLocale, useMessages } from "gt-react-native";
@@ -191,8 +195,8 @@ export function useThreadListV2(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   /** Groups whose idle projects fold under the Older projects shelf; null leaves it off. */
-  readonly olderProjectGroups: ReadonlyArray<ProjectActivityGroup> | null;
-  readonly olderProjectsExpanded: boolean;
+  readonly olderProjectGroups?: ReadonlyArray<ProjectActivityGroup> | null;
+  readonly olderProjectsExpanded?: boolean;
   readonly selectedThreadKey: string | null;
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
@@ -287,7 +291,7 @@ export function useThreadListV2(input: {
   ]);
   // Serialized so the minute clock rebuilds the layout only when a project changes shelves.
   const olderProjectEntries = useMemo(() => {
-    if (input.olderProjectGroups === null) return "";
+    if (input.olderProjectGroups == null) return "";
     const olderMembers = resolveOlderProjectMemberKeys({
       groups: input.olderProjectGroups,
       threads,
@@ -440,6 +444,9 @@ export function useThreadListV2(input: {
       items: layout.items,
       pendingTasks,
       projectFolders: layout.projectFolders,
+      olderProjectCount: layout.olderProjectCount,
+      olderProjectsExpanded: input.olderProjectsExpanded,
+      olderProjectsShelfHeaderIndex: layout.olderProjectsShelfHeaderIndex,
       workingCount: layout.workingCount,
       workingShelfExpanded: input.workingShelfExpanded,
       workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
@@ -462,6 +469,7 @@ export function useThreadListV2(input: {
   }, [
     layout,
     pendingTasks,
+    input.olderProjectsExpanded,
     input.workingShelfExpanded,
     input.snoozedShelfExpanded,
     input.settledShelfExpanded,

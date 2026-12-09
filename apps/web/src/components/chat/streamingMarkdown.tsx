@@ -296,7 +296,12 @@ function StreamingTextRun({
         if (isKnownSkillToken(groupText, skills)) {
           return (
             <React.Fragment key={groupKey}>
-              {renderSkillInlineMarkdownChildren(groupText, skills, threadRef, threadRef?.environmentId ?? null)}
+              {renderSkillInlineMarkdownChildren(
+                groupText,
+                skills,
+                threadRef,
+                threadRef?.environmentId ?? null,
+              )}
             </React.Fragment>
           );
         }

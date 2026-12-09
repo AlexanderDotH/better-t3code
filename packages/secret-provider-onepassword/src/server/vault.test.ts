@@ -45,7 +45,9 @@ function fakeOp(answer: (invocation: Invocation) => OpResult) {
           if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
           const invocation = {
             command: command.command,
-            args: command.args,
+            args: command.args.map((word) =>
+              typeof word === "string" ? word : Redacted.value(word),
+            ),
             shell: command.options.shell,
             stdin: command.options.stdin,
           };
@@ -61,12 +63,14 @@ function fakeOp(answer: (invocation: Invocation) => OpResult) {
               }),
             );
           }
+          const exitCode = result.hang
+            ? Effect.never
+            : Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0));
           return Effect.succeed(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
-              exitCode: result.hang
-                ? Effect.never
-                : Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0)),
+              exitCode,
+              exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),

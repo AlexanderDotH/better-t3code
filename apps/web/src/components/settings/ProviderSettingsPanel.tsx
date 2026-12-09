@@ -20,6 +20,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   defaultInstanceIdForDriver,
+  disallowedProviderMessage,
+  isManagedDriverAllowed,
   type EnvironmentId,
   type AcpRegistryUrlAuthAction,
   PROVIDER_DISPLAY_NAMES,
@@ -47,7 +49,6 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { deriveProviderSubscriptionPresentation } from "./ProviderSubscriptionAuth";
 import { ProviderSubscriptionAuthBridge } from "./ProviderSubscriptionAuthBridge";
 import { partitionBetterT3ProviderRows } from "./BetterT3SettingsPanel.logic";
@@ -94,6 +95,8 @@ import {
 } from "../ProviderUpdateLaunchNotification.logic";
 import { ProviderUpdatesAction } from "../ProviderUpdatesAction";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
+import { ManagedControl } from "../ManagedPolicy";
 import {
   Empty,
   EmptyContent,
@@ -144,6 +147,7 @@ import {
   providerInstanceFieldsDropped,
   type ProviderEnvironmentAccess,
   type ProviderOperateAccess,
+  resolveProviderAuthFlow,
   resolveRemoteOperateAccess,
   resolveSelectedProviderEnvironmentId,
 } from "./ProviderSettingsPanel.logic";
@@ -387,6 +391,20 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
     .toSorted((left, right) =>
       compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId),
     )[0]?.environmentId;
+  const cursorSearchTarget = searchTargetId === searchableSetting("cursor-keychain-usage").id;
+  const cursorSearchEnvironmentId = cursorSearchTarget
+    ? options
+        .filter(
+          (environment) =>
+            isProviderSettingsEnvironmentAvailable({
+              connectionPhase: environment.connection.phase,
+              hasServerConfig: environment.serverConfig !== null,
+            }) && environment.serverConfig?.environment.platform?.os === "darwin",
+        )
+        .toSorted((left, right) =>
+          compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId),
+        )[0]?.environmentId
+    : undefined;
   let searchRedirectEnvironmentId: EnvironmentId | undefined;
   {
     if (
@@ -397,6 +415,14 @@ function ProviderSettingsPanelContent(target: ProviderSettingsTarget) {
       searchableEnvironmentId !== undefined
     ) {
       searchRedirectEnvironmentId = searchableEnvironmentId;
+    }
+    if (
+      !target.scoped &&
+      cursorSearchTarget &&
+      (!selectedEnvironmentCanRenderSettings ||
+        selectedEnvironment?.serverConfig?.environment.platform?.os !== "darwin")
+    ) {
+      searchRedirectEnvironmentId = cursorSearchEnvironmentId;
     }
   }
   if (
@@ -594,6 +620,7 @@ export function EnvironmentProviderSettings({
 }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
+  const messages = useMessages();
   const registry = useContext(RegistryContext);
   const settings = useEnvironmentSettings(environmentId);
   const managedPolicy = useManagedPolicy(environmentId);
@@ -616,6 +643,45 @@ export function EnvironmentProviderSettings({
   const refreshServerProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "update Cursor account usage",
+  });
+  const cursorKeychainAvailable = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.environment.platform?.os === "darwin",
+  );
+  const cursorKeychainManagedReason = isManagedDriverAllowed(
+    managedPolicy,
+    ProviderDriverKind.make("cursor"),
+  )
+    ? undefined
+    : disallowedProviderMessage(managedPolicy?.organization, "Cursor");
+  const [savingCursorKeychain, setSavingCursorKeychain] = useState(false);
+  const setCursorKeychainUsage = async (enabled: boolean) => {
+    if (
+      readOnly ||
+      savingCursorKeychain ||
+      !cursorKeychainAvailable ||
+      cursorKeychainManagedReason !== undefined ||
+      !readEnvironmentScope(environmentId, AuthSettingsWriteScope) ||
+      !readEnvironmentScope(environmentId, AuthProvidersManageScope)
+    )
+      return;
+    setSavingCursorKeychain(true);
+    try {
+      const result = await updateServerSettings({
+        environmentId,
+        input: { patch: { cursorKeychainUsageEnabled: enabled } },
+      });
+      if (
+        result._tag === "Success" &&
+        readEnvironmentScope(environmentId, AuthOrchestrationReadScope)
+      )
+        await refreshServerProviders({ environmentId, input: {} });
+    } finally {
+      setSavingCursorKeychain(false);
+    }
+  };
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
     reportFailure: false,
   });
@@ -848,17 +914,20 @@ export function EnvironmentProviderSettings({
     (provider) => provider.instanceId === selectedRow?.instanceId,
   );
   const subscriptionPresentation = selectedProvider
-    ? deriveProviderSubscriptionPresentation({
-        providerName:
-          selectedProvider.displayName ??
-          PROVIDER_DISPLAY_NAMES[selectedProvider.driver] ??
-          selectedProvider.driver,
-        auth: selectedProvider.auth,
-        ...(selectedProvider.message === undefined ? {} : { message: selectedProvider.message }),
-        ...(selectedProvider.rateLimit === undefined
-          ? {}
-          : { rateLimit: selectedProvider.rateLimit }),
-      })
+    ? deriveProviderSubscriptionPresentation(
+        {
+          providerName:
+            selectedProvider.displayName ??
+            PROVIDER_DISPLAY_NAMES[selectedProvider.driver] ??
+            selectedProvider.driver,
+          auth: selectedProvider.auth,
+          ...(selectedProvider.message === undefined ? {} : { message: selectedProvider.message }),
+          ...(selectedProvider.rateLimit === undefined
+            ? {}
+            : { rateLimit: selectedProvider.rateLimit }),
+        },
+        messages,
+      )
     : null;
 
   const persistInstance = async (
@@ -1160,7 +1229,13 @@ export function EnvironmentProviderSettings({
               className="@min-[48rem]/providers:min-h-0 @min-[48rem]/providers:flex-1"
             >
               <div className="divide-y divide-border/50">
-                {rows.map((row) => renderProviderInstance(row, "list"))}
+                {providerGroups.core.map((row) => renderProviderInstance(row, "list"))}
+                {providerGroups.additional.length > 0 ? (
+                  <h3 className="px-3 py-2 text-xs font-medium text-muted-foreground">
+                    <T>Additional providers</T>
+                  </h3>
+                ) : null}
+                {providerGroups.additional.map((row) => renderProviderInstance(row, "list"))}
                 {canAddProvider ? (
                   <button
                     type="button"
@@ -1182,7 +1257,7 @@ export function EnvironmentProviderSettings({
                 <div className="space-y-6 py-4">
                   {subscriptionPresentation ? (
                     <SettingsRow
-                      title="Authentication"
+                      title={gt`Authentication`}
                       control={
                         <ProviderSubscriptionAuthBridge
                           environmentId={environmentId}
@@ -1228,6 +1303,28 @@ export function EnvironmentProviderSettings({
       ) : null}
 
       <SettingsSection title={gt`Advanced`}>
+        {cursorKeychainAvailable ? (
+          <SettingsRow
+            {...searchableSetting("cursor-keychain-usage")}
+            description={gt`When usage access is enabled, use an already accessible legacy Cursor CLI login as a fallback to show account history and limits. Password dialogs are never opened.`}
+            control={
+              <ManagedControl reason={cursorKeychainManagedReason}>
+                <Switch
+                  aria-label={gt`Cursor account usage`}
+                  checked={settings.cursorKeychainUsageEnabled}
+                  disabled={
+                    readOnly ||
+                    !canWriteSettings ||
+                    !canManageProviderAuth ||
+                    savingCursorKeychain ||
+                    cursorKeychainManagedReason !== undefined
+                  }
+                  onCheckedChange={(enabled) => void setCursorKeychainUsage(enabled)}
+                />
+              </ManagedControl>
+            }
+          />
+        ) : null}
         <SettingsRow
           id={searchableSetting("provider-health-check-interval").id}
           title={

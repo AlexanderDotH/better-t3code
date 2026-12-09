@@ -277,7 +277,6 @@ function FileFilterMenu({ filter }: { readonly filter: ChangedFiles["filter"] })
 }
 
 function NoVisibleFiles({ files }: { readonly files: ChangedFiles }) {
-  const translator = useMobileInterfaceTranslator();
   const { diff, filter, parsed } = files;
   const gt = useGT();
   if (parsed.kind === "files" && parsed.files.length === 0 && filter.hiddenViewedCount > 0) {
@@ -310,7 +309,6 @@ function NoVisibleFiles({ files }: { readonly files: ChangedFiles }) {
 }
 
 function FilesFooter({ files }: { readonly files: ChangedFiles }) {
-  const translator = useMobileInterfaceTranslator();
   const { diff, viewed, parsed } = files;
   const gt = useGT();
   return (
@@ -364,7 +362,6 @@ function ChangeBreakdownLine(props: {
  * so the section supplies its header, rows, and footer instead of rendering a list of its own.
  */
 export function usePullRequestFilesSection(params: PullRequestParams) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -491,7 +488,6 @@ function DirectoryRow(props: {
 
 /** The `PullRequestFiles` sheet: a changed-file picker presented over a file diff. */
 export function PullRequestFilesSheet({ route }: StaticScreenProps<PullRequestDiffParams>) {
-  const translator = useMobileInterfaceTranslator();
   const params = route.params;
   const navigation = useNavigation();
   const gt = useGT();

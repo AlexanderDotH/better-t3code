@@ -1,3 +1,4 @@
+import { useSetProjectsHidden } from "../../state/hidden-projects";
 import { errorDisplayMessage, type MarkedText } from "@t3tools/client-runtime/errors";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
@@ -119,7 +120,6 @@ import {
   setComposerDraftText,
   waitForComposerDraftsLoaded,
 } from "../../state/use-composer-drafts";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 interface EnvironmentOption {
   readonly environmentId: EnvironmentId;
@@ -546,7 +546,6 @@ function useSelectedEnvironment(requestedEnvironmentId: EnvironmentId | null): {
 }
 
 function EmptyEnvironmentState() {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const gt = useGT();
 
@@ -626,7 +625,6 @@ function SourceControlRow(props: {
 }
 
 export function AddProjectSourceScreen(props: { readonly environmentId?: string | string[] }) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const { environmentOptions, selectedEnvironment, setSelectedEnvironmentId } =
     useSelectedEnvironment(stringParam(props.environmentId) as EnvironmentId | null);
@@ -873,7 +871,7 @@ function useOpenExistingProject(environment: EnvironmentOption | null) {
       return false;
     }
     const prompt = clone?.prompt;
-    // Adding an archived project's folder again brings the project back.
+    setProjectsHidden([{ environmentId: existing.environmentId, projectId: existing.id }], false);
     const unarchived =
       existing.archivedAt == null ||
       (
@@ -989,7 +987,6 @@ export function AddProjectRepositoryScreen(props: {
   readonly environmentId?: string | string[];
   readonly source?: string | string[];
 }) {
-  const translator = useMobileInterfaceTranslator();
   const lookupRepositoryQuery = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -1234,7 +1231,6 @@ function FolderBrowser(props: {
 }
 
 export function AddProjectNewScreen(props: { readonly environmentId?: string | string[] }) {
-  const translator = useMobileInterfaceTranslator();
   const openNewTaskDraft = useOpenNewTaskDraft();
   const navigation = useNavigation();
   const environmentOptions = useEnvironmentOptions().filter(
@@ -1641,7 +1637,6 @@ export function AddProjectDestinationScreen(props: {
   readonly prompt?: string | string[];
   readonly handoff?: (ScopedThreadRef & { readonly turnItemId?: TurnItemId }) | undefined;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const openNewTaskDraft = useOpenNewTaskDraft();
   const startHandoff = useAtomCommand(threadHandoffEnvironment.start, { reportFailure: false });
   const [clonedProject, setClonedProject] = useState<ProjectId | null>(null);

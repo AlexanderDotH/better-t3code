@@ -1,3 +1,4 @@
+import { boringMultilineRowsAtom } from "../home/thread-row-preferences";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import type { ThreadGroupRow } from "@t3tools/client-runtime/state/thread-groups";
 import { useAtomValue } from "@effect/atom-react";
@@ -81,7 +82,6 @@ import {
 } from "../../state/pending-new-tasks-model";
 import { useBranches } from "../../state/queries";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import {
   presentThreadLinkedPullRequests,
   resolveThreadPrBadgeAction,
@@ -422,6 +422,19 @@ type ThreadListV2ShelfHeaderProps = {
 const TRIAGE_MENU_ACTION_IDS = new Set(["select", "settle", "snooze", "unsettle", "unsnooze"]);
 
 const SHELF_COPY = {
+  older: {
+    label: msg({ context: "thread list section" })`Older projects`,
+    count: ({ count }: { count: number }) =>
+      msg`${plural(
+        { count },
+        {
+          one: part`${{ count }} older project`,
+          other: part`${{ count }} older projects`,
+        },
+      )}`,
+    collapse: msg("Collapses older projects."),
+    expand: msg("Expands older projects."),
+  },
   working: {
     label: msg({ context: "thread list section" })`Working`,
     count: ({ count }: { count: number }) =>
@@ -518,23 +531,7 @@ export const ThreadListV2SnoozedShelfHeader = memo(function ThreadListV2SnoozedS
 
 export const ThreadListV2OlderProjectsShelfHeader = memo(
   function ThreadListV2OlderProjectsShelfHeader(props: ThreadListV2ShelfHeaderProps) {
-    const translator = useMobileInterfaceTranslator();
-    const label = translator.message("sidebar.olderProjects.label");
-    return (
-      <ThreadListV2Section
-        label={props.expanded ? label : `${label} (${props.count})`}
-        pane={props.pane}
-        disclosure={{
-          expanded: props.expanded,
-          disabled: props.disabled,
-          onToggle: props.onToggle,
-          accessibilityLabel: translator.message("sidebar.olderProjects.count", {
-            count: props.count,
-          }),
-          accessibilityHint: translator.message("sidebar.olderProjects.tooltip"),
-        }}
-      />
-    );
+    return <ThreadListV2ShelfHeader {...props} kind="older" />;
   },
 );
 
@@ -822,7 +819,6 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   readonly activationKey?: string;
   readonly simultaneousSwipeGesture?: ComponentProps<typeof ThreadSwipeable>["simultaneousWith"];
 }) {
-  const translator = useMobileInterfaceTranslator();
   const multiline = useAtomValue(boringMultilineRowsAtom);
   const { pendingTask, onSelectPendingTask, onDeletePendingTask } = props;
   const { width: windowWidth, fontScale } = useWindowDimensions();
@@ -1193,11 +1189,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onToggleMultiSelect,
   } = props;
   const multiline = useAtomValue(boringMultilineRowsAtom);
-  const hasDraft = useAtomValue(threadHasDraftAtom(`${thread.environmentId}:${thread.id}`));
-  const guestSharing = useThreadGuestSharing({
-    environmentId: thread.environmentId,
-    threadId: thread.id,
-  });
   const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
@@ -1236,7 +1227,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const theme = useUniwindTheme();
   const sidebarPane = props.pane === "sidebar";
-  const selected = props.selectionMode ? props.selectionChecked === true : props.selected === true;
+  const selected = selectionMode ? multiSelected : props.selected === true;
   const rowAppearance = getThreadListV2RowAppearance(theme, sidebarPane, selected);
 
   const rawStatus = resolveThreadListV2Status(thread);
@@ -1314,7 +1305,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     ? `${props.outline.heading}, ${threadAccessibilityLabel}`
     : threadAccessibilityLabel;
 
-  const markThreadUnread = useAtomCommand(threadEnvironment.markUnread);
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
   const markThreadUnread = useAtomCommand(threadEnvironment.markUnread, { reportFailure: false });
   const handleAcknowledgeWoke = useCallback(() => {
@@ -1428,17 +1418,14 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
           },
           m,
         );
-  const snoozePresetActions = useMemo<MenuAction[]>(
-    () => [
-      ...snoozePresets.map((preset) => ({
-        id: `snooze:${preset.id}`,
-        title: preset.label,
-        subtitle: preset.whenLabel,
-      })),
-      { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
-    ],
-    [gt, snoozePresets],
-  );
+  const snoozePresetActions: MenuAction[] = (() => [
+    ...snoozePresets.map((preset) => ({
+      id: `snooze:${preset.id}`,
+      title: preset.label,
+      subtitle: preset.whenLabel,
+    })),
+    { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
+  ])();
   const reorderMenuItems = useMemo<MenuAction[]>(
     () =>
       props.reorderSupported === true
@@ -1503,45 +1490,34 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
-  const titleMenuItems = useMemo<MenuAction[]>(
-    () => [
+  const titleMenuItems: MenuAction[] = (() => [
+    {
+      id: "rename",
+      title: gt({ context: "verb, thread action" })`Rename`,
+      image: "square.and.pencil",
+    },
+    ...buildThreadTitleRegenerationMenuItems(
       {
-        id: "rename",
-        title: gt({ context: "verb, thread action" })`Rename`,
-        image: "square.and.pencil",
+        supported: props.titleRegenerationSupported,
+        isRegenerating: isRegeneratingTitle,
       },
-      ...buildThreadTitleRegenerationMenuItems(
-        {
-          supported: props.titleRegenerationSupported,
-          isRegenerating: isRegeneratingTitle,
-        },
-        m,
-      ),
-      ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
-        ? [{ id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" }]
-        : []),
-      ...(canTurnIntoProject
-        ? [
-            {
-              id: "turn-into-project",
-              title: gt`Turn into project`,
-              image: "folder.badge.plus",
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
-            } satisfies MenuAction,
-          ]
-        : []),
-    ],
-    [
-      canTurnIntoProject,
-      gt,
       m,
-      props.titleRegenerationSupported,
-      thread.latestRun,
-      thread.runtime,
-      isRegeneratingTitle,
-    ],
-  );
-  const menuActions = useMemo<MenuAction[]>(() => {
+    ),
+    ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
+      ? [{ id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" }]
+      : []),
+    ...(canTurnIntoProject
+      ? [
+          {
+            id: "turn-into-project",
+            title: gt`Turn into project`,
+            image: "folder.badge.plus",
+            attributes: { disabled: !threadCanArchive(thread.runtime) },
+          } satisfies MenuAction,
+        ]
+      : []),
+  ])();
+  const menuActions: MenuAction[] = (() => {
     const nested = Platform.OS === "ios";
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
       ...action,
@@ -1669,25 +1645,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       },
       m,
     );
-  }, [
-    autoSettleMenuItems,
-    canShareWithGuest,
-    canContinueElsewhere,
-    canMoveWorkspace,
-    onStartMultiSelect,
-    thread.runtime,
-    canUnsettle,
-    pinMenuItems,
-    props.settlementSupported,
-    reorderMenuItems,
-    snoozePresetActions,
-    snoozedRow,
-    gt,
-    m,
-    swipeActions.secondary,
-    thread.branch,
-    titleMenuItems,
-  ]);
+  })();
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
       if (nativeEvent.event === "select") {
@@ -2332,14 +2290,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   if (props.preview || selectionMode || !canSwipe)
     return <View style={rowAppearance.swipeContainerStyle}>{rowContent(() => {})}</View>;
-  if (!canOperateThread)
-    return (
-      <View style={rowAppearance.swipeContainerStyle}>
-        <Menu actions={selectionMenuActions} onPressAction={handleMenuAction} shouldOpenOnLongPress>
-          {rowContent(() => {})}
-        </Menu>
-      </View>
-    );
 
   return (
     <View collapsable={false}>

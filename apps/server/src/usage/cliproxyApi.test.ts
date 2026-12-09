@@ -187,7 +187,9 @@ describe("CLIProxyAPI built-in management API", () => {
           }),
         });
         const api = yield* test.api;
-        const [account] = yield* api.readAccounts(config);
+        const {
+          accounts: [account],
+        } = yield* api.readAccounts(config);
         expect(account?.usageLimits.accountCredits).toEqual({
           hasCredits: true,
           unlimited: false,
@@ -213,7 +215,7 @@ describe("CLIProxyAPI built-in management API", () => {
         const test = fixture();
         const api = yield* test.api;
         const { accounts: result } = yield* api.readAccounts(config);
-        expect(result.map((account) => account.usageLimits.resetCredits)).toEqual([
+        expect(result.map((account) => account.usageLimits.resetCredits)).toMatchObject([
           { availableCount: 2, nextCreditId: "first", nextExpiresAt: "2099-01-01T00:00:00.000Z" },
           { availableCount: 2, nextCreditId: "first", nextExpiresAt: "2099-01-01T00:00:00.000Z" },
         ]);

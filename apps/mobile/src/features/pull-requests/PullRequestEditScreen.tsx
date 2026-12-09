@@ -33,7 +33,6 @@ export type PullRequestEditParams = PullRequestParams &
   );
 
 export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEditParams>) {
-  const translator = useMobileInterfaceTranslator();
   const params = route.params;
   const navigation = useNavigation();
   const target = pullRequestTarget(params);

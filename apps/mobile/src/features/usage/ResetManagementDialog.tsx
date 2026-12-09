@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { serverEnvironment } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -29,6 +30,7 @@ import { ResetCredits } from "./UsageLimitsSection";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 function RecommendationGauge({ recommendation }: { readonly recommendation: ResetRecommendation }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const low = StyleSheet.flatten(useResolveClassNames("text-primary-text"))?.color;
   const warning = StyleSheet.flatten(useResolveClassNames("text-warning-foreground"))?.color;
@@ -102,7 +104,7 @@ function RecommendationGauge({ recommendation }: { readonly recommendation: Rese
       </Text>
       <Text className="text-center text-sm text-foreground-muted">{recommendation.reason}</Text>
       <Text className="mt-1 text-center text-xs text-foreground-muted">
-        0 = keep your reset · 100 = strongest reason to reset
+        {gt`0 = keep your reset · 100 = strongest reason to reset`}
       </Text>
     </View>
   );
@@ -119,6 +121,7 @@ function CreditRow({
   readonly credit: ServerProviderResetCredit;
   readonly history?: boolean;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   return (
     <View className="gap-1 rounded-2xl bg-card p-3">
@@ -138,19 +141,19 @@ function CreditRow({
       {history ? (
         <Text className="text-xs text-foreground-muted">
           {credit.redeemedAt
-            ? `Used ${timestamp(credit.redeemedAt)}`
+            ? gt`Used ${{ date: timestamp(credit.redeemedAt) }}`
             : translator.message("mobile.ui.redemptionDateNotReported")}
         </Text>
       ) : (
         <>
           {credit.grantedAt ? (
             <Text className="text-xs text-foreground-muted">
-              Granted {timestamp(credit.grantedAt)}
+              {gt`Granted ${{ date: timestamp(credit.grantedAt) }}`}
             </Text>
           ) : null}
           <Text className="text-xs text-foreground-muted">
             {credit.expiresAt
-              ? `Expires ${timestamp(credit.expiresAt)}`
+              ? gt`Expires ${{ date: timestamp(credit.expiresAt) }}`
               : translator.message("mobile.ui.expiryNotReported")}
           </Text>
         </>
@@ -168,6 +171,7 @@ function AccountDetails({
   readonly environmentId: EnvironmentId;
   readonly now: number;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { limits } = account;
   const available = availableResetCredits(limits, now);
@@ -207,7 +211,7 @@ function AccountDetails({
         ) : (
           <Text className="text-sm text-foreground-muted">
             {limits.resetCredits
-              ? `${limits.resetCredits.availableCount} resets available`
+              ? gt`${{ count: limits.resetCredits.availableCount }} resets available`
               : translator.message("mobile.ui.resetAvailabilityHasNotBeenReported")}
           </Text>
         )}
@@ -217,8 +221,7 @@ function AccountDetails({
         {limits.resetCredits?.availableCount &&
         available.length < limits.resetCredits.availableCount ? (
           <Text className="text-xs text-foreground-muted">
-            The account reports {limits.resetCredits.availableCount} resets; details are available
-            for {available.length}.
+            {gt`The account reports ${{ count: limits.resetCredits.availableCount }} resets; details are available for ${{ available: available.length }}.`}
           </Text>
         ) : null}
       </View>
@@ -232,7 +235,7 @@ function AccountDetails({
               <View className="flex-row justify-between gap-3">
                 <Text className="text-sm text-foreground">{usageWindowLabel(window)}</Text>
                 <Text className="text-sm tabular-nums text-foreground">
-                  {Math.round(window.usedPercent)}% used
+                  {gt`${{ percent: Math.round(window.usedPercent) }}% used`}
                 </Text>
               </View>
               <View className="h-1.5 overflow-hidden rounded-full bg-subtle-strong">
@@ -269,8 +272,7 @@ function AccountDetails({
         </Text>
       </View>
       <Text className="text-xs text-foreground-muted">
-        Account data checked {timestamp(limits.checkedAt)}. The gauge is a recommendation based on
-        quota usage and reset times.
+        {gt`Account data checked ${{ date: timestamp(limits.checkedAt) }}. The gauge is a recommendation based on quota usage and reset times.`}
       </Text>
     </View>
   );

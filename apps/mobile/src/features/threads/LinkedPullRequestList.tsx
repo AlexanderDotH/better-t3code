@@ -33,7 +33,6 @@ import {
   pullRequestConflict,
   pullRequestStatus,
 } from "../pull-requests/pullRequestStatus";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 const NO_LINKS: ReadonlyArray<ThreadPullRequestLink> = [];
 

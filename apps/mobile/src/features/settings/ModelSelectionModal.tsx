@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
 import {
   createModelSelection,
   buildProviderOptionSelectionsFromDescriptors,
@@ -37,8 +39,9 @@ import { updateSettingsModelOption } from "./mobile-model-settings";
 export function modelSelectionLabel(
   config: ServerConfig,
   selection: ModelSelection | null,
+  resolve: MessageResolver = m,
 ): string {
-  if (selection === null) return "Default text model";
+  if (selection === null) return resolve(msg("Default text model"));
   const provider = config.providers.find(
     (candidate) => candidate.instanceId === selection.instanceId,
   );

@@ -9,7 +9,6 @@ import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ComposerBanner, type ComposerBannerVariant } from "./ComposerBanner";
 import { observeResize } from "~/lib/observeResize";
-import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 /**
  * Where a notice sits in the stack. The machine comes first, then what needs you; the
@@ -190,6 +189,63 @@ function NoticeCard({
   readonly onRestore?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  if (compact) {
+    return (
+      <ComposerBanner.Root
+        role={item.variant === "error" || item.variant === "warning" ? "alert" : undefined}
+        variant={item.variant}
+        detached={detached}
+        density="compact"
+        data-chat-composer-collapsed-controls="true"
+        data-composer-banner-compact="true"
+        {...(item.className ? { className: item.className } : {})}
+      >
+        <div className="flex min-w-0 items-center gap-1">
+          <ComposerBanner.Row
+            render={
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label={
+                  typeof item.title === "string"
+                    ? gt`Expand composer: ${{ title: item.title }}`
+                    : gt`Expand composer`
+                }
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={onRestore}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  onRestore?.();
+                }}
+              />
+            }
+          >
+            <ComposerBanner.Icon>{item.icon}</ComposerBanner.Icon>
+            <ComposerBanner.Content className="whitespace-nowrap">
+              {item.compactContent ?? (
+                <span inert className="pointer-events-none flex min-w-0 flex-1 items-center gap-2">
+                  <span className="min-w-0 truncate font-medium">{item.title}</span>
+                  {item.description ? (
+                    <span className="min-w-0 flex-1 truncate text-muted-foreground @max-[400px]:hidden">
+                      {item.description}
+                    </span>
+                  ) : null}
+                </span>
+              )}
+            </ComposerBanner.Content>
+          </ComposerBanner.Row>
+          {item.onDismiss ? (
+            <ComposerBanner.Dismiss
+              aria-label={item.dismissLabel ?? gt`Dismiss warning`}
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={item.onDismiss}
+            />
+          ) : null}
+        </div>
+      </ComposerBanner.Root>
+    );
+  }
   return (
     <ComposerBanner.Root
       role={item.variant === "error" || item.variant === "warning" ? "alert" : undefined}

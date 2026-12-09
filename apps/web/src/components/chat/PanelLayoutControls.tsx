@@ -44,7 +44,7 @@ export interface PanelLayoutControlsProps {
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
-  onToggleWindowExpansion: () => void;
+  onToggleWindowExpansion?: (() => void) | undefined;
   windowExpansionAvailable?: boolean;
   windowExpanded?: boolean;
   windowExpansionPreparing?: boolean;
@@ -86,8 +86,12 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           ? gt`Close right panel and restore window size`
           : gt`Restore window size`
         : rightPanelOpen
-          ? gt`Expand window to the ${{ direction: windowExpansionDirection }}`
-          : gt`Open right panel and expand window to the ${{ direction: windowExpansionDirection }}`;
+          ? windowExpansionDirection === "left"
+            ? gt`Expand window to the left`
+            : gt`Expand window to the right`
+          : windowExpansionDirection === "left"
+            ? gt`Open right panel and expand window to the left`
+            : gt`Open right panel and expand window to the right`;
   const closeFromPanelByPointer = useRef(false);
   const threadPanelToggle = (
     <Toggle
@@ -190,7 +194,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
-      {windowExpansionAvailable ? (
+      {windowExpansionAvailable && onToggleWindowExpansion ? (
         <Tooltip>
           <TooltipTrigger render={<span className="flex shrink-0" />}>
             <Toggle
@@ -211,7 +215,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             </Toggle>
           </TooltipTrigger>
           <TooltipPopup side="bottom">
-            {windowExpansionPreparing ? "Resizing window…" : windowExpansionLabel}
+            {windowExpansionPreparing ? gt`Resizing window…` : windowExpansionLabel}
           </TooltipPopup>
         </Tooltip>
       ) : null}
@@ -307,6 +311,20 @@ export function WorkspaceTitlebarControls(props: {
     );
     return () => animation.cancel();
   }, [rightPanelOpen, maximized]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the fixed controls' measured width so the chat header keeps its own actions clear of them
+  useLayoutEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const root = document.documentElement;
+    const publish = () =>
+      root.style.setProperty("--workspace-titlebar-controls-width", `${controls.offsetWidth}px`);
+    publish();
+    const stopObserving = observeResize(controls, publish);
+    return () => {
+      stopObserving();
+      root.style.removeProperty("--workspace-titlebar-controls-width");
+    };
+  }, []);
 
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   return (

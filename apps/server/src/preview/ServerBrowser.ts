@@ -292,6 +292,7 @@ export class ServerBrowserTabNotFoundError extends Schema.TaggedError<ServerBrow
 }
 
 const isTabNotFound = Schema.is(ServerBrowserTabNotFoundError);
+const isOperationError = Schema.is(ServerBrowserPage.ServerBrowserOperationError);
 const isHostSetupError = Schema.is(
   Schema.Union([
     PreviewBrowserHost.PreviewBrowserSandboxError,
@@ -3431,8 +3432,7 @@ const make = Effect.gen(function* () {
       catch: (cause) =>
         new PreviewAutomationBroker.PreviewSecretFillError({
           reason:
-            cause instanceof ServerBrowserPage.ServerBrowserOperationError &&
-            cause.tag === "PreviewAutomationTargetNotEditableError"
+            isOperationError(cause) && cause.tag === "PreviewAutomationTargetNotEditableError"
               ? "target_rejected"
               : "failed",
         }),

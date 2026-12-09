@@ -3,7 +3,6 @@ import type {
   GitStackedAction,
   VcsStatusResult,
 } from "@t3tools/contracts";
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
 import { mFallback, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";

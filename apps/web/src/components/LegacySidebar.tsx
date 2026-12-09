@@ -1,3 +1,5 @@
+import { msg, useGT } from "gt-react";
+import { m } from "../i18n/messages";
 import { cn } from "~/lib/utils";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
@@ -69,6 +71,10 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
 import { resolveProjectThreadSections } from "@t3tools/client-runtime/project-thread-preview";
+import {
+  isShownUnderParent,
+  resolveListedAncestorThreadRef,
+} from "@t3tools/client-runtime/state/threads";
 import { resolveThreadSidebarLifecycle } from "@t3tools/client-runtime/state/thread-settled";
 import {
   isAtomCommandInterrupted,
@@ -93,6 +99,8 @@ import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import {
   readThreadShell,
   useAllEnvironmentShellsBootstrapped,
+  useDelegatedUnderParent,
+  useHiddenThreadKeys,
   useProjects,
   useServerConfigs,
   useThreadShells,
@@ -112,13 +120,11 @@ import {
 import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
-  shouldShowThreadJumpHintsForModifiers,
   threadJumpCommandForIndex,
   threadJumpIndexFromCommand,
   threadTraversalDirectionFromCommand,
 } from "../keybindings";
 import { isModelPickerOpen } from "../modelPickerVisibility";
-import { useShortcutModifierState } from "../shortcutModifierState";
 import { ensureLocalApi, readLocalApi } from "../localApi";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -183,8 +189,6 @@ import {
   resolveLegacySidebarProjectThreadIds,
   resolveAdjacentThreadId,
   isContextMenuPointerDown,
-  isSidebarHiddenThread,
-  resolveSidebarRowThreadId,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
   resolveProjectHeaderClickAction,
@@ -266,7 +270,8 @@ function localizedThreadStatusLabel(
     "Guest Request": "sidebar.status.awaitingInput",
     Waiting: "sidebar.status.monitoring",
   } as const;
-  return translator.message(messageId[status.label]);
+  const key = messageId[status.label as keyof typeof messageId];
+  return key === undefined ? status.label : translator.message(key);
 }
 function LocalizedThreadStatusLabel(props: {
   readonly status: ThreadStatusPill;
@@ -443,6 +448,7 @@ interface SidebarThreadRowProps {
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }
 const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
+  const gt = useGT();
   const {
     orderedProjectThreadKeys,
     isActive,
@@ -819,7 +825,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               onPointerDown={(event) => event.stopPropagation()}
               onClick={handlePrClick}
               className="text-muted-foreground"
-              aria-label={`PR #${currentLinkedPr.number}, status pending`}
+              aria-label={gt`PR #${{ number: currentLinkedPr.number }}, status pending`}
             >
               <PullRequestGlyph.pullRequest className="size-3" />
             </a>
@@ -1426,7 +1432,6 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   const rangeSelectTo = useThreadSelectionStore((state) => state.rangeSelectTo);
   const clearSelection = useThreadSelectionStore((state) => state.clearSelection);
   const removeFromSelection = useThreadSelectionStore((state) => state.removeFromSelection);
-  const setSelectionAnchor = useThreadSelectionStore((state) => state.setAnchor);
   const { copyToClipboard: copyThreadIdToClipboard } = useCopyToClipboard<{
     threadId: ThreadId;
   }>({
@@ -1470,8 +1475,16 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     },
   });
   const openPrLink = useOpenPrLink();
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const hiddenThreadKeys = useHiddenThreadKeys();
   const sidebarThreads = useThreadShellsForProjectRefs(project.memberProjectRefs).filter(
-    (thread) => !isSidebarHiddenThread(thread),
+    (thread) => {
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      return (
+        !isShownUnderParent(ref, thread.lineage, delegatedUnderParent) &&
+        !hiddenThreadKeys.has(scopedThreadKey(ref))
+      );
+    },
   );
   const sidebarThreadByKey = new Map(
     sidebarThreads.map(
@@ -1985,7 +1998,6 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
-    setSelectionAnchor(scopedThreadKey(threadRef));
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -2023,12 +2035,12 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     const currentSelectionCount = useThreadSelectionStore.getState().selectedThreadKeys.size;
     if (isModClick) {
       event.preventDefault();
-      toggleThreadSelection(threadKey);
+      toggleThreadSelection(threadKey, activeRouteThreadKey);
       return;
     }
     if (isShiftClick) {
       event.preventDefault();
-      rangeSelectTo(threadKey, orderedProjectThreadKeys);
+      rangeSelectTo(threadKey, orderedProjectThreadKeys, activeRouteThreadKey);
       return;
     }
     // Ignore the trailing click of a plain double-click so it doesn't navigate
@@ -2040,7 +2052,6 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     if (currentSelectionCount > 0) {
       clearSelection();
     }
-    setSelectionAnchor(threadKey);
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -2149,8 +2160,9 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Failed to delete threads",
-          description: firstError instanceof Error ? firstError.message : "An error occurred.",
+          title: m(msg("Failed to delete threads")),
+          description:
+            firstError instanceof Error ? firstError.message : m(msg("An error occurred.")),
         }),
       );
     }
@@ -3454,7 +3466,15 @@ export default function LegacySidebar() {
   const translator = useInterfaceTranslator();
   const projects = useProjects();
   const allSidebarThreads = useThreadShells();
-  const sidebarThreads = allSidebarThreads.filter((thread) => !isSidebarHiddenThread(thread));
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const hiddenThreadKeys = useHiddenThreadKeys();
+  const sidebarThreads = allSidebarThreads.filter((thread) => {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    return (
+      !isShownUnderParent(ref, thread.lineage, delegatedUnderParent) &&
+      !hiddenThreadKeys.has(scopedThreadKey(ref))
+    );
+  });
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const projectOrder = useUiStateStore((store) => store.projectOrder);
@@ -3505,16 +3525,7 @@ export default function LegacySidebar() {
   const routeDraftId = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const routeThreadRef = resolveActiveThreadRouteRef(routeTarget, routeDraftThread);
   const routeThreadKey = routeThreadRef
-    ? scopedThreadKey(
-        scopeThreadRef(
-          routeThreadRef.environmentId,
-          resolveSidebarRowThreadId(
-            routeThreadRef.threadId,
-            routeThreadRef.environmentId,
-            allSidebarThreads,
-          ),
-        ),
-      )
+    ? scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, allSidebarThreads))
     : null;
   const routeTerminalOpen = useTerminalUiStateStore((state) =>
     routeThreadRef
@@ -3552,10 +3563,12 @@ export default function LegacySidebar() {
   const desktopUpdateState = useDesktopUpdateState();
   const [desktopUpdateActionPending, setDesktopUpdateActionPending] = useState(false);
   const clearSelection = useThreadSelectionStore((s) => s.clearSelection);
-  const setSelectionAnchor = useThreadSelectionStore((s) => s.setAnchor);
   const platform = navigator.platform;
-  const shortcutModifiers = useShortcutModifierState();
-  const terminalFocused = React.useSyncExternalStore(subscribeToTerminalFocusChanges, isTerminalFocused, () => false);
+  const terminalFocused = React.useSyncExternalStore(
+    subscribeToTerminalFocusChanges,
+    isTerminalFocused,
+    () => false,
+  );
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentLabelById = new Map(
@@ -3682,7 +3695,6 @@ export default function LegacySidebar() {
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
-    setSelectionAnchor(scopedThreadKey(threadRef));
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -3921,15 +3933,7 @@ export default function LegacySidebar() {
     terminalOpen: sidebarShortcutContext.terminalOpen,
     threadJumpCommandByKey,
   });
-  const shouldShowThreadJumpHintsNow = shouldShowThreadJumpHintsForModifiers(
-    shortcutModifiers,
-    keybindings,
-    {
-      platform,
-      context: sidebarShortcutContext,
-    },
-  );
-  const showThreadJumpHints = useThreadJumpHintsVisible(shouldShowThreadJumpHintsNow);
+  const showThreadJumpHints = useThreadJumpHintsVisible(keybindings, routeThreadRef);
   const visibleThreadJumpLabelByKey = showThreadJumpHints
     ? threadJumpLabelByKey
     : EMPTY_THREAD_JUMP_LABELS;

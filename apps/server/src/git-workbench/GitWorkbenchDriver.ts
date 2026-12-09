@@ -5,13 +5,13 @@ import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";
 import { isPrivateProjectPath } from "../projectIndexing/privacy/WorkspacePrivacy.ts";
-import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import type {
@@ -76,32 +76,43 @@ export function makeRegisteredGitWorkspace(registeredCwd: string): RegisteredGit
   });
 }
 
-class GitWorkbenchInvalidPathError extends Data.TaggedError("GitWorkbenchInvalidPathError")<{
-  readonly path: string;
-  readonly reason: string;
-}> {}
+class GitWorkbenchInvalidPathError extends Schema.TaggedError<GitWorkbenchInvalidPathError>()(
+  "GitWorkbenchInvalidPathError",
+  {
+    path: Schema.String,
+    reason: Schema.String,
+  },
+) {}
 
-class GitWorkbenchNotRepositoryError extends Data.TaggedError("GitWorkbenchNotRepositoryError")<{
-  readonly cwd: string;
-}> {}
+class GitWorkbenchNotRepositoryError extends Schema.TaggedError<GitWorkbenchNotRepositoryError>()(
+  "GitWorkbenchNotRepositoryError",
+  { cwd: Schema.String },
+) {}
 
-export class GitWorkbenchStaleStateError extends Data.TaggedError("GitWorkbenchStaleStateError")<{
-  readonly expectedStateToken: string;
-  readonly actualStateToken: string;
-  readonly reason: "repository_changed" | "patch_changed";
-}> {}
+export class GitWorkbenchStaleStateError extends Schema.TaggedError<GitWorkbenchStaleStateError>()(
+  "GitWorkbenchStaleStateError",
+  {
+    expectedStateToken: Schema.String,
+    actualStateToken: Schema.String,
+    reason: Schema.Literals(["repository_changed", "patch_changed"]),
+  },
+) {}
 
-export class GitChangeSelectionRestrictedError extends Data.TaggedError(
+export class GitChangeSelectionRestrictedError extends Schema.TaggedError<GitChangeSelectionRestrictedError>()(
   "GitChangeSelectionRestrictedError",
-)<{
-  readonly path: string;
-  readonly restriction:
-    | "unsupported_selection"
-    | "binary_selection"
-    | "conflicted_selection"
-    | "destructive_confirmation_required";
-  readonly reason: string;
-}> {}
+  {
+    path: Schema.String,
+    restriction: Schema.Literals([
+      "unsupported_selection",
+      "binary_selection",
+      "conflicted_selection",
+      "destructive_confirmation_required",
+    ]),
+    reason: Schema.String,
+  },
+) {}
+
+const isGitChangeSelectionInvalidError = Schema.is(GitChangeSelectionInvalidError);
 
 export type GitWorkbenchDriverDomainError =
   | GitWorkbenchInvalidPathError
@@ -1171,10 +1182,9 @@ export const make = Effect.gen(function* () {
           new GitChangeSelectionRestrictedError({
             path,
             restriction: "unsupported_selection",
-            reason:
-              cause instanceof GitChangeSelectionInvalidError
-                ? cause.message
-                : "The selected patch could not be regenerated.",
+            reason: isGitChangeSelectionInvalidError(cause)
+              ? cause.message
+              : "The selected patch could not be regenerated.",
           }),
       });
       yield* runPartialAction({ ...input, path }, patch);

@@ -2479,8 +2479,11 @@ function ChatMarkdown({
     >
       <ChatMarkdownRendererContext value={componentState}>
         {motionBlocks.map((block, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
-          <StreamingTextRenderContext key={index} value={block.frames.length ? block.context : null}>
+          <StreamingTextRenderContext
+            // oxlint-disable-next-line react/no-array-index-key -- streamed blocks only change at the end
+            key={index}
+            value={block.frames.length ? block.context : null}
+          >
             <MarkdownBlockOffsetContext value={block.start}>
               <MarkdownSource
                 text={block.source}

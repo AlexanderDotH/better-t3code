@@ -5,7 +5,6 @@ import type { ServerProvider } from "@t3tools/contracts";
 import { CircleCheckIcon, DownloadIcon, TriangleAlertIcon, XIcon } from "lucide-react";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useState, type CSSProperties } from "react";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 
 import { primaryServerProvidersAtom } from "../../state/server";
 import {

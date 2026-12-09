@@ -1,3 +1,9 @@
+import { makeCodexUsageHistoryReader } from "../codexUsageHistory.ts";
+import { makeLiveCodexHistorySyncAdapter } from "../history/CodexHistorySync.ts";
+import {
+  makeInstanceHistorySyncSource,
+  makeSupportedProviderHistorySync,
+} from "@t3tools/provider-core/server/ProviderHistorySync";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { CodexSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
@@ -512,6 +518,22 @@ export const CodexDriver: ProviderDriver<
         Effect.forkScoped,
       );
     }
+    const historySource = makeInstanceHistorySyncSource({
+      driverKind: DRIVER_KIND,
+      instanceId,
+      continuationKey: continuationIdentity.continuationKey,
+      displayName: displayName ?? "Codex",
+      capabilities: { search: true, archived: true, resume: true, activity: false },
+    });
+    const historySync = makeSupportedProviderHistorySync({
+      source: historySource,
+      adapter: yield* makeLiveCodexHistorySyncAdapter({
+        sourceId: historySource.sourceId,
+        config: effectiveConfig,
+        environment: processEnv,
+        cwd: (yield* ServerConfig.ServerConfig).cwd,
+      }),
+    });
     return {
       instanceId,
       driverKind: DRIVER_KIND,

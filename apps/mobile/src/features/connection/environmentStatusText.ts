@@ -22,7 +22,10 @@ export function runtimeConnectionErrorText(
 }
 
 export function environmentStatusText(
-  connection: EnvironmentConnectionPresentation,
+  connection: Pick<
+    EnvironmentConnectionPresentation,
+    "phase" | "error" | "i18nError" | "traceId" | "awaitingApproval"
+  >,
   resolve: MessageResolver = m,
 ): string {
   const error = connectionErrorText(connection, resolve);

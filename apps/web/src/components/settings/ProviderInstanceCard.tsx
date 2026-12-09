@@ -44,7 +44,6 @@ import { cn } from "../../lib/utils";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { normalizeProviderAccentColor } from "../../providerInstances";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ProviderDriverBadge } from "./ProviderDriverBadge";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
@@ -1384,34 +1383,47 @@ export function ProviderInstanceCard({
     </>
   );
 
-  const runtimeFields = driverOption ? (
-    <ProviderSettingsForm
-      definition={driverOption}
-      value={instance.config}
-      idPrefix={`provider-instance-${instanceId}`}
-      variant="settings"
-      onChange={updateConfig}
-      managed={instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }}
-      environmentId={environmentId}
-    />
-  ) : (
-    <SettingsRow
-      title={gt`Driver`}
-      description={
-        (instance.driver === "grok" ? liveProvider?.unavailableReason : undefined) ?? (
-          <span>
-            <T>
-              This instance uses{" "}
-              <code className="text-foreground">
-                <Var>{String(instance.driver)}</Var>
-              </code>
-              , which is not available in this build. Its configuration is preserved.
-            </T>
-          </span>
-        )
-      }
-    />
-  );
+  const runtimeFields =
+    driverOption && environmentId && isAiEndpointDriver(instance.driver) && !instanceLocks ? (
+      <AiEndpointSettings
+        environmentId={environmentId}
+        environmentLabel={String(environmentId)}
+        definition={driverOption}
+        instanceId={instanceId}
+        instance={instance}
+        models={modelsForDisplay}
+        idPrefix={`provider-instance-${instanceId}`}
+        readOnly={readOnly}
+      />
+    ) : driverOption ? (
+      <ProviderSettingsForm
+        definition={driverOption}
+        value={instance.config}
+        models={modelsForDisplay}
+        idPrefix={`provider-instance-${instanceId}`}
+        variant="settings"
+        onChange={updateConfig}
+        managed={instanceLocks && { keys: instanceLocks.configKeys, reason: instanceLocks.reason }}
+        environmentId={environmentId}
+      />
+    ) : (
+      <SettingsRow
+        title={gt`Driver`}
+        description={
+          (instance.driver === "grok" ? liveProvider?.unavailableReason : undefined) ?? (
+            <span>
+              <T>
+                This instance uses{" "}
+                <code className="text-foreground">
+                  <Var>{String(instance.driver)}</Var>
+                </code>
+                , which is not available in this build. Its configuration is preserved.
+              </T>
+            </span>
+          )
+        }
+      />
+    );
 
   return (
     <>

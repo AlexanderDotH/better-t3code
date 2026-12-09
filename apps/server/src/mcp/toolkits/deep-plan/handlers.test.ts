@@ -450,7 +450,9 @@ it.effect("gives the first final reviewer all submitted paths even without Git c
               Effect.succeedSome({
                 projectId: test.actor.projectId,
                 title: "Parser",
+                hasCustomTitle: false,
                 workspaceRoot,
+                trackedFolders: [],
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,
                 autoPull: false,

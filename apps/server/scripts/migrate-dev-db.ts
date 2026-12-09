@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+import { EventId, isDeepPlanRun, OrchestrationV2AppThreadJson } from "@t3tools/contracts";
+import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -623,6 +626,10 @@ const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")
     }),
   );
 });
+
+const decodeStoredThread = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2AppThreadJson),
+);
 
 const SQLITE_BUSY = 5;
 

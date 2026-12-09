@@ -56,7 +56,7 @@ const PROJECT_ICON_SYMBOLS = {
   "globe-2": "globe",
   server: "server.rack",
   database: "internaldrive",
-  bot: "sparkles",
+  bot: "robot",
   smartphone: "iphone",
   monitor: "desktopcomputer",
   "shield-check": "checkmark.shield",

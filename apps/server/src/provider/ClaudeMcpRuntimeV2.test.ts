@@ -22,6 +22,13 @@ const emptyQuery: ClaudeAgentSdkQuerySession = {
   interrupt: Effect.void,
   close: Effect.void,
   mcpServerStatus: Effect.succeed([]),
+  renameSession: () => Effect.void,
+  readMcpResource: () => Effect.die("unexpected MCP resource request"),
+  mcpAuthenticate: () => Effect.die("unexpected MCP sign in"),
+  mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign in"),
+  reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+  callMcpTool: () => Effect.die("unexpected MCP tool call"),
+  listPermissionRules: Effect.die("unexpected permission rules request"),
 };
 
 it.effect("uses native Claude status and reconnect APIs and replaces configured servers live", () =>

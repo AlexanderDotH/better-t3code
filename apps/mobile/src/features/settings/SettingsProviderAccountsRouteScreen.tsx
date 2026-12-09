@@ -131,9 +131,7 @@ function EnvironmentProviders({
   );
 }
 
-function ProviderEnvironmentSettings(props: {
-  readonly environment: SettingsTarget;
-}) {
+function ProviderEnvironmentSettings(props: { readonly environment: SettingsTarget }) {
   const translator = useMobileInterfaceTranslator();
   const projects = useProjects();
   const config = useEnvironmentServerConfig(props.environment.environmentId);

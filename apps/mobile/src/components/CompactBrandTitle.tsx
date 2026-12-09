@@ -9,8 +9,6 @@ import { T3Wordmark } from "./T3Wordmark";
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
 import { resolveMobileStageLabel } from "../lib/mobileBranding";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../localization/currentInterfaceTranslator";
 
 const BRAND_MAX_FONT_SCALE = 1.4;
 const WORDMARK_SUFFIX = "Code";

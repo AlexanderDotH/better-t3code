@@ -387,7 +387,7 @@ export function matchesServerUpdateReadyEvent(
  * that comes back as any other process ends the wait, so validation can reject a missing
  * or foreign outcome instead of timing out.
  */
-export function matchesServerUpdateResumeEvent(
+function matchesServerUpdateResumeEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
   acceptedAt?: string,
@@ -456,7 +456,7 @@ export function nudgeReconnectDuringUpdateRestart(input: {
   );
 }
 
-export function waitForNextEnvironmentReconnect<E>(
+function waitForNextEnvironmentReconnect<E>(
   stateChanges: Stream.Stream<{ readonly phase: string }, E>,
 ): Effect.Effect<void, E> {
   return stateChanges.pipe(
@@ -467,7 +467,7 @@ export function waitForNextEnvironmentReconnect<E>(
   );
 }
 
-export const runDesktopCommitWithReconnectObserver = Effect.fn("runDesktopCommitWithReconnectObserver")(
+const runDesktopCommitWithReconnectObserver = Effect.fn("runDesktopCommitWithReconnectObserver")(
   function* <EState, ECommit>(
     stateChanges: Stream.Stream<{ readonly phase: string }, EState>,
     commit: Effect.Effect<void, ECommit>,
@@ -521,7 +521,7 @@ export const waitForDesktopUpdateTarget = Effect.fn("waitForDesktopUpdateTarget"
   });
 });
 
-export function serverUpdateStateForProgressEvent(
+function serverUpdateStateForProgressEvent(
   fromVersion: string,
   targetVersion: string,
   event: ServerSelfUpdateProgressEvent,
@@ -542,7 +542,7 @@ export function serverUpdateStateForProgressEvent(
   };
 }
 
-export function serverUpdateStateForServerVersion(
+function serverUpdateStateForServerVersion(
   state: ServerUpdateState,
   serverVersion: string | null,
 ): ServerUpdateState {
@@ -554,7 +554,7 @@ export function serverUpdateStateForServerVersion(
     : IDLE_SERVER_UPDATE_STATE;
 }
 
-export function serverUpdateFailureMessage(error: unknown, resolve: M = mFallback): string {
+function serverUpdateFailureMessage(error: unknown, resolve: M = mFallback): string {
   return error instanceof Error
     ? (thrownErrorMessage(error, resolve) ?? error.message)
     : resolve(msg("Server update failed."));
@@ -2072,7 +2072,10 @@ export function createServerEnvironmentAtoms<R, E>(
   const updateSettings: typeof updateSettingsRequest = {
     ...updateSettingsRequest,
     run: (registry, target) =>
-      configScheduler.schedule(registry, configConcurrency, target,
+      configScheduler.schedule(
+        registry,
+        configConcurrency,
+        target,
         updateSettingsRequest.run(registry, target),
       ),
   };
@@ -2517,6 +2520,7 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     connectProviderAuth,
     providerAuthConnectEventAtom,
+    ...aiEndpointDiscovery,
     setProviderAuthCredential: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:provider-auth-set-credential",
       tag: WS_METHODS.serverProviderAuthSetCredential,

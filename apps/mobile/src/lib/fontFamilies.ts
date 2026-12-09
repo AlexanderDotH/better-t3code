@@ -19,6 +19,8 @@ export const MOBILE_FONT_FAMILIES: Readonly<Record<MobileFontId, MobileFontFamil
   "dm-sans": { regular: "DMSans-Regular", medium: "DMSans-Medium", bold: "DMSans-Bold" },
 };
 
+export const FONT_FAMILIES = MOBILE_FONT_FAMILIES["dm-sans"];
+
 export const MOBILE_MONO_FONT_FAMILIES: Readonly<Record<MobileMonoFontId, string>> = {
   system: SYSTEM_MONO_FAMILY,
   meslo: "MesloLGS-NF-Regular",

@@ -427,6 +427,7 @@ export function createMobileThemeVariables(
     "--color-md-user-fence-text": c.messageForeground,
     "--color-md-hr": c.border,
     "--color-user-bubble": c.messageSurface,
+    "--color-assistant-bubble": c.assistantMessageSurface,
     "--color-user-bubble-foreground": c.messageForeground,
     "--color-user-bubble-foreground-muted": withAlpha(c.messageForeground, 0.78),
     "--color-user-bubble-skill-foreground": themeColorWithContrast(
@@ -489,7 +490,13 @@ export function getMobileThemeVariables(
         }
       : colors;
   const baseVariables = createMobileThemeVariables(
-    mobileColors,
+    {
+      ...mobileColors,
+      assistantMessageSurface:
+        colors.assistantMessageSurface === colors.messageSurface
+          ? mobileColors.messageSurface
+          : colors.assistantMessageSurface,
+    },
     appearance,
     groupedCard,
     themeId === "t3-chat" && appearance === "dark"

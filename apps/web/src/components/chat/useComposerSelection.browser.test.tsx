@@ -92,6 +92,8 @@ function Picker(props: {
     providerStatuses: providers,
     lockedProvider: null,
     supportsProviderSwitchingViaHandoff: true,
+    supportsProjectChatSettings: false,
+    composerMode: "default",
     multipleModelSelections: null,
     runtimeMode: "full-access",
     isLocalDraftThread: false,

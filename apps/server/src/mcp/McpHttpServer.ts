@@ -370,8 +370,14 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
-      generalSubagentsEnabled: resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.generalSubagents"),
-      projectCoordinationEnabled: resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.projectCoordination"),
+      generalSubagentsEnabled: resolveBetterT3FeatureFlag(
+        settings.betterT3Environment,
+        "agent.generalSubagents",
+      ),
+      projectCoordinationEnabled: resolveBetterT3FeatureFlag(
+        settings.betterT3Environment,
+        "agent.projectCoordination",
+      ),
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
@@ -480,9 +486,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return {
       ...limited,
       ...features,
-      capabilities: features.generalSubagentsEnabled || features.projectCoordinationEnabled
-        ? limited.capabilities
-        : new Set([...limited.capabilities].filter((capability) => capability !== "coordination")),
+      capabilities:
+        features.generalSubagentsEnabled || features.projectCoordinationEnabled
+          ? limited.capabilities
+          : new Set(
+              [...limited.capabilities].filter((capability) => capability !== "coordination"),
+            ),
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -1529,22 +1538,6 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
           ? options
           : {
               ...options,
-              handle: (payload) =>
-                Effect.withFiber((fiber) => {
-                  const invocation = Context.getOrUndefined(
-                    fiber.context,
-                    McpInvocationContext.McpInvocationContext,
-                  );
-                  const denial = McpInvocationPolicy.denial(invocation, options.tool.name, payload);
-                  return denial === undefined
-                    ? options.handle(payload)
-                    : Effect.succeed(
-                        new McpSchema.CallToolResult({
-                          isError: true,
-                          content: [{ type: "text", text: denial }],
-                        }),
-                      );
-                }),
               tool: new McpSchema.Tool({
                 ...options.tool,
                 inputSchema: { ...advertisedJsonSchema(tool), type: "object" },
@@ -1725,11 +1718,18 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
 const layerToolInvocationPolicy = McpServer.visibility(
-  (request) => Effect.withFiber((fiber) => {
-    if (request.method !== "tools/list" && request.method !== "tools/call") return Effect.succeed(true);
-    const scope = Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-    return Effect.succeed(McpInvocationPolicy.denial(scope, request.target, request.payload) === undefined);
-  }),
+  (request) =>
+    Effect.withFiber((fiber) => {
+      if (request.method !== "tools/list" && request.method !== "tools/call")
+        return Effect.succeed(true);
+      const scope = Context.getOrUndefined(
+        fiber.context,
+        McpInvocationContext.McpInvocationContext,
+      );
+      return Effect.succeed(
+        McpInvocationPolicy.denial(scope, request.target, request.payload) === undefined,
+      );
+    }),
   { global: true },
 );
 
@@ -1797,8 +1797,13 @@ const layerToolExposure = Layer.effect(
           inputSchema: tool.inputSchema,
           isEnabled: () => {
             const fiber = Fiber.getCurrent();
-            const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-            return McpInvocationPolicy.denial(scope, tool.name) === undefined && isToolRegistrationEnabled(annotations);
+            const scope =
+              fiber &&
+              Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
+            return (
+              McpInvocationPolicy.denial(scope, tool.name) === undefined &&
+              isToolRegistrationEnabled(annotations)
+            );
           },
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
@@ -1872,6 +1877,9 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
             new McpSchema.InvalidParams({ message: "arguments must be a JSON object." }),
           );
         }
+        const denial = McpInvocationPolicy.denial(invocation, name, rawArgs);
+        if (denial !== undefined)
+          return Effect.fail(new McpSchema.InvalidParams({ message: denial }));
         const requestContext = Context.getOrUndefined(fiber.context, McpSchema.McpRequestContext);
         const client =
           Context.getOrUndefined(fiber.context, McpSchema.McpServerClient) ??
@@ -2162,7 +2170,8 @@ export const VaultScriptReadRouteLive = Layer.unwrap(
           request.headers["x-forwarded-host"] !== undefined ||
           request.headers["x-forwarded-proto"] !== undefined ||
           request.headers["x-forwarded-for"] !== undefined
-        ) return noStoreJson({ error: "forwarded_request" }, 403);
+        )
+          return noStoreJson({ error: "forwarded_request" }, 403);
         const invocation = yield* McpInvocationContext.McpInvocationContext;
         if (invocation.thread === undefined || !invocation.capabilities.has("vault-script"))
           return noStoreJson({ error: "thread_credential_required" }, 403);

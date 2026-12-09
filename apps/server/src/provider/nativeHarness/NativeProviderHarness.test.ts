@@ -69,8 +69,7 @@ it.layer(McpProviderSessions.layer)("NativeProviderHarness", (it) => {
                   availability: "read-only",
                 },
               ],
-              // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional extension result.
-              execute: () => Effect.succeed(undefined),
+              execute: () => Effect.undefined,
             }),
         });
         const definitions = yield* harness.declarations({
@@ -188,8 +187,7 @@ it.layer(McpProviderSessions.layer)("NativeProviderHarness", (it) => {
                     availability: "read-only" as const,
                   },
                 ],
-                // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional protocol results distinguish undefined from void.
-                execute: () => Effect.succeed(undefined),
+                execute: () => Effect.undefined,
               };
             }),
         });

@@ -1,10 +1,14 @@
 import type { SnapShotSource } from "@t3tools/contracts";
+import {
+  snapShotAccessibilityDetails,
+  snapShotIncludesAccessibility,
+  type SnapShotAccessibilityDetails,
+} from "@t3tools/shared/snapShot";
 import { T, useGT } from "gt-react";
 import { CheckIcon, CopyIcon, ImageIcon, TextIcon } from "lucide-react";
 import { Suspense, useRef, useState } from "react";
 
 import { useRenderedAppearance } from "../../hooks/useTheme";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { cn } from "../../lib/utils";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { Button } from "../ui/button";
@@ -18,11 +22,6 @@ import { HighlightedTokens } from "./HighlightedTokens";
 
 export const SNAP_SHOT_ATTACHMENT_FRAME_CLASS =
   "relative h-28 w-52 max-w-full overflow-hidden rounded-lg border border-border/80";
-
-interface SnapShotAccessibilityDetails {
-  content: string;
-  format: "json" | "text";
-}
 
 export function SnapShotAccessibilityData({
   details,
@@ -54,27 +53,6 @@ export function SnapShotAccessibilityData({
       {content}
     </pre>
   );
-}
-
-export function snapShotAccessibilityDetails(
-  source: SnapShotSource,
-): SnapShotAccessibilityDetails | undefined {
-  if (source.accessibility?.format === "element-tree") {
-    return {
-      content: JSON.stringify(source.accessibility, null, 2),
-      format: "json",
-    };
-  }
-
-  const text =
-    source.accessibility?.format === "flat-text"
-      ? source.accessibility.text.trim()
-      : source.accessibleText?.trim();
-  return text ? { content: text, format: "text" } : undefined;
-}
-
-function snapShotIncludesAccessibility(source: SnapShotSource): boolean {
-  return Boolean(source.accessibility || source.accessibleText?.trim());
 }
 
 export function SnapShotCopyButton({

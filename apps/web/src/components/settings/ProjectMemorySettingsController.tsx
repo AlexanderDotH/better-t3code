@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "../../i18n/messages";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 
 import { useEnvironmentQuery } from "../../state/query";
@@ -27,7 +29,9 @@ export function ProjectMemorySettingsController({
     onMutate: () => setMutationError(null),
     onSuccess: () => query.refresh(),
     onError: (error) =>
-      setMutationError(error instanceof Error ? error.message : "Could not update project memory."),
+      setMutationError(
+        error instanceof Error ? error.message : m(msg("Could not update project memory.")),
+      ),
   });
   const viewModel: ProjectMemoryViewModel | undefined = query.data
     ? {

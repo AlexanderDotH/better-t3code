@@ -212,7 +212,6 @@ function ArchivedThreadRow(props: {
   readonly onUnarchive: () => void;
   readonly thread: EnvironmentThreadShell;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { width: windowWidth } = useWindowDimensions();
   const gt = useGT();
   const cardColor = useUniwindTheme()["--color-grouped-card"];
@@ -333,7 +332,6 @@ export function ArchivedThreadsScreen(props: {
   readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
   readonly onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { onDeleteThread, onUnarchiveThread } = props;
   const gt = useGT();
   const insets = useSafeAreaInsets();

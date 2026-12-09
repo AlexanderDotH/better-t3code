@@ -1,4 +1,5 @@
 import * as Migrator from "effect/sql/Migrator";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Option from "effect/Option";
@@ -509,9 +510,12 @@ const convergeLegacyDatabase = Effect.fn("convergeLegacyDatabase")(function* (
   // Keep the original ledger immutable and publish both new ledgers in one transaction.
   yield* run({ table: upstreamMigrationTable, loader: Migrator.fromRecord({}) });
   yield* run({ table: forkMigrationTable, loader: Migrator.fromRecord({}) });
-  yield* sql`INSERT INTO ${sql(upstreamMigrationTable)} ${sql.insert(
-    history.upstream.map(({ id, name }) => ({ migration_id: id, name })),
-  )}`;
+  const upstreamRows = history.upstream.map(({ id, name }) => ({ migration_id: id, name }));
+  // An empty upstream ledger would rerun every upstream migration on this database.
+  if (!Arr.isArrayNonEmpty(upstreamRows)) {
+    return yield* Effect.die("Legacy convergence found no upstream migrations to record.");
+  }
+  yield* sql`INSERT INTO ${sql(upstreamMigrationTable)} ${sql.insert(upstreamRows)}`;
   yield* sql`INSERT INTO ${sql(forkMigrationTable)} (migration_id, name) VALUES (61, 'IndependentMigrationLedgers')`;
   return executed;
 });

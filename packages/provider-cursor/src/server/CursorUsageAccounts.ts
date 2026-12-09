@@ -1,4 +1,5 @@
 import type { ProviderInstanceId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import type { ProviderUsageScan } from "@t3tools/provider-core/server/usage";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
@@ -47,6 +48,7 @@ export class CursorUsageAccounts extends Context.Service<
       readonly windowStartMs: number;
       readonly retentionCutoffMs: number;
       readonly awaitRefresh: boolean;
+      readonly keychainUsageEnabled?: boolean;
     }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>>;
     readonly awaitPersisted: Effect.Effect<void>;
   }
@@ -58,6 +60,7 @@ const make = Effect.gen(function* () {
   const host = yield* ProviderHost.ProviderHost;
   const accountReader = yield* CursorAccountReader.CursorAccountReader;
   const digest = yield* Digest.Digest;
+  const platform = yield* HostProcess.Platform;
 
   const cachePath = path.join(host.paths.stateDir, CURSOR_ACCOUNT_CACHE_FILE_NAME);
   const caches = new Map<string, CursorAccountCache>();
@@ -214,7 +217,10 @@ const make = Effect.gen(function* () {
     awaitRefresh: boolean,
   ) {
     yield* ensureLoaded;
-    const credentialKey = `api-key:${Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential.apiKey)))}`;
+    const credentialKey =
+      credential.kind === "keychain"
+        ? "legacy-keychain"
+        : `api-key:${Hex.encode(yield* digest.digest(Digest.sha256, new TextEncoder().encode(credential.apiKey)))}`;
     const nowMs = yield* Clock.currentTimeMillis;
     const recentFailure = failures.get(credentialKey);
     let refreshing = false;
@@ -267,16 +273,28 @@ const make = Effect.gen(function* () {
   });
 
   const scan: CursorUsageAccounts["Service"]["scan"] = Effect.fn("CursorUsageAccounts.scan")(
-    function* ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh }) {
-      const apiKeys = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
-        environment.CURSOR_API_KEY?.trim()
+    function* ({
+      instances,
+      windowStartMs,
+      retentionCutoffMs,
+      awaitRefresh,
+      keychainUsageEnabled,
+    }) {
+      const apiKeyReads = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
+        (environment.CURSOR_API_KEY?.trim()
           ? Effect.succeed(environment.CURSOR_API_KEY.trim())
           : readStoredCursorApiKey(instanceId).pipe(
               Effect.provideService(ProviderHost.ProviderHost, host),
-              Effect.orElseSucceed(() => undefined),
-            ),
+            )
+        ).pipe(Effect.result),
       );
-      const uniqueApiKeys = [...new Set(apiKeys.filter((apiKey) => apiKey !== undefined))];
+      const uniqueApiKeys = [
+        ...new Set(
+          apiKeyReads.flatMap((read) =>
+            read._tag === "Success" && read.success !== undefined ? [read.success] : [],
+          ),
+        ),
+      ];
       if (uniqueApiKeys.length > 0) {
         const sources: ReadonlyArray<ProviderUsageScan | null> = yield* Effect.forEach(
           uniqueApiKeys,
@@ -304,7 +322,28 @@ const make = Effect.gen(function* () {
         }
         return [...byAccount.values()];
       }
-      return [];
+      // Legacy Keychain access belongs to the explicitly allowed default instance, never
+      // an unrelated named account. The upstream API-key scanner always wins.
+      const legacy = instances.find(({ instanceId }) => instanceId === "cursor")?.environment;
+      if (
+        keychainUsageEnabled !== true ||
+        platform !== "darwin" ||
+        legacy === undefined ||
+        apiKeyReads.some((read) => read._tag === "Failure") ||
+        legacy.CURSOR_AUTH_TOKEN?.trim() ||
+        legacy.CURSOR_API_KEY?.trim() ||
+        legacy.AGENT_CLI_CREDENTIAL_STORE === "memory" ||
+        legacy.AGENT_CLI_CREDENTIAL_STORE === "file"
+      ) {
+        return [];
+      }
+      const source = yield* accountSource(
+        { kind: "keychain" },
+        windowStartMs,
+        retentionCutoffMs,
+        awaitRefresh,
+      );
+      return source === null ? [] : [source];
     },
   );
 

@@ -417,6 +417,21 @@ export default defineConfig(({ command, mode }) => {
     },
     assetsInclude: ["**/*.wasm"],
     plugins: [
+      {
+        name: "t3code:visualization-assets",
+        buildStart() {
+          NodeChildProcess.execFileSync(
+            process.execPath,
+            [
+              NodeURL.fileURLToPath(
+                new URL("../../scripts/build-visualizations.mjs", import.meta.url),
+              ),
+              "--if-needed",
+            ],
+            { stdio: "inherit" },
+          );
+        },
+      },
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
@@ -444,6 +459,7 @@ export default defineConfig(({ command, mode }) => {
     ],
     optimizeDeps: {
       include: [
+        "@clerk/clerk-js",
         "@clerk/react/internal",
         "@pierre/diffs",
         "@pierre/diffs/edit",

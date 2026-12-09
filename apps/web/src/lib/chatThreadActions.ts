@@ -70,6 +70,36 @@ export function hasExplicitComposerModelSelection(
   );
 }
 
+export function readComposerProjectChatSettings(input: {
+  readonly draft: ComposerThreadDraftState | null;
+  readonly fallback: ResolvedProjectChatSettings;
+  readonly changes?: Partial<ResolvedProjectChatSettings>;
+}): ResolvedProjectChatSettings {
+  const activeProvider = input.draft?.activeProvider;
+  const selection = activeProvider
+    ? input.draft?.modelSelectionByProvider[activeProvider]
+    : undefined;
+  return {
+    modelSelection: selection ?? input.fallback.modelSelection,
+    runtimeMode: input.draft?.runtimeMode ?? input.fallback.runtimeMode,
+    composerMode:
+      input.draft?.composerMode ?? input.draft?.interactionMode ?? input.fallback.composerMode,
+    ...input.changes,
+  };
+}
+
+export function resolveAvailableComposerMode(input: {
+  readonly mode: ComposerMode;
+  readonly interactionModeEnabled: boolean;
+  readonly deepPlanningSupported: boolean;
+}): ComposerMode {
+  if (input.mode === "chat") return "chat";
+  if (input.mode === "deep-plan") {
+    return input.deepPlanningSupported ? "deep-plan" : "default";
+  }
+  return input.mode === "plan" && input.interactionModeEnabled ? "plan" : "default";
+}
+
 export function threadHasStarted(
   thread: Pick<EnvironmentThreadShell, "latestRun" | "itemCount" | "runtime"> | null | undefined,
 ): boolean {

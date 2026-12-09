@@ -12,7 +12,8 @@ export function resolveThreadGitCheckout(input: {
   );
   const resolving =
     input.repositoryPath !== null && savedRepository === undefined && input.listingPending;
-  const repository = savedRepository ?? (input.threadFolderIsRepo ? null : (input.repositories[0] ?? null));
+  const repository =
+    savedRepository ?? (input.threadFolderIsRepo ? null : (input.repositories[0] ?? null));
   return {
     cwd: resolving ? null : (repository?.cwd ?? input.threadCwd),
     repository,

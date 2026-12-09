@@ -1,9 +1,39 @@
 import {
   readAloudSourceAtShown,
   readAloudTapAtShown,
+  type ReadAloudTextRange,
   type ReadAloudShownOptions,
 } from "@t3tools/shared/read-aloud";
 import type { RenderedTextChangeEvent, TextPressEvent } from "react-native-enriched-markdown";
+
+export function readAloudFragmentSourceRange(
+  original: string,
+  segment: string,
+  range: ReadAloudTextRange,
+): ReadAloudTextRange | undefined {
+  const base = original.indexOf(segment);
+  if (base !== -1 && base === original.lastIndexOf(segment)) {
+    return { start: base + range.start, end: base + range.end };
+  }
+  // withReferenceDefinitions prepends one line per definition, plus a blank line.
+  const definitions = /^(?:\[[^\r\n]+\]:[^\r\n]*\n)+\n/.exec(segment)?.[0];
+  if (definitions) {
+    const body = segment.slice(definitions.length);
+    const bodyStart = original.indexOf(body);
+    if (bodyStart !== -1 && bodyStart === original.lastIndexOf(body)) {
+      return {
+        start: bodyStart + Math.max(0, range.start - definitions.length),
+        end: bodyStart + Math.max(0, range.end - definitions.length),
+      };
+    }
+  }
+  // Reference definitions or inline directives may have been rewritten before rendering this segment.
+  const fragment = segment.slice(range.start, range.end).trim();
+  const start = fragment ? original.indexOf(fragment) : -1;
+  return start !== -1 && start === original.lastIndexOf(fragment)
+    ? { start, end: start + fragment.length }
+    : undefined;
+}
 
 /**
  * Where `text`, at `index` of one of the view's blocks, sits in the whole text the view shows.

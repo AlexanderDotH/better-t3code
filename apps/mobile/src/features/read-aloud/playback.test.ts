@@ -33,6 +33,10 @@ vi.mock("expo-audio", () => ({
   setIsAudioActiveAsync: vi.fn(async () => {}),
   createAudioPlayer: vi.fn(),
 }));
+vi.mock("../../native/voiceRecordingAudio", () => ({
+  configureMusicFriendlyVoiceRecording: vi.fn(async () => {}),
+  clearVoiceRecordingInput: vi.fn(async () => {}),
+}));
 vi.mock("../../state/atom-registry", async () => {
   const Option = await import("effect/Option");
   return { appAtomRegistry: { get: () => Option.some({ environmentId: "host" }) } };

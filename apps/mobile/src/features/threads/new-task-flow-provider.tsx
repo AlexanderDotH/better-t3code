@@ -27,12 +27,7 @@ import type {
   RuntimeMode,
   ServerProvider,
 } from "@t3tools/contracts";
-import {
-  CommandId,
-  MessageId,
-  repositoryGroupingKeyOf,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, repositoryGroupingKeyOf, ThreadId } from "@t3tools/contracts";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 import { isTriagePrompt, replaceTriagePlaybookLink } from "@t3tools/shared/triagePrompt";
 import * as Arr from "effect/Array";
@@ -134,7 +129,6 @@ import {
   type WorktreeRepositorySelection,
 } from "@t3tools/client-runtime/state/thread-repositories";
 import { useConnectionsReady, useWorkspaceEnvironments } from "../../state/workspace";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { useLoadBalancedDraftProject } from "../connection/useLoadBalancedDraftProject";
 
 type WorkspaceMode = "local" | "worktree";
@@ -270,7 +264,6 @@ export function NewTaskFlowProvider(
     routeDraftId?: string;
   }>,
 ) {
-  const translator = useMobileInterfaceTranslator();
   const preferences = useAtomValue(mobilePreferencesAtom);
   const projects = useProjects();
   const messages = useMessages();
@@ -552,7 +545,8 @@ export function NewTaskFlowProvider(
       (provider) => provider.instanceId === selectedModel?.instanceId,
     ) ?? null;
   const planModeEnabled =
-    AsyncResult.isSuccess(preferences) && preferences.value.planModeEnabled === true &&
+    AsyncResult.isSuccess(preferences) &&
+    preferences.value.planModeEnabled === true &&
     selectedProviderStatus?.showInteractionModeToggle !== false;
   const composerMode = resolveComposerMode(
     selectedProjectDraft.composerMode ?? remembered?.composerMode,
@@ -934,7 +928,10 @@ export function NewTaskFlowProvider(
         defaultRuntimeMode,
         managedPolicy,
       ),
-      interactionMode: resolveProviderInteractionMode(provider, getProviderInteractionMode(sendMode)),
+      interactionMode: resolveProviderInteractionMode(
+        provider,
+        getProviderInteractionMode(sendMode),
+      ),
       creation: {
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,

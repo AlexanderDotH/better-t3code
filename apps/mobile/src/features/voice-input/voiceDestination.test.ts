@@ -2,8 +2,14 @@ import { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { chooseVoiceDestination, voiceGrantAtom, voiceRouteAtom } from "./voiceDestination";
-import { readVoiceGrant } from "./voiceGrantStorage";
+import {
+  assemblyAiEnvironmentAtom,
+  chooseAssemblyAiVoiceDestination,
+  chooseVoiceDestination,
+  voiceGrantAtom,
+  voiceRouteAtom,
+} from "./voiceDestination";
+import { readVoiceGrant, readVoiceGrantState } from "./voiceGrantStorage";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn<() => Promise<string | null>>(async () => null),
@@ -103,7 +109,7 @@ it.each(["secure store", "marker"])(
       expect(failedStore === "secure store" ? saved : marker).toBe(
         failedStore === "secure store" ? old.saved : old.marker,
       );
-      expect(await readVoiceGrant()).toBeNull();
+      expect(await readVoiceGrantState()).toEqual({ grant: null, hasChosenDestination: true });
       chooseVoiceDestination(host);
       failedWrite.mockImplementationOnce(() => {
         throw new Error("storage unavailable");
@@ -132,7 +138,11 @@ it("keeps local as the default and never reuses consent for an offline or resele
     chooseVoiceDestination(host);
     const first = appAtomRegistry.get(voiceRouteAtom)?.transcriber;
     expect(first).toBeTruthy();
+    chooseAssemblyAiVoiceDestination(host);
+    expect(appAtomRegistry.get(assemblyAiEnvironmentAtom)).toBe(host);
+    expect(appAtomRegistry.get(voiceRouteAtom)).toEqual({ transcriber: null });
     chooseVoiceDestination(null);
+    expect(appAtomRegistry.get(assemblyAiEnvironmentAtom)).toBeNull();
     expect(appAtomRegistry.get(voiceRouteAtom)).toBeNull();
     chooseVoiceDestination(host);
     const current = appAtomRegistry.get(voiceRouteAtom)?.transcriber;

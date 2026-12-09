@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import { ProviderInstanceId, type ProviderInstanceEnvironment } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
@@ -71,9 +72,10 @@ describe("OpenAiCredentialStore", () => {
 
   it.effect("ignores ambient and non-sensitive OPENAI_API_KEY values", () =>
     Effect.gen(function* () {
+      const hostEnvironment = yield* HostProcess.Environment;
       const memory = makeMemorySecretStore();
-      const previous = process.env.OPENAI_API_KEY;
-      process.env.OPENAI_API_KEY = "sk-ambient-must-not-be-used";
+      const previous = hostEnvironment.OPENAI_API_KEY;
+      hostEnvironment.OPENAI_API_KEY = "sk-ambient-must-not-be-used";
       try {
         const ambient = yield* makeOpenAiCredentialStore({
           instanceId: ProviderInstanceId.make("openai"),
@@ -87,8 +89,8 @@ describe("OpenAiCredentialStore", () => {
         expect(Option.isNone(yield* ambient.resolveOption)).toBe(true);
         expect(Option.isNone(yield* visible.resolveOption)).toBe(true);
       } finally {
-        if (previous === undefined) delete process.env.OPENAI_API_KEY;
-        else process.env.OPENAI_API_KEY = previous;
+        if (previous === undefined) delete hostEnvironment.OPENAI_API_KEY;
+        else hostEnvironment.OPENAI_API_KEY = previous;
       }
     }),
   );

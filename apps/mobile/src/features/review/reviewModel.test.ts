@@ -252,7 +252,7 @@ describe("buildReviewParsedDiff", () => {
 
 describe("buildReviewSectionItems", () => {
   it("keeps a failed or loading git source selectable beside the other one", () => {
-    const source = (kind: "working-tree" | "branch-range") => ({
+    const source = (kind: "working-tree" | "branch-range" | "commit") => ({
       id: kind,
       kind,
       title: kind === "working-tree" ? "Uncommitted" : "Changes",
@@ -285,6 +285,11 @@ describe("buildReviewSectionItems", () => {
       ["git:working-tree", true, true],
       ["git:branch-range", false, false],
     ]);
+    expect(build([source("branch-range")], { commit: "loading" })).toEqual([
+      ["git:branch-range", false, false],
+      ["git:commit", true, true],
+    ]);
+    expect(build([source("commit")], {})).toEqual([["git:commit", false, false]]);
   });
 });
 

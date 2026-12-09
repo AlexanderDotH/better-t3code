@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 import { Asset } from "expo-asset";
 import { File } from "expo-file-system";
 import {
@@ -22,7 +24,7 @@ import {
 } from "@t3tools/client-runtime/visualizations/model";
 
 import { uuidv4 } from "../../lib/uuid";
-import { FONT_FAMILIES } from "../../lib/fontFamilies";
+import { MOBILE_FONT_FAMILIES } from "../../lib/fontFamilies";
 import { createPreviewQueue } from "./previewQueue";
 
 const RENDER_TIMEOUT_MS = 30_000;
@@ -71,7 +73,7 @@ export const VisualizationRuntime = forwardRef<
   const [html, setHtml] = useState<{ family: string; text: string } | null>(null);
   const [ready, setReady] = useState(false);
   const family = request.format === "vega-lite" ? "vega" : request.format;
-  const fontFamily = FONT_FAMILIES.regular;
+  const fontFamily = MOBILE_FONT_FAMILIES["dm-sans"].regular;
   const callbacks = useRef({ onResult, onError, onExportError, onPng, onSvg });
   const pending = useRef(request.requestId);
   const pendingExports = useRef(new Map<string, "svg" | "png">());
@@ -119,7 +121,9 @@ export const VisualizationRuntime = forwardRef<
     pendingExports.current.clear();
     if (ready && html?.family === family) webView.current?.postMessage(JSON.stringify(request));
     timer.current = setTimeout(() => {
-      callbacks.current.onError("The diagram took too long to render. Simplify it and try again.");
+      callbacks.current.onError(
+        m(msg("The diagram took too long to render. Simplify it and try again.")),
+      );
     }, RENDER_TIMEOUT_MS);
     return finish;
   }, [request, ready, html, family, finish]);
@@ -207,11 +211,15 @@ export const VisualizationRuntime = forwardRef<
       }}
       onContentProcessDidTerminate={() => {
         finish();
-        callbacks.current.onError("The diagram renderer stopped. Reopen the preview to retry.");
+        callbacks.current.onError(
+          m(msg("The diagram renderer stopped. Reopen the preview to retry.")),
+        );
       }}
       onRenderProcessGone={() => {
         finish();
-        callbacks.current.onError("The diagram renderer stopped. Reopen the preview to retry.");
+        callbacks.current.onError(
+          m(msg("The diagram renderer stopped. Reopen the preview to retry.")),
+        );
       }}
       style={{ flex: 1, backgroundColor: "transparent" }}
     />

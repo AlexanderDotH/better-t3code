@@ -37,6 +37,8 @@ import {
   SourceControlHostFieldsForm,
   SourceControlTokenForm,
 } from "./components/SourceControlProvidersSection";
+import { SourceControlCredentialsSection } from "./components/SourceControlCredentialsSection";
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { AppSignInRow } from "./components/SourceControlSignInSection";
 import type { SettingsTarget } from "./settings-environment-filter";
 
@@ -88,6 +90,7 @@ export function SettingsSourceControlProviderRouteScreen({
 }>) {
   const gt = useGT();
   const messages = useMessages();
+  const translator = useMobileInterfaceTranslator();
   const { environmentId, kind } = route.params;
   const { environment, canWrite } = useDetailEnvironment(environmentId);
   const definition = sourceControlClients.find(kind);
@@ -127,6 +130,7 @@ export function SettingsSourceControlProviderRouteScreen({
                 label={appSignIn.appName}
                 definition={definition}
                 appSignIn={appSignIn}
+                host={appSignIn.hosts[0] ?? ""}
                 disabled={disabled}
               />
             </SettingsSection>
@@ -140,6 +144,13 @@ export function SettingsSourceControlProviderRouteScreen({
                 disabled={disabled}
                 onSaved={discovery.refresh}
               />
+            </SettingsSection>
+          ) : null}
+          {kind === "gitlab" && !credentials && !definition.settings ? (
+            <SettingsSection>
+              <Text className="p-4 text-sm text-foreground-muted">
+                {translator.message("mobile.access.gitlabHostOnly")}
+              </Text>
             </SettingsSection>
           ) : null}
           {credentials ? (
@@ -158,6 +169,15 @@ export function SettingsSourceControlProviderRouteScreen({
                 onSaved={discovery.refresh}
               />
             </SettingsSection>
+          ) : null}
+          {credentials ? (
+            <SourceControlCredentialsSection
+              environment={environment}
+              definition={definition}
+              accounts={item?.auth.accounts}
+              disabled={disabled}
+              onSaved={discovery.refresh}
+            />
           ) : null}
         </>
       )}

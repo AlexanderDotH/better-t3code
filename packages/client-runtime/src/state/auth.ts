@@ -174,14 +174,15 @@ export function createAuthAccessCommands<R, E>(
   const revokeOthers = (
     _input: null,
     context: Effect.Success<ReturnType<typeof accessRequestContext>>,
-  ) => executeAuthenticatedEnvironmentHttpRequest({
-    ...context,
-    group: "auth",
-    method: "POST",
-    url: (urls) => urls.revokeOtherClients(),
-    timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-    request: ({ client, headers }) => client.revokeOtherClients({ headers }),
-  });
+  ) =>
+    executeAuthenticatedEnvironmentHttpRequest({
+      ...context,
+      group: "auth",
+      method: "POST",
+      url: (urls) => urls.revokeOtherClients(),
+      timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
+      request: ({ client, headers }) => client.revokeOtherClients({ headers }),
+    });
   return {
     createPairing: command(
       "environment-data:auth:create-pairing",
@@ -231,8 +232,10 @@ export function createAuthAccessCommands<R, E>(
         }),
     ),
     revokeOthers: command("environment-data:auth:revoke-others", revokeOthers),
-    revokeOtherClients: command("environment-data:server:auth-revoke-other-clients", (input: null, context) =>
-      revokeOthers(input, context).pipe(Effect.map((result) => result.revokedCount)),
+    revokeOtherClients: command(
+      "environment-data:server:auth-revoke-other-clients",
+      (input: null, context) =>
+        revokeOthers(input, context).pipe(Effect.map((result) => result.revokedCount)),
     ),
     approveConnectDevice: command(
       "environment-data:server:auth-approve-connect-device",
@@ -243,7 +246,8 @@ export function createAuthAccessCommands<R, E>(
           method: "POST",
           url: (urls) => urls.approveConnectDevice(),
           timeoutMs: ACCESS_REQUEST_TIMEOUT_MS,
-          request: ({ client, headers }) => client.approveConnectDevice({ headers, payload: input }),
+          request: ({ client, headers }) =>
+            client.approveConnectDevice({ headers, payload: input }),
         }),
     ),
     revokeConnectDevice: command(

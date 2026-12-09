@@ -63,6 +63,7 @@ export interface NativeProviderHarness {
     readonly cwd: string;
     readonly environment: NodeJS.ProcessEnv;
     readonly fetchWorker: boolean;
+    readonly interactionMode?: ProviderInteractionMode | undefined;
   }) => Effect.Effect<NativeProviderToolResult, NativeHarnessToolPolicyError>;
   readonly releaseThread?: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
 }
@@ -80,20 +81,24 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
           readonly threadId: ThreadId;
           readonly cwd: string;
           readonly deepPlanChatReadOnly?: true;
+          readonly restrictConfiguredMcp?: true;
         }) => Effect.Effect<NativeHarnessToolExtension, NativeHarnessToolPolicyError>)
       | undefined;
     readonly releaseThread?: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
   },
 ) {
   const executor = yield* makeNativeHarnessToolExecutor(processRunner);
-  const sessions = Option.getOrUndefined(yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions));
-  const readSession = (threadId: ThreadId) => sessions?.read(threadId) ?? Effect.succeed(undefined);
+  const sessions = Option.getOrUndefined(
+    yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
+  );
+  const readSession = (threadId: ThreadId) => sessions?.read(threadId) ?? Effect.undefined;
   const extensionApprovalByToolName = new Map<string, boolean>();
   const extensionsForThread = (
     threadId: ThreadId,
     cwd: string,
     fetchWorker: boolean,
     session: McpProviderSessionConfig | undefined,
+    interactionMode: ProviderInteractionMode | undefined,
   ) => {
     const deepPlanChatReadOnly = fetchWorker && session?.capabilities?.has("deep-plan-chat-read");
     return (!fetchWorker || deepPlanChatReadOnly) && options?.extensionForThread
@@ -102,6 +107,7 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
             threadId,
             cwd,
             ...(deepPlanChatReadOnly ? { deepPlanChatReadOnly: true as const } : {}),
+            ...(interactionMode === "chat" ? { restrictConfiguredMcp: true as const } : {}),
           })
           .pipe(
             Effect.tap((extension) =>
@@ -121,7 +127,13 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
   return {
     declarations: Effect.fn("NativeProviderHarness.declarations")(function* (input) {
       const session = yield* readSession(input.threadId);
-      const extensions = yield* extensionsForThread(input.threadId, input.cwd, input.fetchWorker, session);
+      const extensions = yield* extensionsForThread(
+        input.threadId,
+        input.cwd,
+        input.fetchWorker,
+        session,
+        input.interactionMode,
+      );
       const declarations = yield* buildNativeHarnessToolCatalog({
         ...input,
         extensions,
@@ -135,7 +147,13 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
     }),
     isAvailable: Effect.fn("NativeProviderHarness.isAvailable")(function* (input) {
       const session = yield* readSession(input.threadId);
-      const extensions = yield* extensionsForThread(input.threadId, input.cwd, input.fetchWorker, session);
+      const extensions = yield* extensionsForThread(
+        input.threadId,
+        input.cwd,
+        input.fetchWorker,
+        session,
+        input.interactionMode,
+      );
       return nativeHarnessToolIsAvailable({
         ...input,
         extensions,
@@ -167,7 +185,13 @@ export const makeNativeProviderHarness = Effect.fn("makeNativeProviderHarness")(
       ...input
     }) {
       const session = yield* readSession(threadId);
-      const extensions = yield* extensionsForThread(threadId, input.cwd, fetchWorker, session);
+      const extensions = yield* extensionsForThread(
+        threadId,
+        input.cwd,
+        fetchWorker,
+        session,
+        input.interactionMode,
+      );
       const extension = extensions.find((candidate) =>
         candidate.declarations.some((declaration) => declaration.name === input.name),
       );

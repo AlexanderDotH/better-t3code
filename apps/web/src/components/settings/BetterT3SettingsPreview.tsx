@@ -17,7 +17,6 @@ import {
   MessageSquareIcon,
   PlugIcon,
   SearchIcon,
-  SparklesIcon,
   WorkflowIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -92,7 +91,7 @@ function PromptImprovementPreview(props: {
       </p>
       {props.enabled ? (
         <div className="better-t3-preview-reveal flex items-start gap-1.5 rounded-md border border-primary/15 bg-primary/8 px-2 py-1.5">
-          <SparklesIcon className="mt-0.5 size-3 shrink-0 text-primary" />
+          <BotIcon className="mt-0.5 size-3 shrink-0 text-primary" />
           <p className="line-clamp-3 text-3xs leading-snug text-foreground">
             {props.translate("settings.betterT3.preview.promptImprovement.output")}
           </p>
@@ -134,7 +133,7 @@ function AgentPromptPreview(props: {
       </div>
       {props.model.promptImprovement ? (
         <span className="inline-flex w-fit items-center gap-1 rounded-full border border-primary/15 bg-primary/8 px-2 py-1 better-t3-preview-label text-primary">
-          <SparklesIcon className="size-2.5" />
+          <BotIcon className="size-2.5" />
           {props.translate("settings.betterT3.preview.agent.improved")}
         </span>
       ) : (
@@ -200,7 +199,7 @@ function AgentReasoningPreview(props: {
       data-reasoning-visible={props.model.reasoningVisibility}
     >
       <span className="flex size-6 items-center justify-center rounded-full bg-primary/10 text-primary">
-        <SparklesIcon className="size-3" />
+        <BotIcon className="size-3" />
       </span>
       {props.model.reasoningVisibility ? (
         <div className="mt-auto rounded-lg border border-border/40 bg-muted/25 p-2">
@@ -400,7 +399,10 @@ function ChatPresentationPreview(props: {
             {betterT3 ? (
               <span className="inline-flex max-w-full items-center gap-1.5">
                 <FileIcon className="size-3 shrink-0" />
-                <span className="min-w-0 truncate font-medium">App.tsx</span>
+                <span className="min-w-0 truncate font-medium">
+                  {/* oxlint-disable-next-line t3code/no-untranslated-copy -- sample file path */}
+                  {"App.tsx"}
+                </span>
                 <span className="shrink-0 font-mono text-success">
                   +12 <span className="text-destructive">−3</span>
                 </span>

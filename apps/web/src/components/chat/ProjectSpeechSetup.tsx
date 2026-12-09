@@ -3,6 +3,8 @@ import { shouldOfferProjectSpeechPreindex } from "@t3tools/client-runtime/prompt
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { resolveBetterT3FeatureFlag, type EnvironmentId, type ProjectId } from "@t3tools/contracts";
 import { toastManager } from "../ui/toast";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { useEffect, useState, type RefObject } from "react";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { serverEnvironment } from "../../state/server";
@@ -89,7 +91,7 @@ export function ProjectSpeechSetup({
       }
       toastManager.add({
         type: "error",
-        title: "Could not create speech profile",
+        title: m(msg("Could not create speech profile")),
         description: String(squashAtomCommandFailure(fallback)),
       });
       setState("idle");
@@ -97,7 +99,7 @@ export function ProjectSpeechSetup({
     }
     toastManager.add({
       type: "error",
-      title: "Could not create speech profile",
+      title: m(msg("Could not create speech profile")),
       description: String(squashAtomCommandFailure(result)),
     });
     setState("idle");

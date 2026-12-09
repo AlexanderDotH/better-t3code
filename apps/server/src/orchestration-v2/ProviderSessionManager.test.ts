@@ -2534,6 +2534,7 @@ it.effect.each([
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
         const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
         const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make(`thread-provider-session-manager-refresh-${scenario}`);
@@ -2760,7 +2761,7 @@ it.effect.each([
         assert.isTrue(planning?.capabilities.has("deep-plan"));
         assert.equal(planning?.deepPlan?.phase, "planning");
         assert.isFalse(planning?.capabilities.has("workspace-write"));
-        assert.equal("planning");
+        assert.equal((yield* mcpSessions.read(threadId))?.deepPlan?.phase, "planning");
 
         const buildGrant = yield* turn({
           deepPlan: planningRun,

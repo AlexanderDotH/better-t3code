@@ -1,14 +1,17 @@
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import type { GitWorkbenchUndoSnapshot } from "./GitWorkbenchUndoService.ts";
 
-export class GitWorkbenchUndoStorageError extends Data.TaggedError("GitWorkbenchUndoStorageError")<{
-  readonly operation: "get" | "insert" | "list" | "remove";
-  readonly detail: string;
-  readonly cause?: unknown;
-}> {}
+export class GitWorkbenchUndoStorageError extends Schema.TaggedError<GitWorkbenchUndoStorageError>()(
+  "GitWorkbenchUndoStorageError",
+  {
+    operation: Schema.Literals(["get", "insert", "list", "remove"]),
+    detail: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 export class GitWorkbenchUndoStorage extends Context.Service<
   GitWorkbenchUndoStorage,

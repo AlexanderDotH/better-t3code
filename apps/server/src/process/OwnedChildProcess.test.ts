@@ -25,6 +25,7 @@ function makeHandle(input: {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(4242),
     exitCode: Effect.never,
+    exitStatus: Effect.never,
     isRunning: input.isRunning,
     kill: input.kill,
     unref: Effect.succeed(Effect.void),

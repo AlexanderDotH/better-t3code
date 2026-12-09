@@ -23,6 +23,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
@@ -120,6 +121,77 @@ it.effect("keeps malformed source URLs encodable for config subscribers", () =>
       ),
       NodeCrypto.layer,
     ]),
+  ),
+);
+
+it.effect("retains a hub account's daily baseline through subsequent quota probes", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const history = yield* UsagePaceHistory.makeUsagePaceHistory(directory);
+    yield* TestClock.setTime(Date.parse("2026-09-15T23:00:00.000Z"));
+    let usedPercent = 5;
+    const client = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json(
+            request.url.endsWith("auth-files")
+              ? {
+                  files: [
+                    { id: "one", auth_index: "0", provider: "claude", email: "one@example.com" },
+                  ],
+                }
+              : {
+                  status_code: 200,
+                  body: JSON.stringify({
+                    seven_day: { utilization: usedPercent, resets_at: "2026-09-20T00:00:00Z" },
+                  }),
+                },
+          ),
+        ),
+      ),
+    );
+    const sources = yield* UsageLimitSources.make.pipe(
+      Effect.provideService(UsagePaceHistory.UsagePaceHistory, history),
+      Effect.provideService(HttpClient.HttpClient, client),
+    );
+    yield* sources.refresh;
+    yield* TestClock.setTime(Date.parse("2026-09-16T12:00:00.000Z"));
+    usedPercent = 6;
+    yield* sources.refresh;
+    const accounts = (yield* sources.current)[0]?.accounts;
+    expect(accounts?.[0]?.usageLimits.windows[0]).toMatchObject({
+      usageHistorySource: "observed",
+      usageHistory: [
+        { at: "2026-09-15T23:00:00.000Z", usedPercent: 5 },
+        { at: "2026-09-16T12:00:00.000Z", usedPercent: 6 },
+      ],
+    });
+  }).pipe(
+    Effect.provide([
+      Layer.succeed(SecretResolver.SecretResolver, {
+        label: (provider) => Effect.succeed(provider),
+        read: (references) => Effect.succeed(references.map(() => undefined)),
+        invalidate: () => Effect.void,
+      }),
+      ServerSettings.layerTest({
+        usageLimitSources: {
+          [UsageLimitSourceId.make("hub")]: {
+            kind: "cliproxy",
+            url: "https://hub.test",
+            managementKey: "test-key",
+            enabled: true,
+          },
+        },
+      }),
+      Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+        shouldRunScopeWork: () => Effect.succeed(false),
+      }),
+      NodeServices.layer,
+      NodeCrypto.layer,
+    ]),
+    Effect.scoped,
   ),
 );
 

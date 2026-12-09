@@ -1,3 +1,5 @@
+import { useGT, msg } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -51,8 +53,8 @@ function failureMessage(
   return error instanceof Error ? error.message : fallback;
 }
 
-function formatUpdatedAt(value: string | null): string {
-  if (value === null) return "No dated chats";
+function formatUpdatedAt(value: string | null, resolve: MessageResolver = m): string {
+  if (value === null) return resolve(msg("No dated chats"));
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
@@ -92,14 +94,17 @@ function sourceSummary(input: {
 function projectTargetLabel(
   chat: HarnessChatSummary,
   projectsById: ReadonlyMap<ProjectId, EnvironmentProject>,
+  resolve: MessageResolver = m,
 ): string {
   if (chat.targetProject.kind === "existing") {
-    return projectsById.get(chat.targetProject.projectId)?.title ?? "Existing project";
+    return (
+      projectsById.get(chat.targetProject.projectId)?.title ?? resolve(msg("Existing project"))
+    );
   }
   if (chat.targetProject.kind === "create") {
-    return `Create ${chat.targetProject.suggestedName}`;
+    return resolve(msg`Create ${{ name: chat.targetProject.suggestedName }}`);
   }
-  return "Project needed";
+  return resolve(msg("Project needed"));
 }
 
 function HarnessChatRow(props: {
@@ -263,6 +268,7 @@ function SupportedHarnessChatSource(props: {
   readonly onSynced: () => void;
   readonly active: boolean;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const listChats = useAtomCommand(agentSettingsEnvironment.harnessChatSync.list, {
     reportFailure: false,
@@ -546,7 +552,7 @@ function SupportedHarnessChatSource(props: {
         </View>
         <View className="flex-row items-center gap-2 border-t border-border-subtle p-3">
           <TextInput
-            accessibilityLabel={`Search ${props.source.label} chats`}
+            accessibilityLabel={gt`Search ${{ source: props.source.label }} chats`}
             autoCapitalize="none"
             autoCorrect={false}
             className="min-w-0 flex-1 rounded-xl bg-sheet px-3 py-2 text-base text-foreground"
