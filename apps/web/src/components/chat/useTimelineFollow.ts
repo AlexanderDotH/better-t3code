@@ -323,7 +323,13 @@ export function useTimelineFollow(input: TimelineFollowInput) {
         list.scrollToEnd?.({
           animated: animated && !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         }),
-      ).then(() => settleListScroll(list, measuredEndOffset, () => readCurrentVisit() !== visit));
+      ).then(() =>
+        settleListScroll(
+          list,
+          measuredEndOffset,
+          () => legendListRef.current !== list || readCurrentVisit() !== visit,
+        ),
+      );
     });
   };
   const scrollToEndStable = useStableCallback(scrollToEnd);

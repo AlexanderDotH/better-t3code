@@ -8,7 +8,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export function AboutVersionTitle() {
   const gt = useGT();
-  const { copyToClipboard } = useCopyToClipboard<void>({
+  const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     target: {
       target: "version",
       unavailableMessage: msg("Clipboard API is unavailable while copying version."),
@@ -48,6 +48,9 @@ export function AboutVersionTitle() {
           }
         />
       </code>
+      <span role="status" className={isCopied ? "text-2xs text-muted-foreground" : "sr-only"}>
+        {isCopied ? gt`Copied` : ""}
+      </span>
     </span>
   );
 }

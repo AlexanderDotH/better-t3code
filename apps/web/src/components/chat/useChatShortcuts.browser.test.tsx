@@ -134,6 +134,7 @@ it("still types other letters into the composer while the launcher is open", asy
 
 const sideChatKeybindings: ResolvedKeybindingsConfig = [
   ctrl("m", "modelPicker.toggle", true),
+  ctrl("v", "composer.voiceInput", true),
   ctrl("x", "thread.stop", true),
   // The default find and queue rules, with ctrl for mod so they match on every platform.
   ...compileResolvedKeybindingsConfig([

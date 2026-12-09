@@ -45,6 +45,17 @@ export function settleListScroll(
 export const measuredEndOffset = (element: HTMLElement) =>
   element.scrollHeight - element.clientHeight;
 
+export function measuredTimelineRow(
+  container: HTMLElement | null | undefined,
+  rowId: string,
+): HTMLElement | undefined {
+  if (!container) return;
+  const row = container.matches("[data-timeline-row-id]")
+    ? container
+    : container.querySelector<HTMLElement>("[data-timeline-row-id]");
+  return row?.dataset.timelineRowId === rowId ? row : undefined;
+}
+
 /**
  * Scrolls a newly shown thread back to where the user left it, or to its end,
  * and reports the thread positioned once the saved row settles. Any navigation
@@ -120,7 +131,11 @@ export function startTimelinePositionRestore({
   void Promise.resolve(scrolling).then(async () => {
     if (cancelled) return;
     if (settlesAtEnd) {
-      await settleListScroll(list, measuredEndOffset, () => cancelled);
+      await settleListScroll(
+        list,
+        measuredEndOffset,
+        () => cancelled || !viewport.scrollNode.isConnected,
+      );
     } else if (position?.atEnd === false && index >= 0) {
       // Keep the saved row mounted until its measured position and the DOM agree.
       await settleListScroll(
@@ -128,7 +143,10 @@ export function startTimelinePositionRestore({
         (element) => {
           const state = list.getState();
           const rowIndex = state.indexByKey(position.rowId);
-          const row = rowIndex === undefined ? undefined : state.elementAtIndex(rowIndex);
+          const row =
+            rowIndex === undefined
+              ? undefined
+              : measuredTimelineRow(state.elementAtIndex(rowIndex), position.rowId);
           if (!row) return undefined;
           return Math.max(
             0,
@@ -141,7 +159,7 @@ export function startTimelinePositionRestore({
             ),
           );
         },
-        () => cancelled,
+        () => cancelled || !viewport.scrollNode.isConnected,
       );
     }
     if (!cancelled) finish();

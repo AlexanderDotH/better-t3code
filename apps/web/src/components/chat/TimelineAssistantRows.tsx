@@ -78,7 +78,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       : text;
 
   if (
-    !better &&
+    ctx.chatVisualMode !== "better-t3" &&
+    ctx.chatVisualMode !== "classic" &&
     editor === null &&
     !ctx.onReplyMessage &&
     !ctx.editAvailable &&
@@ -124,6 +125,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
                 skills={ctx.skills}
                 headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onVisualizationAction={ctx.onVisualizationAction}
                 onUseArtifactTemplate={ctx.onUseArtifactTemplate}
                 onRunShellCommand={ctx.onRunShellCommand}
                 onImageExpand={ctx.onImageExpand}
@@ -135,11 +137,11 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               <AssistantStatusBadge status="interrupted" />
             </div>
           ) : null}
-          {row.showAssistantMeta ? (
+          {row.showAssistantMeta || liveMetrics ? (
             <AssistantMessageMeta
               className="mt-1.5"
               projectedItem={row.projectedItem}
-              message={row.message}
+              message={liveText === null ? row.message : { ...row.message, text }}
               showCopyButton={row.showAssistantCopyButton}
               copyStreaming={row.assistantCopyStreaming}
             />
@@ -155,7 +157,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         message={liveText === null ? row.message : { ...row.message, text }}
         showCopyButton={row.showAssistantCopyButton}
         copyStreaming={row.assistantCopyStreaming}
-        revealOnHover
+        revealOnHover={better || ctx.chatVisualMode === "classic"}
       />
     ) : row.showAssistantTimestamp ? (
       <AssistantMessageMeta
@@ -163,7 +165,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         message={row.message}
         showCopyButton={false}
         copyStreaming={row.assistantCopyStreaming}
-        revealOnHover
+        revealOnHover={better || ctx.chatVisualMode === "classic"}
       />
     ) : null;
 
@@ -426,6 +428,7 @@ function AssistantMessageMeta({
 
   return (
     <div
+      data-message-details=""
       data-response-metrics-live={live || undefined}
       data-message-hover-details={revealOnHover || undefined}
       className={cn(

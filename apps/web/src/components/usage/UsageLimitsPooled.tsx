@@ -8,6 +8,7 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  paceOf,
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
@@ -28,7 +29,7 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -41,7 +42,12 @@ import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../u
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import { resetManagementReport } from "@t3tools/shared/resetCredits";
 import { ResetManagementDialog } from "./ResetManagementDialog";
-import { UsagePaceBar, UsagePaceTooltip } from "./UsagePaceDetails";
+import {
+  UsagePaceBar,
+  UsagePaceLabel,
+  UsagePaceTooltip,
+  UsageWindowDetails,
+} from "./UsagePaceDetails";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -154,6 +160,7 @@ function SegmentPopover({
   readonly onRedeem: (choice: ResetCreditChoice) => void;
   readonly onManageResets: () => void;
 }) {
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
@@ -212,7 +219,12 @@ function SegmentPopover({
           </Row>
         ) : null}
         {timeLeft !== null ? (
-          <Row label={gt`Even pace`}>{gt`${{ timeLeft }}% left by now`}</Row>
+          <Row label={gt`Even pace`}>
+            <span className="flex flex-wrap items-center gap-1.5">
+              {gt`${{ timeLeft }}% left by now`}
+              {pacingEnabled ? <UsagePaceLabel pace={paceOf(window, now)} /> : null}
+            </span>
+          </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
           <Row label={gt({ context: "a reset credit restores part of the pool" })`Restores`}>
@@ -386,6 +398,7 @@ function SegmentTriggers({
   readonly index: number;
   readonly showAccountName: boolean;
 }) {
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
@@ -477,9 +490,13 @@ function SegmentTriggers({
               {remaining}%
             </span>
           ) : null}
-          {resetsIn || credits ? (
+          {resetsIn || credits || (pacingEnabled && paceOf(window, now)) ? (
             <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
-              {refillIn ?? ""}
+              {pacingEnabled ? (
+                <UsageWindowDetails window={window} now={now} resetTooltip={false} />
+              ) : (
+                (refillIn ?? "")
+              )}
               {credits ? (
                 <>
                   {resetsIn ? (
@@ -513,6 +530,7 @@ function LegendRow({
   readonly now: number;
   readonly index: number;
 }) {
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account, window } = payload;
   const remaining = remainingPercent(window);
@@ -540,7 +558,11 @@ function LegendRow({
       <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
       <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
       <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
-        {resetsIn ?? ""}
+        {pacingEnabled ? (
+          <UsageWindowDetails window={window} now={now} resetTooltip={false} />
+        ) : (
+          (resetsIn ?? "")
+        )}
         {credits ? (
           <>
             {resetsIn ? <span aria-hidden>·</span> : null}

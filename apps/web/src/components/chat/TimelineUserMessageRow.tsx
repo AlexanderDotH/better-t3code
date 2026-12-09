@@ -1001,6 +1001,16 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         {formatTimelineTimestamp(row.message.createdAt, ctx.timestampFormat, ctx.chatVisualMode, m)}
       </SharedTooltipTrigger>
       <div className={cn("flex items-center gap-0.5", floatActions && "flex-wrap justify-end")}>
+        {!better ? (
+          <>
+            <EditMessageButton
+              message={row.message}
+              editable={row.projectedItem?.visibility !== "inherited"}
+            />
+            <ForkMessageButton message={row.message} projectedItem={row.projectedItem} />
+            <RetryMessageButton message={row.message} />
+          </>
+        ) : null}
         {typeof revertTurnCount === "number" && (
           <RevertUserMessageButton turnCount={revertTurnCount} messageId={row.message.id} />
         )}

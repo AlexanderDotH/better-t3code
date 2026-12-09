@@ -1,7 +1,6 @@
 import type { ServerConfig } from "@t3tools/contracts";
 import type { EnvironmentConnectionLease } from "@t3tools/client-runtime/connection";
-import type { OrchestrationV2Command } from "@t3tools/contracts";
-import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts";
+import type { SpeechStreamingTranscriptResult } from "@t3tools/contracts";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
@@ -19,8 +18,10 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import type { StartAssemblyAiStreamingTranscriptionInput } from "~/lib/assemblyAiStreamingTranscription";
-import { startComposerDictation } from "~/lib/composerDictation";
+import {
+  startAssemblyAiStreamingTranscription,
+  type StartAssemblyAiStreamingTranscriptionInput,
+} from "~/lib/assemblyAiStreamingTranscription";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -92,6 +93,10 @@ function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
 function withUsageLimits(config: ServerConfig): ServerConfig {
   return {
     ...config,
+    environment: {
+      ...config.environment,
+      capabilities: { ...config.environment.capabilities, environmentSettingsVersion: 1 },
+    },
     providers: config.providers.map((provider) => ({
       ...provider,
       usageLimits: {
@@ -127,12 +132,7 @@ function withUsageLimitsConnection(lease: EnvironmentConnectionLease): Environme
         get: (target, property, receiver) =>
           property === "subscribeServerConfig"
             ? subscribeServerConfig
-            : property === ORCHESTRATION_V2_WS_METHODS.dispatchCommand
-              ? (command: OrchestrationV2Command) =>
-                  command.type === "message.dispatch"
-                    ? dispatchMessage(command)
-                    : Reflect.get(target, property, receiver)(command)
-              : Reflect.get(target, property, receiver),
+            : Reflect.get(target, property, receiver),
       }),
     },
   };
@@ -174,34 +174,35 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-const dispatchMessage =
-  vi.fn<
-    (
-      command: OrchestrationV2Command,
-    ) => Effect.Effect<{ readonly sequence: number }, OrchestrationV2DispatchCommandError>
-  >();
+vi.mock(import("~/lib/assemblyAiStreamingTranscription"), async (original) => ({
+  ...(await original()),
+  startAssemblyAiStreamingTranscription: vi.fn(),
+}));
 
 it("finishes a dictation and its queued send after the chat was left", async () => {
   // Answered visits, so they do not hold up the thread's later commands.
   const first = { ...threadWithHistory("dictated", 1), lastVisitedAt: null };
   const second = { ...threadWithHistory("opened", 1), lastVisitedAt: null };
-  using _environment = installFakeEnvironment([first, second]);
+  let rejectFirst = true;
+  using _environment = installFakeEnvironment([first, second], {
+    acceptCommands: true,
+    holdCommand: (command) => rejectFirst && command.type === "message.dispatch",
+    settings: {
+      betterT3Environment: {
+        version: 1,
+        initialization: "existing-install-migration",
+        flags: { "voice.assemblyAi": true },
+      },
+      speechTranscription: { assemblyAi: { apiKey: { value: "fixture-only" } } },
+    },
+  });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    voiceInputOutputLanguage: "native",
   });
-  dispatchMessage.mockReset();
-  dispatchMessage.mockReturnValue(Effect.succeed({ sequence: 1 }));
-  dispatchMessage.mockImplementationOnce((command) =>
-    Effect.fail(
-      new OrchestrationV2DispatchCommandError({
-        commandId: command.commandId,
-        commandType: command.type,
-        message: "No disk space.",
-      }),
-    ),
-  );
-  const chat = scopeThreadRef(ENVIRONMENT_ID, first.id);
+  const messages = () =>
+    dispatchedCommands().filter((command) => command.type === "message.dispatch");
   const readDraft = (threadId: ThreadId) =>
     useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, threadId))
       ?.prompt ?? "";
@@ -225,31 +226,29 @@ it("finishes a dictation and its queued send after the chat was left", async () 
     await expect.element(page.getByText("Answer 0 for opened.")).toBeVisible();
   };
   const dictate = async (liveText: string) => {
-    let finishProcessing!: (text: string) => void;
-    const processing = new Promise<string>((resolve) => {
+    let finishProcessing!: (result: SpeechStreamingTranscriptResult) => void;
+    const processing = new Promise<SpeechStreamingTranscriptResult>((resolve) => {
       finishProcessing = resolve;
     });
-    let transport!: StartAssemblyAiStreamingTranscriptionInput;
-    await act(() =>
-      startComposerDictation(chat, {
-        startTransport: async (input) => {
-          transport = input;
-          return { stop: async () => undefined, cancel: () => {} };
-        },
-        transformTranscript: () => processing,
-        onNotice: () => {},
-        chat,
-      }),
-    );
+    let transport: StartAssemblyAiStreamingTranscriptionInput | undefined;
+    vi.mocked(startAssemblyAiStreamingTranscription).mockImplementationOnce(async (input) => {
+      transport = input;
+      return { stop: () => processing, cancel: () => {} };
+    });
+    await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+    await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
+    expect(transport).toBeDefined();
     await openSecond();
-    await act(() => transport.onTranscript({ text: liveText }));
-    expect(readDraft(first.id)).toContain(liveText);
-    const recordingNotice = page.getByText("Voice input is still recording", { exact: true });
-    await expect.element(recordingNotice).toBeVisible();
-    await userEvent.click(open);
+    await act(() => transport!.onTranscript({ text: liveText }));
+    expect(readDraft(second.id)).toBe("");
+    const owner = page.getByRole("button", { name: first.title, exact: true });
+    await expect.element(owner).toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
+    await userEvent.click(owner);
+    await expect.element(page.getByText(liveText, { exact: true })).toBeVisible();
     await expect.element(editor).toHaveTextContent(readDraft(first.id));
-    await expect.element(recordingNotice).not.toBeInTheDocument();
-    return finishProcessing;
+    await expect.element(owner).not.toBeInTheDocument();
+    return (text: string) => finishProcessing({ transcript: text });
   };
   const sendAndLeave = async () => {
     await userEvent.click(page.getByRole("button", { name: "Submit message" }));
@@ -259,9 +258,12 @@ it("finishes a dictation and its queued send after the chat was left", async () 
 
   const finishRefused = await dictate("live words");
   await sendAndLeave();
-  expect(dispatchMessage).not.toHaveBeenCalled();
+  expect(messages()).toHaveLength(0);
   await act(() => finishRefused("Final words."));
-  const notSentNotice = page.getByText("Dictated message not sent");
+  await vi.waitFor(() => expect(messages()).toHaveLength(1));
+  await act(() => rejectPendingCommand("No disk space."));
+  rejectFirst = false;
+  const notSentNotice = page.getByText("Message not sent", { exact: true });
   await expect.element(notSentNotice).toBeVisible();
   await expect.element(page.getByText("No disk space.")).toBeVisible();
   expect(readDraft(first.id)).toBe("Final words.");
@@ -273,8 +275,8 @@ it("finishes a dictation and its queued send after the chat was left", async () 
   await sendAndLeave();
   await act(() => finishSent("More final words."));
   await vi.waitFor(() => expect(readDraft(first.id)).toBe(""));
-  expect(dispatchMessage).toHaveBeenCalledTimes(2);
-  expect(dispatchMessage).toHaveBeenLastCalledWith(
+  await vi.waitFor(() => expect(messages()).toHaveLength(2));
+  expect(messages().at(-1)).toEqual(
     expect.objectContaining({ threadId: first.id, text: "Final words. More final words." }),
   );
   expect(readDraft(second.id)).toBe("");

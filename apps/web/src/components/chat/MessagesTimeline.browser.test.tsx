@@ -1110,12 +1110,15 @@ describe("MessagesTimeline messages", () => {
   );
 
   it.each(["current", "classic", "better-t3"] as const)(
-    "pushes the following chat down to reveal message details only while hovering in %s",
+    "uses the selected presentation's message details behavior in %s",
     async (mode) => {
       setup();
       // Long enough that the message actions do not cover the text's center.
       const HOVERED_ANSWER_TEXT = "Hovered answer that is wide enough to sit clear of its actions";
       presentationMode.mode = mode;
+      onTestFinished(() => {
+        presentationMode.mode = "current";
+      });
       const answer = MessageId.make("hovered-answer");
       await using screen = await renderTimeline([
         {
@@ -1132,7 +1135,7 @@ describe("MessagesTimeline messages", () => {
       await expect.element(next).toBeVisible();
       const meta = () =>
         screen.container
-          .querySelector<HTMLElement>("[data-message-hover-details]")!
+          .querySelector<HTMLElement>("[data-message-details]")!
           .getBoundingClientRect();
       const nextTop = () => next.element().getBoundingClientRect().top;
       // Relative to the answer, since the list may scroll while the row resizes.
@@ -1140,6 +1143,16 @@ describe("MessagesTimeline messages", () => {
         nextTop() -
         screen.getByText(HOVERED_ANSWER_TEXT, { exact: true }).element().getBoundingClientRect()
           .bottom;
+      if (mode === "current") {
+        // Upstream keeps metadata in the flow. The explicit classic and Better
+        // presentations retain their compact hover disclosure.
+        expect(meta().height).toBeGreaterThan(0);
+        const visibleOffset = nextOffset();
+        await screen.getByText(HOVERED_ANSWER_TEXT, { exact: true }).hover();
+        expect(meta().height).toBeGreaterThan(0);
+        expect(nextOffset()).toBe(visibleOffset);
+        return;
+      }
       expect(meta().height).toBe(0);
       const collapsedOffset = nextOffset();
 
@@ -1231,10 +1244,10 @@ describe("MessagesTimeline messages", () => {
   it("settles when equally long messages have very different rendered heights", async () => {
     setup();
     const props = baseProps();
-    const tall = message("a\n\n".repeat(100), { role: "assistant" }, "tall");
+    const tall = message(`${"a".repeat(60)}\n\n`.repeat(100), { role: "assistant" }, "tall");
     const earlier = Array.from({ length: 80 }, (_, index) =>
       message(
-        `<details><summary>Reply ${index}</summary>${"compact ".repeat(32)}</details>`,
+        `<details><summary>Reply ${index}</summary>${"compact ".repeat(770)}</details>`,
         { role: "assistant" },
         `earlier-${index}`,
       ),

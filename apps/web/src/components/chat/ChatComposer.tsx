@@ -3228,6 +3228,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
         selectedModelSelection={selectedModelSelection}
         onProviderModelSelect={onProviderModelSelect}
+        onManualModelSelectionChange={props.onManualModelSelectionChange}
         activeThreadModelSelection={activeThreadModelSelection}
         selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
         lockedProvider={lockedProvider}

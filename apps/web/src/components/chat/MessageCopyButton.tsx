@@ -34,12 +34,13 @@ export const MessageCopyButton = memo(function MessageCopyButton({
     timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
     ...(extraFlavors ? { extraFlavors } : {}),
   });
+  const copyLabel = isCopied ? gt`Copied` : label;
 
   return (
     <SharedTooltipTrigger
       render={
         <Button
-          aria-label={label}
+          aria-label={copyLabel}
           disabled={isCopied}
           onClick={() => copyToClipboard(text)}
           ref={ref}
@@ -51,7 +52,7 @@ export const MessageCopyButton = memo(function MessageCopyButton({
       }
       label={
         <>
-          <p>{label}</p>
+          <p>{copyLabel}</p>
         </>
       }
     >

@@ -2057,11 +2057,10 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       // A restored draft clones its images, so the sent copies are no longer used.
       optimisticBlobPreviews.release(optimisticMessage);
-      if (
-        composerDraftHasUserContent(
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        )
-      ) {
+      const hasNewDraftContent = composerDraftHasUserContent(
+        useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+      );
+      if (hasNewDraftContent) {
         // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
         const hasText = sendSnapshot.draftText.trim().length > 0;
         // Its attachments copy as context records, so pasting the message brings them back.
@@ -2191,7 +2190,32 @@ export function useComposerSend(input: ComposerSendInput) {
           threadIdForSend,
           thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
         );
-        if (
+        if (detached && !hasNewDraftContent) {
+          const toastId = toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: m(msg("Message not sent")),
+              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+              timeout: 0,
+              actionProps: {
+                children: m(msg({ context: "verb, opens the background thread" })`Open`),
+                onClick: () => {
+                  toastManager.close(toastId);
+                  if (draftId) {
+                    void navigate({ to: "/draft/$draftId", params: { draftId } });
+                  } else {
+                    void navigate({
+                      to: "/$environmentId/$threadId",
+                      params: buildThreadRouteParams(
+                        scopeThreadRef(environmentId, threadIdForSend),
+                      ),
+                    });
+                  }
+                },
+              },
+            }),
+          );
+        } else if (
           !detached &&
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)

@@ -197,7 +197,12 @@ import {
   McpAppTimelineRow,
 } from "./TimelineAssistantRows";
 import { V2EventTimelineRow } from "./TimelineV2EventRow";
-import { startTimelinePositionRestore } from "./useTimelinePositionRestore";
+import {
+  measuredEndOffset,
+  measuredTimelineRow,
+  settleListScroll,
+  startTimelinePositionRestore,
+} from "./useTimelinePositionRestore";
 import {
   attachTimelineViewport,
   nextListOpening,
@@ -1244,7 +1249,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const position = state.data.length ? resolveWorkGroupScrollAnchor(state) : undefined;
     if (position && isAtEnd !== undefined) {
       const index = state.indexByKey(position.rowId);
-      const row = index === undefined ? undefined : state.elementAtIndex(index);
+      const row =
+        index === undefined
+          ? undefined
+          : measuredTimelineRow(state.elementAtIndex(index), position.rowId);
       const element = listRef.current?.getScrollableNode();
       if (row && element) {
         const measured = {
@@ -1470,6 +1478,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
   };
   // Rows added, removed or rewrapped (chat width) change the content size,
   // which moves the scroll position, the overflow, and the content lane width.
+  const lastContentSizeRef = useRef<{
+    identity: string;
+    height: number;
+    wasWorking: boolean;
+  } | null>(null);
+  const stopEndCorrectionRef = useRef<(() => void) | null>(null);
+  const canCorrectEndFor = useStableCallback(
+    (identity: string) =>
+      identity === listIdentityKey &&
+      liveFollowEnabled &&
+      !anchoredEndSpace &&
+      !restoringThreadPosition &&
+      settlingListIdentity === null &&
+      !citationPositioning &&
+      !findActive &&
+      fullscreenAppRowId === null,
+  );
   const handleContentSizeChanged = useStableCallback((laidOutData: unknown) => {
     // The first laid-out content of a newly shown thread ends its settling; a
     // frame the previous thread scheduled laid out the previous thread's rows.
@@ -1478,6 +1503,48 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (historyAutoLoadRef.current.phase === "settling") {
         cancelAutoLoadSettleFrame();
         dispatchHistoryAutoLoad("layout-settled");
+      }
+      const list = listRef.current;
+      const viewport = viewportRef.current;
+      const element = viewport?.scrollNode;
+      if (list && viewport && element) {
+        const state = list.getState();
+        const previous = lastContentSizeRef.current;
+        const height = state.contentLength;
+        lastContentSizeRef.current = { identity: listIdentityKey, height, wasWorking: isWorking };
+        // A turn folding or a large streamed batch can move the measured end by
+        // more than a viewport before LegendList's estimated scroll settles.
+        if (
+          previous?.identity === listIdentityKey &&
+          (isWorking || previous.wasWorking) &&
+          state.scrollLength > 0 &&
+          Math.abs(height - previous.height) >= state.scrollLength &&
+          canCorrectEndFor(listIdentityKey) &&
+          state.isFollowingEnd
+        ) {
+          stopEndCorrectionRef.current?.();
+          let cancelled = false;
+          const releaseHold = viewport.holdProgrammaticScroll();
+          const stop = () => {
+            if (cancelled) return;
+            cancelled = true;
+            unsubscribe();
+            releaseHold();
+            if (stopEndCorrectionRef.current === stop) stopEndCorrectionRef.current = null;
+          };
+          const unsubscribe = viewport.subscribe(stop);
+          stopEndCorrectionRef.current = stop;
+          void settleListScroll(
+            list,
+            measuredEndOffset,
+            () =>
+              cancelled ||
+              listRef.current !== list ||
+              viewportRef.current !== viewport ||
+              !canCorrectEndFor(listIdentityKey) ||
+              !element.isConnected,
+          ).then(stop);
+        }
       }
     }
     handleScroll();
@@ -1938,6 +2005,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       stopListeningToViewportNavigation?.();
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
+      stopEndCorrectionRef.current?.();
+      lastContentSizeRef.current = null;
       cancelAutoLoadSettleFrame();
       headerSizeRef.current = 0;
       if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);
@@ -2139,6 +2208,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
           <TooltipScrollDismissArea
             ref={attachTimelineViewportElement}
             className="relative h-full min-h-0"
+            data-chat-presentation={chatVisualMode}
+            data-presentation-motion={presentationMotion}
+            data-reply-gutter={
+              onReplyMessage !== undefined && chatVisualMode !== "better-t3" ? true : undefined
+            }
             data-assistant-citation-viewport="true"
             // Scopes the find ::highlight rules in index.css to a timeline that is searching.
             data-thread-find-highlights={findActive ? "" : undefined}

@@ -373,6 +373,7 @@ export function useTraitsSelection({
   autoReasoningEffort,
   hideContextWindow,
   includePlanAgent,
+  onManualModelSelectionChange,
   triggerClassName: _triggerClassName,
   ...persistence
 }: TraitsSelectionInput) {
@@ -395,6 +396,15 @@ export function useTraitsSelection({
       model,
       persistSticky: true,
     });
+    if (model) {
+      onManualModelSelectionChange?.(
+        createModelSelection(
+          instanceId ?? defaultInstanceIdForDriver(provider),
+          model,
+          nextOptions,
+        ),
+      );
+    }
     persistence.onDraftModelOptionsChange?.();
   };
   const selected = getTraitsSectionVisibility({

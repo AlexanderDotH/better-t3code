@@ -755,7 +755,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     </span>
   );
   const heading = (
-    <span className={cn(answerPreview ? "min-w-0" : "min-w-0 flex-1", "truncate", headingClass)}>
+    <span
+      ref={labelRef}
+      className={cn(
+        answerPreview ? "min-w-0" : "min-w-0 flex-1",
+        wrapLabel ? "whitespace-pre-wrap select-text wrap-anywhere" : "truncate",
+        headingClass,
+      )}
+    >
       {isReasoning && !expanded ? (
         <ChatMarkdown
           inline
@@ -768,7 +775,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         />
       ) : threadLabel ? (
         <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
-      ) : better ? (
+      ) : better && !wrapLabel ? (
         // The full text belongs to the expanded output; the pill keeps one line.
         (previewText.split("\n", 1)[0] ?? previewText)
       ) : (
@@ -792,6 +799,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   if (better) {
     const row = (
       <div
+        data-work-entry-id={workEntry.id}
         data-v2-item-type={workEntry.projectedItem?.item.type}
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
         className={cn(
@@ -799,6 +807,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           canExpandProjectedItem &&
             "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
         )}
+        onClick={canExpandProjectedItem ? toggleExpanded : undefined}
         {...rowToggleProps}
       >
         <div

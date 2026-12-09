@@ -1,4 +1,4 @@
-import { usePrimarySettings } from "../../hooks/useSettings";
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
@@ -17,7 +17,7 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
-import { msg, useGT, useLocale, useMessages } from "gt-react";
+import { msg, T, Var, useGT, useLocale, useMessages } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -29,6 +29,7 @@ import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { UsagePaceLabel, UsageWindowDetails } from "../usage/UsagePaceDetails";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
@@ -252,6 +253,7 @@ function LimitRow({
   readonly accountLabel?: string;
 }) {
   const gt = useGT();
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = remainingPercent(window);
@@ -277,6 +279,11 @@ function LimitRow({
       ariaValue={gt`${{ left }}% left`}
       description={details}
       opensUsage
+      visibleDetails={
+        pacingEnabled && (pace !== null || Number.isFinite(resetsAt)) ? (
+          <UsageWindowDetails window={window} now={now} resetTooltip={false} />
+        ) : null
+      }
       tooltip={
         <>
           <span className="text-foreground">
@@ -295,6 +302,7 @@ function LimitRow({
 
 function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly now: number }) {
   const gt = useGT();
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const m = useMessages();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const left = window.remainingPercent;
@@ -329,6 +337,25 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
       ariaValue={gt`${{ left }}% left`}
       description={details}
       opensUsage
+      visibleDetails={
+        pacingEnabled && (window.pace !== null || reset !== null) ? (
+          accounts === 1 ? (
+            <UsageWindowDetails window={window.members[0]!.window} now={now} resetTooltip={false} />
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <UsagePaceLabel pace={window.pace} />
+              {next && reset ? (
+                <T context="usage limit refill">
+                  <span className="font-medium text-foreground">
+                    ↻ +<Var>{next.restoresPercent}</Var>%
+                  </span>{" "}
+                  in <Var>{reset.duration}</Var>
+                </T>
+              ) : null}
+            </span>
+          )
+        ) : null
+      }
       tooltip={
         <>
           <span className="text-foreground">
@@ -356,6 +383,7 @@ export function UsageRow({
   value,
   ariaValue = value,
   description = [],
+  visibleDetails,
   tooltip,
   muted = false,
   opensUsage = false,
@@ -370,6 +398,7 @@ export function UsageRow({
   readonly ariaValue?: string;
   /** Tooltip details a screen reader announces after the row's name. */
   readonly description?: readonly string[];
+  readonly visibleDetails?: ReactNode;
   readonly tooltip: ReactNode;
   readonly muted?: boolean;
   readonly opensUsage?: boolean;
@@ -380,7 +409,8 @@ export function UsageRow({
     "aria-label": gt`${{ label }}: ${{ value: ariaValue }}`,
     "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
-      "col-span-3 grid h-6 grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      "col-span-3 grid grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
+      visibleDetails ? "min-h-6 gap-y-0.5 py-1" : "h-6",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
@@ -438,6 +468,11 @@ export function UsageRow({
         >
           {value}
         </span>
+        {visibleDetails ? (
+          <span className="col-span-3 flex min-w-0 flex-wrap items-center justify-end gap-1 text-2xs text-muted-foreground">
+            {visibleDetails}
+          </span>
+        ) : null}
         {description.length > 0 ? (
           <span id={descriptionId} hidden>
             {description.join(". ")}

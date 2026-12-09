@@ -1,18 +1,21 @@
 import type { ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
   type DailyUsagePaceStatus,
+  type LimitPace,
   dailyUsagePace,
-  formatResetCountdown,
+  resetCountdown,
   formatUsageResetAt,
   paceOf,
   usagePaceBarSegments,
 } from "@t3tools/shared/usageLimits";
+import { formatDuration, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { msg, useGT, useMessages } from "gt-react";
 import { Clock3Icon } from "lucide-react";
 import { useId } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { useInterfaceLocaleRuntime } from "../../interfaceLanguageRuntime";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
@@ -29,57 +32,84 @@ const PACE_BAR_DESCRIPTION = msg(
   "The filled bar shows the quota left. Its colored end is available today; the lighter part is catch-up from earlier days. The rest is reserved for later days. A hatched red section beyond the quota boundary is already spent, not available. The boundary remains visible when today's allowance reaches zero.",
 );
 
+const PACE_LABELS: Record<LimitPace, string> = {
+  ahead: msg("Ahead of pace"),
+  on: msg("On pace"),
+  under: msg("Under pace"),
+};
+
+export function UsagePaceLabel({ pace }: { readonly pace: LimitPace | null }) {
+  const m = useMessages();
+  if (pace === null) return null;
+  return (
+    <span
+      className={
+        pace === "under"
+          ? "text-success-foreground"
+          : pace === "ahead"
+            ? "text-warning-foreground"
+            : "text-muted-foreground"
+      }
+    >
+      {m(PACE_LABELS[pace])}
+    </span>
+  );
+}
+
 export function UsageWindowDetails({
   window,
   now,
   focusable = true,
+  resetTooltip = true,
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
   readonly focusable?: boolean;
+  /** Disable inside a button or link with its own popup describing the reset. */
+  readonly resetTooltip?: boolean;
 }) {
   const tooltipId = useId();
   const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
-  const { message } = useInterfaceTranslator();
-  const { locale } = useInterfaceLocaleRuntime();
+  const { locale: legacyLocale } = useInterfaceLocaleRuntime();
+  const locale = useFormattingLocale() ?? legacyLocale;
+  const m = useMessages();
   const pace = pacingEnabled ? paceOf(window, now) : null;
-  const countdown = formatResetCountdown(window, now);
+  const countdownState = resetCountdown(window, now);
+  const countdown =
+    countdownState?.kind === "in"
+      ? formatDuration(countdownState.ms, m)
+      : formatResetsIn(window, now, m);
   const resetsAt = formatUsageResetAt(window, locale);
   return (
     <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-muted-foreground tabular-nums">
-      {pace ? (
-        <span
-          className={
-            pace === "under"
-              ? "text-success-foreground"
-              : pace === "ahead"
-                ? "text-warning-foreground"
-                : "text-muted-foreground"
-          }
-        >
-          {message(`usage.pace.${pace}`)}
-        </span>
-      ) : null}
+      <UsagePaceLabel pace={pace} />
       {pace && countdown ? <span aria-hidden>{" · "}</span> : null}
       {countdown && resetsAt ? (
-        <Tooltip>
-          <TooltipTrigger
-            aria-describedby={tooltipId}
-            render={
-              <time
-                dateTime={window.resetsAt}
-                tabIndex={focusable ? 0 : undefined}
-                className="inline-flex cursor-help items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              />
-            }
-          >
+        resetTooltip ? (
+          <Tooltip>
+            <TooltipTrigger
+              aria-describedby={tooltipId}
+              render={
+                <time
+                  dateTime={window.resetsAt}
+                  tabIndex={focusable ? 0 : undefined}
+                  className="inline-flex cursor-help items-center gap-1 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+            >
+              {countdown}
+              <Clock3Icon className="size-3" aria-hidden />
+            </TooltipTrigger>
+            <TooltipPopup id={tooltipId} role="tooltip" side="top">
+              {resetsAt}
+            </TooltipPopup>
+          </Tooltip>
+        ) : (
+          <time dateTime={window.resetsAt} className="inline-flex items-center gap-1">
             {countdown}
             <Clock3Icon className="size-3" aria-hidden />
-          </TooltipTrigger>
-          <TooltipPopup id={tooltipId} role="tooltip" side="top">
-            {resetsAt}
-          </TooltipPopup>
-        </Tooltip>
+          </time>
+        )
       ) : null}
     </span>
   );
