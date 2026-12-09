@@ -122,6 +122,25 @@ export class Pcm16ChunkEncoder {
     }
     return chunks;
   }
+
+  flush(): ArrayBuffer[] {
+    // A fractional sample at the end has no right-hand neighbor. Extend the last sample.
+    while (this.#sourcePosition < this.#source.length) {
+      this.#pending.push(this.#source[Math.floor(this.#sourcePosition)] ?? 0);
+      this.#sourcePosition += this.#ratio;
+    }
+    this.#source = [];
+    this.#sourcePosition = 0;
+    if (this.#pending.length === 0) return [];
+    const chunks: ArrayBuffer[] = [];
+    while (this.#pending.length > 0) {
+      const samples = this.#pending.splice(0, this.#chunkSamples);
+      // The streaming service expects full-duration audio chunks, including the last one.
+      while (samples.length < this.#chunkSamples) samples.push(0);
+      chunks.push(pcm16Buffer(samples));
+    }
+    return chunks;
+  }
 }
 
 export function parseAssemblyAiStreamingMessage(value: unknown): AssemblyAiStreamingMessage {
