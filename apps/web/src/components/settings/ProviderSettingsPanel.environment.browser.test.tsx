@@ -284,6 +284,12 @@ describe("EnvironmentProviderSettings routing", () => {
     await vi.waitFor(() =>
       expect(state.refresh).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} }),
     );
+    await expect.element(toggle).not.toBeDisabled();
+    state.updateServerSettings.mockRejectedValueOnce(new Error("Connection interrupted"));
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(state.updateServerSettings).toHaveBeenCalledTimes(2));
+    await expect.element(toggle).not.toBeDisabled();
+    expect(state.refresh).toHaveBeenCalledTimes(1);
     state.canManageProviders = false;
     await screen.rerender(panel());
     await expect.element(toggle).toBeDisabled();

@@ -401,6 +401,11 @@ export function NewTaskFlowProvider(
           ? `draft-task:${selectedProjectDraftKey}`
           : null;
   const activeNewTask = props.active === false ? null : { pendingKey: activePendingKey };
+  const remembered = useRememberedProjectChatSettings(
+    selectedProject && projectDefaults.serverConfig?.environment.capabilities.projectChatSettings
+      ? { environmentId: selectedProject.environmentId, projectId: selectedProject.id }
+      : null,
+  );
   const selectedProjectDraft = useComposerDraft(selectedProjectDraftKey);
   const prompt = selectedProjectDraft.text;
   const attachments = selectedProjectDraft.attachments;
@@ -474,11 +479,6 @@ export function NewTaskFlowProvider(
   );
   const startFromOrigin =
     isGitRepo && (draftStartFromOrigin ?? projectSettings.settings.newWorktreesStartFromOrigin);
-  const remembered = useRememberedProjectChatSettings(
-    selectedProject && selectedEnvironmentServerConfig?.environment.capabilities.projectChatSettings
-      ? { environmentId: selectedProject.environmentId, projectId: selectedProject.id }
-      : null,
-  );
   const defaultRuntimeMode = remembered?.runtimeMode ?? projectSettings.settings.defaultRuntimeMode;
   const managedPolicy = selectedEnvironmentServerConfig?.managedPolicy;
   const runtimeMode = resolveNewThreadRuntimeMode(

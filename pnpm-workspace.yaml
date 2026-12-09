@@ -24,6 +24,8 @@ allowBuilds:
   esbuild: true
   # Ships prebuilds; its host-architecture probe triggers source builds during cross-packaging.
   koffi: false
+  # Uses the installed platform prebuild; do not recompile during dependency installation.
+  msgpackr-extract: false
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false

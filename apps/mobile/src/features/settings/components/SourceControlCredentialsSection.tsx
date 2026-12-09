@@ -66,10 +66,11 @@ export function SourceControlCredentialsSection(props: {
       });
       setError(result._tag !== "Success");
       if (result._tag === "Success") props.onSaved();
-    } finally {
-      setPending(false);
-      inFlight.current = false;
+    } catch {
+      setError(true);
     }
+    setPending(false);
+    inFlight.current = false;
   }
   if (!props.definition.credentials || hosts.length === 0) return null;
   return (

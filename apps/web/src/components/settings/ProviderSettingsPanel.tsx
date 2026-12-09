@@ -668,7 +668,7 @@ export function EnvironmentProviderSettings({
     )
       return;
     setSavingCursorKeychain(true);
-    try {
+    const settled = await settlePromise(async () => {
       const result = await updateServerSettings({
         environmentId,
         input: { patch: { cursorKeychainUsageEnabled: enabled } },
@@ -678,8 +678,16 @@ export function EnvironmentProviderSettings({
         readEnvironmentScope(environmentId, AuthOrchestrationReadScope)
       )
         await refreshServerProviders({ environmentId, input: {} });
-    } finally {
-      setSavingCursorKeychain(false);
+      return result;
+    });
+    setSavingCursorKeychain(false);
+    const result = settled._tag === "Success" ? settled.value : settled;
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      toastManager.add({
+        type: "error",
+        title: gt`Cursor account usage`,
+        description: gt`The settings update failed.`,
+      });
     }
   };
   const updateProvider = useAtomCommand(serverEnvironment.updateProvider, {
