@@ -88,6 +88,7 @@ interface RightPanelFileProps {
 }
 
 export function RightPanelSurfaceContent(props: {
+  readonly onAddGraphContext?: ((value: string) => void) | undefined;
   readonly onOpenProjectIndexingSettings?: (() => void) | undefined;
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;
@@ -123,6 +124,7 @@ export function RightPanelSurfaceContent(props: {
         <KnowledgeGraphSurface
           threadRef={threadRef}
           onOpenSettings={props.onOpenProjectIndexingSettings}
+          onAddContext={props.onAddGraphContext}
         />
       );
     case "vault":
@@ -391,10 +393,12 @@ function VaultSurface({ environmentId }: { environmentId: EnvironmentId }) {
 
 function KnowledgeGraphSurface({
   threadRef,
+  onAddContext,
   onOpenSettings,
 }: {
   threadRef: ScopedThreadRef;
   onOpenSettings?: (() => void) | undefined;
+  onAddContext?: ((value: string) => void) | undefined;
 }) {
   const thread = useThreadProjection(threadRef);
   const projectId = thread?.projection.thread.projectId;
@@ -405,6 +409,8 @@ function KnowledgeGraphSurface({
   if (!project) return null;
   return (
     <KnowledgeGraphPanelController
+      currentTask={thread?.projection.messages.findLast((row) => row.role === "user")?.text ?? ""}
+      onAddContext={onAddContext}
       environmentId={threadRef.environmentId}
       projectId={project.id}
       threadId={threadRef.threadId}

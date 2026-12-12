@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_PROJECT_INDEX_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   KnowledgeGraphNodeId,
@@ -20,6 +21,7 @@ import * as Ref from "effect/Ref";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { ProjectIndexingRuntime } from "../../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
@@ -83,6 +85,7 @@ const makeRuntimeHarness = (
   initiallyPersistedScopes: ReadonlyArray<KnowledgeGraphScopeV1> = knownScopes,
   indexScopeOverride?: KnowledgeGraphIndexer.KnowledgeGraphIndexerShape["indexScope"],
   initialStatusState: KnowledgeGraphStatusV1["state"] = "ready",
+  graphSettings?: ProjectIndexingRuntime["Service"]["graphSettings"],
 ) =>
   Effect.gen(function* () {
     const settingsChanges = yield* Queue.unbounded<typeof DEFAULT_SERVER_SETTINGS>();
@@ -247,6 +250,15 @@ const makeRuntimeHarness = (
     );
 
     const runtime = yield* makeKnowledgeGraphRuntime.pipe(
+      Effect.provideService(
+        ProjectIndexingRuntime,
+        serviceStub<ProjectIndexingRuntime["Service"]>({
+          scopeChanges: Stream.never,
+          graphSettings:
+            graphSettings ??
+            (() => Effect.succeed({ settings: DEFAULT_PROJECT_INDEX_SETTINGS, full: false })),
+        }),
+      ),
       Effect.provideService(KnowledgeGraphRepository.KnowledgeGraphRepository, repository),
       Effect.provideService(KnowledgeGraphScopeCatalog.KnowledgeGraphScopeCatalog, catalog),
       Effect.provideService(
@@ -285,6 +297,44 @@ const makeRuntimeHarness = (
       incrementalIndexed,
     };
   });
+
+it.effect("lightweight extraction only owns enabled worktrees without a published full index", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      let light = true;
+      let exclude = false;
+      const indexed = yield* Deferred.make<KnowledgeGraphScopeId>();
+      const harness = yield* makeRuntimeHarness(
+        [scope, worktreeScope],
+        [],
+        (target) => Deferred.succeed(indexed, target.scopeId).pipe(Effect.as(Option.none())),
+        "ready",
+        (root) =>
+          Effect.succeed({
+            settings: {
+              ...DEFAULT_PROJECT_INDEX_SETTINGS,
+              lightweightEnabled: light,
+              excludedPaths: exclude ? ["internal"] : [],
+            },
+            full: root === worktreeScope.effectiveWorkspaceRoot,
+          }),
+      );
+      assert.strictEqual(yield* Deferred.await(indexed), scope.scopeId);
+      // The old lightweight snapshot must become unreadable even before the watcher rescans.
+      exclude = true;
+      const rejected = yield* harness.runtime
+        .queryForThread({ threadId, query: { queries: [{ id: "overview", type: "overview" }] } })
+        .pipe(Effect.flip);
+      assert.strictEqual(rejected.code, "disabled");
+      exclude = false;
+      light = false;
+      const blocked = yield* harness.runtime
+        .rebuild({ scope: { projectId, threadId }, mode: "incremental" })
+        .pipe(Effect.flip);
+      assert.strictEqual(blocked.code, "disabled");
+    }),
+  ),
+);
 
 it.effect("feature-off stops indexing and re-enables all registered scopes", () =>
   Effect.scoped(

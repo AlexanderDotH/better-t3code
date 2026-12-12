@@ -2,6 +2,7 @@ import {
   DEFAULT_PROJECT_MEMORY_CONTEXT_WINDOW_TOKENS,
   type ModelSelection,
   type OrchestrationV2AppThread,
+  type OrchestrationV2CompactionReferences,
   type ProjectMemoryMode,
   resolveBetterT3FeatureFlag,
 } from "@t3tools/contracts";
@@ -12,12 +13,15 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { Extensions } from "../extensions/Extensions.ts";
+import { projectReferenceIds } from "../contextCompaction/ProjectCheckpointReferences.ts";
+import { ProjectIndexingRuntime } from "../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
 import * as DecisionGeneration from "../decisionGeneration/DecisionGeneration.ts";
 import { applyProjectAgentInstructionsToProviderInput } from "../projectAgent/ProjectAgentInstructions.ts";
 import { hasActiveProjectAgentPeer, isRootThread } from "../projectAgent/projectAgentThreads.ts";
 import { resolveProjectIndexContextDecision } from "../projectIndexing/integration/ProjectIndexContextDecision.ts";
 import {
-  prepareProjectIndexTurnContext,
+  PROJECT_INDEX_AUTOMATIC_QUERY_TIMEOUT_MS,
   retrieveProjectIndexTurnContextCandidate,
 } from "../projectIndexing/integration/ProjectIndexTurnContext.ts";
 import * as ProjectContextQuery from "../projectIndexing/query/ProjectContextQuery.ts";
@@ -33,6 +37,7 @@ export const isProviderCommandText = (text: string, attachmentCount: number) =>
   attachmentCount === 0 && text.trimStart().startsWith("/");
 
 interface TurnPromptInput {
+  readonly projectReferences?: OrchestrationV2CompactionReferences | undefined;
   readonly thread: OrchestrationV2AppThread;
   readonly workspaceRoot: string | undefined;
   readonly cwd: string | null;
@@ -56,9 +61,11 @@ export class TurnPromptContext extends Context.Service<
 >()("t3/orchestration-v2/TurnPromptContext") {}
 
 const make = Effect.gen(function* () {
+  const extensions = Option.getOrUndefined(yield* Effect.serviceOption(Extensions));
   const skills = yield* SkillEngine;
   const memoryStore = yield* ProjectMemoryStore.ProjectMemoryStore;
   const projectContext = yield* ProjectContextQuery.ProjectContextQuery;
+  const index = Option.getOrUndefined(yield* Effect.serviceOption(ProjectIndexingRuntime));
   const decisions = yield* DecisionGeneration.DecisionGeneration;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -113,16 +120,28 @@ const make = Effect.gen(function* () {
     input: TurnPromptInput,
     decisionModel: ModelSelection | null | undefined,
   ) {
-    if (decisionModel === undefined) return undefined;
+    if (decisionModel === undefined || isProviderCommandText(input.text, input.attachmentCount))
+      return undefined;
     const scope = { projectId: input.thread.projectId, threadId: input.thread.id };
-    if (decisionModel === null)
-      return yield* prepareProjectIndexTurnContext(projectContext, scope, input.text);
-    const candidate = yield* retrieveProjectIndexTurnContextCandidate(
-      projectContext,
-      scope,
-      input.text,
+    const retrieved = yield* Effect.gen(function* () {
+      const status = index ? yield* index.getStatus(scope) : undefined;
+      if (status?.settings.autoContext === false) return undefined;
+      const candidate = yield* retrieveProjectIndexTurnContextCandidate(
+        projectContext,
+        scope,
+        input.text,
+        status?.settings,
+        projectReferenceIds(status, input.projectReferences),
+      );
+      return candidate && { candidate, enhanced: status?.settings.enhanced === true };
+    }).pipe(
+      Effect.timeoutOption(PROJECT_INDEX_AUTOMATIC_QUERY_TIMEOUT_MS),
+      Effect.map(Option.getOrUndefined),
     );
-    if (candidate === undefined) return undefined;
+    if (!retrieved) return undefined;
+    const { candidate, enhanced } = retrieved;
+    // The optional decision model also sees the task and excerpts. Respect the project's opt-in.
+    if (!enhanced || decisionModel === null) return candidate.context;
     const decided = yield* resolveProjectIndexContextDecision(decisions, {
       cwd: input.cwd ?? input.workspaceRoot ?? process.cwd(),
       modelSelection: decisionModel,
@@ -144,7 +163,7 @@ const make = Effect.gen(function* () {
         root &&
         settings !== undefined &&
         resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.projectCoordination");
-      const [expanded, memory, context, peerActive] = yield* Effect.all(
+      const [expanded, memory, indexContext, peerActive, extensionContext] = yield* Effect.all(
         [
           input.expandSkills
             ? skills
@@ -180,9 +199,22 @@ const make = Effect.gen(function* () {
                 orElse("Could not read project agents for a turn.", input, false),
               )
             : Effect.succeed(false),
+          extensions && !isProviderCommandText(input.text, input.attachmentCount)
+            ? extensions.context(input.thread.id)
+            : Effect.succeed(""),
         ],
         { concurrency: "unbounded" },
       );
+      const context = extensionContext
+        ? [
+            indexContext,
+            "<extension_data>\n" +
+              extensionContext.replaceAll("<", "\\u003c") +
+              "\n</extension_data>",
+          ]
+            .filter(Boolean)
+            .join("\n\n")
+        : indexContext;
       if (!peerActive || isProviderCommandText(expanded, input.attachmentCount))
         return {
           text: expanded,

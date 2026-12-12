@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  BlocksIcon,
   PuzzleIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -253,6 +254,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
   });
+  const isOnExtensionsPage = useLocation({ select: ({ pathname }) => pathname === "/extensions" });
   const isOnAppsPage = useLocation({
     select: ({ pathname }) => pathname === "/apps" || pathname.startsWith("/apps/"),
   });
@@ -331,15 +333,28 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
-          <SidebarUtilityItem
-            icon={<PuzzleIcon />}
-            label={gt({ context: "sidebar section, saved agent apps" })`Apps`}
-            active={isOnAppsPage}
-            onClick={() => {
-              closeMobileSidebar();
-              void navigate({ to: "/apps" });
-            }}
-          />
+          {!hiddenEntries.includes("apps") && (
+            <SidebarUtilityItem
+              icon={<PuzzleIcon />}
+              label={gt({ context: "sidebar section, saved agent apps" })`Apps`}
+              active={isOnAppsPage}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/apps" });
+              }}
+            />
+          )}
+          {!hiddenEntries.includes("extensions") && (
+            <SidebarUtilityItem
+              icon={<BlocksIcon />}
+              label={gt`Extensions`}
+              active={isOnExtensionsPage}
+              onClick={() => {
+                closeMobileSidebar();
+                void navigate({ to: "/extensions" });
+              }}
+            />
+          )}
         </>
       )}
       <SidebarThreadUndoNotice />

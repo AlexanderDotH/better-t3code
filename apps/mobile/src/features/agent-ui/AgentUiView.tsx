@@ -33,6 +33,9 @@ const UNSAVED_TOOLS: AgentUiTools = {
   http: unsavedTool,
   files: unsavedTool,
   file_text: unsavedTool,
+  records: unsavedTool,
+  record_save: unsavedTool,
+  record_delete: unsavedTool,
   agent_start: unsavedTool,
   agent_status: unsavedTool,
 };

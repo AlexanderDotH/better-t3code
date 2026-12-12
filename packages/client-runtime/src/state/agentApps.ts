@@ -109,5 +109,32 @@ export function createAgentAppsEnvironmentAtoms<R, E>(
       label: "environment-data:agent-apps:agent-status",
       tag: WS_METHODS.agentAppsAgentStatus,
     }),
+    /** Version 4: the app's own stored records. */
+    listRecords: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:list-records",
+      tag: WS_METHODS.agentAppsListRecords,
+    }),
+    saveRecord: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:save-record",
+      tag: WS_METHODS.agentAppsSaveRecord,
+      scheduler: mutationScheduler,
+      concurrency: mutation,
+    }),
+    deleteRecord: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:delete-record",
+      tag: WS_METHODS.agentAppsDeleteRecord,
+      scheduler: mutationScheduler,
+      concurrency: mutation,
+    }),
+    dataInfo: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:data-info",
+      tag: WS_METHODS.agentAppsDataInfo,
+    }),
+    clearData: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:clear-data",
+      tag: WS_METHODS.agentAppsClearData,
+      scheduler: mutationScheduler,
+      concurrency: mutation,
+    }),
   } as const;
 }

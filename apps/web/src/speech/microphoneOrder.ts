@@ -37,6 +37,15 @@ export function microphoneOrder(
   return keys.has("default") ? order : [...order, SYSTEM_DEFAULT];
 }
 
+/** AssemblyAI prefers a built-in input only until the user configures a microphone. */
+export function assemblyAiMicrophoneOrder(
+  settings: Pick<ClientSettings, "voiceMicrophones" | "voiceMicrophone">,
+) {
+  return settings.voiceMicrophones.length || settings.voiceMicrophone
+    ? microphoneOrder(settings)
+    : undefined;
+}
+
 /** Adds labelled devices seen for the first time directly below System default and refreshes labels. */
 export function rememberMicrophones(
   order: ReadonlyArray<MicrophoneEntry>,

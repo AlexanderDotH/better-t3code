@@ -264,3 +264,21 @@ export function presentBetterTimelineRows(
   }
   return better ? combineToolRows(result, expandedGroupIds, replyBreaks) : result;
 }
+
+const PRELOADED_WORK_GROUPS = 3;
+
+/**
+ * The groups a reader most likely opens next. A running group is left out: its content changes with
+ * every update, which a closed panel should not pay for.
+ */
+export function latestSettledWorkGroupIds(rows: readonly MessagesTimelineRow[]): string[] {
+  const ids: string[] = [];
+  for (let index = rows.length - 1; index >= 0 && ids.length < PRELOADED_WORK_GROUPS; index--) {
+    const row = rows[index]!;
+    if (row.kind === "work-toggle") ids.push(row.groupId);
+    const reasoning =
+      row.kind === "activity-group" ? row : row.kind === "message" ? row.reasoningGroup : undefined;
+    if (reasoning && !reasoning.active) ids.push(reasoning.groupId);
+  }
+  return ids;
+}

@@ -2,9 +2,12 @@ import {
   NAVIGATION_ENTRY_LABELS,
   OPTIONAL_NAVIGATION_ENTRIES,
 } from "@t3tools/client-runtime/navigation-entries";
-import { T, useGT, useMessages, Var } from "gt-react";
-import { ChartNoAxesColumnIcon, ChevronDownIcon } from "lucide-react";
-import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { BlocksIcon, ChartNoAxesColumnIcon, ChevronDownIcon, PuzzleIcon } from "lucide-react";
+import {
+  SIDEBAR_NAVIGATION_ENTRIES,
+  useHiddenNavigationEntries,
+} from "../../hooks/useHiddenNavigationEntries";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Button } from "../ui/button";
@@ -16,19 +19,28 @@ const NAVIGATION_ENTRY_ICONS = {
   pullRequests: PullRequestGlyph.pullRequest,
   issues: IssueGlyph.issue,
   usage: ChartNoAxesColumnIcon,
+  apps: PuzzleIcon,
+  extensions: BlocksIcon,
 } as const;
 
-export function SidebarNavigationSettings() {
+const labels = {
+  ...NAVIGATION_ENTRY_LABELS,
+  apps: msg({ context: "sidebar section, saved agent apps" })`Apps`,
+  extensions: msg("Extensions"),
+};
+
+export function SidebarNavigationSettings({ betterT3 = false }: { betterT3?: boolean }) {
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
   const [hidden, setHidden] = useHiddenNavigationEntries();
-  const visibleCount = OPTIONAL_NAVIGATION_ENTRIES.filter(
-    (entry) => !hidden.includes(entry),
-  ).length;
+  const entries: readonly (typeof SIDEBAR_NAVIGATION_ENTRIES)[number][] = betterT3
+    ? SIDEBAR_NAVIGATION_ENTRIES
+    : OPTIONAL_NAVIGATION_ENTRIES;
+  const visibleCount = entries.filter((entry) => !hidden.includes(entry)).length;
   return (
     <SettingsRow
-      {...setting("navigation-entries")}
+      {...setting(betterT3 ? "better-t3-sidebar-icons" : "navigation-entries")}
       devicePreference
       description={
         <T>
@@ -37,10 +49,12 @@ export function SidebarNavigationSettings() {
         </T>
       }
       resetAction={
-        hidden.length > 0 ? (
+        visibleCount < entries.length ? (
           <SettingResetButton
             ariaLabel={gt`Show all navigation entries`}
-            onClick={() => setHidden([])}
+            onClick={() =>
+              setHidden((current) => current.filter((entry) => !entries.includes(entry)))
+            }
           />
         ) : null
       }
@@ -52,19 +66,19 @@ export function SidebarNavigationSettings() {
                 variant="outline"
                 size="sm"
                 className="w-full justify-between sm:w-44"
-                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: OPTIONAL_NAVIGATION_ENTRIES.length }} on`}
+                aria-label={gt`Navigation entries: ${{ enabled: visibleCount }} of ${{ total: entries.length }} on`}
               />
             }
           >
             <T>
-              <Var>{visibleCount}</Var> of <Var>{OPTIONAL_NAVIGATION_ENTRIES.length}</Var> on
+              <Var>{visibleCount}</Var> of <Var>{entries.length}</Var> on
             </T>
             <ChevronDownIcon aria-hidden />
           </MenuTrigger>
           <MenuPopup align="end">
-            {OPTIONAL_NAVIGATION_ENTRIES.map((entry) => {
+            {entries.map((entry) => {
               const Icon = NAVIGATION_ENTRY_ICONS[entry];
-              const label = m(NAVIGATION_ENTRY_LABELS[entry]);
+              const label = m(labels[entry]);
               return (
                 <MenuCheckboxItem
                   key={entry}

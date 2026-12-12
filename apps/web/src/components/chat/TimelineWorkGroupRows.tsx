@@ -1,4 +1,5 @@
 import { ChatDetailPanel } from "./ChatDetailPanel";
+import { useDisclosurePreload } from "./useDisclosurePreload";
 import { ChatStatusDot, type ChatStatusTone } from "./ChatStatusSurface";
 import { ChatThinkingIndicator } from "./ChatThinkingIndicator";
 import { useChatWidthMotion } from "./ChatSizeMotion";
@@ -41,6 +42,7 @@ import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import {
+  TimelineDisclosureCtx,
   TimelineRowCtx,
   TimelineRowActivityCtx,
   WorkGroupViewCtx,
@@ -131,7 +133,7 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
 }
 
 const compactWorkEntryHeight = 24;
-const workGroupOverflowAllowance = 2 * compactWorkEntryHeight;
+const betterWorkEntryHeight = 36;
 
 // The thumbnail strip below the group is its own virtualized row, so the gallery an expanded
 // entry opens is built from the same entries rather than from the strip's mounted images.
@@ -189,7 +191,10 @@ function ExpandedWorkGroupEntries({
   groupedEntries: ReadonlyArray<TimelineWorkEntry>;
   workspaceRoot: string | undefined;
 }) {
-  const { workGroupViewState: viewState, onToggleWorkEntry } = use(TimelineRowCtx);
+  const { workGroupViewState: viewState, onToggleWorkEntry, chatVisualMode } = use(TimelineRowCtx);
+  const entryHeight =
+    chatVisualMode === "better-t3" ? betterWorkEntryHeight : compactWorkEntryHeight;
+  const overflowAllowance = 2 * entryHeight;
   const gt = useGT();
   const [initialScrollIndex] = useState(() =>
     resolveWorkGroupScrollIndex(entries, viewState.scrollPositions.get(anchorKey)),
@@ -271,15 +276,13 @@ function ExpandedWorkGroupEntries({
       const overflow = element.scrollHeight - element.clientHeight;
       // Fractional zoom can round scrollHeight 1px above clientHeight on content that fits;
       // without this slack the allowance toggles on every layout pass.
-      setFitsWithAllowance(
-        (previous) => overflow <= (previous ? 1 : workGroupOverflowAllowance - 1),
-      );
+      setFitsWithAllowance((previous) => overflow <= (previous ? 1 : overflowAllowance - 1));
       updateScrollFades();
     };
     updateLayout();
     const content = element.firstElementChild;
     return observeResize(content ? [element, content] : element, updateLayout);
-  }, [updateScrollFades]);
+  }, [overflowAllowance, updateScrollFades]);
 
   const renderEntry = ({ item, index }: { item: TimelineWorkEntry; index: number }) => (
     <SimpleWorkEntryRow
@@ -295,10 +298,7 @@ function ExpandedWorkGroupEntries({
     let height = 0;
     for (const entryId of viewState.expandedEntries) {
       if (state?.indexByKey(entryId) === undefined) continue;
-      height += Math.max(
-        0,
-        (state.sizes.get(entryId) ?? compactWorkEntryHeight) - compactWorkEntryHeight,
-      );
+      height += Math.max(0, (state.sizes.get(entryId) ?? entryHeight) - entryHeight);
     }
     setExpandedContentHeight(height);
   };
@@ -315,7 +315,7 @@ function ExpandedWorkGroupEntries({
           extraData={workspaceRoot}
           keyExtractor={workEntryKey}
           renderItem={renderEntry}
-          estimatedItemSize={compactWorkEntryHeight}
+          estimatedItemSize={entryHeight}
           drawDistance={240}
           recycleItems
           {...(initialScrollIndex ? { initialScrollIndex } : {})}
@@ -344,7 +344,7 @@ function ExpandedWorkGroupEntries({
           data-tool-group-scroll
           style={{
             maxHeight: `calc(min(18rem, 50dvh) + ${
-              expandedContentHeight + (fitsWithAllowance ? workGroupOverflowAllowance : 0)
+              expandedContentHeight + (fitsWithAllowance ? overflowAllowance : 0)
             }px)`,
           }}
           className={cn(
@@ -928,27 +928,39 @@ export function WorkGroupToggleTimelineRow({
 }
 
 /**
- * Better T3 opens a group's entries under its pill. The panel stays mounted so closing animates;
- * its content mounts only while open or closing.
+ * Better T3 opens a group's entries under its pill. Closed, the entries are laid out only for the
+ * latest groups and the one under the pointer.
  */
-export function WorkGroupDetailsPanel({
+export function WorkGroupDisclosure({
   row,
+  children,
 }: {
   row: Extract<TimelineRow, { kind: "work-live" | "work-toggle" }>;
+  children: ReactNode;
 }) {
   const ctx = use(TimelineRowCtx);
+  const { recentWorkGroupIds } = use(TimelineDisclosureCtx);
+  const { preload, intentProps } = useDisclosurePreload(recentWorkGroupIds.has(row.groupId));
   const entries = row.kind === "work-live" ? row.groupedEntries : row.detailEntries;
-  if (!entries) return null;
   return (
-    <ChatDetailPanel expanded={row.expanded} motion={ctx.presentationMotion === true}>
-      <div className="better-chat-work-group-details">
-        <WorkGroupSection
-          anchorKey={`${row.groupId}:details`}
-          groupedEntries={entries}
-          isExpandedToolGroup
-        />
-      </div>
-    </ChatDetailPanel>
+    <div className="contents" {...intentProps}>
+      {children}
+      {entries ? (
+        <ChatDetailPanel
+          expanded={row.expanded}
+          motion={ctx.presentationMotion === true}
+          preload={preload}
+        >
+          <div className="better-chat-work-group-details">
+            <WorkGroupSection
+              anchorKey={`${row.groupId}:details`}
+              groupedEntries={entries}
+              isExpandedToolGroup
+            />
+          </div>
+        </ChatDetailPanel>
+      ) : null}
+    </div>
   );
 }
 

@@ -1,12 +1,9 @@
 import {
   computeKnowledgeGraphLayout,
   type KnowledgeGraphPosition,
+  type KnowledgeGraphLayoutInput,
 } from "@t3tools/client-runtime/knowledge-graph";
-import type {
-  KnowledgeGraphEdgeV1,
-  KnowledgeGraphNodeId,
-  KnowledgeGraphNodeV1,
-} from "@t3tools/contracts";
+import type { KnowledgeGraphNodeId } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
@@ -22,8 +19,8 @@ export interface KnowledgeGraphLayoutState {
 }
 
 export function useKnowledgeGraphLayout(input: {
-  readonly nodes: ReadonlyArray<KnowledgeGraphNodeV1>;
-  readonly edges: ReadonlyArray<KnowledgeGraphEdgeV1>;
+  readonly nodes: KnowledgeGraphLayoutInput["nodes"];
+  readonly edges: KnowledgeGraphLayoutInput["edges"];
   readonly width: number;
   readonly height: number;
   readonly pinned: ReadonlyMap<KnowledgeGraphNodeId, KnowledgeGraphPosition>;

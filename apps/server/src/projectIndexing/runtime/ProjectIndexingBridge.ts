@@ -25,7 +25,7 @@ export interface ProjectIndexGenerationInput extends ProjectIndexModelCapabiliti
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
   readonly responseSchema: Readonly<Record<string, unknown>>;
-  readonly purpose: "review";
+  readonly purpose: "review" | "summary" | "rerank";
 }
 
 export interface ProjectIndexGenerationResult {
@@ -38,7 +38,7 @@ export interface ProjectIndexAdmissionInput {
   readonly scope: ProjectIndexScopeV1;
   readonly modelSelection: ModelSelection;
   readonly estimatedInputTokens: number;
-  readonly purpose: "review";
+  readonly purpose: "review" | "summary" | "rerank" | "embedding";
 }
 
 export interface ProjectIndexReviewDiff {

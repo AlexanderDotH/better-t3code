@@ -224,6 +224,7 @@ import { ComposerErrorNotice } from "./ComposerErrorNotice";
 import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
+import { ExtensionComposer } from "../extensions/ThreadExtensions";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
 import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
@@ -2002,6 +2003,15 @@ function ThreadDetailBody(
                     keyboardShouldPersistTaps="handled"
                     nestedScrollEnabled
                   >
+                    {props.selectedThreadDetailRef &&
+                    !props.draftMode &&
+                    !props.queuedRunEdit &&
+                    !activeUserInputRequestId ? (
+                      <ExtensionComposer
+                        key={selectedThreadKey}
+                        threadRef={props.selectedThreadDetailRef}
+                      />
+                    ) : null}
                     {props.queuedRunEdit !== null ? (
                       <Animated.View
                         className="shrink-0"

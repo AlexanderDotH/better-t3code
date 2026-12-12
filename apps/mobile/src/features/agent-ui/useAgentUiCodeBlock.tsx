@@ -1,3 +1,4 @@
+import { ActivityIndicator } from "react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveBetterT3FeatureFlag, type EnvironmentId } from "@t3tools/contracts";
 import { AGENT_APP_FENCE_LANGUAGE, AGENT_UI_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
@@ -30,6 +31,8 @@ export function useAgentUiCodeBlock(
     messageId !== null &&
     config?.environment.capabilities.agentUiVersion === 1 &&
     resolveBetterT3FeatureFlag(config.settings.betterT3Environment, "chat.agentUi");
+  const pending =
+    messageId !== null && config == null && markdown.includes(AGENT_APP_FENCE_LANGUAGE);
   const source = useMemo(
     () => (enabled && markdown.includes("openui") ? new TextEncoder().encode(markdown) : null),
     [enabled, markdown],
@@ -37,12 +40,13 @@ export function useAgentUiCodeBlock(
   const render = useCallback<MarkdownCodeBlockRenderer>(
     (block) => {
       const language = block.language ?? "";
+      if (pending && language === AGENT_APP_FENCE_LANGUAGE) return <ActivityIndicator />;
       if (!source || messageId === null) return null;
       if (language !== AGENT_UI_FENCE_LANGUAGE && language !== AGENT_APP_FENCE_LANGUAGE) {
         return null;
       }
       return (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ActivityIndicator />}>
           <AgentUiChatBlock
             code={block.code}
             language={language}
@@ -54,9 +58,9 @@ export function useAgentUiCodeBlock(
         </Suspense>
       );
     },
-    [environmentId, messageId, messageStreaming, source, textStyle],
+    [environmentId, messageId, messageStreaming, pending, source, textStyle],
   );
-  return enabled ? render : undefined;
+  return enabled || pending ? render : undefined;
 }
 
 /** Tells the agent UI blocks below which assistant message they belong to. */

@@ -1,4 +1,5 @@
 import { useVisualizationsEnabled } from "../hooks/useVisualizationsEnabled";
+import { AgentAppPlaceholder } from "./agent-ui/AgentAppPlaceholder";
 import { useAgentUiEnabled } from "../hooks/useAgentUiEnabled";
 import { AGENT_APP_FENCE_LANGUAGE, AGENT_UI_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
 import {
@@ -2114,24 +2115,20 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    if (agentUiEnabled === null && language === AGENT_APP_FENCE_LANGUAGE) {
+      return <AgentAppPlaceholder />;
+    }
     if (
       agentUiEnabled &&
       (language === AGENT_UI_FENCE_LANGUAGE || language === AGENT_APP_FENCE_LANGUAGE)
     ) {
-      const codeBlockFrame = (
-        <MarkdownCodeBlock
-          code={codeBlock.code}
-          language={language}
-          fenceTitle={fenceTitle}
-          theme={resolvedTheme}
-          isStreaming={isStreaming}
-        >
-          {highlightedCode}
-        </MarkdownCodeBlock>
-      );
+      const app = language === AGENT_APP_FENCE_LANGUAGE;
       return (
-        <RenderErrorBoundary resetKeys={[codeBlock.code, resolvedTheme]} fallback={codeBlockFrame}>
-          <Suspense fallback={codeBlockFrame}>
+        <RenderErrorBoundary
+          resetKeys={[codeBlock.code, resolvedTheme]}
+          fallback={<AgentAppPlaceholder failed={!isStreaming} />}
+        >
+          <Suspense fallback={<AgentAppPlaceholder />}>
             <AgentUiChatBlock
               code={codeBlock.code}
               language={language}
@@ -2140,13 +2137,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
               stateKey={JSON.stringify([
                 environmentId,
                 threadRef?.threadId ?? cwd,
-                streamId ?? fnv1a32(text),
+                streamId ?? messageId ?? fnv1a32(text),
                 blockOffset + (fenceStart ?? 0),
               ])}
               messageId={messageId ?? null}
               onOpenUrl={(url) => void openExternalLink(url)}
             >
-              {highlightedCode}
+              {app ? null : highlightedCode}
             </AgentUiChatBlock>
           </Suspense>
         </RenderErrorBoundary>
@@ -2432,6 +2429,30 @@ const MarkdownSource = memo(function MarkdownSource({
   const islandState = use(ChatMarkdownRendererContext);
   const tree = frames?.length ? structuredClone(entry.tree) : entry.tree;
   if (frames?.length) rehypeMarkStreamingText({ frames, source: text })(tree);
+  if (islandState?.agentUiEnabled && text.includes(AGENT_APP_FENCE_LANGUAGE)) {
+    const isApp = (node: (typeof tree.children)[number]) => {
+      if (node.type !== "element" || node.tagName !== "pre") return false;
+      const code = node.children[0];
+      return (
+        code?.type === "element" &&
+        code.tagName === "code" &&
+        extractFenceLanguage(hastClassName(code)) === AGENT_APP_FENCE_LANGUAGE
+      );
+    };
+    const attachments = tree.children.filter(isApp);
+    if (attachments.length) {
+      const options = markdownIslandOptions(islandState);
+      return (
+        <ChatMarkdownTextContext value={text}>
+          {renderHastWithIslands(
+            { ...tree, children: tree.children.filter((node) => !isApp(node)) },
+            options,
+          )}
+          {renderHastWithIslands({ ...tree, children: attachments }, options)}
+        </ChatMarkdownTextContext>
+      );
+    }
+  }
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
@@ -2487,7 +2508,11 @@ function ChatMarkdown({
     escapeHtml: !parseRawHtml,
     insights: renderInsights && text.includes("★ Insight"),
   });
-  const blocks = streamingBlocks ?? [text];
+  // Keep the app in the same React subtree when prose continues after its closing fence.
+  const blocks =
+    componentState.agentUiEnabled && text.includes(AGENT_APP_FENCE_LANGUAGE)
+      ? [text]
+      : (streamingBlocks ?? [text]);
   const characterMotionEnabled = useBetterT3DeviceFeature("chat.characterStreamingMotion");
   const motion = useStreamingTextMotion({
     text,

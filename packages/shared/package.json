@@ -12,6 +12,14 @@
       "types": "./src/messageTimestamp.ts",
       "import": "./src/messageTimestamp.ts"
     },
+    "./extensionSearch": {
+      "types": "./src/extensionSearch.ts",
+      "import": "./src/extensionSearch.ts"
+    },
+    "./extensionArchive": {
+      "types": "./src/extensionArchive.ts",
+      "import": "./src/extensionArchive.ts"
+    },
     "./agentUi": {
       "types": "./src/agentUi.ts",
       "import": "./src/agentUi.ts"
@@ -840,6 +848,7 @@
     "micromark-extension-directive": "catalog:",
     "micromark-util-character": "catalog:",
     "micromark-util-decode-string": "catalog:",
+    "modern-tar": "0.8.6",
     "property-information": "^7.2.0",
     "rehype-raw": "catalog:",
     "rehype-sanitize": "catalog:",

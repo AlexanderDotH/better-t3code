@@ -3,7 +3,8 @@ import { runStopReasonLabel } from "@t3tools/client-runtime/contract-labels";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { AgentElapsed } from "./AgentElapsed";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
-import { use, type ReactNode } from "react";
+import { FetchAgentDialog } from "./FetchAgentDialog";
+import { use, useState, type ReactNode } from "react";
 import { useThreadShell, useProject } from "../../state/entities";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -23,7 +24,9 @@ import {
   resolveModelSwitchChange,
 } from "@t3tools/client-runtime/handoff";
 import {
+  fetchAgentSummary,
   formatSubagentDisplayTitle,
+  isFetchAgent,
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
@@ -187,6 +190,7 @@ export function V2LifecycleRow(props: {
         subagentId={item.subagentId}
         providerInstanceId={item.providerInstanceId}
         origin={item.origin}
+        prompt={item.prompt}
         status={item.status}
         driver={item.driver}
         title={formatSubagentDisplayTitle(item.title ?? gt`Subagent`)}
@@ -417,6 +421,7 @@ export function SubagentNotificationLink(props: {
       subagentId={agent.id}
       providerInstanceId={agent.providerInstanceId}
       origin={agent.origin}
+      prompt={agent.prompt}
       status={agent.status}
       driver={agent.driver}
       title={formatSubagentDisplayTitle(agent.title ?? gt`Subagent`)}
@@ -442,6 +447,7 @@ export function SubagentNotificationLink(props: {
 function SubagentTimelineLink(props: {
   readonly parentRef: ScopedThreadRef;
   readonly subagentId: NodeId;
+  readonly prompt: string;
   readonly providerInstanceId: ProviderInstanceId;
   readonly origin: OrchestrationV2Subagent["origin"];
   readonly driver: ProviderDriverKind;
@@ -469,7 +475,9 @@ function SubagentTimelineLink(props: {
     environmentThreadDetails.threadAtom(props.parentRef),
     (thread) => thread?.projection.subagents.find((agent) => agent.id === props.subagentId) ?? null,
   );
+  const [showFetch, setShowFetch] = useState(false);
   const remote = props.remote ?? agent?.remoteChild;
+  const fetch = !remote && isFetchAgent(agent ?? props);
   const gt = useGT();
   const m = useMessages();
   const threadId = props.threadId;
@@ -491,7 +499,9 @@ function SubagentTimelineLink(props: {
   const progress = (agent?.progress ?? props.progress)?.trim();
   const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
   const rawDetail = settled ? result || progress : progress || result;
-  const detail = subagentCardDetail(rawDetail);
+  const detail = fetch
+    ? (fetchAgentSummary({ status: liveStatus, result, progress })?.split("\n")[0] ?? null)
+    : subagentCardDetail(rawDetail);
   const failed = status === "failed";
   const timing = {
     status: liveStatus,
@@ -543,7 +553,7 @@ function SubagentTimelineLink(props: {
       <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
         {props.event ? props.event.timestamp : <SubagentElapsed agent={timing} />}
       </span>
-      {open !== null ? (
+      {!fetch && open !== null ? (
         <ChevronRightIcon
           aria-hidden
           className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover/subagent:text-foreground"
@@ -553,6 +563,40 @@ function SubagentTimelineLink(props: {
   );
   const className =
     "group/subagent flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5 text-left";
+  const button = (
+    <button
+      type="button"
+      data-v2-item-type="subagent"
+      aria-label={gt`Open ${{ title: props.title }}`}
+      aria-description={statusLabel}
+      {...(fetch
+        ? { "aria-haspopup": "dialog" as const, onClick: () => setShowFetch(true) }
+        : open
+          ? trigger(open, { panel })
+          : {})}
+      className={cn(
+        className,
+        "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+      )}
+    >
+      {content}
+    </button>
+  );
+  if (fetch) {
+    return (
+      <>
+        {button}
+        {showFetch && (
+          <FetchAgentDialog
+            title={props.title}
+            status={liveStatus}
+            agent={{ ...timing, result: result ?? null, progress: progress ?? null }}
+            onClose={() => setShowFetch(false)}
+          />
+        )}
+      </>
+    );
+  }
   return (
     <Tooltip>
       <TooltipTrigger
@@ -563,19 +607,7 @@ function SubagentTimelineLink(props: {
               {content}
             </div>
           ) : (
-            <button
-              type="button"
-              data-v2-item-type="subagent"
-              aria-label={gt`Open ${{ title: props.title }}`}
-              aria-description={statusLabel}
-              {...trigger(open, { panel })}
-              className={cn(
-                className,
-                "cursor-pointer transition-colors hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:ring-ring/70",
-              )}
-            >
-              {content}
-            </button>
+            button
           )
         }
       />

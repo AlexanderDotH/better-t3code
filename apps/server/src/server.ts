@@ -51,6 +51,7 @@ import { ProjectionHarnessChatSyncRepositoryLive } from "./persistence/Layers/Pr
 import * as AiEndpointDiscovery from "./provider/discovery/AiEndpointDiscovery.ts";
 import * as SpeechRuntime from "./speech/SpeechRuntime.ts";
 import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
+import * as Extensions from "./extensions/Extensions.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
 import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
@@ -793,7 +794,8 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  BetterT3Runtime.layer,
+  BetterT3Runtime.layer.pipe(Layer.provide(ForkWorkspaceRuntime.layer)),
+  Extensions.events,
   AiEndpointDiscovery.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   SpeechRuntime.layer,
   ThreadAiSearch.layer,
@@ -854,6 +856,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   .pipe(
     Layer.provideMerge(layerPeerEnvironments),
     Layer.provideMerge(layerOrchestrationApplication),
+    Layer.provideMerge(Extensions.layer),
     // One hub, which the feeders above and the workflow store inside the runtime publish to.
     Layer.provideMerge(MilestoneHub.layer),
     Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),

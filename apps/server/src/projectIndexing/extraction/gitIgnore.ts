@@ -51,7 +51,7 @@ function gitEnvironment() {
   return env;
 }
 
-async function readGit(
+export async function readGit(
   root: string,
   args: readonly string[],
   input: string | undefined,

@@ -1,3 +1,4 @@
+import { fetchAgentSummary, isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import {
   type EnvironmentId,
   type OrchestrationV2PendingBackgroundTask,
@@ -184,7 +185,11 @@ export function BackgroundWorkDetails(props: {
                       />
                     </div>
                   ) : null}
-                  {childThreadId ? (
+                  {item?.type === "subagent" && isFetchAgent(item) ? (
+                    <p className="wrap-anywhere whitespace-pre-line text-muted-foreground">
+                      {fetchAgentSummary(item)}
+                    </p>
+                  ) : childThreadId ? (
                     <Button
                       size="sm"
                       variant="outline"

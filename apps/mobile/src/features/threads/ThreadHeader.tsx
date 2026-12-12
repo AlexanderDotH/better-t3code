@@ -1,4 +1,5 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useThreadExtensions } from "../extensions/ThreadExtensions";
 import { ThreadId } from "@t3tools/contracts";
 import { requestTimelineControl } from "./timeline-controls";
 import { useThreadHeaderPanels } from "./useThreadHeaderPanels";
@@ -90,6 +91,10 @@ export function ThreadHeader(props: {
       ? scopeThreadRef(environmentId, ThreadId.make(String(props.gitControls.threadId)))
       : null;
   const panels = useThreadHeaderPanels(threadRef, props.title);
+  const extensions = useThreadExtensions(
+    threadRef,
+    props.gitControls.canOpenTerminal ? props.gitControls.onOpenNewTerminal : undefined,
+  );
   const threadMenu: AppBarMenu | null = threadRef
     ? {
         title: gt`Conversation`,
@@ -123,6 +128,7 @@ export function ThreadHeader(props: {
                 },
               ]
             : []),
+          ...extensions.items,
           ...panels.items,
         ],
       }
@@ -131,6 +137,23 @@ export function ThreadHeader(props: {
     (menu): menu is AppBarMenu => menu !== null,
   );
 
+  const compactMenu: AppBarMenu | null =
+    extensions.accessory && threadMenu
+      ? {
+          ...threadMenu,
+          items: [
+            ...menus
+              .filter((menu) => menu !== threadMenu)
+              .map((menu) => ({
+                id: menu.title,
+                title: menu.title,
+                icon: typeof menu.icon === "string" ? menu.icon : menu.icon.ios,
+                items: menu.items,
+              })),
+            ...threadMenu.items,
+          ],
+        }
+      : null;
   return (
     <>
       <AppBar
@@ -148,11 +171,13 @@ export function ThreadHeader(props: {
             : undefined
         }
         actions={actions}
-        menus={menus}
+        menus={compactMenu ? [compactMenu] : menus}
+        statusAccessory={extensions.accessory}
         hideBottomBorder
       />
       {panels.editor}
       {panels.panel}
+      {extensions.sheet}
     </>
   );
 }

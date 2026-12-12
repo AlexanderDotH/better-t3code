@@ -1,4 +1,5 @@
-import { msg } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { MicrophonePicker } from "../chat/MicrophonePicker";
 import { m } from "../../i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
@@ -312,6 +313,7 @@ export function VoiceInputSettings({
   readonly translationSettings?: ReactNode;
   readonly transcriptTransferSettings?: ReactNode;
 }) {
+  const gt = useGT();
   const translator = useInterfaceTranslator();
   const translate = translator.message;
   const settings = useEnvironmentSettings(environmentId);
@@ -554,6 +556,16 @@ export function VoiceInputSettings({
       <SettingsSearchTarget id="voice-input" className="space-y-6">
         <BetterT3SettingsSubgroup groupId="voice-access" hideTitle={!accessSettings}>
           {accessSettings}
+          <SettingsRow
+            id="better-t3-voice-microphone"
+            title={gt`Microphone`}
+            description={gt`Choose the microphone for your next recording.`}
+            control={
+              <div className="w-full min-w-0 sm:w-72">
+                <MicrophonePicker assemblyAi />
+              </div>
+            }
+          />
           <SettingsRow
             id="voice.credentials"
             data-better-t3-feature="voice.credentials"

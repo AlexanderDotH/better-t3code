@@ -1,14 +1,19 @@
 import {
   AGENT_APP_FILE_TEXT_DEFAULT_MAX_CHARS,
+  AGENT_APP_RECORDS_MAX_LIMIT,
   AGENT_APP_TRANSFER_MAX_TIMEOUT_MS,
   type AgentAppAgentStatusResult,
+  type AgentAppDeleteRecordInput,
   type AgentAppId,
   type AgentAppJob,
+  type AgentAppListRecordsInput,
   type AgentAppReadFileTextInput,
   type AgentAppReadFileTextResult,
+  type AgentAppRecord,
   type AgentAppRequestInput,
   type AgentAppRequestMethod,
   type AgentAppRequestResult,
+  type AgentAppSaveRecordInput,
   type AgentAppStartAgentInput,
 } from "@t3tools/contracts";
 
@@ -156,6 +161,107 @@ export function agentUiFileTextResult(
 ) {
   if (args.offset === undefined && args.maxChars === undefined) return result.text;
   return { text: result.text, nextOffset: result.nextOffset ?? null };
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const collectionName = (value: unknown) => {
+  const name = text(value);
+  return /^[A-Za-z0-9_-]{1,64}$/.test(name) ? name : null;
+};
+const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * `records({collection, where?, orderBy?, descending?, limit?, offset?})`; null when unreadable.
+ */
+function listRecordsInput(
+  id: AgentAppId,
+  args: Record<string, unknown>,
+): AgentAppListRecordsInput | null {
+  const collection = collectionName(args.collection);
+  if (collection === null) return null;
+  const where: Record<string, string | number | boolean | null> = {};
+  for (const [field, value] of isPlainObject(args.where) ? Object.entries(args.where) : []) {
+    if (value === undefined) continue;
+    if (!FIELD_NAME.test(field) || (value !== null && typeof value === "object")) return null;
+    where[field] = value as string | number | boolean | null;
+  }
+  const orderBy = text(args.orderBy);
+  if (orderBy !== "" && !FIELD_NAME.test(orderBy)) return null;
+  const limit = positiveInt(args.limit, AGENT_APP_RECORDS_MAX_LIMIT);
+  const offset = positiveInt(args.offset, Number.MAX_SAFE_INTEGER);
+  return {
+    id,
+    collection,
+    ...(Object.keys(where).length > 0 ? { where } : {}),
+    ...(orderBy ? { orderBy } : {}),
+    ...(args.descending === true ? { descending: true } : {}),
+    ...(limit === null ? {} : { limit }),
+    ...(offset === null ? {} : { offset }),
+  };
+}
+
+/** A record as a document sees it: its fields beside `id`, `createdAt` and `updatedAt`. */
+function documentRecord({ data, id, createdAt, updatedAt }: AgentAppRecord) {
+  return { ...data, id, createdAt, updatedAt };
+}
+
+/** `record_save({collection, id?, data})`; an empty id creates. Null when unreadable. */
+function saveRecordInput(
+  id: AgentAppId,
+  args: Record<string, unknown>,
+): AgentAppSaveRecordInput | null {
+  const collection = collectionName(args.collection);
+  const recordId = text(args.id);
+  if (collection === null || recordId.length > 200 || !isPlainObject(args.data)) return null;
+  // JSON drops what the socket cannot carry, such as undefined.
+  const data = JSON.parse(JSON.stringify(args.data)) as AgentAppSaveRecordInput["data"];
+  return { id, collection, ...(recordId ? { recordId } : {}), data };
+}
+
+/** `record_delete({collection, id})`; null without either. */
+function deleteRecordInput(
+  id: AgentAppId,
+  args: Record<string, unknown>,
+): AgentAppDeleteRecordInput | null {
+  const collection = collectionName(args.collection);
+  const recordId = text(args.id);
+  return collection === null || recordId === "" || recordId.length > 200
+    ? null
+    : { id, collection, recordId };
+}
+
+/** The version of `agentAppsVersion` an environment needs to store records. */
+export const AGENT_UI_RECORDS_VERSION = 4;
+
+/** The tools a document keeps its own data with, over each client's `agentApps.*` commands. */
+export function createAgentUiRecordTools(input: {
+  readonly appId: AgentAppId;
+  /** Throws when the environment cannot store records yet. */
+  readonly assertSupported: () => void;
+  readonly unreadable: () => never;
+  readonly list: (
+    input: AgentAppListRecordsInput,
+  ) => Promise<{ readonly records: ReadonlyArray<AgentAppRecord> }>;
+  readonly save: (input: AgentAppSaveRecordInput) => Promise<AgentAppRecord>;
+  readonly remove: (input: AgentAppDeleteRecordInput) => Promise<{ readonly deleted: boolean }>;
+}) {
+  const { appId, assertSupported, unreadable } = input;
+  return {
+    records: async (args: Record<string, unknown>) => {
+      assertSupported();
+      const { records } = await input.list(listRecordsInput(appId, args) ?? unreadable());
+      return records.map(documentRecord);
+    },
+    record_save: async (args: Record<string, unknown>) => {
+      assertSupported();
+      return documentRecord(await input.save(saveRecordInput(appId, args) ?? unreadable()));
+    },
+    record_delete: async (args: Record<string, unknown>) => {
+      assertSupported();
+      return await input.remove(deleteRecordInput(appId, args) ?? unreadable());
+    },
+  };
 }
 
 /** `agent_start({prompt, title?})`; null without a prompt. Answers `{threadId}`. */

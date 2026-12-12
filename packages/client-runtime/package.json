@@ -692,6 +692,10 @@
       "types": "./src/state/knowledgeGraph.ts",
       "default": "./src/state/knowledgeGraph.ts"
     },
+    "./state/extensions": {
+      "types": "./src/state/extensions.ts",
+      "default": "./src/state/extensions.ts"
+    },
     "./state/agent-apps": {
       "types": "./src/state/agentApps.ts",
       "default": "./src/state/agentApps.ts"

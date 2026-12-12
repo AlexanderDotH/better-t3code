@@ -49,6 +49,8 @@ import { useKnowledgeGraphLayout } from "./useKnowledgeGraphLayout";
 import { ProjectIndexGraphPanelController } from "./ProjectIndexGraphPanelController";
 
 interface KnowledgeGraphPanelControllerProps {
+  readonly currentTask?: string | undefined;
+  readonly onAddContext?: ((value: string) => void) | undefined;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly threadId?: ThreadId;
@@ -529,6 +531,9 @@ export function KnowledgeGraphPanelController(props: KnowledgeGraphPanelControll
       <ProjectIndexGraphPanelController
         key={projectIndexScopeKey(props, props.environmentId)}
         api={props.projectIndexingApi}
+        intelligence={(props.projectIndexingVersion ?? 0) >= 4}
+        currentTask={props.currentTask}
+        onAddContext={props.onAddContext}
         environmentId={props.environmentId}
         projectId={props.projectId}
         {...(props.threadId === undefined ? {} : { threadId: props.threadId })}

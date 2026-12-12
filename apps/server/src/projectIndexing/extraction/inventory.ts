@@ -3,7 +3,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 
-import type { ProjectIndexGapV1, ProjectSourceFileV1 } from "@t3tools/contracts";
+import type {
+  KnowledgeGraphFileFingerprintV1,
+  ProjectIndexGapV1,
+  ProjectSourceFileV1,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { PROJECT_INDEX_SYNTAX_LANGUAGES } from "@t3tools/shared/projectIndexLanguages";
 
@@ -56,6 +60,15 @@ const otherSourceLanguages: Readonly<Record<string, string>> = {
   ".hs": "haskell",
   ".clj": "clojure",
   ".erl": "erlang",
+  ".razor": "razor",
+  ".cshtml": "razor",
+  ".css": "css",
+  ".scss": "scss",
+  ".sass": "sass",
+  ".less": "less",
+  ".html": "html",
+  ".sql": "sql",
+  ".prisma": "prisma",
 };
 
 export function sourceLanguage(filePath: string): string {
@@ -91,8 +104,14 @@ export function excludedPathReason(filePath: string): string | undefined {
   return undefined;
 }
 
-function classify(filePath: string): ProjectSourceFileV1["classification"] {
+export function classify(filePath: string): ProjectSourceFileV1["classification"] {
   const name = NodePath.basename(filePath).toLowerCase();
+  if (
+    /^(?:lcov\.info|.+\.lcov|coverage(?:-summary|-final)?\.json|.*(?:cobertura|coverage)\.xml)$/u.test(
+      name,
+    )
+  )
+    return "test";
   if (
     /^(agents|claude|gemini|copilot-instructions)\.md$/.test(name) ||
     /(?:^|\/)(?:\.cursor\/rules|\.github\/instructions|\.agents\/rules)\//.test(filePath) ||
@@ -107,7 +126,9 @@ function classify(filePath: string): ProjectSourceFileV1["classification"] {
     return "manifest";
   if (
     /\.(json|jsonc|yaml|yml|toml|ini|xml|props|targets|config|editorconfig)$/.test(name) ||
-    /^(?:\.[^/]*rc|\.classpath|\.project|\.gitignore)$/.test(name) ||
+    /^(?:\.[^/]*rc|\.classpath|\.project|\.gitignore|dockerfile(?:\..*)?|makefile|jenkinsfile|.+\.tf)$/.test(
+      name,
+    ) ||
     /(?:^|\.)config\.[cm]?[jt]s$/.test(name)
   )
     return "configuration";
@@ -140,6 +161,7 @@ async function addConfigDependencies(
   dependencies: Set<string>,
   onGap?: (gap: ExtractionGap) => void,
   gitIgnore?: Awaited<ReturnType<typeof createGitIgnoreFilter>>,
+  exclude?: InventoryOptions["exclude"],
 ) {
   const pending = [...dependencies].filter((dependency) =>
     /(?:^|\/)(?:ts|js)config[^/]*\.json$/.test(dependency),
@@ -203,7 +225,7 @@ async function addConfigDependencies(
           continue;
         }
         const relative = portablePath(NodePath.relative(root, resolved));
-        if (!isSafeProjectSourcePath(relative)) continue;
+        if (!isSafeProjectSourcePath(relative) || exclude?.(relative)) continue;
         dependencies.add(relative);
         pending.push(relative);
       }
@@ -218,6 +240,7 @@ async function configDependenciesForFile(
   filePath: string,
   onGap?: (gap: ExtractionGap) => void,
   gitFilter?: Awaited<ReturnType<typeof createGitIgnoreFilter>>,
+  exclude?: InventoryOptions["exclude"],
 ): Promise<string[]> {
   if (!isSafeProjectSourcePath(filePath))
     throw new Error("Private paths have no indexable configuration dependencies.");
@@ -227,7 +250,8 @@ async function configDependenciesForFile(
   while (true) {
     const names = await NodeFSP.readdir(NodePath.join(root, directory));
     for (const name of names) {
-      if (isConfiguration(name)) dependencies.add(NodePath.posix.join(directory, name));
+      const path = NodePath.posix.join(directory, name);
+      if (isConfiguration(name) && !exclude?.(path)) dependencies.add(path);
     }
     if (directory === ".") break;
     directory = NodePath.posix.dirname(directory);
@@ -242,14 +266,14 @@ async function configDependenciesForFile(
       onGap?.(coverageGap("excluded", `Configuration excluded: ${exclusion}`, dependency));
     }
   }
-  await addConfigDependencies(root, dependencies, onGap, gitIgnore);
+  await addConfigDependencies(root, dependencies, onGap, gitIgnore, exclude);
   for (const configuration of dependencies) {
     if (configuration.endsWith(".csproj"))
       dependencies.add(
         NodePath.posix.join(NodePath.posix.dirname(configuration), "obj/project.assets.json"),
       );
   }
-  return [...dependencies].sort();
+  return [...dependencies].filter((path) => !exclude?.(path)).sort();
 }
 
 type InventoryFrame = { directory: string; after: string | null; compilerMetadata?: true };
@@ -274,15 +298,59 @@ export function coverageGap(
   };
 }
 
-/** A cursor checkpoints traversal, never a fixed file-count cutoff. New changes are handled by the watcher. */
-export async function scanInventory(
-  root: string,
-  options: {
-    cursor?: InventoryCursor;
-    batchSize?: number;
-    signal?: AbortSignal;
-  } = {},
+export interface InventoryOptions {
+  /** Initial full build only. Extraction always checks this hash against the actual source bytes. */
+  previousFiles?: ReadonlyMap<string, KnowledgeGraphFileFingerprintV1>;
+  cursor?: InventoryCursor;
+  batchSize?: number;
+  signal?: AbortSignal;
+  exclude?: (path: string) => boolean;
+}
+
+function contentExclusion(sample: Buffer) {
+  if (sample.includes(0)) return "binary";
+  if (
+    /(?:<auto-generated\b|@generated\b|Code generated .* DO NOT EDIT)/i.test(
+      sample.toString("utf8"),
+    )
+  )
+    return "generated";
+  return undefined;
+}
+
+async function initialFingerprint(
+  absolute: string,
+  relative: string,
+  stat: { size: number; mtimeMs: number; ctimeMs: number },
+  options: InventoryOptions,
 ) {
+  const prior = options.previousFiles?.get(relative);
+  if (
+    prior?.path !== relative ||
+    !/^[a-f0-9]{64}$/u.test(prior.fingerprint) ||
+    stat.size <= 8192 ||
+    prior.sizeBytes !== stat.size ||
+    prior.modifiedAtMs !== Math.round(stat.mtimeMs) ||
+    Math.round(stat.ctimeMs) > prior.modifiedAtMs
+  )
+    return undefined;
+  const file = await NodeFSP.open(
+    absolute,
+    NodeFSP.constants.O_RDONLY | NodeFSP.constants.O_NOFOLLOW,
+  );
+  try {
+    const sample = Buffer.alloc(8192);
+    const { bytesRead } = await file.read(sample, 0, sample.length, 0);
+    options.signal?.throwIfAborted();
+    if (bytesRead !== sample.length || contentExclusion(sample)) return undefined;
+    return { contentHash: prior.fingerprint, bytes: stat.size, sample };
+  } finally {
+    await file.close();
+  }
+}
+
+/** A cursor checkpoints traversal, never a fixed file-count cutoff. New changes are handled by the watcher. */
+export async function scanInventory(root: string, options: InventoryOptions = {}) {
   const canonicalRoot = await NodeFSP.realpath(root);
   const cursor: InventoryCursor = options.cursor
     ? { ...options.cursor, stack: options.cursor.stack.map((frame) => ({ ...frame })) }
@@ -320,6 +388,7 @@ export async function scanInventory(
           gaps.push(gap);
         },
         gitIgnore,
+        options.exclude,
       );
       configurationCache.set(directory, pending);
     }
@@ -328,11 +397,16 @@ export async function scanInventory(
   while (cursor.stack.length > 0 && files.length < batchSize) {
     options.signal?.throwIfAborted();
     const frame = cursor.stack.at(-1)!;
+    if (frame.directory && options.exclude?.(frame.directory)) {
+      cursor.stack.pop();
+      continue;
+    }
     let entries = entriesCache.get(frame.directory);
     try {
       if (!entries) {
         const names = (await NodeFSP.readdir(NodePath.join(canonicalRoot, frame.directory)))
           .filter((name) => !frame.compilerMetadata || name === "project.assets.json")
+          .filter((name) => !options.exclude?.(NodePath.posix.join(frame.directory, name)))
           .sort();
         const index = frame.after === null ? 0 : names.findIndex((name) => name > frame.after!);
         entries = {
@@ -429,18 +503,16 @@ export async function scanInventory(
       } else if (stat.isDirectory()) {
         cursor.stack.push({ directory: relative, after: null });
       } else {
-        const { contentHash, bytes, sample } = await hashFile(absolute, options.signal);
-        const binary = sample.includes(0);
-        const generated = /(?:<auto-generated\b|@generated\b|Code generated .* DO NOT EDIT)/i.test(
-          sample.toString("utf8"),
-        );
+        const category = compilerMetadata ? "configuration" : classify(relative);
+        const previous =
+          options.previousFiles && (category === "source" || category === "test")
+            ? await initialFingerprint(absolute, relative, stat, options)
+            : undefined;
+        const { contentHash, bytes, sample } =
+          previous ?? (await hashFile(absolute, options.signal));
         const classification = compilerMetadata
           ? "configuration"
-          : binary
-            ? "binary"
-            : generated
-              ? "generated"
-              : classify(relative);
+          : (contentExclusion(sample) ?? category);
         const skipped =
           compilerMetadata || ["binary", "generated", "unsupported"].includes(classification);
         const skipReason = compilerMetadata

@@ -58,6 +58,13 @@ describe("mobile Knowledge Graph behavior", () => {
   it("uses project indexing only after a supported selected scope is enabled", () => {
     const base = { canRead: true, indexEnabled: true, loadFailed: false };
     expect(resolveMobileKnowledgeGraphIndexRoute(base)).toBe("legacy");
+    expect(
+      resolveMobileKnowledgeGraphIndexRoute({
+        ...base,
+        indexEnabled: false,
+        projectIndexingVersion: 4,
+      }),
+    ).toBe("index");
     expect(resolveMobileKnowledgeGraphIndexRoute({ ...base, projectIndexingVersion: 3 })).toBe(
       "index",
     );

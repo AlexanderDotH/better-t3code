@@ -122,8 +122,9 @@ export function applyProjectIndexStreamEvent(
     current.queryResult !== null &&
     current.queryResult.scope.scopeId === incoming.scope.scopeId &&
     current.queryResult.scope.workspaceFingerprint === incoming.scope.workspaceFingerprint &&
-    current.queryResult.revision === incoming.revision &&
-    enabled;
+    (current.queryResult.intelligence?.mode === "lightweight"
+      ? incoming.settings.lightweightEnabled !== false && (!enabled || incoming.revision === 0)
+      : current.queryResult.revision === incoming.revision && enabled);
   return {
     status: incoming,
     queryResult: queryMatches ? current.queryResult : null,
@@ -140,14 +141,21 @@ export function applyProjectIndexQueryResult(
   result: ProjectIndexQueryResultV1,
 ): ProjectIndexClientState {
   const status = current.status;
-  if (current.invalidatedRevision !== undefined && result.revision < current.invalidatedRevision)
+  const lightweight = result.intelligence?.mode === "lightweight";
+  if (
+    !lightweight &&
+    current.invalidatedRevision !== undefined &&
+    result.revision < current.invalidatedRevision
+  )
     return current;
   if (
     status &&
-    (!resolveProjectIndexSettings(status.settings, status.defaults).enabled ||
-      status.scope.scopeId !== result.scope.scopeId ||
+    (status.scope.scopeId !== result.scope.scopeId ||
       status.scope.workspaceFingerprint !== result.scope.workspaceFingerprint ||
-      status.revision !== result.revision)
+      (lightweight
+        ? status.settings.lightweightEnabled === false
+        : !resolveProjectIndexSettings(status.settings, status.defaults).enabled ||
+          status.revision !== result.revision))
   )
     return current;
   return {
@@ -566,3 +574,5 @@ export function createProjectIndexController(input: {
 }
 
 export type ProjectIndexController = ReturnType<typeof createProjectIndexController>;
+
+export * from "./mobileProjectIntelligence.ts";

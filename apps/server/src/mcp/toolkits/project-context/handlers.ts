@@ -36,6 +36,7 @@ export const invokeProjectContext = Effect.fn("ProjectContextToolkit.invoke")(fu
   }
   const query = yield* ProjectContextQuery.ProjectContextQuery;
   return yield* query.query({
+    ...(input.operation === "task" || input.operation === "impact" ? { includeGraph: true } : {}),
     ...input,
     projectId: thread.projectId,
     threadId: invocation.threadId,

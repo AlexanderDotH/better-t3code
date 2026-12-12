@@ -1,3 +1,4 @@
+import { PROJECT_INTELLIGENCE_OPERATIONS, ProjectIntelligenceGraph } from "./intelligence.ts";
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt } from "../baseSchemas.ts";
@@ -41,6 +42,7 @@ export const ProjectIndexQueryOperation = Schema.Literals([
   "callees",
   "impact",
   "task",
+  ...PROJECT_INTELLIGENCE_OPERATIONS,
 ]);
 export type ProjectIndexQueryOperation = typeof ProjectIndexQueryOperation.Type;
 
@@ -50,6 +52,7 @@ const ProjectContextFields = {
   operation: ProjectIndexQueryOperation,
   text: Schema.optionalKey(Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(8_000))),
   entityId: Schema.optionalKey(ProjectIndexId),
+  referenceIds: Schema.optionalKey(Schema.Array(ProjectIndexId).check(Schema.isMaxLength(12))),
   cursor: Schema.optionalKey(ProjectIndexCursor),
   maxTokens: Schema.optionalKey(
     PositiveInt.check(
@@ -64,6 +67,15 @@ const ProjectContextFields = {
   ),
   scopes: Schema.optionalKey(Schema.Array(ProjectIndexPath).check(Schema.isMaxLength(16))),
   includeStale: Schema.optionalKey(Schema.Boolean),
+  includeGraph: Schema.optionalKey(Schema.Boolean),
+  targetEntityId: Schema.optionalKey(ProjectIndexId),
+  gitRef: Schema.optionalKey(
+    Schema.String.check(
+      Schema.isNonEmpty(),
+      Schema.isMaxLength(512),
+      Schema.isPattern(/^(?!-)[^\s\p{Cc}]+$/u),
+    ),
+  ),
 };
 
 const queryHasRequiredSelector = Schema.makeFilter(
@@ -77,7 +89,7 @@ const queryHasRequiredSelector = Schema.makeFilter(
       case "search":
       case "task":
         return input.text !== undefined && input.text.trim().length > 0;
-      case "overview":
+      default:
         return true;
     }
   },
@@ -162,6 +174,7 @@ export const ProjectIndexQueryResultV1 = Schema.Struct({
   operation: ProjectIndexQueryOperation,
   summary: ProjectIndexText,
   graph: Schema.optionalKey(ProjectIndexGraphOverviewV1),
+  intelligence: Schema.optionalKey(ProjectIntelligenceGraph),
   entities: Schema.Array(ProjectEntityV1).check(
     Schema.isMaxLength(PROJECT_INDEX_MAX_QUERY_RECORDS),
   ),

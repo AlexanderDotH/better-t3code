@@ -79,6 +79,7 @@ export type VoiceInputSessionSnapshot = {
 };
 
 export type VoiceInputSessionActivity = {
+  readonly waveform: ReadonlyArray<number>;
   readonly level: number;
   readonly preview: SpeechStreamText | null;
 };
@@ -93,7 +94,11 @@ type SessionKey = {
   readonly cloudModel: CloudSpeechModelId | undefined;
 };
 
-const SILENT_ACTIVITY: VoiceInputSessionActivity = { level: 0, preview: null };
+const SILENT_ACTIVITY: VoiceInputSessionActivity = {
+  level: 0,
+  preview: null,
+  waveform: Array<number>(14).fill(0),
+};
 
 function cleanupContext({ text, selection }: DraftInput): DraftInput {
   const limit = 1_024;
@@ -181,7 +186,14 @@ export class VoiceInputSession {
         };
       },
       getMicrophoneId: chooseRecordingMicrophone,
-      onLevel: (level: number) => this.publishActivity({ ...this.activity, level }),
+      onLevel: (level: number) => {
+        if (this.disposed || this.activity.waveform.every((sample) => sample === level)) return;
+        this.publishActivity({
+          ...this.activity,
+          level,
+          waveform: [...this.activity.waveform.slice(1), level],
+        });
+      },
       onDurationLimit: () => void this.controller.stop(),
       onError: (message: string, code?: VoiceInputErrorCode) => {
         if (!this.disposed) void this.controller.interruptRecording(message, null, code);
@@ -398,7 +410,7 @@ export class VoiceInputSession {
   }
 
   private publishActivity(activity: VoiceInputSessionActivity): void {
-    if (activity.level === this.activity.level && activity.preview === this.activity.preview)
+    if (activity.waveform === this.activity.waveform && activity.preview === this.activity.preview)
       return;
     this.activity = activity;
     for (const listener of this.activityListeners) listener();

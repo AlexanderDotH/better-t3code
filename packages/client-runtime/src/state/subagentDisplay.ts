@@ -204,3 +204,80 @@ export function subagentCardDetail(detail: string | null | undefined): string | 
       .trim() || null
   );
 }
+
+// Older and compact projections can omit the child shell or clear the original prompt.
+export function isFetchAgent(
+  agent:
+    | {
+        readonly origin: string;
+        readonly title: string | null;
+        readonly prompt?: string | null | undefined;
+        readonly remoteChild?: unknown;
+      }
+    | null
+    | undefined,
+  worker?: OrchestrationV2ThreadShell["fetchWorker"],
+): boolean {
+  if (agent && (agent.origin !== "app_owned" || agent.remoteChild != null)) return false;
+  if (worker) return worker.deepPlanRunId === undefined;
+  return (
+    !!agent?.title?.startsWith("Fetch: ") && (!agent.prompt || agent.prompt.startsWith("T3 FETCH:"))
+  );
+}
+
+type FetchDetails = Parameters<typeof subagentDetailPreview>[0];
+
+export function fetchAgentSummary(agent: FetchDetails): string | null {
+  const raw = isTerminalSubagentStatus(agent.status)
+    ? agent.result?.trim() || agent.progress
+    : agent.progress?.trim() || agent.result;
+  if (!raw || /^\s*T3 FETCH:/u.test(raw)) return null;
+  // Settled results can arrive as a single line with their Markdown headings flattened.
+  const lines = raw
+    .slice(0, 8192)
+    .replace(
+      /^#{1,6}\s+(?:Findings|Results|Befunde|Ergebnisse)\b[ \t]*(?:\*\*[^*]+\*\*:?)?[ \t]*/iu,
+      "",
+    )
+    .split(/\r?\n/u);
+  const items = lines.filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+/u.test(line));
+  const findings = new Set<string>();
+  for (const line of items.length ? items : lines) {
+    if (/^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*:?|---+|\x60{3}.*)\s*$/u.test(line)) continue;
+    const text = subagentCardDetail(
+      line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/u, "").replaceAll("**", ""),
+    );
+    if (!text) continue;
+    const preview = subagentDetailPreview({ status: "completed", result: text });
+    if (preview) findings.add(preview);
+    if (findings.size === 3) break;
+  }
+  return [...findings].join("\n\n") || null;
+}
+
+export function subagentStatusLabel(status: OrchestrationV2TurnItemStatus, resolve: M): string {
+  switch (status) {
+    case "pending":
+    case "running":
+      return resolve(msg({ context: "agent status" })`Working`);
+    case "waiting":
+      return resolve(msg({ context: "agent status" })`Waiting`);
+    case "idle":
+      return resolve(msg({ context: "agent status" })`Idle`);
+    case "completed":
+      return resolve(msg({ context: "agent status" })`Completed`);
+    case "failed":
+      return resolve(msg({ context: "agent status" })`Failed`);
+    case "cancelled":
+      return resolve(msg({ context: "agent status" })`Cancelled`);
+    case "interrupted":
+      return resolve(msg({ context: "agent status" })`Interrupted`);
+  }
+}
+
+export function fetchAgentAlert(agent: FetchDetails, resolve: M, elapsed?: string | null): string {
+  const status = subagentStatusLabel(agent.status, resolve);
+  return [[status, elapsed].filter(Boolean).join(" · "), fetchAgentSummary(agent)]
+    .filter(Boolean)
+    .join("\n\n");
+}

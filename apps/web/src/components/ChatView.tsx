@@ -1737,7 +1737,7 @@ export default function ChatView(props: ChatViewProps) {
     activeProject?.id ?? null,
   );
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
-  const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
+  const providerCandidates = {
     entries: providerInstanceEntries,
     candidateInstanceIds: [
       selectedProviderByThreadId,
@@ -1745,17 +1745,28 @@ export default function ChatView(props: ChatViewProps) {
       activeThreadModelInstanceId,
       activeProjectDefaultModelSelection?.instanceId,
     ],
-    lockedProvider,
     lockedInstanceId: activeRuntime?.providerInstanceId ?? activeThreadModelInstanceId,
+  };
+  const { selectedProviderEntry, requestedDriverKind } = resolveComposerProviderSelection({
+    ...providerCandidates,
+    lockedProvider,
   });
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  // A handoff keeps the current session until send, but limits follow the model picker immediately.
+  const usageProviderInstanceId =
+    modelPickerLockedProvider !== lockedProvider && selectedProviderByThreadId !== null
+      ? (resolveComposerProviderSelection({
+          ...providerCandidates,
+          lockedProvider: modelPickerLockedProvider,
+        }).selectedProviderEntry?.instanceId ?? null)
+      : activeProviderInstanceId;
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+    ].find((selection) => selection?.instanceId === usageProviderInstanceId)?.model ?? null;
   const requestedComposerMode =
     draftComposerMode ??
     composerInteractionMode ??
@@ -1847,7 +1858,7 @@ export default function ChatView(props: ChatViewProps) {
     toggle: toggleUsageLimits,
     dismiss: dismissUsageLimits,
   } = useComposerUsageLimits({
-    instanceId: activeProviderInstanceId,
+    instanceId: usageProviderInstanceId,
     model: activeUsageModel,
     providers: providerStatuses,
     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
@@ -3826,7 +3837,8 @@ export default function ChatView(props: ChatViewProps) {
       (serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3);
   const knowledgeGraphAvailable =
     knowledgeGraphOwnerAvailable &&
-    projectIndexEnabled &&
+    (projectIndexEnabled ||
+      (serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 4) &&
     ((serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3 ||
       resolveBetterT3FeatureFlag(settings.betterT3Environment, "knowledge.graph"));
   const vaultSurfaceAvailable = serverConfig?.onePasswordVault === true;
@@ -4395,6 +4407,7 @@ export default function ChatView(props: ChatViewProps) {
       onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
       sideChatParentPanel={sideChatParentPanel}
+      onAddGraphContext={canOperateThread ? appendVisualizationPromptStable : undefined}
       onOpenProjectIndexingSettings={
         activeProject
           ? () =>
@@ -5039,6 +5052,7 @@ export default function ChatView(props: ChatViewProps) {
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
             <ChatHeader
+              onExtensionTerminal={addTerminalSurfaceStable}
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               activeTurnInProgress={isWorking || !latestRunSettled}
@@ -5536,7 +5550,7 @@ export default function ChatView(props: ChatViewProps) {
                   onUpdateProjectScript={updateProjectScriptStable}
                   onDeleteProjectScript={deleteProjectScriptStable}
                   usage={{
-                    providerInstanceId: activeProviderInstanceId,
+                    providerInstanceId: usageProviderInstanceId,
                     model: activeUsageModel,
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,

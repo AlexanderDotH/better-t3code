@@ -1,19 +1,15 @@
 import {
   computeKnowledgeGraphLayout,
   type KnowledgeGraphPosition,
+  type KnowledgeGraphLayoutInput,
 } from "@t3tools/client-runtime/knowledge-graph";
-import {
-  KNOWLEDGE_GRAPH_MAX_VISIBLE_NODES,
-  type KnowledgeGraphEdgeV1,
-  type KnowledgeGraphNodeId,
-  type KnowledgeGraphNodeV1,
-} from "@t3tools/contracts";
+import { KNOWLEDGE_GRAPH_MAX_VISIBLE_NODES, type KnowledgeGraphNodeId } from "@t3tools/contracts";
 
 export interface KnowledgeGraphLayoutRequest {
   readonly type: "start";
   readonly requestId: number;
-  readonly nodes: ReadonlyArray<KnowledgeGraphNodeV1>;
-  readonly edges: ReadonlyArray<KnowledgeGraphEdgeV1>;
+  readonly nodes: KnowledgeGraphLayoutInput["nodes"];
+  readonly edges: KnowledgeGraphLayoutInput["edges"];
   readonly width: number;
   readonly height: number;
   readonly pinned: ReadonlyArray<readonly [KnowledgeGraphNodeId, KnowledgeGraphPosition]>;
@@ -58,8 +54,8 @@ export function mergeKnowledgeGraphPinnedPositions(
 
 export function makeKnowledgeGraphLayoutRequest(input: {
   readonly requestId: number;
-  readonly nodes: ReadonlyArray<KnowledgeGraphNodeV1>;
-  readonly edges: ReadonlyArray<KnowledgeGraphEdgeV1>;
+  readonly nodes: KnowledgeGraphLayoutInput["nodes"];
+  readonly edges: KnowledgeGraphLayoutInput["edges"];
   readonly width: number;
   readonly height: number;
   readonly pinned: ReadonlyMap<KnowledgeGraphNodeId, KnowledgeGraphPosition>;

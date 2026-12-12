@@ -12,12 +12,50 @@ cannot be changed here.
 Some features depend on another feature being enabled. Enable the indicated dependency first.
 Turning a feature off does not remove its saved conversations or project data.
 
+## Sidebar icons
+
+On web and desktop, open **Settings**, choose **Better T3**, then open **Sidebar**.
+Use **Sidebar icons** to show or hide Pull requests, Issues, Usage, Apps and Extensions on this device.
+Settings stays visible. Hiding an icon leaves its command palette entry and keyboard shortcuts available.
+
 ## Suppress Errors and Warnings
 
 On web and desktop, enable **Settings → Better T3 → General → Suppress Errors and Warnings**
 to hide error and warning messages, including provider status banners, slow-request notices, and
 reconnect-failure notices. Provider availability and connection state are unchanged. This device
 setting is off by default; turn it off to show future messages again.
+
+## Chat extensions
+
+Open **Extensions** next to **Apps** on web or desktop. On mobile, open **Extensions** in settings.
+Choose the environment that holds the project. Install from npm, a team catalog or a local package.
+In a saved chat, open **Chat extensions** in the header to activate or deactivate a package.
+
+Only enable packages you trust. They run with the server user's system access.
+Updates require another approval. New chats start with no active extensions.
+
+### Git stores
+
+In **Extensions**, open **Sources** to connect Git repositories over HTTPS or SSH.
+Git uses the credentials on the selected server. Leave the branch blank to follow the default branch.
+The store checks for changes hourly and keeps the last successful catalog if a repository goes offline.
+
+Use the source, category, tag and status filters to narrow the results. With Git sources,
+the search starts in private mode. Enable **Include npm** to send the search text to npm.
+Check the source before installation. Switching sources resets settings and disables the package in every chat.
+
+### Strivion
+
+Install Strivion from your Git store or a local archive. Install the CLI separately on the project server.
+Run `strivion doctor` in the worktree and check that `.dev-governance/binding.md` exists.
+
+The story follows the branch. Select the story in the chat header to search Jira, pin another story,
+unlink it or resume following the branch. The panel shows G1 through G4, required evidence and the
+next step. Local gate changes appear automatically. Refresh the story to synchronise Jira approvals.
+
+Running checks alone does not pass G3. Review the proposed command and the consequences for Jira
+and Confluence before approving a write. G1, G2 and G4 still require the named reviewer in a terminal
+or Jira. The agent receives a short story and gate summary with ordinary messages.
 
 ## Agent UI
 

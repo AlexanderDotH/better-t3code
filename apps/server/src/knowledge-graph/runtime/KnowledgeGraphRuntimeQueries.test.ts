@@ -2,6 +2,7 @@ import { assert, it } from "@effect/vitest";
 import {
   EnvironmentId,
   KNOWLEDGE_GRAPH_MAX_EVIDENCE_EXCERPT_LENGTH,
+  KnowledgeGraphEvidenceId,
   KnowledgeGraphNodeId,
   KnowledgeGraphScopeId,
   ProjectId,
@@ -21,7 +22,11 @@ import * as Stream from "effect/Stream";
 import type * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 import type * as KnowledgeGraphRepository from "../persistence/KnowledgeGraphRepository.ts";
 import type * as KnowledgeGraphEventHub from "./KnowledgeGraphEventHub.ts";
-import { makeKnowledgeGraphRuntimeQueries } from "./KnowledgeGraphRuntimeQueries.ts";
+import { localGraphRequest, localGraphResponse } from "./LightweightGraphQuery.ts";
+import {
+  makeKnowledgeGraphRuntimeQueries,
+  type KnowledgeGraphRuntimeQueryDependencies,
+} from "./KnowledgeGraphRuntimeQueries.ts";
 import type * as KnowledgeGraphScopeCatalog from "./KnowledgeGraphScopeCatalog.ts";
 
 const environmentId = EnvironmentId.make("environment-queries");
@@ -92,7 +97,11 @@ function serviceStub<T extends object>(overrides: Partial<T>): T {
   }) as T;
 }
 
-function makeQueries(patches: ReadonlyArray<KnowledgeGraphPatchV1>, hasLegacySemanticData = false) {
+function makeQueries(
+  patches: ReadonlyArray<KnowledgeGraphPatchV1>,
+  hasLegacySemanticData = false,
+  overrides?: Partial<KnowledgeGraphRuntimeQueryDependencies>,
+) {
   const repository = serviceStub<KnowledgeGraphRepository.KnowledgeGraphRepository["Service"]>({
     ensureScope: (resolved) => Effect.succeed(resolved),
     getSnapshot: () => Effect.succeedSome(snapshot),
@@ -118,9 +127,110 @@ function makeQueries(patches: ReadonlyArray<KnowledgeGraphPatchV1>, hasLegacySem
     workspaceFiles,
     resolveScope: () => Effect.succeed(scope),
     requireEnabled: () => Effect.void,
+    ...overrides,
   });
 }
 
+it.effect(
+  "serves full snapshots to legacy subscribers and invalidates on checkout mode changes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let revision = 1;
+        const queries = makeQueries([], false, {
+          scopeChanges: Stream.make("other-scope", scope.scopeId, scope.scopeId),
+          requireEnabled: () =>
+            Effect.die("Lightweight lookup must not replace a published graph."),
+          projection: {
+            snapshot: (resolved) =>
+              Effect.sync(() => {
+                assert.deepStrictEqual(resolved, scope);
+                return ++revision <= 3 ? { ...snapshot, revision } : undefined;
+              }),
+            query: (resolved) =>
+              Effect.succeed({ version: 1 as const, scope: resolved, revision: 2, results: [] }),
+            nodeContent: () => Effect.die("unused"),
+          },
+        });
+        const stream = yield* queries.subscribe({ scope: { projectId }, afterRevision: 1 });
+        const rows = yield* Stream.runCollect(stream);
+        assert.deepStrictEqual(
+          Array.from(rows, (r) => (r.type === "snapshot" ? r.revision : r.type)),
+          [2, 3, "invalidate"],
+        );
+        assert.equal(
+          (yield* queries.queryForThread({ threadId, query: { queries: [] } })).revision,
+          2,
+        );
+      }),
+    ),
+);
+
+it.effect("bounds lightweight agent results, removes file prefixes and rejects stale cursors", () =>
+  Effect.gen(function* () {
+    const id = KnowledgeGraphEvidenceId.make("file-source");
+    const result: KnowledgeGraphQueryResultV1 = {
+      version: 1,
+      scope,
+      revision: 2,
+      results: [
+        {
+          id: "find",
+          type: "search",
+          truncated: false,
+          edges: [],
+          nodes: Array.from({ length: 50 }, (_, i) => ({
+            version: 1 as const,
+            nodeId: KnowledgeGraphNodeId.make("file:" + i),
+            nodeRevision: 2,
+            scopeId: scope.scopeId,
+            kind: "file" as const,
+            label: "file" + i + ".tsx",
+            provenance: "deterministic" as const,
+            confidence: 1,
+            evidenceIds: [id],
+          })),
+          evidence: [
+            {
+              version: 1,
+              scopeId: scope.scopeId,
+              evidenceId: id,
+              evidenceRevision: 2,
+              kind: "source",
+              excerpt: "private prefix".repeat(500),
+              fingerprint: "abc",
+              confidence: 1,
+            },
+          ],
+        },
+      ],
+    };
+    const operation = { id: "find", type: "task" as const, text: "file", limit: 4 };
+    const request = { queries: [operation] };
+    assert.strictEqual(localGraphRequest(request).queries[0]?.type, "search");
+    const page = yield* localGraphResponse(request, result, true);
+    const first = page.results[0]!;
+    assert.equal(first.type, "task");
+    assert.equal(first.nodes.length, 4);
+    assert.equal(first.evidence.length, 1);
+    assert.isUndefined(first.evidence[0]?.excerpt);
+    assert.isString(first.nextCursor);
+    const next = { queries: [{ ...operation, cursor: first.nextCursor! }] };
+    const second = yield* localGraphResponse(next, result, true);
+    assert.strictEqual(second.results[0]?.nodes[0]?.label, "file4.tsx");
+    const stale = yield* localGraphResponse(next, { ...result, revision: 3 }, true).pipe(
+      Effect.flip,
+    );
+    assert.strictEqual(stale.code, "revision-gap");
+    const compact = yield* localGraphResponse(
+      { queries: [{ id: "find", type: "overview" }] },
+      result,
+      true,
+    );
+    assert.isTrue(compact.results[0]?.truncated);
+    assert.isAtMost(new TextEncoder().encode(JSON.stringify(compact)).length, 6000);
+  }),
+);
 it.effect("sends a clean snapshot when a reconnecting client may hold legacy model facts", () =>
   Effect.scoped(
     Effect.gen(function* () {

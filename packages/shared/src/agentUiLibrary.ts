@@ -213,6 +213,42 @@ const AGENT_UI_TOOLS = [
     }),
   },
   {
+    name: "records",
+    description:
+      "The app's stored records in a collection, oldest first; where matches fields exactly",
+    inputSchema: object(
+      {
+        collection: { type: "string" },
+        where: { type: "object" },
+        orderBy: { type: "string" },
+        descending: { type: "boolean" },
+        limit: { type: "number" },
+        offset: { type: "number" },
+      },
+      ["collection"],
+    ),
+    outputSchema: { type: "array", items: { type: "object" } },
+  },
+  {
+    name: "record_save",
+    description:
+      "Creates a record when id is missing or empty; otherwise changes only the given fields",
+    inputSchema: object(
+      { collection: { type: "string" }, id: { type: "string" }, data: { type: "object" } },
+      ["collection", "data"],
+    ),
+    outputSchema: { type: "object" },
+  },
+  {
+    name: "record_delete",
+    description: "Deletes a record",
+    inputSchema: object({ collection: { type: "string" }, id: { type: "string" } }, [
+      "collection",
+      "id",
+    ]),
+    outputSchema: object({ deleted: { type: "boolean" } }),
+  },
+  {
     name: "files",
     description: "The app's files",
     inputSchema: object({}),
@@ -276,18 +312,39 @@ const toolSignatures = AGENT_UI_TOOLS.map(({ name }) =>
 
 const INTRO =
   "The chat renders an `openui` fenced block as live UI written in OpenUI Lang. Write one when a small interactive UI helps: forms, option pickers, dashboards, tables with actions. Plain answers need no UI.";
-const APP_HEADER = `When the user asks for an app or tool they will reuse, write an \`openui-app\` block instead: header lines, a \`---\` line, then the program.
-name: Short name
-description: One line
-hosts: every host the http tool calls, comma-separated
-credentials: NAME (label), comma-separated; omit when none
-agents: yes, only when the app starts AI agents with agent_start; omit otherwise
-Never put secrets in a document. Write {{NAME}} in http tool headers or body and declare NAME under credentials.`;
+const APP_ROUTING =
+  "A generative app, dynamic app or reusable in-chat app means a savable T3 app. Return one complete `openui-app` fenced block in the reply. If a feature is missing, deliver the smallest useful T3 version and explain the limitation. Never substitute Claude Artifacts, HTML previews, a separate project or a hosted service without an explicit request. Respect requests to work on repository code or use another format.";
+const APP_HEADER = `Use a header, a \`---\` line and an OpenUI program. Start with \`name: Short name\` and \`description: One line\`. Keep the name when updating a saved app.
+Include only the optional headers you use. List HTTP hosts under \`hosts:\` and credentials as \`credentials: NAME (label)\`, comma-separated. Use {{NAME}} in HTTP headers or body. Never put secrets in a document. Declare \`agents: yes\` for agent_start or agent_status.
+Every saved app has its own database. Keep notes, lists, settings and other durable data there with records, record_save and record_delete. Do not ask for an account, repository or outside service just to store data. $state and form values are temporary until saved as a record. When updating an app keep its collection and field names, as its stored records stay. For rich text use Textarea with a Markdown preview. FileUpload attaches files to a saved app.
+Example of a savable app with stored notes and a user-triggered AI action:
+\`\`\`openui-app
+name: Notes
+description: Keep Markdown notes and ask for a shorter version
+agents: yes
+---
+root = Stack([list, editor, preview, shorten, answer])
+$id = ""
+$title = ""
+$body = ""
+$job = ""
+notes = Query("records", {collection: "notes", orderBy: "updatedAt", descending: true}, [])
+save = Mutation("record_save", {collection: "notes", id: $id, data: {title: $title, body: $body}})
+remove = Mutation("record_delete", {collection: "notes", id: $id})
+list = Table(["Note", "", ""], @Each(notes, "n", [n.title, Button("Open", Action([@Set($id, n.id), @Set($title, n.title), @Set($body, n.body)]), "secondary"), Button("Delete", Action([@Set($id, n.id), @Run(remove), @Reset($id, $title, $body), @Run(notes)]), "destructive")]))
+editor = Form("note", [Input("title", "Title", "", "text", $title), Textarea("body", "Note", "Write Markdown", $body)], [Button($id == "" ? "Add note" : "Save note", Action([@Run(save), @Reset($id, $title, $body), @Run(notes)]))])
+preview = Markdown($body)
+run = Mutation("agent_start", {prompt: "Shorten this note: " + $body})
+shorten = Button("Shorten", Action([@Run(run), @Set($job, run.data.threadId)]), "secondary")
+status = Query("agent_status", {threadId: $job}, {status: "idle", text: ""}, 5)
+answer = status.status == "completed" ? Markdown(status.text) : Text(status.status, "muted")
+\`\`\``;
 const SYNTAX = `Syntax: one statement per line, \`name = Expression\`; start with \`root = Stack([...])\`. Arguments are positional in the order shown, trailing optional ones may be omitted, named arguments do not exist. A name may be used before its line; every name must be reachable from root. Strings use double quotes. \`$name = "value"\` declares state; a field's value argument binds it, and expressions may read it ("Hi " + $name, $n > 3 ? a : b).`;
 const ACTIONS = `Actions: @ToAssistant("message") sends that message to you as the user's next message, with the form values when inside a Form. @OpenUrl("https://...") opens a link. Action([step, ...]) runs several. @Set($x, value) and @Reset($x) change state. @Run(ref) runs a Mutation or refreshes a Query.`;
 const DATA = `Data: \`data = Query("tool", {args}, defaults)\` shows defaults until the tool answers; \`saved = Mutation("tool", {args})\` runs on @Run(saved). Read fields with dots (data.json.items). Tools work only in a saved app; in chat a Query shows its defaults.`;
 const TOOLS = `Tools:\n${toolSignatures.join("\n")}`;
-const TOOL_RESULTS = `http returns {status, json, text}: json is the parsed body or null. bodyFile sends an app file as the body; saveAs stores the response as an app file and returns savedFile {name, sizeBytes, mimeType} instead of a body. Files may be large (up to 2 GB): move them with bodyFile and saveAs, and read text in ranges with file_text({name, offset, maxChars}) → {text, nextOffset}, nextOffset null at the end; file_text({name}) alone returns the text. files() returns [{name, sizeBytes, mimeType, uploadedAt}]; FileUpload adds to them.
+const TOOL_RESULTS = `records returns [{id, createdAt, updatedAt, ...fields}], at most 1000; page with limit and offset. where is {field: value} for equal values only; filter further with @Filter and @Search. record_save({collection, id, data}) returns the record, so a new one's id is save.data.id; use a fixed id such as "settings" for a single record. Values are any JSON up to 1 MB per record; put large content in files. Run the Query again after a change: Action([@Run(save), @Run(notes)]).
+http returns {status, json, text}: json is the parsed body or null. bodyFile sends an app file as the body; saveAs stores the response as an app file and returns savedFile {name, sizeBytes, mimeType} instead of a body. Files may be large (up to 2 GB): move them with bodyFile and saveAs, and read text in ranges with file_text({name, offset, maxChars}) → {text, nextOffset}, nextOffset null at the end; file_text({name}) alone returns the text. files() returns [{name, sizeBytes, mimeType, uploadedAt}]; FileUpload adds to them.
 agent_start({prompt, title?}) → {threadId} starts a background job with web search and no project file access. threadId is an opaque job key. Use this only in apps with \`agents: yes\`, which the user approves. agent_status({threadId}) → {status, title, text, updatedAt}; text is the complete answer. Show it inside the app. Never add a chat link.`;
 const functionNames = functionSignatures.map((line) => {
   const name = /^@(\w+)\(/.exec(line)?.[1] ?? "";
@@ -304,7 +361,7 @@ const COMPONENTS = `Components:\n${componentSignatures.join("\n")}`;
  * prompt assumes the whole reply is OpenUI.
  */
 export const AGENT_UI_PROMPT_SECTION = [
-  `### Agent UI\n${INTRO}`,
+  `### Agent UI\n${APP_ROUTING}\n${INTRO}`,
   APP_HEADER,
   SYNTAX,
   ACTIONS,
@@ -321,7 +378,8 @@ export type AgentUiManualAction = (typeof AGENT_UI_MANUAL_ACTIONS)[number];
 
 /** The per-turn pointer for sessions that can call `agent_ui`; `reach` says how to load it. */
 export const agentUiPromptPointer = (reach: string) =>
-  `### Agent UI\n\`openui\` code blocks render as interactive UI; \`openui-app\` blocks propose savable apps. Before your first one in this thread, call T3 tool \`${AGENT_UI_TOOL_NAME}\` with action "help"${reach}.`;
+  `### Agent UI\n${APP_ROUTING}
+Use \`openui\` for one-off interactive replies. Before your first block in this thread, call T3 tool \`${AGENT_UI_TOOL_NAME}\` with action "help"${reach}. For apps read action "apps", then use "validate" on the complete body including the header without the fences. Fix errors before replying.`;
 
 const EXAMPLE = `Example:
 \`\`\`openui
@@ -367,6 +425,7 @@ form = Form("add", [Input("title", "Title", "", "text", $title)], [Button("Add",
 
 const MANUAL: Record<Exclude<AgentUiManualAction, "validate">, string> = {
   help: [
+    APP_ROUTING,
     INTRO,
     SYNTAX,
     ACTIONS,
@@ -375,7 +434,7 @@ const MANUAL: Record<Exclude<AgentUiManualAction, "validate">, string> = {
   ].join("\n"),
   components: `${COMPONENTS}\nArguments are positional in this order; ? marks optional ones.`,
   logic: LOGIC,
-  apps: [APP_HEADER, DATA, TOOLS, TOOL_RESULTS].join("\n"),
+  apps: [APP_ROUTING, APP_HEADER, DATA, TOOLS, TOOL_RESULTS].join("\n"),
 };
 
 const parser = createParser(library.toJSONSchema(), "Stack");

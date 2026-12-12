@@ -565,7 +565,7 @@ describe("MessagesTimeline work rows", () => {
     expect(lowest).toBeGreaterThan(viewport.scrollHeight - viewport.clientHeight - 50);
   });
 
-  it.each(["delegated", "legacy", "missing"] as const)(
+  it.each(["delegated", "legacy", "missing", "fetch"] as const)(
     "uses the reported task for %s completion notifications",
     async (source) => {
       setup();
@@ -600,6 +600,11 @@ describe("MessagesTimeline work rows", () => {
         task("original", "interrupted", "Old interrupted progress"),
         task("continued", "completed", "Final implementation report"),
         task("follow-up", "completed", "Follow-up explanation"),
+        {
+          ...task("fetch", "completed", "Found the registry"),
+          title: "Fetch: Check apps",
+          prompt: "",
+        },
       ];
       using _threadAtom = vi.spyOn(environmentThreadDetails, "threadAtom").mockReturnValue(
         Atom.make({
@@ -633,6 +638,14 @@ describe("MessagesTimeline work rows", () => {
         await click(screen.buttons("Open Simplify delivery")[0]!);
         // A subagent's card says how it was clicked, so it opens beside the thread or in its place.
         expect(onOpenThread).toHaveBeenCalledWith(childThreadId, undefined, "primary");
+      } else if (source === "fetch") {
+        await click(screen.buttons("Open Fetch: Check apps")[0]!);
+        await vi.waitFor(() => {
+          expect(document.querySelector("[data-fetch-agent-summary]")?.textContent).toContain(
+            "Found the registry",
+          );
+        });
+        expect(onOpenThread).not.toHaveBeenCalled();
       } else if (source === "legacy") {
         expect(screen.text()).toContain("Old interrupted progress");
       } else {
@@ -1409,6 +1422,111 @@ describe("MessagesTimeline messages", () => {
     expect(screen.container.innerHTML).not.toContain("javascript:");
     await click(screen.button("Safe details"));
     expect((globalThis as { __t3Xss?: number }).__t3Xss).toBeUndefined();
+  });
+
+  it("keeps live output open and copies the original invocation from a formatted command", async () => {
+    setup();
+    presentationMode.mode = "better-t3";
+    onTestFinished(() => {
+      presentationMode.mode = "current";
+    });
+    environmentQuery.error = null;
+    environmentQuery.data = { output: { text: "Running tests", truncated: false }, running: true };
+    const input = "/bin/zsh -lc 'export CI=1; vp test run'";
+    const entries = deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: [
+        v2Item("dynamic_tool", {
+          id: "get-config",
+          runId: null,
+          toolName: "mcp__tools__lookup",
+          input: { key: "CI" },
+          output: { enabled: true },
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+        v2Item("command_execution", {
+          id: "tests",
+          input,
+          runId: null,
+          status: "completed",
+          updatedAt: DateTime.makeUnsafe(CREATED_AT),
+        }),
+      ],
+      optimisticMessages: [],
+    });
+    const props = baseProps();
+    const timeline = () => (
+      <MessagesTimeline
+        {...props}
+        timelineEntries={entries}
+        turnItemSource={{
+          detail: () => Atom.make(AsyncResult.initial()),
+          commandOutput: () => Atom.make(AsyncResult.initial()),
+        }}
+      />
+    );
+    using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    await using screen = await renderElement(timeline());
+    await screen.getByRole("button", { name: /1 command/ }).click();
+    const row = screen.getByRole("button", { name: /export CI=1/ });
+    await row.click();
+    await expect.element(screen.getByText("Running tests")).toBeVisible();
+    const panel = screen.container.querySelector("[data-tool-call-panel]")!;
+    expect(panel.getBoundingClientRect().left).toBeGreaterThan(
+      row.element().getBoundingClientRect().left,
+    );
+    expect(panel.textContent).not.toContain("/bin/zsh");
+    await screen.getByRole("button", { name: "Copy command" }).click();
+    expect(write).toHaveBeenCalledWith(input);
+    await screen.getByRole("button", { name: "Show original command" }).click();
+    expect(screen.text()).toContain(input);
+    environmentQuery.data = { output: { text: "Tests passed", truncated: false }, running: false };
+    await screen.rerender(timeline());
+    await expect.element(screen.getByText("Tests passed")).toBeVisible();
+    await expect.element(row).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("lays out only the latest closed tool groups and opens one to its full height", async () => {
+    setup();
+    presentationMode.mode = "better-t3";
+    onTestFinished(() => {
+      presentationMode.mode = "current";
+    });
+    await using screen = await renderTimeline(
+      Array.from({ length: 5 }, (_, group) => [
+        message(`Step ${group}`, { role: "assistant" }, `step-${group}`),
+        ...Array.from({ length: 4 }, (_, index) =>
+          work(`tool-${group}-${index}`, {
+            tone: "tool",
+            label: "Ran command",
+            command: `echo ${group}-${index}`,
+            itemType: "command_execution",
+            toolLifecycleStatus: "completed",
+          }),
+        ),
+      ]).flat(),
+    );
+    const panels = () =>
+      [
+        ...screen.container.querySelectorAll<HTMLElement>(
+          '[data-timeline-row-kind="work-toggle"] .better-chat-detail-panel',
+        ),
+      ].filter((panel) => !panel.parentElement!.closest(".better-chat-detail-panel"));
+    const rowCounts = () =>
+      panels().map((panel) => panel.querySelectorAll("[data-work-entry-id]").length);
+    await vi.waitFor(() => expect(rowCounts()).toEqual([0, 0, 4, 4, 4]));
+    const panel = panels().at(-1)!;
+    expect(panel.offsetHeight).toBe(0);
+
+    await userEvent.click(
+      panel.closest("[data-timeline-row-id]")!.querySelector("button[aria-expanded]")!,
+    );
+    const [growth] = panel
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(panel.getAnimations().map((animation) => animation.finished));
+    expect(panel.offsetHeight).toBe(panel.scrollHeight);
+    expect(panel.offsetHeight).toBeGreaterThanOrEqual(4 * 36);
+    expect(growth).toBeDefined();
   });
 
   const disclosureModes = ["inline", "delayed", "better-t3"];

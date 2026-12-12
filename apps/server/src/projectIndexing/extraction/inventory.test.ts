@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { ProjectSourceFileV1 } from "@t3tools/contracts";
+import { type KnowledgeGraphFileFingerprintV1, ProjectSourceFileV1 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
@@ -30,6 +30,54 @@ async function workspace(files: Record<string, string>) {
 }
 
 describe("project inventory", () => {
+  it("applies configured exclusions before traversal and validates initial graph fingerprints before publishing", async () => {
+    const source = "export const sample = 'x';\n" + " ".repeat(9_000);
+    const generated = "// @generated\n" + source;
+    const root = await workspace({
+      "src/main.ts": source,
+      "src/output.ts": generated,
+      "src/hidden.ts": "export const hidden = true",
+      "ignored/hidden.ts": "export const hidden = false",
+      "tsconfig.json": '{"extends":"./ignored/config.json"}',
+      "ignored/config.json": "{}",
+    });
+    const previousFiles = new Map<string, KnowledgeGraphFileFingerprintV1>();
+    for (const path of ["src/main.ts", "src/output.ts"]) {
+      const timestamp = 2_082_758_400;
+      await NodeFSP.utimes(NodePath.join(root, path), timestamp, timestamp);
+      const { mtimeMs, size } = await NodeFSP.stat(NodePath.join(root, path));
+      previousFiles.set(path, {
+        path,
+        fingerprint: sourceHash("outdated"),
+        modifiedAtMs: Math.round(mtimeMs),
+        sizeBytes: size,
+        extractionVersion: 1,
+        seenGeneration: 1,
+      });
+    }
+    const page = await scanInventory(root, {
+      previousFiles,
+      exclude: (file) =>
+        file === "ignored" || file.startsWith("ignored/") || file.endsWith("/hidden.ts"),
+    });
+    expect(page.files.map((f) => f.path)).toEqual([
+      "src/main.ts",
+      "src/output.ts",
+      "tsconfig.json",
+    ]);
+    expect(page.files[0]?.configDependencies).toEqual(["tsconfig.json"]);
+    expect(page.files[1]).toMatchObject({
+      status: "skipped",
+      classification: "generated",
+      contentHash: sourceHash(generated),
+    });
+    const inspected = await extractFile({ root, file: page.files[0]! });
+    expect(inspected.file.status).toBe("stale");
+    expect(inspected.entities).toEqual([]);
+    expect(
+      (await scanInventory(root)).files.find((f) => f.path === "src/main.ts")?.contentHash,
+    ).toBe(sourceHash(source));
+  });
   it("resumes paginated traversal and records explicit exclusions without reading secret/dependency source", async () => {
     const root = await workspace({
       "AGENTS.md": "Repository rules",

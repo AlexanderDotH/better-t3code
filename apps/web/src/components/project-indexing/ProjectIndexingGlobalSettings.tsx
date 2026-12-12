@@ -136,6 +136,12 @@ function ProjectIndexDefaultsForm({
           ) : null}
         </SettingsSearchTarget>
       </BetterT3SettingsSubgroup>
+      {(environment.serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 4 && (
+        <ProjectIndexingSettingsSection
+          environmentId={environment.environmentId}
+          fixedEnvironment
+        />
+      )}
       <BetterT3SettingsSubgroup groupId="indexing-models">
         <SettingsSearchTarget id="knowledge.projectIndexingReviewDefaults">
           <div inert={refreshing} aria-busy={refreshing}>

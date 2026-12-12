@@ -524,6 +524,7 @@ const COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "threadSearch.toggle": msg("Thread Search: Toggle"),
   "usage.open": msg("Usage: Toggle"),
   "apps.open": msg("Apps: Open"),
+  "extensions.open": msg("Extensions: Open"),
   "theme.select": msg("Theme: Select"),
   "appearance.cycle": msg("Appearance: Cycle"),
   "themeEditor.toggle": msg("Theme Editor: Toggle"),

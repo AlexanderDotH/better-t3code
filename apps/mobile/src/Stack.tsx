@@ -147,6 +147,7 @@ import { SettingsProjectGroupingRouteScreen } from "./features/settings/Settings
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
+import { ExtensionsRouteScreen } from "./features/extensions/ExtensionsRouteScreen";
 import { AgentAppsRouteScreen } from "./features/agent-apps/AgentAppsRouteScreen";
 import { AgentAppRouteScreen } from "./features/agent-apps/AgentAppRouteScreen";
 import { AgentAppManageRouteScreen } from "./features/agent-apps/AgentAppManageRouteScreen";
@@ -250,6 +251,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
   SettingsUsage: msg("Usage"),
+  SettingsExtensions: msg("Extensions"),
   SettingsApps: msg({ context: "page title, list of saved agent apps" })`Apps`,
   SettingsAgentApp: msg({ context: "one saved agent app" })`App`,
   SettingsAgentAppManage: msg({
@@ -545,6 +547,11 @@ const SETTINGS_SCREENS = {
   SettingsUsage: createNativeStackScreen({
     screen: UsageRouteScreen,
     linking: "settings/usage",
+    options: settingsPage(),
+  }),
+  SettingsExtensions: createNativeStackScreen({
+    screen: ExtensionsRouteScreen,
+    linking: "settings/extensions",
     options: settingsPage(),
   }),
   SettingsApps: createNativeStackScreen({

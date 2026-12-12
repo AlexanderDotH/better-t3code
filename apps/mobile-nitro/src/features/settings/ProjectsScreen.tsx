@@ -18,7 +18,7 @@ import { useNavigation, useRoute } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 
 import { m as mNow, type MessageResolver, useMessages } from "../../i18n/messages.ts";
-import type { AddProjectRoutes, SettingsRoutes } from "../../routes.ts";
+import type { AddProjectRoutes, SettingsRoutes, DetailRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { projectEnvironment, projectGroupsAtom } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -35,7 +35,9 @@ import {
 } from "./controls.tsx";
 import { ProjectRepositoriesSection } from "./ProjectRepositoriesSection.tsx";
 
-type Navigation = StackNavigationProp<SettingsRoutes & AddProjectRoutes>;
+type Navigation = StackNavigationProp<
+  SettingsRoutes & AddProjectRoutes & Pick<DetailRoutes, "ProjectKnowledge">
+>;
 
 const checkoutCount = (count: number, m: MessageResolver) =>
   m(
@@ -230,6 +232,24 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
             title={labelOf(member) ?? m(msg("Environment"))}
             lines={[member.workspaceRoot]}
           />,
+          ...((presentations.get(member.environmentId)?.serverConfig?.environment.capabilities
+            .projectIndexingVersion ?? 0) >= 4
+            ? [
+                <GroupedRow
+                  key={`${member.environmentId}:${member.id}:knowledge`}
+                  icon="point.3.connected.trianglepath.dotted"
+                  title={m(msg("Knowledge graph"))}
+                  chevron
+                  disabled={!connected(member)}
+                  onPress={() =>
+                    navigation.push("ProjectKnowledge", {
+                      environmentId: member.environmentId,
+                      projectId: member.id,
+                    })
+                  }
+                />,
+              ]
+            : []),
           ...(members.length > 1
             ? [
                 <ConfirmRow

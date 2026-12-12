@@ -1,7 +1,11 @@
+import { useMessages } from "gt-react-native";
+import * as Dialog from "../../components/ui/Dialog";
+import { fetchAgentAlert, isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
 import {
   deriveThreadRelationshipGraph,
+  selectLatestSubagentsByChildThread,
   immediateThreadRelationships,
 } from "@t3tools/client-runtime/state/thread-relationships";
 import {
@@ -22,6 +26,7 @@ export function ThreadDetailsRelationships(props: {
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
   const t = useMobileInterfaceTranslator();
+  const m = useMessages();
   const relationships = useMemo(() => {
     const graph = deriveThreadRelationshipGraph({
       threads: props.threads,
@@ -42,6 +47,7 @@ export function ThreadDetailsRelationships(props: {
     const immediate = immediateThreadRelationships(graph, props.threadRef.threadId);
     return {
       graph,
+      agents: selectLatestSubagentsByChildThread(props.projection.subagents),
       ancestors,
       children: immediate.filter(
         (row) =>
@@ -54,15 +60,26 @@ export function ThreadDetailsRelationships(props: {
     () => deriveWorkflowGroups(projectedSubagentsToRuntime(props.projection.subagents)),
     [props.projection.subagents],
   );
-  const row = (id: ThreadId, description?: string) => (
-    <ListRow
-      key={id}
-      icon="bubble.left.and.bubble.right"
-      label={relationships.graph.nodes.get(id)?.thread?.title ?? id}
-      description={description}
-      onPress={() => props.onOpen({ environmentId: props.threadRef.environmentId, threadId: id })}
-    />
-  );
+  const row = (id: ThreadId, description?: string) => {
+    const child = relationships.graph.nodes.get(id)?.thread;
+    const agent = relationships.agents.get(id);
+    const title = child?.title ?? agent?.title ?? id;
+    return (
+      <ListRow
+        key={id}
+        icon="bubble.left.and.bubble.right"
+        label={title}
+        description={description}
+        onPress={() => {
+          if (isFetchAgent(agent, child?.fetchWorker)) {
+            Dialog.alert(title, agent ? fetchAgentAlert(agent, m) : description);
+            return;
+          }
+          props.onOpen({ environmentId: props.threadRef.environmentId, threadId: id });
+        }}
+      />
+    );
+  };
   return (
     <View className="gap-2">
       <AppText className="font-t3-semibold">{t.message("mobile.panels.relationships")}</AppText>

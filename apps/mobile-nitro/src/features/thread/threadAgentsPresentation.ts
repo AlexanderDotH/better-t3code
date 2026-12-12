@@ -3,6 +3,7 @@ import {
   resolveSubagentMetadata,
   subagentCardDetail,
   subagentDetailPreview,
+  subagentStatusLabel,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
   isActiveSubagentStatus,
@@ -58,29 +59,6 @@ function rowTone(status: OrchestrationV2Subagent["status"]): SubagentRowTone {
   return "stopped";
 }
 
-function rowStatusLabel(
-  status: OrchestrationV2Subagent["status"],
-  resolve: MessageResolver,
-): string {
-  switch (status) {
-    case "pending":
-    case "running":
-      return resolve(msg({ context: "agent status" })`Working`);
-    case "waiting":
-      return resolve(msg({ context: "agent status" })`Waiting`);
-    case "idle":
-      return resolve(msg({ context: "agent status" })`Idle`);
-    case "completed":
-      return resolve(msg({ context: "agent status" })`Completed`);
-    case "failed":
-      return resolve(msg({ context: "agent status" })`Failed`);
-    case "cancelled":
-      return resolve(msg({ context: "agent status" })`Cancelled`);
-    case "interrupted":
-      return resolve(msg({ context: "agent status" })`Interrupted`);
-  }
-}
-
 export function resolveSubagentRowPresentation(
   subagent: Pick<
     OrchestrationV2Subagent,
@@ -93,7 +71,7 @@ export function resolveSubagentRowPresentation(
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentDetailPreview(subagent),
-    statusLabel: rowStatusLabel(subagent.status, resolve),
+    statusLabel: subagentStatusLabel(subagent.status, resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:

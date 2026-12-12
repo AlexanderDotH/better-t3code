@@ -24,7 +24,7 @@ import {
   resolveProjectIndexModel,
 } from "./ProjectIndexModel.ts";
 
-function resolvedScope(
+export function resolvedScope(
   scope: KnowledgeGraphScopeV1,
   threadId?: ThreadId,
 ): ResolvedProjectIndexScope {

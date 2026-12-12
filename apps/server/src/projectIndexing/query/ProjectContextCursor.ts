@@ -39,6 +39,14 @@ function cursorIdentity(scope: ProjectIndexScopeV1, input: ProjectContextInput) 
       input.entityId ?? null,
       [...(input.scopes ?? [])].sort(),
       input.includeStale ?? false,
+      ...(input.includeGraph || input.referenceIds?.length || input.gitRef || input.targetEntityId
+        ? [
+            input.includeGraph === true,
+            input.referenceIds ?? [],
+            input.gitRef ?? null,
+            input.targetEntityId ?? null,
+          ]
+        : []),
     ]),
   };
 }

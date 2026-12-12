@@ -21,7 +21,7 @@ export function resolveMobileKnowledgeGraphIndexRoute(input: {
   readonly loadFailed: boolean;
 }): "index" | "legacy" | "loading" {
   if (!projectIndexingSupported(input) || !input.canRead) return "legacy";
-  if (input.indexEnabled === true) return "index";
+  if ((input.projectIndexingVersion ?? 0) >= 4 || input.indexEnabled === true) return "index";
   if (input.indexEnabled === false || input.loadFailed) return "legacy";
   return "loading";
 }

@@ -1,14 +1,30 @@
 # Project indexing
 
-Project indexing makes a project's files, symbols, imports, and confirmed call relationships searchable. It runs on the T3 server that owns the project and needs no provider or model. The index helps an agent find relevant source; read the original files before making a change or relying on a conclusion.
+Open **Settings → Better T3 → Project Indexing** to select a project and checkout. Each worktree has its own graph. Connected clients read it from the server that owns the project.
 
-## Start an index
+## Choose a mode
 
-Enable **Project Indexing** in **Settings → Better T3 → Project Indexing** for the connected environment. Then select the project and checkout in **Settings → Projects**, enable its index, and choose **Index project**. Each worktree has its own index. Update an older server before starting the model-free index from a new client.
+- **Lightweight graph** shows project structure, imports, dependencies and basic symbols. It runs locally on the project server and can stay enabled while full indexing is off.
+- **Full indexing** adds compiler analysis, features, tests and cross-file relationships. Enable project indexing for the environment and checkout, then choose **Index project**. It uses local tools and never installs dependencies or runs project tests.
+- **Enhanced indexing** adds model-generated explanations and semantic search. It requires full indexing and a separate opt-in for the project. You can use the other modes without a model.
 
-The project or thread shows indexing progress and coverage. Open its index view to inspect packages, source files, dependencies, symbols, calls, and gaps. Once an index revision is published, new chat turns can receive up to 2,000 tokens of relevant source facts automatically. Agents with T3 workspace tools can also query the index through `project_context`. If no revision has been published yet, the agent has no indexed facts to use and must inspect project files directly. A visible index does not guarantee that a particular agent turn used its context.
+To stop all graph processing, disable both full indexing and the lightweight graph. Older servers show the controls and views they support.
 
-Indexing uses local parsers and available compiler information. It does not send source to a model, run the project's build or tests, or download dependencies. To review source changes with a model, open **Settings → Projects → AI diff review**, enable code review, and choose its model. Reviews run only when requested and may incur provider usage.
+## Explore a change
+
+Open **Knowledge Graph** in the project or chat. Search for a component or symbol and select **Show impact** to see related code. Use **Trace execution** to follow a path and **Show tests** to find relevant tests. Open the source at the cited line before relying on a finding.
+
+**Current changes** compares the checkout with a Git reference. **Git history** uses recent local commits. Files that change together may be related even if they never call each other. **Tests** distinguishes likely test relationships from observations in available coverage reports. Missing coverage data leaves the result unknown.
+
+Choose **Add to context** to include a reference in the composer, or **Ask agent** to prepare a question about the selection. When automatic context is enabled, new turns can receive up to 2,000 tokens of relevant project evidence by default. Agents can request more through `project_context` and `knowledge_graph_query`. If you enable references during compaction, T3 looks up the current source for those references when the conversation resumes.
+
+## Control model usage
+
+Before enabling enhanced indexing, check the **Source preview** and set a monthly token limit. The preview shows an example of the redacted content. Review excluded paths and file types before choosing providers. After opt-in, analysis runs automatically as the project changes. Selected source excerpts and summaries can go to the configured providers. Optional reranking can also send task text.
+
+Automatic summarisation prefers an available Luna model and falls back to the configured text generation model. You can choose a specific model. Vectors are stored locally. The default vector calculation is local, with optional embedding models from LM Studio or an OpenAI-compatible provider.
+
+Monthly limits are shared across the project's worktrees on that server and reset at the start of each UTC month. Subscription models count towards the token limit. Metered providers also require a USD limit and known rates. The server reserves budget before a request and keeps the reservation if the provider omits usage. Check **Usage history** to see spending or why processing paused. Disabling enhanced indexing stops further background model requests. AI diff review remains a separate action.
 
 ## Keep it current
 

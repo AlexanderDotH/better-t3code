@@ -588,6 +588,18 @@ export const OrchestrationV2MessageReply = Schema.Struct({
 });
 export type OrchestrationV2MessageReply = typeof OrchestrationV2MessageReply.Type;
 
+// Checkpoints contain opaque references only. The next turn resolves their current source.
+export const OrchestrationV2CompactionReferences = Schema.Struct({
+  projectId: ProjectId,
+  workspaceFingerprint: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(256)),
+  revision: NonNegativeInt,
+  ids: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(512))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(12),
+  ),
+});
+export type OrchestrationV2CompactionReferences = typeof OrchestrationV2CompactionReferences.Type;
+
 export const OrchestrationV2ContextCompactionCheckpoint = Schema.Struct({
   version: Schema.Literal(1),
   prefixMessageCount: PositiveInt,
@@ -599,6 +611,7 @@ export const OrchestrationV2ContextCompactionCheckpoint = Schema.Struct({
   mode: Schema.Literals(["summary", "selection"]),
   cwd: Schema.String,
   sourceRuntimeSessionId: Schema.NullOr(Schema.String),
+  projectReferences: Schema.optionalKey(OrchestrationV2CompactionReferences),
 });
 export type OrchestrationV2ContextCompactionCheckpoint =
   typeof OrchestrationV2ContextCompactionCheckpoint.Type;

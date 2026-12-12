@@ -260,6 +260,7 @@ import {
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
+import * as Extensions from "./extensions/Extensions.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppThreads from "./agentApps/AgentAppThreads.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
@@ -2097,6 +2098,7 @@ export const layerWsRpc = (
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
       const threadAiSearch = yield* ThreadAiSearch.ThreadAiSearch;
+      const extensions = yield* Extensions.Extensions;
       const agentApps = yield* AgentApps.AgentApps;
       const agentAppThreads = yield* AgentAppThreads.makeAgentAppThreads;
 
@@ -3128,6 +3130,8 @@ export const layerWsRpc = (
               serverSettings.streamChanges.pipe(Stream.map(() => undefined)),
             ).pipe(Stream.mapEffect(() => backgroundPolicy.snapshot)),
           ),
+        [WS_METHODS.extensionsSubscribe]: (input) => extensions.subscribe(input.threadId),
+        [WS_METHODS.extensionsCommand]: (input) => extensions.command(input),
         [WS_METHODS.agentAppsSubscribe]: (_input) => agentApps.changes,
         [WS_METHODS.agentAppsGet]: (input) => agentApps.get(input.id),
         [WS_METHODS.agentAppsSave]: (input) => agentApps.save(input),
@@ -3152,6 +3156,12 @@ export const layerWsRpc = (
           agentApps
             .agentStatus(input)
             .pipe(Effect.provideService(AgentAppThreads.AgentAppThreads, agentAppThreads)),
+        [WS_METHODS.agentAppsListRecords]: (input) =>
+          agentApps.listRecords(input).pipe(Effect.map((records) => ({ records }))),
+        [WS_METHODS.agentAppsSaveRecord]: (input) => agentApps.saveRecord(input),
+        [WS_METHODS.agentAppsDeleteRecord]: (input) => agentApps.deleteRecord(input),
+        [WS_METHODS.agentAppsDataInfo]: (input) => agentApps.dataInfo(input.id),
+        [WS_METHODS.agentAppsClearData]: (input) => agentApps.clearData(input.id),
         [WS_METHODS.vaultSubscribeStatus]: (_input) => onePasswordVault.status,
         [WS_METHODS.vaultSearch]: (input) => onePasswordVault.search(input),
         [WS_METHODS.vaultReadItem]: (input) => onePasswordVault.readItem(input),

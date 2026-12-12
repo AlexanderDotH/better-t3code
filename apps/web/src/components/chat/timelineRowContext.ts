@@ -51,7 +51,6 @@ export interface TurnItemSource {
 }
 
 export interface TimelineRowSharedState {
-  expandedWorkGroupIds?: ReadonlySet<string>;
   showWorkingReasoning?: boolean;
   deepPlanReview?:
     | {
@@ -176,6 +175,18 @@ export interface TimelineRowActivityState {
 export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
+
+/** Apart from the shared row state, so opening one group does not render every row again. */
+export interface TimelineDisclosureState {
+  readonly expandedWorkGroupIds: ReadonlySet<string>;
+  /** The latest settled groups, whose content is laid out before anyone opens them. */
+  readonly recentWorkGroupIds: ReadonlySet<string>;
+}
+
+export const TimelineDisclosureCtx = createContext<TimelineDisclosureState>({
+  expandedWorkGroupIds: new Set(),
+  recentWorkGroupIds: new Set(),
+});
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

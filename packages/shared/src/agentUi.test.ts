@@ -3,11 +3,16 @@ import { describe, expect, it } from "vite-plus/test";
 import { AGENT_APP_TRANSFER_MAX_TIMEOUT_MS, AgentAppId, ThreadId } from "@t3tools/contracts";
 
 import { agentAppBlocksToNames, parseAgentAppBlock, splitAgentAppBlocks } from "./agentUi.ts";
-import { AGENT_UI_FUNCTIONS, answerAgentUiManual } from "./agentUiLibrary.ts";
+import {
+  AGENT_UI_FUNCTIONS,
+  AGENT_UI_PROMPT_SECTION,
+  answerAgentUiManual,
+} from "./agentUiLibrary.ts";
 import {
   agentAppInitialState,
   agentUiAgentStartInput,
   agentUiAgentStatusThreadId,
+  createAgentUiRecordTools,
   agentUiFileTextResult,
   agentUiRequestInput,
 } from "./agentUiTools.ts";
@@ -64,6 +69,18 @@ describe("answerAgentUiManual validate", () => {
     expect(validate("root = Stack([t])\nt = Text(@Bogus(1))")).toContain(
       'Unknown function "@Bogus"',
     );
+  });
+
+  it("gives both manual and offline sessions a single savable, valid app example", () => {
+    for (const reference of [answerAgentUiManual({ action: "apps" }), AGENT_UI_PROMPT_SECTION]) {
+      const blocks = splitAgentAppBlocks(reference).flatMap((part) =>
+        "app" in part ? [part.app] : [],
+      );
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0]).toMatchObject({ agents: true, hosts: [], credentials: [] });
+      const body = reference.split("```openui-app\n")[1]!.split("\n```")[0]!;
+      expect(validate(body)).toBe("Valid.");
+    }
   });
 
   it("reports unknown components, undefined names and unreachable ones", () => {
@@ -159,6 +176,59 @@ describe("agent UI tool mapping", () => {
     });
     expect(agentUiAgentStatusThreadId({ threadId: " " })).toBeNull();
     expect(agentUiAgentStartInput(id, { prompt: "" })).toBeNull();
+  });
+
+  it("maps record calls, flattens records and refuses names the server would", async () => {
+    const record = { id: "r", data: { id: "x", title: "A" }, createdAt: "c", updatedAt: "u" };
+    const sent: unknown[] = [];
+    const answer =
+      <A>(value: A) =>
+      async (input: unknown) => {
+        sent.push(input);
+        return value;
+      };
+    const tools = createAgentUiRecordTools({
+      appId: id,
+      assertSupported: () => undefined,
+      unreadable: () => {
+        throw new Error("unreadable");
+      },
+      list: answer({ records: [record] }),
+      save: answer(record),
+      remove: answer({ deleted: true }),
+    });
+    const flat = { id: "r", title: "A", createdAt: "c", updatedAt: "u" };
+
+    expect(
+      await tools.records({
+        collection: "notes",
+        where: { book: "Work", done: false, gone: undefined },
+        orderBy: "updatedAt",
+        descending: true,
+        limit: 9_999,
+        offset: 0,
+      }),
+    ).toEqual([flat]);
+    expect(await tools.record_save({ collection: "notes", id: "", data: { a: 1 } })).toEqual(flat);
+    expect(await tools.record_delete({ collection: "notes", id: "r" })).toEqual({ deleted: true });
+    expect(sent).toEqual([
+      {
+        id,
+        collection: "notes",
+        where: { book: "Work", done: false },
+        orderBy: "updatedAt",
+        descending: true,
+        limit: 1_000,
+      },
+      { id, collection: "notes", data: { a: 1 } },
+      { id, collection: "notes", recordId: "r" },
+    ]);
+
+    await expect(tools.records({ collection: "my notes" })).rejects.toThrow("unreadable");
+    await expect(tools.records({ collection: "n", where: { "a') --": 1 } })).rejects.toThrow();
+    await expect(tools.record_save({ collection: "n", data: "text" })).rejects.toThrow();
+    await expect(tools.record_delete({ collection: "n", id: "" })).rejects.toThrow();
+    expect(sent).toHaveLength(3);
   });
 
   it("restores a single job binding without overwriting independent queries", () => {

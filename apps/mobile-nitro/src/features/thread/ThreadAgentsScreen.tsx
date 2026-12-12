@@ -5,6 +5,8 @@ import {
   formatSubagentDisplayTitle,
   subagentDetailPreview,
   summarizeSubagentStatuses,
+  fetchAgentAlert,
+  isFetchAgent,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
   deriveWorkflowGroups,
@@ -242,7 +244,11 @@ function AgentRow(props: {
     <View>
       <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
         <View layout={{ flex: 1 }}>
-          {target === null ? (
+          {isFetchAgent(subagent) ? (
+            <Pressable onPress={() => void showAlert(title, fetchAgentAlert(subagent, m, elapsed))}>
+              {body}
+            </Pressable>
+          ) : target === null ? (
             body
           ) : (
             <Pressable onPress={() => props.onOpen(target, title)}>{body}</Pressable>

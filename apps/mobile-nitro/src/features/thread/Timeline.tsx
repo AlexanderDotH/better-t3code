@@ -9,6 +9,8 @@ import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import {
   formatSubagentDisplayTitle,
   summarizeSubagentStatuses,
+  fetchAgentAlert,
+  isFetchAgent,
 } from "@t3tools/client-runtime/state/subagent-display";
 import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
 import { notificationChildThreadId } from "@t3tools/client-runtime/state/thread-execution";
@@ -83,7 +85,7 @@ import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
-import { alert, prompt } from "../../ui/uikit.ts";
+import { alert, prompt, showAlert } from "../../ui/uikit.ts";
 import { AgentRequestCard, isAgentRequestActivityGroup } from "./AgentRequestCards.tsx";
 import {
   openAssistantCitationSheet,
@@ -1100,6 +1102,13 @@ const WorkRow = memo(function WorkRow(props: {
     <Pressable
       onPress={() => {
         if (notifiedThreadId !== undefined) {
+          const agent = appAtomRegistry
+            .get(environmentThreadDetails.threadAtom(threadRef))
+            ?.projection.subagents.findLast((entry) => entry.childThreadId === notifiedThreadId);
+          if (agent && isFetchAgent(agent)) {
+            void showAlert(agent.title ?? "Fetch", fetchAgentAlert(agent, m));
+            return;
+          }
           const target = { environmentId: threadRef.environmentId, threadId: notifiedThreadId };
           openAgentThread(
             target,
@@ -1363,6 +1372,10 @@ function Subagents(props: {
               <Pressable
                 key={agent.id}
                 onPress={() => {
+                  if (isFetchAgent(agent)) {
+                    void showAlert(agent.title ?? "Fetch", fetchAgentAlert(agent, m));
+                    return;
+                  }
                   if (target === null) return;
                   openAgentThread(
                     target,

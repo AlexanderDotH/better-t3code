@@ -8,6 +8,8 @@ import * as Schema from "effect/Schema";
 export interface ExtractKnowledgeGraphInventoryInput {
   readonly scope: KnowledgeGraphScopeV1;
   readonly workspaceRoot: string;
+  readonly excludedPaths?: readonly string[];
+  readonly excludedFileTypes?: readonly string[];
   readonly coChangeGroups?: readonly (readonly string[])[];
   readonly maxEligibleFiles?: number;
   readonly maxNodes?: number;

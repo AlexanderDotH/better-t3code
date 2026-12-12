@@ -2,6 +2,9 @@ import {
   type KnowledgeGraphClearInput,
   type KnowledgeGraphMutationResultV1,
   type KnowledgeGraphNodeContentInput,
+  type KnowledgeGraphNodeId,
+  type KnowledgeGraphScopeV1,
+  type KnowledgeGraphSnapshotV1,
   type KnowledgeGraphNodeContentResultV1,
   KnowledgeGraphOperationError,
   type KnowledgeGraphPauseInput,
@@ -18,6 +21,24 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
+
+/** Read projection for a published full revision. Undefined selects the independent local inventory. */
+export class ProjectGraphProjection extends Context.Service<
+  ProjectGraphProjection,
+  {
+    readonly snapshot: (
+      scope: KnowledgeGraphScopeV1,
+    ) => Effect.Effect<KnowledgeGraphSnapshotV1 | undefined, KnowledgeGraphOperationError>;
+    readonly query: (
+      scope: KnowledgeGraphScopeV1,
+      query: KnowledgeGraphQueryBatchInput,
+    ) => Effect.Effect<KnowledgeGraphQueryResultV1 | undefined, KnowledgeGraphOperationError>;
+    readonly nodeContent: (
+      scope: KnowledgeGraphScopeV1,
+      nodeId: KnowledgeGraphNodeId,
+    ) => Effect.Effect<KnowledgeGraphNodeContentResultV1 | undefined, KnowledgeGraphOperationError>;
+  }
+>()("t3/knowledge-graph/runtime/KnowledgeGraphRuntimeService/ProjectGraphProjection") {}
 
 export class KnowledgeGraphRuntime extends Context.Service<
   KnowledgeGraphRuntime,

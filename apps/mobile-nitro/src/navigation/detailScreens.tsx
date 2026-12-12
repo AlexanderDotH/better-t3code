@@ -4,6 +4,8 @@ import { createStackNavigator } from "nitro-ui-navigation";
 import { BrowserPreviewScreen } from "../features/browser/BrowserPreviewScreen.tsx";
 import { LocalPreviewScreen } from "../features/browser/LocalPreviewScreen.tsx";
 import { DevicePreviewScreen } from "../features/devices/DevicePreviewScreen.tsx";
+import { ThreadExtensionsScreen } from "../features/extensions/ExtensionsScreen.tsx";
+import { ProjectKnowledgeScreen } from "../features/projects/ProjectKnowledgeScreen.tsx";
 import { ThreadArrangementSheet } from "../features/home/ThreadArrangementSheet.tsx";
 import { ThreadAttachmentScreen } from "../features/files/AttachmentScreen.tsx";
 import { ImagePreviewScreen } from "../features/files/FilePreviews.tsx";
@@ -168,6 +170,16 @@ export function detailScreens(m: MessageResolver) {
         name="PullRequestReviewers"
         component={PullRequestReviewersScreen}
         options={{ title: m(msg("Request review")) }}
+      />
+      <DetailStack.Screen
+        name="ProjectKnowledge"
+        component={ProjectKnowledgeScreen}
+        options={{ title: m(msg("Knowledge graph")) }}
+      />
+      <DetailStack.Screen
+        name="ThreadExtensions"
+        component={ThreadExtensionsScreen}
+        options={{ title: m(msg("Extensions")) }}
       />
       <DetailStack.Screen
         name="ThreadTerminal"

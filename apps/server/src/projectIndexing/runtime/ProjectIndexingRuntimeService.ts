@@ -28,6 +28,15 @@ export interface ProjectIndexInvalidation {
 }
 
 export interface ProjectIndexingRuntimeShape {
+  /** Internal handover between the shared watcher and the lightweight graph. */
+  readonly scopeChanges?: Stream.Stream<string>;
+  readonly graphSettings?: (root: string) => Effect.Effect<
+    {
+      readonly settings: ProjectIndexSettings;
+      readonly full: boolean;
+    },
+    ProjectIndexOperationError
+  >;
   readonly getSettings: (
     input: ProjectIndexGetSettingsInput,
   ) => Effect.Effect<ProjectIndexSettings, ProjectIndexOperationError>;

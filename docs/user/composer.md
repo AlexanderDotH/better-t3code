@@ -93,6 +93,12 @@ composer's model controls. Choose from that model's supported sizes, or return t
 On mobile, tap the model name in the composer to change **Context window**.
 The choice is remembered with the project's other model options.
 
+When a Codex model runs with **Persistent** reasoning, the model controls also offer **Time budget**
+and **Deadline renewal**. The time budget is how long Codex may work on a message before its
+deadline. Deadline renewal gives Codex a fresh time budget at the interval you choose, so the task
+can run past the first deadline. Choose **Never**, or a budget shorter than the renewal interval,
+to keep the first deadline.
+
 ## Quote an assistant response
 
 - **Web and desktop**: Select text in an assistant message or an expanded proposed plan and click **Cite** in the toolbar next to the selection. Click the pencil on the chip to add or edit a comment; click the chip to jump back to the source.

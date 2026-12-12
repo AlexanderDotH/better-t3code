@@ -29,6 +29,18 @@ node scripts/project-indexing-evaluation/static-retrieval.ts \
 
 The acceptance tests also exercise more than 25,000 inventory files, a class with 97 methods, stale-source rejection, worktree isolation, revision cursors, model-free runtime actions, legacy AI fact filtering, and cancellation while a published revision remains available.
 
+## Project intelligence retrieval
+
+Run the graph comparison from the repository root.
+
+```sh
+vp test run --silent=false apps/server/src/projectIndexing/acceptance/ProjectIntelligenceAcceptance.test.ts
+```
+
+The test indexes a synthetic TypeScript, React, C# and Blazor project. It runs eight tasks against the same revision, first with static search and then with graph ranking and static results. Both requests have a 6,000-token budget. Each task must find the expected implementation among the first three distinct graph paths and return a current relationship with a valid source line. The test follows continuation cursors to find that evidence. It also checks the 2,000-token limit on context prepared for the agent.
+
+The `Project intelligence retrieval` log line contains the paths, number of pages, elapsed milliseconds, estimated tokens and change in the worker's heap usage in bytes. Timing and heap samples cover the first page with the graph already built. Garbage collection can make a heap change negative. These measurements exclude the cost of indexing, provider calls and network traffic. The fixture runs without a model.
+
 ## Explicit AI review evaluation
 
 The optional `evaluate-project-indexing.ts` review scorer accepts saved `ReviewRecord` responses through `--reviews`. It scores grounded issue recall and false positives against fixture paths and source line ranges; it does not judge whether an explanation is useful. The two-file duplication categories accept either file as an anchor only when both were retrieved, and count the relation once.

@@ -264,6 +264,7 @@ function formatToolValue(
 }
 
 export function toolCallLines(input: {
+  readonly pretty?: boolean | undefined;
   readonly command?: string | undefined;
   readonly args?: unknown;
 }): {
@@ -286,7 +287,7 @@ export function toolCallLines(input: {
           text:
             typeof value === "string" && value !== ""
               ? value
-              : (JSON.stringify(value) ?? String(value)),
+              : (JSON.stringify(value, null, input.pretty ? 2 : undefined) ?? String(value)),
           inlineJson: value === null || typeof value === "boolean" || typeof value === "number",
         },
       ];

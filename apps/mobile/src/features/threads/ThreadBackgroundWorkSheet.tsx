@@ -1,3 +1,5 @@
+import * as Dialog from "../../components/ui/Dialog";
+import { fetchAgentAlert, isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -55,7 +57,8 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
     );
     const remoteChild =
       item.kind === "subagent" && turnItem?.type === "subagent" ? turnItem.remoteChild : undefined;
-    return { item, childThreadId: item.childThreadId ?? null, remoteChild };
+    const fetch = turnItem?.type === "subagent" && isFetchAgent(turnItem) ? turnItem : null;
+    return { item, fetch, childThreadId: item.childThreadId ?? null, remoteChild };
   });
   const reach = useLinkedThreadReach(target.environmentId, rows);
   const openThread = (child: SubagentThreadTarget, title: string) => {
@@ -96,7 +99,10 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
               key={item.taskId}
               item={item}
               openTarget={openTarget}
-              onOpen={openThread}
+              onOpen={(child, title) => {
+                if (row.fetch) Dialog.alert(title, fetchAgentAlert(row.fetch, m));
+                else openThread(child, title);
+              }}
             />
           );
         })

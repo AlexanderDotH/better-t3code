@@ -16,6 +16,7 @@ const SECRET_PATH_SEGMENT_PREFIX = /^(?:credential|credentials|private|secret|se
 const SOURCE_EXTENSIONS = stringSet(`
   c cc cjs cpp cs css cts go h hpp html java js json jsonc jsx kt kts less lua m md mdx mjs mm
   php prisma py rb rs sass scala scss sh sql swift toml ts tsx txt vue xml yaml yml zig
+  razor cshtml csproj sln slnx props targets
 `);
 
 const SOURCE_FILENAMES = new Set([

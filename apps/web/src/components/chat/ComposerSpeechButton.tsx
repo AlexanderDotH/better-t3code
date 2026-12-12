@@ -4,6 +4,7 @@ import { msg, useGT, useMessages } from "gt-react";
 import { CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useState, type PointerEvent, type ReactElement } from "react";
 
+import { VoiceDictationControl } from "./VoiceDictationControl";
 import { VoiceInputErrorPill } from "./VoiceInputErrorPill";
 import { VoiceInputPill, VoiceWaveform } from "./VoiceInputPill";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -157,6 +158,7 @@ export function ComposerSpeechRecordingPill(props: {
   finishShortcutLabel?: string | null;
   cancelShortcutLabel?: string | null;
   level: number;
+  waveform?: ReadonlyArray<number>;
   recordingStartedAt?: number | null | undefined;
   recordingLimitSeconds?: number | undefined;
   /** Compact matches the `xs` buttons beside text-field editors. */
@@ -190,6 +192,20 @@ export function ComposerSpeechRecordingPill(props: {
   const recording = phase === "recording";
   const starting = phase === "preparing" && props.progress === null;
   const showRecordingLayout = starting || recording;
+  if (showRecordingLayout && props.waveform) {
+    return (
+      <VoiceDictationControl
+        state={recording ? "recording" : "starting"}
+        audioWaveform={props.waveform}
+        disabled={props.disabled ?? false}
+        shortcutLabel={props.finishShortcutLabel}
+        finishLabel={gt`Finish voice input`}
+        onStart={props.onStart}
+        onStop={props.onStop}
+        onCancel={props.onCancel}
+      />
+    );
+  }
   const trailing = showRecordingLayout || phase === "post-processing";
 
   return (

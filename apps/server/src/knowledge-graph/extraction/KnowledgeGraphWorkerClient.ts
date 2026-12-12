@@ -311,6 +311,8 @@ export class KnowledgeGraphWorkerClient {
           ...bounds,
           seenGeneration,
           ...(input.coChangeGroups === undefined ? {} : { coChangeGroups: input.coChangeGroups }),
+          ...(input.excludedPaths ? { excludedPaths: input.excludedPaths } : {}),
+          ...(input.excludedFileTypes ? { excludedFileTypes: input.excludedFileTypes } : {}),
         },
       });
       if (decoded.type !== "extract") throw new Error("An extraction request was expected.");

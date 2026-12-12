@@ -19,7 +19,11 @@ import {
   projectedSubagentsToRuntime,
   type RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { FetchAgentDialog } from "./FetchAgentDialog";
+import {
+  formatSubagentDisplayTitle,
+  isFetchAgent,
+} from "@t3tools/client-runtime/state/subagent-display";
 import { deriveProviderSubagentStatus } from "@t3tools/client-runtime/state/thread-execution";
 import {
   deriveThreadRelationshipGraph,
@@ -589,6 +593,12 @@ export function ThreadRelationshipsPanel(props: {
   const detachErrorToastId = useRef<string | null>(null);
   const [stoppingId, setStoppingId] = useState<string | null>(null);
   const [expandedPreviousKey, setExpandedPreviousKey] = useState<string | null>(null);
+  const [selectedFetch, setSelectedFetch] = useState<{
+    scope: string;
+    threadId: ThreadId;
+    title: string;
+    status: string | null;
+  } | null>(null);
   const threadScopeKey = scopedThreadKey(ref);
   const previousExpanded = expandedPreviousKey === threadScopeKey;
   // Derive graphs after hooks to preserve their compiler cache.
@@ -727,6 +737,14 @@ export function ThreadRelationshipsPanel(props: {
   const familyShellById = new Map(
     (family.data?.threads ?? []).map((thread) => [thread.id, thread]),
   );
+  const fetchSelection = selectedFetch?.scope === threadScopeKey ? selectedFetch : null;
+  const fetchAgent =
+    fetchSelection &&
+    currentSubagent(
+      subagentsByThreadId.get(fetchSelection.threadId),
+      graph.nodes.get(fetchSelection.threadId)?.thread ??
+        familyShellById.get(fetchSelection.threadId),
+    );
   const reopened = useReopenedRemoteTasks(ref);
   const { remoteActive = [], remotePrevious = [] } = groupBy(
     (projection?.subagents ?? [])
@@ -1020,7 +1038,25 @@ export function ThreadRelationshipsPanel(props: {
         ) : null}
       </>
     );
-    const relationshipLink = (
+    const fetch = isSubagent && !isParent && isFetchAgent(agent, childThread?.fetchWorker);
+    const relationshipLink = fetch ? (
+      <ThreadDetailsControl
+        size="sm"
+        variant="ghost"
+        part="row"
+        aria-haspopup="dialog"
+        onClick={() =>
+          setSelectedFetch({
+            scope: threadScopeKey,
+            threadId,
+            title: threadTitle,
+            status: rowStatus,
+          })
+        }
+      >
+        {relationshipContent}
+      </ThreadDetailsControl>
+    ) : (
       <Tooltip>
         <TooltipTrigger
           delay={200}
@@ -1152,6 +1188,14 @@ export function ThreadRelationshipsPanel(props: {
 
   return (
     <TooltipProvider>
+      {fetchSelection && (
+        <FetchAgentDialog
+          title={fetchAgent?.title ?? fetchSelection.title}
+          status={fetchAgent?.status ?? fetchSelection.status}
+          agent={fetchAgent ?? undefined}
+          onClose={() => setSelectedFetch(null)}
+        />
+      )}
       {lineageVisible ? (
         <ThreadDetailsSection
           headingId="thread-details-lineage-heading"

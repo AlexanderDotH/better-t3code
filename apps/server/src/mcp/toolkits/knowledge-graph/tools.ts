@@ -49,7 +49,7 @@ const KnowledgeGraphQueryParameters = Schema.declareConstructor<
 
 export const KnowledgeGraphQueryTool = Tool.make("knowledge_graph_query", {
   description:
-    "Query the rebuildable project Knowledge Graph for the authenticated thread's canonical project or worktree. The server selects the scope; callers cannot provide a workspace root or mutate graph data.",
+    "Read this chat’s project graph. Batch overview, search, node, neighbors, path, task, feature, trace, impact, similar, tests, conventions, history, changes, architecture or gaps. Follow nextCursor for more. Check source evidence and freshness. Inferred links do not prove execution.",
   parameters: KnowledgeGraphQueryParameters,
   success: KnowledgeGraphQueryResultV1,
   failure: Schema.Union([

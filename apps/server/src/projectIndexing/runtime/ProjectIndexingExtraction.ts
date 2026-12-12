@@ -1,4 +1,8 @@
-import type { ProjectRuleV1 } from "@t3tools/contracts";
+import type {
+  KnowledgeGraphFileFingerprintV1,
+  ProjectIndexSettings,
+  ProjectRuleV1,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -15,6 +19,7 @@ import { rangeFromOffsets, stableId } from "../extraction/source.ts";
 import type { KnowledgeBatch } from "../persistence/KnowledgeStoreTypes.ts";
 import { asProjectIndexRuntimeError } from "./ProjectIndexingErrors.ts";
 import type { ProjectIndexExtractionBridge } from "./ProjectIndexingPipeline.ts";
+import { isExcludedProjectPath } from "./ProjectIndexPathSettings.ts";
 import { listExtractedProjectFiles } from "./ProjectIndexingRecords.ts";
 
 const InventoryCursor = Schema.Struct({
@@ -29,8 +34,33 @@ const asError = asProjectIndexRuntimeError;
 const MAX_RULE_PART_LENGTH = 16_000;
 const MAX_EVIDENCE_LENGTH = 2_000;
 
+export function extractionWithSettings(
+  extraction: ProjectIndexExtractionBridge,
+  settings: ProjectIndexSettings,
+  previousFiles?: ReadonlyMap<string, KnowledgeGraphFileFingerprintV1>,
+): ProjectIndexExtractionBridge {
+  if (
+    !settings.excludedPaths?.length &&
+    !settings.excludedFileTypes?.length &&
+    !previousFiles?.size
+  )
+    return extraction;
+  const exclude = (path: string) => isExcludedProjectPath(path, settings);
+  return {
+    ...extraction,
+    scan: (root, cursor) =>
+      extraction.scan(root, cursor, exclude, previousFiles).pipe(
+        Effect.map((page) => ({
+          ...page,
+          files: page.files.filter((file) => !exclude(file.path)),
+          gaps: page.gaps.filter((gap) => !gap.filePath || !exclude(gap.filePath)),
+        })),
+      ),
+  };
+}
+
 export const liveProjectIndexExtraction: ProjectIndexExtractionBridge = {
-  scan: Effect.fn("ProjectIndexExtraction.scan")(function* (root, cursor) {
+  scan: Effect.fn("ProjectIndexExtraction.scan")(function* (root, cursor, exclude, previousFiles) {
     const decoded =
       cursor === null
         ? undefined
@@ -41,6 +71,8 @@ export const liveProjectIndexExtraction: ProjectIndexExtractionBridge = {
           ...(decoded === undefined
             ? {}
             : { cursor: { ...decoded, stack: decoded.stack.map((frame) => ({ ...frame })) } }),
+          ...(exclude ? { exclude } : {}),
+          ...(previousFiles ? { previousFiles } : {}),
           batchSize: 128,
           signal,
         }),

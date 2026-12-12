@@ -11,6 +11,8 @@ import type {
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+  isManagedDriverAllowed,
+  resolveProjectProviderInstanceEnabled,
   type EnvironmentId,
   type ProjectId,
   type ThreadId,
@@ -39,6 +41,7 @@ import { ProjectIndexingSettingsController } from "./ProjectIndexingSettingsCont
 import { initialProjectIndexScope, projectIndexWorktrees } from "./projectIndexingScope";
 
 export interface ProjectIndexingSettingsSectionProps {
+  readonly fixedEnvironment?: boolean;
   readonly environmentId?: EnvironmentId;
   readonly projectId?: ProjectId;
   readonly threadId?: ThreadId;
@@ -74,6 +77,20 @@ function SelectedProjectIndexing(props: {
   // Preserve searches and picker state while this authorized scope revalidates.
   const [initialized, setInitialized] = useState(false);
   const workspaceRoot = props.thread?.worktreePath ?? props.project.workspaceRoot;
+  const config = props.environment.serverConfig;
+  const providers = providersByEnvironment.get(props.environment.environmentId) ?? [];
+  const eligibleProviders =
+    config && (config.environment.capabilities.projectIndexingVersion ?? 0) >= 4
+      ? providers.filter(
+          (provider) =>
+            isManagedDriverAllowed(config.managedPolicy, provider.driver) &&
+            resolveProjectProviderInstanceEnabled(
+              config.settings,
+              props.project.id,
+              provider.instanceId,
+            ),
+        )
+      : providers;
   const shellError = Option.getOrNull(shell.error);
   const accessError = localDesktop ? null : session.error;
   const accessDenied = !localDesktop && session.data !== null && !canRead;
@@ -124,7 +141,7 @@ function SelectedProjectIndexing(props: {
           projectLabel={props.project.title}
           environmentLabel={props.environment.label}
           workspaceRoot={workspaceRoot}
-          providers={providersByEnvironment.get(props.environment.environmentId) ?? []}
+          providers={eligibleProviders}
           canOperate={canOperate && !refreshing}
           {...(projectIndexingDefaultsSupported(
             props.environment.serverConfig?.environment.capabilities,
@@ -220,7 +237,7 @@ function ProjectIndexScopeSelector(
           props.projectBound ? "projectIndexing.scope" : "projectIndexing.selectProject",
         )}
       >
-        {!props.projectBound ? (
+        {!props.projectBound && !props.fixedEnvironment ? (
           <SettingsRow
             title={message("settings.betterT3.environmentScope")}
             control={

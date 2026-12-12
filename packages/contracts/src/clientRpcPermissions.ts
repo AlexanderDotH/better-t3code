@@ -19,6 +19,7 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.extensionsCommand]: AuthTerminalOperateScope,
   [WS_METHODS.agentAppsSave]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsDelete]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsSetCredential]: AuthOrchestrationOperateScope,
@@ -31,6 +32,9 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.agentAppsSetPreferences]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsCancelAgent]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsStartAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsSaveRecord]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsDeleteRecord]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsClearData]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverCreateAssemblyAiStreamingToken]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechStartStreamingSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechPushStreamingAudio]: AuthOrchestrationOperateScope,
@@ -163,6 +167,8 @@ export function clientRpcRequiredScopes(
   method: string,
   input: unknown,
 ): readonly AuthEnvironmentScope[] {
+  if (method === WS_METHODS.extensionsCommand || method === WS_METHODS.extensionsSubscribe)
+    return [AuthTerminalOperateScope, AuthOrchestrationOperateScope];
   // Existing orchestration actions migrate incrementally; resultless Retry uses the guarded command.
   if (
     method === ORCHESTRATION_V2_WS_METHODS.dispatchCommand &&

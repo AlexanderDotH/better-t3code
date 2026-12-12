@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PROJECT_INDEX_SETTINGS,
   type EnvironmentId,
   KnowledgeGraphOperationError,
   type KnowledgeGraphScopeId,
@@ -16,6 +17,8 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { encodeProjectIndexJson } from "../../projectIndexing/runtime/ProjectIndexingErrors.ts";
+import { ProjectIndexingRuntime } from "../../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 import { OrchestratorV2 } from "../../orchestration-v2/Orchestrator.ts";
@@ -25,7 +28,11 @@ import * as KnowledgeGraphIndexer from "./KnowledgeGraphIndexer.ts";
 import { makeKnowledgeGraphRuntimeQueries } from "./KnowledgeGraphRuntimeQueries.ts";
 import * as KnowledgeGraphScopeCatalog from "./KnowledgeGraphScopeCatalog.ts";
 import * as KnowledgeGraphWatcherMultiplexer from "./KnowledgeGraphWatcherMultiplexer.ts";
-import { graphError, KnowledgeGraphRuntime } from "./KnowledgeGraphRuntimeService.ts";
+import {
+  graphError,
+  KnowledgeGraphRuntime,
+  ProjectGraphProjection,
+} from "./KnowledgeGraphRuntimeService.ts";
 
 export { KnowledgeGraphRuntime } from "./KnowledgeGraphRuntimeService.ts";
 
@@ -57,7 +64,29 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const workspaceFiles = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const orchestration = yield* OrchestratorV2;
+  const projectIndex = Option.getOrUndefined(yield* Effect.serviceOption(ProjectIndexingRuntime));
+  const projection = Option.getOrUndefined(yield* Effect.serviceOption(ProjectGraphProjection));
   const enabled = yield* Ref.make(false);
+  const knownPolicies = new Map<KnowledgeGraphScopeId, string>();
+  const policyFor = Effect.fn("KnowledgeGraphRuntime.policyFor")(function* (
+    scope: KnowledgeGraphScopeV1,
+  ) {
+    const policy = projectIndex?.graphSettings
+      ? yield* projectIndex.graphSettings(scope.effectiveWorkspaceRoot).pipe(
+          Effect.orElseSucceed(() => ({
+            settings: { ...DEFAULT_PROJECT_INDEX_SETTINGS, lightweightEnabled: false },
+            full: false,
+          })),
+        )
+      : { settings: DEFAULT_PROJECT_INDEX_SETTINGS, full: false };
+    const active = !policy.full && policy.settings.lightweightEnabled !== false;
+    const signature = encodeProjectIndexJson([
+      policy.settings.excludedPaths ?? [],
+      policy.settings.excludedFileTypes ?? [],
+      policy.settings.includeHistory !== false,
+    ]);
+    return { ...policy, active, signature };
+  });
   const paused = yield* Ref.make(false);
   const generation = yield* Ref.make(0);
   const indexes = yield* Ref.make(new Map<KnowledgeGraphScopeId, IndexRegistration>());
@@ -102,7 +131,22 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
   const requireEnabled = Effect.fn("KnowledgeGraphRuntime.requireEnabled")(function* (
     operation: string,
     scopeId?: KnowledgeGraphScopeId,
+    scope?: KnowledgeGraphScopeV1,
   ) {
+    if (scope && projectIndex?.graphSettings) {
+      const policy = yield* policyFor(scope);
+      if (
+        !policy.active ||
+        (operation !== "pause" && knownPolicies.get(scope.scopeId) !== policy.signature)
+      )
+        return yield* graphError({
+          operation,
+          code: "disabled",
+          retryable: false,
+          detail: "The lightweight Knowledge Graph is unavailable for this checkout.",
+          scopeId: scope.scopeId,
+        });
+    }
     if (!(yield* Ref.get(enabled))) {
       return yield* graphError({
         operation,
@@ -152,7 +196,9 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
   const runIndex = Effect.fn("KnowledgeGraphRuntime.runIndex")(function* (
     scope: KnowledgeGraphScopeV1,
   ) {
-    const committed = yield* indexer.indexScope(scope);
+    const policy = yield* policyFor(scope);
+    if (!policy.active || knownPolicies.get(scope.scopeId) !== policy.signature) return;
+    const committed = yield* indexer.indexScope(scope, policy.settings);
     if (Option.isNone(committed)) {
       yield* publishStatus(scope.scopeId);
       return;
@@ -387,7 +433,7 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
     indexAll: boolean,
   ) {
     if (!(yield* Ref.get(enabled)) || (yield* Ref.get(paused))) return;
-    const scopes = yield* catalog.listKnownScopes().pipe(
+    const registered = yield* catalog.listKnownScopes().pipe(
       Effect.mapError(() =>
         graphError({
           operation: "activate",
@@ -397,6 +443,52 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
         }),
       ),
     );
+    const scopes: KnowledgeGraphScopeV1[] = [];
+    const refresh = new Set<KnowledgeGraphScopeId>();
+    for (const scope of registered) {
+      const policy = yield* policyFor(scope);
+      const previous = knownPolicies.get(scope.scopeId);
+      if (!policy.active) {
+        if (knownPolicies.delete(scope.scopeId)) {
+          yield* cancelIndex(scope.scopeId);
+          yield* eventHub.publish({
+            version: 1,
+            type: "invalidate",
+            scopeId: scope.scopeId,
+            reason: "revision-gap",
+            expectedRevision: 0,
+            availableRevision: 0,
+          });
+        }
+        continue;
+      }
+      if (policy.signature !== previous) {
+        knownPolicies.delete(scope.scopeId);
+        yield* cancelIndex(scope.scopeId);
+        // Old snapshots and patch history can still contain files that are now excluded.
+        if (
+          previous !== undefined ||
+          policy.settings.excludedPaths?.length ||
+          policy.settings.excludedFileTypes?.length ||
+          policy.settings.includeHistory === false
+        ) {
+          yield* repository
+            .clearScope(scope.scopeId)
+            .pipe(mapPersistenceError("settings", scope.scopeId));
+          yield* eventHub.publish({
+            version: 1,
+            type: "invalidate",
+            scopeId: scope.scopeId,
+            reason: "cleared",
+            expectedRevision: 0,
+            availableRevision: 0,
+          });
+        }
+        refresh.add(scope.scopeId);
+      }
+      knownPolicies.set(scope.scopeId, policy.signature);
+      scopes.push(scope);
+    }
     const environmentId = yield* resolveEnvironmentId("activate");
     const persisted = yield* repository
       .listScopes(environmentId)
@@ -437,7 +529,9 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
             }),
           ),
           Effect.andThen(
-            indexAll || !persistedIds.has(scope.scopeId) ? scheduleIndex(scope) : Effect.void,
+            indexAll || refresh.has(scope.scopeId) || !persistedIds.has(scope.scopeId)
+              ? scheduleIndex(scope)
+              : Effect.void,
           ),
         ),
       { discard: true },
@@ -490,13 +584,15 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
     workspaceFiles,
     resolveScope,
     requireEnabled,
+    ...(projection ? { projection } : {}),
+    ...(projectIndex?.scopeChanges ? { scopeChanges: projectIndex.scopeChanges } : {}),
   });
 
   const rebuild: KnowledgeGraphRuntime["Service"]["rebuild"] = Effect.fn(
     "KnowledgeGraphRuntime.rebuild",
   )(function* (input) {
     const scope = yield* resolveScope(input.scope);
-    yield* requireEnabled("rebuild", scope.scopeId);
+    yield* requireEnabled("rebuild", scope.scopeId, scope);
     // Old clients may still send `semantic`; every mode now refreshes source facts.
     yield* scheduleIndex(scope);
     const status = yield* repository
@@ -513,7 +609,7 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
     "KnowledgeGraphRuntime.cancel",
   )(function* (input) {
     const scope = yield* resolveScope(input);
-    yield* requireEnabled("cancel", scope.scopeId);
+    yield* requireEnabled("cancel", scope.scopeId, scope);
     yield* cancelIndex(scope.scopeId);
     const status = yield* repository
       .getStatus(scope.scopeId)
@@ -585,7 +681,7 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
   const pause: KnowledgeGraphRuntime["Service"]["pause"] = Effect.fn("KnowledgeGraphRuntime.pause")(
     function* (input) {
       const scope = yield* resolveScope(input.scope);
-      yield* requireEnabled("pause", scope.scopeId);
+      yield* requireEnabled("pause", scope.scopeId, scope);
       if (input.paused) {
         yield* Ref.set(paused, true);
         yield* watcher.clear;
@@ -713,6 +809,19 @@ export const makeKnowledgeGraphRuntime = Effect.gen(function* () {
     ),
     Effect.forkIn(parentScope),
   );
+  if (projectIndex?.scopeChanges) {
+    yield* projectIndex.scopeChanges.pipe(
+      Stream.debounce("50 millis"),
+      Stream.runForEach(() =>
+        reconcileKnownScopes(false).pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning("Lightweight knowledge graph ownership change failed"),
+          ),
+        ),
+      ),
+      Effect.forkIn(parentScope),
+    );
+  }
   yield* orchestration.streamDomainEvents.pipe(
     Stream.filter((event) => isScopeCatalogEvent(event.type)),
     Stream.debounce("100 millis"),

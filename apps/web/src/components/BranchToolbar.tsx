@@ -979,6 +979,7 @@ export const BranchToolbar = memo(function BranchToolbar({
         ) : null
       ) : (
         <BranchToolbarBranchSelector
+          cardPeek={cardPeek}
           className={cn(
             "min-w-0 flex-initial justify-end",
             cardPeek ? "ms-auto" : "@3xl/composer-surface:ml-auto",

@@ -295,6 +295,8 @@ export function selectHistory(input: {
   // tool activity, except the latest activity item, which holds the newest outcome.
   const isTurn = (message: OrchestrationV2HistoricalMessage) =>
     CONVERSATION_KINDS.has(message.kind);
+  // The checkpoint is the only copy of the earlier conversation in a compacted handoff.
+  if (messages[0]?.itemId.startsWith("context-summary:")) tryAdd(0);
   tryAdd(messages.findLastIndex((message) => message.kind === "user_message"));
   tryAdd(messages.findLastIndex((message) => message.kind === "assistant_message"));
   tryAdd(messages.findIndex((message) => message.kind === "user_message"));

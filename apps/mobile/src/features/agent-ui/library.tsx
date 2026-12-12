@@ -24,7 +24,7 @@ import {
   View,
   type KeyboardTypeOptions,
 } from "react-native";
-import Animated, { FadeInDown, ReduceMotion } from "react-native-reanimated";
+import Animated, { Keyframe, ReduceMotion } from "react-native-reanimated";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -44,9 +44,21 @@ type Renderers = {
 
 const GAP = { s: 8, m: 12, l: 20 } as const;
 
-// A short fade with a small rise, once per element; Reduce Motion skips it.
-const BUILD_UP_ENTERING = FadeInDown.duration(340)
-  .withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] })
+const BUILD_UP_ENTERING = new Keyframe({
+  0: {
+    opacity: 0,
+    transform: [{ translateX: 12 }, { translateY: -22 }, { rotate: "2.5deg" }, { scale: 0.96 }],
+  },
+  65: {
+    opacity: 1,
+    transform: [{ translateX: -1 }, { translateY: 2 }, { rotate: "-0.2deg" }, { scale: 1.002 }],
+  },
+  100: {
+    opacity: 1,
+    transform: [{ translateX: 0 }, { translateY: 0 }, { rotate: "0deg" }, { scale: 1 }],
+  },
+})
+  .duration(470)
   .reduceMotion(ReduceMotion.System);
 
 /** Children as React Native needs them: bare text inside `Text`, everything else rendered. */
@@ -679,7 +691,9 @@ function withBuildUp(Component: ComponentRenderer): ComponentRenderer {
   return function BuildUpElement(props: ComponentRenderProps) {
     const scope = use(AgentUiBuildUpContext);
     const [animate] = useState(() =>
-      scope ? agentUiBuildUp.claim(scope.blockKey, props.statementId, scope.live) : false,
+      scope && props.statementId !== "root"
+        ? agentUiBuildUp.claim(scope.blockKey, props.statementId, scope.live)
+        : false,
     );
     const element = <Component {...props} />;
     return animate ? (

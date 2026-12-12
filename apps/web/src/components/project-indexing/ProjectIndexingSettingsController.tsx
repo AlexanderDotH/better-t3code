@@ -21,6 +21,7 @@ import { ProjectIndexingSettings } from "../settings/ProjectIndexingSettings";
 import { SettingsRow, SettingsSection } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { ProjectIntelligenceSettings } from "./ProjectIntelligenceSettings";
 import { ProjectIndexEntityBrowser } from "./ProjectIndexEntityBrowser";
 import { ProjectIndexModelPicker } from "./ProjectIndexModelPicker";
 import { ProjectIndexReview } from "./ProjectIndexReview";
@@ -147,6 +148,20 @@ function ConnectedProjectIndexingSettings(props: ProjectIndexingSettingsControll
           run(controller.refresh());
         }}
       />
+      {(props.projectIndexingVersion ?? 0) >= 4 && (
+        <ProjectIntelligenceSettings
+          key={status.scope.workspaceFingerprint}
+          api={props.api}
+          scope={scope}
+          environmentId={props.environmentId}
+          providers={props.providers}
+          status={status}
+          disabled={!canOperate || busy || snapshot.loading}
+          onChange={(patch) => {
+            if (canOperate) run(controller.updateSettings(patch));
+          }}
+        />
+      )}
       {effectiveSettings?.enabled ? (
         <div className="px-3 sm:px-4">
           <ProjectIndexEntityBrowser

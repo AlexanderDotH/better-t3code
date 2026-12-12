@@ -10,6 +10,7 @@ import {
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
   isAutoReasoningEnabled,
+  isSummarizedProviderOption,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mFallback, msg } from "gt-i18n";
@@ -190,7 +191,7 @@ export function buildTraitsTriggerDisplay(
   const autoReasoning =
     input.provider === "codex" &&
     (input.autoReasoningEnabled ?? isAutoReasoningEnabled(input.modelSelection));
-  for (const descriptor of input.descriptors) {
+  for (const descriptor of input.descriptors.filter(isSummarizedProviderOption)) {
     if (
       (input.provider === undefined || input.provider === "codex") &&
       descriptor.id === "daybreak" &&

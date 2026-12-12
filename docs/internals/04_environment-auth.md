@@ -175,6 +175,11 @@ returns a credential value, only whether it is set, and any value that appears i
 redacted before it is returned. Requests are not logged. A response saved with `saveAs` is
 written to the app's files as received, without redaction.
 
+An app's own records live in one SQLite file in its directory
+([`AgentAppData.ts`](../../apps/server/src/agentApps/AgentAppData.ts)). The document gets a record
+store rather than SQL, because the agent writes it and `ATTACH` would reach every other database the
+server can open, while an unbounded query would block the server's event loop.
+
 App files move over HTTP rather than the socket: `agentApps.prepareUpload` and
 `agentApps.prepareDownload` mint short-lived URLs signed with the asset key, like attachment
 uploads, so they work over every route a client reaches the environment by. The signature is the

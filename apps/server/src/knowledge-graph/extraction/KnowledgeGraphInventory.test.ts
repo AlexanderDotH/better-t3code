@@ -72,6 +72,8 @@ it.effect("extracts a bounded deterministic graph without reading ignored secret
             'import React from "react";\nimport { Service } from "./service";\nexport function start() { return new Service(); }\n',
           ],
           ["src/service.ts", "export class Service { run() { return true; } }\n"],
+          ["drafts/Hidden.razor", '@page "/draft-only"'],
+          ["src/local.scss", ".never-index-me { color: red }"],
           ["README.md", "# Inventory fixture\n"],
           ["docs/architecture.md", "# Architecture\nThe service owns indexing.\n"],
           [
@@ -94,17 +96,22 @@ it.effect("extracts a bounded deterministic graph without reading ignored secret
       const first = yield* extractKnowledgeGraphInventory({
         scope: { ...scope, effectiveWorkspaceRoot: workspaceRoot },
         workspaceRoot,
+        excludedPaths: ["drafts"],
+        excludedFileTypes: [".scss"],
         coChangeGroups: [["src/index.ts", "src/service.ts"]],
         seenGeneration: 4,
       });
       const second = yield* extractKnowledgeGraphInventory({
         scope: { ...scope, effectiveWorkspaceRoot: workspaceRoot },
         workspaceRoot,
+        excludedPaths: ["drafts"],
+        excludedFileTypes: [".scss"],
         coChangeGroups: [["src/index.ts", "src/service.ts"]],
         seenGeneration: 4,
       });
 
       expect(first).toEqual(second);
+      expect(encodeJson(first)).not.toMatch(/draft-only|never-index-me|Hidden\.razor|local\.scss/u);
       expect(new Set(first.nodes.map((node) => node.kind))).toEqual(
         new Set([
           "repository",

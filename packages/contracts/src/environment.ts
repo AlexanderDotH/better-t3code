@@ -204,6 +204,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       Missing on older servers, so clients retain configuration-only MCP UI
       and do not issue workspace-specific runtime requests. */
   mcpWorkspaceVersion: Schema.optionalKey(PositiveInt),
+  betterT3ExtensionsVersion: Schema.optionalKey(PositiveInt),
   extensionStoreVersion: Schema.optionalKey(PositiveInt),
   /** Versioned Fetch, prompt-improvement, plan-review, subagent, and transcript surface.
       Missing on older servers, so clients do not present extended agent actions. */
@@ -227,7 +228,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Versioned continuous project Knowledge Graph queries and mutation controls. */
   knowledgeGraphVersion: Schema.optionalKey(PositiveInt),
   /** Saved agent apps (`agentApps.*`). Missing on older servers, so clients hide them.
-      Version 3 adds background jobs, pins and favorites.
+      Version 4 adds stored records. Version 3 adds background jobs, pins and favorites.
       Version 2 adds large-file upload and download, ranged text reads, `saveAs`, and agents;
       on version 1 clients upload only through `agentApps.uploadFile` and hide the rest. */
   agentAppsVersion: Schema.optionalKey(PositiveInt),

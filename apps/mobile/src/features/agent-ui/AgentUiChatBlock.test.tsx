@@ -19,6 +19,7 @@ vi.mock("react-native", () => {
       );
   return {
     View: tag("div"),
+    ActivityIndicator: tag("span"),
     ScrollView: tag("div"),
     Pressable: tag("button"),
     Image: tag("img"),
@@ -55,7 +56,11 @@ vi.mock("react-native-reanimated", () => {
     default: {
       View: ({ children }: Props) => createElement("div", { "data-build-up": "" }, children),
     },
-    FadeInDown: preset,
+    Keyframe: class {
+      duration() {
+        return preset;
+      }
+    },
     ReduceMotion: { System: "system" },
     useReducedMotion: () => false,
   };
@@ -216,7 +221,20 @@ it("shows the source with a notice when the document cannot render", () => {
   expect(button("Show source")).toBeUndefined();
 });
 
-it("toggles to the source and offers to save a finished app", () => {
+it("expands a live app without source code and offers to save it once finished", () => {
+  render({
+    code: `name: Trip\nhosts: api.example.com\n---\n${lines.slice(0, 2).join("\n")}`,
+    language: "openui-app",
+    streaming: true,
+    blockKey: "app",
+  });
+  expect(host.textContent).toContain("Plan a trip");
+  expect(host.textContent).not.toContain("hosts:");
+  expect(button("Show source")).toBeUndefined();
+  expect(host.textContent).not.toContain("save bar");
+  act(() => button("Expand")!.click());
+  expect(button("Show less")).toBeDefined();
+  act(() => button("Show less")!.click());
   render({
     code: `name: Trip\nhosts: api.example.com\n---\n${DOCUMENT}`,
     language: "openui-app",
@@ -224,9 +242,14 @@ it("toggles to the source and offers to save a finished app", () => {
     blockKey: "app",
   });
   expect(host.textContent).toContain("save bar");
-  act(() => button("Show source")!.click());
-  expect(host.textContent).toContain("hosts: api.example.com");
-  expect(host.textContent).not.toContain("save bar");
+  expect(button("Show source")).toBeUndefined();
+  expect(button("Copy code")).toBeUndefined();
+  act(() => button("Show full screen")!.click());
+  expect(navigation.dispatch).toHaveBeenCalledWith({
+    type: "PUSH",
+    name: "AgentUiFullscreen",
+    params: { blockKey: "app" },
+  });
 });
 
 it("opens a finished block full screen with the values typed in the reply", async () => {

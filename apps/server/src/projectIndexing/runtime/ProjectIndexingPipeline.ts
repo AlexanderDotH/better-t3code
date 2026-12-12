@@ -1,5 +1,6 @@
 import {
   ProjectSourceFileV1,
+  type KnowledgeGraphFileFingerprintV1,
   type ProjectCallsiteV1,
   type ProjectEntityV1,
   type ProjectIndexGapV1,
@@ -33,6 +34,8 @@ export interface ProjectIndexExtractionBridge {
   readonly scan: (
     root: string,
     cursor: unknown | null,
+    exclude?: (path: string) => boolean,
+    previousFiles?: ReadonlyMap<string, KnowledgeGraphFileFingerprintV1>,
   ) => Effect.Effect<
     {
       readonly files: ReadonlyArray<ProjectSourceFileV1>;
@@ -72,6 +75,8 @@ export interface ProjectIndexPipelineInput {
   readonly metadata: ProjectIndexGenerationMetadata;
   readonly extraction: ProjectIndexExtractionBridge;
   readonly assertCurrent: Effect.Effect<void, Error>;
+  readonly maxWorkers?: number;
+  readonly priority?: "low" | "normal" | "high";
   readonly progress: (
     state: ProjectIndexState,
     metadata: ProjectIndexGenerationMetadata,
@@ -184,9 +189,8 @@ export const runProjectIndexingPipeline = Effect.fn("runProjectIndexingPipeline"
   const settleJob = Effect.fn("ProjectIndexPipeline.settleJob")(function* (
     kind: KnowledgeJobKind,
     job: KnowledgeJob,
-    perform: Effect.Effect<KnowledgeBatch, Error>,
+    outcome: Result.Result<KnowledgeBatch, Error>,
   ) {
-    const outcome = yield* perform.pipe(Effect.result);
     yield* input.assertCurrent;
     if (Result.isSuccess(outcome)) {
       const completed = yield* store
@@ -269,10 +273,18 @@ export const runProjectIndexingPipeline = Effect.fn("runProjectIndexingPipeline"
   ) {
     while (true) {
       yield* input.assertCurrent;
-      const jobs = yield* store.claimJobs({ ...guard, kind, limit: 1 });
-      const job = jobs[0];
-      if (job === undefined) break;
-      yield* settleJob(kind, job, perform(job));
+      if (input.priority !== undefined && input.priority !== "normal")
+        yield* Effect.yieldNowWith(input.priority === "low" ? 1 : -1);
+      const limit = kind === "extract" ? (input.maxWorkers ?? 1) : 1;
+      const jobs = yield* store.claimJobs({ ...guard, kind, limit });
+      if (jobs.length === 0) break;
+      // Extract in parallel, then commit in claim order to keep metadata and coverage consistent.
+      const outcomes = yield* Effect.forEach(jobs, (job) => Effect.result(perform(job)), {
+        concurrency: limit,
+      });
+      for (const [i, job] of jobs.entries()) {
+        yield* settleJob(kind, job, outcomes[i]!);
+      }
     }
   });
 

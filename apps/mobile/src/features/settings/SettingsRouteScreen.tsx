@@ -343,6 +343,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           "square.grid.2x2",
           gt({ context: "settings row, list of saved agent apps" })`Apps`,
         ),
+        serverPage("SettingsExtensions", "cube", gt`Extensions`),
       ],
     },
     {

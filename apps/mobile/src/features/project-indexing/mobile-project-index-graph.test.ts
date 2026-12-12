@@ -8,8 +8,17 @@ import {
   type ProjectIndexQueryResultV1,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import {
+  createMobileGraphBrowser,
+  filterMobileGraph,
+  mobileIntelligenceQuery,
+  mobileSettingPatch,
+} from "@t3tools/client-runtime/project-indexing";
 
-import { mobileProjectIndexGraphView } from "./mobile-project-index-graph";
+import {
+  mobileIntelligenceCanvas,
+  mobileProjectIndexGraphView,
+} from "./mobile-project-index-graph";
 import { captureMobileProjectIndexEntity } from "./mobile-project-index-detail";
 
 const range = { startLine: 4, startColumn: 1, endLine: 12, endColumn: 2 };
@@ -70,6 +79,98 @@ const result = (
 });
 
 describe("mobile project index graph", () => {
+  it("discards late and mismatched worktree replies and re-queries pages on navigation", async () => {
+    const initial = result([]);
+    const delayed = Promise.withResolvers<ProjectIndexQueryResultV1>();
+    const reads: string[] = [];
+    const browser = createMobileGraphBrowser(initial.scope, async (input) => {
+      reads.push(input.cursor ?? input.operation);
+      if (input.operation === "task") return delayed.promise;
+      if (input.operation === "tests")
+        return { ...initial, scope: { ...initial.scope, workspaceFingerprint: "other" } };
+      return { ...initial, operation: input.operation, nextCursor: input.cursor ? null : "second" };
+    });
+    const first = browser.browse({ perspective: "task", text: "First" });
+    await browser.browse({ perspective: "changes", gitRef: "HEAD~1" });
+    await browser.more();
+    delayed.resolve({ ...initial, operation: "task" });
+    await first;
+    expect(browser.getSnapshot().result?.operation).toBe("changes");
+    await browser.go(-1);
+    await browser.go(1);
+    expect(reads).toEqual(["task", "changes", "second", "changes", "second"]);
+    await browser.browse({ perspective: "tests" });
+    expect(browser.getSnapshot().result).toBeNull();
+  });
+
+  it("isolates selected neighbors with aligned filters and preserves relationship evidence", () => {
+    const graph = {
+      mode: "lightweight",
+      revision: 4,
+      gaps: [],
+      truncated: false,
+      nodes: ["entry", "view", "old"].map((id) => ({
+        id,
+        label: id,
+        kind: "file",
+        confidence: 1,
+        provenance: "static" as const,
+        freshness: "current" as const,
+      })),
+      edges: [
+        {
+          source: "entry",
+          target: "view",
+          kind: "renders",
+          line: 3,
+          path: "entry.tsx",
+          confidence: 1,
+          provenance: "compiler",
+          freshness: "current",
+        },
+        {
+          source: "entry",
+          target: "old",
+          kind: "renders",
+          line: 2,
+          path: "entry.tsx",
+          confidence: 0.5,
+          provenance: "inferred",
+          freshness: "stale",
+        },
+      ],
+    } as const;
+    const view = filterMobileGraph(
+      graph,
+      { confidence: "90%", relationship: "renders" },
+      "entry",
+      new Set(["view"]),
+    );
+    expect(view.nodes.map((node) => node.id)).toEqual(["view", "entry"]);
+    expect(view.edges).toEqual([graph.edges[0]]);
+    const canvas = mobileIntelligenceCanvas(view, graph.revision);
+    expect(canvas.view.edges[0]).toMatchObject({
+      relation: "renders",
+      origin: "compiler",
+      freshness: "current",
+    });
+    const longId = "file:" + "deep/".repeat(75) + "view.tsx";
+    const long = mobileIntelligenceCanvas(
+      { nodes: [{ ...graph.nodes[0]!, id: longId }], edges: [] },
+      4,
+    );
+    expect(long.nodeEntityIds.get(long.view.nodes[0]!.nodeId)).toBe(longId);
+    expect(mobileIntelligenceQuery({ perspective: "impact", entityId: "entry" })).toMatchObject({
+      operation: "impact",
+      entityId: "entry",
+      includeGraph: true,
+    });
+    expect(mobileSettingPatch("monthlyTokens", "-4")).toBeNull();
+    expect(mobileSettingPatch("maxWorkers", "17")).toBeNull();
+    expect(mobileSettingPatch("excludedPaths", "foo, bar,foo")).toEqual({
+      excludedPaths: ["foo", "bar"],
+    });
+  });
   it("preserves entity identity and exact source ranges through canvas projection", () => {
     const longId = `method-${"x".repeat(300)}`;
     const graph = mobileProjectIndexGraphView(result([entity(longId, { kind: "method" })]));

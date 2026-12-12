@@ -2203,6 +2203,7 @@ export function deriveMessagesTimelineRows(
     timelineEntries.findLastIndex((entry) => timelineEntryRunId(entry) === endedRunId) >=
       activeTurnHeaderIndex;
   const workingRowSuppressed =
+    input.hideWorkingIndicator === true ||
     compactionOnlyRunFinished ||
     zenAnswerLanded ||
     (runningCompactionRunId !== null && activeCompactionRunId === null);
@@ -2780,7 +2781,7 @@ export function deriveMessagesTimelineRows(
       nextRows.splice(
         insertAt,
         0,
-        ...(setupOwnsWorkingSlot
+        ...(setupOwnsWorkingSlot && !input.hideWorkingIndicator
           ? [
               {
                 kind: "working",

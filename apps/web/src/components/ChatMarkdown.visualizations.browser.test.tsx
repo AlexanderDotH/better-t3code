@@ -1,9 +1,12 @@
+import "../index.css";
 import { EnvironmentId } from "@t3tools/contracts";
 import { VISUALIZATION_CHANNEL } from "@t3tools/client-runtime/visualizations/model";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
+
+vi.mock("../hooks/useAgentUiEnabled", () => ({ useAgentUiEnabled: () => true }));
 
 const feature = vi.hoisted(() => ({ enabled: false }));
 vi.mock("../hooks/useVisualizationsEnabled", () => ({
@@ -101,4 +104,47 @@ it("stops the real preview bridge and releases its SVG when the feature switches
     createUrl.mockRestore();
     revokeUrl.mockRestore();
   }
+});
+
+it("keeps a streaming app below the reply and preserves its preview while expanding", async () => {
+  const start =
+    "Here is your planner.\n\n```openui-app\nname: Weekly planner\ndescription: Track your tasks for the week\n---\nroot = Stack([heading, body, extra])";
+  const view = (text: string, streaming = true) => (
+    <ChatMarkdown
+      text={text}
+      cwd="/tmp/project"
+      environmentId={EnvironmentId.make("app-test")}
+      isStreaming={streaming}
+      streamId="app-turn"
+      messageId="app-message"
+    />
+  );
+  const first = start + '\nheading = Heading("Monday")';
+  await using screen = await render(view(start));
+  const assertPreviewOnly = () => {
+    expect(screen.container.querySelector("pre, .chat-markdown-codeblock")).toBeNull();
+    expect(screen.container.textContent).not.toContain("root = Stack");
+  };
+  assertPreviewOnly();
+  await screen.rerender(view(first));
+  await expect.element(screen.getByText("Monday", { exact: true })).toBeInTheDocument();
+  const attachment = screen.container.querySelector("[data-agent-app-attachment]");
+  expect(attachment).not.toBeNull();
+  assertPreviewOnly();
+  const second = first + '\nbody = Textarea("notes", "Notes", "What matters?")';
+  await screen.rerender(view(second));
+  await expect.element(screen.getByText("Notes", { exact: true })).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Expand" }).click();
+  await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
+  const finished = second + '\nextra = Text("Review on Friday")\n```\n\nSave this for next week.';
+  await screen.rerender(view(finished, false));
+  await expect.element(page.getByText("Review on Friday")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  expect(screen.container.querySelector("[data-agent-app-attachment]")).toBe(attachment);
+  expect(screen.container.textContent!.indexOf("Save this for next week.")).toBeLessThan(
+    screen.container.textContent!.indexOf("Weekly planner"),
+  );
+  assertPreviewOnly();
+  await screen.rerender(view("```openui-app\nname: Broken\n---\nroot = Stack(\n```", false));
+  assertPreviewOnly();
 });

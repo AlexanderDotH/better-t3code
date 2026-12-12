@@ -8,6 +8,7 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 export type AppLink =
   | { readonly kind: "chats" }
   | { readonly kind: "usage" }
+  | { readonly kind: "extensions" }
   | { readonly kind: "workflows" }
   | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
   | { readonly kind: "new-chat"; readonly promptSearch?: string }
@@ -106,6 +107,7 @@ export type SettingsLinkScreen =
         | "OverflowPullRequests"
         | "OverflowIssues"
         | "OverflowUsage"
+        | "OverflowExtensions"
       >;
     };
 
@@ -201,6 +203,8 @@ export function parseAppLink(href: string): AppLink | null {
   switch (segments[0]) {
     case undefined:
       return { kind: "chats" };
+    case "extensions":
+      return segments.length === 1 ? { kind: "extensions" } : null;
     case "new": {
       if (segments.length !== 1) return null;
       const promptSearch = promptLinkSearchFromQuery(query);

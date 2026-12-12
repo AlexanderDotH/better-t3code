@@ -423,6 +423,7 @@ describe("BetterT3SettingsV1", () => {
       "chat.smoothScrollbar",
       "chat.threadSearchKey",
       "workspace.gitWorkbench",
+      "knowledge.graph",
     ]);
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(existing, featureId)),
@@ -447,6 +448,7 @@ describe("BetterT3SettingsV1", () => {
       "chat.draftIndicators",
       "workspace.gitWorkbench",
       "voice.assemblyAi",
+      "knowledge.graph",
       "resource.adaptiveAdmission",
       "resource.processSuspension",
     ]);
@@ -459,11 +461,11 @@ describe("BetterT3SettingsV1", () => {
     expect(resolveBetterT3FeatureFlag(clean, "chat.workspaceCardDeck")).toBe(false);
     expect(resolveBetterT3FeatureFlag(clean, "chat.characterStreamingMotion")).toBe(false);
     expect(resolveBetterT3FeatureFlag(existing, "chat.classicBubbleOnly")).toBe(false);
-    expect(resolveBetterT3FeatureFlag(clean, "knowledge.graph")).toBe(false);
+    expect(resolveBetterT3FeatureFlag(clean, "knowledge.graph")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "chat.workspaceCardDeck")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "agent.generalSubagents")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "voice.assemblyAi")).toBe(true);
-    expect(resolveBetterT3FeatureFlag(existing, "knowledge.graph")).toBe(false);
+    expect(resolveBetterT3FeatureFlag(existing, "knowledge.graph")).toBe(true);
   });
 
   it("preserves explicit legacy and new choices across decoding", () => {

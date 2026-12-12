@@ -16,6 +16,7 @@ import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   CODEX_CONTEXT_WINDOW_CHOICES,
   createCodexContextWindowDescriptor,
+  createCodexPersistentDescriptors,
   enableAutoReasoning,
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -29,6 +30,7 @@ import {
   normalizeModelSlug,
   readAutoReasoningResolution,
   resolveCodexContextWindowTokens,
+  resolveCodexPersistentOverride,
   selectManualReasoningEffort,
   stripAutoReasoning,
 } from "./model.ts";
@@ -565,6 +567,55 @@ describe("Codex context window", () => {
       resolveCodexContextWindowTokens(
         createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.6-sol", [
           { id: "contextWindow", value: "1000001" },
+        ]),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("Codex persistent mode", () => {
+  const caps = createModelCapabilities({
+    optionDescriptors: [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        options: [
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "persistent", label: "Persistent" },
+        ],
+      },
+      ...createCodexPersistentDescriptors({ budgetSeconds: 86_400, renewalSeconds: 43_200 }),
+    ],
+  });
+  const chosen = [
+    { id: "persistentBudget", value: "28800" },
+    { id: "persistentRenewal", value: "0" },
+  ];
+  const persistent = [{ id: "reasoningEffort", value: "persistent" }, ...chosen];
+  const selection = (options: typeof persistent) =>
+    createModelSelection(ProviderInstanceId.make("codex"), "gpt-6.3-astra", options);
+
+  it("offers the time budget only while Persistent is the chosen effort", () => {
+    const ids = (selections: Parameters<typeof getProviderOptionDescriptors>[0]["selections"]) =>
+      getProviderOptionDescriptors({ caps, selections }).map(({ id }) => id);
+    expect(ids(chosen)).toEqual(["reasoningEffort"]);
+    expect(ids(persistent)).toEqual(["reasoningEffort", "persistentBudget", "persistentRenewal"]);
+    expect(ids(enableAutoReasoning(selection(persistent)).options)).toEqual(["reasoningEffort"]);
+  });
+
+  it("overrides Codex only for changed values in persistent mode", () => {
+    expect(resolveCodexPersistentOverride(selection(persistent))).toEqual({
+      budgetSeconds: 28_800,
+      renewalSeconds: 0,
+    });
+    expect(resolveCodexPersistentOverride(selection(chosen))).toBeUndefined();
+    expect(
+      resolveCodexPersistentOverride(
+        selection([
+          { id: "reasoningEffort", value: "persistent" },
+          { id: "persistentBudget", value: "default" },
+          { id: "persistentRenewal", value: "soon" },
         ]),
       ),
     ).toBeUndefined();

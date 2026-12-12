@@ -2,6 +2,9 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  DEFAULT_PROJECT_INDEX_SETTINGS,
+  KnowledgeGraphScopeId,
+  type KnowledgeGraphFileFingerprintV1,
   ProjectIndexOperationError,
   resolveProjectIndexSettings,
   type ProjectIndexActivityV1,
@@ -11,6 +14,8 @@ import {
   type ProjectIndexStreamEvent,
   type ProjectIndexStatusV1,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
+import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,6 +29,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as References from "effect/References";
 
+import { KnowledgeGraphRepository } from "../../knowledge-graph/persistence/KnowledgeGraphRepository.ts";
 import { type KnowledgeStore, type WriterLease } from "../persistence/KnowledgeStore.ts";
 import {
   openExistingKnowledgeKvStore,
@@ -56,7 +62,8 @@ import {
   ProjectIndexRuntimeError,
 } from "./ProjectIndexingErrors.ts";
 import { emptyProjectIndexStatus, readProjectIndexStatus } from "./ProjectIndexingStatus.ts";
-import { liveProjectIndexExtraction } from "./ProjectIndexingExtraction.ts";
+import { isExcludedProjectPath } from "./ProjectIndexPathSettings.ts";
+import { extractionWithSettings, liveProjectIndexExtraction } from "./ProjectIndexingExtraction.ts";
 import { hasProjectIndexSourceChanges } from "./ProjectIndexSourceChanges.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { projectIndexDefaultsFromSettings } from "../integration/ProjectIndexDefaults.ts";
@@ -72,7 +79,32 @@ const isProjectIndexOperationError = Schema.is(ProjectIndexOperationError);
 const LEASE_TTL_MS = 45_000;
 const LEASE_RENEWAL = "15 seconds";
 
+interface LifecycleEvent {
+  readonly resolved: ResolvedProjectIndexScope;
+  readonly event:
+    | "published"
+    | "settings"
+    | "clear"
+    | "cancel"
+    | "pause"
+    | "resume"
+    | "disable"
+    | "recover";
+  readonly status: ProjectIndexStatusV1;
+}
+
+export class ProjectIndexLifecycle extends Context.Service<
+  ProjectIndexLifecycle,
+  {
+    readonly onLifecycle: (input: LifecycleEvent) => Effect.Effect<void, Error>;
+  }
+>()("t3/projectIndexing/runtime/ProjectIndexingRuntime/ProjectIndexLifecycle") {}
+
 export interface ProjectIndexingRuntimeDependencies {
+  readonly onLifecycle?: ProjectIndexLifecycle["Service"]["onLifecycle"];
+  readonly readLightweightInventory?: (
+    scopeId: KnowledgeGraphScopeId,
+  ) => Effect.Effect<ReadonlyArray<KnowledgeGraphFileFingerprintV1>, Error>;
   readonly bridge: ProjectIndexingBridgeShape;
   readonly defaults?: ProjectIndexingDefaultsSource;
   readonly extraction?: ProjectIndexExtractionBridge;
@@ -154,6 +186,7 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
   const lock = yield* Semaphore.make(1);
   const workerPermit = yield* Semaphore.make(1);
   const events = yield* PubSub.sliding<ProjectIndexStreamEvent>(64);
+  const scopeChanges = yield* PubSub.sliding<string>(256);
   const workspaces = new Map<string, RuntimeWorkspace>();
   const activeReviews = new Set<{
     readonly cancel: Deferred.Deferred<void>;
@@ -177,6 +210,31 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
   const openExisting: NonNullable<ProjectIndexingRuntimeDependencies["openExisting"]> =
     dependencies.openExisting ??
     ((resolved) => openExistingKnowledgeKvStore({ workspaceRoot: resolved.workspaceRoot }));
+
+  const graphSettings = Effect.fn("ProjectIndexRuntime.graphSettings")(function* (root: string) {
+    const defaults = yield* getDefaults;
+    return yield* Effect.scoped(
+      Effect.gen(function* () {
+        const current = Array.from(workspaces.values()).find(
+          (entry) => entry.resolved.workspaceRoot === root,
+        );
+        const store =
+          current?.store ?? (yield* openExistingKnowledgeKvStore({ workspaceRoot: root }));
+        const state = store && (yield* store.getState());
+        const settings = resolveProjectIndexSettings(
+          state?.settings ?? DEFAULT_PROJECT_INDEX_SETTINGS,
+          defaults,
+        );
+        const full = !!(
+          store &&
+          settings.enabled &&
+          state?.publishedRevision != null &&
+          (yield* store.isStaticRevision(state.publishedRevision))
+        );
+        return { settings, full };
+      }),
+    );
+  }, Effect.mapError(operationError));
 
   const hasStaticGeneration = Effect.fn("ProjectIndexRuntime.hasStaticGeneration")(function* (
     store: KnowledgeStore,
@@ -250,6 +308,22 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
   const publish = Effect.fn("ProjectIndexRuntime.publish")(function* (entry: RuntimeWorkspace) {
     const current = yield* status(entry);
     yield* PubSub.publish(events, { type: "status", status: current });
+    return current;
+  });
+  const lifecycle = Effect.fn("ProjectIndexRuntime.lifecycle")(function* (
+    entry: RuntimeWorkspace,
+    event: LifecycleEvent["event"],
+    current: ProjectIndexStatusV1,
+  ) {
+    yield* PubSub.publish(scopeChanges, entry.resolved.scope.scopeId);
+    if (dependencies.onLifecycle)
+      yield* dependencies
+        .onLifecycle({ resolved: entry.resolved, event, status: current })
+        .pipe(
+          Effect.catchCause(() =>
+            Effect.logWarning("Project index lifecycle notification failed", { event }),
+          ),
+        );
     return current;
   });
   const invalidateEvent = (
@@ -351,6 +425,20 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
           ),
           Effect.forkScoped,
         );
+        const policy = yield* entry.store.getSettings();
+        // The first extraction verifies every eligible source against its digest. Refreshes
+        // must always hash files again because unchanged sources skip that verification.
+        const inventory =
+          metadata.kind === "initial" &&
+          policy.lightweightEnabled !== false &&
+          dependencies.readLightweightInventory
+            ? yield* dependencies
+                .readLightweightInventory(KnowledgeGraphScopeId.make(entry.resolved.scope.scopeId))
+                .pipe(
+                  Effect.map((files) => new Map(files.map((file) => [file.path, file]))),
+                  Effect.orElseSucceed(() => undefined),
+                )
+            : undefined;
         const completed = yield* workerPermit.withPermits(1)(
           runProjectIndexingPipeline({
             resolved: entry.resolved,
@@ -358,7 +446,9 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
             lease,
             revision,
             metadata,
-            extraction,
+            extraction: extractionWithSettings(extraction, policy, inventory),
+            maxWorkers: policy.maxWorkers ?? 1,
+            priority: policy.priority ?? "normal",
             assertCurrent,
             progress: Effect.fn("progress")(function* (liveState, nextMetadata) {
               yield* assertCurrent;
@@ -371,7 +461,7 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
         if (completed.sourceChangesPending) entry.pendingInvalidation ??= { invalidateAll: false };
         entry.liveState = undefined;
         yield* invalidateEvent(entry, revision, "revision-gap");
-        yield* publish(entry);
+        yield* lifecycle(entry, "published", yield* publish(entry));
       }),
     ).pipe(Effect.provideService(References.TracerEnabled, false));
     const task = Deferred.await(started).pipe(
@@ -509,11 +599,16 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
     const epoch = ++entry.epoch;
     const started = yield* Deferred.make<void>();
     // Inspect outside the mutation lock so pause, disable and manual rebuild remain responsive.
+    const policy = yield* entry.store.getSettings();
     const task = Deferred.await(started).pipe(
       Effect.andThen(
         invalidateAll
           ? Effect.succeed(true)
-          : hasProjectIndexSourceChanges(entry.store, extraction, entry.resolved.workspaceRoot),
+          : hasProjectIndexSourceChanges(
+              entry.store,
+              extractionWithSettings(extraction, policy),
+              entry.resolved.workspaceRoot,
+            ),
       ),
       Effect.flatMap((changed) =>
         lock.withPermits(1)(
@@ -608,26 +703,50 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
           const next = { ...previous.settings, ...input.patch };
           const defaults = yield* getDefaults;
           const effective = resolveProjectIndexSettings(next, defaults);
-          if (!next.enabled) yield* stopWorker(entry);
+          const filtersChanged =
+            encodeProjectIndexJson(previous.settings.excludedPaths ?? []) !==
+              encodeProjectIndexJson(next.excludedPaths ?? []) ||
+            encodeProjectIndexJson(previous.settings.excludedFileTypes ?? []) !==
+              encodeProjectIndexJson(next.excludedFileTypes ?? []);
+          if (!next.enabled || filtersChanged) yield* stopWorker(entry);
+          // Retaining the old revision on a privacy change could expose newly excluded files.
+          const reset =
+            filtersChanged &&
+            (previous.publishedRevision !== null || previous.activeRevision !== null);
+          if (reset) {
+            yield* entry.store.clear();
+            entry.metadata = null;
+            yield* invalidateEvent(entry, (yield* entry.store.getState()).revision, "cleared");
+          }
           yield* entry.store.setSettings(next);
           if (
+            !reset &&
             previous.activeRevision !== null &&
             previous.status === "running" &&
             entry.fiber === null &&
             !next.enabled
           )
             yield* entry.store.pauseGeneration(previous.activeRevision);
-          if (
+          if (effective.enabled && reset) {
+            yield* begin(entry, { manual: false, rebuild: true });
+          } else if (
             effective.enabled &&
-            !previous.settings.enabled &&
+            (!previous.settings.enabled ||
+              (!previous.settings.autoRefresh && effective.autoRefresh)) &&
             previous.publishedRevision !== null &&
             entry.fiber === null
           ) {
             if (!(yield* hasStaticGeneration(entry.store, previous.publishedRevision)))
               yield* begin(entry, { manual: false, rebuild: true });
+            else if (effective.autoRefresh && previous.status === "completed")
+              yield* scheduleRefresh(entry, false);
           }
           yield* reconcileWatchers();
-          return yield* publish(entry);
+          return yield* lifecycle(
+            entry,
+            previous.settings.enabled && !effective.enabled ? "disable" : "settings",
+            yield* publish(entry),
+          );
         }),
       )
       .pipe(Effect.mapError(operationError));
@@ -650,10 +769,11 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
 
   const sourceChangedWhileStopped = Effect.fn("ProjectIndexRuntime.sourceChangedWhileStopped")(
     function* (entry: RuntimeWorkspace, revision: number) {
+      const filtered = extractionWithSettings(extraction, yield* entry.store.getSettings());
       const seen = new Set<string>();
       let cursor: unknown | null = null;
       while (true) {
-        const page = yield* extraction.scan(entry.resolved.workspaceRoot, cursor);
+        const page = yield* filtered.scan(entry.resolved.workspaceRoot, cursor);
         for (const file of page.files) {
           seen.add(file.path);
           const indexed = yield* entry.store.getRecord("files", file.path, revision);
@@ -688,14 +808,20 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
   const resume = Effect.fn("ProjectIndexRuntime.resume")(function* (entry: RuntimeWorkspace) {
     yield* assertGloballyEnabled;
     const state = yield* entry.store.getState();
-    if (entry.fiber !== null || state.activeRevision === null || state.status === "cancelled")
-      return;
+    if (entry.fiber !== null || state.status === "cancelled") return;
     if (!state.settings.enabled)
       return yield* new ProjectIndexOperationError({
         code: "disabled",
         message: "Enable Project Indexing before resuming this job.",
         retryable: false,
       });
+    if (state.activeRevision === null) {
+      if (state.status === "paused" && state.publishedRevision !== null) {
+        yield* entry.store.setPublishedPaused(state.publishedRevision, false);
+        yield* scheduleRefresh(entry, false);
+      }
+      return;
+    }
     const json = yield* entry.store.getGenerationMetadata(state.activeRevision);
     const metadata =
       json === null
@@ -737,6 +863,14 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
           else {
             yield* stopWorker(entry);
             const state = yield* entry.store.getState();
+            // Semantic jobs can continue after the static generation has been published.
+            if (
+              input.action === "pause" &&
+              state.settings.enhanced === true &&
+              state.activeRevision === null &&
+              state.publishedRevision !== null
+            )
+              yield* entry.store.setPublishedPaused(state.publishedRevision, true);
             if (state.activeRevision !== null && state.status !== "cancelled") {
               if (input.action === "pause" && state.status !== "paused")
                 yield* entry.store.pauseGeneration(state.activeRevision);
@@ -755,7 +889,7 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
             }
           }
           yield* reconcileWatchers();
-          return yield* publish(entry);
+          return yield* lifecycle(entry, input.action, yield* publish(entry));
         }),
       )
       .pipe(Effect.mapError(operationError));
@@ -842,7 +976,20 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
             resolvedScope: resolved,
             selection: diffSelection,
           });
-          const changedPaths = diff.files.map((file) => file.filePath);
+          const filterDiff = (input: typeof diff) => {
+            const files = input.files.filter(
+              (file) => !isExcludedProjectPath(file.filePath, settings),
+            );
+            return files.length === input.files.length
+              ? input
+              : {
+                  ...input,
+                  files,
+                  diff: files.map((file) => file.patch ?? "").join("\n"),
+                };
+          };
+          const filteredDiff = filterDiff(diff);
+          const changedPaths = filteredDiff.files.map((file) => file.filePath);
           const contextPaths: string[] = [];
           for (const filePath of changedPaths) {
             if (contextPaths.length === 16 || [...contextPaths, filePath].join(" ").length > 8_000)
@@ -877,6 +1024,10 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
               !current.settings.enabled ||
               !current.settings.reviewEnabled ||
               current.publishedRevision !== state.publishedRevision ||
+              encodeProjectIndexJson(current.settings.excludedPaths ?? []) !==
+                encodeProjectIndexJson(settings.excludedPaths ?? []) ||
+              encodeProjectIndexJson(current.settings.excludedFileTypes ?? []) !==
+                encodeProjectIndexJson(settings.excludedFileTypes ?? []) ||
               encodeProjectIndexJson(current.settings.modelSelection) !==
                 encodeProjectIndexJson(state.settings.modelSelection)
             )
@@ -887,7 +1038,10 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
               });
           });
           return yield* reviewProjectIndexDiff({
-            bridge,
+            bridge: {
+              ...bridge,
+              readDiff: (input) => bridge.readDiff(input).pipe(Effect.map(filterDiff)),
+            },
             resolved,
             revision: state.publishedRevision,
             selection: diffSelection,
@@ -1058,6 +1212,7 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
             // Watchers cannot report edits made while the environment was offline.
             yield* scheduleRefresh(entry, false);
           }
+          yield* lifecycle(entry, "recover", yield* status(entry));
         });
         for (const resolved of yield* bridge.listScopes()) {
           yield* recoverWorkspace(resolved).pipe(
@@ -1108,7 +1263,12 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
                 }
               }
               yield* reconcileWatchers();
-              for (const entry of workspaces.values()) yield* publish(entry);
+              for (const entry of workspaces.values())
+                yield* lifecycle(
+                  entry,
+                  defaults.enabled ? "settings" : "disable",
+                  yield* publish(entry),
+                );
             }),
           )
           .pipe(
@@ -1127,6 +1287,8 @@ export const makeProjectIndexingRuntime = Effect.fn("makeProjectIndexingRuntime"
     Effect.forEach(workspaces.values(), (entry) => stopWorker(entry), { discard: true }),
   );
   return {
+    scopeChanges: Stream.fromPubSub(scopeChanges),
+    graphSettings,
     getSettings,
     getStatus: withStatusSelector(getStatus),
     checkModel,
@@ -1146,7 +1308,13 @@ export const layer = Layer.effect(
   ProjectIndexingRuntime,
   Effect.gen(function* () {
     const settings = yield* ServerSettingsService;
+    const hook = yield* Effect.serviceOption(ProjectIndexLifecycle);
+    const graph = yield* Effect.serviceOption(KnowledgeGraphRepository);
     return yield* makeProjectIndexingRuntime({
+      ...(Option.isSome(hook) ? { onLifecycle: hook.value.onLifecycle } : {}),
+      ...(Option.isSome(graph)
+        ? { readLightweightInventory: graph.value.getFileFingerprints }
+        : {}),
       bridge: yield* ProjectIndexingBridge,
       defaults: {
         get: settings.getSettings.pipe(Effect.map(projectIndexDefaultsFromSettings)),

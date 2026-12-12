@@ -49,6 +49,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
@@ -67,7 +68,9 @@ import {
   BugIcon,
   AppWindowIcon,
   PuzzleIcon,
+  BlocksIcon,
   ChartNoAxesColumnIcon,
+  NetworkIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -138,6 +141,7 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { useExtensionCommands, requestChatExtension } from "./extensions/useExtensions";
 import { agentAppsAtom } from "../state/agentApps";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
@@ -591,6 +595,9 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const extensionThread =
+    paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null;
+  const extensionCommands = useExtensionCommands(extensionThread);
   const projects = useProjects();
   const referenceThreadRef =
     pathname === "/pull-requests"
@@ -1745,6 +1752,32 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (
+    activeThread !== null &&
+    (activeThreadServerConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 4 &&
+    readEnvironmentScope(activeThread.environmentId, AuthOrchestrationReadScope)
+  ) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:knowledge-graph",
+      searchTerms: [
+        "knowledge",
+        "graph",
+        "project",
+        "index",
+        "architecture",
+        "dependencies",
+        "impact",
+      ],
+      title: translate("knowledgeGraph.title"),
+      icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "knowledge-graph");
+      },
+    });
+  }
+
   if (activeThread !== null && activeThreadServerConfig?.onePasswordVault === true) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
@@ -2030,6 +2063,34 @@ function OpenCommandPaletteDialog(props: {
         await navigate({ to: "/workflows" });
       },
     });
+  }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:extensions",
+    title: gt`Open extensions`,
+    searchTerms: ["extensions", "plugins", "packages", "npm"],
+    icon: <BlocksIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "extensions.open",
+    run: async () => {
+      await navigate({
+        to: "/extensions",
+        search: extensionThread ? { environment: extensionThread.environmentId } : {},
+      });
+    },
+  });
+  if (extensionThread) {
+    for (const { pkg, action } of extensionCommands) {
+      actionItems.push({
+        kind: "action",
+        value: JSON.stringify(["extension", pkg.name, action.id]),
+        title: action.title,
+        description: [pkg.manifest.title, action.shortcut].filter(Boolean).join(" · "),
+        searchTerms: ["extensions", pkg.name, pkg.manifest.title, action.title],
+        icon: <BlocksIcon className={ITEM_ICON_CLASS} />,
+        run: async () => requestChatExtension(extensionThread, pkg, action),
+      });
+    }
   }
 
   actionItems.push({

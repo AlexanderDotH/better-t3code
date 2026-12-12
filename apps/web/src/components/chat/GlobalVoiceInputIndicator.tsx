@@ -46,7 +46,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
   const session = chosenSession ?? assemblyAiSession;
   const { state, target, recordingStartedAt } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
-  const { level } = useVoiceInputSessionActivity(
+  const { level, waveform } = useVoiceInputSessionActivity(
     hidden || presented ? null : session,
     target?.ownerKey ?? null,
   );
@@ -71,6 +71,7 @@ export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean
             state={state}
             progress={null}
             level={level}
+            waveform={waveform}
             recordingStartedAt={recordingStartedAt}
             onStart={() => void session.start(target)}
             onStop={() => void session.stop()}

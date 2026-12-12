@@ -1,3 +1,6 @@
+import { appAtomRegistry } from "../../state/atom-registry";
+import * as Dialog from "../../components/ui/Dialog";
+import { fetchAgentAlert, isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import type { TimelineToolDiffTarget } from "./use-timeline-review-sections";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { useMessageTimeFormatter, usePreferred24HourClock } from "./useMessageTimeFormatter";
@@ -1356,6 +1359,19 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         accessibilityState={canExpand ? { expanded } : undefined}
         onPress={() => {
           if (notifiedSubagentThreadId !== undefined) {
+            const agent = appAtomRegistry
+              .get(
+                environmentThreadDetails.threadAtom(
+                  scopeThreadRef(props.environmentId, notice.threadId),
+                ),
+              )
+              ?.projection.subagents.findLast(
+                (entry) => entry.childThreadId === notifiedSubagentThreadId,
+              );
+            if (agent && isFetchAgent(agent)) {
+              Dialog.alert(agent.title ?? gt`Subagent`, fetchAgentAlert(agent, messages));
+              return;
+            }
             openLinkedThread({
               environmentId: String(props.environmentId),
               threadId: String(notifiedSubagentThreadId),

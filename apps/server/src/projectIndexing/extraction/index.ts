@@ -14,7 +14,12 @@ import { resolveTypeScriptCompatible } from "./typescriptCompatible.ts";
 import { resolveTypeScriptNative } from "./typescriptNative.ts";
 import { preferredTypeScriptMode } from "./typescriptVersion.ts";
 
-export { scanInventory, type InventoryCursor, type ExtractionGap } from "./inventory.ts";
+export {
+  scanInventory,
+  type InventoryCursor,
+  type InventoryOptions,
+  type ExtractionGap,
+} from "./inventory.ts";
 export { readSourceUnit } from "./source.ts";
 export type { SemanticInput, SemanticResult } from "./semantic.ts";
 

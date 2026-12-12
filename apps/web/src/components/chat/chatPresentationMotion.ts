@@ -28,6 +28,9 @@ export interface ChatPresentationMotionState {
   readonly pending: ReadonlySet<string>;
 }
 
+// One array, so an update that admits nothing does not render every timeline row again.
+const NONE_ADMITTED: readonly ChatPresentationContent[] = [];
+
 /** Only live appends get admission; mounting or revealing stored content never does. */
 export function advanceChatPresentationMotion(
   previous: ChatPresentationMotionState | null,
@@ -40,7 +43,7 @@ export function advanceChatPresentationMotion(
     previous.mode === input.mode &&
     previous.active === active
   )
-    return { state: previous, admitted: [] };
+    return { state: previous, admitted: NONE_ADMITTED };
   const previousTailIndex = previous?.tailId
     ? input.contents.findIndex((content) => content.id === previous.tailId)
     : -1;
@@ -89,7 +92,7 @@ export function advanceChatPresentationMotion(
       seen,
       pending,
     },
-    admitted,
+    admitted: admitted.length > 0 ? admitted : NONE_ADMITTED,
   };
 }
 

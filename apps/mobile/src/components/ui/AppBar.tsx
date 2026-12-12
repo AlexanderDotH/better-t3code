@@ -249,6 +249,7 @@ export function AppBar(props: AppBarProps) {
       ) : null}
       {actions.length ||
       visibleMenus.length ||
+      props.statusAccessory ||
       props.trailing ||
       props.confirm ||
       closeInspector ? (
@@ -273,6 +274,7 @@ export function AppBar(props: AppBarProps) {
             ),
           )}
           {visibleMenus.map(createNativeHeaderMenu)}
+          {props.statusAccessory ? <Toolbar.Custom>{props.statusAccessory}</Toolbar.Custom> : null}
           {props.trailing}
           {props.confirm?.loading ? (
             <Toolbar.Custom>

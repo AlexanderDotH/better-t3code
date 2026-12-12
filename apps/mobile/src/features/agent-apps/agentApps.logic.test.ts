@@ -26,13 +26,17 @@ describe("agent app tools", () => {
     readFileText: "readFileText",
     startAgent: "startAgent",
     agentStatus: "agentStatus",
+    listRecords: "listRecords",
+    saveRecord: "saveRecord",
+    deleteRecord: "deleteRecord",
   } as unknown as Parameters<typeof createAgentAppTools>[0]["commands"];
-  const setup = (answers: Record<string, unknown>) => {
+  const setup = (answers: Record<string, unknown>, supportsRecords = true) => {
     const calls: Array<{ command: unknown; input: unknown }> = [];
     const tools = createAgentAppTools({
       appId: id,
       environmentId,
       commands,
+      supportsRecords: () => supportsRecords,
       call: async (command, input) => {
         calls.push({ command, input });
         return answers[command as unknown as string] as never;
@@ -75,6 +79,22 @@ describe("agent app tools", () => {
       updatedAt: "2026-01-01T00:00:00.000Z",
     });
     await expect(tools.agent_start({ prompt: "" })).rejects.toThrow("without a prompt");
+  });
+
+  it("stores records only on an environment that can", async () => {
+    const saved = { id: "n1", data: { title: "A" }, createdAt: "c", updatedAt: "u" };
+    const { tools, calls } = setup({ saveRecord: saved });
+    expect(await tools.record_save({ collection: "notes", data: { title: "A" } })).toMatchObject({
+      id: "n1",
+      title: "A",
+    });
+    expect(calls[0]).toEqual({
+      command: "saveRecord",
+      input: { environmentId, input: { id, collection: "notes", data: { title: "A" } } },
+    });
+    const old = setup({}, false);
+    await expect(old.tools.records({ collection: "notes" })).rejects.toThrow("Update T3 Code");
+    expect(old.calls).toEqual([]);
   });
 
   it("maps saveAs, bodyFile, timeouts and paged reads through", async () => {

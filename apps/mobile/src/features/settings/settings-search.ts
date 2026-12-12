@@ -200,6 +200,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`vibration`,
     msg({ context: "settings search keyword" })`vibrate`,
   ],
+  SettingsExtensions: [
+    msg({ context: "settings search keyword" })`plugins`,
+    msg({ context: "settings search keyword" })`catalogs`,
+    "npm",
+  ],
   SettingsApps: [
     msg({ context: "settings search keyword" })`agent apps`,
     msg({ context: "settings search keyword" })`saved apps`,

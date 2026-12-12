@@ -1,3 +1,4 @@
+import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT, useMessages, plural, part } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -6,7 +7,11 @@ import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import { summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  fetchAgentAlert,
+  isFetchAgent,
+  summarizeSubagentStatuses,
+} from "@t3tools/client-runtime/state/subagent-display";
 import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
 import type {
   EnvironmentId,
@@ -205,6 +210,7 @@ export function ThreadSubagentGroup(props: {
         <View className="mb-1 gap-px rounded-xl border border-border bg-card/30 p-1">
           {agents.map((agent) => {
             // A task in a linked environment opens there, if this app is connected to it.
+            const fetch = isFetchAgent(agent);
             const target = subagentThreadTarget(
               agent,
               props.environmentId,
@@ -215,16 +221,22 @@ export function ThreadSubagentGroup(props: {
               <Pressable
                 key={agent.item.id}
                 accessible
-                accessibilityRole={target === null ? undefined : "link"}
+                accessibilityRole={fetch ? "button" : target === null ? undefined : "link"}
                 accessibilityHint={
-                  target === null
-                    ? gt`Provider-managed agent`
-                    : target.linked === undefined
-                      ? gt`Opens this agent's thread`
-                      : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
+                  fetch
+                    ? undefined
+                    : target === null
+                      ? gt`Provider-managed agent`
+                      : target.linked === undefined
+                        ? gt`Opens this agent's thread`
+                        : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
                 }
-                disabled={target === null}
+                disabled={!fetch && target === null}
                 onPress={() => {
+                  if (fetch) {
+                    Dialog.alert(agent.title ?? gt`Subagent`, fetchAgentAlert(agent, messages));
+                    return;
+                  }
                   if (target === null) return;
                   if (target.linked !== undefined) {
                     openLinkedRead(target, target.linked, agent.title, {

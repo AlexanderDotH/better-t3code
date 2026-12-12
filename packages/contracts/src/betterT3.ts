@@ -675,6 +675,8 @@ export const BETTER_T3_FEATURE_REGISTRY = [
   }),
   descriptor({
     id: "knowledge.graph",
+    clean: true,
+    existing: true,
     section: "knowledge-automation",
     scope: "environment",
     controlKind: "switch",

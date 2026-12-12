@@ -74,7 +74,7 @@ import {
 } from "./ThreadStatusIndicators";
 
 import { ComboboxItem, ComboboxTrigger } from "./ui/combobox";
-import { ComposerControl } from "./chat/ComposerControl";
+import { ComposerControl, ComposerControlChevron } from "./chat/ComposerControl";
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { closeOpenPopups } from "./ui/open-popups";
 import { PickerRowContent } from "./ui/picker-row-content";
@@ -86,6 +86,7 @@ export interface BranchToolbarBranchSelectorHandle {
 }
 
 interface BranchToolbarBranchSelectorProps {
+  cardPeek?: boolean;
   forceNewWorktree?: boolean;
   ref?: Ref<BranchToolbarBranchSelectorHandle>;
   className?: string;
@@ -115,6 +116,7 @@ const pickerCheckouts = new Map<string, string | null>();
 const pickerCheckoutKey = (environmentId: string, cwd: string) => `${environmentId}\u0000${cwd}`;
 
 export function BranchToolbarBranchSelector({
+  cardPeek = false,
   forceNewWorktree = false,
   ref,
   className,
@@ -954,6 +956,7 @@ export function BranchToolbarBranchSelector({
         ) : null}
         <span
           className="flex min-w-0"
+          data-composer-context-control={cardPeek ? "" : undefined}
           onMouseDownCapture={(event) => {
             if (event.button !== 0 || event.ctrlKey) {
               event.stopPropagation();
@@ -988,6 +991,7 @@ export function BranchToolbarBranchSelector({
                 aria-hidden
               />
             </ComposerContextLabel>
+            {cardPeek ? <ComposerControlChevron size="xs" /> : null}
           </ComboboxTrigger>
         </span>
         {displayMode === "panel" ? (

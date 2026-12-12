@@ -404,6 +404,23 @@ function makeKnowledgeStore(
     Effect.mapError(asStoreError("stop generation")),
   );
 
+  const setPublishedPaused = Effect.fn("KnowledgeStore.setPublishedPaused")(
+    function* (revision: number, paused: boolean) {
+      yield* writable();
+      const now = yield* Clock.currentTimeMillis;
+      const status = paused ? "paused" : "completed";
+      const changed = yield* sql<{
+        revision: number;
+      }>`UPDATE knowledge_state SET status = ${status}, updated_at = ${now} WHERE singleton = 1 AND revision = ${revision} AND active_revision IS NULL AND published_revision = ${revision} RETURNING revision`;
+      if (!changed[0])
+        return yield* new KnowledgeStoreError({
+          code: "revision-conflict",
+          detail: "The published revision changed before it could be paused or resumed.",
+        });
+    },
+    Effect.mapError(asStoreError("update published state")),
+  );
+
   const pauseGeneration = (revision: number) => stopGeneration(revision, "paused");
   const cancelGeneration = (revision: number) => stopGeneration(revision, "cancelled");
 
@@ -508,6 +525,7 @@ function makeKnowledgeStore(
     getGenerationMetadata,
     invalidateFiles,
     publishGeneration,
+    setPublishedPaused,
     pauseGeneration,
     cancelGeneration,
     resumeGeneration,

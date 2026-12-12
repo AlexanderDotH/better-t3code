@@ -28,11 +28,16 @@ const JobFields = {
 const CoChangeGroups = Schema.Array(
   Schema.Array(Schema.String.check(Schema.isMaxLength(4_096))).check(Schema.isMaxLength(32)),
 ).check(Schema.isMaxLength(128));
+const Exclusions = Schema.Array(Schema.String.check(Schema.isMaxLength(1024))).check(
+  Schema.isMaxLength(128),
+);
 
 export const KnowledgeGraphWorkerInput = Schema.Struct({
   scope: KnowledgeGraphScopeV1,
   workspaceRoot: Schema.String.check(Schema.isMaxLength(4_096)),
   coChangeGroups: Schema.optionalKey(CoChangeGroups),
+  excludedPaths: Schema.optionalKey(Exclusions),
+  excludedFileTypes: Schema.optionalKey(Exclusions),
   maxEligibleFiles: NonNegativeInteger.check(
     Schema.isGreaterThanOrEqualTo(1),
     Schema.isLessThanOrEqualTo(KNOWLEDGE_GRAPH_MAX_ELIGIBLE_FILES),

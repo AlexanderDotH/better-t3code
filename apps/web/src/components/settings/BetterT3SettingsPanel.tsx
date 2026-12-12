@@ -80,6 +80,7 @@ import {
   BetterT3ReplyPresentationControl,
   useBetterT3PreparedControls,
 } from "./BetterT3SettingsPanel.controls";
+import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { BetterT3SettingsSubgroup } from "./BetterT3SettingsSubgroup";
 import {
   BETTER_T3_CHOICE_FEATURE_IDS,
@@ -125,6 +126,7 @@ export interface BetterT3SettingsPanelViewProps {
   readonly chatSettings?: ReactNode;
   readonly composerSettings?: ReactNode;
   readonly composerLayoutSettings?: ReactNode;
+  readonly sidebarNavigationSettings?: ReactNode;
   readonly hiddenSidebarSettings?: ReactNode;
   readonly voiceSettings?: ReactNode;
   readonly projectIndexingSettings?: ReactNode;
@@ -503,6 +505,7 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
     glass: props.visualSettings,
     "composer-input": props.composerLayoutSettings,
     "context-display": props.composerSettings,
+    "sidebar-layout": props.sidebarNavigationSettings,
     "sidebar-hidden": props.hiddenSidebarSettings,
     "response-metrics": props.chatSettings,
     "chat-width": props.chatWidthSettings,
@@ -1206,6 +1209,7 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
       }}
       composerSettings={<ContextWindowMeterSettings />}
       composerLayoutSettings={<ComposerLayoutSettings />}
+      sidebarNavigationSettings={<SidebarNavigationSettings betterT3 />}
       hiddenSidebarSettings={<HiddenSidebarSettings />}
       chatSettings={<ResponseMetricsSettings />}
       usagePacingControl={
@@ -1364,6 +1368,7 @@ export function BetterT3SettingsPanel({
         chatSettings={<ResponseMetricsSettings />}
         composerSettings={<ContextWindowMeterSettings />}
         composerLayoutSettings={<ComposerLayoutSettings />}
+        sidebarNavigationSettings={<SidebarNavigationSettings betterT3 />}
         hiddenSidebarSettings={<HiddenSidebarSettings />}
         languageControl={
           <div id="better-t3-interface-language">

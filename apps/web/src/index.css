@@ -303,7 +303,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
-  --animate-agent-ui-appear: agent-ui-appear 380ms var(--ease-drawer) both;
+  --animate-agent-ui-appear: agent-ui-appear 470ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
   --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
@@ -396,7 +396,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   @keyframes agent-ui-appear {
     from {
       opacity: 0;
-      transform: translateY(6px) scale(0.98);
+      transform: perspective(760px) translate3d(14px, -24px, 26px) rotateX(-15deg) rotateZ(2.5deg)
+        scale(0.96);
+    }
+    60% {
+      opacity: 1;
+      transform: perspective(760px) translate3d(-1px, 2px, 0) rotateX(1deg) rotateZ(-0.2deg)
+        scale(1.002);
+    }
+    to {
+      transform: perspective(760px) translate3d(0, 0, 0) rotateX(0) rotateZ(0) scale(1);
     }
   }
   @keyframes stash-pulse-row {
@@ -2594,13 +2603,20 @@ code {
    switch, virtualized scroll) never replays the fade. Opacity only, one shot,
    no layout change. */
 @media (prefers-reduced-motion: no-preference) {
-  .chat-markdown[data-streaming] > :not(.chat-markdown-codeblock),
+  .chat-markdown[data-streaming] > :not(.chat-markdown-codeblock, [data-agent-app-attachment]),
   .chat-markdown[data-streaming] .chat-markdown-shiki {
     transition: opacity 600ms ease-out;
 
     @starting-style {
       opacity: 0;
     }
+  }
+}
+
+/* Stagger components delivered together, with a short cap even for a long list. */
+@supports (width: calc(sibling-index() * 1px)) {
+  [data-agent-app-attachment] [data-agent-ui-enter] {
+    animation-delay: min(120ms, calc((sibling-index() - 1) * 32ms));
   }
 }
 

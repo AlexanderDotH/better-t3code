@@ -23,6 +23,7 @@ import { environmentSession } from "../../state/session";
 import { ProjectIndexingSettingsCard } from "../settings/ProjectIndexingSettingsCard";
 import { ProjectIndexActionButton } from "./ProjectIndexControls";
 import { ProjectIndexExplorer } from "./ProjectIndexExplorer";
+import { ProjectIntelligence } from "./ProjectIntelligence";
 import { ProjectIndexReviewCard } from "./ProjectIndexReviewCard";
 import { mobileProjectIndexPermissions } from "./mobile-project-indexing";
 import {
@@ -61,6 +62,8 @@ function ScopedProjectIndexingController(props: {
     controller.getSnapshot,
   );
   const [queryRefreshEpoch, setQueryRefreshEpoch] = useState(0);
+  const [inspectFacts, setInspectFacts] = useState(false);
+  const intelligence = (props.config.environment.capabilities.projectIndexingVersion ?? 0) >= 4;
   const configDefaults = useMemo(() => mobileProjectIndexDefaults(props.config), [props.config]);
   const status = useMemo(
     () =>
@@ -173,17 +176,38 @@ function ScopedProjectIndexingController(props: {
           {translator.message("projectIndexing.updateServer")}
         </Text>
       ) : null}
+      {intelligence ? (
+        <ProjectIntelligence
+          key={status.scope.workspaceFingerprint}
+          api={api}
+          config={props.config}
+          environmentId={props.environmentId}
+          status={status}
+          disabled={!props.canOperate || state.pendingAction !== null}
+          onUpdate={(patch) => {
+            if (props.canOperate) void controller.updateSettings(patch).catch(() => undefined);
+          }}
+        />
+      ) : null}
       {effectiveSettings?.enabled ? (
         <>
-          <ProjectIndexExplorer
-            environmentId={props.environmentId}
-            scope={props.scope}
-            status={status}
-            result={state.queryResult}
-            invalidated={state.invalidated}
-            refreshEpoch={queryRefreshEpoch}
-            onQuery={query}
-          />
+          {intelligence ? (
+            <ProjectIndexActionButton
+              label={translator.message("projectIndexing.indexDetails")}
+              onPress={() => setInspectFacts(!inspectFacts)}
+            />
+          ) : null}
+          {!intelligence || inspectFacts ? (
+            <ProjectIndexExplorer
+              environmentId={props.environmentId}
+              scope={props.scope}
+              status={status}
+              result={state.queryResult}
+              invalidated={state.invalidated}
+              refreshEpoch={queryRefreshEpoch}
+              onQuery={query}
+            />
+          ) : null}
           {status.settings.reviewEnabled ? (
             <ProjectIndexReviewCard
               environmentId={props.environmentId}

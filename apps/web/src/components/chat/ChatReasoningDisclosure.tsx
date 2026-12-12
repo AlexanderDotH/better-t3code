@@ -11,6 +11,7 @@ import ChatMarkdown from "../ChatMarkdown";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ReasoningTitle, type WorkingReasoningTrace } from "./WorkingReasoningDialog";
 import { ChatDetailPanel } from "./ChatDetailPanel";
+import { useDisclosurePreload } from "./useDisclosurePreload";
 import { useChatWidthMotion } from "./ChatSizeMotion";
 import { cn } from "../../lib/utils";
 import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
@@ -24,6 +25,7 @@ export function ChatReasoningDisclosure({
   traces,
   motion,
   expanded,
+  recent = false,
   onExpandedChange,
   onTraceToggle,
   markdown,
@@ -31,11 +33,14 @@ export function ChatReasoningDisclosure({
   traces: readonly WorkingReasoningTrace[];
   motion: boolean;
   expanded: boolean;
+  /** One of the timeline's latest groups, whose content is laid out before it opens. */
+  recent?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onTraceToggle?: (opening: boolean) => void;
   markdown: ReasoningMarkdownProps;
 }) {
   const translator = useInterfaceTranslator();
+  const { preload, intentProps } = useDisclosurePreload(recent);
   const active = traces.some((trace) => trace.streaming);
   const label = translator.message(active ? "chat.timeline.thinking" : "chat.timeline.thought");
   const duration = active ? null : reasoningDurationMs(traces);
@@ -53,7 +58,7 @@ export function ChatReasoningDisclosure({
   const widthRef = useChatWidthMotion<HTMLButtonElement>(`${traces.length}:${active}`, motion);
   if (traces.length === 0) return null;
   return (
-    <div className="better-chat-reasoning" data-motion={motion}>
+    <div className="better-chat-reasoning" data-motion={motion} {...intentProps}>
       <div className="better-chat-bubble better-chat-status" data-chat-compact="true">
         <button
           data-presentation-status
@@ -88,7 +93,7 @@ export function ChatReasoningDisclosure({
           ) : null}
         </button>
       </div>
-      <ChatDetailPanel expanded={expanded} motion={motion} id={panelId}>
+      <ChatDetailPanel expanded={expanded} motion={motion} preload={preload} id={panelId}>
         <div className="better-chat-work-group-details">
           {traces.map((trace, index) => (
             <ReasoningTraceRow

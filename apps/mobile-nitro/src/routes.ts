@@ -127,6 +127,16 @@ export type DetailRoutes = AddProjectRoutes & {
     );
   PullRequestLabels: DetailRoutes["PullRequest"];
   PullRequestReviewers: DetailRoutes["PullRequest"];
+  ProjectKnowledge: {
+    readonly environmentId: EnvironmentId;
+    readonly projectId: ProjectId;
+    readonly threadId?: ThreadId;
+  };
+  ThreadExtensions: {
+    readonly environmentId: EnvironmentId;
+    readonly threadId: ThreadId;
+    readonly name?: string;
+  };
   /** A shell of the thread's workspace; without `terminalId`, its running one or the default. */
   ThreadTerminal: {
     readonly environmentId: EnvironmentId;
@@ -354,6 +364,7 @@ export type SettingsRoutes = {
   OverflowPullRequests: undefined;
   OverflowIssues: undefined;
   OverflowUsage: undefined;
+  OverflowExtensions: undefined;
 };
 
 export type UsageRoutes = {
@@ -378,5 +389,6 @@ export type TabRoutes = {
   PullRequests: undefined;
   IssuesTab: undefined;
   UsageTab: undefined;
+  ExtensionsTab: undefined;
   SettingsTab: undefined;
 };

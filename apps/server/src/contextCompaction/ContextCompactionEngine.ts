@@ -1,5 +1,7 @@
 import {
   ModelSelection,
+  OrchestrationV2CompactionReferences,
+  type ProjectId,
   type RuntimeSessionId,
   type ThreadId,
   ThreadTokenUsageSnapshot,
@@ -50,10 +52,12 @@ export const ContextCompactionCheckpoint = Schema.Struct({
   mode: Schema.Literals(["summary", "selection"]),
   cwd: Schema.String,
   sourceRuntimeSessionId: Schema.NullOr(Schema.String),
+  projectReferences: Schema.optionalKey(OrchestrationV2CompactionReferences),
 });
 export type ContextCompactionCheckpoint = typeof ContextCompactionCheckpoint.Type;
 
 export interface ContextCompactionSource {
+  readonly projectId?: ProjectId;
   readonly threadId: ThreadId;
   readonly provider: string | null;
   readonly runtimeSessionId: RuntimeSessionId | null;
@@ -79,6 +83,10 @@ function selectionState(previousCheckpoint: string, excerpts: ReadonlyArray<stri
 }
 
 interface ContextCompactionDependencies {
+  readonly captureReferences?: (
+    source: ContextCompactionSource,
+    summary: string,
+  ) => Effect.Effect<OrchestrationV2CompactionReferences | undefined>;
   readonly load: (
     threadId: ThreadId,
   ) => Effect.Effect<ContextCompactionSource | undefined, ContextCompactionError>;
@@ -306,6 +314,9 @@ export const makeContextCompactionEngine = Effect.fn("ContextCompaction.make")(f
       });
       summary = result.summary;
     }
+    const projectReferences = dependencies.captureReferences
+      ? yield* dependencies.captureReferences(source, summary)
+      : undefined;
     const checkpoint = yield* validateCheckpoint({
       version: 1,
       prefixMessageCount: count,
@@ -315,6 +326,7 @@ export const makeContextCompactionEngine = Effect.fn("ContextCompaction.make")(f
       agentModelSelection: source.agentModelSelection,
       cwd: source.cwd,
       sourceRuntimeSessionId: source.runtimeSessionId,
+      ...(projectReferences ? { projectReferences } : {}),
     });
     const currentConfig = yield* dependencies.configuration;
     const current = yield* dependencies.load(threadId);

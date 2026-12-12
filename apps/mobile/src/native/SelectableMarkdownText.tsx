@@ -1,3 +1,4 @@
+import { AGENT_APP_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
 import { Fragment, isValidElement, useMemo, useState, type ReactNode } from "react";
 import { markdownActionBlocks, markdownFragmentTaskPress } from "./markdownActionBlocks";
 import { MarkdownTableActions, MarkdownTerminalAction } from "./MarkdownBlockActions";
@@ -115,6 +116,7 @@ export function SelectableMarkdownText({
       <MobileEnrichedMarkdownText {...fragment} />
     );
   const parts: ReactNode[] = [];
+  const apps: ReactNode[] = [];
   let offset = 0;
   for (const { block, replacement } of actions) {
     if (block.start > offset)
@@ -132,7 +134,13 @@ export function SelectableMarkdownText({
           {renderFragment(block.start, block.end, fragment)}
         </MarkdownTerminalAction>
       );
-    parts.push(<Fragment key={`block:${block.start}`}>{rendered}</Fragment>);
+    const target =
+      block.kind === "code" &&
+      block.request.language === AGENT_APP_FENCE_LANGUAGE &&
+      isValidElement(replacement)
+        ? apps
+        : parts;
+    target.push(<Fragment key={`block:${block.start}`}>{rendered}</Fragment>);
     offset = block.end;
   }
   if (offset === 0)
@@ -144,6 +152,7 @@ export function SelectableMarkdownText({
   return (
     <>
       {parts}
+      {apps}
       {citation ? (
         <AssistantCitationSheet citation={citation} onClose={() => setCitation(null)} />
       ) : null}

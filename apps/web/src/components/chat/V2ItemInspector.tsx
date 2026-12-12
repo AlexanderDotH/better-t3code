@@ -39,6 +39,7 @@ import { FileSearchResults } from "./FileSearchResults";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
 import { resolveExternalWebLinkHref } from "./externalLinkContextMenu";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+import { ToolCallPanel } from "./ToolCallPanel";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import type { TurnItemSource } from "./timelineRowContext";
 import {
@@ -48,6 +49,7 @@ import {
 } from "./V2ItemInspector.logic";
 
 interface V2ItemInspectorProps {
+  readonly better?: boolean | undefined;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly environmentId: EnvironmentId;
   readonly cwd?: string | undefined;
@@ -329,6 +331,7 @@ function WebSearchResultLink(props: {
 
 function ToolCallBody(
   props: ToolOutputState & {
+    readonly better?: boolean | undefined;
     readonly command?: string;
     readonly args?: unknown;
     readonly tool?: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
@@ -337,30 +340,66 @@ function ToolCallBody(
     readonly outputSlot?: ReactNode;
   },
 ) {
-  const call = toolCallLines({ command: props.command, args: props.args });
+  const call = toolCallLines({ command: props.command, args: props.args, pretty: props.better });
+  const args = call.args ? (
+    <div
+      className={
+        props.better
+          ? "grid grid-cols-[fit-content(32%)_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1"
+          : "text-foreground/85"
+      }
+    >
+      {call.args.map((argument) => {
+        const { key, text, inlineJson } = argument;
+        const language = toolArgumentLanguage(argument, props.tool);
+        return (
+          <div key={key} className={props.better ? "contents" : undefined}>
+            <span className="text-muted-foreground">{key} </span>
+            {language ? (
+              <StructuredValue
+                value={text}
+                language={language}
+                inline={props.better || inlineJson}
+              />
+            ) : (
+              <span className="min-w-0">{text}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  ) : call.argsText ? (
+    <StructuredValue value={call.argsText} highlightJson inline={props.better === true} />
+  ) : null;
+  if (props.better) {
+    const hasOutput =
+      props.outputSlot ||
+      props.output ||
+      props.images.length ||
+      props.pending ||
+      props.error ||
+      props.empty;
+    return (
+      <ToolCallPanel
+        command={call.command ? props.command : undefined}
+        args={args}
+        exitCode={props.exitCode}
+        output={
+          hasOutput ? (
+            <>
+              <ToolOutputImages {...props} />
+              {props.outputSlot ?? <ToolOutput {...props} />}
+            </>
+          ) : null
+        }
+      />
+    );
+  }
   return (
     <div className={cn("space-y-1.5", monoClassName)}>
       <ToolOutputImages {...props} />
       {call.command ? <ShellCommandBlock command={call.command} /> : null}
-      {call.args ? (
-        <div className="text-foreground/85">
-          {call.args.map((argument) => {
-            const { key, text, inlineJson } = argument;
-            const language = toolArgumentLanguage(argument, props.tool);
-            return (
-              <div key={key}>
-                <span className="text-muted-foreground">{key} </span>
-                {language ? (
-                  <StructuredValue value={text} language={language} inline={inlineJson} />
-                ) : (
-                  text
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ) : null}
-      {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
+      {args}
       {props.outputSlot ?? <ToolOutput {...props} />}
       {props.exitCode !== undefined && props.exitCode !== 0 ? (
         <div className="text-destructive">
@@ -420,6 +459,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
 
       {item.type === "command_execution" ? (
         <ToolCallBody
+          better={props.better}
           command={item.input}
           exitCode={item.exitCode}
           {...outputState}
@@ -539,6 +579,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
 
       {item.type === "dynamic_tool" ? (
         <ToolCallBody
+          better={props.better}
           tool={item}
           args={item.input}
           {...outputState}

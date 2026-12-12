@@ -10,13 +10,21 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import { redactKnowledgeGraphEvidenceExcerpt } from "../extraction/KnowledgeGraphSecretRedaction.ts";
 import type * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 import type * as KnowledgeGraphRepository from "../persistence/KnowledgeGraphRepository.ts";
 import type * as KnowledgeGraphEventHub from "./KnowledgeGraphEventHub.ts";
 import type * as KnowledgeGraphScopeCatalog from "./KnowledgeGraphScopeCatalog.ts";
-import { graphError, type KnowledgeGraphRuntime } from "./KnowledgeGraphRuntimeService.ts";
+import { localGraphRequest, localGraphResponse } from "./LightweightGraphQuery.ts";
+import {
+  graphError,
+  type KnowledgeGraphRuntime,
+  type ProjectGraphProjection,
+} from "./KnowledgeGraphRuntimeService.ts";
 
 export interface KnowledgeGraphRuntimeQueryDependencies {
+  readonly projection?: ProjectGraphProjection["Service"];
+  readonly scopeChanges?: Stream.Stream<string>;
   readonly repository: KnowledgeGraphRepository.KnowledgeGraphRepository["Service"];
   readonly catalog: KnowledgeGraphScopeCatalog.KnowledgeGraphScopeCatalog["Service"];
   readonly eventHub: KnowledgeGraphEventHub.KnowledgeGraphEventHub["Service"];
@@ -27,6 +35,7 @@ export interface KnowledgeGraphRuntimeQueryDependencies {
   readonly requireEnabled: (
     operation: string,
     scopeId?: KnowledgeGraphScopeId,
+    scope?: KnowledgeGraphScopeV1,
   ) => Effect.Effect<void, KnowledgeGraphOperationError>;
 }
 
@@ -51,7 +60,33 @@ export function makeKnowledgeGraphRuntimeQueries(
     "KnowledgeGraphRuntime.subscribe",
   )(function* (input) {
     const scope = yield* dependencies.resolveScope(input.scope);
-    yield* dependencies.requireEnabled("subscribe", scope.scopeId);
+    const projection = dependencies.projection;
+    const full = projection ? yield* projection.snapshot(scope) : undefined;
+    if (full && projection) {
+      const subscriptions = dependencies.scopeChanges ?? Stream.never;
+      let revision = full.revision;
+      const changes = subscriptions.pipe(
+        Stream.filter((scopeId) => scopeId === scope.scopeId),
+        Stream.mapEffect(() =>
+          projection.snapshot(scope).pipe(Effect.orElseSucceed(() => undefined)),
+        ),
+        Stream.map((next): KnowledgeGraphStreamEvent => {
+          if (!next)
+            return {
+              version: 1,
+              type: "invalidate",
+              scopeId: scope.scopeId,
+              reason: "scope-changed",
+              expectedRevision: revision,
+              availableRevision: 0,
+            };
+          revision = next.revision;
+          return next;
+        }),
+      );
+      return Stream.concat(Stream.make(full), changes);
+    }
+    yield* dependencies.requireEnabled("subscribe", scope.scopeId, scope);
     yield* dependencies.repository
       .ensureScope(scope)
       .pipe(mapPersistenceError("subscribe", scope.scopeId));
@@ -99,14 +134,20 @@ export function makeKnowledgeGraphRuntimeQueries(
   const queryScope = Effect.fn("KnowledgeGraphRuntime.queryScope")(function* (
     scope: KnowledgeGraphScopeV1,
     query: KnowledgeGraphQueryBatchInput,
+    agent = false,
   ) {
-    yield* dependencies.requireEnabled("query", scope.scopeId);
+    const projected = dependencies.projection
+      ? yield* dependencies.projection.query(scope, query)
+      : undefined;
+    if (projected) return projected;
+    yield* dependencies.requireEnabled("query", scope.scopeId, scope);
     yield* dependencies.repository
       .ensureScope(scope)
       .pipe(mapPersistenceError("query", scope.scopeId));
-    return yield* dependencies.repository
-      .query({ scopeId: scope.scopeId, query })
+    const result = yield* dependencies.repository
+      .query({ scopeId: scope.scopeId, query: localGraphRequest(query) })
       .pipe(mapPersistenceError("query", scope.scopeId));
+    return yield* localGraphResponse(query, result, agent);
   });
 
   const query: KnowledgeGraphRuntime["Service"]["query"] = (input) =>
@@ -124,14 +165,18 @@ export function makeKnowledgeGraphRuntimeQueries(
           detail: "The authenticated thread does not resolve to a project scope.",
         }),
       ),
-      Effect.flatMap(({ scope }) => queryScope(scope, input.query)),
+      Effect.flatMap(({ scope }) => queryScope(scope, input.query, true)),
     );
 
   const nodeContent: KnowledgeGraphRuntime["Service"]["nodeContent"] = Effect.fn(
     "KnowledgeGraphRuntime.nodeContent",
   )(function* (input) {
     const scope = yield* dependencies.resolveScope(input.scope);
-    yield* dependencies.requireEnabled("node-content", scope.scopeId);
+    const projected = dependencies.projection
+      ? yield* dependencies.projection.nodeContent(scope, input.nodeId)
+      : undefined;
+    if (projected) return projected;
+    yield* dependencies.requireEnabled("node-content", scope.scopeId, scope);
     const bundle = yield* dependencies.repository
       .getNodeBundle({ scopeId: scope.scopeId, nodeId: input.nodeId })
       .pipe(mapPersistenceError("node-content", scope.scopeId));
@@ -168,13 +213,18 @@ export function makeKnowledgeGraphRuntimeQueries(
         .readFile({ cwd: scope.effectiveWorkspaceRoot, relativePath: source.path })
         .pipe(Effect.option);
       if (Option.isSome(file)) {
+        const redacted = redactKnowledgeGraphEvidenceExcerpt(file.value.contents);
+        const lines = source.startLine ? redacted.split("\n") : undefined;
+        const text =
+          lines && source.startLine
+            ? lines.slice(source.startLine - 1, source.endLine ?? source.startLine + 7).join("\n")
+            : redacted;
         excerpts = [
           {
             source,
-            excerpt: file.value.contents.slice(0, KNOWLEDGE_GRAPH_MAX_EVIDENCE_EXCERPT_LENGTH),
+            excerpt: text.slice(0, KNOWLEDGE_GRAPH_MAX_EVIDENCE_EXCERPT_LENGTH),
             truncated:
-              file.value.truncated ||
-              file.value.contents.length > KNOWLEDGE_GRAPH_MAX_EVIDENCE_EXCERPT_LENGTH,
+              file.value.truncated || text.length > KNOWLEDGE_GRAPH_MAX_EVIDENCE_EXCERPT_LENGTH,
             fingerprint: file.value.revision ?? `size:${file.value.byteLength}`,
           },
         ];

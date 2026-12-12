@@ -113,6 +113,16 @@ it.effect("rejects an unauthorized credential before projection or query access"
   }).pipe(Effect.provide(test.layer));
 });
 
+it.effect("uses graph evidence for task and impact and preserves a static-only request", () => {
+  const test = testLayer();
+  return Effect.gen(function* () {
+    yield* invokeProjectContext({ operation: "task", text: "Change branch without opening Git" });
+    yield* invokeProjectContext({ operation: "impact", entityId: "file:src/main.ts" });
+    yield* invokeProjectContext({ operation: "task", text: "Change branch", includeGraph: false });
+    expect(test.queries.map((request) => request.includeGraph)).toEqual([true, true, false]);
+  }).pipe(Effect.provide(test.layer));
+});
+
 it.effect("fails closed for a missing authenticated thread", () => {
   const test = testLayer({ missing: true });
   return Effect.gen(function* () {

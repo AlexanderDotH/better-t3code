@@ -6,7 +6,6 @@ import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { McpServerRows } from "./McpServerRows";
 import type { McpWorkspaceSummary } from "./mcpWorkspace.logic";
 
 export interface McpWorkspaceCardProps {
@@ -19,7 +18,6 @@ export interface McpWorkspaceCardProps {
   readonly expandButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly workbench?: ReactNode;
   readonly onExpand: () => void;
-  readonly onSignIn?: () => void;
 }
 
 export function McpWorkspaceCard({
@@ -27,7 +25,6 @@ export function McpWorkspaceCard({
   expanded,
   expansionBlocked,
   onExpand,
-  onSignIn,
   providerAccentColor,
   providerDisplayName,
   providerDriver,
@@ -48,68 +45,55 @@ export function McpWorkspaceCard({
           : translate("settings.mcp.workspace.overview")
       }
     >
-      <div
+      <header
         className="mcp-workspace-card__content"
         data-workspace-card-compact-content="true"
         hidden={expanded}
       >
-        <header className="mcp-workspace-card__header">
-          <div className="mcp-workspace-card__provider">
-            {providerDriver ? (
-              <ProviderInstanceIcon
-                accentColor={providerAccentColor}
-                displayName={providerDisplayName}
-                driverKind={providerDriver}
-                className="size-5"
-                iconClassName="size-4"
-                showBadge
-              />
-            ) : (
-              <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            <div className="min-w-0">
-              <strong className="block truncate font-medium text-sm">{providerDisplayName}</strong>
-              <span className="block truncate text-muted-foreground text-2xs">
-                {summary.freshnessLabel}
-              </span>
-            </div>
+        {providerDriver ? (
+          <ProviderInstanceIcon
+            accentColor={providerAccentColor}
+            displayName={providerDisplayName}
+            driverKind={providerDriver}
+            className="size-5"
+            iconClassName="size-4"
+            showBadge
+          />
+        ) : (
+          <ServerIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        )}
+        <div className="mcp-workspace-card__summary">
+          <div className="min-w-0">
+            <strong className="block truncate font-medium text-sm">{providerDisplayName}</strong>
+            <span className="mcp-workspace-card__freshness truncate text-muted-foreground text-2xs">
+              {summary.freshnessLabel}
+            </span>
           </div>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  ref={expandButtonRef}
-                  type="button"
-                  className="mcp-workspace-card__expand"
-                  aria-label={translate("settings.mcp.workspace.expand")}
-                  disabled={expansionBlocked}
-                  onClick={onExpand}
-                />
-              }
-            >
-              <ArrowUpIcon aria-hidden />
-            </TooltipTrigger>
-            <TooltipPopup side="top">{translate("settings.mcp.workspace.expand")}</TooltipPopup>
-          </Tooltip>
-        </header>
-
-        <section
-          className="mcp-workspace-card__servers"
-          aria-label={translate("settings.mcp.workspace.serverStatus")}
-        >
-          {summary.rows.length > 0 ? (
-            <McpServerRows
-              providerDisplayName={providerDisplayName}
-              rows={summary.rows}
-              onSignIn={onSignIn}
-            />
-          ) : null}
-        </section>
-
-        <footer className="mcp-workspace-card__metrics">
-          <span data-mcp-workspace-state={summary.state}>{summary.statusLabel}</span>
-        </footer>
-      </div>
+          <span
+            className="truncate text-muted-foreground text-2xs"
+            data-mcp-workspace-state={summary.state}
+          >
+            {summary.statusLabel}
+          </span>
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                ref={expandButtonRef}
+                type="button"
+                className="mcp-workspace-card__expand"
+                aria-label={translate("settings.mcp.workspace.expand")}
+                disabled={expansionBlocked}
+                onClick={onExpand}
+              />
+            }
+          >
+            <ArrowUpIcon aria-hidden />
+          </TooltipTrigger>
+          <TooltipPopup side="top">{translate("settings.mcp.workspace.expand")}</TooltipPopup>
+        </Tooltip>
+      </header>
       {expanded ? workbench : null}
     </article>
   );

@@ -1853,6 +1853,29 @@ function makeKnowledgeKvStore(
       });
       return undefined;
     });
+  const setPublishedPaused = (revision: number, paused: boolean) =>
+    run("update published state", async () => {
+      writable();
+      const now = await nowMillis();
+      await writeMetadata(async (transaction) => {
+        const state = await getState(transaction);
+        if (
+          state.revision !== revision ||
+          state.activeRevision !== null ||
+          state.publishedRevision !== revision
+        )
+          fail(
+            "revision-conflict",
+            "The published revision changed before it could be paused or resumed.",
+          );
+        await transaction.put(META_KEY, {
+          ...state,
+          status: paused ? "paused" : "completed",
+          updatedAt: now,
+        });
+      });
+      return undefined;
+    });
   const pauseGeneration = (revision: number) => stopGeneration(revision, "paused");
   const cancelGeneration = (revision: number) => stopGeneration(revision, "cancelled");
   const resumeGeneration = (input: KnowledgeWriteGuard) =>
@@ -2062,6 +2085,7 @@ function makeKnowledgeKvStore(
     invalidateFiles,
     refreshModuleDependencies,
     publishGeneration,
+    setPublishedPaused,
     pauseGeneration,
     cancelGeneration,
     resumeGeneration,

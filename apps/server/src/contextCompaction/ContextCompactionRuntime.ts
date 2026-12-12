@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import { messagesSinceContextBoundary } from "../orchestration-v2/contextBoundary.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -29,6 +30,9 @@ import {
   resolveContextCompactionModel,
 } from "./contextCompactionPolicy.ts";
 import { forkParked } from "../serverActivation.ts";
+import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
+import { ProjectIndexingRuntime } from "../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
+import { captureProjectReferences } from "./ProjectCheckpointReferences.ts";
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -38,6 +42,8 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettingsService;
     const text = yield* TextGeneration;
     const decisions = yield* DecisionGeneration;
+    const query = Option.getOrUndefined(yield* Effect.serviceOption(ProjectContextQuery));
+    const index = Option.getOrUndefined(yield* Effect.serviceOption(ProjectIndexingRuntime));
     const crypto = yield* SecureRandom.SecureRandom;
     const failure = (cause: unknown) =>
       new ContextCompactionError({
@@ -79,12 +85,25 @@ export const layer = Layer.effectDiscard(
       const project = yield* projects.get(thread.projectId);
       const cwd = thread.worktreePath ?? Option.getOrNull(project)?.workspaceRoot;
       if (!cwd) return undefined;
-      const usage = projection.providerTurns
-        .flatMap((turn) => (turn.tokenUsage ? [turn.tokenUsage] : []))
-        .at(-1);
+      const usage = projection.providerTurns.findLast(
+        (turn) =>
+          turn.providerThreadId === thread.activeProviderThreadId && turn.tokenUsage !== undefined,
+      )?.tokenUsage;
+      const freshRuns = projection.runs.filter((run) => run.freshContext);
+      const messages =
+        freshRuns.length === 0
+          ? projection.messages
+          : messagesSinceContextBoundary({
+              ...projection,
+              ...(yield* orchestration.getThreadRecords(threadId, ["turnItems"], {
+                turnItemTypes: ["user_message"],
+                turnItemRunIds: freshRuns.map((run) => run.id),
+              })),
+            });
       const saved = thread.contextCompaction;
       return {
         threadId,
+        projectId: thread.projectId,
         provider: provider?.driver ?? null,
         runtimeSessionId: provider?.providerSessionId
           ? RuntimeSessionId.make(provider.providerSessionId)
@@ -94,7 +113,7 @@ export const layer = Layer.effectDiscard(
         ),
         agentModelSelection: thread.modelSelection,
         cwd,
-        messages: projection.messages.map((message) => ({
+        messages: messages.map((message) => ({
           id: message.id,
           role: message.role,
           text: message.text,
@@ -146,6 +165,7 @@ export const layer = Layer.effectDiscard(
     const engine = yield* makeContextCompactionEngine({
       load,
       configuration,
+      ...(query && index ? { captureReferences: captureProjectReferences(query, index) } : {}),
       summarize: (input) => text.summarizeContext(input).pipe(Effect.mapError(failure)),
       decide: (input) => decisions.decide(input).pipe(Effect.mapError(failure)),
       publish: Effect.fn("ContextCompactionRuntime.publish")(
@@ -197,13 +217,19 @@ export const layer = Layer.effectDiscard(
             return engine.forget(stored.event.threadId);
           }
           knownThreads.add(stored.event.threadId);
-          return stored.event.type === "provider-turn.updated" && stored.event.payload.tokenUsage
-            ? engine.observe(stored.event.threadId, stored.event.payload.tokenUsage)
-            : stored.event.type === "thread.metadata-updated" &&
-                (stored.event.payload.pendingHistoryEdit !== undefined ||
-                  stored.event.payload.contextCompaction?.state === "applied")
-              ? engine.forget(stored.event.threadId)
-              : Effect.void;
+          const event = stored.event;
+          if (event.type === "provider-turn.updated" && event.payload.tokenUsage)
+            return engine.observe(event.threadId, event.payload.tokenUsage);
+          if (
+            event.type === "thread.model-selection-updated" ||
+            event.type === "thread.provider-switched" ||
+            (event.type === "run.created" && event.payload.freshContext) ||
+            (event.type === "thread.metadata-updated" &&
+              (event.payload.pendingHistoryEdit !== undefined ||
+                event.payload.contextCompaction?.state === "applied"))
+          )
+            return engine.forget(event.threadId);
+          return Effect.void;
         }),
       ),
     );

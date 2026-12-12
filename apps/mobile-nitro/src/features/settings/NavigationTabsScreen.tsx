@@ -26,6 +26,7 @@ export const NAVIGATION_TAB_ICONS: Readonly<Record<NavigationTab, string>> = {
   threads: "text.bubble",
   pullRequests: "arrow.triangle.branch",
   usage: "chart.bar.xaxis",
+  extensions: "cube",
   issues: "smallcircle.filled.circle",
 };
 

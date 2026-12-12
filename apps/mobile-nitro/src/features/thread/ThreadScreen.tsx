@@ -46,6 +46,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
   isProviderNativeSubagentThread,
   type RunId,
   type ScopedThreadRef,
@@ -120,6 +121,8 @@ import { BrowserPreviewScreen, useOpenBrowserPreview } from "../browser/BrowserP
 import { LocalPreviewScreen } from "../browser/LocalPreviewScreen.tsx";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat.tsx";
 import { DevicePreviewScreen } from "../devices/DevicePreviewScreen.tsx";
+import { ThreadExtensionChips } from "../extensions/ThreadExtensions.tsx";
+import { useExtensionAccess } from "../../state/extensions.ts";
 import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
@@ -616,6 +619,26 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
+  const extensions = useExtensionAccess(environmentId);
+  const canReadKnowledge = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
+  const supportsKnowledge = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => (config?.environment.capabilities.projectIndexingVersion ?? 0) >= 4,
+  );
+  const showKnowledge =
+    supportsKnowledge &&
+    canReadKnowledge &&
+    shell !== null &&
+    !shell.linkOrigin &&
+    inspectorPreview === undefined &&
+    !isProviderSubagent;
+  const showExtensions =
+    extensions.supported &&
+    extensions.allowed &&
+    shell !== null &&
+    !shell.linkOrigin &&
+    inspectorPreview === undefined &&
+    !isProviderSubagent;
   const canShareWithGuest = useCanShareWithGuest(environmentId);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
@@ -963,6 +986,18 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   // apps/mobile shows these beside its floating working control; here they are header buttons.
   const headerActions = [
+    ...(showKnowledge
+      ? [
+          {
+            id: "project-knowledge",
+            title: m(msg("Knowledge graph")),
+            systemImage: "point.3.connected.trianglepath.dotted",
+          },
+        ]
+      : []),
+    ...(showExtensions
+      ? [{ id: "extensions", title: m(msg("Extensions")), systemImage: "cube" }]
+      : []),
     ...(inspectorPreview === undefined
       ? []
       : [
@@ -1442,7 +1477,14 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   actions: {
                     items: headerActions,
                     onSelect: (id) => {
-                      if (id === "maximize") {
+                      if (id === "project-knowledge" && showKnowledge) {
+                        navigation.push("ProjectKnowledge", {
+                          ...threadRef,
+                          projectId: shell.projectId,
+                        });
+                      } else if (id === "extensions") {
+                        navigation.push("ThreadExtensions", threadRef);
+                      } else if (id === "maximize") {
                         inspectorPreview?.onMaximize();
                       } else if (id === "host-pressure" && hostPressure !== null) {
                         showThreadHostPressureNote(hostPressure);
@@ -1467,6 +1509,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                   },
                 })}
           />
+          {showExtensions ? (
+            <ThreadExtensionChips threadRef={threadRef} slot="chat.header" />
+          ) : null}
           {timeline}
           {items.length === 0 &&
           !preparingWorktree &&
@@ -1562,6 +1607,9 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                     />
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />
+                  {showExtensions ? (
+                    <ThreadExtensionChips threadRef={threadRef} slot="chat.composer" />
+                  ) : null}
                   <ThreadGuestShareBar threadRef={threadRef} canOperateThread={canOperate} />
                   <ThreadSideChatsRow environmentId={environmentId} threadId={threadId} />
                   <BackgroundWorkLine threadRef={threadRef} canOperate={canOperate} />

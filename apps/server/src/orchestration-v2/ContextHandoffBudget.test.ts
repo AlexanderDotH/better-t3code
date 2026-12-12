@@ -189,6 +189,18 @@ describe("handoff budget", () => {
     assert.isAtMost(historyCost(selected.messages, selected.context), 3_000);
   });
 
+  it("keeps the compaction summary when recent responses fill the handoff", () => {
+    const summary = message("context-summary:abc", "assistant", "s".repeat(900));
+    const request = message("recent", "user", "Continue");
+    const selected = selectHistory({
+      messages: [summary, request, message("output", "assistant", "x".repeat(1800))],
+      coverage: "Compacted history",
+      budget: 3000,
+    });
+    assert.deepEqual(selected.messages, [summary, request]);
+    assert.isAtMost(historyCost(selected.messages, selected.context), 3000);
+  });
+
   describe("verbose command output at the default budget", () => {
     const item = (id: string, run: number) => ({
       id: TurnItemId.make(id),

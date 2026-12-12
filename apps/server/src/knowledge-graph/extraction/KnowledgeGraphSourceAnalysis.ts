@@ -17,6 +17,9 @@ const SOURCE_EXTENSIONS = [
   ".rs",
   ".java",
   ".kt",
+  ".cs",
+  ".razor",
+  ".cshtml",
   ".kts",
   ".swift",
 ] as const;
@@ -48,6 +51,8 @@ export function knowledgeGraphLanguageForPath(path: string): string | undefined 
     ".cc": "C++",
     ".cpp": "C++",
     ".cs": "C#",
+    ".razor": "Razor",
+    ".cshtml": "Razor",
     ".go": "Go",
     ".java": "Java",
     ".js": "JavaScript",
@@ -95,9 +100,12 @@ export function extractKnowledgeGraphSymbols(
         ? [/^\s*(?:func|type)\s+(?:\([^)]*\)\s*)?([A-Za-z_][\w]*)/u]
         : language === "Rust"
           ? [/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:fn|struct|enum|trait|type|mod)\s+([A-Za-z_][\w]*)/u]
-          : language === "Java" || language === "Kotlin"
+          : language === "Java" ||
+              language === "Kotlin" ||
+              language === "C#" ||
+              language === "Razor"
             ? [
-                /^\s*(?:(?:public|private|protected|internal|open|abstract|final|sealed|data|static)\s+)*(?:class|interface|enum|record|object|fun)\s+([A-Za-z_$][\w$]*)/u,
+                /^\s*(?:(?:public|private|protected|internal|open|abstract|final|sealed|data|static|partial|readonly)\s+)*(?:class|interface|enum|record|struct|object|fun)\s+([A-Za-z_$][\w$]*)/u,
               ]
             : [
                 /^\s*(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:function|class|interface|type|enum|const)\s+([A-Za-z_$][\w$]*)/u,

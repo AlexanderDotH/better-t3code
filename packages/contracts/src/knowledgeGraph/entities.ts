@@ -1,3 +1,7 @@
+import {
+  ProjectIntelligenceRelation,
+  ProjectIntelligenceNode,
+} from "../projectIndexing/intelligence.ts";
 import * as Schema from "effect/Schema";
 
 import {
@@ -81,6 +85,10 @@ export const KnowledgeGraphNodeV1 = Schema.Struct({
   confidence: KnowledgeGraphConfidenceSchema,
   evidenceIds: KnowledgeGraphEntityEvidenceIds,
   nodeRevision: NonNegativeInt,
+  reason: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+  category: Schema.optionalKey(KnowledgeGraphLabelSchema),
+  origin: Schema.optionalKey(ProjectIntelligenceNode.fields.provenance),
+  freshness: Schema.optionalKey(ProjectIntelligenceNode.fields.freshness),
 });
 export type KnowledgeGraphNodeV1 = typeof KnowledgeGraphNodeV1.Type;
 
@@ -111,6 +119,9 @@ export const KnowledgeGraphEdgeV1 = Schema.Struct({
   confidence: KnowledgeGraphConfidenceSchema,
   evidenceIds: KnowledgeGraphEntityEvidenceIds,
   edgeRevision: NonNegativeInt,
+  relation: Schema.optionalKey(ProjectIntelligenceRelation),
+  origin: Schema.optionalKey(ProjectIntelligenceNode.fields.provenance),
+  freshness: Schema.optionalKey(ProjectIntelligenceNode.fields.freshness),
 });
 export type KnowledgeGraphEdgeV1 = typeof KnowledgeGraphEdgeV1.Type;
 

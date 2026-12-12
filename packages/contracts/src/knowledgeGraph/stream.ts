@@ -1,3 +1,4 @@
+import { PROJECT_INTELLIGENCE_OPERATIONS } from "../projectIndexing/intelligence.ts";
 import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
@@ -186,7 +187,25 @@ export const KnowledgeGraphPathQuery = Schema.Struct({
   maxDepth: Schema.optionalKey(PositiveInt.check(Schema.isLessThanOrEqualTo(8))),
 });
 
+const intelligenceTypes = ["task", "impact", ...PROJECT_INTELLIGENCE_OPERATIONS] as const;
+export const KnowledgeGraphIntelligenceQuery = Schema.Struct({
+  id: KnowledgeGraphQueryId,
+  type: Schema.Literals(intelligenceTypes),
+  nodeId: Schema.optionalKey(KnowledgeGraphNodeId),
+  targetNodeId: Schema.optionalKey(KnowledgeGraphNodeId),
+  text: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8000))),
+  gitRef: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isMaxLength(512), Schema.isPattern(/^(?!-)[^\s\p{Cc}]+$/u)),
+  ),
+  limit: Schema.optionalKey(KnowledgeGraphQueryLimitSchema),
+  maxTokens: Schema.optionalKey(
+    PositiveInt.check(Schema.isBetween({ minimum: 1024, maximum: 24000 })),
+  ),
+  cursor: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8192))),
+});
+export type KnowledgeGraphIntelligenceQuery = typeof KnowledgeGraphIntelligenceQuery.Type;
 export const KnowledgeGraphQueryOperation = Schema.Union([
+  KnowledgeGraphIntelligenceQuery,
   KnowledgeGraphOverviewQuery,
   KnowledgeGraphSearchQuery,
   KnowledgeGraphNodeQuery,
@@ -212,7 +231,11 @@ export type KnowledgeGraphQueryInput = typeof KnowledgeGraphQueryInput.Type;
 
 export const KnowledgeGraphQueryOperationResultV1 = Schema.Struct({
   id: KnowledgeGraphQueryId,
-  type: Schema.Literals(["overview", "search", "node", "neighbors", "path"]),
+  type: Schema.Literals(["overview", "search", "node", "neighbors", "path", ...intelligenceTypes]),
+  nextCursor: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(8192))),
+  gaps: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(512))).check(Schema.isMaxLength(16)),
+  ),
   nodes: Schema.Array(KnowledgeGraphNodeV1).check(
     Schema.isMaxLength(KNOWLEDGE_GRAPH_MAX_QUERY_RESULT_NODES),
   ),

@@ -20,6 +20,7 @@ vi.mock(
 it.each([
   ["/settings/better-t3", "general", ""],
   ["/settings/better-t3?category=chat", "chat", ""],
+  ["/settings/better-t3#better-t3-sidebar-icons", "sidebar", "better-t3-sidebar-icons"],
   ["/settings/better-t3#agent.fetchModel", "agents", "agent.fetchModel"],
   ["/settings/better-t3?category=chat#voice-cleanup-model", "voice", "voice-cleanup-model"],
 ])("opens %s on the %s page and keeps its deep link", async (entry, category, hash) => {

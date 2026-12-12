@@ -81,10 +81,24 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
-    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER].map((provider) => ({
+      ...provider,
+      usageLimits: {
+        checkedAt: provider.checkedAt,
+        windows: [
+          {
+            id: "primary",
+            kind: "session",
+            label: "Session",
+            usedPercent: provider.driver === "codex" ? 25 : 55,
+          },
+        ],
+      },
+    })),
   });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    composerUsageLimitsVisible: true,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const router = getRouter(
@@ -98,6 +112,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await expect.element(page.getByText(`Answer 2 for ${thread.id}.`)).toBeVisible();
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "Session: 45% left" })).toBeInTheDocument();
 
   await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
   // The picker lists only the active provider's models until you search.
@@ -105,6 +120,7 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
+  await expect.element(page.getByRole("img", { name: "Session: 75% left" })).toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
   await userEvent.keyboard("{Escape}");
 

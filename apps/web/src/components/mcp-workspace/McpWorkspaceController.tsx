@@ -509,10 +509,6 @@ function McpWorkspaceControllerView(props: McpWorkspaceCardControllerProps) {
         ? {}
         : { providerAccentColor: selectedProvider?.accentColor ?? props.providerAccentColor })}
       onExpand={() => props.onExpandedChange(true)}
-      onSignIn={() => {
-        setActiveSection("runtime");
-        props.onExpandedChange(true);
-      }}
       workbench={
         <WorkspaceCardDrawerShell
           activeTab={activeSection}

@@ -1,3 +1,4 @@
+import { projectIntelligenceSettingsFields } from "./intelligence.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -18,6 +19,7 @@ import {
 import { ProjectIndexCoverageV1, ProjectIndexGapV1 } from "./knowledge.ts";
 
 export const ProjectIndexSettings = Schema.Struct({
+  ...projectIntelligenceSettingsFields,
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   autoRefresh: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   reviewEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -52,6 +54,7 @@ export const DEFAULT_PROJECT_INDEX_SETTINGS: ProjectIndexSettings = {
 };
 
 export const ProjectIndexSettingsPatch = Schema.Struct({
+  ...projectIntelligenceSettingsFields,
   enabled: Schema.optionalKey(Schema.Boolean),
   autoRefresh: Schema.optionalKey(Schema.Boolean),
   reviewEnabled: Schema.optionalKey(Schema.Boolean),

@@ -246,6 +246,8 @@ it("finishes a dictation and its queued send after the chat was left", async () 
     await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
     await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
     expect(transport).toBeDefined();
+    await act(() => transport!.onAudioLevel?.(0.75));
+    await expect.element(page.getByRole("meter")).toHaveAttribute("aria-valuenow", "75");
     await openSecond();
     await act(() => transport!.onTranscript({ text: liveText }));
     expect(readDraft(second.id)).toBe("");

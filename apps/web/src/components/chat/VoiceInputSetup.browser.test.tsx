@@ -3,6 +3,7 @@ import { page } from "vite-plus/test/browser";
 
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { act, render } from "../../../test/render";
+import { MicrophonePicker } from "./MicrophonePicker";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 
 function wizard(open: boolean) {
@@ -105,3 +106,54 @@ it.each([
     await expect.element(unplugged).not.toBeInTheDocument();
   },
 );
+
+it("shares the Better T3 microphone preference with setup and supports system default", async () => {
+  const previous = getClientSettings();
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => __setClientSettingsForTests(previous));
+  __setClientSettingsForTests({ ...previous, voiceMicrophone: "", voiceMicrophones: [] });
+  using _inputs = vi.spyOn(navigator.mediaDevices, "enumerateDevices").mockResolvedValue(
+    [
+      ["default", "Default MacBook"],
+      ["mac", "MacBook Microphone"],
+      ["usb", "USB microphone"],
+    ].map(([deviceId, label]) => ({ deviceId, label, kind: "audioinput" }) as MediaDeviceInfo),
+  );
+  await using screen = await render(<MicrophonePicker assemblyAi />);
+  const picker = page.getByRole("combobox", { name: "Microphone" });
+  await expect.element(picker).toHaveTextContent("MacBook Microphone");
+  await picker.click();
+  await page.getByRole("option", { name: "USB microphone" }).click();
+  expect(getClientSettings().voiceMicrophones[0]).toMatchObject({
+    kind: "device",
+    deviceId: "usb",
+  });
+  await screen.rerender(wizard(true));
+  await expect.element(picker).toHaveTextContent("USB microphone");
+  await picker.click();
+  await page.getByRole("option", { name: "System default" }).click();
+  expect(getClientSettings().voiceMicrophones[0]).toEqual({ kind: "default" });
+});
+
+it("only opens a permission stream on request and releases it after discovering inputs", async () => {
+  const stop = vi.fn();
+  const media = navigator.mediaDevices;
+  using capture = vi.spyOn(media, "getUserMedia").mockResolvedValue({
+    getTracks: () => [{ stop }],
+  } as unknown as MediaStream);
+  using _list = vi
+    .spyOn(media, "enumerateDevices")
+    .mockResolvedValueOnce([{ kind: "audioinput", deviceId: "", label: "" } as MediaDeviceInfo])
+    .mockResolvedValue([
+      { kind: "audioinput", deviceId: "studio", label: "Studio" } as MediaDeviceInfo,
+    ]);
+  await using screen = await render(<MicrophonePicker assemblyAi />);
+  const allow = screen.getByRole("button", { name: "Allow microphone access" });
+  await expect.element(allow).toBeVisible();
+  expect(capture).not.toHaveBeenCalled();
+  await allow.click();
+  await expect.element(allow).not.toBeInTheDocument();
+  expect(stop).toHaveBeenCalledOnce();
+  await screen.getByRole("combobox", { name: "Microphone" }).click();
+  await expect.element(page.getByRole("option", { name: "Studio" })).toBeVisible();
+});

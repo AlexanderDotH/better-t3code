@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 
 import * as Effect from "effect/Effect";
+import { isExcludedProjectPath } from "../../projectIndexing/runtime/ProjectIndexPathSettings.ts";
 
 import {
   buildDeterministicKnowledgeGraph,
@@ -43,6 +44,7 @@ function compareText(left: string, right: string): number {
 async function scanEligiblePaths(
   workspaceRoot: string,
   maxEligibleFiles: number,
+  settings: ExtractKnowledgeGraphInventoryInput,
 ): Promise<ScanResult> {
   const pendingDirectories: PendingDirectory[] = [
     { absolutePath: workspaceRoot, relativePath: "" },
@@ -68,6 +70,7 @@ async function scanEligiblePaths(
           ? entry.name
           : NodePath.posix.join(directory.relativePath, entry.name)
       ).replaceAll("\\", "/");
+      if (isExcludedProjectPath(relativePath, settings)) continue;
       if (entry.isDirectory()) {
         if (
           isIgnoredKnowledgeGraphDirectory(entry.name) ||
@@ -187,7 +190,7 @@ export const extractKnowledgeGraphInventoryInProcess = Effect.fn(
   }
   const { maxEligibleFiles, maxNodes } = resolveKnowledgeGraphInventoryBounds(input);
   const scanResult = yield* Effect.tryPromise({
-    try: () => scanEligiblePaths(canonicalWorkspaceRoot, maxEligibleFiles),
+    try: () => scanEligiblePaths(canonicalWorkspaceRoot, maxEligibleFiles, input),
     catch: (cause) =>
       new KnowledgeGraphInventoryError({
         operation: "scan",

@@ -587,7 +587,20 @@ import {
   AgentAppStartAgentResult,
   AgentAppAgentStatusInput,
   AgentAppAgentStatusResult,
+  AgentAppDataInfo,
+  AgentAppDeleteRecordInput,
+  AgentAppDeleteRecordResult,
+  AgentAppListRecordsInput,
+  AgentAppListRecordsResult,
+  AgentAppRecord,
+  AgentAppSaveRecordInput,
 } from "./agentApps.ts";
+import {
+  ExtensionsCommand,
+  ExtensionsError,
+  ExtensionsResult,
+  ExtensionsSnapshot,
+} from "./extensions.ts";
 import {
   DEEP_PLAN_WS_METHODS,
   DeepPlanError,
@@ -780,6 +793,8 @@ import {
 
 export const WS_METHODS = {
   deepPlanGetRun: DEEP_PLAN_WS_METHODS.getRun,
+  extensionsSubscribe: "extensions.subscribe",
+  extensionsCommand: "extensions.command",
   agentAppsSubscribe: AGENT_APPS_WS_METHODS.subscribe,
   agentAppsGet: AGENT_APPS_WS_METHODS.get,
   agentAppsSave: AGENT_APPS_WS_METHODS.save,
@@ -797,6 +812,11 @@ export const WS_METHODS = {
   agentAppsCancelAgent: AGENT_APPS_WS_METHODS.cancelAgent,
   agentAppsStartAgent: AGENT_APPS_WS_METHODS.startAgent,
   agentAppsAgentStatus: AGENT_APPS_WS_METHODS.agentStatus,
+  agentAppsListRecords: AGENT_APPS_WS_METHODS.listRecords,
+  agentAppsSaveRecord: AGENT_APPS_WS_METHODS.saveRecord,
+  agentAppsDeleteRecord: AGENT_APPS_WS_METHODS.deleteRecord,
+  agentAppsDataInfo: AGENT_APPS_WS_METHODS.dataInfo,
+  agentAppsClearData: AGENT_APPS_WS_METHODS.clearData,
   projectsList: "projects.list",
   projectsAdd: "projects.add",
   projectsRemove: "projects.remove",
@@ -3706,6 +3726,18 @@ const WsSubscribeResourceProtectionRpc = Rpc.make(WS_METHODS.subscribeResourcePr
   error: EnvironmentAuthorizationError,
   stream: true,
 });
+const extensionError = Schema.Union([ExtensionsError, EnvironmentAuthorizationError]);
+const WsExtensionsSubscribe = Rpc.make(WS_METHODS.extensionsSubscribe, {
+  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  success: ExtensionsSnapshot,
+  error: extensionError,
+  stream: true,
+});
+const WsExtensionsCommand = Rpc.make(WS_METHODS.extensionsCommand, {
+  payload: ExtensionsCommand,
+  success: ExtensionsResult,
+  error: extensionError,
+});
 const AgentAppRpcError = Schema.Union([AgentAppError, EnvironmentAuthorizationError]);
 const WsAgentAppsSubscribeRpc = Rpc.make(WS_METHODS.agentAppsSubscribe, {
   payload: Schema.Struct({}),
@@ -3785,6 +3817,30 @@ const WsAgentAppsStartAgentRpc = Rpc.make(WS_METHODS.agentAppsStartAgent, {
 const WsAgentAppsAgentStatusRpc = Rpc.make(WS_METHODS.agentAppsAgentStatus, {
   payload: AgentAppAgentStatusInput,
   success: AgentAppAgentStatusResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsListRecordsRpc = Rpc.make(WS_METHODS.agentAppsListRecords, {
+  payload: AgentAppListRecordsInput,
+  success: AgentAppListRecordsResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsSaveRecordRpc = Rpc.make(WS_METHODS.agentAppsSaveRecord, {
+  payload: AgentAppSaveRecordInput,
+  success: AgentAppRecord,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsDeleteRecordRpc = Rpc.make(WS_METHODS.agentAppsDeleteRecord, {
+  payload: AgentAppDeleteRecordInput,
+  success: AgentAppDeleteRecordResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsDataInfoRpc = Rpc.make(WS_METHODS.agentAppsDataInfo, {
+  payload: AgentAppIdInput,
+  success: AgentAppDataInfo,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsClearDataRpc = Rpc.make(WS_METHODS.agentAppsClearData, {
+  payload: AgentAppIdInput,
   error: AgentAppRpcError,
 });
 const DeepPlanRpcError = Schema.Union([DeepPlanError, EnvironmentAuthorizationError]);
@@ -3899,6 +3955,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsKnowledgeGraphCancelRpc,
   WsKnowledgeGraphPauseRpc,
   WsKnowledgeGraphClearRpc,
+  WsExtensionsSubscribe,
+  WsExtensionsCommand,
   WsAgentAppsSubscribeRpc,
   WsAgentAppsGetRpc,
   WsAgentAppsSaveRpc,
@@ -3916,6 +3974,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentAppsCancelAgentRpc,
   WsAgentAppsStartAgentRpc,
   WsAgentAppsAgentStatusRpc,
+  WsAgentAppsListRecordsRpc,
+  WsAgentAppsSaveRecordRpc,
+  WsAgentAppsDeleteRecordRpc,
+  WsAgentAppsDataInfoRpc,
+  WsAgentAppsClearDataRpc,
   WsSubscribeBackgroundPolicyRpc,
   WsSubscribeResourceProtectionRpc,
   WsDeepPlanGetRunRpc,

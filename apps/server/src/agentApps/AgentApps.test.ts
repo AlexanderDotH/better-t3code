@@ -5,9 +5,11 @@ import {
   AGENT_APP_FILE_MAX_BYTES,
   AGENT_APP_LARGE_FILE_MAX_BYTES,
   AGENT_APP_MAX_AGENT_STARTS_PER_HOUR,
+  AGENT_APP_RECORD_MAX_CHARS,
   AGENT_APP_RESPONSE_MAX_BYTES,
   type AgentAppAgentStatus,
   AgentAppId,
+  type AgentAppListRecordsInput,
   type AgentAppReadFileTextResult,
   type AgentAppSaveInput,
   ProjectId,
@@ -626,6 +628,61 @@ it.effect("starts agents only with approval, a project and within the limits", (
 );
 
 // Live: the routes check expiry on the real clock.
+it.effect(
+  "stores an app's records across restarts and forgets them with clearData or the app",
+  () =>
+    Effect.gen(function* () {
+      const { apps, directory, reopen } = yield* setup();
+      const fs = yield* FileSystem.FileSystem;
+      const app = yield* apps.save(appInput());
+      const other = yield* apps.save(appInput({ name: "Other" }));
+      const target = { id: app.id, collection: "notes" };
+      expect(yield* apps.listRecords(target)).toEqual([]);
+      expect(yield* apps.deleteRecord({ ...target, recordId: "a" })).toEqual({ deleted: false });
+
+      yield* apps.saveRecord({ ...target, recordId: "a", data: { title: "beta", done: false } });
+      const created = yield* apps.saveRecord({ ...target, data: { title: "Alpha", book: "Work" } });
+      // A partial save keeps the other fields, and the record's own columns stay out of its data.
+      const changed = yield* apps.saveRecord({
+        ...target,
+        recordId: "a",
+        data: { done: true, id: "x", createdAt: "x" },
+      });
+      expect(changed).toMatchObject({ id: "a", data: { title: "beta", done: true } });
+      expect(changed.data).not.toHaveProperty("id");
+
+      const reopened = yield* reopen;
+      yield* reopened.save(appInput({ id: app.id, name: "Weather 2" }));
+      const ids = (input: Partial<AgentAppListRecordsInput>) =>
+        reopened
+          .listRecords({ ...target, ...input })
+          .pipe(Effect.map((records) => records.map((record) => record.id)));
+      expect(yield* ids({})).toEqual(["a", created.id]);
+      expect(yield* ids({ orderBy: "title" })).toEqual([created.id, "a"]);
+      expect(yield* ids({ descending: true, limit: 1, offset: 1 })).toEqual(["a"]);
+      expect(yield* ids({ where: { done: true } })).toEqual(["a"]);
+      expect(yield* ids({ where: { book: null } })).toEqual(["a"]);
+      expect(yield* ids({ where: { id: created.id, book: "Work" } })).toEqual([created.id]);
+      expect(yield* reopened.listRecords({ id: other.id, collection: "notes" })).toEqual([]);
+
+      const large = yield* Effect.flip(
+        reopened.saveRecord({ ...target, data: { text: "x".repeat(AGENT_APP_RECORD_MAX_CHARS) } }),
+      );
+      expect(large._tag).toBe("AgentAppTooLargeError");
+      expect((yield* reopened.dataInfo(app.id)).collections).toEqual([{ name: "notes", count: 2 }]);
+      expect((yield* fs.stat(`${directory}/${app.id}/data.sqlite`)).mode & 0o077).toBe(0);
+
+      yield* reopened.clearData(app.id);
+      expect(yield* reopened.dataInfo(app.id)).toEqual({ collections: [], sizeBytes: 0 });
+      yield* reopened.saveRecord({ ...target, data: {} });
+      yield* reopened.delete(app.id);
+      expect((yield* Effect.flip(reopened.listRecords(target)))._tag).toBe("AgentAppNotFoundError");
+      expect((yield* Effect.flip(reopened.saveRecord({ ...target, data: {} })))._tag).toBe(
+        "AgentAppNotFoundError",
+      );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
 it.live("the HTTP routes upload and download with a signed URL and refuse anything else", () =>
   Effect.gen(function* () {
     const { apps } = yield* setup();

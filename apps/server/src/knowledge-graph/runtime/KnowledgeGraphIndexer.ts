@@ -16,12 +16,14 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import type { ProjectIndexPathSettings } from "../../projectIndexing/runtime/ProjectIndexPathSettings.ts";
 import { makeKnowledgeGraphInventory } from "../extraction/KnowledgeGraphInventory.ts";
 import * as KnowledgeGraphRepository from "../persistence/KnowledgeGraphRepository.ts";
 
 export interface KnowledgeGraphIndexerShape {
   readonly indexScope: (
     scope: KnowledgeGraphScopeV1,
+    settings?: ProjectIndexPathSettings,
   ) => Effect.Effect<
     Option.Option<KnowledgeGraphRepository.KnowledgeGraphRepositoryCommit>,
     KnowledgeGraphOperationError
@@ -182,6 +184,7 @@ const make = Effect.gen(function* () {
   const extractAndCommit = Effect.fn("KnowledgeGraphIndexer.indexScope")(function* (
     scope: KnowledgeGraphScopeV1,
     generation: number,
+    settings?: ProjectIndexPathSettings,
   ) {
     yield* repository.ensureScope(scope).pipe(
       Effect.mapError(() =>
@@ -255,6 +258,9 @@ const make = Effect.gen(function* () {
         scope,
         workspaceRoot: scope.effectiveWorkspaceRoot,
         seenGeneration: current.revision + 1,
+        ...(settings?.includeHistory === false ? { coChangeGroups: [] } : {}),
+        ...(settings?.excludedPaths ? { excludedPaths: settings.excludedPaths } : {}),
+        ...(settings?.excludedFileTypes ? { excludedFileTypes: settings.excludedFileTypes } : {}),
       })
       .pipe(
         Effect.mapError(() =>
@@ -454,11 +460,11 @@ const make = Effect.gen(function* () {
     return Option.some(committed);
   });
 
-  const indexScope: KnowledgeGraphIndexerShape["indexScope"] = (scope) =>
+  const indexScope: KnowledgeGraphIndexerShape["indexScope"] = (scope, settings) =>
     Effect.suspend(() => {
       const generation = ++nextGeneration;
       generations.set(scope.scopeId, generation);
-      return extractAndCommit(scope, generation).pipe(
+      return extractAndCommit(scope, generation, settings).pipe(
         Effect.ensuring(
           Effect.sync(() => {
             if (generations.get(scope.scopeId) === generation) generations.delete(scope.scopeId);

@@ -44,6 +44,7 @@ import {
   codexDefaultReasoningEffortOverride,
   resolveCodexAppServerArgs,
 } from "../../provider/CodexProvider.ts";
+import { writeCodexPersistentCatalog } from "../../provider/CodexPersistentMode.ts";
 import {
   codexRateLimitsToUpdate,
   mergeCodexRateLimits,
@@ -83,6 +84,7 @@ import {
   getModelSelectionStringOptionValue,
   modelSelectionsEqual,
   resolveCodexContextWindowTokens,
+  resolveCodexPersistentOverride,
 } from "@t3tools/shared/model";
 import { appendGeneratedImageEmbeds } from "@t3tools/shared/generatedImageMarkdown";
 import { parseSemver } from "@t3tools/shared/semver";
@@ -127,6 +129,7 @@ import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -1849,6 +1852,7 @@ export function codexThreadRuntimeParams(input: {
   readonly modelSelection?: ModelSelection;
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
+  readonly modelCatalogPath?: string | undefined;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1888,6 +1892,9 @@ export function codexThreadRuntimeParams(input: {
             model_auto_compact_token_limit_scope: "body_after_prefix",
             model_auto_compact_token_limit: Math.max(1, Math.floor(contextWindow * 0.8)),
           }),
+      ...(input.modelCatalogPath === undefined
+        ? {}
+        : { model_catalog_json: input.modelCatalogPath }),
       ...(memoryMode === "project" || memoryMode === "off"
         ? { "memories.use_memories": false, "memories.generate_memories": false }
         : {}),
@@ -2462,6 +2469,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
+  const path = yield* Path.Path;
   const continuationRequests = adapterOptions.continuationRequests;
   // Codex restarts a thread's MCP servers on each resume, and an idle thread or app-server
   // is released after minutes, so a server that keeps failing would repeat its notice.
@@ -2477,8 +2485,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
     }),
     planSelectionTransition: Effect.fn("CodexAdapterV2.planSelectionTransition")(function (input) {
       return Effect.succeed(
+        // Codex reads both only when it loads the thread.
         resolveCodexContextWindowTokens(input.current) ===
-          resolveCodexContextWindowTokens(input.target)
+          resolveCodexContextWindowTokens(input.target) &&
+          Equal.equals(
+            resolveCodexPersistentOverride(input.current),
+            resolveCodexPersistentOverride(input.target),
+          )
           ? turnScopedSelectionTransition()
           : { type: "restart_session" as const },
       );
@@ -2565,6 +2578,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ProviderAdapter.ProviderAdapterEventStreamError
         >();
         const initialized = yield* Ref.make(false);
+        const codexHome = yield* Ref.make<string | undefined>(undefined);
         // After a timeout the session is retiring; waiters must not re-send to the hung app-server.
         const initializeTimeout = yield* Ref.make<
           ProviderAdapter.ProviderAdapterEventStreamError | undefined
@@ -2586,6 +2600,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 capabilities: CODEX_CLIENT_CAPABILITIES,
               })
               .pipe(
+                Effect.tap((response) => Ref.set(codexHome, response.codexHome)),
                 Effect.map((response) => response.userAgent),
                 Effect.catchTags({
                   // Interruption can leave Codex initialized before the local flag is set.
@@ -2669,6 +2684,25 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 },
               }),
             );
+        const readModelCatalogPath = Effect.fn("CodexAdapterV2.readModelCatalogPath")(function* (
+          modelSelection: ModelSelection | undefined,
+        ) {
+          const override = resolveCodexPersistentOverride(modelSelection);
+          if (modelSelection === undefined || override === undefined) return undefined;
+          yield* ensureInitialized;
+          const home = yield* Ref.get(codexHome);
+          if (home === undefined) return undefined;
+          return yield* writeCodexPersistentCatalog({
+            codexHome: home,
+            directory: path.join(serverConfig.stateDir, "codex-model-catalogs"),
+            instanceId: adapterOptions.instanceId,
+            model: modelSelection.model,
+            override,
+          }).pipe(
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+        });
         // Read per thread: a workspace's project config can add its own servers.
         const readStdioMcpServers = (cwd: string | null | undefined, all = false) =>
           ensureInitialized.pipe(
@@ -8879,6 +8913,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   mcpSession,
                   stdioMcpServers,
                   reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
+                  modelCatalogPath: yield* readModelCatalogPath(turnInput.modelSelection),
                   runtimePolicy: turnInput.runtimePolicy,
                   modelSelection: turnInput.modelSelection,
                 }),
@@ -9340,9 +9375,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     codexRestrictsMcp(threadInput.runtimePolicy, mcpSession),
                   ),
                   adapterOptions.models ?? Effect.succeed([]),
+                  readModelCatalogPath(threadInput.modelSelection),
                 ]),
               ),
-              Effect.flatMap(([mcpSession, stdioMcpServers, models]) =>
+              Effect.flatMap(([mcpSession, stdioMcpServers, models, modelCatalogPath]) =>
                 client
                   .request("thread/start", {
                     ...codexThreadRuntimeParams({
@@ -9352,6 +9388,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                       modelSelection: threadInput.modelSelection,
                       runtimePolicy: threadInput.runtimePolicy,
                       reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
+                      modelCatalogPath,
                     }),
                     threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
                       ? "subagent"
@@ -9423,6 +9460,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                           adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
                           threadInput.modelSelection,
                         ),
+                        modelCatalogPath: yield* readModelCatalogPath(threadInput.modelSelection),
                       }),
                   runtimePolicy,
                 })),
@@ -10663,6 +10701,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                           adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
                           threadInput.modelSelection,
                         ),
+                        modelCatalogPath: yield* readModelCatalogPath(threadInput.modelSelection),
                       }),
                   ...(threadInput.runtimePolicy === undefined
                     ? {}

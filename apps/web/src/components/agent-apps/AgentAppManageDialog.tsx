@@ -3,11 +3,13 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ProjectId,
+  type AgentAppDataInfo,
   type AgentAppFile,
   type AgentAppManifest,
   type AgentAppSummary,
   type EnvironmentId,
 } from "@t3tools/contracts";
+import { AGENT_UI_RECORDS_VERSION } from "@t3tools/shared/agentUiTools";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { DownloadIcon, GlobeIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -47,7 +49,7 @@ import { agentAppsVersion, downloadAgentAppFile, uploadAgentAppFile } from "./ag
 
 type DeleteTarget = Pick<AgentAppSummary, "id" | "name" | "credentialStatus" | "fileCount">;
 
-/** Confirms deleting an app, naming the credentials and files that go with it. */
+/** Confirms deleting an app, naming the data, credentials and files that go with it. */
 export function AgentAppDeleteDialog({
   environmentId,
   app,
@@ -94,7 +96,7 @@ export function AgentAppDeleteDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             <T>
-              Its stored credentials (<Var>{setCredentials}</Var>) and uploaded files (
+              Its stored data, credentials (<Var>{setCredentials}</Var>) and uploaded files (
               <Var>{app.fileCount}</Var>) are deleted with it. This cannot be undone.
             </T>
           </AlertDialogDescription>
@@ -375,15 +377,146 @@ function FilesSection({
   );
 }
 
+function StoredDataSection({
+  environmentId,
+  app,
+  canWrite,
+  onCleared,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly app: AgentAppSummary;
+  readonly canWrite: boolean;
+  readonly onCleared: (() => void) | undefined;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const appId = app.id;
+  const clearData = useAtomCommand(agentAppsEnvironment.clearData, { reportFailure: false });
+  const [info, setInfo] = useState<AgentAppDataInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads what the app has stored from the environment when Manage opens
+  useEffect(() => {
+    let current = true;
+    void runAtomCommand(
+      appAtomRegistry,
+      agentAppsEnvironment.dataInfo,
+      { environmentId, input: { id: appId } },
+      { reportFailure: false },
+    ).then((result) => {
+      if (!current) return;
+      if (result._tag === "Failure") {
+        setError(agentAppErrorText(squashAtomCommandFailure(result)));
+      } else setInfo(result.value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [environmentId, appId]);
+
+  const clear = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await clearData({ environmentId, input: { id: appId } });
+    setBusy(false);
+    setConfirming(false);
+    if (result._tag === "Failure") {
+      setError(agentAppErrorText(squashAtomCommandFailure(result), m));
+      return;
+    }
+    setInfo({ collections: [], sizeBytes: 0 });
+    toastManager.add({ type: "success", title: gt`Stored data cleared` });
+    onCleared?.();
+  };
+  const stored = info !== null && info.collections.length > 0;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 font-medium text-sm">
+          <T>Stored data</T>
+        </h3>
+        {stored ? (
+          <>
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {formatBytes(info.sizeBytes)}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={!canWrite || busy}
+              onClick={() => setConfirming(true)}
+            >
+              <Trash2Icon />
+              <T>Clear data</T>
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {error ? (
+        <p aria-live="polite" className="text-destructive-foreground text-xs">
+          {error}
+        </p>
+      ) : null}
+      {stored ? (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {info.collections.map((collection) => (
+            <li key={collection.name} className="flex items-center gap-3 px-3 py-1.5 text-sm">
+              <span className="min-w-0 flex-1 truncate">{collection.name}</span>
+              <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                {gt`Entries: ${{ count: collection.count }}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : info ? (
+        <p className="text-muted-foreground text-sm">
+          <T>This app has not stored anything yet.</T>
+        </p>
+      ) : null}
+      <AlertDialog open={confirming} onOpenChange={(next) => !busy && setConfirming(next)}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              <T>
+                Clear the data of “<Var>{app.name}</Var>”?
+              </T>
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              <T>
+                Everything this app has stored is deleted. The app, its files and its credentials
+                stay. This cannot be undone.
+              </T>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" disabled={busy} />}>
+              <T>Cancel</T>
+            </AlertDialogClose>
+            <Button variant="destructive" disabled={busy} onClick={() => void clear()}>
+              {busy ? gt`Clearing…` : gt`Clear data`}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </section>
+  );
+}
+
 function ManageForm({
   environmentId,
   app,
   manifest,
+  onDataCleared,
   onDeleted,
 }: {
   readonly environmentId: EnvironmentId;
   readonly app: AgentAppSummary;
   readonly manifest: AgentAppManifest | null;
+  readonly onDataCleared: (() => void) | undefined;
   readonly onDeleted: () => void;
 }) {
   const gt = useGT();
@@ -628,6 +761,14 @@ function ManageForm({
               </div>
             </section>
           ) : null}
+          {agentAppsVersion(environmentId) >= AGENT_UI_RECORDS_VERSION ? (
+            <StoredDataSection
+              environmentId={environmentId}
+              app={app}
+              canWrite={canWrite}
+              onCleared={onDataCleared}
+            />
+          ) : null}
           <FilesSection environmentId={environmentId} app={app} canWrite={canWrite} />
           {canWrite ? null : (
             <p className="text-muted-foreground text-sm">
@@ -661,13 +802,14 @@ function ManageForm({
   );
 }
 
-/** Name, description, hosts, credentials and files of a saved app. */
+/** Name, description, hosts, credentials, stored data and files of a saved app. */
 export function AgentAppManageDialog({
   environmentId,
   app,
   manifest,
   open,
   onOpenChange,
+  onDataCleared,
   onDeleted,
 }: {
   readonly environmentId: EnvironmentId;
@@ -675,6 +817,8 @@ export function AgentAppManageDialog({
   readonly manifest: AgentAppManifest | null;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** Lets an open app read its now empty data again. */
+  readonly onDataCleared?: () => void;
   readonly onDeleted: () => void;
 }) {
   return (
@@ -684,6 +828,7 @@ export function AgentAppManageDialog({
           environmentId={environmentId}
           app={app}
           manifest={manifest}
+          onDataCleared={onDataCleared}
           onDeleted={onDeleted}
         />
       </DialogPopup>

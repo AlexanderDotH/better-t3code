@@ -1,6 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AgentAppFile, AgentAppSummary, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type {
+  AgentAppDataInfo,
+  AgentAppFile,
+  AgentAppSummary,
+  EnvironmentId,
+  ProjectId,
+} from "@t3tools/contracts";
+import { AGENT_UI_RECORDS_VERSION } from "@t3tools/shared/agentUiTools";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -111,6 +118,13 @@ export function AgentAppManageRouteScreen(props: Props) {
                   />
                 ))}
               </ListSection>
+            ) : null}
+            {app.version >= AGENT_UI_RECORDS_VERSION ? (
+              <StoredDataSection
+                environmentId={environmentId}
+                summary={summary}
+                registry={app.registry}
+              />
             ) : null}
             <FilesSection
               key={`files:${summary.updatedAt}:${summary.fileCount}`}
@@ -460,6 +474,92 @@ function FilesSection(props: {
   );
 }
 
+function StoredDataSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly summary: AgentAppSummary;
+  readonly registry: ReturnType<typeof useAgentApp>["registry"];
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { registry, environmentId } = props;
+  const appId = props.summary.id;
+  const clearData = useAtomCommand(agentAppsEnvironment.clearData, { reportFailure: false });
+  const canClear = useAtomValue(agentAppsEnvironment.clearData.permissionAtom(environmentId));
+  const [info, setInfo] = useState<AgentAppDataInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads what the app has stored from the environment when the section mounts
+  useEffect(() => {
+    let current = true;
+    void runAtomCommand(
+      registry,
+      agentAppsEnvironment.dataInfo,
+      { environmentId, input: { id: appId } },
+      { reportFailure: false },
+    ).then((result) => {
+      if (!current) return;
+      if (result._tag === "Failure") setError(agentAppErrorText(squashAtomCommandFailure(result)));
+      else setInfo(result.value);
+    });
+    return () => {
+      current = false;
+    };
+  }, [registry, environmentId, appId]);
+
+  const clear = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await clearData({ environmentId, input: { id: appId } });
+    setBusy(false);
+    if (result._tag === "Failure") setError(agentAppErrorText(squashAtomCommandFailure(result), m));
+    else setInfo({ collections: [], sizeBytes: 0 });
+  };
+  const confirm = () =>
+    Dialog.confirm({
+      title: gt`Clear the data of ${{ name: props.summary.name }}?`,
+      message: gt`Everything this app has stored is deleted. The app, its files and its credentials stay. This cannot be undone.`,
+      confirmText: gt`Clear data`,
+      destructive: true,
+      onConfirm: () => void clear(),
+    });
+  const stored = info !== null && info.collections.length > 0;
+
+  return (
+    <ListSection title={gt`Stored data`}>
+      {info?.collections.map((collection) => (
+        <View
+          key={collection.name}
+          className="min-h-12 flex-row items-center justify-between gap-3 bg-grouped-card px-4 py-3"
+        >
+          <Text className="flex-1 text-base text-foreground" numberOfLines={1}>
+            {collection.name}
+          </Text>
+          <Text className="text-sm text-foreground-muted">
+            {gt`Entries: ${{ count: collection.count }}`}
+          </Text>
+        </View>
+      ))}
+      {info !== null && !stored ? (
+        <Text className="bg-grouped-card px-4 py-3 text-sm text-foreground-muted">
+          {gt`This app has not stored anything yet.`}
+        </Text>
+      ) : null}
+      {error ? <ErrorBanner message={error} /> : null}
+      {stored && canClear ? (
+        <ListActionRow
+          icon="trash"
+          label={gt`Clear data`}
+          description={formatBytes(info.sizeBytes)}
+          tone="danger"
+          loading={busy}
+          onPress={confirm}
+        />
+      ) : null}
+    </ListSection>
+  );
+}
+
 function AgentsSection(props: {
   readonly environmentId: EnvironmentId;
   readonly summary: AgentAppSummary;
@@ -557,7 +657,7 @@ function DeleteSection(props: {
   const confirm = () =>
     Dialog.confirm({
       title: gt`Delete ${{ name: props.summary.name }}?`,
-      message: gt`Its credentials and files are deleted too. This cannot be undone.`,
+      message: gt`Its stored data, credentials and files are deleted too. This cannot be undone.`,
       confirmText: gt({ context: "verb, deletes an app" })`Delete`,
       destructive: true,
       onConfirm: () => {

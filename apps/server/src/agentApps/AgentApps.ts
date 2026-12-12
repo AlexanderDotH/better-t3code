@@ -34,6 +34,12 @@ import {
   type AgentAppUploadFileInput,
   type AgentAppAgentStatusInput,
   type AgentAppAgentStatusResult,
+  type AgentAppDataInfo,
+  type AgentAppDeleteRecordInput,
+  type AgentAppDeleteRecordResult,
+  type AgentAppListRecordsInput,
+  type AgentAppRecord,
+  type AgentAppSaveRecordInput,
   type AgentAppPrepareDownloadResult,
   type AgentAppPrepareUploadInput,
   type AgentAppPrepareUploadResult,
@@ -62,6 +68,7 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
+import * as AgentAppData from "./AgentAppData.ts";
 import { AgentAppThreads } from "./AgentAppThreads.ts";
 
 export const AGENT_APP_UPLOAD_ROUTE_PREFIX = "/api/agent-apps/upload";
@@ -144,6 +151,18 @@ export class AgentApps extends Context.Service<
     readonly agentStatus: (
       input: AgentAppAgentStatusInput,
     ) => Effect.Effect<AgentAppAgentStatusResult, AgentAppNotFoundError, AgentAppThreads>;
+    /** The app's own records, kept in one SQLite file per app until they or the app are deleted. */
+    readonly listRecords: (
+      input: AgentAppListRecordsInput,
+    ) => Effect.Effect<ReadonlyArray<AgentAppRecord>, AgentAppMutationError>;
+    readonly saveRecord: (
+      input: AgentAppSaveRecordInput,
+    ) => Effect.Effect<AgentAppRecord, AgentAppMutationError>;
+    readonly deleteRecord: (
+      input: AgentAppDeleteRecordInput,
+    ) => Effect.Effect<AgentAppDeleteRecordResult, AgentAppMutationError>;
+    readonly dataInfo: (id: string) => Effect.Effect<AgentAppDataInfo, AgentAppMutationError>;
+    readonly clearData: (id: string) => Effect.Effect<void, AgentAppNotFoundError>;
   }
 >()("t3/agentApps/AgentApps") {}
 
@@ -439,6 +458,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
   const filesDir = (id: string) => path.join(appDir(id), "files");
   const fileIndexPath = (id: string) => path.join(appDir(id), "files.json");
   const agentsPath = (id: string) => path.join(appDir(id), "agents.json");
+  const dataPath = (id: string) => path.join(appDir(id), "data.sqlite");
 
   const writeJson = (filePath: string, value: unknown) =>
     writeFileStringAtomically({ filePath, contents: JSON.stringify(value, null, 2) }).pipe(
@@ -1255,6 +1275,61 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     },
   );
 
+  const listRecords: AgentApps["Service"]["listRecords"] = Effect.fn("AgentApps.listRecords")(
+    function* (input) {
+      yield* readManifest(input.id);
+      return yield* AgentAppData.listRecords(dataPath(input.id), input);
+    },
+  );
+
+  const saveRecord: AgentApps["Service"]["saveRecord"] = Effect.fn("AgentApps.saveRecord")(
+    function* (input) {
+      const recordId = input.recordId ?? (yield* random.uuidV4().pipe(Effect.orDie));
+      return yield* Effect.gen(function* () {
+        yield* readManifest(input.id);
+        return yield* AgentAppData.saveRecord(dataPath(input.id), {
+          collection: input.collection,
+          recordId,
+          data: input.data,
+          now: yield* now,
+        });
+      }).pipe(lockFor(input.id).withPermits(1));
+    },
+  );
+
+  const deleteRecord: AgentApps["Service"]["deleteRecord"] = Effect.fn("AgentApps.deleteRecord")(
+    function* (input) {
+      return yield* Effect.gen(function* () {
+        yield* readManifest(input.id);
+        const deleted = yield* AgentAppData.deleteRecord(
+          dataPath(input.id),
+          input.collection,
+          input.recordId,
+        );
+        return { deleted };
+      }).pipe(lockFor(input.id).withPermits(1));
+    },
+  );
+
+  const dataInfo: AgentApps["Service"]["dataInfo"] = Effect.fn("AgentApps.dataInfo")(
+    function* (id) {
+      yield* readManifest(id);
+      return yield* AgentAppData.dataInfo(dataPath(id));
+    },
+  );
+
+  const clearData: AgentApps["Service"]["clearData"] = Effect.fn("AgentApps.clearData")(
+    function* (id) {
+      yield* Effect.gen(function* () {
+        yield* readManifest(id);
+        // A journal a crash left behind would be replayed into the next file of this name.
+        for (const file of [dataPath(id), `${dataPath(id)}-journal`]) {
+          yield* fs.remove(file, { force: true }).pipe(Effect.orDie);
+        }
+      }).pipe(lockFor(id).withPermits(1));
+    },
+  );
+
   return AgentApps.of({
     list: SubscriptionRef.get(listRef),
     changes: SubscriptionRef.changes(listRef),
@@ -1276,6 +1351,11 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     setPreferences,
     cancelAgent,
     agentStatus,
+    listRecords,
+    saveRecord,
+    deleteRecord,
+    dataInfo,
+    clearData,
   });
 });
 

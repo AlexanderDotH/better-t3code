@@ -1,4 +1,4 @@
-import type { KnowledgeGraphEdgeV1, KnowledgeGraphNodeV1 } from "@t3tools/contracts";
+import type { KnowledgeGraphNodeV1 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -61,16 +61,8 @@ describe("makeKnowledgeGraphLayoutRequest", () => {
       nodes: nodes.slice(0, 3),
       edges: [
         {
-          version: 1,
-          edgeId: "edge-1" as KnowledgeGraphEdgeV1["edgeId"],
-          scopeId,
-          kind: "uses",
           sourceNodeId: nodes[0]!.nodeId,
           targetNodeId: nodes[1]!.nodeId,
-          provenance: "deterministic",
-          confidence: 1,
-          evidenceIds: [],
-          edgeRevision: 1,
         },
       ],
       width: 640,

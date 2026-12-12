@@ -10,6 +10,7 @@ import { routePresentation } from "../../navigation/routePresentations.ts";
 import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { ExtensionsScreen } from "../extensions/ExtensionsScreen.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
@@ -305,6 +306,12 @@ export function SettingsTab() {
         component={IssuesScreen}
         getId={() => "OverflowIssues"}
         options={{ title: m(msg({ context: "screen title, list of issues" })`Issues`) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowExtensions"
+        component={ExtensionsScreen}
+        getId={() => "OverflowExtensions"}
+        options={{ title: m(msg("Extensions")) }}
       />
       <SettingsStack.Screen
         name="OverflowUsage"

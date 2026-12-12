@@ -25,6 +25,11 @@ export const AGENT_APP_TRANSFER_MAX_TIMEOUT_MS = 300_000;
 export const AGENT_APP_RESPONSE_MAX_BYTES = 5 * 1024 * 1024;
 const AGENT_APP_AGENT_PROMPT_MAX_CHARS = 20_000;
 export const AGENT_APP_RESULT_MAX_CHARS = 1_000_000;
+/** Everything an app's records may take on disk. */
+export const AGENT_APP_DATA_MAX_BYTES = 100 * 1024 * 1024;
+export const AGENT_APP_RECORD_MAX_CHARS = 1_000_000;
+/** The most records one `listRecords` answers, and how many it answers without a `limit`. */
+export const AGENT_APP_RECORDS_MAX_LIMIT = 1_000;
 export const AGENT_APP_MAX_RUNNING_AGENTS = 3;
 export const AGENT_APP_MAX_AGENT_STARTS_PER_HOUR = 30;
 
@@ -224,6 +229,67 @@ export const AgentAppRequestResult = Schema.Struct({
 });
 export type AgentAppRequestResult = typeof AgentAppRequestResult.Type;
 
+const AgentAppCollection = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
+/** Names a value inside a record; `id`, `createdAt` and `updatedAt` name the record's own. */
+const AgentAppRecordField = Schema.String.check(Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/));
+const AgentAppRecordId = TrimmedNonEmptyString.check(Schema.isMaxLength(200));
+
+export const AgentAppRecord = Schema.Struct({
+  id: AgentAppRecordId,
+  data: Schema.Record(Schema.String, Schema.Json),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type AgentAppRecord = typeof AgentAppRecord.Type;
+
+/** Records of one collection, oldest first unless `orderBy` says otherwise. */
+export const AgentAppListRecordsInput = Schema.Struct({
+  id: AgentAppId,
+  collection: AgentAppCollection,
+  /** Every field must equal its value; null also matches a record without the field. */
+  where: Schema.optionalKey(
+    Schema.Record(
+      AgentAppRecordField,
+      Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null]),
+    ),
+  ),
+  orderBy: Schema.optionalKey(AgentAppRecordField),
+  descending: Schema.optionalKey(Schema.Boolean),
+  limit: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: AGENT_APP_RECORDS_MAX_LIMIT })),
+  ),
+  offset: Schema.optionalKey(NonNegativeInt),
+});
+export type AgentAppListRecordsInput = typeof AgentAppListRecordsInput.Type;
+
+export const AgentAppListRecordsResult = Schema.Struct({ records: Schema.Array(AgentAppRecord) });
+export type AgentAppListRecordsResult = typeof AgentAppListRecordsResult.Type;
+
+/** Creates a record, or changes just the given fields of the one that has `recordId`. */
+export const AgentAppSaveRecordInput = Schema.Struct({
+  id: AgentAppId,
+  collection: AgentAppCollection,
+  recordId: Schema.optionalKey(AgentAppRecordId),
+  data: Schema.Record(Schema.String, Schema.Json),
+});
+export type AgentAppSaveRecordInput = typeof AgentAppSaveRecordInput.Type;
+
+export const AgentAppDeleteRecordInput = Schema.Struct({
+  id: AgentAppId,
+  collection: AgentAppCollection,
+  recordId: AgentAppRecordId,
+});
+export type AgentAppDeleteRecordInput = typeof AgentAppDeleteRecordInput.Type;
+
+export const AgentAppDeleteRecordResult = Schema.Struct({ deleted: Schema.Boolean });
+export type AgentAppDeleteRecordResult = typeof AgentAppDeleteRecordResult.Type;
+
+export const AgentAppDataInfo = Schema.Struct({
+  collections: Schema.Array(Schema.Struct({ name: Schema.String, count: NonNegativeInt })),
+  sizeBytes: NonNegativeInt,
+});
+export type AgentAppDataInfo = typeof AgentAppDataInfo.Type;
+
 export const AgentAppPrepareUploadInput = Schema.Struct({
   id: AgentAppId,
   name: AgentAppFileName,
@@ -395,4 +461,9 @@ export const AGENT_APPS_WS_METHODS = {
   cancelAgent: "agentApps.cancelAgent",
   startAgent: "agentApps.startAgent",
   agentStatus: "agentApps.agentStatus",
+  listRecords: "agentApps.listRecords",
+  saveRecord: "agentApps.saveRecord",
+  deleteRecord: "agentApps.deleteRecord",
+  dataInfo: "agentApps.dataInfo",
+  clearData: "agentApps.clearData",
 } as const;

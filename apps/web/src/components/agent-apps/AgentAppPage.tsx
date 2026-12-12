@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   AGENT_UI_IDLE_AGENT_STATUS,
+  AGENT_UI_RECORDS_VERSION,
   agentAppInitialState,
   agentAppStatusReader,
   agentUiAgentStartInput,
@@ -18,13 +19,15 @@ import {
   agentUiFileTextResult,
   agentUiHttpResult,
   agentUiRequestInput,
+  createAgentUiRecordTools,
 } from "@t3tools/shared/agentUiTools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
 import {
+  BotIcon,
   CheckCircle2Icon,
+  CircleXIcon,
   ClockIcon,
-  ChevronDownIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
   SettingsIcon,
@@ -33,7 +36,6 @@ import { useContext, useState } from "react";
 
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { isElectron } from "~/env";
 import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
 import { m as resolveMessage } from "../../i18n/messages";
@@ -45,7 +47,9 @@ import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { AgentUiView } from "../agent-ui/AgentUiView";
 import { agentUiStateStore, type AgentUiTools } from "../agent-ui/context";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { RefreshIcon } from "../ui/refresh-icon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarInset } from "../ui/sidebar";
@@ -119,15 +123,18 @@ function JobRow({
           <ClockIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
         ) : job.status === "completed" ? (
           <CheckCircle2Icon aria-hidden className="size-3.5 shrink-0 text-success" />
-        ) : null}
-        <span className="truncate font-medium">{job.title ?? gt`Saved result`}</span>
-        <span className="hidden shrink-0 text-muted-foreground tabular-nums sm:inline">
-          {new Date(job.startedAt).toLocaleString(undefined, {
-            dateStyle: "short",
-            timeStyle: "short",
-          })}
+        ) : (
+          <CircleXIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        )}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-medium">{job.title ?? gt`Saved result`}</span>
+          <span className="truncate text-muted-foreground tabular-nums">
+            {new Date(job.startedAt).toLocaleString(undefined, {
+              dateStyle: "short",
+              timeStyle: "short",
+            })}
+          </span>
         </span>
-        <div className="flex-1" />
         {running ? (
           <>
             <span className="shrink-0 text-muted-foreground tabular-nums">
@@ -171,6 +178,49 @@ function JobRow({
         </pre>
       ) : null}
     </div>
+  );
+}
+
+/** Opens what the app's agents are doing and their saved results, which stay out of the app itself. */
+function AgentActivityButton({
+  jobs,
+  ...row
+}: { readonly jobs: ReadonlyArray<AgentAppJob> } & Omit<
+  React.ComponentProps<typeof JobRow>,
+  "job"
+>) {
+  const gt = useGT();
+  const running = jobs.filter((job) => job.status === "running").length;
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button type="button" size="xs" variant="ghost" />}>
+        <BotIcon />
+        <span className="max-md:sr-only">
+          <T context="button, shows what an app's AI agents did">Agents</T>
+        </span>
+        {running ? (
+          <Badge size="sm" variant="secondary">
+            <span aria-hidden>{running}</span>
+            <span className="sr-only">{gt`Running: ${{ count: running }}`}</span>
+          </Badge>
+        ) : null}
+      </PopoverTrigger>
+      <PopoverPopup align="end" width="lg" padding="compact" aria-label={gt`Agent activity`}>
+        {jobs.length ? (
+          <ul className="flex flex-col divide-y divide-border">
+            {jobs.map((job) => (
+              <li key={job.threadId} className="py-2">
+                <JobRow job={job} {...row} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-2 text-muted-foreground text-sm">
+            <T>This app has not started any agents yet.</T>
+          </p>
+        )}
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -222,7 +272,23 @@ export function AgentAppPage({
     );
     const unreadable = () =>
       fail(new Error(resolveMessage(msg("This app sent a request T3 Code cannot read."))));
+    const version = () =>
+      registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .agentAppsVersion ?? 0;
     return {
+      ...createAgentUiRecordTools({
+        appId,
+        unreadable,
+        assertSupported: () => {
+          if (version() >= AGENT_UI_RECORDS_VERSION) return;
+          fail(
+            new Error(resolveMessage(msg("Update T3 Code on this environment to store app data."))),
+          );
+        },
+        list: (input) => run(agentAppsEnvironment.listRecords, { environmentId, input }),
+        save: (input) => run(agentAppsEnvironment.saveRecord, { environmentId, input }),
+        remove: (input) => run(agentAppsEnvironment.deleteRecord, { environmentId, input }),
+      }),
       http: async (args) => {
         const input = agentUiRequestInput(appId, args);
         if (input === null) return unreadable();
@@ -239,10 +305,7 @@ export function AgentAppPage({
         );
       },
       agent_start: async (args) => {
-        if (
-          (registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
-            .agentAppsVersion ?? 0) < 3
-        ) {
+        if (version() < 3) {
           return fail(
             new Error(
               resolveMessage(msg("Update T3 Code on this environment to run background jobs.")),
@@ -277,18 +340,6 @@ export function AgentAppPage({
   const supported = config?.environment.capabilities.agentAppsVersion !== undefined;
   const listed = useAtomValue(agentAppsListedAtom(environmentId));
   const openInSystemBrowser = useOpenInSystemBrowser(environmentId);
-  const jobs = summary?.jobs ?? [];
-  const visibleJobs = jobs.filter((job, index) => index === 0 || job.status === "running");
-  const history = jobs.filter((job) => !visibleJobs.includes(job));
-  const row = (job: AgentAppJob) => (
-    <JobRow
-      key={job.threadId}
-      job={job}
-      environmentId={environmentId}
-      appId={appId}
-      tools={tools}
-    />
-  );
   const body =
     config === null ? (
       <AppNotice>
@@ -404,6 +455,14 @@ export function AgentAppPage({
                 <T context="verb, runs an app's queries again">Reload</T>
               </span>
             </Button>
+            {summary?.agents ? (
+              <AgentActivityButton
+                jobs={summary.jobs ?? []}
+                environmentId={environmentId}
+                appId={appId}
+                tools={tools}
+              />
+            ) : null}
             <Button
               type="button"
               size="xs"
@@ -457,25 +516,6 @@ export function AgentAppPage({
                 ) : null}
               </Alert>
             ) : null}
-            {visibleJobs.length ? (
-              <section
-                aria-label={gt`Background jobs`}
-                className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2"
-              >
-                {visibleJobs.map(row)}
-                {history.length ? (
-                  <Collapsible>
-                    <CollapsibleTrigger className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-                      <ChevronDownIcon className="size-3.5" />
-                      {gt`Previous jobs`}
-                    </CollapsibleTrigger>
-                    <CollapsiblePanel>
-                      <div className="flex flex-col gap-2 pt-2">{history.map(row)}</div>
-                    </CollapsiblePanel>
-                  </Collapsible>
-                ) : null}
-              </section>
-            ) : null}
             {body}
           </div>
         </div>
@@ -487,6 +527,7 @@ export function AgentAppPage({
           manifest={manifest}
           open={manage}
           onOpenChange={setManage}
+          onDataCleared={reload}
           onDeleted={() => {
             setDeleted(true);
             void navigate({ to: "/apps" });

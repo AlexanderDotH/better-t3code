@@ -1,3 +1,4 @@
+import { commandPreviewText } from "@t3tools/client-runtime/work-log/command-label";
 import { ChatDetailPanel } from "./ChatDetailPanel";
 import {
   ChatStatusDot,
@@ -38,7 +39,7 @@ import {
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { claudeSkillInvocation } from "@t3tools/shared/toolActivity";
 import { msg, T, useGT, useMessages, Var, select, part } from "gt-react";
-import { memo, use, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { memo, use, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   workEntryDisplayIndicatesToolFailure,
   workEntrySignalsSevereFailure,
@@ -434,6 +435,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const expandedEntries =
     groupView?.state.expandedEntries ?? ctx.workGroupViewState.expandedEntries;
   const [expanded, setExpanded] = useState(() => expandedEntries.has(workEntry.id));
+  const detailsId = useId();
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
@@ -769,6 +771,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       />
     </span>
   );
+  const pillLabel =
+    better && item?.type === "command_execution"
+      ? commandPreviewText(previewText)
+      : better &&
+          item?.type === "dynamic_tool" &&
+          /^mcp__/i.test(previewText) &&
+          previewText.toLowerCase() === item.toolName?.toLowerCase()
+        ? previewText.replace(/^mcp__([\w.-]+?)__(.+)$/iu, "$1 · $2")
+        : previewText;
   const heading = (
     <span
       ref={labelRef}
@@ -792,7 +803,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         <ThreadReadLabel label={threadLabel} linked={ctx.threadRef !== null} />
       ) : better && !wrapLabel ? (
         // The full text belongs to the expanded output; the pill keeps one line.
-        (previewText.split("\n", 1)[0] ?? previewText)
+        (pillLabel.split("\n", 1)[0] ?? pillLabel)
       ) : (
         previewText
       )}
@@ -838,17 +849,18 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
         data-tree-end={treeEnd || undefined}
         data-chat-tone={quietChatTone(tone)}
-        className={cn(
-          "better-chat-work group/timeline-row relative flex min-w-0 flex-col",
-          canExpandProjectedItem &&
-            "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        )}
-        onClick={canExpandProjectedItem ? toggleExpanded : undefined}
-        {...rowToggleProps}
+        className="better-chat-work group/timeline-row relative flex min-w-0 flex-col"
       >
         <div
           data-presentation-status
-          className="better-chat-pill-row flex min-w-0 select-none items-center gap-1.5"
+          className={cn(
+            "better-chat-pill-row flex min-w-0 select-none items-center gap-1.5",
+            canExpandProjectedItem &&
+              "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+          )}
+          aria-controls={canExpandProjectedItem ? detailsId : undefined}
+          onClick={canExpandProjectedItem ? toggleExpanded : undefined}
+          {...rowToggleProps}
         >
           {dot ? <ChatStatusDot tone={tone} /> : null}
           <span
@@ -878,7 +890,11 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             pill
           />
         </div>
-        <ChatDetailPanel expanded={expanded} motion={ctx.presentationMotion === true}>
+        <ChatDetailPanel
+          id={detailsId}
+          expanded={expanded}
+          motion={ctx.presentationMotion === true}
+        >
           {details}
         </ChatDetailPanel>
       </div>
@@ -1095,6 +1111,7 @@ function WorkEntryDetails({
       (workEntry.projectedItem && plainOutput === undefined)) ? (
       workEntry.projectedItem && plainOutput === undefined ? (
         <V2ItemInspector
+          better={better}
           projectedItem={workEntry.projectedItem}
           environmentId={ctx.activeThreadEnvironmentId}
           cwd={ctx.markdownCwd}
@@ -1122,7 +1139,7 @@ function WorkEntryDetails({
   return (
     <>
       {viewedImage && threadRef ? (
-        <WorkLogDetails kind="media">
+        <WorkLogDetails kind={better ? "branch" : "media"}>
           <ChatMarkdownAssetImage
             environmentId={threadRef.environmentId}
             resource={viewedImage.resource}
@@ -1143,7 +1160,13 @@ function WorkEntryDetails({
       {isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
       {output ? (
         <WorkLogDetails
-          kind={workEntry.projectedItem?.item.type === "file_change" ? "compact-panel" : "panel"}
+          kind={
+            better
+              ? "branch"
+              : workEntry.projectedItem?.item.type === "file_change"
+                ? "compact-panel"
+                : "panel"
+          }
         >
           {output}
         </WorkLogDetails>

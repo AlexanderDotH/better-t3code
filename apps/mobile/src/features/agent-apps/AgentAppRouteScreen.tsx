@@ -1,11 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { agentAppInitialState } from "@t3tools/shared/agentUiTools";
+import { AGENT_UI_RECORDS_VERSION, agentAppInitialState } from "@t3tools/shared/agentUiTools";
 import type { AgentAppId, AgentAppManifest, EnvironmentId } from "@t3tools/contracts";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useGT } from "gt-react-native";
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
 
 import {
@@ -108,6 +108,10 @@ export function AgentAppRouteScreen(props: Props) {
   const cancel = useAtomCommand(agentAppsEnvironment.cancelAgent);
   const canCancel = useAtomValue(agentAppsEnvironment.cancelAgent.permissionAtom(environmentId));
   const [result, setResult] = useState<{ id: string; text: string } | null>(null);
+  const [agentsOpen, setAgentsOpen] = useState(false);
+  const agents = app.summary?.agents === true;
+  const jobs = app.summary?.jobs ?? [];
+  const running = jobs.filter((job) => job.status === "running").length;
 
   const [tools] = useState(() => {
     const fail = (error: unknown): never => {
@@ -115,13 +119,15 @@ export function AgentAppRouteScreen(props: Props) {
       setToolError({ text, fix: agentAppErrorFix(error) });
       throw new Error(text);
     };
+    const version = () =>
+      registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .agentAppsVersion ?? 0;
     return createAgentAppTools({
       appId,
       environmentId,
       commands: agentAppsEnvironment,
-      supportsJobs: () =>
-        (registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
-          .agentAppsVersion ?? 0) >= 3,
+      supportsJobs: () => version() >= 3,
+      supportsRecords: () => version() >= AGENT_UI_RECORDS_VERSION,
       fail,
       call: async (command, input) => {
         const result = await runAtomCommand(registry, command, input, { reportFailure: false });
@@ -134,7 +140,20 @@ export function AgentAppRouteScreen(props: Props) {
     setToolError(null);
     setGeneration(generation + 1);
   };
-  const manage = () => navigation.navigate("SettingsAgentAppManage", { environmentId, appId });
+  const managed = useRef(false);
+  const manage = () => {
+    managed.current = true;
+    navigation.navigate("SettingsAgentAppManage", { environmentId, appId });
+  };
+  // Manage can clear the app's data or set a missing key, so its queries run again afterwards.
+  useFocusEffect(
+    useCallback(() => {
+      if (!managed.current) return;
+      managed.current = false;
+      setToolError(null);
+      setGeneration((value) => value + 1);
+    }, []),
+  );
 
   const notice = !app.connected
     ? gt`This environment is not connected. Connect to it to open this app.`
@@ -165,6 +184,24 @@ export function AgentAppRouteScreen(props: Props) {
                 disabled={app.manifest === null}
                 onPress={reload}
               />
+              {agents ? (
+                <Button
+                  label={
+                    running > 0
+                      ? gt({
+                          context: "button, shows what an app's AI agents did",
+                        })`Agents (${{ count: running }})`
+                      : gt({ context: "button, shows what an app's AI agents did" })`Agents`
+                  }
+                  icon="wand.and.stars"
+                  tone="secondary"
+                  size="compact"
+                  accessibilityLabel={
+                    agentsOpen ? gt`Hide agent activity` : gt`Show agent activity`
+                  }
+                  onPress={() => setAgentsOpen(!agentsOpen)}
+                />
+              ) : null}
               <Button
                 label={gt({ context: "verb, opens an app's settings" })`Manage`}
                 icon="gearshape"
@@ -177,7 +214,12 @@ export function AgentAppRouteScreen(props: Props) {
             {app.summary?.description ? (
               <Text className="text-sm text-foreground-muted">{app.summary.description}</Text>
             ) : null}
-            {app.summary?.jobs?.map((job) => (
+            {agents && agentsOpen && jobs.length === 0 ? (
+              <Text className="text-sm text-foreground-muted">
+                {gt`This app has not started any agents yet.`}
+              </Text>
+            ) : null}
+            {(agents && agentsOpen ? jobs : []).map((job) => (
               <View key={job.threadId} className="gap-1">
                 <View className="flex-row items-center gap-2">
                   <Text className="flex-1 text-sm">

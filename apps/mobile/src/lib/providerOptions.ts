@@ -10,6 +10,7 @@ import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
+  isSummarizedProviderOption,
   withImplicitFastModeDefault,
 } from "@t3tools/shared/model";
 
@@ -75,7 +76,7 @@ export function applyProviderOptionSelection(
 export function providerOptionValueLabels(
   descriptors: ReadonlyArray<ProviderOptionDescriptor>,
 ): ReadonlyArray<string> {
-  return descriptors.flatMap((descriptor) => {
+  return descriptors.filter(isSummarizedProviderOption).flatMap((descriptor) => {
     if (descriptor.type === "boolean") {
       return descriptor.currentValue ? [descriptor.label] : [];
     }

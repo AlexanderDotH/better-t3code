@@ -1,27 +1,12 @@
-import { T, Var, msg, useGT, useLocale } from "gt-react";
-import { m } from "~/i18n/messages";
-import { useStableCallback } from "~/hooks/useStableCallback";
-import {
-  listBrowserMicrophones,
-  updateMicrophoneOrder,
-  type BrowserMicrophone,
-} from "../../speech/browserMicrophones";
+import { T, Var, useGT, useLocale } from "gt-react";
+import { MicrophonePicker } from "./MicrophonePicker";
 import type {
   EnvironmentId,
   EnvironmentSpeechModel,
   EnvironmentSpeechStatus,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleAlertIcon, MicIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-
-import { useClientSettings } from "../../hooks/useSettings";
-import {
-  isSystemDefaultDeviceId,
-  microphoneOrder,
-  preferMicrophone,
-  preferredMicrophone,
-} from "../../speech/microphoneOrder";
+import { CircleAlertIcon, MicIcon } from "lucide-react";
 import { useEnvironment } from "../../state/environments";
 import { AuthSettingsWriteScope } from "@t3tools/contracts";
 import { speechModelDownloadPercent } from "@t3tools/shared/speech";
@@ -29,7 +14,6 @@ import { useEnvironmentScope } from "../../state/session";
 import { languageLabel } from "../settings/SpeechLanguageSelect";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { WizardFooter, WizardHeader, WizardPanel, WizardPopup } from "../ui/wizard";
 
 export function VoiceInputSetup(props: {
@@ -54,43 +38,6 @@ export function VoiceInputSetup(props: {
   const environment = useEnvironment(props.environmentId);
   const languageName = props.language ? languageLabel(props.language, locale) : null;
   const canManage = useEnvironmentScope(props.environmentId, AuthSettingsWriteScope);
-  const order = useClientSettings(microphoneOrder);
-  const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
-  const selectedEntry = preferredMicrophone(order, microphones);
-  const selectedMicrophone = selectedEntry.kind === "device" ? selectedEntry.deviceId : "";
-  const [loadingMicrophones, setLoadingMicrophones] = useState(false);
-  const [microphoneError, setMicrophoneError] = useState<string | null>(null);
-  const microphoneRefreshId = useRef(0);
-  const refreshMicrophones = useStableCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    const requestId = ++microphoneRefreshId.current;
-    setLoadingMicrophones(true);
-    const devices = await listBrowserMicrophones().catch(() => null);
-    if (requestId !== microphoneRefreshId.current) return;
-
-    if (devices === null) {
-      setMicrophoneError(m(msg("Couldn’t list microphones. The system default still works.")));
-    } else {
-      setMicrophones(devices);
-      setMicrophoneError(null);
-    }
-    setLoadingMicrophones(false);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to native microphone changes while the device setup step is visible
-  useEffect(() => {
-    if (!props.open || props.step !== 1) return;
-    queueMicrotask(() => void refreshMicrophones());
-    const mediaDevices = navigator.mediaDevices;
-    mediaDevices?.addEventListener?.("devicechange", refreshMicrophones);
-    return () => mediaDevices?.removeEventListener?.("devicechange", refreshMicrophones);
-  }, [props.open, props.step, refreshMicrophones]);
-  const selectedDevice = selectedMicrophone
-    ? microphones.find((device) => device.deviceId === selectedMicrophone)
-    : undefined;
-  const selectedMicrophoneLabel =
-    selectedEntry.kind === "device" && selectedMicrophone
-      ? selectedDevice?.label || selectedEntry.label || gt`Saved microphone`
-      : gt`System default`;
   const status = props.status?.supported ? props.status : null;
   const model = props.model;
   const progress =
@@ -174,71 +121,7 @@ export function VoiceInputSetup(props: {
               ) : null}
             </section>
           ) : (
-            <section className="space-y-2 text-sm">
-              <label className="sr-only" htmlFor="voice-setup-microphone">
-                <T>Microphone</T>
-              </label>
-              <div className="flex items-center gap-2">
-                <Select
-                  value={selectedMicrophone ? `device:${selectedMicrophone}` : "system-default"}
-                  disabled={loadingMicrophones}
-                  onValueChange={(value) => {
-                    if (!value) return;
-                    const deviceId = value.slice("device:".length);
-                    const label =
-                      microphones.find((device) => device.deviceId === deviceId)?.label ?? "";
-                    updateMicrophoneOrder((order) =>
-                      preferMicrophone(
-                        order,
-                        value === "system-default" || isSystemDefaultDeviceId(deviceId)
-                          ? { kind: "default" }
-                          : { kind: "device", deviceId, label },
-                      ),
-                    );
-                  }}
-                >
-                  <SelectTrigger
-                    id="voice-setup-microphone"
-                    size="sm"
-                    aria-label={gt`Microphone`}
-                    className="min-w-0 flex-1"
-                  >
-                    <MicIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                    <SelectValue>{selectedMicrophoneLabel}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup align="end" alignItemWithTrigger={false}>
-                    <SelectItem value="system-default">
-                      <T>System default</T>
-                    </SelectItem>
-                    {selectedMicrophone && !selectedDevice ? (
-                      <SelectItem value={`device:${selectedMicrophone}`}>
-                        {selectedMicrophoneLabel}
-                      </SelectItem>
-                    ) : null}
-                    {microphones.map((device) => (
-                      <SelectItem key={device.deviceId} value={`device:${device.deviceId}`}>
-                        {device.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  disabled={loadingMicrophones}
-                  aria-label={gt`Refresh microphones`}
-                  onClick={() => void refreshMicrophones()}
-                >
-                  <RefreshCwIcon className="size-3.5" />
-                </Button>
-              </div>
-              {microphoneError ? (
-                <p role="alert" className="text-xs text-muted-foreground">
-                  {microphoneError}
-                </p>
-              ) : null}
-            </section>
+            <MicrophonePicker active={props.open && props.step === 1} />
           )}
         </WizardPanel>
         {props.step === 0 ? (

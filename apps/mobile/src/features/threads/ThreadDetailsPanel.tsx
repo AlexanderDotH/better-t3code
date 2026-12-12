@@ -1,3 +1,4 @@
+import { ExtensionDetails } from "../extensions/ThreadExtensions";
 import { ThreadTokenUsageDetails } from "./ThreadTokenUsageSheet";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
@@ -136,6 +137,7 @@ export function ThreadDetailsPanel(props: {
         {cwd ? `\n${cwd}` : ""}
         {thread?.branch ? `\n${thread.branch}` : ""}
       </AppText>
+      <ExtensionDetails threadRef={props.threadRef} />
       {cwd && config?.availableEditors.length ? (
         <>
           <AppText className="text-sm font-t3-medium">

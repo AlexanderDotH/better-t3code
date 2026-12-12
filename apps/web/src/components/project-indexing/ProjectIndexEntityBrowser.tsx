@@ -112,7 +112,7 @@ const projectIndexQueries = Atom.family((input: ProjectIndexQueryKey) => {
 });
 const emptyQuery = Atom.make(Effect.succeed<QueryState | null>(null));
 
-function useProjectIndexQuery({
+export function useProjectIndexQuery({
   api,
   environmentId,
   scope,
@@ -146,6 +146,9 @@ function useProjectIndexQuery({
     request.text,
     request.scopes,
     request.includeStale,
+    request.includeGraph,
+    request.targetEntityId,
+    request.gitRef,
   ]);
   const key = JSON.stringify([
     environmentId,

@@ -154,10 +154,10 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
   return (
     <section
       aria-label={gt`Save as app`}
-      className="flex flex-col gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/70 px-3.5 py-3 text-sm"
       data-agent-app-save-bar=""
     >
-      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <div className="min-w-0 flex-1 basis-44">
         <span className="font-medium">
           {existing ? (
             savedNow ? (
@@ -176,15 +176,11 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
           )}
         </span>
       </div>
-      <div className="flex flex-col gap-1">
-        <span className="text-muted-foreground text-xs">
-          {block.hosts.length > 0 ? (
+      {block.hosts.length > 0 && (
+        <div className="order-last flex w-full flex-col gap-1">
+          <span className="text-muted-foreground text-xs">
             <T>It may send requests, with your credentials, only to:</T>
-          ) : (
-            <T>It cannot send requests to any website.</T>
-          )}
-        </span>
-        {block.hosts.length > 0 ? (
+          </span>
           <ul className="flex flex-wrap gap-1.5" aria-label={gt`Allowed hosts`}>
             {block.hosts.map((hostName) => (
               <li
@@ -196,10 +192,10 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
               </li>
             ))}
           </ul>
-        ) : null}
-      </div>
+        </div>
+      )}
       {block.agents ? (
-        <p className="flex items-start gap-1.5 rounded-md border border-warning/40 px-2 py-1.5 font-medium text-sm">
+        <p className="order-last flex w-full items-start gap-1.5 rounded-md border border-warning/40 px-2 py-1.5 text-xs">
           <BotIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
           {agentProject ? (
             <T>

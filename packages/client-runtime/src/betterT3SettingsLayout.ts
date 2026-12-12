@@ -101,7 +101,7 @@ const subgroupDefinitions = [
     id: "sidebar-layout",
     categoryId: "sidebar",
     featureIds: ["chat.classicSidebar", "chat.sidebarPosition"],
-    targetIds: [],
+    targetIds: ["better-t3-sidebar-icons"],
   },
   {
     id: "sidebar-previews",

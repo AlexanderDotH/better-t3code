@@ -144,8 +144,13 @@ const makeHarness = Effect.fn("StaticRuntimeTest.makeHarness")(function* (root: 
         watcher = () => onChange(scopes);
       }),
   };
+  const events: string[] = [];
   const runtime = yield* makeProjectIndexingRuntime({
     bridge,
+    onLifecycle: ({ event }) =>
+      Effect.sync(() => {
+        events.push(event);
+      }),
     extraction: {
       scan: liveProjectIndexExtraction.scan,
       readSource: liveProjectIndexExtraction.readSource,
@@ -174,6 +179,7 @@ const makeHarness = Effect.fn("StaticRuntimeTest.makeHarness")(function* (root: 
   return {
     runtime,
     resolved,
+    events,
     extractedFiles,
     resolvedFiles,
     modelCalls: () => modelCalls,
@@ -197,6 +203,62 @@ const makeHarness = Effect.fn("StaticRuntimeTest.makeHarness")(function* (root: 
     }),
   };
 });
+
+it.live(
+  "applies exclusions before extraction and drops old private facts on settings changes",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const root = yield* temporaryWorkspace;
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.join(root, "private"));
+          await NodeFSP.writeFile(NodePath.join(root, "private/internal.ts"), source);
+          await NodeFSP.writeFile(NodePath.join(root, "skip.test.ts"), source);
+          await NodeFSP.writeFile(NodePath.join(root, "notes.md"), "development notes");
+          await NodeFSP.writeFile(NodePath.join(root, "known.ts"), source);
+        });
+        const h = yield* makeHarness(root);
+        yield* h.runtime.updateSettings({ projectId, patch: { lightweightEnabled: false } });
+        assert.isFalse((yield* h.runtime.graphSettings!(root)).settings.lightweightEnabled);
+        yield* h.runtime.updateSettings({
+          projectId,
+          patch: {
+            enabled: true,
+            priority: "low",
+            maxWorkers: 2,
+            excludedPaths: ["private", "**/*.test.ts"],
+            excludedFileTypes: [".md"],
+          },
+        });
+        yield* h.runtime.start({ projectId });
+        yield* h.runtime.drain({ projectId });
+        assert.sameMembers(h.extractedFiles, ["source.ts", "known.ts"]);
+        assert.isTrue((yield* h.runtime.graphSettings!(root)).full);
+        assert.include(h.events, "published");
+        h.extractedFiles.length = 0;
+        yield* h.runtime.updateSettings({
+          projectId,
+          patch: { excludedPaths: ["private", "**/*.test.ts", "known.ts"] },
+        });
+        const updated = yield* h.runtime.drain({ projectId });
+        assert.deepStrictEqual(h.extractedFiles, ["source.ts"]);
+        assert.deepStrictEqual(updated.settings.excludedFileTypes, [".md"]);
+        const reader = yield* openExistingKnowledgeKvStore({ workspaceRoot: root });
+        assert.isNull(yield* reader!.getRecord("files", "known.ts"));
+        yield* h.fireWatcher();
+        assert.strictEqual((yield* h.runtime.drain({ projectId })).revision, updated.revision);
+        yield* h.runtime.updateSettings({
+          projectId,
+          patch: { enabled: false, lightweightEnabled: true },
+        });
+        assert.isFalse((yield* h.runtime.graphSettings!(root)).full);
+        assert.strictEqual(h.events.at(-1), "disable");
+        yield* h.runtime.control({ projectId, action: "clear" });
+        assert.strictEqual(h.events.at(-1), "clear");
+        assert.strictEqual(h.modelCalls(), 0);
+      }),
+    ),
+);
 
 it.live(
   "ignores unchanged watcher events and refreshes only changed files and their dependents",
@@ -292,6 +354,48 @@ it.live("coalesces watcher events during indexing without restarting or losing l
         "indexed",
       );
       assert.strictEqual(harness.modelCalls(), 0);
+    }),
+  ),
+);
+
+it.live("persists an enhanced pause after publication and reconciles edits on resume", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const root = yield* temporaryWorkspace;
+      const before = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeHarness(root);
+          yield* h.runtime.updateSettings({
+            projectId,
+            patch: { enabled: true, enhanced: true, monthlyTokens: 2000 },
+          });
+          yield* h.runtime.start({ projectId });
+          const status = yield* h.runtime.drain({ projectId });
+          assert.strictEqual(
+            (yield* h.runtime.control({ projectId, action: "pause" })).state,
+            "paused",
+          );
+          assert.strictEqual(h.watched(), 0);
+          assert.deepStrictEqual(h.events, ["settings", "published", "pause"]);
+          return status;
+        }),
+      );
+      yield* Effect.promise(() =>
+        NodeFSP.writeFile(NodePath.join(root, "source.ts"), "export const changed = true;"),
+      );
+      const h = yield* makeHarness(root);
+      yield* h.runtime.recover;
+      const restored = yield* h.runtime.getStatus({ projectId });
+      assert.strictEqual(restored.state, "paused");
+      assert.strictEqual(restored.revision, before.revision);
+      assert.strictEqual(restored.settings.monthlyTokens, 2000);
+      assert.strictEqual(h.watched(), 0);
+      assert.isTrue((yield* h.runtime.graphSettings!(root)).full);
+      yield* h.runtime.control({ projectId, action: "resume" });
+      const after = yield* h.runtime.drain({ projectId });
+      assert.strictEqual(after.revision, before.revision + 1);
+      assert.strictEqual(h.watched(), 1);
+      assert.deepStrictEqual(h.events, ["resume", "published"]);
     }),
   ),
 );

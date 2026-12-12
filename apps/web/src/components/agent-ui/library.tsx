@@ -65,7 +65,7 @@ const appearances = new Map<string, { readonly seen: Set<string>; armed: boolean
 const appearanceFor = (key: string) => {
   let appearance = appearances.get(key);
   if (!appearance) {
-    appearance = { seen: new Set(), armed: false };
+    appearance = { seen: new Set(), armed: true };
     appearances.set(key, appearance);
     const oldest = appearances.keys().next().value;
     if (appearances.size > MAX_APPEARANCES && oldest !== undefined) appearances.delete(oldest);
@@ -76,7 +76,7 @@ const appearanceFor = (key: string) => {
 /**
  * Which statements of a block were already shown, kept across row remounts, so each one animates
  * in at most once. Armed only while a view that watched the block stream is mounted, after its
- * first commit: what is on screen when a view mounts appears instantly.
+ * first commit on remount. A new live block can already have components on its first paint.
  */
 export const agentUiAppearance = {
   arm: (key: string) => {
@@ -92,15 +92,26 @@ export const AgentUiAppearanceContext = createContext<string | null>(null);
 function Appear({ id, children }: { id: string | undefined; children: ReactNode }) {
   const key = use(AgentUiAppearanceContext);
   const [animate] = useState(() => {
-    if (key === null || id === undefined) return false;
+    if (key === null || id === "root") return false;
     const appearance = appearanceFor(key);
-    return appearance.armed && !appearance.seen.has(id) && isMicroMotionActive();
+    return (
+      appearance.armed && (id === undefined || !appearance.seen.has(id)) && isMicroMotionActive()
+    );
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the statement as shown in the block's registry, so a re-parse or remount never replays it
   useEffect(() => {
     if (key !== null && id !== undefined) appearanceFor(key).seen.add(id);
   }, [key, id]);
-  return animate ? <div className="micro:animate-agent-ui-appear">{children}</div> : children;
+  return animate ? (
+    <div
+      data-agent-ui-enter=""
+      className="min-w-0 origin-bottom-left micro:animate-agent-ui-appear"
+    >
+      {children}
+    </div>
+  ) : (
+    children
+  );
 }
 
 const VisualizationBlock = lazy(() =>
@@ -311,10 +322,11 @@ const AgentUiFileUpload: Renderers["FileUpload"] = ({ props }) => {
           size="sm"
           variant="outline"
           disabled={upload === null}
+          className="min-w-0 max-w-full"
           onClick={() => inputRef.current?.click()}
         >
           <UploadIcon />
-          {props.label}
+          <span className="truncate">{props.label}</span>
         </Button>
         {status ? <span className="text-muted-foreground text-xs">{status}</span> : null}
       </div>
@@ -426,7 +438,9 @@ const renderers: Renderers = {
   Text: ({ props }) => (
     <p className={cn("text-sm", props.tone === "muted" && "text-muted-foreground")}>{props.text}</p>
   ),
-  Markdown: ({ props }) => <ChatMarkdown text={props.text} cwd={undefined} />,
+  Markdown: ({ props }) => (
+    <ChatMarkdown text={typeof props.text === "string" ? props.text : ""} cwd={undefined} />
+  ),
   Badge: ({ props }) => (
     <Badge
       className="self-start"

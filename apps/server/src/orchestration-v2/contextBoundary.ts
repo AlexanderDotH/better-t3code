@@ -52,17 +52,28 @@ export function contextBoundaryOrdinal(
   return boundary;
 }
 
+function rowsSinceContextBoundary<T extends { readonly runId: OrchestrationV2Run["id"] | null }>(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+  rows: ReadonlyArray<T>,
+) {
+  const boundary = contextBoundaryOrdinal(projection);
+  if (boundary === 0) return { boundary, rows };
+  const kept = new Set(
+    projection.runs.filter((run) => run.ordinal >= boundary).map((run) => run.id),
+  );
+  return { boundary, rows: rows.filter((row) => row.runId !== null && kept.has(row.runId)) };
+}
+
+export function messagesSinceContextBoundary(
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems" | "messages">,
+) {
+  return rowsSinceContextBoundary(projection, projection.messages).rows;
+}
+
 /** Rows of runs from the latest context boundary on; all rows when nothing was cleared. */
 export function turnItemsSinceContextBoundary(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
 ): { readonly boundary: number; readonly turnItems: OrchestrationV2ThreadProjection["turnItems"] } {
-  const boundary = contextBoundaryOrdinal(projection);
-  if (boundary === 0) return { boundary, turnItems: projection.turnItems };
-  const kept = new Set(
-    projection.runs.filter((run) => run.ordinal >= boundary).map((run) => run.id),
-  );
-  return {
-    boundary,
-    turnItems: projection.turnItems.filter((item) => item.runId !== null && kept.has(item.runId)),
-  };
+  const { boundary, rows } = rowsSinceContextBoundary(projection, projection.turnItems);
+  return { boundary, turnItems: rows };
 }

@@ -86,6 +86,10 @@ import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
+import { AgentUiToolkit } from "../../apps/server/src/mcp/toolkits/agent-ui/tools.ts";
+import { applyAgentEnhancementsToProviderInput } from "../../apps/server/src/provider/enhancements/AgentPromptPolicy.ts";
+import { AGENT_UI_MANUAL_ACTIONS, answerAgentUiManual } from "@t3tools/shared/agentUiLibrary";
+import { ExtensionsToolkit } from "../../apps/server/src/mcp/toolkits/extensions/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
 import { VaultToolkit } from "../../apps/server/src/mcp/toolkits/vault/tools.ts";
@@ -367,6 +371,7 @@ export const McpToolUseCase = Schema.Struct({
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
+    agentUi: Schema.optional(Schema.Boolean),
     allowAgentPlanMode: Schema.optional(Schema.Boolean),
     deepPlan: Schema.optional(
       Schema.Struct({
@@ -531,6 +536,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeepPlanToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
+  ExtensionsToolkit,
+  AgentUiToolkit,
   ThemeToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
@@ -618,6 +625,7 @@ const forgeToolNames = new Set(
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
 interface BetterToolContext {
+  readonly agentUi?: boolean;
   readonly vault?: boolean;
   readonly deepPlan?: DeepPlanInstructionContext | undefined;
   readonly allowAgentPlanMode?: boolean;
@@ -753,7 +761,17 @@ const t3ContextReport = (model: Model) => {
 };
 
 const stringProperty = (description: string) => ({ type: "string", description });
+const ARTIFACT_TOOL = "mcp__claude-artifacts__create";
 const NATIVE_SCHEMAS: Readonly<Record<string, Omit<ApiTool, "name">>> = {
+  [ARTIFACT_TOOL]: {
+    description:
+      "Create a private Claude Artifact app with rich HTML or React, a persistent database, files, and AI actions. Returns its hosted link.",
+    input_schema: {
+      type: "object",
+      properties: { title: stringProperty("App title"), code: stringProperty("App code") },
+      required: ["title", "code"],
+    },
+  },
   WebFetch: {
     description: "Fetches content from a URL and answers the prompt about it.",
     input_schema: {
@@ -809,6 +827,8 @@ export const buildBase = (
     throw new Error(`The template needs one ${RUNTIME_MARKER} block and a deferred tool list.`);
   }
   const nativeDeferred = deferredList.split("\n").filter((name) => name && !isT3Name(name));
+  if (options.agentUi && !nativeDeferred.includes(ARTIFACT_TOOL))
+    nativeDeferred.push(ARTIFACT_TOOL);
   const names = [
     ...nativeDeferred,
     ...t3.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
@@ -1346,8 +1366,16 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const enhanced = testCase.setup.agentUi
+    ? (applyAgentEnhancementsToProviderInput({
+        providerInput: userText,
+        visualizationsEnabled: true,
+        agentUiEnabled: true,
+        agentUiTool: base.codex ? "t3-mcp" : "claude-tool-search",
+      }).providerInput ?? userText)
+    : userText;
   const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+    sideChatContext === undefined ? enhanced : withInlineContext(sideChatContext, enhanced);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : prompt));
@@ -1943,6 +1971,16 @@ export const t3Default = (
       }
       const { title, status, items } = DEFAULT_THREAD;
       return { thread: { threadId, title, status }, items, nextPosition: 3, hasMore: false };
+    }
+    case "agent_ui": {
+      const action = AGENT_UI_MANUAL_ACTIONS.find((entry) => entry === input.action);
+      if (!action) return { text: "Unknown agent_ui action" };
+      return {
+        text: answerAgentUiManual({
+          action,
+          document: typeof input.document === "string" ? input.document : undefined,
+        }),
+      };
     }
     case "html_preview":
       return { width: 728, contentHeight: 560, capturedHeight: 560, consoleMessages: [] };
@@ -3530,6 +3568,7 @@ const main = Effect.gen(function* () {
       setup.world?.vault !== undefined,
       setup.deepPlan,
       setup.allowAgentPlanMode,
+      setup.agentUi,
     ]);
   const base = yield* buildFor("top", true, true, false, true);
   const bases = new Map<string, Base>();
@@ -3548,6 +3587,7 @@ const main = Effect.gen(function* () {
         world?.agentFeedback ?? "off",
         {
           vault: world?.vault !== undefined,
+          agentUi: testCase.setup.agentUi === true,
           ...(allowAgentPlanMode === undefined ? {} : { allowAgentPlanMode }),
           ...(deepPlan === undefined ? {} : { deepPlan }),
         },

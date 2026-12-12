@@ -6,12 +6,14 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const AgentUiTool = Tool.make(AGENT_UI_TOOL_NAME, {
-  description: "Manual for interactive `openui` and `openui-app` blocks in chat replies.",
+  description:
+    "Create generative apps in T3 chat. Use apps for the savable openui-app format, help for interactive openui blocks, and validate for the block body.",
   parameters: Schema.Struct({
     action: Schema.Literals(AGENT_UI_MANUAL_ACTIONS),
     document: Schema.optional(
       Schema.String.check(Schema.isMaxLength(64_000)).annotate({
-        description: "Block body to validate.",
+        description:
+          "OpenUI body without code fences. For apps include the name, other headers and --- line.",
       }),
     ),
   }),

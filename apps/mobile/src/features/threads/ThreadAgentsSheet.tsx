@@ -1,3 +1,5 @@
+import * as Dialog from "../../components/ui/Dialog";
+import { fetchAgentAlert, isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import { useAtomValue } from "@effect/atom-react";
 import {
   deriveWorkflowGroups,
@@ -155,6 +157,7 @@ function AgentRow(props: {
 }) {
   const { subagent } = props;
   const gt = useGT();
+  const m = useMessages();
   const reach = useLinkedThreadReach(props.environmentId, [subagent]);
   const target = subagentThreadTarget(
     subagent,
@@ -174,29 +177,36 @@ function AgentRow(props: {
     </View>
   );
 
-  const content =
-    target === null ? (
-      <View
-        accessible
-        className="min-w-0 flex-1"
-        accessibilityHint={gt`Provider-managed agent. Its work appears in the transcript.`}
-      >
-        {row}
-      </View>
-    ) : (
-      <Pressable
-        accessibilityRole="link"
-        accessibilityHint={
-          target.linked === undefined
-            ? gt`Opens this agent's thread`
-            : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
-        }
-        onPress={() => props.onOpen(target, subagent.title)}
-        className="min-w-0 flex-1 active:opacity-70"
-      >
-        {row}
-      </Pressable>
-    );
+  const content = isFetchAgent(subagent) ? (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => Dialog.alert(subagent.title ?? gt`Subagent`, fetchAgentAlert(subagent, m))}
+      className="min-w-0 flex-1 active:opacity-70"
+    >
+      {row}
+    </Pressable>
+  ) : target === null ? (
+    <View
+      accessible
+      className="min-w-0 flex-1"
+      accessibilityHint={gt`Provider-managed agent. Its work appears in the transcript.`}
+    >
+      {row}
+    </View>
+  ) : (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityHint={
+        target.linked === undefined
+          ? gt`Opens this agent's thread`
+          : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
+      }
+      onPress={() => props.onOpen(target, subagent.title)}
+      className="min-w-0 flex-1 active:opacity-70"
+    >
+      {row}
+    </Pressable>
+  );
 
   return (
     <View className="flex-row items-center">

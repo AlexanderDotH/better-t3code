@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   EMPTY_PROJECT_INDEX_COVERAGE,
+  DEFAULT_PROJECT_INDEX_SETTINGS,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
   type ProjectIndexQueryResultV1,
@@ -15,9 +16,12 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { TestClock } from "effect/testing";
 
+import { Extensions } from "../extensions/Extensions.ts";
 import * as DecisionGeneration from "../decisionGeneration/DecisionGeneration.ts";
 import { PROJECT_INDEX_CONTEXT_DECISION_QUESTION_ID } from "../projectIndexing/integration/ProjectIndexContextDecision.ts";
 import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
+import { ProjectIndexingRuntime } from "../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
+import { estimateProjectIndexTokens } from "../projectIndexing/semantic/ProjectIndexContextBudget.ts";
 import * as ProjectMemoryStore from "../projectMemory/ProjectMemoryStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SkillEngine } from "../skills/Services/SkillEngine.ts";
@@ -98,7 +102,11 @@ const coordinationSettings = {
 } as const;
 
 const setup = (options: {
+  readonly query?: ProjectContextQuery["Service"]["query"];
+  readonly enhanced?: boolean;
+  readonly getStatus?: ProjectIndexingRuntime["Service"]["getStatus"];
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly extension?: string;
   readonly threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly read?: ProjectMemoryStore.ProjectMemoryStoreShape["read"];
   readonly rewrite?: SkillEngine["Service"]["rewritePromptForProvider"];
@@ -108,6 +116,27 @@ const setup = (options: {
   const layer = TurnPromptContext.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(ProjectIndexingRuntime)({
+          getStatus:
+            options.getStatus ??
+            (() =>
+              Effect.succeed({
+                version: 1,
+                revision: indexResult.revision,
+                scope: indexResult.scope,
+                settings: {
+                  ...DEFAULT_PROJECT_INDEX_SETTINGS,
+                  enabled: true,
+                  enhanced: options.enhanced ?? false,
+                },
+                state: "ready",
+                job: null,
+                coverage: EMPTY_PROJECT_INDEX_COVERAGE,
+                gaps: [],
+                updatedAt: "2026-03-01T10:00:00Z",
+              })),
+        }),
+        Layer.mock(Extensions)({ context: () => Effect.succeed(options.extension ?? "") }),
         Layer.mock(SkillEngine)({
           rewritePromptForProvider: (input) => {
             calls.rewrite += 1;
@@ -130,9 +159,9 @@ const setup = (options: {
         Layer.succeed(
           ProjectContextQuery,
           ProjectContextQuery.of({
-            query: () => {
+            query: (input) => {
               calls.query += 1;
-              return Effect.succeed(indexResult);
+              return options.query?.(input) ?? Effect.succeed(indexResult);
             },
           }),
         ),
@@ -169,16 +198,92 @@ const prepare = (
   );
 
 it.effect("gives a root chat its skills, memory and project index context", () => {
-  const { calls, layer } = setup({});
+  const { calls, layer } = setup({ extension: "story ABC-12" });
   return Effect.gen(function* () {
     const prompt = yield* prepare();
     expect(prompt.text).toBe("expanded Fix the build");
     expect(prompt.memory).toBe("<t3code_project_memory>\nUse vp.\n</t3code_project_memory>");
     expect(prompt.projectContext).toContain("<t3_project_knowledge>");
+    expect(prompt.projectContext).toContain("story ABC-12");
     expect(prompt.projectMemoryMode).toBe("project");
     expect(calls).toMatchObject({ read: 1, settings: 0, query: 1, snapshot: 0 });
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "refreshes compacted references for the current worktree within the automatic budget",
+  () => {
+    const { layer } = setup({
+      query: (input) =>
+        Effect.succeed({
+          ...indexResult,
+          intelligence: {
+            mode: "full",
+            revision: 7,
+            truncated: false,
+            gaps: [],
+            edges: [],
+            nodes: (
+              [
+                {
+                  id: "current",
+                  label: "Renamed",
+                  kind: "symbol",
+                  path: "src/current.ts",
+                  line: 18,
+                  confidence: 1,
+                  provenance: "compiler",
+                  freshness: "current",
+                },
+                {
+                  id: "gone",
+                  label: "Obsolete",
+                  kind: "symbol",
+                  path: "src/deleted.ts",
+                  line: 1,
+                  confidence: 1,
+                  provenance: "compiler",
+                  freshness: "stale",
+                },
+              ] as const
+            ).filter((node) => input.referenceIds?.includes(node.id)),
+          },
+        }),
+    });
+    return Effect.gen(function* () {
+      const projectReferences = {
+        projectId,
+        workspaceFingerprint: "fingerprint",
+        revision: 6,
+        ids: ["current", "gone"],
+      };
+      const current = yield* prepare({ projectReferences });
+      expect(current.projectContext).toContain("Current reference Renamed src/current.ts:18");
+      expect(current.projectContext).toContain("1 earlier project reference");
+      expect(current.projectContext).not.toContain("Obsolete");
+      expect(estimateProjectIndexTokens(current.projectContext!)).toBeLessThanOrEqual(2000);
+      const isolated = yield* prepare({
+        projectReferences: { ...projectReferences, workspaceFingerprint: "other" },
+      });
+      expect(isolated.projectContext).not.toContain("Current reference");
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect(
+  "a stalled index cannot delay the compacted conversation past the retrieval deadline",
+  () => {
+    const { layer, calls } = setup({ getStatus: () => Effect.never });
+    return Effect.gen(function* () {
+      const pending = yield* prepare().pipe(Effect.forkChild);
+      yield* TestClock.adjust("750 millis");
+      const result = yield* Fiber.join(pending);
+      expect(result.projectContext).toBeUndefined();
+      expect(result.text).toBe("expanded Fix the build");
+      expect(calls.query).toBe(0);
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("reports an inactive memory mode without memory context", () => {
   const { layer } = setup({
@@ -284,6 +389,24 @@ it.effect("fails open to the plain prompt when every source breaks", () => {
   }).pipe(Effect.provide(layer));
 });
 
+it.effect(
+  "keeps local project context without sending it to a configured decision model before opt-in",
+  () => {
+    let invoked = false;
+    const { layer } = setup({
+      settings: { projectIndexingDecisionModelSelection: decisionModel },
+      decide: () => {
+        invoked = true;
+        return Effect.never;
+      },
+    });
+    return Effect.gen(function* () {
+      expect((yield* prepare()).projectContext).toContain("resolveConfig");
+      expect(invoked).toBe(false);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 const decision = (choice: "include" | "skip") => ({
   model: "router",
   answers: { [PROJECT_INDEX_CONTEXT_DECISION_QUESTION_ID]: { choice, confidence: 0.9 } },
@@ -294,6 +417,7 @@ it.effect.each([
   { choice: "skip", expected: false },
 ] as const)("honors a Project Index decision to $choice", ({ choice, expected }) => {
   const { layer } = setup({
+    enhanced: true,
     settings: { projectIndexingDecisionModelSelection: decisionModel },
     decide: () => Effect.succeed(decision(choice)),
   });
@@ -305,6 +429,7 @@ it.effect.each([
 
 it.effect("keeps the candidate when the Project Index decision times out", () => {
   const { layer } = setup({
+    enhanced: true,
     settings: { projectIndexingDecisionModelSelection: decisionModel },
     decide: () => Effect.never,
   });

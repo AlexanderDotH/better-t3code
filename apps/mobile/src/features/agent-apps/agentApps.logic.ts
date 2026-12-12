@@ -22,6 +22,7 @@ import {
   agentUiFileTextResult,
   agentUiHttpResult,
   agentUiRequestInput,
+  createAgentUiRecordTools,
 } from "@t3tools/shared/agentUiTools";
 import type { AgentAppBlock } from "@t3tools/shared/agentUi";
 import { formatBytes } from "@t3tools/shared/formatBytes";
@@ -41,11 +42,19 @@ export function createAgentAppTools(input: {
   readonly environmentId: EnvironmentId;
   readonly commands: Pick<
     ReturnType<typeof createAgentAppsEnvironmentAtoms>,
-    "request" | "listFiles" | "readFileText" | "startAgent" | "agentStatus"
+    | "request"
+    | "listFiles"
+    | "readFileText"
+    | "startAgent"
+    | "agentStatus"
+    | "listRecords"
+    | "saveRecord"
+    | "deleteRecord"
   >;
   readonly call: Call;
   readonly fail: (error: Error) => never;
   readonly supportsJobs?: () => boolean;
+  readonly supportsRecords?: () => boolean;
   readonly resolve?: MessageResolver;
 }) {
   const { appId, environmentId, commands, call, fail } = input;
@@ -56,12 +65,23 @@ export function createAgentAppTools(input: {
       input: { id: appId, threadId: ThreadId.make(id) },
     }),
   );
+  const unreadable = () =>
+    fail(new Error(resolve(msg("This app sent a request T3 Code cannot read."))));
   return {
+    ...createAgentUiRecordTools({
+      appId,
+      unreadable,
+      assertSupported: () => {
+        if (input.supportsRecords?.() !== false) return;
+        fail(new Error(resolve(msg("Update T3 Code on this environment to store app data."))));
+      },
+      list: (args) => call(commands.listRecords, { environmentId, input: args }),
+      save: (args) => call(commands.saveRecord, { environmentId, input: args }),
+      remove: (args) => call(commands.deleteRecord, { environmentId, input: args }),
+    }),
     http: async (args: Record<string, unknown>) => {
       const request = agentUiRequestInput(appId, args);
-      if (request === null) {
-        return fail(new Error(resolve(msg("This app sent a request T3 Code cannot read."))));
-      }
+      if (request === null) return unreadable();
       return agentUiHttpResult(await call(commands.request, { environmentId, input: request }));
     },
     files: async () =>

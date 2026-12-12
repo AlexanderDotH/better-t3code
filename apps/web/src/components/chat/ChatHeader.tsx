@@ -1,4 +1,5 @@
 import type { ThreadTokenUsage } from "@t3tools/client-runtime/thread-token-usage";
+import { ChatExtensions } from "../extensions/ChatExtensions";
 import { HeaderWorkingStatus } from "./ComposerActivityStatus";
 import { ChatTranscriptCopyButton } from "./ChatTranscriptCopyButton";
 import { ProjectIndexActivitySummary } from "../project-indexing/ProjectIndexActivitySummary";
@@ -59,6 +60,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
   activeTurnInProgress?: boolean;
+  onExtensionTerminal?: () => void;
   environmentUnavailable?: boolean;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
@@ -90,6 +92,7 @@ function resolveRenameCommit(input: {
 
 export const ChatHeader = memo(function ChatHeader({
   activeTurnInProgress = false,
+  onExtensionTerminal,
   environmentUnavailable = false,
   activeThreadEnvironmentId,
   activeThreadId,
@@ -462,6 +465,9 @@ export const ChatHeader = memo(function ChatHeader({
             : "contents"
         }
       >
+        {isServerThread && onExtensionTerminal && (
+          <ChatExtensions thread={activeThreadRef} onTerminal={onExtensionTerminal} />
+        )}
         {isServerThread && projectIndexAvailable && activeProject ? (
           <ProjectIndexActivitySummary
             current={{

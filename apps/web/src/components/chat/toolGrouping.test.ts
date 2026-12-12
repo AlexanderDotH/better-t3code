@@ -80,6 +80,21 @@ function toolsIn(row: MessagesTimelineRow): WorkLogEntry[] {
 const toolRows = (rows: MessagesTimelineRow[]) => rows.filter((row) => toolsIn(row).length > 0);
 
 describe("Better T3 tool groups between messages", () => {
+  it("leaves the working row to the header or composer while one of them shows it", () => {
+    for (const entries of [[], [tool("call", 1, { itemType: "dynamic_tool" })]]) {
+      const active = {
+        ...input([message("request", "user", 0)], entries),
+        isWorking: true,
+        runningRunId: runId,
+      };
+      const kinds = (hideWorkingIndicator: boolean) =>
+        deriveMessagesTimelineRows({ ...active, hideWorkingIndicator }).map((row) => row.kind);
+      expect(kinds(false)).toContain("working");
+      expect(kinds(true)).toEqual(kinds(false).filter((kind) => kind !== "working"));
+      expect(kinds(true)).toContain("thinking");
+    }
+  });
+
   it("keeps a failed tool group above Thinking, with a single disclosure when expanded", () => {
     const active = {
       ...input(

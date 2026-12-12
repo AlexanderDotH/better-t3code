@@ -122,3 +122,44 @@ export async function readSourceUnit(input: {
   }
   return source.slice(startOffset, endOffset);
 }
+
+/** Leave larger indexed files to the compiler facts, with no second full-text allocation. */
+export async function readRelationshipSource(
+  root: string,
+  file: { path: string; hash: string; bytes?: number | undefined },
+  signal?: AbortSignal,
+): Promise<string | null> {
+  signal?.throwIfAborted();
+  const maximum = 1_048_576;
+  const absolute = await resolveSourcePath(root, file.path);
+  const handle = await NodeFSP.open(
+    absolute,
+    NodeFS.constants.O_RDONLY | NodeFS.constants.O_NOFOLLOW,
+  );
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || (file.bytes !== undefined && stat.size !== file.bytes))
+      throw new Error("Source changed.");
+    if (stat.size > maximum) {
+      const digest = NodeCrypto.createHash("sha256");
+      for await (const chunk of handle.createReadStream({ signal, autoClose: false }))
+        digest.update(chunk);
+      if (digest.digest("hex") !== file.hash) throw new Error("Source changed.");
+      return null;
+    }
+    const bytes = Buffer.alloc(stat.size + 1);
+    let offset = 0;
+    while (offset < bytes.length) {
+      signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, null);
+      if (!bytesRead) break;
+      offset += bytesRead;
+    }
+    const content = bytes.subarray(0, offset);
+    if (offset !== stat.size || sourceHash(content) !== file.hash)
+      throw new Error("Source changed.");
+    return content.toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}

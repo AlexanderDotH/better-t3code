@@ -155,8 +155,8 @@ export function deriveKnowledgeGraphView(input: KnowledgeGraphViewInput): Knowle
 }
 
 export interface KnowledgeGraphLayoutInput {
-  readonly nodes: ReadonlyArray<KnowledgeGraphNodeV1>;
-  readonly edges: ReadonlyArray<KnowledgeGraphEdgeV1>;
+  readonly nodes: ReadonlyArray<Pick<KnowledgeGraphNodeV1, "nodeId" | "label">>;
+  readonly edges: ReadonlyArray<Pick<KnowledgeGraphEdgeV1, "sourceNodeId" | "targetNodeId">>;
   readonly width: number;
   readonly height: number;
   readonly pinned?: ReadonlyMap<KnowledgeGraphNodeId, KnowledgeGraphPosition>;
@@ -172,7 +172,7 @@ interface MutablePosition {
 const clamp = (value: number, minimum: number, maximum: number): number =>
   Math.min(maximum, Math.max(minimum, Number.isFinite(value) ? value : minimum));
 
-const collisionRadius = (node: KnowledgeGraphNodeV1): number =>
+const collisionRadius = (node: Pick<KnowledgeGraphNodeV1, "label">): number =>
   Math.min(72, Math.max(28, 18 + node.label.length * 3.2));
 
 function initialPosition(

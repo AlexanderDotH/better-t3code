@@ -392,6 +392,10 @@ export function openAppLink(link: AppLink): void {
     case "chats":
       container.navigate("Tabs", { screen: hasTab("Chats") ? "Chats" : "SettingsTab" });
       return;
+    case "extensions":
+      if (hasTab("ExtensionsTab")) container.navigate("Tabs", { screen: "ExtensionsTab" });
+      else openTabDetail("SettingsTab", "OverflowExtensions");
+      return;
     case "usage":
       container.navigate("Tabs", { screen: hasTab("UsageTab") ? "UsageTab" : "SettingsTab" });
       return;

@@ -22,6 +22,8 @@ Blocks can do more than show a fixed layout: filter and sort a list as you type,
 
 Ask for an app or tool you want to reuse, such as "build me a weather board for Berlin", and the agent writes it with a name, a short description, the websites it talks to, and any keys it needs. In the reply you see a preview: anything that would load live data shows sample values until the app is saved and connected. Agents never put keys or passwords into the app itself; they only name the key the app needs.
 
+Apps remember what you put into them. Ask for a notebook, a to-do list or a habit tracker, and the app keeps its entries on the environment that runs it, with no account or outside service. You see the same entries on every device connected to that environment. Text you typed but have not saved in the app is not kept there.
+
 ## Apps
 
 Under an app in the reply, T3 Code asks **Save as app?** and lists the websites the app may contact and the keys it asks for. Saving is your approval: the app can send requests, with your keys, only to those websites (and their subdomains), and nowhere else. Choose **Not now** to hide the question for that reply.
@@ -40,9 +42,12 @@ Open **Manage** on an app to:
 - Enter its keys. They are stored on the environment that runs the app, the agent never sees them, and they are not shown again once saved. **Clear** removes a key.
 - Upload files the app reads, download them, or delete them. Files can be large (up to 2 GB each); a toast shows the upload's progress and lets you cancel it.
 - Allow background jobs and choose the project whose model they use. Turning off agents or changing their project cancels running jobs.
-- Delete the app together with its keys and files.
+- See what the app has stored and how much space it takes. **Clear data** deletes all of it and keeps the app.
+- Delete the app together with its stored data, keys and files.
 
-Some apps start AI agents for you, for example to research a topic you type into a form. The question under such an app says so plainly, and saving allows it. Jobs run on the connected environment using Codex or Claude with web search. They have no chat, shell or project file access. You can switch apps or close the view while the environment stays online. Reopen the app to see progress, cancel a job or view recent results. If the server stops, unfinished jobs are marked as interrupted and do not restart automatically.
+Some apps start AI agents for you, for example to research a topic you type into a form. The question under such an app says so plainly, and saving allows it. Jobs run on the connected environment using Codex or Claude with web search. They have no chat, shell or project file access. You can switch apps or close the view while the environment stays online. The app itself stays free of this activity: choose **Agents** next to **Manage** to see progress, cancel a job or view recent results. While jobs run, the button shows how many. If the server stops, unfinished jobs are marked as interrupted and do not restart automatically.
+
+Each app stores up to 100 MB of entries, separate from every other app. Updating an app keeps what it has stored.
 
 To change an app, choose **Edit in chat**: a new thread starts with a small preview of the app and room for your request. The agent receives the app's full source with it. When the agent replies with a new version, choose **Update** under it. If the new version wants to contact other websites, T3 Code says so before you update. Buttons inside an app that talk to the agent start such a thread too.
 
@@ -58,9 +63,9 @@ Open **Settings → Better T3 → Chat** and turn off **Agent UI**. Agents are t
 
 The mobile app draws Agent UI in the reply too, and asks **Save as app?** under an app the same way. Tap the expand button on a finished block to use it full screen; what you typed carries over both ways. A block that is already saved as an app also has an **Open app** button.
 
-Saved apps live under **Settings → Apps**: tap one to open it with its live data, and use **Manage** to rename it, enter or clear its keys, allow or stop its agents and pick their project, upload, download or delete its files, or delete the app. Uploads show their progress and can be cancelled. Large files need an environment that runs a recent T3 Code; older ones take files up to 10 MB.
+Saved apps live under **Settings → Apps**: tap one to open it with its live data, and use **Manage** to rename it, enter or clear its keys, allow or stop its agents and pick their project, see or clear its stored data, upload, download or delete its files, or delete the app. Uploads show their progress and can be cancelled. Large files need an environment that runs a recent T3 Code; older ones take files up to 10 MB.
 
 Some things stay on web and desktop:
 
 - Charts show as a placeholder; **Show source** shows their data.
-- **Edit in chat** is not on the phone, and buttons inside a saved app that talk to the agent are turned off there. You can cancel jobs and view results inside the app. **Manage** also lets you mark the app as a favorite and pin it to the web and desktop sidebar.
+- **Edit in chat** is not on the phone, and buttons inside a saved app that talk to the agent are turned off there. **Agents** shows jobs and their results there too. **Manage** also lets you mark the app as a favorite and pin it to the web and desktop sidebar.

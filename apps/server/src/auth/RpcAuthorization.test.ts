@@ -172,6 +172,43 @@ describe("RPC scope middleware", () => {
   );
 });
 
+it.effect(
+  "extension actions require both terminal and orchestration access before invoking package code",
+  () =>
+    Effect.gen(function* () {
+      const tag = WS_METHODS.extensionsCommand;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+        ),
+      );
+      const calls: string[] = [];
+      const handler = group.toLayerHandler(tag, (input) =>
+        Effect.sync(() => {
+          calls.push(input.op);
+          return {};
+        }),
+      );
+      const client = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) =>
+        RpcTest.makeClient(group).pipe(
+          Effect.provide(Layer.merge(handler, RpcAuthorization.layer(scopes))),
+        );
+      for (const [held, missing] of [
+        [AuthOrchestrationOperateScope, AuthTerminalOperateScope],
+        [AuthTerminalOperateScope, AuthOrchestrationOperateScope],
+      ] as const) {
+        const limited = yield* client([held]);
+        expect(yield* limited[tag]({ op: "activate" }).pipe(Effect.flip)).toMatchObject({
+          requiredPermission: missing,
+        });
+      }
+      expect(calls).toEqual([]);
+      const full = yield* client([AuthTerminalOperateScope, AuthOrchestrationOperateScope]);
+      yield* full[tag]({ op: "activate" });
+      expect(calls).toEqual(["activate"]);
+    }).pipe(Effect.scoped),
+);
+
 it.effect("requires provider management before a vault search reaches its handler", () =>
   Effect.gen(function* () {
     const search = WS_METHODS.vaultSearch;

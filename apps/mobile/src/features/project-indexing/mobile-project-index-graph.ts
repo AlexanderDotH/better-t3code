@@ -119,3 +119,76 @@ export function mobileProjectIndexGraphView(
     omittedEdges,
   };
 }
+
+/** The existing canvas accepts legacy node kinds. Keep richer relationship names on the rows. */
+export function mobileIntelligenceCanvas(
+  graph: Pick<import("@t3tools/contracts").ProjectIntelligenceGraph, "nodes" | "edges">,
+  revision: number,
+) {
+  const entityNodeIds = new Map(
+    graph.nodes.map((node, index) => [
+      node.id,
+      KnowledgeGraphNodeId.make(node.id.length <= 256 ? node.id : "long-node-" + index),
+    ]),
+  );
+  const nodeEntityIds = new Map([...entityNodeIds].map(([id, nodeId]) => [nodeId, id]));
+  const nodes: KnowledgeGraphNodeV1[] = graph.nodes.map((node) => ({
+    version: 1,
+    nodeId: entityNodeIds.get(node.id)!,
+    kind:
+      node.kind === "directory" ||
+      node.kind === "package" ||
+      node.kind === "file" ||
+      node.kind === "documentation" ||
+      node.kind === "repository" ||
+      node.kind === "architecture"
+        ? node.kind
+        : node.kind === "feature"
+          ? "architecture"
+          : "symbol",
+    scopeId: CANVAS_SCOPE_ID,
+    label: node.label,
+    origin: node.provenance,
+    freshness: node.freshness,
+    provenance:
+      node.provenance === "semantic" || node.provenance === "inferred"
+        ? "semantic"
+        : "deterministic",
+    confidence: node.confidence,
+    evidenceIds: [],
+    nodeRevision: revision,
+  }));
+  const edges: KnowledgeGraphEdgeV1[] = [];
+  const edgePatterns = new Map<KnowledgeGraphEdgeId, string>();
+  for (const edge of graph.edges.slice(0, KNOWLEDGE_GRAPH_MAX_VISIBLE_EDGES)) {
+    const sourceNodeId = entityNodeIds.get(edge.source);
+    const targetNodeId = entityNodeIds.get(edge.target);
+    if (!sourceNodeId || !targetNodeId) continue;
+    const edgeId = KnowledgeGraphEdgeId.make("relationship-" + edges.length);
+    const uncertain = edge.provenance === "inferred" || edge.provenance === "semantic";
+    if (uncertain || edge.freshness !== "current") edgePatterns.set(edgeId, "3 4");
+    edges.push({
+      version: 1,
+      edgeId,
+      scopeId: CANVAS_SCOPE_ID,
+      sourceNodeId,
+      targetNodeId,
+      kind:
+        edge.kind === "contains" || edge.kind === "declares" || edge.kind === "imports"
+          ? edge.kind
+          : "uses",
+      provenance: uncertain ? "semantic" : "deterministic",
+      relation: edge.kind,
+      origin: edge.provenance,
+      freshness: edge.freshness,
+      confidence: edge.confidence,
+      evidenceIds: [],
+      edgeRevision: revision,
+    });
+  }
+  return {
+    view: { nodes, edges, edgePatterns, matchingNodeCount: nodes.length },
+    entityNodeIds,
+    nodeEntityIds,
+  };
+}

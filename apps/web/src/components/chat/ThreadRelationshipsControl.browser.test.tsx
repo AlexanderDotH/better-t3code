@@ -10,7 +10,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -178,6 +178,72 @@ it.each([["merge", "Could not merge back"]])(
     }
   },
 );
+
+it("keeps a Fetch summary open through completion without navigating to its child", async () => {
+  setup();
+  const projection = makeThreadProjectionFixture();
+  const agent = {
+    id: NodeId.make("fetch"),
+    threadId: projection.thread.id,
+    runId: null,
+    parentNodeId: NodeId.make("parent"),
+    origin: "app_owned",
+    createdBy: "agent",
+    driver: "codex",
+    providerInstanceId: projection.thread.providerInstanceId,
+    providerThreadId: null,
+    childThreadId: ThreadId.make("fetch-worker"),
+    nativeTaskRef: null,
+    prompt: "T3 FETCH: READ-ONLY REPOSITORY EXPLORATION",
+    title: "Fetch: Inspect existing apps",
+    model: null,
+    status: "running",
+    progress: "Reading the app registry",
+    result: null,
+    startedAt: projection.thread.updatedAt,
+    completedAt: null,
+    updatedAt: projection.thread.updatedAt,
+  };
+  state.projection = { ...projection, subagents: [agent] };
+  const panel = () => (
+    <ThreadRelationshipsPanel
+      environmentId={environmentId}
+      threadId={projection.thread.id}
+      showLineage
+      showSideChats
+    />
+  );
+  await using screen = await render(panel(), { router: "/environment/fork" });
+  await screen.getByRole("button", { name: /^Fetch: Inspect existing apps/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Inspect existing apps" });
+  await expect.element(dialog.getByText("Reading the app registry")).toBeVisible();
+  expect(dialog.element().textContent).not.toContain("READ-ONLY");
+  state.projection = {
+    ...projection,
+    subagents: [
+      {
+        ...agent,
+        status: "completed",
+        completedAt: projection.thread.updatedAt,
+        prompt: "",
+        result: "## Findings\n- [registry.ts](/src/registry.ts) registers the apps.",
+      },
+    ],
+  };
+  await screen.rerender(panel());
+  await expect.element(dialog.getByText("registry.ts registers the apps.")).toBeVisible();
+  expect(dialog.element().textContent).not.toContain("Reading the app registry");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  expect(screen.router?.state.location.pathname).toBe("/environment/fork");
+  await screen.getByRole("button", { name: /Previous agents/ }).click();
+  await screen.getByRole("button", { name: /^Fetch: Inspect existing apps/ }).click({
+    modifiers: [isMacPlatform(navigator.platform) ? "Meta" : "Control"],
+  });
+  await expect.element(dialog.getByText("registry.ts registers the apps.")).toBeVisible();
+  expect(screen.router?.state.location.pathname).toBe("/environment/fork");
+  expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+});
 
 it.each(["lineage", "projection"] as const)(
   "opens an idle child from %s beside the thread, and in its place with the modifier",

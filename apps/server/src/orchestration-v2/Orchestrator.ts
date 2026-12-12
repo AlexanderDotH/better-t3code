@@ -17,6 +17,7 @@ import { deepPlanMarkdown } from "../deepPlanning/deepPlanMarkdown.ts";
 import { deepPlanTurnMessageId, reviewTarget } from "../deepPlanning/deepPlanNextAction.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
+  OrchestrationV2ContextCompactionCheckpoint,
   GuestShareId,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -118,11 +119,12 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual, stripAutoReasoning } from "@t3tools/shared/model";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
 import {
   contextBoundaryOrdinal,
+  messagesSinceContextBoundary,
   isScheduledFreshRun,
   scheduledRunTaskId,
   turnItemsSinceContextBoundary,
@@ -2191,6 +2193,76 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         Effect.map((records) => records.turnItems),
         Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })),
       );
+
+  const readCompactedHistory = Effect.fn("Orchestrator.readCompactedHistory")(function* (
+    projection: OrchestrationV2ThreadProjection,
+    checkpoint: OrchestrationV2ContextCompactionCheckpoint,
+  ) {
+    const { id: threadId, activeProviderThreadId } = projection.thread;
+    const usage = projection.providerTurns.findLast(
+      (turn) => turn.providerThreadId === activeProviderThreadId && turn.tokenUsage !== undefined,
+    )?.tokenUsage;
+    if (
+      !usage?.maxTokens ||
+      contextUsageRatio({ usedTokens: usage.usedTokens, maxTokens: usage.maxTokens }) <
+        CONTEXT_REPLACEMENT_RATIO
+    )
+      return;
+    const settings = yield* serverSettings.getSettings;
+    if (
+      !resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.contextCompaction") ||
+      (settings.contextCompactionModelSelection !== null &&
+        !modelSelectionsEqual(
+          stripAutoReasoning(settings.contextCompactionModelSelection),
+          checkpoint.modelSelection,
+        ))
+    )
+      return;
+
+    // The command projection contains only user messages. Preparation fingerprints both roles.
+    const records = yield* projectionStore.getThreadRecords(threadId, ["messages"]);
+    const messages = messagesSinceContextBoundary({ ...projection, messages: records.messages });
+    const retained = messages[checkpoint.prefixMessageCount];
+    if (
+      !retained ||
+      contextPrefixFingerprint(messages, checkpoint.prefixMessageCount) !==
+        checkpoint.prefixFingerprint
+    )
+      return;
+    // Earlier runs can contain thousands of tool results already covered by the summary.
+    const firstRun = projection.runs.find((run) => run.id === retained.runId);
+    const tailRuns = firstRun
+      ? projection.runs.filter((run) => run.ordinal >= firstRun.ordinal).map((run) => run.id)
+      : [null, ...projection.runs.map((run) => run.id)];
+    const items = visibleConversationItems(projection, yield* readHandoffItems(threadId, tailRuns));
+    const boundary = items.findIndex(
+      (item) =>
+        (item.type === "user_message" || item.type === "assistant_message") &&
+        item.messageId === retained.id,
+    );
+    if (boundary < 0) return;
+    const summary: OrchestrationV2TurnItem = {
+      id: TurnItemId.make(`context-summary:${checkpoint.prefixFingerprint}`),
+      threadId,
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 0,
+      status: "completed",
+      title: "Saved context",
+      startedAt: null,
+      completedAt: null,
+      updatedAt: yield* DateTime.now,
+      type: "assistant_message",
+      messageId: MessageId.make(`context-summary:${checkpoint.prefixFingerprint}`),
+      text: checkpoint.summary,
+      streaming: false,
+    };
+    return [summary, ...items.slice(boundary)];
+  });
 
   const readInheritedItems = (thread: OrchestrationV2AppThread) =>
     readInheritedHandoffItems(projectionStore, thread).pipe(
@@ -8284,7 +8356,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // the recent runs, so a provider switch reads the whole history.
     if (
       projection.thread.pendingHistoryEdit !== undefined ||
-      projection.thread.contextCompaction?.state === "prepared" ||
+      (projection.thread.contextCompaction?.state === "prepared" &&
+        projection.thread.lineage.relationshipToParent !== "subagent") ||
       (activeProviderInstanceId !== undefined &&
         activeProviderInstanceId !==
           (command.modelSelection ?? projection.thread.modelSelection).instanceId)
@@ -8408,51 +8481,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       projection = { ...projection, thread };
     }
-    const contextCheckpoint = projection.thread.contextCompaction?.checkpoint;
-    const compactionSettings =
-      contextCheckpoint === undefined
-        ? undefined
-        : yield* serverSettings.getSettings.pipe(mapDispatchError(command));
-    const latestUsage = projection.providerTurns
-      .flatMap((turn) => (turn.tokenUsage ? [turn.tokenUsage] : []))
-      .at(-1);
-    const nativeDriver = projection.providerThreads.find(
-      (provider) => provider.id === projection.thread.activeProviderThreadId,
-    )?.driver;
-    const replaceContext =
-      projection.thread.contextCompaction?.state === "prepared" &&
-      contextCheckpoint !== undefined &&
-      compactionSettings !== undefined &&
-      resolveBetterT3FeatureFlag(
-        compactionSettings.betterT3Environment,
-        "agent.contextCompaction",
-      ) &&
-      (compactionSettings.contextCompactionModelSelection === null ||
-        modelSelectionsEqual(
-          compactionSettings.contextCompactionModelSelection,
-          contextCheckpoint.modelSelection,
-        )) &&
-      interactionMode !== "chat" &&
-      nativeDriver === "codex" &&
-      latestUsage?.maxTokens != null &&
-      contextUsageRatio({ usedTokens: latestUsage.usedTokens, maxTokens: latestUsage.maxTokens }) >=
-        CONTEXT_REPLACEMENT_RATIO &&
-      modelSelectionsEqual(
-        contextCheckpoint.agentModelSelection,
-        command.modelSelection ?? projection.thread.modelSelection,
-      ) &&
-      contextCheckpoint.prefixMessageCount <= projection.messages.length &&
-      contextPrefixFingerprint(projection.messages, contextCheckpoint.prefixMessageCount) ===
-        contextCheckpoint.prefixFingerprint;
-    const pendingHistoryEdit = projection.thread.pendingHistoryEdit !== undefined || replaceContext;
+    const pendingHistoryEdit = projection.thread.pendingHistoryEdit !== undefined;
     if (pendingHistoryEdit) {
       const { pendingHistoryEdit: _edit, ...thread } = projection.thread;
-      const nextThread = {
-        ...thread,
-        ...(replaceContext && contextCheckpoint
-          ? { contextCompaction: { checkpoint: contextCheckpoint, state: "applied" as const } }
-          : {}),
-      };
       yield* emit(
         events,
         command,
@@ -8460,9 +8491,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         type: "thread.metadata-updated",
         threadId: thread.id,
         occurredAt: yield* DateTime.now,
-        payload: nextThread,
+        payload: thread,
       });
-      projection = { ...projection, thread: nextThread };
+      projection = { ...projection, thread };
     }
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
@@ -9184,7 +9215,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return;
     }
 
-    const activeProviderThread = pendingHistoryEdit
+    const dispatchThread = pendingHistoryEdit
       ? undefined
       : dispatchProviderThread(projection, { ...command, delegatedCompletion }, freshContext);
     const activeRun = projection.runs.find(isActiveRun);
@@ -9286,7 +9317,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       const queueProviderThread =
-        activeProviderThread ??
+        dispatchThread ??
         projection.providerThreads.find(
           (candidate) => candidate.id === queueBehindRun.providerThreadId,
         );
@@ -9709,55 +9740,53 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const contextBoundary = freshContext ? ordinal : contextBoundaryOrdinal(projection);
     const latestCompletedRun = projection.runs.findLast((run) => run.status === "completed");
     const latestHandoffRun = projection.runs.findLast(isHandoffSourceRun);
-    const historyItems = pendingHistoryEdit
-      ? visibleConversationItems(
-          projection,
-          yield* readHandoffItems(command.threadId, [
-            null,
-            ...projection.runs.map((run) => run.id),
-          ]),
-        )
-      : projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
-        ? yield* readHandoffItems(command.threadId, [null])
-        : [];
-    const firstRetainedMessage =
-      replaceContext && contextCheckpoint
-        ? projection.messages[contextCheckpoint.prefixMessageCount]?.id
+    // Only a new conversation turn can consume a checkpoint. Queues and steers return above.
+    const savedContext = projection.thread.contextCompaction;
+    const compactedHistory =
+      savedContext?.state === "prepared" &&
+      dispatchThread?.driver === "codex" &&
+      dispatchThread.id === projection.thread.activeProviderThreadId &&
+      projection.thread.lineage.relationshipToParent !== "subagent" &&
+      interactionMode !== "chat" &&
+      !freshContext &&
+      !isNativeMaintenanceCommand(command) &&
+      pendingForkTransfer === undefined &&
+      pendingMergeBackTransfer === undefined &&
+      modelSelectionsEqual(savedContext.checkpoint.agentModelSelection, modelSelection)
+        ? yield* readCompactedHistory(projection, savedContext.checkpoint).pipe(
+            mapDispatchError(command),
+          )
         : undefined;
-    const retainedIndex =
-      firstRetainedMessage === undefined
-        ? historyItems.length
-        : historyItems.findIndex(
-            (item) =>
-              (item.type === "user_message" || item.type === "assistant_message") &&
-              item.messageId === firstRetainedMessage,
-          );
-    const legacyImportItems: ReadonlyArray<OrchestrationV2TurnItem> =
-      !replaceContext || !contextCheckpoint
-        ? historyItems
-        : [
-            {
-              id: TurnItemId.make(`context-summary:${contextCheckpoint.prefixFingerprint}`),
-              threadId: command.threadId,
-              runId: null,
-              nodeId: null,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 0,
-              status: "completed",
-              title: "Saved context",
-              startedAt: null,
-              completedAt: null,
-              updatedAt: yield* DateTime.now,
-              type: "assistant_message",
-              messageId: MessageId.make(`context-summary:${contextCheckpoint.prefixFingerprint}`),
-              text: contextCheckpoint.summary,
-              streaming: false,
-            },
-            ...historyItems.slice(Math.max(0, retainedIndex)),
-          ];
+    if (compactedHistory && savedContext) {
+      const thread = {
+        ...projection.thread,
+        contextCompaction: { checkpoint: savedContext.checkpoint, state: "applied" as const },
+      };
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = { ...projection, thread };
+    }
+    const activeProviderThread = compactedHistory ? undefined : dispatchThread;
+    const legacyImportItems =
+      compactedHistory ??
+      (pendingHistoryEdit
+        ? visibleConversationItems(
+            projection,
+            yield* readHandoffItems(command.threadId, [
+              null,
+              ...projection.runs.map((run) => run.id),
+            ]),
+          )
+        : projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
+          ? yield* readHandoffItems(command.threadId, [null])
+          : []);
     const isProviderSwitch =
       activeProviderThread !== undefined &&
       activeProviderThread.providerInstanceId !== modelSelection.instanceId;
@@ -9846,6 +9875,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           nativeThreadId: `pending:${runId}`,
         });
       const legacyImportHandoff =
+        compactedHistory !== undefined ||
         pendingHistoryEdit ||
         shouldPrepareLegacyImportHandoff({
           hasNativeHistory:
@@ -18375,11 +18405,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     switch (command.type) {
       case "thread.context-compaction.update": {
         const projection = yield* projectionStore
-          .getThreadRecords(command.threadId, ["messages"])
+          .getThreadRecords(command.threadId, ["messages", "runs", "turnItems"], {
+            turnItemTypes: ["user_message"],
+          })
           .pipe(mapDispatchError(command));
+        const messages = messagesSinceContextBoundary(projection);
         if (
-          command.checkpoint.prefixMessageCount > projection.messages.length ||
-          contextPrefixFingerprint(projection.messages, command.checkpoint.prefixMessageCount) !==
+          command.checkpoint.prefixMessageCount > messages.length ||
+          contextPrefixFingerprint(messages, command.checkpoint.prefixMessageCount) !==
             command.checkpoint.prefixFingerprint ||
           !modelSelectionsEqual(
             command.checkpoint.agentModelSelection,
@@ -18645,6 +18678,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           forkHistoryItemCount: undefined,
           historyOrigin: undefined,
           pendingHistoryEdit: undefined,
+          contextCompaction: undefined,
           deepPlanExecution: undefined,
           fetchWorker: undefined,
           generalSubagent: undefined,

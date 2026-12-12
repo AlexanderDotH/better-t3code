@@ -445,7 +445,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Voice input"),
     to: "/settings/better-t3",
     targetId: "better-t3-group-voice",
-    searchTerms: ["AssemblyAI microphone dictation transcript speech translation Spracheingabe"],
+    searchTerms: [
+      "AssemblyAI microphone input device Mikrofon Eingabegerät dictation transcript speech translation Spracheingabe",
+    ],
   },
   {
     id: "voice-credentials",
@@ -751,6 +753,17 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Project grouping"),
     to: "/settings/general",
     searchTerms: [msg("combine matching repositories environments sidebar")],
+  },
+  {
+    id: "better-t3-sidebar-icons",
+    title: msg("Sidebar icons"),
+    to: "/settings/better-t3",
+    searchTerms: [
+      msg("hide show sidebar tabs pull requests issues usage"),
+      msg("Apps"),
+      msg("Extensions"),
+      "icons navigation footer sidebar symbols puzzle analytics",
+    ],
   },
   {
     id: "navigation-entries",

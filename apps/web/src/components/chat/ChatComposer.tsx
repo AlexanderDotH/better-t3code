@@ -1,3 +1,4 @@
+import { ComposerExtensionActions } from "../extensions/ChatExtensions";
 import { createPortal } from "react-dom";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -5085,7 +5086,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 )}
               >
                 {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                  <div className="me-2 flex items-center gap-1">
+                    {composerAttachButton}
+                    {!backgroundThread && typeof composerDraftTarget !== "string" && (
+                      <ComposerExtensionActions thread={composerDraftTarget} />
+                    )}
+                  </div>
                 ) : null}
                 <div
                   ref={composerPrimaryActionsRef}
@@ -5189,6 +5195,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                           finishShortcutLabel={dictationShortcutLabel}
                           cancelShortcutLabel="Esc"
                           level={speechInput.level}
+                          waveform={speechInput.waveform}
                           recordingStartedAt={speechInput.recordingStartedAt}
                           disabled={dictationDisabled}
                           onStart={() => void speechInput.start()}

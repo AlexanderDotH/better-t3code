@@ -1,15 +1,18 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { WS_METHODS, type ProjectIndexQueryInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { ProjectContextQuery } from "../query/ProjectContextQuery.ts";
 import * as Stream from "effect/Stream";
 
 import { KnowledgeGraphRuntime } from "../../knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
 import { SubagentResourceGovernor } from "../../resourceProtection/SubagentResourceGovernor.ts";
-import { ProjectContextQuery } from "../query/ProjectContextQuery.ts";
+import { ProjectIntelligence } from "./ProjectIntelligence.ts";
 import { ProjectIndexingRuntime } from "../runtime/ProjectIndexingRuntimeService.ts";
 
 export const makeForkRpcHandlers = Effect.fn("projectIndexing.makeForkRpcHandlers")(function* () {
   const indexing = yield* ProjectIndexingRuntime;
-  const context = yield* ProjectContextQuery;
+  const context = yield* Effect.serviceOption(ProjectIntelligence);
+  const fallback = yield* ProjectContextQuery;
   const graph = yield* KnowledgeGraphRuntime;
   const protection = yield* SubagentResourceGovernor;
   return {
@@ -20,7 +23,8 @@ export const makeForkRpcHandlers = Effect.fn("projectIndexing.makeForkRpcHandler
     [WS_METHODS.projectIndexControl]: indexing.control,
     [WS_METHODS.projectIndexCheckModel]: indexing.checkModel,
     [WS_METHODS.projectIndexReview]: indexing.review,
-    [WS_METHODS.projectIndexQuery]: context.query,
+    [WS_METHODS.projectIndexQuery]: (input: ProjectIndexQueryInput) =>
+      Option.isSome(context) ? context.value.query(input, "client", graph) : fallback.query(input),
     [WS_METHODS.projectIndexSubscribe]: (input: Parameters<typeof indexing.subscribe>[0]) =>
       Stream.unwrap(indexing.subscribe(input)),
     [WS_METHODS.projectIndexSubscribeActivity]: () => Stream.unwrap(indexing.subscribeActivity()),
