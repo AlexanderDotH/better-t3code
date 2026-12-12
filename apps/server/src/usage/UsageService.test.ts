@@ -1302,7 +1302,8 @@ describe("UsageService", () => {
         );
         if (index === 2) {
           assert.deepStrictEqual(cursor.state.credentials, []);
-          assert.isUndefined(cursorSource(summary));
+          // The CLI login stays unread; only the off Keychain setting is offered.
+          assert.strictEqual(cursorSource(summary)?.action, "enableCursorKeychain");
           continue;
         }
         assert.deepStrictEqual(cursor.state.credentials, [

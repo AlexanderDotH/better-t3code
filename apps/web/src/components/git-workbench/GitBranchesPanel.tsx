@@ -27,7 +27,7 @@ export function GitBranchesPanel({
   const [branchName, setBranchName] = useState("");
   const disabled = readOnly || blocked;
   return (
-    <div className="grid gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1fr)_minmax(18rem,0.7fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1fr)_minmax(18rem,0.7fr)]">
       <section aria-labelledby="branches-heading" className="min-w-0 rounded-xl border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
           <div>

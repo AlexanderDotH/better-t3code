@@ -3,14 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import {
-  prefersReducedSurfaceMotion,
-  SURFACE_MORPH_PRIMARY_DURATION_MS,
-} from "../chat/surfaceMorph";
-import {
-  buildWorkspaceDeckFrameMorphDescriptor,
-  WORKSPACE_DECK_MORPH_DURATION_MS,
-} from "../workspace-deck/workspaceCardDeck.morph";
+import { prefersReducedSurfaceMotion } from "../chat/surfaceMorph";
 import { workspaceDeckCssPolicySource } from "./workspaceDeckCssPolicy";
 
 const gitDeckCssPath = decodeURIComponent(
@@ -31,39 +24,6 @@ const readWorkspaceDeckCss = Effect.gen(function* () {
 }).pipe(Effect.provide(NodeServices.layer));
 
 describe("Git workspace deck motion model behavior", () => {
-  it("builds the 560ms chrome morph without scaling compact card contents", () => {
-    const descriptor = buildWorkspaceDeckFrameMorphDescriptor({
-      direction: "forward",
-      durationMs: WORKSPACE_DECK_MORPH_DURATION_MS,
-      from: {
-        rect: { left: 22, top: 300, width: 356, height: 32 },
-        radii: { topLeft: 0, topRight: 0, bottomRight: 16, bottomLeft: 16 },
-      },
-      role: "incoming",
-      to: {
-        rect: { left: 0, top: 100, width: 400, height: 200 },
-        radii: { topLeft: 22, topRight: 22, bottomRight: 22, bottomLeft: 22 },
-      },
-    });
-
-    expect(SURFACE_MORPH_PRIMARY_DURATION_MS).toBe(480);
-    expect(WORKSPACE_DECK_MORPH_DURATION_MS).toBe(560);
-    expect(descriptor.options.duration).toBe(560);
-    expect(descriptor.geometryKeyframes).not.toHaveLength(0);
-    expect(descriptor.cornerKeyframes).not.toHaveLength(0);
-    expect(descriptor.appearanceKeyframes).not.toHaveLength(0);
-    expect(
-      descriptor.geometryKeyframes.every(
-        (frame) =>
-          !("scale" in frame) &&
-          !("scaleX" in frame) &&
-          !("scaleY" in frame) &&
-          !("borderRadius" in frame) &&
-          !("clipPath" in frame),
-      ),
-    ).toBe(true);
-  });
-
   it("detects reduced motion before choosing an animated path", () => {
     expect(prefersReducedSurfaceMotion({ matchMedia: () => ({ matches: true }) })).toBe(true);
     expect(prefersReducedSurfaceMotion({ matchMedia: () => ({ matches: false }) })).toBe(false);
@@ -116,7 +76,6 @@ describe("Git workspace deck motion CSS repository policy", () => {
       expect(css).toMatch(
         /\.workspace-card-deck__viewport:not\(\[data-expanded="true"\]\)\s+\.workspace-card-deck__card\s*\{[^}]*overflow:\s*clip;/,
       );
-      expect(css).toMatch(/\[data-deck-morph-back-peek="true"\]\s*\{[^}]*will-change:\s*opacity;/);
     }),
   );
 

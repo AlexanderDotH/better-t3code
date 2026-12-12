@@ -19,6 +19,18 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.agentAppsSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsSetCredential]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsClearCredential]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsUploadFile]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsDeleteFile]: AuthOrchestrationOperateScope,
+  // Sends a request with the app's stored credentials.
+  [WS_METHODS.agentAppsRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsPrepareUpload]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsSetPreferences]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsCancelAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.agentAppsStartAgent]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverCreateAssemblyAiStreamingToken]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechStartStreamingSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechPushStreamingAudio]: AuthOrchestrationOperateScope,

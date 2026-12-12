@@ -165,6 +165,7 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
+import { noteThreadCompletion, playThreadDoneMoment } from "./threadDoneMoment";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -670,9 +671,21 @@ const TOP_STATUS_ICONS = {
   woke: AlarmClockIcon,
 } as const;
 
-function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
+function TopStatusIcon(props: {
+  icon: keyof typeof TOP_STATUS_ICONS;
+  className: string;
+  threadKey: string;
+  completedAt: string | null;
+}) {
   const Icon = TOP_STATUS_ICONS[props.icon];
-  return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
+  const { icon, threadKey, completedAt } = props;
+  const noteCompletion = (node: SVGSVGElement | null) => {
+    if (node === null) return;
+    if (noteThreadCompletion(threadKey, completedAt) && icon === "done") {
+      playThreadDoneMoment(node);
+    }
+  };
+  return <Icon ref={noteCompletion} aria-hidden className={cn("shrink-0", props.className)} />;
 }
 
 type SidebarThreadRowProps = {
@@ -1181,6 +1194,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     }
   };
 
+  const showsHoverSurface =
+    !props.isActive &&
+    !isSelected &&
+    props.sweepAction === null &&
+    !hasUnsentDraft &&
+    !isFileDragOver &&
+    !props.sortable?.isDragging;
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
@@ -1415,18 +1435,28 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
-  const pinLabel = translator.message(
+  const favoriteLabel = translator.message(
     props.isPinned ? "sidebar.classic.removeFavorite" : "sidebar.classic.addFavorite",
   );
-  const pinIndicator =
-    props.onPin && props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
+  // Boring mode shows a pin as a favorite. The star ends the status slot, after the hover
+  // controls, so it never moves when hover swaps the time for them.
+  const favoriteControl =
+    props.onPin &&
+    variant !== "card" &&
+    props.pinningSupported &&
+    canOperateThread &&
+    !sortable?.isDragging ? (
       <SharedTooltipTrigger
+        side="right"
         render={
           <button
             type="button"
-            aria-label={pinLabel}
+            aria-label={favoriteLabel}
             aria-pressed={props.isPinned}
             data-testid={`sidebar-favorite-${thread.id}`}
+            // A press that drifts must not start a row drag, which would swallow the click.
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation();
               event.preventDefault();
@@ -1434,19 +1464,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               else props.onPin?.(threadRef);
             }}
             className={cn(
-              "inline-flex shrink-0 cursor-pointer items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              props.isPinned ? "text-warning" : "text-muted-foreground",
+              "-mr-1.5 inline-flex shrink-0 cursor-pointer items-center self-stretch rounded-md px-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+              props.isPinned
+                ? "text-warning"
+                : "pointer-events-none absolute inset-y-0 right-0 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:static focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
             )}
           />
         }
-        label={pinLabel}
+        label={favoriteLabel}
       >
         <StarIcon
           aria-hidden
           className={cn("size-3.5 shrink-0", props.isPinned && "fill-current")}
         />
       </SharedTooltipTrigger>
-    ) : showPin ? (
+    ) : null;
+  const pinIndicator =
+    favoriteControl !== null ? null : showPin ? (
       props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
         <SharedTooltipTrigger
           render={
@@ -1600,7 +1634,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       />
     ) : (
       <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-        <TopStatusIcon icon={topStatus.icon} className="size-4" />
+        <TopStatusIcon
+          icon={topStatus.icon}
+          className="size-4"
+          threadKey={threadKey}
+          completedAt={thread.latestRun?.completedAt ?? null}
+        />
         {/* Not a live region: a collapsed sidebar is inert, so
             BackgroundThreadAnnouncer and the open thread's
             timeline speak status changes instead. */}
@@ -1828,9 +1867,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
           : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
-    // Outline rows show no time, so the hover controls take their own room instead of covering
-    // the traits at the end of the line.
-    const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+    const endsWithFavorite = favoriteControl !== null;
+    // Outline rows show no time and a favorite star ends the slot, so the hover controls take
+    // their own room instead of covering what ends the line.
+    const controlsTakeRoom = (outline || endsWithFavorite) && "group-any-hover/sidebar-row:static";
     return (
       <li
         data-thread-item={threadKey}
@@ -1875,6 +1915,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               tabIndex={0}
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
+              data-hover-surface={showsHoverSurface || undefined}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
               data-testid={
@@ -1960,7 +2001,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
-                    ((variantAction === "settle" && showSnoozeButton) || outline) &&
+                    ((variantAction === "settle" && showSnoozeButton) ||
+                      outline ||
+                      endsWithFavorite) &&
                       !isWoke &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
@@ -2009,7 +2052,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         topStatus.className,
                       )}
                     >
-                      <TopStatusIcon icon={topStatus.icon} className="size-3" />
+                      <TopStatusIcon
+                        icon={topStatus.icon}
+                        className="size-3"
+                        threadKey={threadKey}
+                        completedAt={thread.latestRun?.completedAt ?? null}
+                      />
                       {outline ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (
@@ -2035,6 +2083,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                         isWoke && "group-any-hover/sidebar-row:static",
                         controlsTakeRoom,
+                        endsWithFavorite && "mr-0 focus-visible:static",
                       )}
                     >
                       <AlarmClockOffIcon className="mb-px size-3" />
@@ -2055,6 +2104,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                           "pointer-events-none absolute inset-y-0 right-0 -mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                           isWoke && "group-any-hover/sidebar-row:static",
                           controlsTakeRoom,
+                          endsWithFavorite && "mr-0 focus-visible:static",
                         )}
                       />
                     }
@@ -2073,6 +2123,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       (isWoke || showSnoozeButton) && "group-any-hover/sidebar-row:static",
                       controlsTakeRoom,
                       showSnoozeButton && "has-[:focus-visible]:static",
+                      endsWithFavorite && "mr-0 has-[:focus-visible]:static",
                       snoozeMenuOpen && "pointer-events-auto static opacity-100",
                     )}
                   >
@@ -2108,6 +2159,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     ) : null}
                   </span>
                 )}
+                {favoriteControl}
                 {jumpHintLabel ? <JumpHintBadge label={jumpHintLabel} /> : null}
               </span>
             )}
@@ -2143,6 +2195,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             tabIndex={0}
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
+            data-hover-surface={showsHoverSurface || undefined}
             aria-label={accessibility.label}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"

@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  type IsoDateTime,
   ProviderInstanceId,
   RuntimeSessionId,
   ThreadId,
@@ -11,6 +12,11 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as CodexReplay from "effect-codex-app-server/replay";
 import { makeCodexMcpRuntimeV2 } from "./CodexMcpRuntimeV2.ts";
+import {
+  type CodexMcpStartupObservation,
+  normalizeCodexMcpSnapshot,
+  observeCodexMcpEvent,
+} from "./CodexMcpRuntimeView.ts";
 
 const status: CodexSchema.V2ListMcpServerStatusResponse__McpServerStatus = {
   name: "docs",
@@ -112,3 +118,53 @@ it.effect("queries native Codex MCP inventory, starts OAuth, and fences retired 
     ),
   ),
 );
+
+it("maps a Codex startup failure that asks for `codex mcp login` to a sign-in with the hint", () => {
+  const startup = new Map<string, CodexMcpStartupObservation>();
+  const createdAt = "2026-12-11T10:00:00.000Z";
+  // Verbatim from codex-cli 0.171.0, which sets no failureReason for a missing sign-in.
+  observeCodexMcpEvent(
+    {
+      method: "mcpServer/startupStatus/updated",
+      payload: {
+        threadId: "native-codex-thread",
+        name: "atlassian",
+        status: "failed",
+        error: "The atlassian MCP server is not logged in. Run `codex mcp login atlassian`.",
+        failureReason: null,
+      },
+      createdAt,
+    },
+    startup,
+  );
+  observeCodexMcpEvent(
+    {
+      method: "mcpServer/startupStatus/updated",
+      payload: {
+        threadId: "native-codex-thread",
+        name: "example_mcp",
+        status: "failed",
+        error:
+          "MCP client for `example_mcp` failed to start: MCP startup failed: handshaking with MCP server failed",
+        failureReason: null,
+      },
+      createdAt,
+    },
+    startup,
+  );
+  const servers = normalizeCodexMcpSnapshot({
+    statuses: [],
+    providerInstanceId: ProviderInstanceId.make("codex-work"),
+    threadId: ThreadId.make("thread"),
+    runtimeSessionId: RuntimeSessionId.make("session"),
+    observedAt: createdAt as IsoDateTime,
+    managedMcpServers: new Map(),
+    startupStatuses: startup,
+    builtInMcpExpected: false,
+  });
+  const byKey = new Map(servers.map((server) => [String(server.providerKey), server]));
+  assert.equal(byKey.get("atlassian")?.state, "auth-required");
+  assert.equal(byKey.get("atlassian")?.source, "provider-native");
+  assert.include(byKey.get("atlassian")?.issue?.message ?? "", "`codex mcp login atlassian`");
+  assert.equal(byKey.get("example_mcp")?.state, "failed");
+});

@@ -296,7 +296,9 @@ export const ChatHeader = memo(function ChatHeader({
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         // The titlebar controls float over the header's right edge; their width varies by platform.
-        rightPanelOpen ? "pr-12" : "pr-(--workspace-titlebar-controls-width)",
+        rightPanelOpen
+          ? "pr-(--workspace-titlebar-control-size)"
+          : "pr-(--workspace-titlebar-controls-width)",
       )}
       onContextMenu={handleHeaderContextMenu}
     >

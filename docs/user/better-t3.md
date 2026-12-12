@@ -19,6 +19,11 @@ to hide error and warning messages, including provider status banners, slow-requ
 reconnect-failure notices. Provider availability and connection state are unchanged. This device
 setting is off by default; turn it off to show future messages again.
 
+## Agent UI
+
+**Settings → Better T3 → Chat → Agent UI** lets agents answer with small interactive UI such as
+forms, tables, and dashboards on web and desktop. It is on by default; see [Agent UI](./agent-ui.md).
+
 ## Diagrams and data visualization
 
 Enable **Settings → Better T3 → Chat → Diagrams & data visualization** for the
@@ -64,7 +69,7 @@ unavailable. The thread activity shows whether context was used, skipped, or ret
 ## Thinking traces
 
 On web, desktop, or mobile, go to **Settings → Better T3 → Chat → Thinking trace display**.
-Choose **No thinking traces**, **In chat** to read full traces including completed turns,
+Choose **No thinking traces**, **In chat** to keep traces collapsed in the conversation until you open them,
 **In message** to keep traces inside the corresponding answer, or **In Working dialog** to
 read them in a separate window. On mobile, tap a thinking activity to open that window.
 The choice applies to this device and does not change the model's reasoning effort.

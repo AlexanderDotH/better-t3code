@@ -62,7 +62,14 @@ function toChangeRequest(summary: GitLabCli.GitLabMergeRequestSummary): ChangeRe
 
 function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   const output = combinedAuthOutput(input);
-  const authenticatedHost = findAuthenticatedGitLabHost(parseGitLabAuthStatusHosts(output));
+  const hosts = parseGitLabAuthStatusHosts(output);
+  const authenticatedHost = findAuthenticatedGitLabHost(hosts);
+  const signedIn = hosts.flatMap((entry) =>
+    entry.account === null
+      ? []
+      : [{ host: entry.host, account: entry.account, active: true, authenticated: true }],
+  );
+  const failedHosts = hosts.flatMap((entry) => (entry.account === null ? [entry.host] : []));
   const account =
     authenticatedHost?.account ??
     matchFirst(output, [
@@ -73,7 +80,18 @@ function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   const host = authenticatedHost?.host ?? parseCliHost(output);
 
   if (account) {
-    return providerAuth({ status: "authenticated", account, host });
+    return {
+      ...providerAuth({
+        status: "authenticated",
+        account,
+        host,
+        detail:
+          failedHosts.length === 0
+            ? undefined
+            : `glab could not verify its login for ${failedHosts.join(", ")}.`,
+      }),
+      ...(signedIn.length === 0 ? {} : { accounts: signedIn }),
+    };
   }
 
   if (input.exitCode !== 0) {
@@ -148,18 +166,17 @@ export const discovery = {
   label: "GitLab",
   executable: "glab",
   versionArgs: ["--version"],
-  // Without --all, glab 1.79+ checks only the current host unless that is gitlab.com; older
-  // glab lists every host and rejects --all. --all waits on every host, so ask it only after
-  // the current host reports signed out.
+  // Without --all, glab 1.79+ checks only the current host (the checkout's, else its configured
+  // default); older glab lists every host and rejects --all. --all waits on every host, an
+  // unreachable one included, so it runs alongside and only adds the other hosts' logins.
   authArgs: ["auth", "status"],
+  allHostsAuthArgs: ["auth", "status", "--all"],
   // A probe that names no host covers every host glab has a login for, so it runs without the
   // environment token; the default host is asked with it last, by name.
-  authRetryArgs: (environment) => [
-    ["auth", "status", "--all"],
-    ...(GitLabCli.hasEnvironmentToken(environment)
+  authRetryArgs: (environment) =>
+    GitLabCli.hasEnvironmentToken(environment)
       ? [["auth", "status", "--hostname", GitLabCli.defaultHost(environment)]]
-      : []),
-  ],
+      : [],
   probeEnv: (args, environment) => {
     const named = args.indexOf("--hostname");
     return named !== -1 &&

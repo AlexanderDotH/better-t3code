@@ -1,5 +1,6 @@
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import type { ServerProviderSkill } from "@t3tools/contracts";
+import { agentAppBlocksToNames } from "@t3tools/shared/agentUi";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { fileDisplayName } from "@t3tools/shared/path";
@@ -65,7 +66,7 @@ export function CollapsedComposerPromptPreview(props: {
   theme: Theme;
 }) {
   let offset = 0;
-  return splitPromptIntoComposerSegments(props.prompt).map((segment) => {
+  return splitPromptIntoComposerSegments(agentAppBlocksToNames(props.prompt)).map((segment) => {
     const key = offset;
     offset += segment.type === "text" ? segment.text.length : segment.source.length;
     switch (segment.type) {

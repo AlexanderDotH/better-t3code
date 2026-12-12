@@ -104,18 +104,6 @@ export function MobileProviderAdvancedSettings(props: {
             onPress={() => setEditingSource(UsageLimitSourceId.make(`cliproxy-${uuidv4()}`))}
           />
         </View>
-        <SettingsSwitchRow
-          icon="lock"
-          label={translator.message("mobile.agents.cursorKeychain")}
-          value={settings.cursorKeychainUsageEnabled}
-          disabled={disabledFor("cursorKeychainUsageEnabled")}
-          onValueChange={(cursorKeychainUsageEnabled) =>
-            void props.updateSettings(
-              { cursorKeychainUsageEnabled },
-              translator.message("mobile.agents.cursorKeychain"),
-            )
-          }
-        />
       </SettingsSection>
       <SettingsSection title={translator.message("mobile.agents.advanced")}>
         <View className="gap-3 p-4">

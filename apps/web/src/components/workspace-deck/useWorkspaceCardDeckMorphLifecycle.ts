@@ -20,32 +20,38 @@ import {
 } from "./workspaceCardDeck.logic";
 import {
   adaptWorkspaceDeckFrameMorphDescriptor,
-  animateWorkspaceDeckBackPeek,
-  animateWorkspaceDeckContentHandoff,
-  buildWorkspaceDeckFrameMorphDescriptor,
-  captureWorkspaceDeckContentHandoffState,
   captureWorkspaceDeckSurface,
+  createWorkspaceDeckGhost,
   createWorkspaceDeckMorphProxy,
+  createWorkspaceDeckMotionProxy,
   disposeWorkspaceDeckMorph,
   markWorkspaceDeckMorphSurface,
-  resolveWorkspaceDeckContentHandoffOffset,
-  WORKSPACE_DECK_MORPH_DURATION_MS,
-  type ActiveWorkspaceDeckMorph,
-  type WorkspaceDeckContentHandoffState,
   type WorkspaceDeckMorphCapture,
   type WorkspaceDeckMorphIntent,
   type WorkspaceDeckSurfaceSnapshot,
 } from "./workspaceCardDeck.morph";
 import {
+  buildWorkspaceDeckMotionPlan,
+  workspaceDeckFadeKeyframes,
+  workspaceDeckLandingFades,
+  workspaceDeckMotionDurationMs,
+  workspaceDeckOrbitKeyframes,
+  workspaceDeckOrbitTriggerKeyframes,
+  workspaceDeckRideKeyframes,
+  type WorkspaceDeckMotionStyle,
+} from "./workspaceCardDeck.motion";
+import {
   findWorkspaceDeckCompactContent,
   findWorkspaceDeckCompactSurface,
+  readNaturalCompactBlockSize,
   type WorkspaceDeckMeasurements,
 } from "./useWorkspaceCardDeckMeasurements";
 import { useWorkspaceCardDeckRetainedState } from "./useWorkspaceCardDeckRetainedState";
 
-const TRANSITION_FALLBACK_MS = WORKSPACE_DECK_MORPH_DURATION_MS + 120;
+const TRANSITION_FALLBACK_SLACK_MS = 120;
 const COLLAPSE_FALLBACK_MS = SURFACE_MORPH_EXIT_DURATION_MS + 60;
 const PEEK_CONTENT_SELECTOR = ".workspace-card-deck__peek-content";
+const PEEK_TRIGGER_SELECTOR = "[data-workspace-card-peek-trigger]";
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input: {
@@ -56,6 +62,7 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
   readonly focusDestination: (cardId: CardId) => void;
   readonly intrinsicElementRefs: WorkspaceDeckMeasurements<CardId>["intrinsicElementRefs"];
   readonly measurements: WorkspaceDeckMeasurements<CardId>["measurements"];
+  readonly motionStyle: WorkspaceDeckMotionStyle;
   readonly onExpandedCardCollapseComplete: ((cardId: CardId) => void) | undefined;
   readonly prefersReducedMotion: boolean;
   readonly requestedActiveCard: CardId;
@@ -78,6 +85,7 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     collapsingCardRef,
     deckRef,
     expansionMorphTokenRef,
+    morphFrontRefs,
     morphHostRefs,
     peekSlotRefs,
     pendingMorphCaptureRef,
@@ -133,21 +141,27 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
         activeIntrinsic,
         findWorkspaceDeckCompactContent(activeIntrinsic) ?? activeIntrinsic,
       );
-    const contentStates = new Map<CardId, WorkspaceDeckContentHandoffState>();
-    const activeContent = findWorkspaceDeckCompactContent(activeIntrinsic);
-    if (activeContent) {
-      contentStates.set(intent.fromId, captureWorkspaceDeckContentHandoffState(activeContent));
-    }
     const peeks = new Map<CardId, WorkspaceDeckSurfaceSnapshot>();
     for (const cardId of cardIdsRef.current) {
       const snapshot = capturePeekSurface(cardId);
       if (snapshot) peeks.set(cardId, snapshot);
     }
     if (!peeks.has(intent.toId)) return null;
+    const animated = input.selectionMode === "animate" && !input.prefersReducedMotion;
+    const incomingPeek = findPeek(intent.toId);
+    const incomingLabel = incomingPeek?.querySelector<HTMLElement>(PEEK_CONTENT_SELECTOR);
     return {
       ...intent,
       active: captureWorkspaceDeckSurface(activeSurface),
-      contentStates,
+      incomingLabelGhost:
+        animated && incomingPeek && incomingLabel
+          ? createWorkspaceDeckGhost(incomingLabel, { chromeless: false, frame: incomingPeek })
+          : null,
+      // A frame caught mid-flight has no card of its own to copy.
+      outgoingGhost:
+        animated && !activeProxy
+          ? createWorkspaceDeckGhost(activeSurface, { chromeless: true })
+          : null,
       peeks,
     } satisfies WorkspaceDeckMorphCapture<CardId>;
   };
@@ -263,16 +277,25 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
       return;
     }
 
-    const compactHeight = resolveWorkspaceDeckCompactHeight({
-      activeCard: previousActiveCard,
-      cardIds: input.cardIds,
-      referenceCard: input.compactHeightReferenceCard,
-      measurements: input.measurements,
-    });
+    const incomingIntrinsic = input.intrinsicElementRefs.current.get(input.activeCard);
+    // A card that sets its own height has no measurement on the commit that mounts it. Holding
+    // the outgoing height instead would move the deck when the transition ends.
+    const ownHeight =
+      input.compactHeightReferenceCard === input.activeCard && incomingIntrinsic
+        ? readNaturalCompactBlockSize(incomingIntrinsic)
+        : 0;
+    const compactHeight =
+      Number.isFinite(ownHeight) && ownHeight > 0
+        ? ownHeight
+        : resolveWorkspaceDeckCompactHeight({
+            activeCard: previousActiveCard,
+            cardIds: input.cardIds,
+            referenceCard: input.compactHeightReferenceCard,
+            measurements: input.measurements,
+          });
     const capture = pendingMorphCaptureRef.current;
     const capturedIntentMatches =
       capture?.fromId === previousActiveCard && capture.toId === input.activeCard;
-    const incomingIntrinsic = input.intrinsicElementRefs.current.get(input.activeCard);
     const motion =
       capturedIntentMatches && typeof incomingIntrinsic?.animate === "function"
         ? "morph"
@@ -336,10 +359,10 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     if (transition === null) return;
     const fallback = window.setTimeout(
       () => finishTransition(transition.token),
-      TRANSITION_FALLBACK_MS,
+      workspaceDeckMotionDurationMs(input.motionStyle) + TRANSITION_FALLBACK_SLACK_MS,
     );
     return () => window.clearTimeout(fallback);
-  }, [finishTransition, transition]);
+  }, [finishTransition, input.motionStyle, transition]);
 
   useIsomorphicLayoutEffect(() => {
     if (transition?.motion !== "morph") return;
@@ -359,15 +382,21 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
 
     const incomingIntrinsic = input.intrinsicElementRefs.current.get(transition.toId);
     const incomingHost = morphHostRefs.current.get(transition.toId);
+    const incomingFront = morphFrontRefs.current.get(transition.toId);
     const incomingContent = incomingIntrinsic
       ? findWorkspaceDeckCompactContent(incomingIntrinsic)
       : null;
     const sourcePeek = capture.peeks.get(transition.toId);
     const targetPeekElement = findPeek(transition.fromId);
     const targetPeek = targetPeekElement ? captureWorkspaceDeckSurface(targetPeekElement) : null;
-    const targetPeekContent =
-      targetPeekElement?.querySelector<HTMLElement>(PEEK_CONTENT_SELECTOR) ?? null;
-    if (!incomingIntrinsic || !incomingHost || !sourcePeek || !targetPeek) {
+    if (
+      !incomingIntrinsic ||
+      !incomingHost ||
+      !incomingFront ||
+      !sourcePeek ||
+      !targetPeekElement ||
+      !targetPeek
+    ) {
       transitionRef.current = { ...transition, motion: "fallback" };
       setTransition(transitionRef.current);
       return;
@@ -378,123 +407,79 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
       incomingContent ?? incomingIntrinsic,
     );
     const incomingTarget = captureWorkspaceDeckSurface(incomingSurface);
-    const incomingDescriptor = buildWorkspaceDeckFrameMorphDescriptor({
+    const plan = buildWorkspaceDeckMotionPlan({
       direction: transition.direction,
-      durationMs: WORKSPACE_DECK_MORPH_DURATION_MS,
-      from: sourcePeek.geometry,
-      role: "incoming",
-      to: incomingTarget.geometry,
+      incoming: { from: sourcePeek.geometry, to: incomingTarget.geometry },
+      outgoing: { from: capture.active.geometry, to: targetPeek.geometry },
+      style: input.motionStyle,
     });
-    const outgoingDescriptor = buildWorkspaceDeckFrameMorphDescriptor({
-      direction: transition.direction,
-      durationMs: WORKSPACE_DECK_MORPH_DURATION_MS,
-      from: capture.active.geometry,
-      role: "outgoing",
-      to: targetPeek.geometry,
-    });
+    const orbitId = resolveWorkspaceDeckMorphRoles(
+      input.cardIds,
+      transition.fromId,
+      transition.toId,
+    ).find((role) => role.morph === "orbiting")?.id;
+    const orbitPeek = orbitId === undefined ? null : findPeek(orbitId);
+    const orbitFrom = orbitId === undefined ? undefined : capture.peeks.get(orbitId);
 
     cleanupActiveMorph();
     try {
-      const incomingProxy = createWorkspaceDeckMorphProxy({
-        descriptor: incomingDescriptor,
+      const options = { duration: plan.durationMs, easing: "linear", fill: "both" } as const;
+      const incomingProxy = createWorkspaceDeckMotionProxy({
+        behindFrom: null,
+        durationMs: plan.durationMs,
         from: sourcePeek.appearance,
+        ghost: capture.incomingLabelGhost,
         host: incomingHost,
+        liftOffset: plan.lift?.body === "incoming" ? plan.lift.offset : null,
+        motion: plan.incoming,
         role: "incoming",
         to: incomingTarget.appearance,
       });
-      const outgoingProxy = createWorkspaceDeckMorphProxy({
-        descriptor: outgoingDescriptor,
+      // The outgoing frame sits in the layer above the card's content, so it can cover it.
+      const outgoingProxy = createWorkspaceDeckMotionProxy({
+        behindFrom: plan.outgoingBehindFrom,
+        durationMs: plan.durationMs,
         from: capture.active.appearance,
-        host: incomingHost,
+        ghost: capture.outgoingGhost,
+        host: incomingFront,
+        liftOffset: plan.lift?.body === "outgoing" ? plan.lift.offset : null,
+        motion: plan.outgoing,
         role: "outgoing",
         to: targetPeek.appearance,
       });
-      const animations: Animation[] = [];
-      const cleanupCallbacks = [markWorkspaceDeckMorphSurface(incomingSurface)];
-      const contentElements: HTMLElement[] = [];
-      const stagedMorph: ActiveWorkspaceDeckMorph = {
+      const animations: Animation[] = [...incomingProxy.animations, ...outgoingProxy.animations];
+      activeMorphRef.current = {
         animations,
-        cleanupCallbacks,
+        cleanupCallbacks: [markWorkspaceDeckMorphSurface(incomingSurface)],
         coordinators: [],
-        contentElements,
         proxies: [incomingProxy.element, outgoingProxy.element],
-        backPeek: null,
         token: transition.token,
       };
-      activeMorphRef.current = stagedMorph;
-      const outgoingContentState = capture.contentStates.get(transition.fromId);
-      const contentHandoffOffset = resolveWorkspaceDeckContentHandoffOffset(outgoingContentState);
-
-      if (incomingContent) {
-        const incomingContentMotion = animateWorkspaceDeckContentHandoff({
-          duration: WORKSPACE_DECK_MORPH_DURATION_MS,
-          element: incomingContent,
-          handoffOffset: contentHandoffOffset,
-          role: "incoming",
+      animations.push(
+        incomingSurface.animate(workspaceDeckRideKeyframes(plan.incoming.path), options),
+        (incomingContent ?? incomingSurface).animate(
+          workspaceDeckFadeKeyframes(plan.incoming.content),
+          options,
+        ),
+        targetPeekElement.animate(
+          workspaceDeckFadeKeyframes(workspaceDeckLandingFades(plan.outgoing.label).peek),
+          options,
+        ),
+      );
+      if (orbitPeek && orbitFrom) {
+        const orbit = workspaceDeckOrbitKeyframes({
+          from: orbitFrom.geometry,
+          orbit: plan.orbit,
+          to: captureWorkspaceDeckSurface(orbitPeek).geometry,
         });
-        incomingContentMotion.animation.id = `workspace-deck-${transition.token}-incoming-content`;
-        animations.push(incomingContentMotion.animation);
-        cleanupCallbacks.push(incomingContentMotion.restoreStyles);
-        contentElements.push(incomingContent);
-      }
-      if (targetPeekContent) {
-        const targetPeekContentMotion = animateWorkspaceDeckContentHandoff({
-          duration: WORKSPACE_DECK_MORPH_DURATION_MS,
-          element: targetPeekContent,
-          handoffOffset: contentHandoffOffset,
-          role: "peek",
-        });
-        targetPeekContentMotion.animation.id = `workspace-deck-${transition.token}-target-peek-content`;
-        animations.push(targetPeekContentMotion.animation);
-        cleanupCallbacks.push(targetPeekContentMotion.restoreStyles);
-        contentElements.push(targetPeekContent);
-      }
-      if (incomingProxy.geometryAnimation) {
-        incomingProxy.geometryAnimation.id = `workspace-deck-${transition.token}-incoming-chrome`;
-        animations.push(incomingProxy.geometryAnimation);
-      }
-      if (outgoingProxy.geometryAnimation) {
-        outgoingProxy.geometryAnimation.id = `workspace-deck-${transition.token}-outgoing-chrome`;
-        animations.push(outgoingProxy.geometryAnimation);
-      }
-      if (incomingProxy.cornerAnimation) {
-        incomingProxy.cornerAnimation.id = `workspace-deck-${transition.token}-incoming-corners`;
-        animations.push(incomingProxy.cornerAnimation);
-      }
-      if (outgoingProxy.cornerAnimation) {
-        outgoingProxy.cornerAnimation.id = `workspace-deck-${transition.token}-outgoing-corners`;
-        animations.push(outgoingProxy.cornerAnimation);
-      }
-      if (incomingProxy.appearanceAnimation) {
-        incomingProxy.appearanceAnimation.id = `workspace-deck-${transition.token}-incoming-glass`;
-        animations.push(incomingProxy.appearanceAnimation);
-      }
-      if (outgoingProxy.appearanceAnimation) {
-        outgoingProxy.appearanceAnimation.id = `workspace-deck-${transition.token}-outgoing-glass`;
-        animations.push(outgoingProxy.appearanceAnimation);
+        animations.push(orbitPeek.animate(orbit, options));
+        const orbitTrigger = orbitPeek.querySelector<HTMLElement>(PEEK_TRIGGER_SELECTOR);
+        if (orbitTrigger) {
+          animations.push(orbitTrigger.animate(workspaceDeckOrbitTriggerKeyframes(orbit), options));
+        }
       }
 
-      const backRole = resolveWorkspaceDeckMorphRoles(
-        input.cardIds,
-        transition.fromId,
-        transition.toId,
-      ).find((role) => role.morph === "orbiting");
-      const backPeek = backRole
-        ? (peekSlotRefs.current
-            .get(backRole.id)
-            ?.querySelector<HTMLElement>("[data-workspace-card-peek]") ?? null)
-        : null;
-      if (backPeek) {
-        const backPeekAnimation = animateWorkspaceDeckBackPeek({
-          duration: WORKSPACE_DECK_MORPH_DURATION_MS,
-          element: backPeek,
-        });
-        backPeekAnimation.id = `workspace-deck-${transition.token}-back-peek`;
-        animations.push(backPeekAnimation);
-      }
-
-      activeMorphRef.current = { ...stagedMorph, backPeek };
-      const completionAnimation = incomingProxy.geometryAnimation;
+      const completionAnimation = incomingProxy.travel;
       if (!completionAnimation) {
         cleanupActiveMorph();
         transitionRef.current = { ...transition, motion: "fallback" };
@@ -514,14 +499,14 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     }
   }, [
     activeMorphRef,
-    capturePeekSurface,
     cleanupActiveMorph,
     findPeek,
     finishTransition,
     input.cardIds,
     input.intrinsicElementRefs,
+    input.motionStyle,
+    morphFrontRefs,
     morphHostRefs,
-    peekSlotRefs,
     pendingMorphCaptureRef,
     setTransition,
     transition,
@@ -536,21 +521,28 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     const settleWhenHidden = () => {
       if (document.hidden) settle();
     };
+    // The timeline beside the deck scrolls to follow the composer's height; only a scroller that
+    // holds the deck moves it.
+    const settleWhenDeckScrolls = (event: Event) => {
+      const deck = deckRef.current;
+      if (deck && event.target instanceof Node && !event.target.contains(deck)) return;
+      settle();
+    };
     window.addEventListener("resize", settle);
-    window.addEventListener("scroll", settle, true);
+    window.addEventListener("scroll", settleWhenDeckScrolls, true);
     window.addEventListener("pagehide", settle);
     window.addEventListener("popstate", settle);
     window.addEventListener("hashchange", settle);
     document.addEventListener("visibilitychange", settleWhenHidden);
     return () => {
       window.removeEventListener("resize", settle);
-      window.removeEventListener("scroll", settle, true);
+      window.removeEventListener("scroll", settleWhenDeckScrolls, true);
       window.removeEventListener("pagehide", settle);
       window.removeEventListener("popstate", settle);
       window.removeEventListener("hashchange", settle);
       document.removeEventListener("visibilitychange", settleWhenHidden);
     };
-  }, [finishTransition, transition]);
+  }, [deckRef, finishTransition, transition]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes native animations and their proxy DOM nodes when the deck unmounts
   useEffect(
@@ -652,9 +644,7 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
         animations,
         cleanupCallbacks,
         coordinators: [coordinator],
-        contentElements: [],
         proxies: [proxy.element],
-        backPeek: null,
         token,
       };
       const run = coordinator.run({
@@ -699,6 +689,14 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     morphHostRefs.current.set(cardId, element);
   };
 
+  const registerMorphFront = (cardId: CardId, element: HTMLDivElement | null) => {
+    if (element === null) {
+      morphFrontRefs.current.delete(cardId);
+      return;
+    }
+    morphFrontRefs.current.set(cardId, element);
+  };
+
   const registerPeekSlot = (cardId: CardId, element: HTMLDivElement | null) => {
     if (element === null) {
       peekSlotRefs.current.delete(cardId);
@@ -726,6 +724,7 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     cleanupActiveMorph,
     onMotionEnd,
     onViewportTransitionEnd,
+    registerMorphFront,
     registerMorphHost,
     registerPeekSlot,
   };

@@ -5,6 +5,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 
 import { Button } from "./ui/button";
+import { IconSwap } from "./ui/icon-swap";
 
 export function CommandBlock({
   command,
@@ -42,7 +43,9 @@ export function CommandBlock({
         aria-label={gt`Copy command`}
         onClick={() => copyToClipboard(command, undefined)}
       >
-        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        <IconSwap swapKey={isCopied ? "check" : "copy"}>
+          {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </IconSwap>
       </Button>
     </div>
   );

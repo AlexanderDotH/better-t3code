@@ -119,6 +119,11 @@ const LATE_DEFAULT_KEYBINDINGS: ReadonlyArray<{
     alongside: defaultKeybinding("thread.steerQueuedMessage", "mod+shift+enter"),
     rule: defaultKeybinding("thread.steerQueuedMessage", "ctrl+enter"),
   },
+  {
+    id: "composer.dictation:mod+shift+v",
+    alongside: defaultKeybinding("composer.dictation", "mod+shift+d"),
+    rule: defaultKeybinding("composer.dictation", "mod+shift+v"),
+  },
 ];
 
 function keybindingShortcutContext(rule: KeybindingRule): string | null {

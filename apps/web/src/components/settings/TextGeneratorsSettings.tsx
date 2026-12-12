@@ -360,7 +360,7 @@ function TextGeneratorWizard({
             onStepChange={setStep}
           />
         </WizardHeader>
-        <WizardPanel>
+        <WizardPanel step={step}>
           {step === 0 ? (
             <form
               id={formId}

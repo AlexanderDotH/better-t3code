@@ -379,7 +379,7 @@ function ProjectOverviewContent(props: {
 
       <ProjectIdentitySettingsCard members={props.members} />
 
-      <SettingsSection title={gt`This device`}>
+      <SettingsSection title={gt`Better T3`}>
         <SettingsSwitchRow
           icon="eye"
           label={gt`Show in the thread list`}

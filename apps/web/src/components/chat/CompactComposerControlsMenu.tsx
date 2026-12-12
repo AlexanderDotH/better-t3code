@@ -17,6 +17,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   interactionMode?: ProviderInteractionMode | undefined;
   showInteractionModeToggle?: boolean | undefined;
   planningEnabled?: boolean | undefined;
+  planningDisabledReason?: string | null | undefined;
   deepPlanningDisabledReason?: string | null | undefined;
   onComposerModeChange?: ((mode: ComposerMode) => void) | undefined;
   onToggleInteractionMode?: (() => void) | undefined;
@@ -55,6 +56,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
           <ComposerModeMenuItems
             mode={props.composerMode ?? props.interactionMode ?? "default"}
             planningEnabled={props.planningEnabled}
+            planningDisabledReason={props.planningDisabledReason}
             deepPlanningDisabledReason={props.deepPlanningDisabledReason}
             onModeChange={props.onComposerModeChange ?? (() => props.onToggleInteractionMode?.())}
           />

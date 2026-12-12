@@ -47,24 +47,76 @@ vi.mock("../../hooks/useSettings", () => ({
   },
 }));
 describe("reset management", () => {
-  it("opens from the overflow menu and shows credits between the gauge and reset list", async () => {
+  it("opens from the overflow menu with resets, limits, balance, and used resets", async () => {
     await using fixture = await setupFixture();
     const { openManager } = fixture;
     await openManager();
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Manage resets");
-    expect(dialog.textContent).toContain("42.5");
-    expect(dialog.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("90");
     const text = dialog.textContent!;
-    expect(text.indexOf("Good time to reset")).toBeLessThan(text.indexOf("ChatGPT credits"));
-    expect(text.indexOf("ChatGPT credits")).toBeLessThan(text.indexOf("Available resets"));
-    expect(dialog.querySelector('[role="separator"],[data-slot="separator"]')).not.toBeNull();
+    expect(text).toContain("Manage resets");
+    expect(text).toContain("Good time to reset");
     expect(text).toContain("Available grant");
-    expect(text).toContain("Current usage limits");
-    expect(text).toContain("95% used");
-    expect(text).toContain("Reset usage history");
+    expect(text).toContain("Expires in 19d 0h");
+    expect(text).toContain("5% left");
+    expect(text).toContain("42.5");
     expect(text).toContain("Previous reset");
     expect(consume).not.toHaveBeenCalled();
+  });
+  it("redeems the Claude reset the user picked and offers no button for a locked one", async () => {
+    await using fixture = await setupFixture();
+    const { report, openManager, button, environmentId } = fixture;
+    const data = report();
+    const claude = ProviderInstanceId.make("claudeAgent");
+    await openManager({
+      ...data,
+      accounts: [
+        {
+          ...data.accounts[0]!,
+          id: "claudeAgent",
+          label: "Claude",
+          driver: ProviderDriverKind.make("claudeAgent"),
+          instanceId: claude,
+          limits: {
+            ...data.accounts[0]!.limits,
+            resetCredits: {
+              availableCount: 1,
+              nextCreditId: "weekly",
+              options: [
+                {
+                  creditId: "weekly",
+                  label: "Weekly reset",
+                  description: "Refills your weekly limit.",
+                  availableCount: 1,
+                },
+              ],
+              lockedOptions: [
+                {
+                  creditId: "fable",
+                  label: "Fable reset",
+                  description: "Refills your Fable allowance.",
+                  availableCount: 1,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    const rows = [...document.querySelectorAll('[role="dialog"] li')];
+    expect(rows.map((row) => row.textContent)).toEqual([
+      "Weekly resetUse",
+      "Fable resetNot usable yet",
+    ]);
+    await act(async () => {
+      await button("Use").click();
+    });
+    await act(async () => {
+      await button("Use credit").click();
+    });
+    expect(consume).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: claude, creditId: "weekly" },
+    });
   });
   it("requires the existing confirmation before consuming a reset", async () => {
     await using fixture = await setupFixture();
@@ -114,7 +166,7 @@ describe("reset management", () => {
     );
     expect(button("Use reset").disabled).toBe(false);
   });
-  it("shows missing balances and history honestly, and disables redemption with no resets", async () => {
+  it("keeps an account without resets to one line and no button", async () => {
     await using fixture = await setupFixture();
     const { report, openManager, button } = fixture;
     const data = report();
@@ -134,12 +186,11 @@ describe("reset management", () => {
         },
       ],
     });
-    const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("Not reported");
-    expect(dialog.textContent).toContain("No past redemptions were included");
-    expect(dialog.querySelector('[role="meter"]')?.hasAttribute("aria-valuenow")).toBe(false);
-    expect(button("Use reset").disabled).toBe(true);
-    expect(consume).not.toHaveBeenCalled();
+    const text = document.querySelector('[role="dialog"]')!.textContent!;
+    expect(text).toContain("No resets available");
+    expect(text).not.toContain("Credit balance");
+    expect(text).not.toContain("Used resets");
+    expect(button("Use reset")).toBeUndefined();
   });
 });
 async function setupFixture() {

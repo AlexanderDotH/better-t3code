@@ -5,7 +5,7 @@ export interface ComposerContextActions {
   environmentId: EnvironmentId | null;
   cwd?: string | undefined;
   projectId?: ProjectId | undefined;
-  expandImage: (imageId: string) => void;
+  expandImage: (imageId: string, sourceElement?: HTMLElement) => void;
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
   openMention: (path: string) => void;

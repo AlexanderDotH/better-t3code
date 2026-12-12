@@ -15,7 +15,7 @@ import {
   type ProjectGroupUpdate,
 } from "../../hooks/useProjectGroupUpdate";
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
-import { InfoIcon, Trash2Icon } from "lucide-react";
+import { InfoIcon, RocketIcon, Trash2Icon } from "lucide-react";
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 
@@ -52,9 +52,8 @@ import {
   canPickExternalProjectFavicon,
   ProjectFaviconPickerDialog,
 } from "./ProjectFaviconPickerDialog";
+import { SettingsGroup } from "./SettingsGroup";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
-import { HarnessChatSyncSettings } from "./HarnessChatSyncSettings";
-import { TranscriptPortabilitySettings } from "./TranscriptPortabilitySettings";
 import { ProjectIndexingProjectSettings } from "../project-indexing/ProjectIndexingSettingsSection";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
@@ -483,8 +482,6 @@ function ProjectDetail({
     if (members) members.push(member);
     else checkoutsByEnvironment.set(member.environmentId, [member]);
   }
-  const singleEnvironmentId =
-    checkoutsByEnvironment.size === 1 ? group.memberProjects[0]!.environmentId : null;
   // A lone checkout is removed from the Danger section, but it still needs its grouping
   // rule here so "Keep separate" can be undone.
   const checkoutControls = (member: SidebarProjectGroupMember) => (
@@ -734,51 +731,69 @@ function ProjectDetail({
               />
             </>
           ) : null}
-          <SettingsRow
-            title={translate("sidebar.project.showInSidebar")}
-            description={translate("sidebar.project.showInSidebarDescription")}
-            control={
-              <Switch
-                checked={!hiddenFromSidebar}
-                onCheckedChange={(checked) => setProjectsHidden(group.memberProjectRefs, !checked)}
-                aria-label={translate("sidebar.project.showInSidebar")}
-              />
-            }
-          />
         </SettingsSection>
         <ProjectDefaultsSettings category="project" />
         <ProjectActionsSettings />
         <ProjectRepositoriesSettings members={group.memberProjects} />
         <ProjectWorktreeLayoutSettings members={group.memberProjects} />
-        <SettingsSection title={gt`Checkpoints`}>
-          <SettingsRow
-            id="project-checkpoints"
-            title={translate("settings.projects.checkpoints.create")}
-            description={gt`Save a workspace checkpoint after each turn to review or restore changes.`}
-            control={
-              <ProjectCheckpointControls
-                setting={checkpointSetting}
-                isSaving={!canEditGroup || isSavingCheckpoints}
-                onChange={(enabled) => void setCheckpointsEnabled(enabled)}
-              />
-            }
-          />
-        </SettingsSection>
-        {group.memberProjects.map((member) => (
-          <div key={member.physicalProjectKey}>
-            <ProjectMemorySettingsController
-              project={member}
-              readOnly={!editableIds.has(member.environmentId)}
-            />
-            <ProjectIndexingProjectSettings
-              environmentId={member.environmentId}
-              projectId={member.id}
-            />
-          </div>
-        ))}
-        <TranscriptPortabilitySettings environmentId={singleEnvironmentId} />
-        <HarnessChatSyncSettings environmentId={singleEnvironmentId} />
         {checkoutChoices}
+        <section
+          aria-labelledby="project-better-t3-title"
+          className="space-y-6 border-y border-border/60 py-6"
+          data-better-t3-project
+        >
+          <div className="px-3 sm:px-4">
+            <h2
+              className="flex items-center gap-2 text-base font-semibold text-foreground"
+              id="project-better-t3-title"
+            >
+              <RocketIcon aria-hidden className="size-4 text-muted-foreground" />
+              {translate("settings.betterT3.title")}
+            </h2>
+            <p className="mt-0.5 text-pretty text-xs text-muted-foreground">
+              {translate("settings.betterT3.project.description")}
+            </p>
+          </div>
+          <SettingsGroup>
+            <SettingsRow
+              title={translate("sidebar.project.showInSidebar")}
+              description={translate("sidebar.project.showInSidebarDescription")}
+              control={
+                <Switch
+                  checked={!hiddenFromSidebar}
+                  onCheckedChange={(checked) =>
+                    setProjectsHidden(group.memberProjectRefs, !checked)
+                  }
+                  aria-label={translate("sidebar.project.showInSidebar")}
+                />
+              }
+            />
+            <SettingsRow
+              id="project-checkpoints"
+              title={translate("settings.projects.checkpoints.create")}
+              description={gt`Save a workspace checkpoint after each turn to review or restore changes.`}
+              control={
+                <ProjectCheckpointControls
+                  setting={checkpointSetting}
+                  isSaving={!canEditGroup || isSavingCheckpoints}
+                  onChange={(enabled) => void setCheckpointsEnabled(enabled)}
+                />
+              }
+            />
+          </SettingsGroup>
+          {group.memberProjects.map((member) => (
+            <div className="space-y-6" key={member.physicalProjectKey}>
+              <ProjectMemorySettingsController
+                project={member}
+                readOnly={!editableIds.has(member.environmentId)}
+              />
+              <ProjectIndexingProjectSettings
+                environmentId={member.environmentId}
+                projectId={member.id}
+              />
+            </div>
+          ))}
+        </section>
         <SettingsSection title={gt`Danger`}>
           <SettingsRow
             title={

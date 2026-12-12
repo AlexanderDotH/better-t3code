@@ -2,18 +2,20 @@
   position: relative;
   container-name: mcp-workspace-card;
   container-type: inline-size;
-  align-self: start;
   min-width: 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
   border-radius: 1.375rem;
   background: color-mix(in srgb, var(--card) var(--glass-opacity), transparent);
-  padding: 0.75rem;
+  padding: 0.5rem 0.75rem;
   box-shadow: 0 12px 28px -18px rgb(0 0 0 / 42%);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   &[data-expanded="true"] {
     padding: 0;
+  }
+  &:not([data-expanded="true"]) {
+    height: 100%;
   }
   @media (prefers-reduced-motion: reduce) {
     & * {
@@ -21,12 +23,17 @@
     }
   }
 }
+/* Like the Git card: the deck gives it the Chat composer's height, and rows that no longer fit
+   drop out instead of being clipped. */
 @utility mcp-workspace-card__content {
+  container: mcp-compact-rows / size;
   display: grid;
+  height: 100%;
   min-width: 0;
   min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   overflow: hidden;
-  gap: 0.5rem;
+  gap: 0.375rem;
 }
 @utility mcp-workspace-card__header {
   display: flex;
@@ -44,6 +51,7 @@
 }
 @utility mcp-workspace-card__metrics {
   display: flex;
+  grid-row: 3;
   min-width: 0;
   align-items: center;
   justify-content: space-between;
@@ -91,6 +99,12 @@
     height: 1rem;
   }
 }
+/* Below header plus one row, the summary line gives way to the server rows. */
+@container mcp-compact-rows (height < 5.6875rem) {
+  .mcp-workspace-card__metrics {
+    display: none;
+  }
+}
 @utility mcp-workspace-panel {
   & button:focus-visible {
     outline: 2px solid var(--ring);
@@ -108,30 +122,128 @@
     }
   }
 }
-@utility mcp-workspace-card__status {
+@utility mcp-workspace-card__servers {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block: 1px solid color-mix(in srgb, var(--border) 64%, transparent);
+}
+@utility mcp-workspace-panel__configured {
+  padding: 0.75rem 1.25rem;
+  & > p {
+    margin-block-end: 0.5rem;
+    color: var(--muted-foreground);
+    font-size: var(--text-2xs);
+  }
+}
+@utility mcp-server-rows {
   display: flex;
   min-width: 0;
+  flex-direction: column;
+}
+/* Neutral rows like the Git card's file rows; only the dot carries the state colour. */
+@utility mcp-server-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  min-width: 0;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  overflow: hidden;
-  border-block: 1px solid color-mix(in srgb, var(--border) 64%, transparent);
-  padding-block: 0.375rem;
+  column-gap: 0.5rem;
+  padding-block: 0.1875rem;
   font-size: var(--text-2xs);
-  & strong,
-  & span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  & + & {
+    border-top: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
   }
-  & span {
-    color: var(--muted-foreground);
-  }
-  @container mcp-workspace-card (max-width: 34rem) {
-    & span {
+  @container mcp-workspace-card (max-width: 30rem) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    & .mcp-server-row__source {
       display: none;
     }
   }
+}
+@utility mcp-server-row__dot {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  &[data-state="connected"] {
+    background: var(--color-emerald-500);
+  }
+  &[data-state="connecting"] {
+    background: var(--color-blue-500);
+  }
+  &[data-state="needs-login"] {
+    background: var(--color-amber-500);
+  }
+  &[data-state="failed"] {
+    background: var(--color-red-500);
+  }
+}
+@utility mcp-server-row__name {
+  overflow: hidden;
+  color: var(--foreground);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@utility mcp-server-row__source {
+  overflow: hidden;
+  max-width: 9rem;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@utility mcp-server-row__state {
+  display: inline-flex;
+  gap: 0.375rem;
+  justify-self: end;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+@utility mcp-server-row__tools {
+  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
+}
+@utility mcp-server-row__command {
+  display: inline-flex;
+  grid-column: 2 / -1;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  justify-self: start;
+  gap: 0.375rem;
+  border-radius: 0.375rem;
+  padding: 0.0625rem 0.375rem;
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  color: var(--foreground);
+  & code {
+    overflow: hidden;
+    font-family: var(--font-mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  & svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  &:hover {
+    background: color-mix(in srgb, var(--foreground) 9%, transparent);
+  }
+}
+@utility mcp-server-row__action {
+  grid-column: 2 / -1;
+  justify-self: start;
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@utility mcp-server-row__reason {
+  grid-column: 2 / -1;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @utility mcp-workspace-peek {
   & .workspace-card-deck__peek-content > .mcp-workspace-peek__content {
@@ -170,49 +282,6 @@
     overflow: hidden;
   }
 }
-@utility mcp-workspace-panel__tabs {
-  display: flex;
-  flex: none;
-  gap: 0.25rem;
-  border-block-end: 1px solid var(--border);
-  padding: 0 1rem 0.75rem;
-  padding-block-start: 0.5rem;
-  overflow-x: auto;
-  & button {
-    flex: none;
-  }
-  & button {
-    min-height: 1.875rem;
-    border: 1px solid transparent;
-    border-radius: 0.5rem;
-    padding-inline: 0.75rem;
-    color: var(--muted-foreground);
-    font-size: var(--text-xs);
-    font-weight: 500;
-  }
-  & button:hover {
-    background: var(--accent);
-    color: var(--foreground);
-  }
-  & button[data-active="true"] {
-    border-color: var(--border);
-    background: var(--accent);
-    color: var(--foreground);
-  }
-}
-@utility mcp-workspace-panel__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.875rem;
-  padding: 2rem 1.25rem;
-  font-size: var(--text-sm);
-  & p {
-    max-width: 32rem;
-    color: var(--muted-foreground);
-    line-height: 1.6;
-  }
-}
 @utility mcp-workspace-panel__selectors {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -244,6 +313,11 @@
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Lets the diagnostics empty state center in the space below the selectors. */
+  &[data-section="runtime"] {
+    display: flex;
+    flex-direction: column;
+  }
 }
 @utility mcp-workspace-settings {
   padding: 1rem 1.25rem;
@@ -384,7 +458,7 @@
   min-width: 0;
   @container mcp-runtime (max-width: 26rem) {
     .mcp-runtime-server[data-needs-attention="true"] & {
-      padding-inline-start: 0.875rem;
+      padding-inline-start: 2.25rem;
     }
   }
 }
@@ -398,5 +472,14 @@
   &[data-state="starting"],
   &[data-state="stale"] {
     color: var(--warning-foreground);
+  }
+}
+
+/* One glass layer for the card, like the Git card: the drawer drops its page fill so the card's
+   glass shows through, and nested sections keep only a faint fill instead of a second tint. */
+@media (prefers-reduced-transparency: no-preference) {
+  .macos-vibrancy .mcp-workspace-card [data-mcp-workspace-drawer] {
+    --background: transparent;
+    --card: color-mix(in srgb, var(--foreground) 3%, transparent);
   }
 }

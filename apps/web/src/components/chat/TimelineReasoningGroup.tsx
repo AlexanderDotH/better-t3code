@@ -34,6 +34,7 @@ export function TimelineReasoningGroup({
       onExpandedChange={(next) => {
         if (next !== expanded) ctx.onToggleWorkGroup(row.groupId, resolvedAnchorKey);
       }}
+      onTraceToggle={(opening) => ctx.onToggleWorkEntry(resolvedAnchorKey, opening)}
       motion={ctx.presentationMotion === true}
       markdown={{
         cwd: ctx.markdownCwd,

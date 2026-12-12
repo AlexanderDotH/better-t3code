@@ -146,6 +146,8 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
+import * as AgentUiHandlers from "./toolkits/agent-ui/handlers.ts";
+import { AgentUiToolkit } from "./toolkits/agent-ui/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -1600,6 +1602,7 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
+  toolkitRegistration(AgentUiToolkit, AgentUiHandlers.layer),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 

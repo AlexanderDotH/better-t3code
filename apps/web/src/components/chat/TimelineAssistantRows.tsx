@@ -122,6 +122,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 threadRef={ctx.threadRef ?? undefined}
                 isStreaming={Boolean(row.message.streaming)}
                 streamingId={row.message.id}
+                messageId={row.message.id}
                 lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
                 skills={ctx.skills}
                 headingLevelOffset={MESSAGE_HEADING_LEVEL}
@@ -172,6 +173,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const bubble = (
     <div
       data-presentation-bubble={better ? "assistant" : undefined}
+      data-bubble-tailless={row.followedByAssistantMessage || undefined}
       className={cn(
         "relative min-w-0 px-1 py-0.5",
         better && "better-chat-bubble isolate text-message-foreground",
@@ -242,6 +244,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 threadRef={ctx.threadRef ?? undefined}
                 isStreaming={isStreaming}
                 streamId={`${ctx.routeThreadKey}:${row.id}`}
+                messageId={row.message.id}
                 animateInitialStreamChunk={
                   better ? ctx.canAnimateInitialText?.(row.id) === true : isStreaming
                 }
@@ -454,7 +457,7 @@ function AssistantMessageMeta({
           />
         </div>
       ) : null}
-      {!message.streaming && projectedItem ? (
+      {ctx.chatVisualMode !== "better-t3" && !message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (

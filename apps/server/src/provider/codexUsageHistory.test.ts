@@ -164,6 +164,35 @@ describe("Codex native usage history", () => {
       ),
   );
 
+  it.effect("starts today's pace from request ledgers despite drifting reset times", () =>
+    withCodexHome((home, transcript) =>
+      Effect.gen(function* () {
+        const drifted = iso(Date.parse(resetsAt) + 1_000);
+        const ledger = (timestamp: string, responseId: string) =>
+          JSON.stringify({
+            type: "token_usage_record",
+            timestamp,
+            payload: { response_id: responseId, usage: { input_tokens: 100, output_tokens: 1 } },
+          }) + "\n";
+        yield* writeFile(
+          transcript,
+          metadata +
+            usage(at(12, 20), 3, 0, drifted) +
+            ledger(at(13, 8, 3), "response-1") +
+            usage(at(13, 8, 3), 3, 100, drifted) +
+            ledger(at(13, 10), "response-2") +
+            usage(at(13, 10), 6, 100),
+        );
+        expect(paceAt(yield* reader(home)(limits))).toMatchObject({
+          startedAt: Date.parse(at(13, 8, 3)),
+          todayUsedPercent: 3,
+          partial: false,
+          status: "good",
+        });
+      }),
+    ),
+  );
+
   it.effect(
     "reads archived sessions, excludes other quota epochs, and does not infer absent activity",
     () =>

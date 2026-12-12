@@ -283,6 +283,35 @@ const KEY_DOWN_METHOD = "t3/notifications/keydown";
 const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 
 export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
+export const HTML_RENDER_EMBED_PARAM = "t3-embed";
+
+// Serve alongside the saved HTML so renders published before the transparency setting work too.
+// Only clear the page canvas, keeping --background available to controls and nested cards.
+export const HTML_RENDER_BACKDROP_SCRIPT = `<script>
+(() => {
+  if (parent === window || !document.getElementById("t3-theme")) return;
+  const sheet = document.createElement("style");
+  sheet.style.color = "var(--background)";
+  document.head.append(sheet);
+  const update = () => {
+    sheet.textContent = "";
+    if (getComputedStyle(document.documentElement).getPropertyValue("--t3-page-background").trim() !== "transparent") return;
+    const canvas = getComputedStyle(sheet).color;
+    const selectors = [":root", "body", "body > #root", "body > #app", "body > main:only-of-type"];
+    const clear = selectors.filter(selector => {
+      const element = document.querySelector(selector);
+      if (!element) return false;
+      const color = getComputedStyle(element).backgroundColor;
+      return color === canvas || color === "rgb(0, 0, 0)";
+    });
+    if (clear.length) sheet.textContent = "@layer t3Canvas{" + clear.join(",") + "{background-color:transparent!important}}";
+  };
+  update();
+  window.addEventListener("message", event => {
+    if (event.source === parent && event.data?.method === ${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}) update();
+  });
+})();
+</script>`;
 
 // Served with the fullscreen document so previously published pages get the bridge too.
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>
@@ -453,7 +482,7 @@ export function htmlRenderThemeMessage(theme: HtmlRenderTheme) {
 }
 
 const BASE_CSS =
-  "html{box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}" +
+  "html{box-sizing:border-box;padding:8px;background:var(--t3-page-background,var(--background));color:var(--foreground);font-family:var(--font-sans);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}" +
   "html::-webkit-scrollbar{display:none}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}" +
   // Focus outlines paint inside the element, so the frame edge never clips them.
   ":where(:focus-visible){outline:2px solid var(--ring)}:focus-visible{outline-width:2px!important;outline-offset:-2px!important}" +

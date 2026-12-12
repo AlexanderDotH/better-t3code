@@ -81,6 +81,7 @@ import {
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
+import { AgentUiFullscreenScreen } from "./features/agent-ui/AgentUiFullscreenScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
@@ -146,6 +147,9 @@ import { SettingsProjectGroupingRouteScreen } from "./features/settings/Settings
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
+import { AgentAppsRouteScreen } from "./features/agent-apps/AgentAppsRouteScreen";
+import { AgentAppRouteScreen } from "./features/agent-apps/AgentAppRouteScreen";
+import { AgentAppManageRouteScreen } from "./features/agent-apps/AgentAppManageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
@@ -246,6 +250,11 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
   SettingsUsage: msg("Usage"),
+  SettingsApps: msg({ context: "page title, list of saved agent apps" })`Apps`,
+  SettingsAgentApp: msg({ context: "one saved agent app" })`App`,
+  SettingsAgentAppManage: msg({
+    context: "page title, settings of one saved agent app",
+  })`Manage app`,
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
   NewTaskEnvironment: msg("Environment"),
@@ -536,6 +545,21 @@ const SETTINGS_SCREENS = {
   SettingsUsage: createNativeStackScreen({
     screen: UsageRouteScreen,
     linking: "settings/usage",
+    options: settingsPage(),
+  }),
+  SettingsApps: createNativeStackScreen({
+    screen: AgentAppsRouteScreen,
+    linking: "settings/apps",
+    options: settingsPage(),
+  }),
+  SettingsAgentApp: createNativeStackScreen({
+    screen: AgentAppRouteScreen,
+    linking: "settings/apps/:environmentId/:appId",
+    options: settingsPage(),
+  }),
+  SettingsAgentAppManage: createNativeStackScreen({
+    screen: AgentAppManageRouteScreen,
+    linking: "settings/apps/:environmentId/:appId/manage",
     options: settingsPage(),
   }),
   SettingsAuth: createNativeStackScreen({
@@ -882,6 +906,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: McpAppFullscreenScreen,
       linking: `${THREAD_LINKING_PREFIX}/apps/:itemId`,
       options: { ...modalRoute({ header: "solid" }), gestureEnabled: false },
+    }),
+    // Params name an in-memory block, so there is no deep link to it.
+    AgentUiFullscreen: createNativeStackScreen({
+      screen: AgentUiFullscreenScreen,
+      options: modalRoute({ header: "solid" }),
     }),
     ThreadAttachment: createNativeStackScreen({
       screen: AttachmentFileScreen,

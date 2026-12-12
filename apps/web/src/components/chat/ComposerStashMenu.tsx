@@ -1,6 +1,7 @@
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { BookmarkIcon, FileIcon, FileTextIcon } from "lucide-react";
 import { memo, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { agentAppBlocksToNames } from "@t3tools/shared/agentUi";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
@@ -43,7 +44,10 @@ function missingImageCount(entry: PromptStashEntry): number {
 function stashEntrySnippet(entry: PromptStashEntry, resolve: MessageResolver = m): string {
   const trimmed = assistantCitationsToPlainText(
     composerFileLinksToPlainText(
-      replaceComposerContextReferences(entry.prompt, (reference) => reference.label),
+      replaceComposerContextReferences(
+        agentAppBlocksToNames(entry.prompt),
+        (reference) => reference.label,
+      ),
     ),
   )
     .trim()

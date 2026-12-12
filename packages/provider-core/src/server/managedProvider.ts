@@ -23,6 +23,7 @@ import * as Tracer from "effect/Tracer";
 import * as ProviderHost from "./ProviderHost.ts";
 import {
   applyUsageLimitsUpdate,
+  carryUsageHistory,
   makeUsageLimits,
   resolveUsageLimitsAfterProbe,
 } from "./usageLimits.ts";
@@ -432,7 +433,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             ? previous
             : { checkedAt: update.checkedAt, windows: [], needsUsageAccess: true as const }
           : complete
-            ? makeUsageLimits(update)
+            ? carryUsageHistory(previous, makeUsageLimits(update))
             : applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt });
         const { auth } = state.snapshot;
         const label = update.windows.length > 0 ? update.authLabel : undefined;

@@ -14,6 +14,7 @@ import {
   textGeneratorForSelection,
   isProviderTextGenerationCapable,
   ModelSelection,
+  omitRetiredBetterT3Flags,
   type ProjectId,
   type ProjectScopedServerSettingKey,
   ProjectSettingsOverrides,
@@ -615,9 +616,6 @@ export function applyServerSettingsPatch(
   const knowledgeGraphSelectionPatch = patch.knowledgeGraphModelSelection;
   const projectIndexingSelectionPatch = patch.projectIndexingDefaultModelSelection;
   const parallelPlanReviewSelectionPatch = patch.parallelPlanReviewModelSelection;
-  const deepThinkingCompatibilityValue =
-    patch.betterT3Environment?.flags?.["agent.deepThinking"] ??
-    patch.agentEnhancement?.deepThinking?.enabled;
   const {
     betterT3Environment,
     enableAssistantStreaming,
@@ -781,31 +779,17 @@ export function applyServerSettingsPatch(
           },
         }
       : {}),
-    ...(betterT3Environment !== undefined || deepThinkingCompatibilityValue !== undefined
+    ...(betterT3Environment !== undefined
       ? {
           betterT3Environment: {
             ...current.betterT3Environment,
-            flags: {
+            flags: omitRetiredBetterT3Flags({
               ...current.betterT3Environment.flags,
-              ...betterT3Environment?.flags,
-              ...(deepThinkingCompatibilityValue === undefined
-                ? {}
-                : { "agent.deepThinking": deepThinkingCompatibilityValue }),
-            },
+              ...betterT3Environment.flags,
+            }),
           },
         }
       : {}),
-    ...(deepThinkingCompatibilityValue === undefined
-      ? {}
-      : {
-          agentEnhancement: {
-            ...next.agentEnhancement,
-            deepThinking: {
-              ...next.agentEnhancement.deepThinking,
-              enabled: deepThinkingCompatibilityValue,
-            },
-          },
-        }),
     ...resolveInterfaceLocalePatch(current, {
       interfaceLanguageSyncRecord,
       interfaceLocaleSyncRecordV1,

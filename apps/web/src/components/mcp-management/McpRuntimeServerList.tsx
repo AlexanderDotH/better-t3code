@@ -6,7 +6,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   BracesIcon,
-  ChevronDownIcon,
+  ChevronRightIcon,
   ExternalLinkIcon,
   FileTextIcon,
   LockKeyholeIcon,
@@ -175,6 +175,13 @@ export function McpRuntimeServerList({
                         className="group flex min-w-0 w-full items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         onClick={() => toggleServer(server)}
                       >
+                        <ChevronRightIcon
+                          aria-hidden="true"
+                          className={cn(
+                            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
+                            expanded && "rotate-90",
+                          )}
+                        />
                         <span
                           aria-hidden="true"
                           className={cn(
@@ -229,13 +236,6 @@ export function McpRuntimeServerList({
                             ) : null}
                           </span>
                         </span>
-                        <ChevronDownIcon
-                          aria-hidden="true"
-                          className={cn(
-                            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
-                            expanded && "rotate-180",
-                          )}
-                        />
                       </button>
 
                       {!isBuiltIn ? (
@@ -255,12 +255,12 @@ export function McpRuntimeServerList({
                       ) : null}
                     </div>
                     {!expanded && server.issue?.message ? (
-                      <p className="mt-2 line-clamp-2 wrap-anywhere pl-3.5 text-destructive text-2xs">
+                      <p className="mt-2 line-clamp-2 wrap-anywhere pl-9 text-destructive text-2xs">
                         {server.issue.message}
                       </p>
                     ) : null}
                     {readOnly && !isBuiltIn && server.availableActions.length > 0 ? (
-                      <p className="mt-2 pl-3.5 text-muted-foreground text-2xs">
+                      <p className="mt-2 pl-9 text-muted-foreground text-2xs">
                         {translate("settings.mcp.runtime.operateRequired")}
                       </p>
                     ) : null}
@@ -268,7 +268,7 @@ export function McpRuntimeServerList({
                     !isBuiltIn &&
                     server.state === "auth-required" &&
                     server.availableActions.includes("authorize") ? (
-                      <p className="mt-2 pl-3.5 text-warning-foreground text-2xs">
+                      <p className="mt-2 pl-9 text-warning-foreground text-2xs">
                         {translate("settings.mcp.runtime.authorizeOnHost")}
                       </p>
                     ) : null}
@@ -334,10 +334,7 @@ export function McpRuntimeServerList({
                       </div>
                     ) : null}
                     {actionErrorByProviderKey[server.providerKey] ? (
-                      <p
-                        role="alert"
-                        className="mt-2 wrap-anywhere pl-3.5 text-destructive text-2xs"
-                      >
+                      <p role="alert" className="mt-2 wrap-anywhere pl-9 text-destructive text-2xs">
                         {actionErrorByProviderKey[server.providerKey]}
                       </p>
                     ) : null}

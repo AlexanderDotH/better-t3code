@@ -111,6 +111,11 @@ function combinableEntries(row: MessagesTimelineRow): WorkLogEntry[] | null {
         entry.itemType === "subagent" ||
         entry.itemType === "compaction" ||
         entry.itemType === "approval_request" ||
+        entry.itemType === "user_input_request" ||
+        entry.itemType === "notification" ||
+        entry.itemType === "system_notice" ||
+        entry.itemType === "todo_list" ||
+        entry.itemType === "error" ||
         entry.questionAnswer !== undefined ||
         entry.tone === "error",
     )
@@ -122,6 +127,7 @@ function combinableEntries(row: MessagesTimelineRow): WorkLogEntry[] | null {
 function combineToolRows(
   rows: MessagesTimelineRow[],
   expandedGroupIds: ReadonlySet<string> | undefined,
+  replyBreaks: ReadonlySet<string> | undefined,
 ) {
   const result: MessagesTimelineRow[] = [];
   let group: { row: ToolRow; entries: WorkLogEntry[] }[] = [];
@@ -150,12 +156,14 @@ function combineToolRows(
         result[groupIndex] = {
           kind: "work-toggle",
           ...identity,
+          historyEndOrdinal: entries.at(-1)?.projectedItem?.item.ordinal,
           runId: entries[0]?.runId ?? null,
           hiddenCount: entries.length,
           detailEntries: entries,
           summary: summarizeToolGroup(entries).summary,
           summaryKind: toolGroupSummaryKind(entries),
           ...(source?.toolSurface ? { toolSurface: source.toolSurface } : {}),
+          ...(source?.toolSource ? { toolSourceKey: source.toolSource.key } : {}),
           ...(icon ? { toolIcon: icon } : {}),
           hasFailure: entries.some(workEntryDisplayIndicatesToolFailure),
         };
@@ -170,6 +178,7 @@ function combineToolRows(
       entries &&
       (row.kind === "work" || row.kind === "work-live" || row.kind === "work-toggle")
     ) {
+      if (replyBreaks?.has(entries[0]!.id)) flush();
       if (group.length === 0) {
         groupIndex = result.length;
         result.push(row);
@@ -180,14 +189,15 @@ function combineToolRows(
     const emptyAssistant =
       row.kind === "message" &&
       row.message.role === "assistant" &&
+      (row.message.streaming || row.suppressEmptyResponse) &&
+      !row.message.replyTo &&
+      !row.reasoningGroup &&
       !row.message.text.trim() &&
       !row.message.attachments?.length;
     if (
       row.kind !== "activity-group" &&
       !emptyAssistant &&
-      row.kind !== "thinking" &&
-      row.kind !== "working" &&
-      row.kind !== "turn-fold"
+      !(row.kind === "turn-fold" && row.expanded)
     )
       flush();
     result.push(row);
@@ -204,6 +214,7 @@ export function presentBetterTimelineRows(
   isWorking: boolean,
   expandedGroupIds: ReadonlySet<string> | undefined,
   collapsedFoldMemberIds: ReadonlySet<string>,
+  replyBreaks: ReadonlySet<string> | undefined,
 ): MessagesTimelineRow[] {
   const better = options.chatVisualMode === "better-t3";
   const scopeFor = createChatReasoningScope();
@@ -251,5 +262,5 @@ export function presentBetterTimelineRows(
     );
     result.splice(nextIndex < 0 ? result.length : nextIndex, 0, group);
   }
-  return better ? combineToolRows(result, expandedGroupIds) : result;
+  return better ? combineToolRows(result, expandedGroupIds, replyBreaks) : result;
 }

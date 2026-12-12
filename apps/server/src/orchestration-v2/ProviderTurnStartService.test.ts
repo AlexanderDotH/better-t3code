@@ -2352,18 +2352,8 @@ effectIt.effect("refuses unsupported resume instead of manufacturing a user prom
 );
 
 effectIt.effect.each([
-  {
-    contextRun: "current",
-    threadRuntimeMode: "full-access",
-    runtimeMode: "approval-required",
-    context: "SIDE_CHAT_CONTEXT",
-  },
-  {
-    contextRun: "failed",
-    threadRuntimeMode: "full-access",
-    runtimeMode: "approval-required",
-    context: "SIDE_CHAT_CONTEXT",
-  },
+  { contextRun: "current", runtimeMode: "full-access", context: "SIDE_CHAT_CONTEXT" },
+  { contextRun: "failed", runtimeMode: "full-access", context: "SIDE_CHAT_CONTEXT" },
   { contextRun: "delivered", runtimeMode: "full-access", context: "" },
   { contextRun: "delivered", runtimeMode: "full-access", context: "", unsentResume: true },
   {

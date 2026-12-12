@@ -156,6 +156,14 @@ function workEntryToolName(
   return resolveT3McpToolDefinition(entry.toolTitle) ? entry.toolTitle : entry.label;
 }
 
+/** Other servers' tools carry an `mcp:` source; T3's own tools carry none and match by name. */
+export function workEntryIsMcpToolCall(entry: WorkLogPresentationEntry): boolean {
+  return (
+    entry.toolSource?.key.startsWith("mcp:") === true ||
+    resolveT3McpToolDefinition(workEntryToolName(entry)) !== null
+  );
+}
+
 function workEntryToolInput(
   entry: Pick<WorkLogPresentationEntry, "toolData" | "structuredPayload">,
 ): unknown {

@@ -126,6 +126,13 @@ export interface TranscriptionPostProcessingResult {
 }
 
 export interface ProviderTextGeneration {
+  /** Non-persistent app jobs may use web search, never workspace tools. */
+  readonly runAgentApp?: (input: {
+    readonly cwd: string;
+    readonly modelSelection: ModelSelection;
+    readonly projectId: ProjectId;
+    readonly prompt: string;
+  }) => Effect.Effect<string, TextGenerationError>;
   readonly summarizeContext?: (
     input: ContextSummaryInput,
   ) => Effect.Effect<ContextSummaryResult, TextGenerationError>;
@@ -147,6 +154,12 @@ export interface ProviderTextGeneration {
   readonly planFetchExploration?: (
     input: FetchExplorationGenerationInput,
   ) => Effect.Effect<FetchExplorationGenerationResult, TextGenerationError>;
+  readonly planThreadSearch?: (
+    input: ThreadSearchPlanInput,
+  ) => Effect.Effect<ThreadSearchPlanResult, TextGenerationError>;
+  readonly rankThreadSearch?: (
+    input: ThreadSearchRankInput,
+  ) => Effect.Effect<ThreadSearchRankResult, TextGenerationError>;
   readonly decisionGeneration?: {
     readonly decide: (
       input: DecisionGenerationInput & { readonly cwd: string },
@@ -265,4 +278,32 @@ export interface ContextSummaryInput {
 }
 export interface ContextSummaryResult {
   readonly summary: string;
+}
+export interface ThreadSearchPlanInput {
+  readonly cwd: string;
+  /** How the user remembers the thread, in their words. */
+  readonly description: string;
+  readonly today: string;
+  readonly modelSelection: ModelSelection;
+}
+export interface ThreadSearchPlanResult {
+  readonly queries: ReadonlyArray<string>;
+}
+export interface ThreadSearchRankCandidate {
+  /** A short id for the prompt; the model answers with it. */
+  readonly id: string;
+  readonly title: string;
+  readonly project: string;
+  readonly updatedAt: string | null;
+  readonly snippet: string | null;
+}
+export interface ThreadSearchRankInput {
+  readonly cwd: string;
+  readonly description: string;
+  readonly today: string;
+  readonly candidates: ReadonlyArray<ThreadSearchRankCandidate>;
+  readonly modelSelection: ModelSelection;
+}
+export interface ThreadSearchRankResult {
+  readonly matches: ReadonlyArray<{ readonly id: string; readonly reason: string }>;
 }

@@ -80,6 +80,36 @@ function toolsIn(row: MessagesTimelineRow): WorkLogEntry[] {
 const toolRows = (rows: MessagesTimelineRow[]) => rows.filter((row) => toolsIn(row).length > 0);
 
 describe("Better T3 tool groups between messages", () => {
+  it("keeps a failed tool group above Thinking, with a single disclosure when expanded", () => {
+    const active = {
+      ...input(
+        [message("request", "user", 0)],
+        [
+          tool("call", 1, { itemType: "dynamic_tool" }),
+          tool("check", 2, { toolLifecycleStatus: "failed" }),
+        ],
+      ),
+      isWorking: true,
+      runningRunId: runId,
+    };
+    for (const expanded of [false, true]) {
+      const rows = deriveMessagesTimelineRows({
+        ...active,
+        expandedWorkGroupIds: new Set(expanded ? ["work-group:call"] : []),
+      });
+      expect(rows.slice(-2)).toMatchObject([
+        { kind: "work-toggle", groupId: "work-group:call", expanded, hasFailure: true },
+        { kind: "thinking" },
+      ]);
+      expect(rows.at(-1)).not.toHaveProperty("groupId");
+      expect(
+        toolRows(rows)
+          .flatMap(toolsIn)
+          .map((entry) => entry.id),
+      ).toEqual(["call", "check"]);
+    }
+  });
+
   it("combines calls across reasoning, continuation turns and orphan traces without losing their order", () => {
     const rows = deriveMessagesTimelineRows(
       input(
@@ -199,6 +229,15 @@ describe("Better T3 tool groups between messages", () => {
     const after = deriveMessagesTimelineRowsWithState(updatedInput, before);
     expect(toolRows(after.rows)).toHaveLength(2);
     expect(after.rows).toEqual(deriveMessagesTimelineRows(updatedInput));
+    const quoted = {
+      ...placeholder,
+      replyTo: { messageId: MessageId.make("quoted"), role: "user" as const, text: "Question" },
+    };
+    const quotedRows = deriveMessagesTimelineRows(input([quoted], [tool("a", 1), tool("b", 3)]));
+    expect(toolRows(quotedRows).map((row) => toolsIn(row).map((entry) => entry.id))).toEqual([
+      ["a"],
+      ["b"],
+    ]);
   });
 
   it.each(["error", "answer"] as const)("keeps %s visible as its own boundary", (kind) => {

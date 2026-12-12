@@ -500,7 +500,7 @@ describe("legacy account usage consent", () => {
         ),
       );
       const accounts = Context.get(context, CursorUsageAccounts.CursorUsageAccounts);
-      yield* accounts.scan({
+      const sources = yield* accounts.scan({
         instances: [{ instanceId: ProviderInstanceId.make(instanceId), environment }],
         keychainUsageEnabled: enabled,
         windowStartMs: 0,
@@ -508,6 +508,11 @@ describe("legacy account usage consent", () => {
         awaitRefresh: true,
       });
       assert.deepStrictEqual(reads, [...expected]);
+      // Only a login the setting alone keeps unread is offered to the Usage tab.
+      assert.deepStrictEqual(
+        sources.map((source) => source.action),
+        enabled ? [] : ["enableCursorKeychain"],
+      );
     }),
   );
 });

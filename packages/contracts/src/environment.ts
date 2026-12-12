@@ -164,6 +164,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
+  /** Answers `orchestration.aiSearchThreads`; clients ask only servers that advertise it. */
+  threadAiSearch: Schema.optionalKey(Schema.Boolean),
   /** Server can create an independent thread from a completed message or
       proposed plan. Absent on older servers, so clients hide fork actions. */
   threadForking: Schema.optionalKey(Schema.Boolean),
@@ -212,6 +214,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   supportsSpeechDictationProcessing: Schema.optionalKey(Schema.Boolean),
   supportsAdvancedVoiceDictation: Schema.optionalKey(Schema.Boolean),
   visualizationsVersion: Schema.optionalKey(PositiveInt),
+  /** Agent UI response guidance (`chat.agentUi`). Missing on older servers, which never send it. */
+  agentUiVersion: Schema.optionalKey(PositiveInt),
   messageReplies: Schema.optionalKey(Schema.Boolean),
   inlineMessageReplies: Schema.optionalKey(Schema.Boolean),
   /** Versioned project metadata and agent-coordination administration surface.
@@ -222,6 +226,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   harnessChatSyncVersion: Schema.optionalKey(PositiveInt),
   /** Versioned continuous project Knowledge Graph queries and mutation controls. */
   knowledgeGraphVersion: Schema.optionalKey(PositiveInt),
+  /** Saved agent apps (`agentApps.*`). Missing on older servers, so clients hide them.
+      Version 3 adds background jobs, pins and favorites.
+      Version 2 adds large-file upload and download, ranged text reads, `saveAs`, and agents;
+      on version 1 clients upload only through `agentApps.uploadFile` and hide the rest. */
+  agentAppsVersion: Schema.optionalKey(PositiveInt),
   projectIndexingVersion: Schema.optionalKey(PositiveInt),
   projectIndexingDefaultsVersion: Schema.optionalKey(PositiveInt),
   decisionModelsVersion: Schema.optionalKey(PositiveInt),

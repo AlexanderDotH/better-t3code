@@ -110,10 +110,12 @@ export const definition = defineSourceControl({
   isChangeRequestReference: (url) => CHANGE_REQUEST_REFERENCE.test(url),
   checkoutChangeRequestHost: () => null,
   changeRequestHeadRef: (number) => `refs/merge-requests/${number}/head`,
+  // Self-managed instances are often named like `gitlab.example.com` or `team-gitlab.example.com`.
   recognizeRemote: ({ host, hostname }) =>
     hostname === "altssh.gitlab.com"
       ? { kind: KIND, name: "GitLab", baseUrl: "https://gitlab.com" }
-      : hostname === "gitlab.com" || hostname.split(".").includes("gitlab")
+      : hostname === "gitlab.com" ||
+          hostname.split(".").some((label) => label.split("-").includes("gitlab"))
         ? {
             kind: KIND,
             name: hostname === "gitlab.com" ? "GitLab" : "GitLab Self-Hosted",

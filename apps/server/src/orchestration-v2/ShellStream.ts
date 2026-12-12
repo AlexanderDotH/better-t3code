@@ -1088,7 +1088,7 @@ export function shellStreamItemFromThreadShell(input: {
   { readonly kind: "thread.updated" | "thread.removed" }
 > & { readonly acknowledgesCommand?: true } {
   if (input.shell !== null) {
-    if (input.shell.archivedAt !== null) {
+    if (input.shell.archivedAt !== null || input.shell.id.startsWith("agent-app:")) {
       return {
         kind: "thread.removed",
         sequence: input.stored.sequence,

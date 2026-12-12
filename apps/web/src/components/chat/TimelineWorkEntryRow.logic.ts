@@ -55,6 +55,11 @@ export function toolGroupSummaryIconName(
   }
 }
 
+/** Names the MCP server unless the label already does. */
+export function mcpCallTag(serverName: string | undefined, label: string): string {
+  return serverName && !label.toLowerCase().includes(serverName.toLowerCase()) ? serverName : "MCP";
+}
+
 export function workToneIcon(tone: TimelineWorkEntry["tone"]): {
   iconName: WorkEntryIconName;
   className: string;
@@ -155,9 +160,13 @@ ${{ input: JSON.stringify(input, null, 2) }}`),
   return blocks.length > 0 ? blocks.join("\n\n") : null;
 }
 
-export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
+/** Without `statusIcons`, a row whose status a dot shows gets the icon for its kind instead. */
+export function workEntryIconName(
+  workEntry: TimelineWorkEntry,
+  { statusIcons = true }: { statusIcons?: boolean } = {},
+): WorkEntryIconName {
   if (workEntry.structuredPayload?.type === "notification") {
-    if (workEntry.structuredPayload.outcome === "failed") return "circle-alert";
+    if (statusIcons && workEntry.structuredPayload.outcome === "failed") return "circle-alert";
     const source = workEntry.structuredPayload.source;
     switch (source.kind) {
       case "subagent":
@@ -177,8 +186,9 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
     }
   }
   if (workEntry.itemType === "system_notice") {
-    return workEntry.structuredPayload?.type === "system_notice" &&
-      workEntry.structuredPayload.level === "info"
+    return !statusIcons ||
+      (workEntry.structuredPayload?.type === "system_notice" &&
+        workEntry.structuredPayload.level === "info")
       ? "zap"
       : "circle-alert";
   }
@@ -204,7 +214,8 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
       return "bot";
   }
 
-  return workToneIcon(workEntry.tone).iconName;
+  const toneIcon = workToneIcon(workEntry.tone).iconName;
+  return statusIcons || (toneIcon !== "check" && toneIcon !== "circle-alert") ? toneIcon : "zap";
 }
 
 // Look past the visible label so long destinations and inline delimiters can close.

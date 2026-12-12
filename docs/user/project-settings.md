@@ -24,14 +24,28 @@ Hide a project to take its folder and all of its threads out of the sidebar with
 project. Right-click the project, or one of its threads, and choose **Hide project**. You can also
 use **Hide project from sidebar** in the command palette, or turn off **Show in sidebar** in
 **Settings → Projects**. On mobile, use the project's menu in the thread list, or
-**Settings → Projects → Organize**.
+**Settings → Projects → Better T3**.
 
-To bring a project back, open **Settings → General → Hidden projects** and select **Show** next to
-it. Adding its folder again also brings it back.
+To bring a project back, open **Settings → Better T3 → Sidebar → Hidden projects** and select
+**Show** next to it. Adding its folder again also brings it back.
 
 Each device keeps its own list of hidden projects. A hidden project's threads keep running and
 still notify you, and the project stays in the project pickers and the command palette. To remove
 it from the pickers instead, archive it.
+
+## Hide a chat from the sidebar
+
+Hide a single chat the same way: right-click it in the sidebar and choose **Hide chat**, or use
+**Hide chat** in the chat's menu or the command palette. With several chats selected, the menu hides
+all of them at once. Hiding changes nothing on the chat itself, unlike archiving.
+
+To bring a chat back, open **Settings → Better T3 → Sidebar → Hidden chats** and select **Show**
+next to it, or open the chat and choose **Show chat in sidebar** from its menu. Search in the
+command palette still finds hidden chats.
+
+Each device keeps its own list of hidden chats. A hidden chat keeps running, and while it waits for
+your answer or approval it shows in the sidebar again so the question is not missed. Hiding is
+available on web and desktop; the mobile app does not hide single chats yet.
 
 ## Project icons and multi-repo projects
 

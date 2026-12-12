@@ -14,6 +14,7 @@ import {
   type HtmlRenderShortcut,
   htmlRenderShortcutsMessage,
   HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
+  HTML_RENDER_EMBED_PARAM,
   htmlRenderThemeFragment,
   htmlRenderThemeMessage,
   htmlRenderResult,
@@ -44,7 +45,7 @@ import type { PdfViewState } from "./PdfViewer";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import type { ExpandedImagePreview } from "~/components/chat/ExpandedImagePreview";
-import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
+import { useEmbeddedHtmlTheme } from "~/hooks/useHtmlRenderTheme";
 import { shortcutConflictKey } from "~/keybindings";
 import { useOpenIssueLink } from "~/lib/openIssueLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
@@ -61,6 +62,7 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "commandPalette.toggle",
   "filePicker.toggle",
   "projectSearch.toggle",
+  "threadSearch.toggle",
   "chat.find",
   "sidebar.toggle",
   "rightPanel.toggle",
@@ -319,13 +321,19 @@ export function HtmlRenderDocument(props: {
   /** Reports fullscreen changes so virtualized rows can stay mounted. */
   readonly onFullscreenChange?: ((fullscreen: boolean) => void) | undefined;
 }) {
-  const theme = useHtmlRenderTheme();
+  const theme = useEmbeddedHtmlTheme();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
-  );
+  const [src] = useState(() => {
+    const url = new URL(props.src, window.location.href);
+    if (isElectron && (url.protocol === "https:" || url.protocol === "http:")) {
+      url.searchParams.set(HTML_RENDER_EMBED_PARAM, "");
+    }
+    url.hash =
+      htmlRenderThemeFragment(theme) +
+      (props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : "");
+    return url.href;
+  });
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const postTheme = () => {

@@ -18,6 +18,7 @@ import {
   syntheticFileNameForLanguageId,
 } from "../../pierre-icons";
 import { Button } from "../ui/button";
+import { IconSwap } from "../ui/icon-swap";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { HighlightedCodeLines } from "./HighlightedCodeLines";
 import {
@@ -216,7 +217,9 @@ export function MarkdownCodeBlock({
         />
       }
     >
-      {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+      <IconSwap swapKey={copied ? "check" : "copy"}>
+        {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+      </IconSwap>
     </SharedTooltipTrigger>
   );
 

@@ -1888,15 +1888,13 @@ export function McpServersSettingsPanel(props: {
           </div>
         }
       >
-        <div className="mb-3 px-1">
-          <McpScopeFilterControls
-            scope={scopeFilter}
-            projectKey={selectedFilterProject?.key ?? ""}
-            projects={projectEntries}
-            onScopeChange={setScopeFilter}
-            onProjectKeyChange={setProjectFilterKey}
-          />
-        </div>
+        <McpScopeFilterControls
+          scope={scopeFilter}
+          projectKey={selectedFilterProject?.key ?? ""}
+          projects={projectEntries}
+          onScopeChange={setScopeFilter}
+          onProjectKeyChange={setProjectFilterKey}
+        />
         <McpProviderWorkspace
           providers={providerTabs}
           selectedProviderId={selectedProvider?.instanceId ?? null}

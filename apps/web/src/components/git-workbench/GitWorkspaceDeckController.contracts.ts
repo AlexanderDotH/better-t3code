@@ -29,6 +29,8 @@ export interface GitWorkspaceDeckControllerProps {
   readonly workbenchSupported: boolean;
   readonly legacyStatus: VcsStatusResult | null;
   readonly legacyStatusPending: boolean;
+  /** What this session last saw for the checkout, used while its status is still loading. */
+  readonly rememberedIsRepository?: boolean | undefined;
   readonly actionRequired: boolean;
   readonly activeTurn: boolean;
   readonly isRecording: boolean;
@@ -43,6 +45,7 @@ export interface GitWorkspaceDeckControllerProps {
   readonly mcpRuntimeSessionId: RuntimeSessionId | null;
   readonly mcpWorkspaceSupported: boolean;
   readonly renderChat: (controls: GitWorkspaceDeckChatControls) => ReactNode;
+  readonly draftContextStrip?: ReactNode;
   readonly renderGitPeek: (controls: GitWorkspaceDeckGitPeekControls) => ReactNode;
   readonly drawerAvailableHeight?: number;
   readonly onOpenFile: (relativePath: string) => void;

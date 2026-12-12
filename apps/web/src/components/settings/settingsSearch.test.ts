@@ -60,10 +60,12 @@ describe("searchSettings", () => {
         expect.objectContaining({ targetId: "chat.presentation" }),
       );
     }
-    expect(searchSettings("Better-T3-Übergänge")[0]?.targetId).toBe("chat.presentationMotion");
+    for (const query of ["Message animation", "Nachrichten-Animation", "Better T3 transitions"]) {
+      expect(searchSettings(query)[0]?.targetId).toBe("chat.presentationMotion");
+    }
     for (const query of ["classic composer", "model picker", "klassisch Composer"]) {
       expect(searchSettings(query)).toContainEqual(
-        expect.objectContaining({ id: "composer-layout", to: "/settings/chat" }),
+        expect.objectContaining({ id: "composer-layout", to: "/settings/better-t3" }),
       );
     }
   });

@@ -20,6 +20,7 @@ import {
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
 
 import {
+  composerTargetKey,
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftId,
@@ -31,6 +32,7 @@ import {
   type AttachmentUploadState,
 } from "../../lib/attachmentUploadState";
 import { useAttachmentUploadProgress } from "../../hooks/useAttachmentUploadProgress";
+import { useMicroListMotion } from "../../hooks/useMicroListMotion";
 import { isHeicImageFile } from "../../lib/imageCompression";
 import {
   type PendingSnapShotAnimation,
@@ -197,10 +199,18 @@ export function ComposerAttachmentMediaRow({
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const pendingSnapShotIdSet = new Set(pendingSnapShotIds);
   const nonPersistedImageIdSet = new Set(nonPersistedImageIds);
+  const attachMotion = useMicroListMotion(
+    [...expandedImages, ...preparingImages, ...videos]
+      .map((item) => item.id)
+      .concat(uncommittedSnapShotIds)
+      .join("\0"),
+  );
   return (
     <div
+      ref={attachMotion}
+      data-micro-list-scope={composerTargetKey(attachmentDraftTarget)}
       className={cn(
-        "mb-3 flex max-w-full gap-2",
+        "mb-3 flex max-w-full gap-2 micro:relative micro:isolate",
         pendingSnapShotIds.length > 0 ||
           expandedImages.some((image) => image.source?.kind === "snap-shot")
           ? "snap-x snap-proximity overflow-x-auto overscroll-x-contain pb-1 scrollbar-thumb-foreground/18 scrollbar-track-transparent [scrollbar-width:thin] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-3 [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-foreground/18 [&::-webkit-scrollbar-thumb]:bg-clip-content [&::-webkit-scrollbar-thumb:hover]:bg-foreground/28 [&::-webkit-scrollbar-track]:mx-1 [&::-webkit-scrollbar-track]:bg-transparent"
@@ -245,7 +255,7 @@ export function ComposerAttachmentMediaRow({
                   className={cn("h-full w-full", ready && "cursor-zoom-in")}
                   aria-label={gt`Preview ${{ name: image.name }}`}
                   disabled={!ready}
-                  onClick={() => {
+                  onClick={(event) => {
                     const preview = buildExpandedImagePreview(
                       images,
                       image.id,
@@ -253,7 +263,7 @@ export function ComposerAttachmentMediaRow({
                       onSaveImageEdit,
                     );
                     if (!preview) return;
-                    onExpandImage(preview);
+                    onExpandImage({ ...preview, sourceElement: event.currentTarget });
                   }}
                 >
                   <ComposerImageThumbnail
@@ -482,8 +492,13 @@ export function ComposerAttachmentFileList({
   const messages = useMessages();
   const locale = useFormattingLocale();
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
+  const attachMotion = useMicroListMotion(files.map((file) => file.id).join("\0"));
   return (
-    <div className="mb-3 flex flex-col gap-1">
+    <div
+      ref={attachMotion}
+      data-micro-list-scope={composerTargetKey(attachmentDraftTarget)}
+      className="mb-3 flex flex-col gap-1 micro:relative micro:isolate"
+    >
       {files.map((file) => {
         const fileCanUpload =
           supportsAttachmentUploads &&
@@ -640,14 +655,14 @@ export function ComposerRestingImagePreviews({
           className="relative size-7 shrink-0 cursor-zoom-in overflow-hidden rounded-md border border-border/70 bg-muted/60"
           aria-label={gt`Preview ${{ name: image.name }}`}
           onPointerDown={(event) => event.preventDefault()}
-          onClick={() => {
+          onClick={(event) => {
             const preview = buildExpandedImagePreview(
               allImages,
               image.id,
               onCopySnapshot,
               onSaveImageEdit,
             );
-            if (preview) onExpandImage(preview);
+            if (preview) onExpandImage({ ...preview, sourceElement: event.currentTarget });
           }}
         >
           {image.previewUrl ? (
@@ -717,8 +732,11 @@ export function ComposerQueuedAttachmentRow({
   readonly onRemove: (attachmentId: string) => void;
 }) {
   const gt = useGT();
+  const attachMotion = useMicroListMotion(
+    attachments.map(({ attachment }) => attachment.id).join("\0"),
+  );
   return (
-    <div className="mb-3 flex flex-wrap gap-2">
+    <div ref={attachMotion} className="mb-3 flex flex-wrap gap-2 micro:relative micro:isolate">
       {attachments.map(({ attachment, url }) => (
         <div
           key={attachment.id}

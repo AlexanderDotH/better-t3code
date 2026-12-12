@@ -217,6 +217,14 @@ export function normalizeCodexMcpServer(input: {
   };
 }
 
+/** Codex names an expired sign-in, but a missing one only in text that says to run `codex mcp login`. */
+export const codexMcpStartupNeedsSignIn = (payload: {
+  readonly failureReason?: string | null;
+  readonly error?: string | null;
+}) =>
+  payload.failureReason === "reauthenticationRequired" ||
+  (payload.error ?? "").includes("mcp login");
+
 function applyCodexMcpStartupObservation(
   server: McpRuntimeServer,
   observation: CodexMcpStartupObservation | undefined,
@@ -241,7 +249,7 @@ function applyCodexMcpStartupObservation(
     };
   }
 
-  const authorizationRequired = observation.failureReason === "reauthenticationRequired";
+  const authorizationRequired = codexMcpStartupNeedsSignIn(observation);
   const issueMessage =
     observation.error ??
     (authorizationRequired

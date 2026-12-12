@@ -164,10 +164,10 @@ function UserMessagePreviewAnnotationDetails(props: {
           type="button"
           className="block max-h-64 w-full cursor-zoom-in overflow-hidden border-b border-border/70 bg-muted"
           aria-label={gt`Preview ${{ name: props.image.name }}`}
-          onClick={() => {
+          onClick={(event) => {
             if (!props.image) return;
             const preview = buildExpandedImagePreview([props.image], props.image.id);
-            if (preview) ctx.onImageExpand(preview);
+            if (preview) ctx.onImageExpand({ ...preview, sourceElement: event.currentTarget });
           }}
         >
           <img
@@ -281,7 +281,7 @@ interface UserMessageContextRenderContext {
   attachment: ChatImageAttachment | ChatFileAttachment | null;
   resolvedTheme: "light" | "dark";
   copyMarkdown: string;
-  onExpandImage: (image: ChatImageAttachment) => void;
+  onExpandImage: (image: ChatImageAttachment, sourceElement: HTMLElement) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
   m: MessageResolver;
@@ -381,7 +381,7 @@ const userMessageContextPresentationRegistry = createContextPresentationRegistry
             previewUrl={attachment.previewUrl}
             size={formatAttachmentSize(record.sizeBytes, context.m, context.locale)}
             data-markdown-copy={context.copyMarkdown}
-            onClick={() => context.onExpandImage(attachment)}
+            onClick={(event) => context.onExpandImage(attachment, event.currentTarget)}
           />
         );
       },
@@ -556,7 +556,7 @@ export function UserMessageContextReferenceChip(props: {
   record: KnownComposerContextRecord | undefined;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
-  onExpandImage: (image: ChatImageAttachment) => void;
+  onExpandImage: (image: ChatImageAttachment, sourceElement: HTMLElement) => void;
   onExpandVideo: (file: ChatFileAttachment) => void;
   onOpenFile: (file: ChatFileAttachment) => void;
 }) {

@@ -7,6 +7,7 @@ import {
   ProviderInstanceId,
   RunId,
   ScheduledTaskId,
+  TextGenerationError,
   ThreadId,
   type OrchestrationV2DomainEvent,
   type ThreadLinkedPullRequest,
@@ -22,9 +23,13 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as ThreadAiSearch from "./ThreadAiSearch.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
 
 const layerTest = Layer.mergeAll(
@@ -946,3 +951,156 @@ it.effect("searches on the reader worker while the writer is busy", () =>
     }).pipe(Effect.provide(layerFile));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+const withAiSearch = (textGeneration: Partial<TextGeneration.TextGeneration["Service"]>) =>
+  Effect.provide(
+    ThreadAiSearch.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(TextGeneration.TextGeneration)(textGeneration),
+          ServerConfig.layerTest("/work", { prefix: "t3-thread-ai-search-" }).pipe(
+            Layer.provide(NodeServices.layer),
+          ),
+          ServerSettingsService.layerTest(),
+        ),
+      ),
+    ),
+  );
+
+it.layer(layerTest)("ThreadAiSearch", (it) => {
+  it.effect("searches the model's queries, caps the merged hits, and keeps only real picks", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const project = ProjectId.make("project:ai");
+      yield* createProject(project);
+      const both = ThreadId.make("thread:ai-both");
+      const redirectOnly = ThreadId.make("thread:ai-redirect");
+      const byMessage = ThreadId.make("thread:ai-message");
+      yield* Effect.forEach(
+        [
+          thread(both, project, { title: "Fix oauth redirect loop" }),
+          thread(redirectOnly, project, { title: "Redirect old docs" }),
+          thread(byMessage, project, { title: "Unrelated" }),
+          message(byMessage, "ai-message", "assistant", "the websocket reconnect backoff doubles"),
+          ...Array.from({ length: 36 }, (_, index) =>
+            thread(ThreadId.make(`thread:ai-filler-${index}`), project, {
+              title: `${["alpha", "beta", "gamma"][index % 3]} chore ${index}`,
+            }),
+          ),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+
+      const ranked: Array<ReadonlyArray<{ readonly id: string; readonly title: string }>> = [];
+      const progress: string[] = [];
+      const result = yield* Effect.flatMap(ThreadAiSearch.ThreadAiSearch, (search) =>
+        search.search({ description: "where I fixed the login redirect" }, (update) =>
+          Effect.sync(() => progress.push(update.stage)),
+        ),
+      ).pipe(
+        withAiSearch({
+          planThreadSearch: () =>
+            Effect.succeed({
+              queries: ["oauth", " OAuth ", "redirect", "reconnect", "x", "alpha", "beta", "gamma"],
+            }),
+          rankThreadSearch: (input) =>
+            Effect.sync(() => {
+              ranked.push(input.candidates);
+              return {
+                matches: [
+                  { id: "t3", reason: "  Mentions the reconnect   backoff. " },
+                  { id: "t99", reason: "Not a candidate" },
+                  { id: "t3", reason: "Again" },
+                  { id: "t1", reason: "Fixes the redirect loop" },
+                ],
+              };
+            }),
+        }),
+      );
+
+      assert.deepEqual(progress, ["planning", "searching", "ranking"]);
+      // Trimmed, case-folded duplicates and one-letter queries dropped, at most six.
+      assert.deepEqual(result.queries, [
+        "oauth",
+        "redirect",
+        "reconnect",
+        "alpha",
+        "beta",
+        "gamma",
+      ]);
+      const candidates = ranked[0]!;
+      assert.lengthOf(candidates, 30);
+      // Found by two queries, so first; then in the order the queries found them.
+      assert.deepEqual(
+        candidates.slice(0, 3).map((candidate) => candidate.title),
+        ["Fix oauth redirect loop", "Redirect old docs", "Unrelated"],
+      );
+      assert.isUndefined(result.skipped);
+      assert.deepEqual(
+        result.matches.map((match) => [match.threadId, match.reason, match.snippet]),
+        [
+          [byMessage, "Mentions the reconnect backoff.", "the websocket reconnect backoff doubles"],
+          [both, "Fixes the redirect loop", undefined],
+        ],
+      );
+    }),
+  );
+
+  it.effect("returns keyword matches and says why when the model cannot help", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const project = ProjectId.make("project:ai-fallback");
+      yield* createProject(project);
+      const threadId = ThreadId.make("thread:ai-fallback");
+      yield* Effect.forEach(
+        [thread(threadId, project, { title: "Migrate billing exports" })],
+        projections.apply,
+        { discard: true },
+      );
+      const unavailable = (operation: string) =>
+        Effect.fail(
+          new TextGenerationError({
+            operation,
+            detail: "No text generation provider is available.",
+          }),
+        );
+      let rankCalls = 0;
+
+      const planningFailed = yield* Effect.flatMap(ThreadAiSearch.ThreadAiSearch, (search) =>
+        search.search({ description: "I did the billing export thing" }),
+      ).pipe(
+        withAiSearch({
+          planThreadSearch: () => unavailable("planThreadSearch"),
+          rankThreadSearch: () =>
+            Effect.sync(() => ({ matches: [{ id: String(++rankCalls), reason: "" }] })),
+        }),
+      );
+      assert.deepEqual(planningFailed.skipped, {
+        stage: "planning",
+        detail: "No text generation provider is available.",
+      });
+      // The description's longer words, each its own query.
+      assert.deepEqual(planningFailed.queries, ["billing", "export", "thing"]);
+      assert.deepEqual(
+        planningFailed.matches.map((match) => [match.threadId, match.reason]),
+        [[threadId, undefined]],
+      );
+      assert.strictEqual(rankCalls, 0);
+
+      const rankingFailed = yield* Effect.flatMap(ThreadAiSearch.ThreadAiSearch, (search) =>
+        search.search({ description: "billing exports" }),
+      ).pipe(
+        withAiSearch({
+          planThreadSearch: () => Effect.succeed({ queries: ["billing"] }),
+          rankThreadSearch: () => unavailable("rankThreadSearch"),
+        }),
+      );
+      assert.strictEqual(rankingFailed.skipped?.stage, "ranking");
+      assert.deepEqual(
+        rankingFailed.matches.map((match) => match.threadId),
+        [threadId],
+      );
+    }),
+  );
+});

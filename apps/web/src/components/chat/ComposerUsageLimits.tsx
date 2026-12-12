@@ -1,52 +1,18 @@
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { msg, T, useGT, useMessages, plural, part } from "gt-react";
+import { msg, T, useMessages, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
-import { providerClients } from "../settings/providerDriverMeta";
-import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { AccountSummary } from "../usage/AccountSummary";
 import { LimitWindows } from "../usage/UsageLimits";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
-
-function accountLabel(account: UsageLimitsReport["accounts"][number]): string {
-  if (!account.instanceId) return account.label;
-  const driver = providerClients.get(account.driver)?.label ?? String(account.driver);
-  const instance =
-    account.displayName?.trim() ||
-    (String(account.instanceId) !== String(account.driver) ? account.instanceId : "");
-  return instance && instance.toLowerCase() !== driver.toLowerCase()
-    ? `${driver} · ${instance}`
-    : driver;
-}
-
-function AccountSummary({ account }: { readonly account: UsageLimitsReport["accounts"][number] }) {
-  const gt = useGT();
-  const label = accountLabel(account);
-  return (
-    <>
-      {label.includes("@") ? (
-        <RedactedSensitiveText
-          key={label}
-          value={label}
-          ariaLabel={gt`Toggle account label visibility`}
-          revealTooltip={gt`Click to reveal account`}
-          hideTooltip={gt`Click to hide account`}
-          className="max-w-full truncate align-bottom font-sans text-xs leading-normal"
-        />
-      ) : (
-        label
-      )}
-      {account.plan ? ` · ${account.plan}` : null}
-    </>
-  );
-}
 
 export function usageLimitsBannerItem(
   id: string,

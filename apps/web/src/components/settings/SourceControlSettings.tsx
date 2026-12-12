@@ -109,6 +109,32 @@ function RedactedAccount(props: { readonly account: string | null }) {
   );
 }
 
+/** Read-only logins of a CLI that has no host settings here, such as glab's per-instance logins. */
+function cliHostLogins(auth: SourceControlProviderAuth): ReactNode {
+  const logins = auth.accounts?.filter((entry) => entry.authenticated) ?? [];
+  if (logins.length === 0) return undefined;
+  return (
+    <ul className="grid gap-1.5">
+      {logins.map((entry) => (
+        <li
+          key={`${entry.host}\n${entry.account}`}
+          className="flex min-w-0 items-center justify-between gap-3 text-xs"
+        >
+          <span className="min-w-0 truncate font-medium text-foreground">{entry.host}</span>
+          <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+            <T>
+              Signed in as{" "}
+              <Var>
+                <RedactedAccount account={entry.account} />
+              </Var>
+            </T>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function itemStatusDot(item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem): string {
   if (isVcsNotReady(item)) return "bg-muted-foreground/35";
   if (isProviderDiscoveryItem(item)) {
@@ -500,7 +526,8 @@ export function SourceControlSettingsPanel() {
   );
   const hostSettingsPanel = (item: SourceControlProviderDiscoveryItem) => {
     const definition = sourceControlClients.find(item.kind);
-    if (!definition?.settings || environmentId === null) return undefined;
+    if (!definition || environmentId === null) return undefined;
+    if (!definition.settings) return cliHostLogins(item.auth);
     const { credentials } = definition;
     if (credentials) {
       return (

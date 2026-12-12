@@ -117,6 +117,23 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
   );
 }
 
+// Providers derive a window's reset time anew for each response, so it wanders by up to a second.
+const RESET_DRIFT_MS = 60_000;
+
+/** Whether the window still counts down the quota the earlier reading belonged to. */
+function sameQuotaEpoch(
+  previous: ServerProviderUsageWindow,
+  window: ServerProviderUsageWindow,
+): boolean {
+  return (
+    previous.windowDurationMins === window.windowDurationMins &&
+    previous.usedPercent <= window.usedPercent &&
+    (previous.resetsAt === window.resetsAt ||
+      Math.abs(Date.parse(previous.resetsAt ?? "") - Date.parse(window.resetsAt ?? "")) <=
+        RESET_DRIFT_MS)
+  );
+}
+
 function withUsageHistory(
   window: ServerProviderUsageWindow,
   checkedAt: string,
@@ -131,19 +148,12 @@ function withUsageHistory(
       ...window,
       usageHistorySource: "codex",
       usageHistory:
-        previous?.usageHistorySource === "codex" &&
-        previous.resetsAt === window.resetsAt &&
-        previous.windowDurationMins === window.windowDurationMins &&
-        previous.usedPercent <= window.usedPercent
+        previous?.usageHistorySource === "codex" && sameQuotaEpoch(previous, window)
           ? (previous.usageHistory ?? [])
           : [],
     };
   }
-  const sameWindow =
-    previous?.kind === window.kind &&
-    previous.resetsAt === window.resetsAt &&
-    previous.windowDurationMins === window.windowDurationMins &&
-    previous.usedPercent <= window.usedPercent;
+  const sameWindow = previous?.kind === window.kind && sameQuotaEpoch(previous, window);
   const previousHistory = sameWindow
     ? (previous.usageHistory ??
       (previousCheckedAt ? [{ at: previousCheckedAt, usedPercent: previous.usedPercent }] : []))
@@ -175,7 +185,7 @@ function withUsageHistory(
     usageHistory: compactUsageHistory(
       usageHistory
         .slice(Math.max(0, resetIndex))
-        .filter((sample) => Date.parse(sample.at) >= windowStart),
+        .filter((sample) => Date.parse(sample.at) >= windowStart - RESET_DRIFT_MS),
       checkedAt,
     ),
   };
@@ -236,14 +246,22 @@ export function resolveUsageLimitsAfterProbe(input: {
     return { ...probed, checkedAt: published.checkedAt, windows: published.windows };
   }
   if (!probed || probed.unavailable) return probed;
+  return carryUsageHistory(published, probed);
+}
+
+/** Continues each window's pace history when a full report replaces the published limits. */
+export function carryUsageHistory(
+  previous: ServerProviderUsageLimits | undefined,
+  next: ServerProviderUsageLimits,
+): ServerProviderUsageLimits {
   return {
-    ...probed,
-    windows: probed.windows.map((window) =>
+    ...next,
+    windows: next.windows.map((window) =>
       withUsageHistory(
         window,
-        probed.checkedAt,
-        published?.windows.find((previous) => previous.id === window.id),
-        published?.checkedAt,
+        next.checkedAt,
+        previous?.windows.find((candidate) => candidate.id === window.id),
+        previous?.checkedAt,
       ),
     ),
   };

@@ -45,6 +45,12 @@ export type SourceControlCliDiscoverySpec = SourceControlDiscoverySpecBase & {
   /** Another program shares the executable's name; one that rejects `versionArgs` is not this CLI. */
   readonly rejectedVersionMeansMissing?: boolean;
   readonly authArgs: ReadonlyArray<string>;
+  /**
+   * Lists every host the CLI holds a login for, asked alongside `authArgs`. Its accounts and
+   * detail join a signed-in answer, which keeps the host and account `authArgs` named; when
+   * `authArgs` finds no sign-in, a sign-in found here is the answer.
+   */
+  readonly allHostsAuthArgs?: ReadonlyArray<string>;
   /** Asked in order while the answer is signed out; one counts only when it finds a sign-in. */
   readonly authRetryArgs?: (environment: NodeJS.ProcessEnv) => ReadonlyArray<ReadonlyArray<string>>;
   /** Environment overrides for one auth or remote probe. */
@@ -308,7 +314,21 @@ export function probeSourceControlProvider(input: {
       );
   const auth = Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
-    const first = yield* runAuth(spec.authArgs, environment);
+    const [first, allHosts] = yield* Effect.all(
+      [
+        runAuth(spec.authArgs, environment),
+        spec.allHostsAuthArgs === undefined
+          ? Effect.undefined
+          : runAuth(spec.allHostsAuthArgs, environment),
+      ],
+      { concurrency: "unbounded" },
+    );
+    if (first.status === "authenticated") {
+      return allHosts?.status === "authenticated"
+        ? { ...allHosts, account: first.account, host: first.host }
+        : first;
+    }
+    if (allHosts?.status === "authenticated") return allHosts;
     if (first.status !== "unauthenticated") return first;
     for (const retryArgs of spec.authRetryArgs?.(environment) ?? []) {
       const retry = yield* runAuth(retryArgs, environment);

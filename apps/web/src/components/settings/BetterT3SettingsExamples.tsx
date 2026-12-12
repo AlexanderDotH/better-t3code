@@ -1,4 +1,3 @@
-import { BETTER_T3_EXAMPLE_FEATURE_IDS } from "@t3tools/client-runtime/better-t3-settings-preview";
 import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import {
@@ -11,7 +10,6 @@ import {
   MessageSquareIcon,
   MicIcon,
   PencilIcon,
-  QuoteIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -114,7 +112,7 @@ function ContextExample({ enabled, translate }: { enabled: boolean; translate: T
         <ArrowRightIcon className="size-3 text-muted-foreground" />
         <div className="space-y-2 rounded-md border border-primary/20 bg-primary/5 p-2">
           {enabled ? (
-            <div className="better-t3-preview-reveal flex items-center gap-1 text-3xs text-primary">
+            <div className="flex items-center gap-1 text-3xs text-primary">
               <PencilIcon className="size-3 shrink-0" />
               <span className="truncate">
                 {translate("settings.betterT3.preview.examples.context.summary")}
@@ -141,84 +139,6 @@ function DividerExample({ hidden, translate }: { hidden: boolean; translate: Tra
           <ArrowUpIcon className="size-3 text-primary" />
         </div>
       </div>
-    </PreviewWindow>
-  );
-}
-
-function MessageExample({
-  editing,
-  enabled,
-  translate,
-}: {
-  editing: boolean;
-  enabled: boolean;
-  translate: Translate;
-}) {
-  return (
-    <PreviewWindow
-      title={translate(
-        editing ? "betterT3.chat.messageEditing.label" : "betterT3.chat.messageReplies.label",
-      )}
-      translate={translate}
-    >
-      <div
-        className={cn(
-          "ml-auto flex max-w-[90%] items-center gap-1.5 rounded-lg bg-primary/10 px-2 py-1.5 text-3xs",
-          editing && enabled && "border border-primary/40 bg-background",
-        )}
-      >
-        {translate("settings.betterT3.preview.examples.chat.request")}
-        {editing && enabled ? <PencilIcon className="size-3 shrink-0 text-primary" /> : null}
-      </div>
-      {!editing ? (
-        <div className="rounded-md border border-border/70 p-1.5 text-3xs">
-          {enabled ? (
-            <div className="mb-1 flex items-center gap-1 border-l-2 border-primary/60 pl-1 text-muted-foreground">
-              <QuoteIcon className="size-2.5 shrink-0" />
-              <span className="truncate">
-                {translate("settings.betterT3.preview.examples.chat.request")}
-              </span>
-            </div>
-          ) : null}
-          {translate("settings.betterT3.preview.examples.chat.reply")}
-        </div>
-      ) : (
-        <MessageLines />
-      )}
-    </PreviewWindow>
-  );
-}
-
-function DiagramExample({ enabled, translate }: { enabled: boolean; translate: Translate }) {
-  const steps = [
-    "settings.betterT3.preview.agent.plan",
-    "settings.betterT3.preview.examples.flow.code",
-    "settings.betterT3.preview.examples.flow.tests",
-  ] as const;
-  return (
-    <PreviewWindow title={translate("betterT3.chat.visualizations.label")} translate={translate}>
-      {enabled ? (
-        <div className="flex items-center gap-1">
-          {steps.map((step, index) => (
-            <div className="flex min-w-0 flex-1 items-center gap-1" key={step}>
-              {index > 0 ? (
-                <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground" />
-              ) : null}
-              <span className="flex min-h-8 min-w-0 flex-1 items-center justify-center rounded-md border border-primary/25 bg-primary/5 px-1 text-center text-3xs">
-                {translate(step)}
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <ol className="space-y-1 text-3xs">
-          {steps.map((step, index) => (
-            <li key={step}>
-              {index + 1}. {translate(step)}
-            </li>
-          ))}
-        </ol>
-      )}
     </PreviewWindow>
   );
 }
@@ -280,7 +200,12 @@ function VoiceExample({ english, translate }: { english: boolean; translate: Tra
 }
 
 export function BetterT3FeatureExample(props: {
-  featureId: (typeof BETTER_T3_EXAMPLE_FEATURE_IDS)[number];
+  featureId:
+    | "agent.contextCompaction"
+    | "agent.nativeSubagentDisplay"
+    | "chat.hideComposerDivider"
+    | "workspace.gitWorkbench"
+    | "voice.outputLanguage";
   value: boolean | string;
   translate: Translate;
 }) {
@@ -292,18 +217,10 @@ export function BetterT3FeatureExample(props: {
       return <ContextExample enabled={enabled} translate={props.translate} />;
     case "chat.hideComposerDivider":
       return <DividerExample hidden={enabled} translate={props.translate} />;
-    case "chat.messageEditing":
-      return <MessageExample editing enabled={enabled} translate={props.translate} />;
-    case "chat.messageReplies":
-      return <MessageExample editing={false} enabled={enabled} translate={props.translate} />;
-    case "chat.visualizations":
-      return <DiagramExample enabled={enabled} translate={props.translate} />;
     case "workspace.gitWorkbench":
       return <GitExample enabled={enabled} translate={props.translate} />;
     case "voice.outputLanguage":
       return <VoiceExample english={props.value === "english"} translate={props.translate} />;
-    default:
-      return null;
   }
 }
 
@@ -314,7 +231,7 @@ export function ProjectIndexingPreview({ translate }: { translate: Translate }) 
     "settings.betterT3.preview.examples.index.context",
   ] as const;
   return (
-    <figure className="rounded-xl border border-border/70 bg-muted/25 p-3">
+    <figure className="mb-3 rounded-lg bg-muted/40 p-3">
       <figcaption className="mb-3 flex items-center justify-between gap-2 text-xs font-medium">
         <span>{translate("settings.betterT3.preview.examples.index.title")}</span>
         <span className="font-normal text-muted-foreground">
@@ -325,9 +242,7 @@ export function ProjectIndexingPreview({ translate }: { translate: Translate }) 
         {steps.map((step, index) => (
           <div className="flex items-center gap-2" key={step}>
             {index > 0 ? <ArrowRightIcon className="size-4 text-muted-foreground" /> : null}
-            <span className="rounded-lg border border-border/70 bg-card px-3 py-2 text-xs">
-              {translate(step)}
-            </span>
+            <span className="rounded-md bg-background/70 px-3 py-2 text-xs">{translate(step)}</span>
           </div>
         ))}
       </div>
@@ -364,7 +279,7 @@ export function SidebarSettingsPreview(props: {
   const active = threads.filter((thread) => !settled.includes(thread));
   const visible = active.slice(0, Math.max(0, props.previewCount));
   return (
-    <figure className="mb-4 rounded-xl border border-border/70 bg-muted/25 p-3">
+    <figure className="mb-3 rounded-lg bg-muted/40 p-3">
       <figcaption className="mb-3 flex items-center justify-between gap-2 text-xs font-medium">
         <span>{props.translate("settings.betterT3.preview.examples.sidebar.title")}</span>
         <span className="font-normal text-muted-foreground">
@@ -373,7 +288,7 @@ export function SidebarSettingsPreview(props: {
       </figcaption>
       <div className="grid gap-2 sm:grid-cols-3">
         {projects.map((project) => (
-          <div className="min-w-0 rounded-lg border border-border/70 bg-card p-2" key={project}>
+          <div className="min-w-0 rounded-md bg-background/70 p-2" key={project}>
             <span className="mb-1.5 block text-xs font-medium">{project}</span>
             {visible.map((thread) => (
               <div className="flex min-h-6 items-center gap-1.5 text-3xs" key={thread}>

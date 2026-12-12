@@ -2,13 +2,14 @@ import { useGT } from "gt-react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   BETTER_T3_FEATURE_REGISTRY,
   DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
   DEFAULT_REPLY_PRESENTATION,
   DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
   DEFAULT_SIDEBAR_THREAD_SORT_ORDER,
+  isManagedSettingPath,
   resolveBetterT3FeatureFlag,
-  type CavemanMode,
   type BetterT3FeatureId,
   type BetterT3FeatureSection,
   type BetterT3SwitchFeatureId,
@@ -95,6 +96,7 @@ import { useMobileInterfaceTranslator } from "../../localization/useMobileInterf
 import { BETTER_T3_CATEGORY_ICONS } from "./better-t3-category-icons";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { AutoSettleSettingsRows } from "./AutoSettleSettingsRows";
+import { HiddenProjectsSettings } from "./HiddenProjectsSettings";
 import { ContextWindowMeterSettingsPreview } from "./ContextWindowMeterSettingsPreview";
 import { resolveMobileThreadListLayout } from "./appearance/threadListAppearance";
 import {
@@ -532,7 +534,6 @@ function BetterT3SettingsPage(props: {
   const [requestedEnvironmentId, setSelectedEnvironmentId] = useState(props.initialEnvironmentId);
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
   const [activeChoice, setActiveChoice] = useState<
-    | "caveman"
     | "context-compaction"
     | "project-sort"
     | "reply-presentation"
@@ -564,6 +565,7 @@ function BetterT3SettingsPage(props: {
     serverConfigAvailable: serverConfig !== null,
   });
   const environmentAvailable = environmentTargetId !== null;
+  const canWriteSettings = useEnvironmentScope(environmentTargetId, AuthSettingsWriteScope);
   const indexingSession = useEnvironmentQuery(
     environmentTargetId !== null &&
       projectIndexingDefaultsSupported(serverConfig?.environment.capabilities)
@@ -640,7 +642,6 @@ function BetterT3SettingsPage(props: {
       : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER);
   const threadSortOrder =
     devicePreferences?.sidebarThreadSortOrder ?? DEFAULT_SIDEBAR_THREAD_SORT_ORDER;
-  const cavemanMode = serverConfig?.settings.agentEnhancement.cavemanMode ?? "off";
   const autoReasoningModelSelection = serverConfig?.settings.autoReasoningModelSelection ?? null;
   const environmentProjects = useMemo(
     () => projects.filter((project) => project.environmentId === selectedEnvironmentId),
@@ -955,18 +956,6 @@ function BetterT3SettingsPage(props: {
         />
       );
     }
-    if (control.id === "agent.cavemanMode") {
-      return (
-        <BetterT3ActionRow
-          key={control.id}
-          control={control}
-          description={description}
-          label={label}
-          onPress={() => setActiveChoice("caveman")}
-          status={available ? translator.message(`settings.betterT3.value.${cavemanMode}`) : status}
-        />
-      );
-    }
     if (control.id === "agent.contextCompactionModel") {
       const selection = serverConfig?.settings.contextCompactionModelSelection ?? null;
       return (
@@ -1199,6 +1188,27 @@ function BetterT3SettingsPage(props: {
           </SettingsSection>
         ) : null}
 
+        {props.category === "usage" && serverConfig?.environment.platform.os === "darwin" ? (
+          <SettingsSection
+            card
+            title={translator.message("settings.betterT3.subgroup.usage-accounts")}
+          >
+            <SettingsSwitchRow
+              icon="lock"
+              label={translator.message("mobile.agents.cursorKeychain")}
+              disabled={
+                !environmentAvailable ||
+                !canWriteSettings ||
+                isManagedSettingPath(serverConfig.managedPolicy, "cursorKeychainUsageEnabled")
+              }
+              value={serverConfig.settings.cursorKeychainUsageEnabled}
+              onValueChange={(cursorKeychainUsageEnabled) => {
+                void updateEnvironmentSettings({ cursorKeychainUsageEnabled });
+              }}
+            />
+          </SettingsSection>
+        ) : null}
+
         {props.category === "workspace" ? (
           <>
             {selectedEnvironmentId !== null && environmentProjects.length > 0 ? (
@@ -1318,6 +1328,8 @@ function BetterT3SettingsPage(props: {
           );
         })}
 
+        {props.category === "sidebar" ? <HiddenProjectsSettings /> : null}
+
         {props.category === "integrations" ? (
           <OnePasswordVaultSection
             key={environmentTargetId ?? "none"}
@@ -1382,24 +1394,6 @@ function BetterT3SettingsPage(props: {
         }
         title={translator.message("betterT3.agent.reasoningVisibility.label")}
         visible={activeChoice === "reasoning"}
-      />
-      <BetterT3ChoiceModal<CavemanMode>
-        choices={(["off", "lite", "full", "ultra"] as const).map((value) => ({
-          value,
-          label: translator.message(`settings.betterT3.value.${value}`),
-        }))}
-        current={cavemanMode}
-        onClose={() => setActiveChoice(null)}
-        onSelect={(value) =>
-          void updateEnvironmentSettings(
-            createMobileBetterT3EnvironmentControlPatch({
-              id: "agent.cavemanMode",
-              value,
-            }),
-          )
-        }
-        title={translator.message("betterT3.agent.cavemanMode.label")}
-        visible={activeChoice === "caveman"}
       />
       <BetterT3ChoiceModal<boolean>
         choices={[false, true].map((enabled) => ({

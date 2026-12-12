@@ -33,11 +33,12 @@ import {
 import {
   BETTER_T3_SETTINGS_CATEGORY_IDS,
   BETTER_T3_SETTINGS_SUBGROUPS,
+  getBetterT3SettingsSubgroupForFeature,
   getBetterT3SettingsSubgroups,
   type BetterT3SettingsCategoryId,
   type BetterT3SettingsSubgroupId,
 } from "@t3tools/client-runtime/better-t3-settings-layout";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { agentSettingsEnvironment } from "../../state/agentSettings";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { ChatVisualModeSyncNotice } from "./ChatVisualModeSyncNotice";
@@ -71,6 +72,7 @@ import {
   buildBetterT3ControlStates,
   buildBetterT3SwitchSettingsPatch,
   buildReasoningDisplaySettingsPatch,
+  findBetterT3BlockingSwitch,
   resolveBetterT3DescriptorMessageKeys,
   resolveSelectedBetterT3EnvironmentId,
 } from "./BetterT3SettingsPanel.logic";
@@ -80,14 +82,22 @@ import {
 } from "./BetterT3SettingsPanel.controls";
 import { BetterT3SettingsSubgroup } from "./BetterT3SettingsSubgroup";
 import {
-  BETTER_T3_VISUAL_FEATURE_IDS,
+  BETTER_T3_CHOICE_FEATURE_IDS,
   BetterT3FeatureChoice,
+  type BetterT3ChoiceFeatureId,
   type BetterT3VisualChoiceValue,
 } from "./BetterT3SettingsPreview";
 import { buildBetterT3SettingsPreviewModel } from "./BetterT3SettingsPreview.logic";
 import { ProjectIndexingPreview, SidebarSettingsPreview } from "./BetterT3SettingsExamples";
+import { animationSettingExamples } from "./AnimationSettingExamples";
+import { CardSwitchStyleExample } from "./CardSwitchStyleExample";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
 import { InterfaceLanguageSettings } from "./InterfaceLanguageSettings";
+import { ComposerLayoutSettings } from "./ComposerLayoutSettings";
+import { CursorAccountUsageSettings } from "./CursorAccountUsageSettings";
+import { HarnessChatSyncSettings } from "./HarnessChatSyncSettings";
+import { HiddenProjectsSettings, HiddenThreadsSettings } from "./HiddenProjectsSettings";
+import { TranscriptPortabilityControl } from "./TranscriptPortabilitySettings";
 import { UsagePacingSettings } from "./UsagePacingSettings";
 import { VoiceInputSettings } from "./VoiceInputSettings";
 import { ProjectIndexingGlobalSettings } from "../project-indexing/ProjectIndexingGlobalSettings";
@@ -114,6 +124,8 @@ export interface BetterT3SettingsPanelViewProps {
   readonly chatWidthSettings?: ReactNode;
   readonly chatSettings?: ReactNode;
   readonly composerSettings?: ReactNode;
+  readonly composerLayoutSettings?: ReactNode;
+  readonly hiddenSidebarSettings?: ReactNode;
   readonly voiceSettings?: ReactNode;
   readonly projectIndexingSettings?: ReactNode;
   readonly onePasswordSettings?: ReactNode;
@@ -133,6 +145,29 @@ const availabilityStatus = (
     reasonMessageId && isInterfaceMessageKey(reasonMessageId) ? reasonMessageId : fallbackMessageId,
   );
 };
+function featureStatus(props: {
+  readonly feature: BetterT3FeatureControlStateV1;
+  readonly features: ReadonlyArray<BetterT3FeatureControlStateV1>;
+  readonly translate: Translate;
+}): string | null {
+  const parent = findBetterT3BlockingSwitch(props.feature, props.features);
+  if (!parent) return availabilityStatus(props.feature, props.translate);
+  const feature = props.translate(
+    resolveBetterT3DescriptorMessageKeys(parent.descriptor).labelMessageId,
+  );
+  const parentCategory = getBetterT3SettingsSubgroupForFeature(parent.descriptor.id)?.categoryId;
+  if (
+    !parentCategory ||
+    parentCategory ===
+      getBetterT3SettingsSubgroupForFeature(props.feature.descriptor.id)?.categoryId
+  ) {
+    return props.translate("settings.betterT3.availability.requires", { feature });
+  }
+  return props.translate("settings.betterT3.availability.requiresOnPage", {
+    feature,
+    page: props.translate(`settings.betterT3.tab.${parentCategory}`),
+  });
+}
 function FeatureControl({
   feature,
   control,
@@ -393,6 +428,14 @@ export function ContextWindowMeterSettings() {
     </SettingsRow>
   );
 }
+function HiddenSidebarSettings() {
+  return (
+    <>
+      <HiddenProjectsSettings />
+      <HiddenThreadsSettings />
+    </>
+  );
+}
 function visibleBetterT3Features(props: BetterT3SettingsPanelViewProps) {
   return props.features.filter((feature) => {
     const id = feature.descriptor.id;
@@ -414,7 +457,7 @@ function renderBetterT3FeatureRow(
   feature: BetterT3FeatureControlStateV1,
   props: Pick<
     BetterT3SettingsPanelViewProps,
-    "translate" | "controls" | "onSwitchChange" | "featureChoices" | "featureVisuals"
+    "features" | "translate" | "controls" | "onSwitchChange" | "featureChoices" | "featureVisuals"
   >,
 ) {
   const messageIds = resolveBetterT3DescriptorMessageKeys(feature.descriptor);
@@ -435,7 +478,7 @@ function renderBetterT3FeatureRow(
           ? "settings.betterT3.sidebarStyle.description"
           : messageIds.descriptionMessageId,
       )}
-      status={availabilityStatus(feature, props.translate)}
+      status={featureStatus({ feature, features: props.features, translate: props.translate })}
       control={
         featureChoice ? null : (
           <FeatureControl
@@ -458,7 +501,9 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
       <SettingsSearchTarget id="better-t3-interface">{props.languageControl}</SettingsSearchTarget>
     ) : null,
     glass: props.visualSettings,
+    "composer-input": props.composerLayoutSettings,
     "context-display": props.composerSettings,
+    "sidebar-hidden": props.hiddenSidebarSettings,
     "response-metrics": props.chatSettings,
     "chat-width": props.chatWidthSettings,
     "one-password": props.onePasswordSettings,
@@ -479,17 +524,17 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
     : groups;
   if (shownGroups.length === 0) {
     return (
-      <p className="px-1 text-sm text-muted-foreground">
+      <p className="px-3 text-sm text-muted-foreground sm:px-4">
         {props.translate("settings.betterT3.noEnvironment")}
       </p>
     );
   }
   return (
-    <div className="min-w-0 space-y-10">
+    <div className="min-w-0 space-y-8">
       {shownGroups.map((group) => {
         const subgroups = getBetterT3SettingsSubgroups(group.id).flatMap((subgroup) => {
-          const features = visibleFeatures.filter((feature) =>
-            subgroup.featureIds.includes(feature.descriptor.id),
+          const features = subgroup.featureIds.flatMap((id) =>
+            visibleFeatures.filter((feature) => feature.descriptor.id === id),
           );
           const additional = additionalContent[subgroup.id];
           if (features.length === 0 && !additional) return [];
@@ -528,17 +573,17 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
             role="region"
           >
             <div
-              className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-1"
+              className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-3 sm:px-4"
               data-settings-scroll-target="start"
             >
               <div className="min-w-0 flex-1 basis-64">
                 <h2
-                  className="text-xl font-semibold tracking-tight text-foreground"
+                  className="text-base font-semibold text-foreground"
                   id={`better-t3-group-title-${group.id}`}
                 >
                   {props.translate(group.labelMessageId)}
                 </h2>
-                <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                <p className="mt-0.5 max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
                   {props.translate(`settings.betterT3.category.${group.id}.description`)}
                 </p>
               </div>
@@ -579,8 +624,6 @@ function resolveBetterT3ControlDestination(
   featureId: BetterT3FeatureId,
 ): BetterT3Destination | null {
   if (featureId === "workspace.checkpoints") return "/settings/projects";
-  if (featureId === "workspace.chatPortability") return "/settings/projects";
-  if (featureId === "voice.transcriptPortability") return "/settings/projects";
   if (featureId === "voice.credentials") return "/settings/better-t3";
   if (featureId === "workspace.gitWorkbench") return "/settings/source-control";
   if (featureId === "integration.mcp") return "/settings/mcp";
@@ -812,29 +855,21 @@ function BetterT3SettingsIntroduction(props: {
   return (
     <div
       data-better-t3-introduction
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-border/60 bg-card/40 px-4 py-3"
+      className="space-y-0.5 px-3 text-xs leading-normal text-muted-foreground sm:px-4"
     >
-      <p className="min-w-0 flex-1 basis-64 text-sm leading-relaxed text-muted-foreground">
-        {props.translate("settings.betterT3.description")}
-      </p>
-      <div className="flex flex-wrap gap-2 text-2xs text-muted-foreground">
-        <span
-          data-better-t3-scope="device"
-          className="rounded-full border border-border/60 bg-background/65 px-2.5 py-1"
-        >
+      <p className="max-w-2xl text-pretty">{props.translate("settings.betterT3.description")}</p>
+      <p className="flex flex-wrap gap-x-4 text-muted-foreground/75">
+        <span data-better-t3-scope="device">
           {props.translate("settings.betterT3.deviceScope")}:{" "}
           {props.translate(initializationMessageId(props.deviceInitialization))}
         </span>
         {props.environmentInitialization ? (
-          <span
-            data-better-t3-scope="environment"
-            className="rounded-full border border-border/60 bg-background/65 px-2.5 py-1"
-          >
+          <span data-better-t3-scope="environment">
             {props.translate("settings.betterT3.environmentScope")}:{" "}
             {props.translate(initializationMessageId(props.environmentInitialization))}
           </span>
         ) : null}
-      </div>
+      </p>
     </div>
   );
 }
@@ -918,7 +953,7 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
     updateSettings(buildBetterT3SwitchSettingsPatch(featureId, enabled, descriptor.scope));
   };
   const onVisualChoiceChange = (
-    featureId: (typeof BETTER_T3_VISUAL_FEATURE_IDS)[number],
+    featureId: BetterT3ChoiceFeatureId,
     value: BetterT3VisualChoiceValue,
   ) => {
     if (featureId === "agent.reasoningVisibility") {
@@ -957,7 +992,7 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
   };
   const featureChoices = (() => {
     const choices: Partial<Record<BetterT3FeatureId, ReactNode>> = {};
-    for (const featureId of BETTER_T3_VISUAL_FEATURE_IDS) {
+    for (const featureId of BETTER_T3_CHOICE_FEATURE_IDS) {
       const feature = features.find((entry) => entry.descriptor.id === featureId);
       if (!feature) continue;
       let value: BetterT3VisualChoiceValue;
@@ -1084,6 +1119,20 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
         entries.push([feature.descriptor.id, preparedControl]);
         continue;
       }
+      // Its chat list sits under the row instead.
+      if (feature.descriptor.id === "workspace.chatPortability") continue;
+      if (feature.descriptor.id === "voice.transcriptPortability") {
+        entries.push([
+          feature.descriptor.id,
+          feature.availability.state === "available" ? (
+            <TranscriptPortabilityControl
+              key={props.environment.environmentId}
+              environmentId={props.environment.environmentId}
+            />
+          ) : null,
+        ]);
+        continue;
+      }
       if (feature.descriptor.id === "chat.sidebarPosition") {
         entries.push([
           feature.descriptor.id,
@@ -1107,7 +1156,13 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
   const featureRow = (id: BetterT3FeatureId) => {
     const feature = features.find((candidate) => candidate.descriptor.id === id);
     return feature
-      ? renderBetterT3FeatureRow(feature, { translate, controls, featureChoices, onSwitchChange })
+      ? renderBetterT3FeatureRow(feature, {
+          features,
+          translate,
+          controls,
+          featureChoices,
+          onSwitchChange,
+        })
       : null;
   };
   return (
@@ -1123,6 +1178,17 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
       ]}
       featureChoices={featureChoices}
       featureVisuals={{
+        ...animationSettingExamples(features, translate),
+        "chat.cardSwitchStyle": (
+          <CardSwitchStyleExample
+            disabled={
+              features.find(({ descriptor }) => descriptor.id === "chat.cardSwitchStyle")
+                ?.availability.state !== "available"
+            }
+            motionStyle={settings.cardSwitchStyle}
+            translate={translate}
+          />
+        ),
         "chat.previewCount": (
           <SidebarSettingsPreview
             previewCount={sidebarPreviewCount}
@@ -1134,10 +1200,23 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
             translate={translate}
           />
         ),
+        "workspace.chatPortability": (
+          <HarnessChatSyncSettings environmentId={props.environment.environmentId} />
+        ),
       }}
       composerSettings={<ContextWindowMeterSettings />}
+      composerLayoutSettings={<ComposerLayoutSettings />}
+      hiddenSidebarSettings={<HiddenSidebarSettings />}
       chatSettings={<ResponseMetricsSettings />}
-      usagePacingControl={<UsagePacingSettings environmentId={props.environment.environmentId} />}
+      usagePacingControl={
+        <>
+          <UsagePacingSettings environmentId={props.environment.environmentId} />
+          <CursorAccountUsageSettings
+            key={props.environment.environmentId}
+            environmentId={props.environment.environmentId}
+          />
+        </>
+      }
       onePasswordSettings={
         <OnePasswordVaultSettings
           key={props.environment.environmentId}
@@ -1216,6 +1295,19 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
     />
   );
 }
+const CURSOR_USAGE_TARGET = "cursor-keychain-usage";
+function findCursorUsageEnvironmentId(
+  environments: ReadonlyArray<EnvironmentPresentation>,
+  preferredEnvironmentId: EnvironmentId | null,
+): EnvironmentId | undefined {
+  const macs = environments.filter(
+    (environment) =>
+      environment.connection.phase === "connected" &&
+      environment.serverConfig?.environment.platform?.os === "darwin",
+  );
+  return (macs.find((mac) => mac.environmentId === preferredEnvironmentId) ?? macs[0])
+    ?.environmentId;
+}
 export function BetterT3SettingsPanel({
   category,
   initialEnvironmentId,
@@ -1226,14 +1318,22 @@ export function BetterT3SettingsPanel({
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const deviceSettings = useClientSettings((settings) => settings.betterT3Device);
-  const [requestedEnvironmentId, setRequestedEnvironmentId] = useState<EnvironmentId | null>(
-    initialEnvironmentId ?? primaryEnvironmentId,
-  );
-  const selectedEnvironmentId = resolveSelectedBetterT3EnvironmentId(
+  const hash = useLocation({ select: (location) => location.hash });
+  const [choice, setChoice] = useState<{
+    readonly environmentId: EnvironmentId;
+    readonly hash: string;
+  } | null>(null);
+  const preferredEnvironmentId = resolveSelectedBetterT3EnvironmentId(
     environments,
-    requestedEnvironmentId,
+    choice?.environmentId ?? initialEnvironmentId ?? null,
     primaryEnvironmentId,
   );
+  // Only a Mac has the Cursor row, so a link to it opens on one until another is chosen there.
+  const selectedEnvironmentId =
+    hash === CURSOR_USAGE_TARGET && choice?.hash !== hash
+      ? (findCursorUsageEnvironmentId(environments, preferredEnvironmentId) ??
+        preferredEnvironmentId)
+      : preferredEnvironmentId;
   const selectedEnvironment =
     environments.find((environment) => environment.environmentId === selectedEnvironmentId) ?? null;
   const environmentOptions = environments.map((environment) => ({
@@ -1263,6 +1363,8 @@ export function BetterT3SettingsPanel({
         translate={translator.message}
         chatSettings={<ResponseMetricsSettings />}
         composerSettings={<ContextWindowMeterSettings />}
+        composerLayoutSettings={<ComposerLayoutSettings />}
+        hiddenSidebarSettings={<HiddenSidebarSettings />}
         languageControl={
           <div id="better-t3-interface-language">
             <InterfaceLanguageSettings />
@@ -1284,7 +1386,7 @@ export function BetterT3SettingsPanel({
       environment={selectedEnvironment}
       environmentOptions={environmentOptions}
       deviceInitialization={deviceSettings.initialization}
-      onEnvironmentChange={setRequestedEnvironmentId}
+      onEnvironmentChange={(environmentId) => setChoice({ environmentId, hash })}
     />
   );
 }

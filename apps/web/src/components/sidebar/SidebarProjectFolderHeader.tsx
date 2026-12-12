@@ -85,6 +85,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       <button
         type="button"
         data-sidebar-row={rowId}
+        data-hover-surface
         aria-expanded={!collapsed}
         onClick={(event) => props.onToggle(group, event)}
         onContextMenu={(event) => {
@@ -159,7 +160,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   );
 });
 
-const FOLDER_DISCLOSURE_CLASS_NAME =
+/** Rows under a folder that reveal more of it, inset to line up with its thread titles. */
+export const FOLDER_DISCLOSURE_CLASS_NAME =
   "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) ps-9 pe-2.5 text-left text-xs text-sidebar-muted-foreground outline-none hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export function SidebarProjectFolderSettledToggle(props: {

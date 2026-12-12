@@ -408,6 +408,19 @@ describe("mobile Better T3 settings", () => {
       },
     });
 
+    expect(
+      createMobileBetterT3EnvironmentPatch({
+        settings: {
+          ...DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+          flags: { "agent.deepThinking": true, "agent.fetch": true },
+        },
+        featureId: "chat.visualizations",
+        enabled: true,
+      }),
+    ).toEqual({
+      betterT3Environment: { flags: { "agent.fetch": true, "chat.visualizations": true } },
+    });
+
     const disabledGit = createMobileBetterT3DevicePreferencePatch({
       settings: {
         ...DEFAULT_EXISTING_BETTER_T3_SETTINGS_V1,
@@ -561,6 +574,7 @@ describe("mobile Better T3 settings", () => {
     const current = capabilities({
       messageReplies: true,
       visualizationsVersion: 1,
+      agentUiVersion: 1,
       environmentSettingsVersion: 1,
       projectSettingsVersion: 1,
       harnessChatSyncVersion: 1,
@@ -740,17 +754,11 @@ describe("mobile Better T3 settings", () => {
     ).toEqual({ sidebarAutoSettleOnMerge: false, autoSettleOnMerge: false });
   });
 
-  it("builds exact Caveman and Auto reasoning model server patches", () => {
+  it("builds exact Auto reasoning model server patches", () => {
     const selection = {
       instanceId: ProviderInstanceId.make("openai"),
       model: "gpt-5.5",
     };
-    expect(
-      createMobileBetterT3EnvironmentControlPatch({
-        id: "agent.cavemanMode",
-        value: "ultra",
-      }),
-    ).toEqual({ agentEnhancement: { cavemanMode: "ultra" } });
     expect(
       createMobileBetterT3EnvironmentControlPatch({
         id: "agent.autoReasoningModel",

@@ -16,7 +16,7 @@ import { useChatSizeMotionEnabled, useChatWidthMotion } from "./ChatSizeMotion";
 
 type FileActions = {
   readonly theme: "light" | "dark";
-  readonly onOpen: (file: ChatFileAttachment) => void;
+  readonly onOpen: (file: ChatFileAttachment, source?: HTMLElement) => void;
   readonly onDownload: (file: ChatFileAttachment) => void;
 };
 
@@ -134,7 +134,7 @@ function AttachmentThumbnail({
               className="better-chat-attachment-open"
               data-chat-media-preview
               aria-label={gt`Preview ${{ name: file.name }}`}
-              onClick={() => onOpen(file)}
+              onClick={(event) => onOpen(file, event.currentTarget)}
             />
           }
         >
@@ -211,7 +211,7 @@ export function MessageAttachmentFiles({
                 <>
                   <button
                     type="button"
-                    onClick={() => onOpen(file)}
+                    onClick={(event) => onOpen(file, event.currentTarget)}
                     aria-label={gt`Preview ${{ name: file.name }}`}
                   >
                     <PierreEntryIcon pathValue={file.name} kind="file" theme={theme} />

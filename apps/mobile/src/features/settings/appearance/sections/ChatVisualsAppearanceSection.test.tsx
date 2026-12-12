@@ -114,7 +114,7 @@ it("keeps the native transition preference when switching modes and explains the
   await act(() => root.render(<ChatVisualsAppearanceSection />));
   const choices = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
   const motion = container.querySelector<HTMLInputElement>(
-    'input[aria-label="Better-T3-Übergänge"]',
+    'input[aria-label="Nachrichten-Animation"]',
   )!;
   expect(choices).toHaveLength(3);
   expect(choices[0]!.getAttribute("aria-checked")).toBe("true");
@@ -128,7 +128,7 @@ it("keeps the native transition preference when switching modes and explains the
   await act(() => choices[1]!.click());
   expect(choices[1]!.getAttribute("aria-checked")).toBe("true");
   expect(motion.checked).toBe(false);
-  expect(container.textContent).not.toContain("Zeichen-Streaming");
+  expect(container.textContent).not.toContain("Streaming-Animation");
 });
 
 it("settles and restores a sample thread by tapping the whole preview", async () => {

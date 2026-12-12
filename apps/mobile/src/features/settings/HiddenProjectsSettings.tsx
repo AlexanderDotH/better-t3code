@@ -24,6 +24,7 @@ export function HiddenProjectsSettings() {
 
   return (
     <SettingsSection
+      card
       title={translator.message("sidebar.project.hiddenList")}
       footer={scopes.length > 0 ? translator.message("mobile.projects.hiddenFooter") : undefined}
     >

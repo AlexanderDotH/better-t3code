@@ -41,7 +41,7 @@ function mergeExitingRows(
   ];
 }
 
-/** Retain removed rows only during a disclosure/status change, never during history restoration. */
+/** Retain removed status rows only during a status change, never during history restoration. */
 export function useChatRowPresence(
   source: MessagesTimelineRow[],
   identity: string,
@@ -99,13 +99,12 @@ export function useChatRowPresence(
           stored.source.some((row) => transient(row) && !nextIds.has(row.id)));
       const changed = foldChanged || statusChanged;
       const retain = !reset && (changed || stored.deadline > 0);
+      // Rows a fold closes leave at once, as a closing detail panel does (see ChatDetailPanel).
       const exiting = retain
         ? new Set(
             stored.rows
               .filter(
-                (row) =>
-                  !nextIds.has(row.id) &&
-                  (foldChanged || transient(row) || stored.exiting.has(row.id)),
+                (row) => !nextIds.has(row.id) && (transient(row) || stored.exiting.has(row.id)),
               )
               .map((row) => row.id),
           )

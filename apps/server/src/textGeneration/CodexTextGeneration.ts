@@ -62,13 +62,16 @@ const codexMcpServersOff = (names: ReadonlyArray<string>): string | null =>
     : `mcp_servers={${names.map((name) => `${JSON.stringify(name)}={enabled=false}`).join(",")}}`;
 // Codex splits -c keys at the first "=" and on every dot, so only those names take a dotted flag.
 const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
-  names
-    .filter((name) => !name.includes(".") && !name.includes("="))
-    .flatMap((name) => ["--config", `mcp_servers.${name}.enabled=false`]);
+  names.flatMap((name) =>
+    name.includes(".") || name.includes("=")
+      ? []
+      : ["--config", `mcp_servers.${name}.enabled=false`],
+  );
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
 // Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
 const CODEX_THREAD_SOURCE: Partial<Record<TextGenerationOperations.Operation, string>> = {
+  runAgentApp: "agent_app",
   generateThreadTitle: "thread_title",
   generateCommitMessage: "commit_message",
   generatePrContent: "pr_content",
@@ -367,6 +370,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
+          ...(operation === "runAgentApp"
+            ? [
+                'web_search="live"',
+                "features.shell_tool=false",
+                "features.unified_exec=false",
+                "features.view_image=false",
+                "features.multi_agent=false",
+                "features.multi_agent_v2=false",
+                "features.memories=false",
+                "features.js_repl=false",
+                "project_doc_max_bytes=0",
+              ].flatMap((setting) => ["--config", setting])
+            : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
           schemaPath,
@@ -469,5 +485,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson);
+  return {
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
+    runAgentApp: TextGenerationOperations.agentAppRunner(runCodexJson),
+  };
 });

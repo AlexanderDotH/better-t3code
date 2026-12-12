@@ -5,6 +5,7 @@ import { useId, useRef, useState } from "react";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
+import { IconSwap } from "../ui/icon-swap";
 import {
   Dialog,
   DialogDescription,
@@ -124,7 +125,9 @@ export function useMcpSignInDialog(options: {
                   <T>Open sign-in page</T>
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => copyToClipboard(url)}>
-                  {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                  <IconSwap swapKey={isCopied ? "check" : "copy"}>
+                    {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+                  </IconSwap>
                   <T>Copy link</T>
                 </Button>
               </div>

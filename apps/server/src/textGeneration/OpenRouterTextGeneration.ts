@@ -25,7 +25,10 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
-import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
+import {
+  threadSearchOperations,
+  TranscriptionPostProcessingOutput,
+} from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -73,7 +76,9 @@ type TextGenerationOperation =
   | "improvePrompt"
   | "reviewPlanParallelism"
   | "summarizeContext"
-  | "planFetchExploration";
+  | "planFetchExploration"
+  | "planThreadSearch"
+  | "rankThreadSearch";
 
 export function makeOpenRouterTextGeneration(
   settings: OpenRouterSettings,
@@ -181,6 +186,7 @@ export function makeOpenRouterTextGeneration(
   );
 
   return {
+    ...threadSearchOperations("OpenRouterTextGeneration", runJson),
     decisionGeneration,
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenRouterTextGeneration.generateTranscriptionPostProcessing",

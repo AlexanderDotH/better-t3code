@@ -36,7 +36,12 @@ describe("buildThreadActionMenuItems", () => {
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
+        isHidden: reversed,
       });
+      const hideToggle = items.find(
+        (item) => item.id === (reversed ? "show-thread" : "hide-thread"),
+      );
+      expect(hideToggle?.disabled).toBeUndefined();
       const expected = reversed
         ? [
             "unpin",

@@ -9,6 +9,8 @@ export type ThreadActionMenuId =
   | "new-thread-on-branch"
   | "filter-by-project"
   | "hide-project"
+  | "hide-thread"
+  | "show-thread"
   | "turn-into-project"
   | "project-settings"
   | "pin"
@@ -117,6 +119,8 @@ export interface ThreadActionMenuState {
   } | null;
   /** Names the project the sidebar can hide; only the sidebar's own menu offers it. */
   readonly hideProjectLabel?: string | null;
+  /** Whether this device's sidebar hides the thread; unset leaves hiding out of the menu. */
+  readonly isHidden?: boolean;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -150,6 +154,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "find",
     "new-thread-on-branch",
     "hide-project",
+    "hide-thread",
+    "show-thread",
     "project-settings",
     "mark-unread",
     "share-guest",
@@ -346,6 +352,17 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
+    ...(state.isHidden === undefined
+      ? []
+      : [
+          state.isHidden
+            ? {
+                id: "show-thread" as const,
+                label: resolve(msg("Show chat in sidebar")),
+                icon: "eye",
+              }
+            : { id: "hide-thread" as const, label: resolve(msg("Hide chat")), icon: "eye-off" },
+        ]),
     ...(state.hideProjectLabel
       ? [
           {

@@ -45,28 +45,11 @@ describe("prepareWorkspaceCardDeckView", () => {
     expect(view.compactHeightReferenceCard).toBe("chat");
   });
 
-  it("uses the MCP overview height while retaining the Chat reference", () => {
-    const view = prepareWorkspaceCardDeckView({
-      activeCard: "mcp",
-      cards: [card("chat"), { ...card("mcp"), compactSizing: "content" }],
-      compactHeightReferenceCard: "chat",
-    });
-
-    expect(view.compactHeightReferenceCard).toBe("chat");
-    expect(
-      resolveWorkspaceDeckCompactHeight({
-        activeCard: view.activeCard,
-        cardIds: view.cardIds,
-        referenceCard: view.compactHeightCard,
-        measurements: { chat: 640, mcp: 128 },
-      }),
-    ).toBe(128);
-  });
-
-  it.each(["chat", "git"])("keeps reference sizing for %s", (activeCard) => {
+  // One height for every card keeps both peeks under the pointer while clicking through the deck.
+  it.each(["chat", "git", "mcp"])("keeps the Chat reference height for %s", (activeCard) => {
     const view = prepareWorkspaceCardDeckView({
       activeCard,
-      cards: [card("chat"), card("git"), { ...card("mcp"), compactSizing: "content" }],
+      cards: [card("chat"), card("git"), card("mcp")],
       compactHeightReferenceCard: "chat",
     });
 
@@ -74,7 +57,7 @@ describe("prepareWorkspaceCardDeckView", () => {
       resolveWorkspaceDeckCompactHeight({
         activeCard: view.activeCard,
         cardIds: view.cardIds,
-        referenceCard: view.compactHeightCard,
+        referenceCard: view.compactHeightReferenceCard,
         measurements: { chat: 220, git: 180, mcp: 128 },
       }),
     ).toBe(220);

@@ -10,7 +10,6 @@ import {
   ServerSettings,
   ServerSettingsPatch,
   UsageLimitSourceId,
-  resolveBetterT3FeatureFlag,
   resolveChatVisualModeRecord,
   type ServerProvider,
 } from "@t3tools/contracts";
@@ -992,27 +991,21 @@ describe("serverSettings helpers", () => {
     expect(applyServerSettingsPatch(edited, { deviceHosts: [] }).deviceHosts).toEqual([]);
   });
 
-  it("keeps the Better T3 Deep Thinking flag and legacy setting bidirectionally compatible", () => {
-    const enabledByCurrentClient = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
-      betterT3Environment: { flags: { "agent.deepThinking": true } },
+  it("drops retired Better T3 flags that older clients still send", () => {
+    const current = {
+      ...DEFAULT_SERVER_SETTINGS,
+      betterT3Environment: {
+        ...DEFAULT_SERVER_SETTINGS.betterT3Environment,
+        flags: { "agent.deepThinking": true, "agent.fetch": true },
+      },
+    };
+    const next = applyServerSettingsPatch(current, {
+      betterT3Environment: { flags: { "agent.cavemanMode": true, "agent.planMode": false } },
     });
-    expect(enabledByCurrentClient.agentEnhancement.deepThinking.enabled).toBe(true);
-
-    const disabledByLegacyClient = applyServerSettingsPatch(enabledByCurrentClient, {
-      agentEnhancement: { deepThinking: { enabled: false } },
+    expect(next.betterT3Environment.flags).toEqual({
+      "agent.fetch": true,
+      "agent.planMode": false,
     });
-    expect(
-      resolveBetterT3FeatureFlag(disabledByLegacyClient.betterT3Environment, "agent.deepThinking"),
-    ).toBe(false);
-
-    const currentClientWins = applyServerSettingsPatch(disabledByLegacyClient, {
-      betterT3Environment: { flags: { "agent.deepThinking": true } },
-      agentEnhancement: { deepThinking: { enabled: false } },
-    });
-    expect(
-      resolveBetterT3FeatureFlag(currentClientWins.betterT3Environment, "agent.deepThinking"),
-    ).toBe(true);
-    expect(currentClientWins.agentEnhancement.deepThinking.enabled).toBe(true);
   });
 
   it("rejects stale locale writes while preserving the newest compatible legacy mirror", () => {

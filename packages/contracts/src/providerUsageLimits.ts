@@ -77,6 +77,8 @@ export const ServerProviderResetCredits = Schema.Struct({
   credits: Schema.optional(Schema.Array(ServerProviderResetCredit).check(Schema.isMaxLength(200))),
   /** Present when resets differ in what they refill; redeem one by its `creditId`. */
   options: Schema.optional(ForwardCompatibleArray(ServerProviderResetCreditOption)),
+  /** Banked resets the provider refuses to redeem for now; not part of `availableCount`. */
+  lockedOptions: Schema.optional(ForwardCompatibleArray(ServerProviderResetCreditOption)),
 });
 export type ServerProviderResetCredits = typeof ServerProviderResetCredits.Type;
 

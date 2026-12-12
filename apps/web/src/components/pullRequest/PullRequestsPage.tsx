@@ -267,16 +267,6 @@ export function PullRequestsPage() {
     panelWidthStorageKey: PULL_REQUEST_PANEL_WIDTH_STORAGE_KEY,
     defaultPanelWidth,
   });
-  const [windowExpansionReveal, setWindowExpansionReveal] = useState<{
-    surfaceId: string;
-    direction: "left" | "right";
-  } | null>(null);
-  if (
-    windowExpansionReveal !== null &&
-    (!rightPanelState.isOpen || windowExpansionReveal.surfaceId !== windowExpansionTargetId)
-  ) {
-    setWindowExpansionReveal(null);
-  }
   const suppressErrorsAndWarnings = useNotificationSuppression();
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
@@ -1251,9 +1241,19 @@ export function PullRequestsPage() {
   const toggleRightPanel = () => {
     if (rightPanelRef === null) return;
     if (rightPanelState.isOpen) {
-      useRightPanelStore.getState().close(rightPanelRef);
-      updateSearch(clearedSelection);
-      if (rightPanelWindowExpansion.expanded) void rightPanelWindowExpansion.toggle();
+      const closePanel = () => {
+        useRightPanelStore.getState().close(rightPanelRef);
+        updateSearch(clearedSelection);
+      };
+      const surfaceId = windowExpansionTargetId;
+      if (rightPanelWindowExpansion.expanded && surfaceId !== null) {
+        // The open panel narrows with the window as it shrinks back, then closes.
+        void rightPanelWindowExpansion.toggle().then(() => {
+          if (windowExpansionTargetRef.current === surfaceId) closePanel();
+        });
+      } else {
+        closePanel();
+      }
       return;
     }
     if (selectedPullRequestSurface === null) return;
@@ -1272,13 +1272,11 @@ export function PullRequestsPage() {
     }
     if (rightPanelRef === null || selectedPullRequestSurface === null) return;
     const surface = selectedPullRequestSurface;
-    const direction = rightPanelWindowExpansion.direction;
-    void rightPanelWindowExpansion.prepareOpen().then((applied) => {
+    void rightPanelWindowExpansion.prepareOpen().then(() => {
       if (windowExpansionTargetRef.current !== surface.id) {
         rightPanelWindowExpansion.cancelPreparedOpen();
         return;
       }
-      if (applied) setWindowExpansionReveal({ surfaceId: surface.id, direction });
       useRightPanelStore.getState().show(rightPanelRef);
       selectSurfaceInUrl(surface);
     });
@@ -1733,10 +1731,6 @@ export function PullRequestsPage() {
             getShortcutContext={getShortcutContext}
             widthStorageKey={PULL_REQUEST_PANEL_WIDTH_STORAGE_KEY}
             defaultWidth={defaultPanelWidth}
-            {...(rightPanelState.isOpen &&
-            windowExpansionReveal?.surfaceId === renderedPullRequestSurface.id
-              ? { windowExpansionRevealDirection: windowExpansionReveal.direction }
-              : {})}
             surfaces={renderedRightPanelSurfaces}
             environmentId={panelEnvironmentId}
             activeSurfaceId={renderedPullRequestSurface.id}

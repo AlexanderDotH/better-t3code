@@ -16,6 +16,7 @@ import { FolderIcon } from "lucide-react";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { readLocalApi } from "../../localApi";
 import { cn } from "../../lib/utils";
+import { flyToRightPanelTab } from "../../lib/rightPanelFlight";
 import { shouldOpenMarkdownFileLinkInEditor } from "../../markdown-links";
 import type { markdownFileCopyPaths } from "../../markdownFileHostPath";
 import { documentChipKindForFileName } from "../../pierre-icons";
@@ -127,9 +128,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   };
 
-  const handleOpenInFilePreview = () => {
+  const handleOpenInFilePreview = (source: HTMLElement) => {
     if (threadRef && panelPath) {
       onOpenInPanel(panelPath, line);
+      flyToRightPanelTab(source);
       return;
     }
     if (onOpenMedia) {
@@ -376,7 +378,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
           handleOpenInBrowser();
           return;
         }
-        handleOpenInFilePreview();
+        handleOpenInFilePreview(event.currentTarget);
       }}
       onAuxClick={(event) => {
         // Middle-clicking an <a> skips onClick and would open href as a broken app route.

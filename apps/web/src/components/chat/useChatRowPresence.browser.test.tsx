@@ -18,6 +18,12 @@ const fold = (expanded: boolean): MessagesTimelineRow => ({
   expanded,
 });
 const detail: MessagesTimelineRow = { kind: "thinking", id: "detail", createdAt: time };
+const revealed: MessagesTimelineRow = {
+  kind: "viewed-images",
+  id: "revealed",
+  createdAt: time,
+  images: [],
+};
 
 function Harness({
   source,
@@ -40,13 +46,14 @@ function Harness({
   );
 }
 
-it("retains closing rows, reverses without remounting, and releases them after collapse", async () => {
-  const expanded = [fold(true), detail];
+it("drops rows a fold closes at once and keeps a closing status row until it settles", async () => {
+  const expanded = [fold(true), revealed, detail];
   const collapsed = [fold(false)];
   await using screen = await render(<Harness source={expanded} />);
   using _timers = fakeTimers();
   const detailNode = screen.container.querySelector('[data-row="detail"]')!;
   await screen.rerender(<Harness source={collapsed} />);
+  expect(screen.container.querySelector('[data-row="revealed"]')).toBeNull();
   expect(detailNode.isConnected).toBe(true);
   expect(detailNode.closest("[inert]")).not.toBeNull();
   await act(() => {

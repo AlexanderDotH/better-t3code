@@ -317,26 +317,33 @@ function useSettingsIndexSections(): SettingsListSection[] {
         ),
         serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
         serverPage("SettingsProjectScripts", "gearshape", gt`Project scripts`),
-        page(
-          "SettingsProjects",
-          "text.bubble",
-          translator.message("settings.application.title.importChats"),
-        ),
+      ],
+    },
+    {
+      title: gt`Better T3`,
+      rows: [
+        ...buildBetterT3SettingsRows({
+          translate: translator.message,
+          ...(selectedTargets.length === 1
+            ? { environmentId: selectedTargets[0]!.environmentId }
+            : {}),
+        }),
         page(
           "SettingsProjectIndexing",
           "folder",
           translator.message("settings.betterT3.subgroup.project-indexing"),
         ),
+        page(
+          "SettingsProjects",
+          "text.bubble",
+          translator.message("settings.application.title.importChats"),
+        ),
+        serverPage(
+          "SettingsApps",
+          "square.grid.2x2",
+          gt({ context: "settings row, list of saved agent apps" })`Apps`,
+        ),
       ],
-    },
-    {
-      title: gt`Better T3`,
-      rows: buildBetterT3SettingsRows({
-        translate: translator.message,
-        ...(selectedTargets.length === 1
-          ? { environmentId: selectedTargets[0]!.environmentId }
-          : {}),
-      }),
     },
     {
       rows: [

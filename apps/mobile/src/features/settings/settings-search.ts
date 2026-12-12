@@ -200,6 +200,11 @@ const SETTINGS_SEARCH_TERMS = {
     msg({ context: "settings search keyword" })`vibration`,
     msg({ context: "settings search keyword" })`vibrate`,
   ],
+  SettingsApps: [
+    msg({ context: "settings search keyword" })`agent apps`,
+    msg({ context: "settings search keyword" })`saved apps`,
+    msg({ context: "settings search keyword" })`credentials`,
+  ],
   SettingsArchive: [
     msg({ context: "settings search keyword" })`archive`,
     msg({ context: "settings search keyword" })`archived`,

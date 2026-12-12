@@ -1,5 +1,5 @@
 import { snapShotAccessibilityDetails } from "@t3tools/shared/snapShot";
-import { memo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { useGT } from "gt-react";
 import {
@@ -41,6 +41,14 @@ import { registerThreadOverlay } from "./threadOverlayRetention";
 import { mediaReferenceFileName } from "@t3tools/client-runtime/media-reference";
 import { mediaMimeType, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { isLargeMotionActive } from "~/largeMotion";
+import {
+  captureImageFlightSource,
+  createImageCloseCopy,
+  flyImageOpen,
+  IMAGE_FLIGHT_REVEAL_DELAY_MS,
+  revokeObjectUrlWhenReleased,
+} from "./expandedImageFlight";
 
 interface ExpandedImageDialogProps {
   preview: ExpandedImagePreview;
@@ -150,14 +158,20 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
     const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return { target, focusVisible: target?.matches(":focus-visible") ?? false };
   });
-  // The host unmounts the dialog outright, so Base UI never runs finalFocus. Without
-  // this, focus stays on the removed dialog, and the composer that owned the opener
-  // reads that as a blur and rests. Preserve mouse focus when Escape closes it.
-  const close = () => {
-    flushSync(onClose);
-    const { target, focusVisible } = returnFocus;
-    if (target?.isConnected) target.focus({ preventScroll: true, focusVisible });
-  };
+  const [flightSource] = useState(() =>
+    isLargeMotionActive() && preview.images[preview.index]?.type !== "video"
+      ? captureImageFlightSource(preview.sourceElement)
+      : null,
+  );
+  const [openFlight, setOpenFlight] = useState<"waiting" | "revealed" | "done">(
+    flightSource ? "waiting" : "done",
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a slow image load must not keep the concealed frame invisible
+  useEffect(() => {
+    if (openFlight !== "waiting") return;
+    const timer = window.setTimeout(() => setOpenFlight("revealed"), IMAGE_FLIGHT_REVEAL_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [openFlight]);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // Only a press that starts and ends on the empty area closes; a drag across it does not.
   const emptyAreaPressRef = useRef(false);
@@ -185,6 +199,24 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
             : {}),
         }
       : previewItem;
+  // The host unmounts the dialog outright, so Base UI never runs finalFocus. Without
+  // this, focus stays on the removed dialog, and the composer that owned the opener
+  // reads that as a blur and rests. Preserve mouse focus when Escape closes it.
+  const close = () => {
+    const viewport = isLargeMotionActive()
+      ? (zoomableImageRef.current?.fittedViewport() ?? null)
+      : null;
+    const copy = viewport ? createImageCloseCopy(viewport) : null;
+    const returnsToSource =
+      index === preview.index &&
+      editedImages[index] === undefined &&
+      !editing &&
+      accessibilityDetailsSrc !== item?.src;
+    flushSync(onClose);
+    const { target, focusVisible } = returnFocus;
+    if (target?.isConnected) target.focus({ preventScroll: true, focusVisible });
+    copy?.land(returnsToSource ? flightSource : null);
+  };
   const source: MediaActionSource = item?.actionsSource ?? {
     kind: item?.type === "video" ? "video" : "image",
     name: item?.name ?? gt`Media`,
@@ -285,6 +317,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
         bottomStickOnMobile={false}
         className="row-start-1 h-full max-h-[92vh] w-[92vw] max-w-[92vw] items-center justify-center overflow-visible [--media-width:92vw] [--media-height:min(calc((100vh-var(--native-titlebar-height,0px))*0.86),calc(100vh-var(--native-titlebar-height,0px)-160px))] sm:[--media-width:calc(92vw-96px)]"
         onKeyDown={onKeyDown}
+        data-image-flight={flightSource ? "" : undefined}
         initialFocus={closeButtonRef}
         finalFocus={() => returnFocus.target}
         onPointerDown={(event) => {
@@ -361,6 +394,21 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 name={item.name}
                 mimeType={itemMimeType(item)}
                 onError={() => setFailedImageSrc(item.src)}
+                concealment={
+                  openFlight === "waiting"
+                    ? "hidden"
+                    : openFlight === "revealed"
+                      ? "reveal"
+                      : undefined
+                }
+                onFitted={
+                  openFlight === "waiting" && flightSource
+                    ? (viewport) => {
+                        flushSync(() => setOpenFlight("done"));
+                        if (isLargeMotionActive()) flyImageOpen(viewport, flightSource);
+                      }
+                    : undefined
+                }
                 overlay={
                   editTarget ? (
                     <ImageAnnotationOverlay
@@ -428,7 +476,7 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
                 <AttachPreviewFileButton
                   source={actionsSource}
                   disabled={
-                    (item.src === null && actionsSource.asset === undefined) ||
+                    (item.src === null && source.asset === undefined) ||
                     (!isVideo && failedImageSrc === item.src) ||
                     editing
                   }
@@ -482,7 +530,7 @@ function ownedSrc(state: ExpandedImagePreviewState): string | null {
 function setExpandedImagePreview(next: ExpandedImagePreviewState): void {
   const previous = ownedSrc(appAtomRegistry.get(expandedImagePreviewAtom));
   appAtomRegistry.set(expandedImagePreviewAtom, next);
-  if (previous !== null && previous !== ownedSrc(next)) URL.revokeObjectURL(previous);
+  if (previous !== null && previous !== ownedSrc(next)) revokeObjectUrlWhenReleased(previous);
 }
 
 export function openExpandedImagePreview(

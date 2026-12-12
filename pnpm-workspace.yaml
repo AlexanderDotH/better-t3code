@@ -29,6 +29,8 @@ allowBuilds:
   node-pty: true
   # Ships N-API prebuilds; its install script only rebuilds from source.
   objc-js: false
+  # Its install script only sends install telemetry.
+  "@openuidev/lang-core": false
   "react-native-enriched-markdown@file:apps/mobile/deps/react-native-enriched-markdown-1.2.0-t3.21-cc403e25.tgz": true
   sharp: true
   utf-8-validate: false
@@ -105,7 +107,7 @@ catalog:
   micromark-extension-directive: 4.0.0
   micromark-util-character: 2.1.1
   micromark-util-decode-string: 2.0.1
-  micromark-util-types: 2.0.3
+  micromark-util-types: 2.0.2
   rehype-raw: 7.0.0
   rehype-sanitize: 6.0.0
   remark-breaks: 4.0.0

@@ -52,7 +52,7 @@ export function GitOperationsPanel(props: GitOperationsPanelProps) {
   const controls = { ...props, readOnly: props.readOnly || props.blocked === true };
   const rewriteDisabled = controls.readOnly || props.operation !== null;
   return (
-    <div className="grid gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.7fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1.2fr)_minmax(18rem,0.7fr)]">
       <div className="space-y-4">
         {props.readOnly ? (
           <div className="rounded-xl border border-info/24 bg-info/5 p-3 text-info-foreground text-sm">

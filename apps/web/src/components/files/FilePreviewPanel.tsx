@@ -155,6 +155,7 @@ import {
   setProjectFileQueryData,
   useProjectFileQuery,
 } from "./projectFilesQueryState";
+import { IconSwap } from "../ui/icon-swap";
 
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
@@ -1806,7 +1807,9 @@ function FilePreviewPanelContent({
               label={isCopied ? gt`Copied` : gt`Copy contents`}
               onPress={() => copyToClipboard(copyableContents, previewPath)}
             >
-              {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+              <IconSwap swapKey={isCopied ? "check" : "copy"}>
+                {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+              </IconSwap>
             </FileSurfaceAction>
           ) : null}
           {showsLargeText && absolutePath && relativePath ? (
@@ -2191,7 +2194,9 @@ function LargeFileActions(props: {
             .catch(showError);
         }}
       >
-        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        <IconSwap swapKey={isCopied ? "check" : "copy"}>
+          {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </IconSwap>
       </FileSurfaceAction>
       <FileSurfaceAction
         label={saving ? gt`Preparing file…` : gt`Save file`}

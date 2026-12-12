@@ -10,6 +10,7 @@ import {
   buildDocJson,
   buildTiptapContent,
   caretTakesMarksBefore,
+  ComposerAgentAppExtension,
   ComposerBlockExtensions,
   ComposerCodeBlockExtension,
   ComposerListExtensions,
@@ -79,6 +80,7 @@ const schema = getSchemaByResolvedExtensions(
     }),
     TaskList,
     ComposerTaskItemExtension,
+    ComposerAgentAppExtension,
     ComposerCodeBlockExtension,
     ...ComposerListExtensions,
     ...ComposerBlockExtensions,
@@ -396,6 +398,23 @@ describe("composer rich text document model", () => {
   ])("round-trips the fenced block %s", (value) => {
     expect(roundTrip(value).value).toBe(value);
   });
+
+  it.each([true, false])(
+    "holds an app as one block that writes its source back (styling %s)",
+    (styling) => {
+      const app =
+        '```openui-app\nname: Board\n---\nroot = Stack([a, "@README.md", b])\nb = Text("**x**")\n```';
+      const value = `Change this:\n\n${app}\n\nsee @README.md `;
+      const json = buildDocJson(value, () => null, { styling });
+      const doc = ProseMirrorNode.fromJSON(schema, json);
+      doc.check();
+      expect(doc.child(2).attrs.source).toBe(app);
+      expect(serializeEditorDoc(doc).value).toBe(value);
+      expect(
+        buildDocJson("```openui-app\nno header", () => null, { styling }).content,
+      ).toHaveLength(styling ? 1 : 2);
+    },
+  );
 
   it("writes code holding a closing fence inside a longer fence", () => {
     const doc = ProseMirrorNode.fromJSON(schema, {

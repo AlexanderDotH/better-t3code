@@ -3,7 +3,13 @@ import type { EnvironmentConnectionLease } from "@t3tools/client-runtime/connect
 import type { SpeechStreamingTranscriptResult } from "@t3tools/contracts";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
@@ -35,6 +41,8 @@ import {
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
@@ -1048,4 +1056,68 @@ it("a delegated thread names its source by the environment's current name in bot
   await expect
     .element(page.getByText(/^From /), { timeout: 5_000 })
     .toHaveTextContent("From Render scenarios");
+});
+
+it("keeps the usage limits open across a send and a chat switch, for the open chat's provider", async () => {
+  const codex = { ...threadWithHistory("limits-codex", 1), lastVisitedAt: null };
+  const claude = {
+    ...threadWithHistory("limits-claude", 1, {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-opus-4-6",
+    }),
+    lastVisitedAt: null,
+  };
+  using _environment = installFakeEnvironment([codex, claude], {
+    acceptCommands: true,
+    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${codex.id}`] }),
+  );
+  await router.load();
+  await using app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  const panel = () =>
+    [...app.container.querySelectorAll("[data-composer-banner-stack]")].find((item) =>
+      item.textContent?.includes("Usage limits"),
+    )?.textContent;
+  const editor = page.getByTestId("composer-editor");
+  const submit = async (text: string) => {
+    await userEvent.click(editor);
+    await insertText(text);
+    await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+  };
+  await expect.element(page.getByText("Answer 0 for limits-codex.")).toBeVisible();
+
+  await submit("/usage-limits");
+  await vi.waitFor(() => expect(panel()).toContain("Codex"));
+  await expect.element(editor).toHaveTextContent("");
+
+  await submit("Carry on.");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", text: "Carry on." }),
+    ),
+  );
+  await expect.element(editor).toHaveTextContent("");
+  expect(panel()).toContain("Codex");
+
+  await act(() =>
+    router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: claude.id },
+    }),
+  );
+  await expect.element(page.getByText("Answer 0 for limits-claude.")).toBeVisible();
+  await vi.waitFor(() => expect(panel()).toContain("Claude"));
+  expect(panel()).not.toContain("Codex");
+
+  await userEvent.click(page.getByRole("button", { name: "Dismiss usage limits" }));
+  await vi.waitFor(() => expect(panel()).toBeUndefined());
 });

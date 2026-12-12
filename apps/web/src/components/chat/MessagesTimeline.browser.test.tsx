@@ -20,6 +20,7 @@ import {
   type OrchestrationV2Subagent,
   type ThreadForkBoundary,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
@@ -962,7 +963,7 @@ describe("MessagesTimeline messages", () => {
       const timeline = (width: number, panelWidth = 0) => (
         <div
           data-chat-column
-          className="@container/chat-column flex min-h-0 min-w-0 flex-col overflow-x-hidden"
+          className="@container/chat-column flex min-h-0 min-w-0 flex-col overflow-clip"
           style={{ width, height: 500 }}
         >
           <div
@@ -1410,10 +1411,16 @@ describe("MessagesTimeline messages", () => {
     expect((globalThis as { __t3Xss?: number }).__t3Xss).toBeUndefined();
   });
 
-  const disclosureModes = ["inline", "delayed"];
+  const disclosureModes = ["inline", "delayed", "better-t3"];
   it.each(disclosureModes)("keeps the scroll position when toggling %s output", async (mode) => {
-    const inline = mode === "inline" || mode === "at-end";
+    const inline = mode === "inline" || mode === "at-end" || mode === "better-t3";
     setup();
+    if (mode === "better-t3") {
+      presentationMode.mode = "better-t3";
+      onTestFinished(() => {
+        presentationMode.mode = "current";
+      });
+    }
     environmentQuery.data =
       mode === "grouped-end"
         ? {
@@ -1616,6 +1623,9 @@ describe("MessagesTimeline messages", () => {
     expect(Math.abs(header().getBoundingClientRect().top - headerTop)).toBeLessThanOrEqual(1);
 
     await click(header());
+    // The list takes the closed height before the next frame; otherwise the rows under it
+    // paint at their old place for that frame.
+    expect(disclosureHeight()).toBeLessThanOrEqual(collapsedHeight + 1);
     await vi.waitFor(() => {
       expect(screen.text()).not.toContain("TOOL_INPUT_END");
       expect(disclosureHeight()).toBeLessThanOrEqual(collapsedHeight + 1);
@@ -2413,6 +2423,68 @@ describe("MessagesTimeline thread find", () => {
       expect(top).toBeLessThan(bounds.bottom);
     });
   });
+});
+
+describe("reasoning traces outside Better T3", () => {
+  it.each(["current", "classic"] as const)(
+    "keeps settled and live thoughts collapsed until they are opened (%s)",
+    async (mode) => {
+      setup();
+      presentationMode.mode = mode;
+      onTestFinished(() => {
+        presentationMode.mode = "current";
+        __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      });
+      __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, showReasoning: true });
+      const runId = RunId.make("thinking-run");
+      const thought = (id: string, detail: string, toolLifecycleStatus: string) =>
+        work(id, {
+          runId,
+          label: "Thinking",
+          tone: "thinking",
+          itemType: "reasoning",
+          detail,
+          toolLifecycleStatus,
+        });
+      const props = baseProps();
+      const timeline = (live: boolean) => (
+        <MessagesTimeline
+          {...props}
+          timelineEntries={[
+            message("Fix it", { runId }, "prompt"),
+            thought("settled", "**Reading**\n\nFirst.\n\nSettled body.", "completed"),
+            message("Looking.", { role: "assistant", runId }, "reply"),
+            thought(
+              "live",
+              "**Comparing**\n\nFirst.\n\nLive body.",
+              live ? "inProgress" : "completed",
+            ),
+            ...(live ? [] : [message("Found it.", { role: "assistant", runId }, "next")]),
+          ]}
+          isWorking
+          runningRunId={runId}
+        />
+      );
+      await using screen = await renderElement(timeline(true));
+      const paragraphs = () =>
+        [...screen.container.querySelectorAll("p")].map((paragraph) => paragraph.textContent);
+
+      expect(paragraphs()).not.toContain("Settled body.");
+      expect(screen.text()).not.toContain("Live body.");
+
+      await click(screen.button(/Reading/));
+      await click(screen.button(/^Comparing/));
+      expect(paragraphs()).toEqual(expect.arrayContaining(["Settled body.", "Live body."]));
+
+      await click(screen.button("Thought"));
+      expect(paragraphs()).not.toContain("Settled body.");
+
+      await screen.rerender(timeline(false));
+      expect(paragraphs()).toContain("Live body.");
+      await click(screen.button("Thought"));
+      expect(paragraphs()).not.toContain("Live body.");
+    },
+  );
 });
 
 describe("compact reasoning math", () => {

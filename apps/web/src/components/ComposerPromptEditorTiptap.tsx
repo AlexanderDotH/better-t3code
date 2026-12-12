@@ -84,6 +84,7 @@ import {
 } from "~/composer-editor-mentions";
 import {
   buildDocJson,
+  ComposerAgentAppExtension,
   ComposerBlockExtensions,
   ComposerCodeBlockExtension,
   ComposerListExtensions,
@@ -135,6 +136,7 @@ import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { FileTagChipContent } from "./chat/FileTagChip";
+import { readEditorTextRect, registerComposerTextRect } from "./chat/sentMessageFlight";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
@@ -146,6 +148,7 @@ import {
   ComposerContextRecordsContext,
 } from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import { ComposerAgentAppNodeView } from "./chat/ComposerAgentAppNodeView";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import { resolveAssistantCitationCommentDismissal } from "./chat/assistantCitationCommentDismissal";
 import { composerCodeBlockHighlight } from "./composerCodeBlockHighlight";
@@ -1031,6 +1034,11 @@ function createComposerExtensions(richText: boolean) {
     ComposerModelExtension,
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
+    ComposerAgentAppExtension.extend({
+      addNodeView() {
+        return ReactNodeViewRenderer(ComposerAgentAppNodeView);
+      },
+    }),
     ComposerChipSelectionExtension,
     ...(richText
       ? [
@@ -1823,6 +1831,15 @@ function ComposerPromptEditorTiptapInner(
   useEffect(() => {
     if (editor) return installSteadyIdleCaret(editor);
   }, [editor]);
+
+  const textRectDraftKey = props.draftKey;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the imperative send flight where this editor's text is on screen
+  useEffect(() => {
+    if (!editor || textRectDraftKey === undefined) return;
+    return registerComposerTextRect(textRectDraftKey, () =>
+      editor.isDestroyed ? null : readEditorTextRect(editor.view.dom),
+    );
+  }, [editor, textRectDraftKey]);
 
   const resumeEditingFocusRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- preserves native selection focus across temporarily making the editor read-only for dictation

@@ -6,6 +6,7 @@ import { useBetterT3DeviceFeature } from "../../hooks/useBetterT3Feature";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useChatPresentationMotion } from "./useChatPresentationMotion";
 import { useChatInteractionMotion } from "./useChatInteractionMotion";
+import { useTimelineRestingPointer } from "./useTimelineRestingPointer";
 import { useQuietThreadShell } from "../../state/entities";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
@@ -20,10 +21,11 @@ import { ChatRowMotionContext } from "./useChatRowPresence";
 import { ChatTimelineRowMotion } from "./useChatRowPresence";
 import type { ChatStatusTone } from "./ChatStatusSurface";
 import { timelineMessageCanReply } from "./TimelineMessageActions";
-import { ChatStatusSurface } from "./ChatStatusSurface";
+import { ChatStatusSurface, quietChatTone } from "./ChatStatusSurface";
 import { TimelineReasoningGroup } from "./TimelineReasoningGroup";
 import { MessageReplyGesture } from "./MessageReplyGesture";
 import { Button } from "../ui/button";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
 import { SquareIcon } from "lucide-react";
 import { RotateCcwIcon } from "lucide-react";
 import { readAloudController } from "../../speech/readAloud";
@@ -120,7 +122,6 @@ import {
   GitForkIcon,
   MessagesSquareIcon,
   Minimize2Icon,
-  ChevronDownIcon,
   ChevronRightIcon,
 } from "lucide-react";
 import { Skeleton } from "../ui/skeleton";
@@ -168,6 +169,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 
 import { forwardWheelToTimeline } from "./timelineMinimapWheel";
 import { TimelineMinimap } from "./TimelineMinimap";
+import { SmoothScrollbar } from "../SmoothScrollbar";
 import {
   type TimelineRowSharedState,
   type TimelineRowActivityState,
@@ -187,7 +189,7 @@ import {
   WorkGroupToggleTimelineRow,
 } from "./TimelineWorkGroupRows";
 import { ViewedImagesTimelineRow } from "./TimelineWorkEntryRow";
-import { UserMessageRow } from "./TimelineUserMessageRow";
+import { UserMessageDividers, UserMessageRow } from "./TimelineUserMessageRow";
 import {
   AssistantTimelineRow,
   AssistantMetaTimelineRow,
@@ -681,16 +683,23 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [minimapStripMap] = useState(() => new Map<string, HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
-  const preserveDisclosurePosition = (anchorKey: string, pauseLiveFollow = false) => {
+  const preserveDisclosurePosition = (
+    anchorKey: string,
+    opening: boolean,
+    pauseLiveFollow = false,
+  ) => {
     const list = listRef.current;
     if (!list || (!pauseLiveFollow && isWorking && list.getState().isFollowingEnd)) return;
     list.cancelScroll();
-    list.anchorVisibleContent({ key: anchorKey });
+    // A close keeps the first visible row in place instead. An anchor on the control asks for
+    // an offset past the new end once the rows below cannot fill the view, which the list pads
+    // with blank space for a frame.
+    if (opening) list.anchorVisibleContent({ key: anchorKey });
   };
 
   // Turn and attempt folds reveal later rows rather than growing their own row.
   const onToggleTurnFold = (runId: RunId) => {
-    preserveDisclosurePosition(`turn-fold:${runId}`);
+    preserveDisclosurePosition(`turn-fold:${runId}`, !expandedRunIds.has(runId));
     setExpandedRunIds((existing) => {
       const next = new Set(existing);
       if (next.has(runId)) {
@@ -702,7 +711,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const onToggleWorkGroup = (groupId: string, anchorKey: string) => {
-    preserveDisclosurePosition(anchorKey, true);
+    preserveDisclosurePosition(anchorKey, !expandedWorkGroupIds.has(groupId), true);
     setExpandedWorkGroupIds((existing) => {
       const next = new Set(existing);
       if (next.has(groupId)) {
@@ -714,7 +723,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   };
   const onToggleAttemptFold = (attemptId: RunAttemptId) => {
-    preserveDisclosurePosition(`attempt-fold:${attemptId}`);
+    preserveDisclosurePosition(`attempt-fold:${attemptId}`, !expandedAttemptIds.has(attemptId));
     setExpandedAttemptIds((existing) => {
       const next = new Set(existing);
       if (next.has(attemptId)) {
@@ -873,6 +882,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const parentRows = useIncrementalTimelineRows(`${listIdentityKey}\0${workspaceRoot ?? ""}`, {
     chatVisualMode,
+    inlineReplyTimes:
+      chatVisualMode === "better-t3" && inlineReplyEntries.length > 0
+        ? new Set(
+            inlineReplyEntries.flatMap((entry) =>
+              entry.kind === "message" && entry.projectedItem ? [entry.createdAt] : [],
+            ),
+          )
+        : undefined,
     nativeSubagentDisplay,
     showReasoning,
     showWorkingReasoning,
@@ -1033,6 +1050,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const [timelineViewportElement, setTimelineViewportElement] = useState<HTMLDivElement | null>(
     null,
   );
+  const [timelineScrollElement, setTimelineScrollElement] = useState<HTMLElement | null>(null);
   const { streamingMotionReady, canAnimateInitialText } = useChatPresentationMotion({
     identity: `${listIdentityKey}:${presentationConnectionGeneration}`,
     mode: chatVisualMode,
@@ -1049,6 +1067,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     viewport: timelineViewportElement,
   });
   useChatInteractionMotion(timelineViewportElement, presentationMotion, listIdentityKey);
+  useTimelineRestingPointer(timelineViewportElement);
   const {
     target: readyCitationRequest,
     positioning: citationPositioning,
@@ -1815,7 +1834,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onToggleTurnFold,
     onToggleAttemptFold,
     onToggleWorkGroup,
-    onToggleWorkEntry: (anchorKey) => preserveDisclosurePosition(anchorKey, true),
+    onToggleWorkEntry: (anchorKey, opening) => preserveDisclosurePosition(anchorKey, opening, true),
     onCancelWorktreeSetup: onCancelWorktreeSetup ?? null,
     retryableWorkspacePreparationRunIds,
     onRetryWorkspacePreparation: onRetryWorkspacePreparation ?? null,
@@ -1951,6 +1970,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     listRef.current = list;
     const scrollNode: HTMLElement | null = list?.getScrollableNode() ?? null;
     registerTimeline?.(scrollNode);
+    setTimelineScrollElement(scrollNode);
     const viewport = scrollNode
       ? attachTimelineViewport(scrollNode, (frame) => {
           const rowId = frame.closest<HTMLElement>("[data-timeline-row-id]")?.dataset.timelineRowId;
@@ -2019,6 +2039,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       }
       listRef.current = null;
       registerTimeline?.(null);
+      setTimelineScrollElement(null);
     };
   });
 
@@ -2280,6 +2301,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
             />
+            <SmoothScrollbar
+              scrollElement={timelineScrollElement}
+              settling={
+                restoringThreadPosition || settlingListIdentity !== null || citationPositioning
+              }
+              onPress={navigateTimeline}
+            />
             <TimelineMinimap
               items={minimapItems}
               hasPersistentGutter={minimapHasPersistentGutter}
@@ -2496,6 +2524,7 @@ function betterT3RowSpacing(row: TimelineRow): string {
 }
 
 function classicRowSpacing(row: TimelineRow): string {
+  if (row.kind === "work-live" && row.expanded) return "pb-0";
   return (row.kind === "message" && row.message.role === "assistant" && !row.showAssistantMeta) ||
     row.kind === "work" ||
     row.kind === "work-toggle" ||
@@ -2504,14 +2533,17 @@ function classicRowSpacing(row: TimelineRow): string {
     : "pb-4";
 }
 
+/** The group's most important status: failed, then warning, then running, then done. */
 function workGroupTone(row: TimelineRow): ChatStatusTone | undefined {
-  if (row.kind === "work-toggle") return row.hasFailure ? "error" : "success";
-  if (row.kind !== "work-live") return undefined;
-  return workEntryDisplayIndicatesToolFailure(row.entry)
-    ? "error"
-    : row.active
-      ? "info"
-      : "success";
+  if (row.kind !== "work-live" && row.kind !== "work-toggle") return undefined;
+  const entries = row.kind === "work-live" ? row.groupedEntries : (row.detailEntries ?? []);
+  if (
+    row.kind === "work-toggle" ? row.hasFailure : entries.some(workEntryDisplayIndicatesToolFailure)
+  ) {
+    return "error";
+  }
+  if (entries.some((entry) => entry.sourceActivityKind === "runtime.warning")) return "warning";
+  return row.kind === "work-live" && row.active ? "info" : "success";
 }
 
 function worktreeSetupTone(row: Extract<TimelineRow, { kind: "worktree-setup" }>): ChatStatusTone {
@@ -2567,13 +2599,13 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         />
       ) : null}
       {row.kind === "work-live" ? (
-        <ChatStatusSurface enabled={better} tone={tone} compact>
-          <LiveWorkEntryTimelineRow row={row} />
+        <ChatStatusSurface enabled={better} tone={tone} quiet compact>
+          <LiveWorkEntryTimelineRow row={row} statusDot={tone} />
         </ChatStatusSurface>
       ) : null}
       {row.kind === "work-toggle" ? (
-        <ChatStatusSurface enabled={better} tone={tone} compact>
-          <WorkGroupToggleTimelineRow row={row} />
+        <ChatStatusSurface enabled={better} tone={tone} quiet compact>
+          <WorkGroupToggleTimelineRow row={row} statusDot={tone} />
         </ChatStatusSurface>
       ) : null}
       {better && (row.kind === "work-live" || row.kind === "work-toggle") ? (
@@ -2618,7 +2650,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
           : null,
         tone && "better-chat-work-group",
       )}
-      data-chat-tone={tone}
+      data-chat-tone={tone && quietChatTone(tone)}
       data-timeline-row-id={row.id}
       data-timeline-row-kind={row.kind}
       data-message-id={
@@ -2651,6 +2683,9 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
         <ChatStatusSurface enabled={better} tone={row.failed ? "error" : "info"} compact>
           <ContextCompactionTimelineRow row={row} />
         </ChatStatusSurface>
+      ) : null}
+      {row.kind === "message" && row.message.role === "user" ? (
+        <UserMessageDividers row={row} />
       ) : null}
       {row.kind === "message" ? (
         onReply && row.message.role !== "system" ? (
@@ -2993,11 +3028,9 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
             {row.label}
             {error ? ` · ${error}` : ""}
           </span>
-          {row.expanded ? (
-            <ChevronDownIcon className="size-3.5" />
-          ) : (
-            <ChevronRightIcon className="size-3.5" />
-          )}
+          <ChevronRightIcon
+            className={cn("size-3.5", row.expanded && "rotate-90", DISCLOSURE_CHEVRON_MOTION_CLASS)}
+          />
         </button>
         {better ? null : timestamp}
       </div>
@@ -3023,11 +3056,13 @@ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "at
         aria-busy={loading}
         className="flex w-full cursor-pointer select-none items-center gap-2 rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:ring-ring/70"
       >
-        {row.expanded ? (
-          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        )}
+        <ChevronRightIcon
+          className={cn(
+            "size-3.5 shrink-0 text-muted-foreground",
+            row.expanded && "rotate-90",
+            DISCLOSURE_CHEVRON_MOTION_CLASS,
+          )}
+        />
         <span className="text-xs font-medium text-foreground/80">
           {row.label}
           {error ? ` · ${error}` : ""}

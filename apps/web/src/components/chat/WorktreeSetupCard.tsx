@@ -12,7 +12,6 @@ import {
   MinusIcon,
   TerminalIcon,
   XIcon,
-  ChevronDownIcon,
   ChevronRightIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -20,6 +19,7 @@ import { useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Spinner } from "~/components/ui/spinner";
 import { MiddleTruncate } from "../ui/middle-truncate";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { cn } from "~/lib/utils";
 import { useNowSecond } from "~/hooks/useNowSecond";
@@ -388,7 +388,10 @@ export function WorktreeSetupCard({
           aria-expanded={detailsOpen}
           onClick={() => setDetailsOpen((open) => !open)}
         >
-          {detailsOpen ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+          <ChevronRightIcon
+            aria-hidden
+            className={cn(DISCLOSURE_CHEVRON_MOTION_CLASS, detailsOpen && "rotate-90")}
+          />
           <T>Details</T>
         </Button>
         {showTerminal ? (

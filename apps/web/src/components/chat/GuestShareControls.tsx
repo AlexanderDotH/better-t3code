@@ -25,6 +25,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { cn } from "~/lib/utils";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { Button } from "../ui/button";
+import { IconSwap } from "../ui/icon-swap";
 import {
   Dialog,
   DialogDescription,
@@ -138,7 +139,9 @@ function GuestShareDialog({
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button size="sm" variant="outline" onClick={() => copyToClipboard(state.url)}>
-                {isCopied ? <CheckIcon /> : <CopyIcon />}
+                <IconSwap swapKey={isCopied ? "check" : "copy"}>
+                  {isCopied ? <CheckIcon /> : <CopyIcon />}
+                </IconSwap>
                 {isCopied ? gt`Copied` : gt({ context: "verb, copy the link" })`Copy`}
               </Button>
             </div>
@@ -271,12 +274,12 @@ export function GuestPendingMessages({
   );
   if (share === null || pending.length === 0) return null;
   const guestName = share.guestName ?? gt`Guest`;
-  const openImage = (attachment: ChatAttachment) => {
+  const openImage = (attachment: ChatAttachment, sourceElement?: HTMLElement) => {
     const preview = buildExpandedImagePreview(
       images.map((image) => ({ ...image, previewUrl: imageUrlById.get(image.id) ?? "" })),
       attachment.id,
     );
-    if (preview) onImageExpand(preview);
+    if (preview) onImageExpand({ ...preview, sourceElement });
   };
 
   const resolve = async (guestMessageId: GuestMessageId, decision: "send" | "dismiss") => {

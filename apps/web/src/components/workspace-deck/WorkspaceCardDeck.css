@@ -39,10 +39,13 @@
   pointer-events: none;
 }
 
+/* Opacity hides the whole card at once; a control with `transition: all` keeps its own
+   visibility for the length of that transition. */
 .workspace-card-deck__card:not([data-card-position="active"]) {
   position: absolute;
   inset-block-start: 0;
   inset-inline: 0;
+  opacity: 0;
 }
 
 .workspace-card-deck__viewport[data-height-ready="true"] .workspace-card-deck__card {
@@ -185,9 +188,21 @@
   opacity: 0;
 }
 
+/* ChatView's scroll-to-end pill rests on the previous peek when nothing sits above the deck, so
+   it tucks with the same offset and timing. */
+[data-scroll-to-end-anchor] {
+  transition: transform 200ms ease-out;
+}
+
+[data-chat-composer-stack]:has(.workspace-card-deck [data-chat-composer-resting="true"])
+  > [data-scroll-to-end-anchor="peek"] {
+  transform: translate3d(0, 1.5rem, 0);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .workspace-card-deck__peek,
-  .workspace-card-deck__peek-content {
+  .workspace-card-deck__peek-content,
+  [data-scroll-to-end-anchor] {
     transition: none;
   }
 }
@@ -264,9 +279,17 @@
   pointer-events: none;
 }
 
+/* No z-index of its own: the frames inside sort against the card's content, in front or behind. */
+@utility workspace-card-deck__morph-front {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .workspace-card-deck__morph-proxy {
   position: absolute;
   box-sizing: border-box;
+  overflow: clip;
   border: 1px solid;
   will-change: left, top, width, height, border-radius;
   pointer-events: none;
@@ -303,10 +326,6 @@
 .workspace-card-deck[data-deck-motion="morph"]
   .workspace-card-deck__card[data-transition-role="outgoing"] {
   z-index: 3;
-}
-
-.workspace-card-deck [data-deck-morph-back-peek="true"] {
-  will-change: opacity;
 }
 
 .workspace-card-deck [data-deck-morph-surface="true"] {

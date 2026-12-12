@@ -98,6 +98,15 @@ describe("GitLab remotes", () => {
       "https://gitlab.example.com",
     );
   });
+
+  it("recognizes a self-managed host with gitlab in a hyphenated label", () => {
+    expect(recognize("https://team-gitlab.example.test/group/repo.git")).toEqual({
+      kind: "gitlab",
+      name: "GitLab Self-Hosted",
+      baseUrl: "https://team-gitlab.example.test",
+    });
+    expect(recognize("https://notgitlab.example.test/group/repo.git")).toBeNull();
+  });
 });
 
 describe("GitLab repository keys", () => {

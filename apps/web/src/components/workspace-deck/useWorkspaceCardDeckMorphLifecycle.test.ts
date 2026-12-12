@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 vi.mock("./workspaceCardDeck.morph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./workspaceCardDeck.morph")>()),
   captureWorkspaceDeckSurface: vi.fn(),
-  createWorkspaceDeckMorphProxy: vi.fn(),
+  createWorkspaceDeckGhost: vi.fn(() => ({}) as HTMLElement),
+  createWorkspaceDeckMotionProxy: vi.fn(),
   markWorkspaceDeckMorphSurface: vi.fn(() => vi.fn()),
 }));
 
 import {
   captureWorkspaceDeckSurface,
-  createWorkspaceDeckMorphProxy,
+  createWorkspaceDeckMotionProxy,
 } from "./workspaceCardDeck.morph";
 import { useWorkspaceCardDeckMorphLifecycle } from "./useWorkspaceCardDeckMorphLifecycle";
 
@@ -38,15 +39,17 @@ describe("workspace deck morph lifecycle", () => {
         boxShadow: "none",
       },
     });
-    vi.mocked(createWorkspaceDeckMorphProxy).mockImplementation(() => ({
-      element: { remove: vi.fn() } as unknown as HTMLDivElement,
-      geometryAnimation: {
+    vi.mocked(createWorkspaceDeckMotionProxy).mockImplementation(() => {
+      const travel = {
         cancel: vi.fn(),
         finished: new Promise<Animation>(() => {}),
-      } as unknown as Animation,
-      appearanceAnimation: null,
-      cornerAnimation: null,
-    }));
+      } as unknown as Animation;
+      return {
+        animations: [travel],
+        element: { remove: vi.fn() } as unknown as HTMLDivElement,
+        travel,
+      };
+    });
   });
 
   afterEach(() => {
@@ -56,7 +59,10 @@ describe("workspace deck morph lifecycle", () => {
   });
 
   it("keeps running animations across renders, replaces them for a new selection, and settles reduced motion", () => {
-    const surface = { querySelector: () => null } as unknown as HTMLElement;
+    const surface = {
+      animate: vi.fn(() => ({ cancel: vi.fn() })),
+      querySelector: () => null,
+    } as unknown as HTMLElement;
     const intrinsic = {
       animate: vi.fn(),
       querySelector: (selector: string) => (selector.includes("compact-surface") ? surface : null),
@@ -75,6 +81,7 @@ describe("workspace deck morph lifecycle", () => {
         ]),
       },
       measurements: { chat: 180 },
+      motionStyle: "ride",
       onExpandedCardCollapseComplete: undefined,
       prefersReducedMotion: false,
       resetKey: "thread",
@@ -85,6 +92,8 @@ describe("workspace deck morph lifecycle", () => {
       const next = useWorkspaceCardDeckMorphLifecycle(value);
       next.registerMorphHost("chat", intrinsic);
       next.registerMorphHost("git", intrinsic);
+      next.registerMorphFront("chat", intrinsic);
+      next.registerMorphFront("git", intrinsic);
       const peekSlot = { querySelector: () => surface } as unknown as HTMLDivElement;
       next.registerPeekSlot("chat", peekSlot);
       next.registerPeekSlot("git", peekSlot);
@@ -117,12 +126,12 @@ describe("workspace deck morph lifecycle", () => {
     lifecycle = render(git);
     const firstMorph = lifecycle.activeMorphRef.current;
     expect(firstMorph).not.toBeNull();
-    expect(createWorkspaceDeckMorphProxy).toHaveBeenCalledTimes(2);
+    expect(createWorkspaceDeckMotionProxy).toHaveBeenCalledTimes(2);
 
     // Fresh descriptor and measurement objects are normal during streaming.
     lifecycle = render({ ...git, cardIds: ["chat", "git"], measurements: { chat: 200 } });
     expect(lifecycle.activeMorphRef.current).toBe(firstMorph);
-    expect(createWorkspaceDeckMorphProxy).toHaveBeenCalledTimes(2);
+    expect(createWorkspaceDeckMotionProxy).toHaveBeenCalledTimes(2);
     expect(firstMorph?.animations[0]?.cancel).not.toHaveBeenCalled();
 
     lifecycle.pendingMorphCaptureRef.current = lifecycle.captureMorphRequest({
@@ -134,14 +143,14 @@ describe("workspace deck morph lifecycle", () => {
     render();
     lifecycle = render();
     expect(lifecycle.activeMorphRef.current?.token).not.toBe(firstMorph?.token);
-    expect(createWorkspaceDeckMorphProxy).toHaveBeenCalledTimes(4);
+    expect(createWorkspaceDeckMotionProxy).toHaveBeenCalledTimes(4);
     expect(firstMorph?.animations[0]?.cancel).toHaveBeenCalledOnce();
 
     const secondMorph = lifecycle.activeMorphRef.current;
     lifecycle = render({ prefersReducedMotion: true });
     expect(lifecycle.activeMorphRef.current).toBeNull();
     expect(secondMorph?.animations[0]?.cancel).toHaveBeenCalledOnce();
-    expect(createWorkspaceDeckMorphProxy).toHaveBeenCalledTimes(4);
+    expect(createWorkspaceDeckMotionProxy).toHaveBeenCalledTimes(4);
     expect(input.focusDestination).toHaveBeenLastCalledWith("chat");
   });
 });

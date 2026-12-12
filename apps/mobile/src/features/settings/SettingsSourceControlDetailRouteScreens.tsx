@@ -148,6 +148,18 @@ export function SettingsSourceControlProviderRouteScreen({
           ) : null}
           {kind === "gitlab" && !credentials && !definition.settings ? (
             <SettingsSection>
+              {item?.auth.accounts
+                ?.filter((entry) => entry.authenticated)
+                .map((entry) => (
+                  <Text
+                    key={`${entry.host}\n${entry.account}`}
+                    selectable
+                    className="px-4 pt-3 text-sm text-foreground"
+                  >
+                    {entry.host}
+                    <Text className="text-foreground-muted"> · {entry.account}</Text>
+                  </Text>
+                ))}
               <Text className="p-4 text-sm text-foreground-muted">
                 {translator.message("mobile.access.gitlabHostOnly")}
               </Text>

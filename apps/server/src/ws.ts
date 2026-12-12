@@ -259,6 +259,9 @@ import {
 } from "./orchestration-v2/WireProjection.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
+import * as AgentApps from "./agentApps/AgentApps.ts";
+import * as AgentAppThreads from "./agentApps/AgentAppThreads.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
@@ -2093,6 +2096,9 @@ export const layerWsRpc = (
       const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
       const eventLoopMonitor = yield* EventLoopMonitor.EventLoopMonitor;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
+      const threadAiSearch = yield* ThreadAiSearch.ThreadAiSearch;
+      const agentApps = yield* AgentApps.AgentApps;
+      const agentAppThreads = yield* AgentAppThreads.makeAgentAppThreads;
 
       const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
@@ -3122,6 +3128,30 @@ export const layerWsRpc = (
               serverSettings.streamChanges.pipe(Stream.map(() => undefined)),
             ).pipe(Stream.mapEffect(() => backgroundPolicy.snapshot)),
           ),
+        [WS_METHODS.agentAppsSubscribe]: (_input) => agentApps.changes,
+        [WS_METHODS.agentAppsGet]: (input) => agentApps.get(input.id),
+        [WS_METHODS.agentAppsSave]: (input) => agentApps.save(input),
+        [WS_METHODS.agentAppsDelete]: (input) => agentApps.delete(input.id),
+        [WS_METHODS.agentAppsSetCredential]: (input) => agentApps.setCredential(input),
+        [WS_METHODS.agentAppsClearCredential]: (input) => agentApps.clearCredential(input),
+        [WS_METHODS.agentAppsListFiles]: (input) =>
+          agentApps.listFiles(input.id).pipe(Effect.map((files) => ({ files }))),
+        [WS_METHODS.agentAppsUploadFile]: (input) => agentApps.uploadFile(input),
+        [WS_METHODS.agentAppsReadFileText]: (input) => agentApps.readFileText(input),
+        [WS_METHODS.agentAppsDeleteFile]: (input) => agentApps.deleteFile(input),
+        [WS_METHODS.agentAppsRequest]: (input) => agentApps.request(input),
+        [WS_METHODS.agentAppsPrepareUpload]: (input) => agentApps.prepareUpload(input),
+        [WS_METHODS.agentAppsPrepareDownload]: (input) => agentApps.prepareDownload(input),
+        [WS_METHODS.agentAppsSetPreferences]: (input) => agentApps.setPreferences(input),
+        [WS_METHODS.agentAppsCancelAgent]: (input) => agentApps.cancelAgent(input),
+        [WS_METHODS.agentAppsStartAgent]: (input) =>
+          agentApps
+            .startAgent(input)
+            .pipe(Effect.provideService(AgentAppThreads.AgentAppThreads, agentAppThreads)),
+        [WS_METHODS.agentAppsAgentStatus]: (input) =>
+          agentApps
+            .agentStatus(input)
+            .pipe(Effect.provideService(AgentAppThreads.AgentAppThreads, agentAppThreads)),
         [WS_METHODS.vaultSubscribeStatus]: (_input) => onePasswordVault.status,
         [WS_METHODS.vaultSearch]: (input) => onePasswordVault.search(input),
         [WS_METHODS.vaultReadItem]: (input) => onePasswordVault.readItem(input),
@@ -3269,6 +3299,8 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.aiSearchThreads]: (input) =>
+          threadAiSearch.searchStream(input),
         [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (input) =>
           getOrchestrationV2ArchivedShellSnapshot(input).pipe(
             Effect.map((result) =>

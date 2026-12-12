@@ -614,8 +614,9 @@ export const layerWithOptions = (
             const vault =
               settings.onePasswordVault.enabled && settings.onePasswordVault.agentAccess;
             const thread = yield* projectionStore.getThread(threadId);
+            // Plan keeps the user's servers; only Chat, Fetch and read-only Deep Plan runs withhold them.
             const restrictUserMcp =
-              (policy?.interactionMode ?? thread.interactionMode) !== "default" ||
+              (policy?.interactionMode ?? thread.interactionMode) === "chat" ||
               policy?.commandExecutionPolicy === "deny" ||
               thread.fetchWorker !== undefined ||
               thread.deepPlanExecution?.readOnly === true;

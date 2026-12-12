@@ -82,7 +82,12 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-export type SearchOverlayMode = "command" | "files" | "content";
+export type SearchOverlayMode = "command" | "files" | "content" | "threads";
+
+/** Child searches step back to the palette on Escape; the thread search closes instead. */
+export function overlayModeStepsBack(mode: SearchOverlayMode): boolean {
+  return mode === "files" || mode === "content";
+}
 
 export interface WorkspaceFolderPickerTarget {
   readonly thread: ScopedThreadRef;
@@ -860,12 +865,20 @@ export function buildRootGroups(
   input: {
     actionItems: ReadonlyArray<CommandPaletteActionItem | CommandPaletteSubmenuItem>;
     recentThreadItems: ReadonlyArray<CommandPaletteActionItem>;
+    appItems?: ReadonlyArray<CommandPaletteActionItem>;
   },
   resolve: MessageResolver = m,
 ): CommandPaletteGroup[] {
   const groups: CommandPaletteGroup[] = [];
   if (input.actionItems.length > 0) {
     groups.push({ value: "actions", label: resolve(msg("Actions")), items: input.actionItems });
+  }
+  if (input.appItems && input.appItems.length > 0) {
+    groups.push({
+      value: "apps",
+      label: resolve(msg({ context: "saved agent apps" })`Apps`),
+      items: input.appItems,
+    });
   }
   if (input.recentThreadItems.length > 0) {
     groups.push({
@@ -963,6 +976,7 @@ const OVERLAY_MODE_BY_COMMAND = {
   "commandPalette.toggle": "command",
   "filePicker.toggle": "files",
   "projectSearch.toggle": "content",
+  "threadSearch.toggle": "threads",
 } as const satisfies Partial<Record<string, SearchOverlayMode>>;
 
 export function overlayModeForCommand(command: string | null): SearchOverlayMode | null {

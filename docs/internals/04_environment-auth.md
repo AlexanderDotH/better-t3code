@@ -162,3 +162,26 @@ also serves the files that page loads (styles, scripts, images, media, fonts and
 the page's own folder and the folders below it. It serves no hidden file, and no file that a link
 in that folder points to outside it. Because `filesystem:read` is checked only at mint time, an
 issued URL remains valid until it expires even if the session or grant is revoked.
+
+## Agent apps are an egress boundary
+
+An agent app can send HTTP requests only through the server
+([`AgentApps.ts`](../../apps/server/src/agentApps/AgentApps.ts)), and only to the hosts the user
+approved when saving it (or their subdomains; plain HTTP only to a listed loopback host). Each
+redirect hop is checked against the same list, and credentials substituted for one host are never
+sent to another. Credentials live in the server secret store and are substituted into `{{NAME}}`
+placeholders on the server, so the document, the client, and the model never see them: no RPC
+returns a credential value, only whether it is set, and any value that appears in a response is
+redacted before it is returned. Requests are not logged. A response saved with `saveAs` is
+written to the app's files as received, without redaction.
+
+App files move over HTTP rather than the socket: `agentApps.prepareUpload` and
+`agentApps.prepareDownload` mint short-lived URLs signed with the asset key, like attachment
+uploads, so they work over every route a client reaches the environment by. The signature is the
+credential and names one app, one file and one direction; an upload is streamed to a hidden
+temporary file, held to the size it declared and the app's limits, and published only when complete.
+
+An app may start agents only after the user turns on its `agents` approval. Those threads are
+ordinary threads in the app's chosen project, started as the user with the project's default model
+and runtime mode, so they get nothing a thread the user starts would not. An app can read back only
+the threads it started, and is limited in how many run at once and start per hour.

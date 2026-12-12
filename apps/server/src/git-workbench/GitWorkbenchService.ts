@@ -448,6 +448,8 @@ export const make = Effect.gen(function* () {
         );
         const externalRepositoryChanges = vcsStatus.streamStatus({ cwd: workspace.cwd }).pipe(
           Stream.drop(1),
+          // A snapshot reads the whole worktree; status changes during a read collapse into one.
+          Stream.buffer({ capacity: 1, strategy: "sliding" }),
           Stream.mapEffect(() => loadSnapshot(workspace, "subscribe-workbench")),
           Stream.map((next): GitWorkbenchStreamEvent => ({
             _tag: "repositoryUpdated",

@@ -4,6 +4,11 @@ import { ChevronsUpDownIcon, XIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
+import {
+  attachHighlightMarker,
+  MICRO_POPUP_FRAME_MOTION_CLASS,
+  MICRO_POPUP_FRAMED_CONTENT_MOTION_CLASS,
+} from "./popup-motion";
 
 const Autocomplete = AutocompletePrimitive.Root;
 
@@ -103,12 +108,16 @@ function AutocompletePopup({
         <span
           className={cn(
             "relative flex max-h-full min-w-(--anchor-width) max-w-(--available-width) origin-(--transform-origin) rounded-lg border bg-popover not-dark:bg-clip-padding shadow-lg/5 transition-[scale,opacity] before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            MICRO_POPUP_FRAME_MOTION_CLASS,
             className,
           )}
         >
           <AutocompletePrimitive.Popup
             // Electron drag hit-testing ignores z-index; items over a drag region would swallow clicks.
-            className="flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground [-webkit-app-region:no-drag]"
+            className={cn(
+              "flex max-h-[min(var(--available-height),23rem)] flex-1 flex-col text-foreground [-webkit-app-region:no-drag]",
+              MICRO_POPUP_FRAMED_CONTENT_MOTION_CLASS,
+            )}
             data-slot="autocomplete-popup"
             {...props}
           >
@@ -208,7 +217,11 @@ function AutocompleteList({
       scrollFade
     >
       <AutocompletePrimitive.List
-        className={cn("not-empty:scroll-py-1 not-empty:p-1", className)}
+        ref={attachHighlightMarker}
+        className={cn(
+          "not-empty:scroll-py-1 not-empty:p-1 micro:relative micro:isolate",
+          className,
+        )}
         data-slot="autocomplete-list"
         {...props}
       />

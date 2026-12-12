@@ -130,6 +130,7 @@ import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
+import { observeActiveMarker } from "~/microMotionMarkers";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -147,7 +148,6 @@ export interface RightPanelTabsProps {
   getShortcutContext: () => ShortcutMatchContext;
   widthStorageKey?: string;
   defaultWidth?: number;
-  windowExpansionRevealDirection?: "left" | "right" | undefined;
   inlineSize?: PreviewPanelInlineSize;
   layoutControls?: ReactNode;
   selectionScope?: string | null;
@@ -280,6 +280,10 @@ type TabContextMenuAction =
 
 const TAB_SCROLL_EDGE_TOLERANCE = 1;
 const TAB_DRAG_MODIFIERS = [restrictToHorizontalAxis, restrictToFirstScrollableAncestor];
+
+function isActiveTabValue(value: string | null): boolean {
+  return value === "true";
+}
 
 function tabScrollViewport(root: HTMLDivElement | null): HTMLDivElement | null {
   return root?.querySelector<HTMLDivElement>('[data-slot="scroll-area-viewport"]') ?? null;
@@ -1725,10 +1729,12 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     viewport.addEventListener("scroll", update, { passive: true });
     viewport.addEventListener("wheel", handleWheel, { passive: false });
     update();
+    const stopActiveMarker = observeActiveMarker(list, "data-active-tab", isActiveTabValue);
 
     return () => {
       tabListRef.current = null;
       stopObserving();
+      stopActiveMarker();
       viewport.removeEventListener("scroll", update);
       viewport.removeEventListener("wheel", handleWheel);
     };
@@ -1759,7 +1765,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       {...(props.widthStorageKey !== undefined ? { widthStorageKey: props.widthStorageKey } : {})}
       {...(props.defaultWidth !== undefined ? { defaultWidth: props.defaultWidth } : {})}
       {...(props.inlineSize ? { inlineSize: props.inlineSize } : {})}
-      windowExpansionRevealDirection={props.windowExpansionRevealDirection}
       onMouseDown={preventThumbButtonFocus}
       onMouseUp={(event) =>
         takeThumbButtonNavigation(

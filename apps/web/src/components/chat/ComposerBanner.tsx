@@ -5,6 +5,7 @@ import { createContext, useContext, type ComponentProps, type ReactNode } from "
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
 import { ScrollArea } from "../ui/scroll-area";
 
 export type ComposerBannerVariant =
@@ -329,7 +330,9 @@ function ToggleIcon({ expanded }: { expanded: boolean }) {
       tabIndex={-1}
       className="pointer-events-none"
     >
-      <ChevronDownIcon className={cn("size-3.5", !expanded && "rotate-180")} />
+      <ChevronDownIcon
+        className={cn("size-3.5", DISCLOSURE_CHEVRON_MOTION_CLASS, !expanded && "rotate-180")}
+      />
     </Button>
   );
 }

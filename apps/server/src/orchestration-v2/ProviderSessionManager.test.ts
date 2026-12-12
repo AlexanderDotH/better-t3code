@@ -2976,10 +2976,10 @@ it.effect("ProviderSessionManagerV2 honors a project browser-access opt-out", ()
 it.effect.each([
   { label: "Build", policy: {}, expectExternal: true },
   { label: "Chat", policy: { interactionMode: "chat" }, expectExternal: false },
-  { label: "Plan", policy: { interactionMode: "plan" }, expectExternal: false },
+  { label: "Plan", policy: { interactionMode: "plan" }, expectExternal: true },
   { label: "Fetch", policy: { commandExecutionPolicy: "deny" }, expectExternal: false },
 ] as const)(
-  "ProviderSessionManagerV2 resolves available external MCP servers only in Build ($label)",
+  "ProviderSessionManagerV2 withholds external MCP servers only from Chat and Fetch ($label)",
   ({ policy, expectExternal }) =>
     Effect.gen(function* () {
       const captured = yield* runBrowserAccessScenario({

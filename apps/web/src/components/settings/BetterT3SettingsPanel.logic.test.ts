@@ -12,6 +12,7 @@ import {
   buildBetterT3ControlStates,
   buildBetterT3SwitchSettingsPatch,
   buildBetterT3SwitchStates,
+  findBetterT3BlockingSwitch,
   partitionBetterT3ProviderRows,
   resolveSelectedBetterT3EnvironmentId,
   updateBetterT3FeatureFlag,
@@ -64,6 +65,32 @@ describe("buildBetterT3SwitchStates", () => {
       enabled: true,
       availability: "blocked",
     });
+  });
+});
+
+describe("findBetterT3BlockingSwitch", () => {
+  it("names the switch that unblocks a control, following a blocked parent to its cause", () => {
+    const blockingSwitch = (flags: Partial<Record<BetterT3SwitchFeatureId, boolean>>) => {
+      const features = buildBetterT3ControlStates({
+        registry: BETTER_T3_FEATURE_REGISTRY,
+        device: { version: 1, initialization: "clean-install", flags },
+        environment: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+        surface: "web",
+        capabilities: {},
+      });
+      const style = features.find((entry) => entry.descriptor.id === "chat.cardSwitchStyle")!;
+      return findBetterT3BlockingSwitch(style, features)?.descriptor.id ?? null;
+    };
+
+    expect(blockingSwitch({ "chat.workspaceCardDeck": false, "chat.cardMorphing": true })).toBe(
+      "chat.workspaceCardDeck",
+    );
+    expect(blockingSwitch({ "chat.workspaceCardDeck": true, "chat.cardMorphing": false })).toBe(
+      "chat.cardMorphing",
+    );
+    expect(
+      blockingSwitch({ "chat.workspaceCardDeck": true, "chat.cardMorphing": true }),
+    ).toBeNull();
   });
 });
 
@@ -170,7 +197,7 @@ describe("buildBetterT3ControlStates", () => {
     expect(controls.find((entry) => entry.descriptor.id === "agent.planMode")).toMatchObject({
       availability: { state: "available" },
     });
-    expect(controls.find((entry) => entry.descriptor.id === "agent.deepThinking")).toMatchObject({
+    expect(controls.find((entry) => entry.descriptor.id === "voice.assemblyAi")).toMatchObject({
       availability: { state: "unavailable" },
     });
   });

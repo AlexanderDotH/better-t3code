@@ -660,16 +660,6 @@ export const settingsConnectionsInterfaceCatalog = defineLocalizedInterfaceCatal
     "Chatquellen für {{environment}} aktualisieren",
     "Actualiser les sources de discussion pour {{environment}}",
   ],
-  "settings.harness.title": [
-    "Sync provider chat history",
-    "Anbieter-Chatverlauf synchronisieren",
-    "Synchroniser l’historique des discussions",
-  ],
-  "settings.harness.description": [
-    "Review Codex, Claude Code, OpenCode, and other harness sessions before adding or updating T3 Code chats. Nothing syncs until you choose Sync selected.",
-    "Prüfe Sitzungen von Codex, Claude Code, OpenCode und anderen Harnesses, bevor T3-Code-Chats hinzugefügt oder aktualisiert werden. Erst Auswahl synchronisieren startet die Synchronisierung.",
-    "Examinez les sessions Codex, Claude Code, OpenCode et autres avant d’ajouter ou mettre à jour les discussions T3 Code. Rien n’est synchronisé avant de choisir Synchroniser la sélection.",
-  ],
 });
 
 export type SettingsConnectionsInterfaceMessageKey =

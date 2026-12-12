@@ -4,6 +4,7 @@ import { isCodexCompactionConflictMessage } from "@t3tools/shared/codexContext";
 import { providerResponseMetrics } from "../../provider/ResponseMetrics.ts";
 import { McpRuntimeRegistry } from "../../mcp/McpRuntimeRegistry.ts";
 import { makeCodexMcpRuntimeV2 } from "../../provider/CodexMcpRuntimeV2.ts";
+import { codexMcpStartupNeedsSignIn } from "../../provider/CodexMcpRuntimeView.ts";
 import { RuntimeSessionId } from "@t3tools/contracts";
 import * as ResourceProtection from "../../resourceProtection/SubagentResourceGovernor.ts";
 import {
@@ -1121,14 +1122,6 @@ interface CodexMcpStartupFailure {
   readonly message: string;
   readonly signIn: boolean;
 }
-
-/** Codex names an expired sign-in, but a missing one only in text that says to run `codex mcp login`. */
-const codexMcpStartupNeedsSignIn = (payload: {
-  readonly failureReason?: string | null;
-  readonly error?: string | null;
-}) =>
-  payload.failureReason === "reauthenticationRequired" ||
-  (payload.error ?? "").includes("mcp login");
 
 /** A sign-in Codex started, waiting for its callback page on this machine to be opened. */
 interface CodexMcpSignIn {

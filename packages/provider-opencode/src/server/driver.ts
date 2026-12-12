@@ -289,6 +289,16 @@ function selectOpenCodeRuntimeTextGeneration(
         v1: v1.planFetchExploration(input),
         v2: v2.planFetchExploration(input),
       }),
+    planThreadSearch: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.planThreadSearch(input),
+        v2: v2.planThreadSearch(input),
+      }),
+    rankThreadSearch: (input) =>
+      byOpenCodeRuntime(resolve, {
+        v1: v1.rankThreadSearch(input),
+        v2: v2.rankThreadSearch(input),
+      }),
     generateCommitMessage: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.generateCommitMessage(input),

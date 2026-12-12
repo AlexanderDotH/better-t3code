@@ -63,6 +63,7 @@ function Chat({
 }) {
   const current = useComposerUsageLimits({
     instanceId: selected.instanceId,
+    model: null,
     providers: [selected],
     sources: [],
     available,

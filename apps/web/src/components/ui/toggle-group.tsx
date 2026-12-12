@@ -4,12 +4,22 @@ import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
 import { cn } from "~/lib/utils";
+import { observeActiveMarker } from "~/microMotionMarkers";
 import { Toggle as ToggleComponent, type toggleVariants } from "~/components/ui/toggle";
 
 const ToggleGroupContext = React.createContext<VariantProps<typeof toggleVariants>>({
   size: "default",
   variant: "default",
 });
+
+function isPressedValue(value: string | null): boolean {
+  return value !== null;
+}
+
+function attachPressedMarker(element: HTMLDivElement | null) {
+  if (!element) return;
+  return observeActiveMarker(element, "data-pressed", isPressedValue);
+}
 
 function ToggleGroup({
   className,
@@ -43,6 +53,10 @@ function ToggleGroup({
       data-variant={variant}
       orientation={orientation}
       {...props}
+      ref={
+        props.ref ??
+        (variant === "segmented" || variant === "default" ? attachPressedMarker : undefined)
+      }
     >
       <ToggleGroupContext value={value}>{children}</ToggleGroupContext>
     </ToggleGroupPrimitive>

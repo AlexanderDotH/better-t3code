@@ -49,6 +49,8 @@ export const ZoomableImageNaturalSize = createContext({ width: 0, height: 0 });
 
 export interface ZoomableImageHandle {
   pan: (key: string) => boolean;
+  /** The fitted frame, while the image is shown at fit (not zoomed). */
+  fittedViewport: () => HTMLDivElement | null;
 }
 
 export function ZoomableImage({
@@ -57,6 +59,8 @@ export function ZoomableImage({
   mimeType,
   onError,
   overlay,
+  onFitted,
+  concealment,
   ref,
 }: {
   src: string;
@@ -65,6 +69,10 @@ export function ZoomableImage({
   onError: () => void;
   /** Covers the image at its fitted size; zoom and pan are off while it is shown. */
   overlay?: ReactNode;
+  /** Runs once the frame has its fitted size, before that size paints. */
+  onFitted?: ((viewport: HTMLDivElement) => void) | undefined;
+  /** "hidden" keeps the frame invisible; "reveal" fades it in when the concealment ends. */
+  concealment?: "hidden" | "reveal" | undefined;
   ref?: Ref<ZoomableImageHandle>;
 }) {
   const gt = useGT();
@@ -133,6 +141,7 @@ export function ZoomableImage({
         }
         return true;
       },
+      fittedViewport: () => (zoom === 1 ? viewportRef.current : null),
     }),
     [zoom],
   );
@@ -185,7 +194,11 @@ export function ZoomableImage({
         aria-label={gt`${{ name }}, zoomable image`}
         aria-description={gt`Click to zoom in or return to fit. Pinch or Ctrl+scroll to zoom, scroll or drag to pan. Use Enter to toggle zoom, plus or minus to zoom, and 0 to fit.`}
         tabIndex={0}
-        className="max-w-[var(--media-width)] overflow-auto overscroll-contain rounded-lg bg-background shadow-2xl ring-1 ring-border/70 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className={cn(
+          "max-w-[var(--media-width)] overflow-auto overscroll-contain rounded-lg bg-background shadow-2xl ring-1 ring-border/70 outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring",
+          concealment === "hidden" && "opacity-0",
+          concealment === "reveal" && "transition-opacity duration-150 ease-out",
+        )}
         style={{
           width: width || undefined,
           height: height || undefined,
@@ -268,10 +281,16 @@ export function ZoomableImage({
             naturalSize.width ? { width, height } : { maxWidth: "var(--media-width)", maxHeight }
           }
           onLoad={(event) => {
-            setNaturalSize({
+            const loaded = {
               width: event.currentTarget.naturalWidth,
               height: event.currentTarget.naturalHeight,
-            });
+            };
+            if (!onFitted) {
+              setNaturalSize(loaded);
+              return;
+            }
+            flushSync(() => setNaturalSize(loaded));
+            if (viewportRef.current) onFitted(viewportRef.current);
           }}
           onError={onError}
         />

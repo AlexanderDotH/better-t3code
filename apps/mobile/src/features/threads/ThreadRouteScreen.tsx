@@ -110,8 +110,6 @@ import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
 import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
-import { useMobileGitWorkbenchAvailability } from "../../state/use-git-workbench-availability";
-import { mobileGitWorkbenchCanActivate } from "../../state/git-workbench-availability";
 import { mobileKnowledgeGraphThreadEntryTarget } from "../knowledge-graph/mobile-knowledge-graph";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
@@ -781,12 +779,6 @@ function ThreadRouteContent(
     startSideChat,
     workspaceMissing: missingWorkspace !== null,
   });
-  const gitWorkbenchEnabled = mobileGitWorkbenchCanActivate(
-    useMobileGitWorkbenchAvailability({
-      environmentId: selectedThread?.environmentId ?? null,
-      threadId: selectedThread?.id ?? null,
-    }),
-  );
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
   const requests = useSelectedThreadRequests();
@@ -927,7 +919,6 @@ function ThreadRouteContent(
         : chosenInspectorMode === null || chosenInspectorMode === "route"
           ? "route"
           : chosenInspectorMode;
-    if (mode === "git" && !gitWorkbenchEnabled) return selectedThreadCwd ? "files" : null;
     return mode === "files" && selectedThreadCwd === null ? null : mode;
   })();
   const revealPreview = useEffectEvent(() => showInspector());
@@ -981,7 +972,7 @@ function ThreadRouteContent(
         ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
         : null;
   const gitStatus = useEnvironmentQuery(
-    gitWorkbenchEnabled && selectedThread !== null && selectedThreadCwd !== null
+    selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
           environmentId: selectedThread.environmentId,
           input: { cwd: selectedThreadCwd },

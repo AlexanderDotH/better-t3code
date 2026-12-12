@@ -7,6 +7,7 @@ import type * as React from "react";
 
 import { cn } from "~/lib/utils";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
+import { attachHighlightMarker, MICRO_POPUP_MOTION_CLASS } from "./popup-motion";
 
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectPrimitive.Root.Props<Value, Multiple>,
@@ -174,7 +175,10 @@ function SelectPopup({
       >
         <SelectPrimitive.Popup
           // Electron drag hit-testing ignores z-index; items over a drag region would swallow clicks.
-          className="origin-(--transform-origin) rounded-lg text-foreground outline-none [-webkit-app-region:no-drag]"
+          className={cn(
+            "origin-(--transform-origin) rounded-lg text-foreground outline-none [-webkit-app-region:no-drag]",
+            MICRO_POPUP_MOTION_CLASS,
+          )}
           data-slot="select-popup"
           {...props}
         >
@@ -191,7 +195,11 @@ function SelectPopup({
             )}
           >
             <SelectPrimitive.List
-              className={cn("max-h-(--available-height) overflow-y-auto p-1", className)}
+              ref={attachHighlightMarker}
+              className={cn(
+                "max-h-(--available-height) overflow-y-auto p-1 micro:relative micro:isolate",
+                className,
+              )}
               data-slot="select-list"
             >
               {children}

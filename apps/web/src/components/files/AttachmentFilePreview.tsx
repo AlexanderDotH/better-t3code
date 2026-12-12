@@ -60,6 +60,7 @@ import {
   selectRenderedContentOnSelectAll,
 } from "./fileSurfaceChrome";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
+import { IconSwap } from "../ui/icon-swap";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 
@@ -572,7 +573,9 @@ export function AttachmentFilePreview(props: {
               );
           }}
         >
-          {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          <IconSwap swapKey={isCopied ? "check" : "copy"}>
+            {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          </IconSwap>
         </FileSurfaceAction>
       ) : null}
       {revealLabel && !embedded ? (

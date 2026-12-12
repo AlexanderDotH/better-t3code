@@ -128,6 +128,11 @@ vi.mock("./useCopyToClipboard", () => ({
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => recordEffect("draft"),
 }));
+vi.mock("./useHiddenProjects", () => ({
+  readThreadHidden: () => false,
+  setThreadsHidden: () => recordEffect("show-thread"),
+  useHideThreads: () => () => recordEffect("hide-thread"),
+}));
 vi.mock("./useSettings", () => ({
   useClientSettings: (select: (settings: unknown) => unknown) =>
     select({

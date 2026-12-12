@@ -309,10 +309,48 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "chat-presentation-motion",
-    title: msg("Better T3 transitions"),
+    title: msg("Message animation"),
     to: "/settings/better-t3",
     targetId: "chat.presentationMotion",
-    searchTerms: ["Better-T3-Übergänge Transitions Better T3 animation motion reduced movement"],
+    searchTerms: [
+      "Nachrichten-Animation Animation des messages Better T3 transitions Better-T3-Übergänge motion fade reduced movement",
+    ],
+  },
+  {
+    id: "chat-micro-animations",
+    title: msg("Micro-animations"),
+    to: "/settings/better-t3",
+    targetId: "chat.microAnimations",
+    searchTerms: [
+      "Mikroanimationen Micro animations motion menus lists tabs icons counters hover reduced movement",
+    ],
+  },
+  {
+    id: "chat-large-transitions",
+    title: msg("Large transitions"),
+    to: "/settings/better-t3",
+    targetId: "chat.largeTransitions",
+    searchTerms: [
+      "Große Übergänge Grandes transitions large motion animation images messages settings theme reveal files reduced movement",
+    ],
+  },
+  {
+    id: "chat-smooth-scrollbar",
+    title: msg("Smooth scrollbar"),
+    to: "/settings/better-t3",
+    targetId: "chat.smoothScrollbar",
+    searchTerms: [
+      "Weiche Scrollleiste Barre de défilement fluide smooth scrollbar scroll thumb glide animation reduced movement",
+    ],
+  },
+  {
+    id: "chat-thread-search-key",
+    title: msg("Thread search key"),
+    to: "/settings/better-t3",
+    targetId: "chat.threadSearchKey",
+    searchTerms: [
+      "Thread-Suche per Tastendruck super key spotlight command control ctrl meta AI search threads shortcut",
+    ],
   },
   {
     id: "chat-visualizations",
@@ -321,6 +359,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "chat.visualizations",
     searchTerms: [
       "Diagramme Datenvisualisierung Lernen Auswertung UML Mermaid PlantUML Graphviz Vega charts learning management",
+    ],
+  },
+  {
+    id: "chat-agent-ui",
+    title: msg("Agent UI"),
+    to: "/settings/better-t3",
+    targetId: "chat.agentUi",
+    searchTerms: [
+      "OpenUI interactive forms tables dashboards apps Formulare Oberfläche generative UI",
     ],
   },
   {
@@ -368,10 +415,9 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "harness-chat-sync",
-    scope: "project-defaults",
     title: msg("Harness chat synchronization"),
-    to: "/settings/projects",
-    targetId: "harness-chat-sync",
+    to: "/settings/better-t3",
+    targetId: "workspace.chatPortability",
     searchTerms: ["Codex Claude Cursor sessions import history sync"],
     environmentOnly: true,
   },
@@ -721,9 +767,17 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "hidden-projects",
     title: msg("Hidden projects"),
-    to: "/settings/general",
+    to: "/settings/better-t3",
     searchTerms: [
       "hide show unhide restore bring back projects sidebar ausgeblendete Projekte einblenden projets masqués",
+    ],
+  },
+  {
+    id: "hidden-chats",
+    title: msg("Hidden chats"),
+    to: "/settings/better-t3",
+    searchTerms: [
+      "hide show unhide restore bring back chats threads conversations sidebar ausgeblendete Chats einblenden discussions masquées",
     ],
   },
   {
@@ -1101,7 +1155,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "composer-layout",
     title: msg("Composer layout"),
-    to: "/settings/chat",
+    to: "/settings/better-t3",
     searchTerms: [
       "classic current legacy composer model picker layout",
       "klassisch aktuell alter Composer Modellauswahl",
@@ -1127,7 +1181,7 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "composer-collapse",
     title: msg("Collapse composer on scroll"),
-    to: "/settings/chat",
+    to: "/settings/better-t3",
     searchTerms: ["composer rest resting scroll wheel conversation timeline shrink minimize"],
   },
   {
@@ -1463,9 +1517,8 @@ export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "cursor-keychain-usage",
     title: msg("Cursor account usage"),
-    to: "/settings/providers",
+    to: "/settings/better-t3",
     searchTerms: [msg("legacy Cursor CLI login macOS Keychain Grok Build account usage limits")],
-    providerSettingsOnly: true,
     cursorKeychainOnly: true,
   },
   {

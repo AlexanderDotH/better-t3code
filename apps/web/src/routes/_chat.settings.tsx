@@ -36,7 +36,7 @@ function RestoreDeviceDefaultsButton({ onRestored }: { onRestored: () => void })
       size="xs"
       variant="ghost"
       disabled={changedSettingLabels.length === 0}
-      onClick={() => void restoreDefaults()}
+      onClick={(event) => void restoreDefaults(event)}
     >
       <RotateCcwIcon className="size-3.5" />
       <span className="max-sm:sr-only">

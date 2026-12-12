@@ -2033,43 +2033,22 @@ describe("OpenRouterSettings", () => {
 describe("AgentEnhancementSettings", () => {
   it("provides conservative backward-compatible defaults", () => {
     expect(DEFAULT_SERVER_SETTINGS.agentEnhancement).toEqual(DEFAULT_AGENT_ENHANCEMENT_SETTINGS);
-    expect(DEFAULT_AGENT_ENHANCEMENT_SETTINGS).toEqual({
-      cavemanMode: "off",
-      defaultReasoningEffort: "medium",
-      deepThinking: {
-        enabled: false,
-        stepCount: 3,
-        refinementPasses: 0,
-        parallelEnabled: false,
-        parallelBatchSize: 3,
-        forceParallelForDurableProviders: false,
-      },
-    });
+    expect(DEFAULT_AGENT_ENHANCEMENT_SETTINGS).toEqual({ defaultReasoningEffort: "medium" });
   });
 
-  it("accepts bounded enhancement patches and rejects invalid deep-thinking values", () => {
-    const patch = decodeServerSettingsPatch({
-      agentEnhancement: {
-        cavemanMode: "lite",
-        defaultReasoningEffort: "xhigh",
-        deepThinking: {
-          enabled: true,
-          stepCount: 8,
-          refinementPasses: 3,
-          parallelEnabled: true,
-          parallelBatchSize: 8,
-          forceParallelForDurableProviders: true,
-        },
-      },
-    });
+  it("ignores retired Deep Thinking and Caveman values from stored settings and older clients", () => {
+    const retired = {
+      cavemanMode: "ultra",
+      defaultReasoningEffort: "xhigh",
+      deepThinking: { enabled: true, stepCount: 1 },
+    };
 
-    expect(patch.agentEnhancement?.cavemanMode).toBe("lite");
-    expect(patch.agentEnhancement?.deepThinking?.stepCount).toBe(8);
-    expect(() =>
-      decodeServerSettingsPatch({
-        agentEnhancement: { deepThinking: { stepCount: 1 } },
-      }),
-    ).toThrow();
+    expect(decodeServerSettingsPatch({ agentEnhancement: retired }).agentEnhancement).toEqual({
+      defaultReasoningEffort: "xhigh",
+    });
+    expect(decodeServerSettings({ agentEnhancement: retired }).agentEnhancement).toEqual({
+      defaultReasoningEffort: "xhigh",
+    });
   });
 });
 

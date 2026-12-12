@@ -41,7 +41,6 @@ import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
-import { HiddenProjectsSettings } from "./HiddenProjectsSettings";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
   canCheckForUpdate,
@@ -97,6 +96,7 @@ import {
   RESET_THREAD_DETAILS_ITEMS,
 } from "../chat/threadDetailsItems";
 import { isMacPlatform } from "../../lib/utils";
+import { centerOfViewport, originOfPointer } from "../../themeReveal";
 import {
   useEnvironmentProviders,
   useEnvironments,
@@ -636,6 +636,12 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.composerRichTextEnabled !== DEFAULT_UNIFIED_SETTINGS.composerRichTextEnabled
       ? [gt`Rich text composer`]
       : []),
+    ...(settings.composerLayout !== DEFAULT_UNIFIED_SETTINGS.composerLayout
+      ? [gt`Composer layout`]
+      : []),
+    ...(settings.composerCollapseOnScroll !== DEFAULT_UNIFIED_SETTINGS.composerCollapseOnScroll
+      ? [gt`Collapse composer on scroll`]
+      : []),
     ...(settings.sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut ? [gt`Send shortcut`] : []),
     ...(settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior
       ? [gt`Follow-up behavior`]
@@ -702,7 +708,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
   ];
 
-  const restoreDefaults = async () => {
+  const restoreDefaults = async (click?: { clientX: number; clientY: number; detail: number }) => {
     if (changedSettingLabels.length === 0) return;
     const api = readLocalApi();
     const confirmed = await (api ?? ensureLocalApi()).dialogs.confirm(
@@ -740,16 +746,17 @@ export function useSettingsRestore(onRestored?: () => void) {
       if (previousHalves?.light) setThemeHalf("light", previousHalves.light);
       if (previousHalves?.dark) setThemeHalf("dark", previousHalves.dark);
     };
-    if (needsThemeReset && !setTheme("system")) {
+    const themeChange = { origin: click ? originOfPointer(click) : centerOfViewport() };
+    if (needsThemeReset && !setTheme("system", themeChange)) {
       notifyThemeRestoreFailure();
       return;
     }
-    if (needsMixReset && !clearThemeHalves()) {
+    if (needsMixReset && !clearThemeHalves(themeChange)) {
       rollbackThemeState();
       notifyThemeRestoreFailure();
       return;
     }
-    if (needsFollowSystemReset && !setFollowSystem(true)) {
+    if (needsFollowSystemReset && !setFollowSystem(true, themeChange)) {
       rollbackThemeState();
       notifyThemeRestoreFailure();
       return;
@@ -1023,7 +1030,6 @@ export function GeneralSettingsPanel() {
             </Select>
           }
         />
-        <HiddenProjectsSettings />
         <SettingsRow
           {...setting("working-shelf")}
           description={

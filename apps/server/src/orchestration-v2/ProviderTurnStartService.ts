@@ -1169,15 +1169,9 @@ export const layer: Layer.Layer<
         ...projection.thread,
         interactionMode: run.interactionMode ?? projection.thread.interactionMode,
       };
-      // A side chat shares its parent's worktree; the turn that gets its context asks before acting.
       const resolvedPolicy = yield* runtimePolicy
         .resolve({
-          thread:
-            projection.thread.lineage.sideChat === true &&
-            (sideChatHandoff !== undefined ||
-              !projection.runs.some((previous) => previous.ordinal < run.ordinal))
-              ? { ...turnThread, runtimeMode: "approval-required" }
-              : turnThread,
+          thread: turnThread,
           modelSelection: effectiveModelSelection,
         })
         .pipe(Effect.result);

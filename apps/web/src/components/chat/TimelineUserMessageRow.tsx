@@ -7,6 +7,7 @@ import { RetryMessageButton } from "./TimelineMessageActions";
 import { ReplyMessageButton } from "./TimelineMessageActions";
 import { ChatSizeMotion } from "./ChatSizeMotion";
 import { MessageImageAttachment } from "./MessageImageAttachment";
+import { flyToRightPanelTab } from "~/lib/rightPanelFlight";
 import { MessageAttachmentFiles } from "./MessageAttachmentFiles";
 import { MessageActionsOverlay } from "./TimelineMessageActions";
 import { TimelineMessageQuote } from "./TimelineMessageQuote";
@@ -46,6 +47,7 @@ import {
   isVideoAttachment,
 } from "../../types";
 import ChatMarkdown from "../ChatMarkdown";
+import { AgentAppAttachedContext } from "../agent-ui/context";
 import {
   ArrowRightIcon,
   CalendarClockIcon,
@@ -176,7 +178,10 @@ function UserFileCard({
           <button
             type="button"
             aria-label={gt`Preview ${{ label }}`}
-            onClick={() => ctx.onFileOpen(file)}
+            onClick={(event) => {
+              ctx.onFileOpen(file);
+              flyToRightPanelTab(event.currentTarget);
+            }}
             className="group/file focus-visible:ring-ring/70 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:outline-none"
           >
             {identity}
@@ -278,7 +283,8 @@ function UserVideoAttachment({
   );
 }
 
-export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+/** The dividers above a user message. They stay outside the reply gesture, which moves the message only. */
+export function UserMessageDividers({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
@@ -288,10 +294,15 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       {modelSwitch ? (
         <ModelSwitchRow environmentId={ctx.activeThreadEnvironmentId} modelSwitch={modelSwitch} />
       ) : null}
-      <ContextChipFileAppearanceContext value="message">
-        <UserMessageContent row={row} />
-      </ContextChipFileAppearanceContext>
     </>
+  );
+}
+
+export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
+  return (
+    <ContextChipFileAppearanceContext value="message">
+      <UserMessageContent row={row} />
+    </ContextChipFileAppearanceContext>
   );
 }
 
@@ -806,9 +817,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           record={record}
           annotationImage={annotationImage}
           attachment={attachment}
-          onExpandImage={(image) => {
+          onExpandImage={(image, sourceElement) => {
             const preview = buildExpandedImagePreview(userImages, image.id, copySnapshot);
-            if (preview) onImageExpand(preview);
+            if (preview) onImageExpand({ ...preview, sourceElement });
           }}
           onOpenFile={onFileOpen}
           onExpandVideo={(file) => {
@@ -882,10 +893,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 type="button"
                 className="block h-full w-full cursor-zoom-in"
                 aria-label={gt`Preview ${{ label: image.name }}`}
-                onClick={() => {
+                onClick={(event) => {
                   const preview = buildExpandedImagePreview(regularImages, image.id, copySnapshot);
                   if (!preview) return;
-                  ctx.onImageExpand(preview);
+                  ctx.onImageExpand({ ...preview, sourceElement: event.currentTarget });
                 }}
               >
                 {/* Isolate the thumbnail raster from nearby activity repaints in Chromium. */}
@@ -1077,9 +1088,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 <MessageImageAttachment
                   key={image.id}
                   image={image}
-                  onOpen={() => {
+                  onOpen={(sourceElement) => {
                     const preview = buildExpandedImagePreview(regularImages, image.id);
-                    if (preview) ctx.onImageExpand(preview);
+                    if (preview) ctx.onImageExpand({ ...preview, sourceElement });
                   }}
                 />
               ))}
@@ -1094,7 +1105,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
               unknownAttachments={unknownAttachments}
               environmentId={ctx.activeThreadEnvironmentId}
               theme={ctx.resolvedTheme}
-              onOpen={ctx.onFileOpen}
+              onOpen={(file, source) => {
+                ctx.onFileOpen(file);
+                if (source) flyToRightPanelTab(source);
+              }}
               onDownload={ctx.onFileDownload}
             />
           ) : null}
@@ -1269,7 +1283,10 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                         <button
                           type="button"
                           aria-label={gt`Preview ${{ label }}`}
-                          onClick={() => ctx.onFileOpen(file)}
+                          onClick={(event) => {
+                            ctx.onFileOpen(file);
+                            flyToRightPanelTab(event.currentTarget);
+                          }}
                           className="focus-visible:ring-ring/70 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-left text-sm hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
                         >
                           {fileIdentity}
@@ -1519,20 +1536,22 @@ const UserMessageBody = memo(function UserMessageBody(props: {
     return null;
   }
   return (
-    <ChatMarkdown
-      text={props.text}
-      streamId={`${ctx.routeThreadKey}:${props.messageId}`}
-      cwd={props.markdownCwd}
-      threadRef={ctx.threadRef ?? undefined}
-      environmentId={ctx.activeThreadEnvironmentId}
-      onVisualizationAction={ctx.onVisualizationAction}
-      skills={props.skills}
-      className="text-message-foreground user-message-markdown"
-      lineBreaks
-      parseRawHtml={false}
-      extensions={USER_MESSAGE_MARKDOWN}
-      renderContextReference={props.renderContextReference}
-      headingLevelOffset={MESSAGE_HEADING_LEVEL}
-    />
+    <AgentAppAttachedContext value={true}>
+      <ChatMarkdown
+        text={props.text}
+        streamId={`${ctx.routeThreadKey}:${props.messageId}`}
+        cwd={props.markdownCwd}
+        threadRef={ctx.threadRef ?? undefined}
+        environmentId={ctx.activeThreadEnvironmentId}
+        onVisualizationAction={ctx.onVisualizationAction}
+        skills={props.skills}
+        className="text-message-foreground user-message-markdown"
+        lineBreaks
+        parseRawHtml={false}
+        extensions={USER_MESSAGE_MARKDOWN}
+        renderContextReference={props.renderContextReference}
+        headingLevelOffset={MESSAGE_HEADING_LEVEL}
+      />
+    </AgentAppAttachedContext>
   );
 });

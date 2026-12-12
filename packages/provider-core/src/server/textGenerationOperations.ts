@@ -20,6 +20,8 @@ import {
   buildPromptImprovementPrompt,
   buildPlanParallelismReviewPrompt,
   buildFetchExplorationPrompt,
+  buildThreadSearchPlanPrompt,
+  buildThreadSearchRankPrompt,
 } from "./textGenerationPrompts.ts";
 import {
   sanitizeCommitSubject,
@@ -63,6 +65,20 @@ export const investigationUnsupported = (operation: Operation, provider: string)
 export type Runner = <S extends Schema.Top>(
   request: Request<S>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
+
+export const agentAppRunner =
+  (run: Runner): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
+  (input) =>
+    run({
+      operation: "runAgentApp",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      prompt:
+        "Return the entire answer as the text field. Preserve the requested format inside that string, including any JSON. Do not wrap JSON in Markdown.\n\n" +
+        input.prompt,
+      outputSchema: Schema.Struct({ text: Schema.String }),
+      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.cwd },
+    }).pipe(Effect.map((result) => result.text));
 
 export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
@@ -121,6 +137,44 @@ export const generatedThreadTitle = (raw: string) => {
       )
     : Effect.succeed(title);
 };
+
+const THREAD_SEARCH_RESPONSE_TIMEOUT = "60 seconds";
+
+/** Runs one JSON request; providers that answer through their own client pass theirs. */
+export type ThreadSearchJsonRunner = <S extends Schema.Top>(request: {
+  readonly operation: "planThreadSearch" | "rankThreadSearch";
+  readonly cwd: string;
+  readonly prompt: string;
+  readonly outputSchema: S;
+  readonly modelSelection: ModelSelection;
+  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
+
+export function threadSearchOperations(name: string, run: ThreadSearchJsonRunner) {
+  const planThreadSearch: NonNullable<ProviderTextGeneration["planThreadSearch"]> = Effect.fn(
+    `${name}.planThreadSearch`,
+  )(function* (input) {
+    return yield* run({
+      operation: "planThreadSearch",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: THREAD_SEARCH_RESPONSE_TIMEOUT,
+      ...buildThreadSearchPlanPrompt(input),
+    });
+  });
+  const rankThreadSearch: NonNullable<ProviderTextGeneration["rankThreadSearch"]> = Effect.fn(
+    `${name}.rankThreadSearch`,
+  )(function* (input) {
+    return yield* run({
+      operation: "rankThreadSearch",
+      cwd: input.cwd,
+      modelSelection: input.modelSelection,
+      responseTimeout: THREAD_SEARCH_RESPONSE_TIMEOUT,
+      ...buildThreadSearchRankPrompt(input),
+    });
+  });
+  return { planThreadSearch, rankThreadSearch };
+}
 
 export function fromRunner(
   name: string,
@@ -312,6 +366,7 @@ export function fromRunner(
       });
     });
   return {
+    ...threadSearchOperations(name, run),
     summarizeContext,
     decideAutoReasoning,
     generateThreadMetadata,

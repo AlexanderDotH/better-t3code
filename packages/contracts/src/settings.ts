@@ -500,6 +500,11 @@ export const ReplyPresentation = Schema.Literals(["inline", "side-chat"]);
 export type ReplyPresentation = typeof ReplyPresentation.Type;
 export const DEFAULT_REPLY_PRESENTATION: ReplyPresentation = "inline";
 
+/** How the workspace card deck animates a card switch when card morphing is on. */
+export const CardSwitchStyle = Schema.Literals(["ride", "stack", "spring", "draw"]);
+export type CardSwitchStyle = typeof CardSwitchStyle.Type;
+const DEFAULT_CARD_SWITCH_STYLE: CardSwitchStyle = "ride";
+
 const ComposerLayout = Schema.Literals(["current", "classic"]);
 
 export const UsagePacingWorkdayHours = Schema.Literals([8, 24]);
@@ -583,6 +588,12 @@ export const ClientSettingsSchema = Schema.Struct({
   replyPresentation: ReplyPresentation.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_REPLY_PRESENTATION)),
   ),
+  cardSwitchStyle: CardSwitchStyle.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CARD_SWITCH_STYLE)),
+  ),
+  microAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  largeTransitions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  smoothScrollbar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerUsageLimitsVisible: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -801,6 +812,10 @@ export const ClientSettingsSchema = Schema.Struct({
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   // Scoped project ids (`environmentId:projectId`), so a folder added again later is not hidden.
   sidebarHiddenProjects: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  // Scoped thread keys (`environmentId:threadId`) left out of this device's sidebar.
+  sidebarHiddenThreads: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
@@ -1689,68 +1704,10 @@ export const ObservabilitySettings = Schema.Struct({
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
-export const CavemanMode = Schema.Literals(["off", "lite", "full", "ultra"]);
-export type CavemanMode = typeof CavemanMode.Type;
-const DEFAULT_CAVEMAN_MODE: CavemanMode = "off";
-
-const DEEP_THINKING_STEP_COUNT_MIN = 2;
-const DEEP_THINKING_STEP_COUNT_MAX = 8;
-const DEFAULT_DEEP_THINKING_STEP_COUNT = 3;
-const DEEP_THINKING_REFINEMENT_PASSES_MIN = 0;
-const DEEP_THINKING_REFINEMENT_PASSES_MAX = 3;
-const DEFAULT_DEEP_THINKING_REFINEMENT_PASSES = 0;
-const DEEP_THINKING_PARALLEL_BATCH_SIZE_MIN = 1;
-const DEEP_THINKING_PARALLEL_BATCH_SIZE_MAX = 8;
-const DEFAULT_DEEP_THINKING_PARALLEL_BATCH_SIZE = 3;
-
-export const DeepThinkingStepCount = Schema.Int.check(
-  Schema.isBetween({
-    minimum: DEEP_THINKING_STEP_COUNT_MIN,
-    maximum: DEEP_THINKING_STEP_COUNT_MAX,
-  }),
-);
-export type DeepThinkingStepCount = typeof DeepThinkingStepCount.Type;
-
-export const DeepThinkingRefinementPasses = Schema.Int.check(
-  Schema.isBetween({
-    minimum: DEEP_THINKING_REFINEMENT_PASSES_MIN,
-    maximum: DEEP_THINKING_REFINEMENT_PASSES_MAX,
-  }),
-);
-export type DeepThinkingRefinementPasses = typeof DeepThinkingRefinementPasses.Type;
-
-export const DeepThinkingParallelBatchSize = Schema.Int.check(
-  Schema.isBetween({
-    minimum: DEEP_THINKING_PARALLEL_BATCH_SIZE_MIN,
-    maximum: DEEP_THINKING_PARALLEL_BATCH_SIZE_MAX,
-  }),
-);
-export type DeepThinkingParallelBatchSize = typeof DeepThinkingParallelBatchSize.Type;
-
-export const DeepThinkingSettings = Schema.Struct({
-  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  stepCount: DeepThinkingStepCount.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DEEP_THINKING_STEP_COUNT)),
-  ),
-  refinementPasses: DeepThinkingRefinementPasses.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DEEP_THINKING_REFINEMENT_PASSES)),
-  ),
-  parallelEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  parallelBatchSize: DeepThinkingParallelBatchSize.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_DEEP_THINKING_PARALLEL_BATCH_SIZE)),
-  ),
-  forceParallelForDurableProviders: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-});
-export type DeepThinkingSettings = typeof DeepThinkingSettings.Type;
-
 export const AgentEnhancementSettings = Schema.Struct({
-  cavemanMode: CavemanMode.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_CAVEMAN_MODE))),
   defaultReasoningEffort: AgentReasoningEffort.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_REASONING_EFFORT)),
   ),
-  deepThinking: DeepThinkingSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 });
 export type AgentEnhancementSettings = typeof AgentEnhancementSettings.Type;
 
@@ -3063,19 +3020,8 @@ const OpenCodeSettingsPatch = Schema.Struct({
   customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
 });
 
-const DeepThinkingSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  stepCount: Schema.optionalKey(DeepThinkingStepCount),
-  refinementPasses: Schema.optionalKey(DeepThinkingRefinementPasses),
-  parallelEnabled: Schema.optionalKey(Schema.Boolean),
-  parallelBatchSize: Schema.optionalKey(DeepThinkingParallelBatchSize),
-  forceParallelForDurableProviders: Schema.optionalKey(Schema.Boolean),
-});
-
 const AgentEnhancementSettingsPatch = Schema.Struct({
-  cavemanMode: Schema.optionalKey(CavemanMode),
   defaultReasoningEffort: Schema.optionalKey(AgentReasoningEffort),
-  deepThinking: Schema.optionalKey(DeepThinkingSettingsPatch),
 });
 
 const SecretSettingValuePatch = Schema.Struct({
@@ -3456,6 +3402,10 @@ export const ClientSettingsPatch = Schema.Struct({
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
   replyPresentation: Schema.optionalKey(ReplyPresentation),
+  cardSwitchStyle: Schema.optionalKey(CardSwitchStyle),
+  microAnimations: Schema.optionalKey(Schema.Boolean),
+  largeTransitions: Schema.optionalKey(Schema.Boolean),
+  smoothScrollbar: Schema.optionalKey(Schema.Boolean),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),
   effortDisplay: Schema.optionalKey(EffortDisplay),
   loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
@@ -3542,6 +3492,7 @@ export const ClientSettingsPatch = Schema.Struct({
   ),
   legacySidebarEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarHiddenProjects: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  sidebarHiddenThreads: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
   sidebarPosition: Schema.optionalKey(SidebarPosition),

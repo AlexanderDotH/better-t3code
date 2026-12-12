@@ -19,6 +19,7 @@ import { appendComposerDraftText } from "../../state/use-composer-drafts";
 import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
 import { useNativeChatPresentationMotion } from "./use-chat-presentation-motion";
 import { ChatPresentationMotion, ChatPresentationMotionContext } from "./ChatPresentationMotion";
+import { AgentUiMessageScope, useAgentUiCodeBlock } from "../agent-ui/useAgentUiCodeBlock";
 import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
 import {
   selectV2ResponseMetrics,
@@ -166,6 +167,7 @@ import {
   replaceComposerContextReferences,
   formatComposerContextReference,
 } from "@t3tools/shared/composerContextReferences";
+import { splitAgentAppBlocks, type AgentAppBlock } from "@t3tools/shared/agentUi";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { ComposerContextSheet } from "../../components/ComposerContextSheet";
 import { writeComposerContextClipboard } from "../../lib/composerContextClipboard";
@@ -274,6 +276,7 @@ import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../li
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
 import {
   SelectableMarkdownText,
+  type MarkdownCodeBlockRenderer,
   type MarkdownFileContextMenu,
   type MarkdownImageRenderer,
   type MarkdownImageSourceResolver,
@@ -1754,11 +1757,15 @@ function AssistantMarkdownSegment(
     },
     [actionThreadId, environmentId],
   );
-  const renderCodeBlock = useVisualizationCodeBlock(
+  const renderVisualization = useVisualizationCodeBlock(
     environmentId,
     props.markdown,
     actionThreadId ? onAction : undefined,
   );
+  const renderAgentUi = useAgentUiCodeBlock(environmentId, props.markdown, props.textStyle);
+  const renderCodeBlock: MarkdownCodeBlockRenderer | undefined = renderAgentUi
+    ? (block) => renderAgentUi(block) ?? renderVisualization?.(block) ?? null
+    : renderVisualization;
   return readAloud ? (
     <ReadAloudMarkdownText
       {...markdownProps}
@@ -3117,24 +3124,26 @@ function renderFeedEntry(
         ) : null}
         {renderedText.trim().length > 0 ? (
           <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
-            <AssistantMarkdownContent
-              markdown={renderedText}
-              environmentId={props.environmentId}
-              actionThreadId={props.threadId}
-              citationSource={{
-                threadId: message.sourceThreadId ?? props.threadId,
-                messageId: message.id,
-              }}
-              onCiteAssistantText={props.onCiteAssistantText}
-              markdownStyles={styles}
-              linkHandlers={props.markdownLinkHandlers}
-              reply={message.projectedItem}
-              onUseArtifactTemplate={props.onUseArtifactTemplate}
-              renderImage={props.renderMarkdownImage}
-              skills={props.skills}
-              readAloudId={readAloudId}
-              readAloudReadable={showAssistantMeta}
-            />
+            <AgentUiMessageScope messageId={message.id} streaming={message.streaming}>
+              <AssistantMarkdownContent
+                markdown={renderedText}
+                environmentId={props.environmentId}
+                actionThreadId={props.threadId}
+                citationSource={{
+                  threadId: message.sourceThreadId ?? props.threadId,
+                  messageId: message.id,
+                }}
+                onCiteAssistantText={props.onCiteAssistantText}
+                markdownStyles={styles}
+                linkHandlers={props.markdownLinkHandlers}
+                reply={message.projectedItem}
+                onUseArtifactTemplate={props.onUseArtifactTemplate}
+                renderImage={props.renderMarkdownImage}
+                skills={props.skills}
+                readAloudId={readAloudId}
+                readAloudReadable={showAssistantMeta}
+              />
+            </AgentUiMessageScope>
           </MarkdownImageAvailableWidthContext>
         ) : null}
         <MessageAttachmentList
@@ -3371,6 +3380,44 @@ function UserMessageContent(props: UserMessageContentProps) {
 }
 
 function UserMessageMarkdownContent(props: UserMessageContentProps) {
+  const parts = splitAgentAppBlocks(props.text);
+  if (parts.length === 1 && "text" in parts[0]!) return <UserMessageMarkdownText {...props} />;
+  return (
+    <View className="w-full gap-2">
+      {parts.map((part) => {
+        if ("app" in part) return <AttachedAgentAppCard key={part.start} app={part.app} />;
+        const text = part.text.trim();
+        return text ? <UserMessageMarkdownText key={part.start} {...props} text={text} /> : null;
+      })}
+    </View>
+  );
+}
+
+/** A saved app the user sent to be changed; its source only concerns the agent. */
+function AttachedAgentAppCard(props: { readonly app: AgentAppBlock }) {
+  const iconColor = useUniwindTheme()["--color-icon-subtle"];
+  return (
+    <View
+      accessible
+      accessibilityLabel={props.app.name}
+      className="w-full flex-row items-center gap-3 rounded-xl border border-border bg-card p-3"
+    >
+      <SymbolView name="square.grid.2x2" size={22} tintColor={iconColor} type="monochrome" />
+      <View className="min-w-0 flex-1">
+        <Text numberOfLines={1} className="font-t3-medium text-sm text-foreground">
+          {props.app.name}
+        </Text>
+        {props.app.description ? (
+          <Text numberOfLines={2} className="text-xs text-foreground-muted">
+            {props.app.description}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function UserMessageMarkdownText(props: UserMessageContentProps) {
   const text = props.text;
   const models = useModelMentions(props.environmentId, text);
   const messages = useMessages();

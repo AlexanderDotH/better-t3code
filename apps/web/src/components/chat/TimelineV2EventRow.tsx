@@ -126,7 +126,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
     m,
   );
   const toggleExpanded = (open: boolean) => {
-    ctx.onToggleWorkEntry(row.id);
+    ctx.onToggleWorkEntry(row.id, open);
     if (open) ctx.workGroupViewState.expandedEntries.add(groupId);
     else ctx.workGroupViewState.expandedEntries.delete(groupId);
     setExpanded(open);

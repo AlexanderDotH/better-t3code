@@ -16,13 +16,10 @@ type CardId = "chat" | "git" | "mcp";
 
 const mcpSummary = {
   attentionCount: 0,
-  configuredCount: 2,
-  connectedCount: 2,
-  expectedCount: 2,
-  freshnessLabel: "Observed just now",
+  freshnessLabel: "Live session",
+  rows: [],
   state: "live" as const,
-  statusLabel: "2 of 2 connected",
-  toolCount: 8,
+  statusLabel: "2 connected",
 };
 
 function card(id: CardId): WorkspaceDeckCardDefinition<CardId> {

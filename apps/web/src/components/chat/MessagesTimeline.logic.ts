@@ -705,6 +705,8 @@ type MessagesTimelineRowContent =
       groupedWithPrevious?: boolean;
       /** Set when the message above is a steer too, so the label shows once. */
       continuesSteer?: boolean;
+      /** Another agent message follows before your next one, so only that one keeps the tail. */
+      followedByAssistantMessage?: boolean;
     }
   | {
       kind: "assistant-meta";
@@ -756,6 +758,25 @@ export interface StableMessagesTimelineRowsState {
   result: MessagesTimelineRow[];
 }
 
+// Replies are inserted after the parent's folds are built. Mark the next visible work after
+// each reply before grouping, using the same timestamp tie-break as insertInlineReplyMessageRows.
+function inlineReplyToolBreaks(
+  entries: ReadonlyArray<TimelineEntry>,
+  replyTimes: ReadonlySet<string> | undefined,
+) {
+  if (!replyTimes?.size) return undefined;
+  const times = [...replyTimes];
+  const breaks = new Set<string>();
+  let index = 0;
+  for (const entry of entries) {
+    if (entry.kind !== "work" || times[index]! >= entry.createdAt) continue;
+    breaks.add(entry.entry.id);
+    while (index < times.length && times[index]! < entry.createdAt) index++;
+    if (index === times.length) break;
+  }
+  return breaks;
+}
+
 export function insertInlineReplyMessageRows(
   parentRows: MessagesTimelineRow[],
   inlineReplyEntries: ReadonlyArray<TimelineEntry>,
@@ -793,10 +814,11 @@ export function insertInlineReplyMessageRows(
   let replyIndex = 0;
   for (const row of parentRows) {
     const boundary = row.createdAt;
-    if (boundary !== null) {
+    const thinking = row.kind === "thinking" && row.id === BETTER_THINKING_ROW_ID;
+    if (boundary !== null || thinking) {
       while (replyIndex < replyRows.length) {
         const reply = replyRows[replyIndex]!;
-        if (reply.createdAt >= boundary) break;
+        if (!thinking && boundary !== null && reply.createdAt >= boundary) break;
         appendReply(reply);
         replyIndex += 1;
       }
@@ -1875,6 +1897,7 @@ function deriveTimelineTurnFolds(
 export function deriveMessagesTimelineRows(
   input: BetterTimelineOptions & {
     timelineEntries: ReadonlyArray<TimelineEntry>;
+    inlineReplyTimes?: ReadonlySet<string> | undefined;
     pendingApprovalRequestIds?: ReadonlySet<RuntimeRequestId>;
     latestRun?: TimelineLatestRun | null;
     runningRunId?: RunId | null;
@@ -2020,6 +2043,8 @@ export function deriveMessagesTimelineRows(
     input.toolCallVisibility !== "zen" &&
     workEntryHiddenByToolCallVisibility(entry, input.toolCallVisibility);
 
+  const better = input.chatVisualMode === "better-t3";
+  const replyBreaks = inlineReplyToolBreaks(timelineEntries, input.inlineReplyTimes);
   const activeToolEntries: Array<Extract<TimelineEntry, { kind: "work" }>> = [];
   if (input.isWorking && (unsettledRunId !== null || runlessWorkActive)) {
     let tailAttemptId: string | null | undefined;
@@ -2050,6 +2075,7 @@ export function deriveMessagesTimelineRows(
         break;
       }
       activeToolEntries.push(entry);
+      if (replyBreaks?.has(entry.entry.id)) break;
     }
   }
   activeToolEntries.reverse();
@@ -2062,7 +2088,9 @@ export function deriveMessagesTimelineRows(
     workEntryIsActiveTurnActivity(entry.entry),
   );
   const latestToolKeepsActivityLive = latestRunningToolEntry !== undefined;
-  const latestToolFailed =
+  // Only the shared activity slot uses Thinking as a failed group's disclosure.
+  const foldFailureIntoThinking =
+    !better &&
     latestRunningToolEntry === undefined &&
     latestVisibleToolEntry !== undefined &&
     latestVisibleToolEntry.entry.toolLifecycleStatus !== "declined" &&
@@ -2073,7 +2101,7 @@ export function deriveMessagesTimelineRows(
   );
   const activeWorkPlacementEntryId = latestVisibleToolEntry?.id;
   const activeWorkRow =
-    activeWorkAnchor && latestVisibleToolEntry && !latestToolFailed
+    activeWorkAnchor && latestVisibleToolEntry && !foldFailureIntoThinking
       ? (() => {
           const groupId = workGroupId(activeWorkAnchor.id);
           return {
@@ -2092,7 +2120,9 @@ export function deriveMessagesTimelineRows(
         })()
       : null;
   const activeWorkEntryIds = new Set(
-    activeWorkRow !== null || latestToolFailed ? activeToolEntries.map((entry) => entry.id) : [],
+    activeWorkRow !== null || foldFailureIntoThinking
+      ? activeToolEntries.map((entry) => entry.id)
+      : [],
   );
   // A bare `/compact` turn is the compaction itself: one compaction row stands in for its prompt
   // and working indicator, from the moment the turn starts. Likewise an answered "compact before
@@ -2195,7 +2225,7 @@ export function deriveMessagesTimelineRows(
     if (activeWorkRow === null) return;
     nextRows.push(activeWorkRow);
     hasActivityRow ||= activeWorkRow.active;
-    if (activeWorkRow.expanded) {
+    if (activeWorkRow.expanded && !better) {
       nextRows.push(
         expandedWorkGroupRow(
           activeWorkRow.groupId,
@@ -2383,6 +2413,7 @@ export function deriveMessagesTimelineRows(
           if (
             !nextEntry ||
             nextEntry.kind !== "work" ||
+            replyBreaks?.has(nextEntry.entry.id) ||
             standaloneTrailingWorkEntryIds.has(nextEntry.id) ||
             isHiddenDeferredTurnAnchor(nextEntry.entry) ||
             nextEntry.entry.sourceActivityKind === "context-compaction" ||
@@ -2772,15 +2803,6 @@ export function deriveMessagesTimelineRows(
   if (input.isWorking && !hasWorkingRow && activeTurnHeaderIndex === timelineEntries.length) {
     appendWorkingRow();
   }
-  const better = input.chatVisualMode === "better-t3";
-  const tail = timelineEntries.at(-1);
-  // Better T3 keeps its pill beside tool rows until the reply itself starts streaming.
-  const hasLiveText =
-    timelineEntries.length - 1 >= activeTurnHeaderIndex &&
-    tail?.kind === "message" &&
-    tail.message.role === "assistant" &&
-    tail.message.streaming &&
-    tail.message.text.trim().length > 0;
   const thinkingRowId = better ? BETTER_THINKING_ROW_ID : LIVE_ACTIVITY_ROW_ID;
   if (
     input.chatVisualMode !== "classic" &&
@@ -2790,10 +2812,10 @@ export function deriveMessagesTimelineRows(
     !setupOwnsWorkingSlot &&
     !hasActiveCompaction &&
     !compactionOnlyRunFinished &&
-    (latestToolFailed ||
-      (!(better ? hasLiveText : hasActivityRow) && !input.pendingApprovalRequestIds?.size))
+    (foldFailureIntoThinking ||
+      ((better || !hasActivityRow) && !input.pendingApprovalRequestIds?.size))
   ) {
-    const failedGroupAnchor = latestToolFailed ? activeWorkAnchor : undefined;
+    const failedGroupAnchor = foldFailureIntoThinking ? activeWorkAnchor : undefined;
     if (failedGroupAnchor) {
       const groupId = workGroupId(failedGroupAnchor.id);
       const expanded = input.expandedWorkGroupIds?.has(groupId) ?? false;
@@ -2838,10 +2860,25 @@ export function deriveMessagesTimelineRows(
     input.isWorking,
     input.expandedWorkGroupIds,
     collapsedFoldMemberIds,
+    replyBreaks,
   );
+  // Only your messages end an agent's run; tool and reasoning rows between its messages do not.
+  const followedByAssistant = new Set<MessagesTimelineRow>();
+  let assistantBelow = false;
+  for (let index = result.length - 1; index >= 0; index -= 1) {
+    const row = result[index]!;
+    if (row.kind !== "message") continue;
+    if (row.message.role === "user") assistantBelow = false;
+    if (row.message.role !== "assistant") continue;
+    if (assistantBelow) followedByAssistant.add(row);
+    assistantBelow = true;
+  }
   return result.map((row, index) => {
     if (timelineRowIsWorkLog(row) && timelineRowIsWorkLog(result[index + 1])) {
       return { ...row, continuesWorkLog: true };
+    }
+    if (row.kind === "message" && followedByAssistant.has(row)) {
+      return { ...row, followedByAssistantMessage: true };
     }
     if (!timelineRowIsOwnUserMessage(row)) return row;
     const previous = result[index - 1];
@@ -3359,7 +3396,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.revertTurnCount === bm.revertTurnCount &&
         a.groupedWithNext === bm.groupedWithNext &&
         a.groupedWithPrevious === bm.groupedWithPrevious &&
-        a.continuesSteer === bm.continuesSteer
+        a.continuesSteer === bm.continuesSteer &&
+        a.followedByAssistantMessage === bm.followedByAssistantMessage
       );
     }
   }

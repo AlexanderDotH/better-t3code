@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { ClaudeSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { ClaudeSettings, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
@@ -133,6 +133,25 @@ const reviewGuideInput = {
 };
 
 it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
+  it.effect("restricts app jobs to web search and requires no session persistence", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { text: "answer" } }),
+        expectedTools: "WebSearch",
+        argsMustContain: "--allowedTools WebSearch",
+      },
+      (generation) =>
+        Effect.gen(function* () {
+          const result = yield* generation.runAgentApp({
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Research",
+            modelSelection: reviewGuideInput.modelSelection,
+          });
+          expect(result).toBe("answer");
+        }),
+    ),
+  );
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

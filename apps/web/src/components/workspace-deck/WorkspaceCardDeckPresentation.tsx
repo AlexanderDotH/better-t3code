@@ -1,4 +1,4 @@
-import type { FocusEvent, KeyboardEvent } from "react";
+import type { FocusEvent, KeyboardEvent, ReactNode } from "react";
 
 import type {
   PreparedWorkspaceDeckPeek,
@@ -13,6 +13,7 @@ export function WorkspaceCardDeckBody<CardId extends string>(props: {
   readonly transition: WorkspaceDeckTransition<CardId> | null;
   readonly recordFocusedElement: (cardId: CardId, target: EventTarget) => void;
   readonly registerIntrinsicElement: (cardId: CardId, element: HTMLDivElement | null) => void;
+  readonly registerMorphFront: (cardId: CardId, element: HTMLDivElement | null) => void;
   readonly registerMorphHost: (cardId: CardId, element: HTMLDivElement | null) => void;
   readonly registerSection: (cardId: CardId, element: HTMLElement | null) => void;
 }) {
@@ -51,6 +52,12 @@ export function WorkspaceCardDeckBody<CardId extends string>(props: {
           expanded: props.expandedCard === card.id,
         })}
       </div>
+      <div
+        ref={(element) => props.registerMorphFront(card.id, element)}
+        className="workspace-card-deck__morph-front"
+        aria-hidden="true"
+        inert
+      />
     </section>
   );
 }
@@ -60,6 +67,7 @@ export function WorkspaceCardDeckPeeks<CardId extends string>(props: {
   readonly interactionLocked: boolean;
   readonly onRequestActivation: (peek: PreparedWorkspaceDeckPeek<CardId>) => void;
   readonly peeks: readonly PreparedWorkspaceDeckPeek<CardId>[];
+  readonly nextPeekFallback?: ReactNode;
   readonly recordKeyboardActivation: (cardId: CardId, event: KeyboardEvent<HTMLDivElement>) => void;
   readonly registerPeekSlot: (cardId: CardId, element: HTMLDivElement | null) => void;
 }) {
@@ -80,6 +88,11 @@ export function WorkspaceCardDeckPeeks<CardId extends string>(props: {
           })}
         </div>
       ))}
+      {props.nextPeekFallback && !props.peeks.some((peek) => peek.position === "next") ? (
+        <div className="workspace-card-deck__peek workspace-card-deck__peek--next">
+          <div className="workspace-card-deck__peek-content">{props.nextPeekFallback}</div>
+        </div>
+      ) : null}
     </div>
   );
 }

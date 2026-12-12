@@ -12,7 +12,7 @@ export function MessageImageAttachment({
   onOpen,
 }: {
   readonly image: ChatImageAttachment;
-  readonly onOpen: () => void;
+  readonly onOpen: (sourceElement: HTMLElement) => void;
 }) {
   const translate = useInterfaceTranslator().message;
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
@@ -26,7 +26,7 @@ export function MessageImageAttachment({
       data-chat-media-preview
       aria-label={translate("chat.attachments.preview", { name: image.name })}
       disabled={!image.previewUrl}
-      onClick={onOpen}
+      onClick={(event) => onOpen(event.currentTarget)}
     >
       {image.previewUrl ? (
         <img src={image.previewUrl} alt={image.name} loading="lazy" decoding="async" />

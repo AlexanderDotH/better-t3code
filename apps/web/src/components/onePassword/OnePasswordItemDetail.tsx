@@ -22,6 +22,7 @@ import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { OnePasswordItemIcon, OnePasswordVaultGlyph } from "./OnePasswordItemIcon";
+import { IconSwap } from "../ui/icon-swap";
 
 /** Reads one item's fields from the server. Null when it could not be read. */
 export type OnePasswordReadItem = (itemId: string) => Promise<OnePasswordItem | null>;
@@ -443,7 +444,9 @@ function CopyAction(props: {
       disabled={props.disabled ?? false}
       onClick={() => void copy()}
     >
-      {isCopied ? <CheckIcon /> : <CopyIcon />}
+      <IconSwap swapKey={isCopied ? "check" : "copy"}>
+        {isCopied ? <CheckIcon /> : <CopyIcon />}
+      </IconSwap>
     </RowAction>
   );
 }

@@ -33,6 +33,9 @@ const OpenCodeTextGenerationOperation = Schema.Literals([
   "improvePrompt",
   "reviewPlanParallelism",
   "planFetchExploration",
+  "planThreadSearch",
+  "rankThreadSearch",
+  "runAgentApp",
 ]);
 
 const openCodeTextGenerationErrorContext = {

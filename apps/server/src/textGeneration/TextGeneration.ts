@@ -56,6 +56,9 @@ export class TextGeneration extends Context.Service<
 
 type TextGenerationOp =
   | ExtraOperation
+  | "runAgentApp"
+  | "planThreadSearch"
+  | "rankThreadSearch"
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -151,6 +154,17 @@ export const make = Effect.gen(function* () {
         reason: "rate-limited",
       });
     }
+    if (
+      operation === "runAgentApp" &&
+      (unusable ||
+        limited ||
+        !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId))
+    ) {
+      return yield* new TextGenerationError({
+        operation,
+        detail: "The project model is unavailable for app jobs.",
+      });
+    }
     if (unusable || limited) {
       const rejected = selection;
       const fallbackWhere = (sameInstance: boolean) =>
@@ -207,6 +221,18 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
+    runAgentApp: Effect.fn("TextGeneration.runAgentApp")((input) =>
+      generate("runAgentApp", input.modelSelection, input.projectId, (service, modelSelection) =>
+        service.runAgentApp
+          ? service.runAgentApp({ ...input, modelSelection })
+          : Effect.fail(
+              new TextGenerationError({
+                operation: "runAgentApp",
+                detail: "Choose a Codex or Claude model for this project's app jobs.",
+              }),
+            ),
+      ),
+    ),
     summarizeContext: Effect.fn("TextGeneration.summarizeContext")((input) =>
       generate("summarizeContext", input.modelSelection, null, (service, modelSelection) =>
         service.summarizeContext
@@ -292,6 +318,30 @@ export const make = Effect.gen(function* () {
               new TextGenerationError({
                 operation: "planFetchExploration",
                 detail: "This provider does not support planFetchExploration.",
+              }),
+            ),
+      ),
+    ),
+    planThreadSearch: Effect.fn("TextGeneration.planThreadSearch")((input) =>
+      generate("planThreadSearch", input.modelSelection, null, (service, modelSelection) =>
+        service.planThreadSearch
+          ? service.planThreadSearch({ ...input, modelSelection })
+          : Effect.fail(
+              new TextGenerationError({
+                operation: "planThreadSearch",
+                detail: "This provider cannot search threads.",
+              }),
+            ),
+      ),
+    ),
+    rankThreadSearch: Effect.fn("TextGeneration.rankThreadSearch")((input) =>
+      generate("rankThreadSearch", input.modelSelection, null, (service, modelSelection) =>
+        service.rankThreadSearch
+          ? service.rankThreadSearch({ ...input, modelSelection })
+          : Effect.fail(
+              new TextGenerationError({
+                operation: "rankThreadSearch",
+                detail: "This provider cannot search threads.",
               }),
             ),
       ),

@@ -2,8 +2,8 @@ import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/c
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
 import "../index.css";
@@ -645,6 +645,43 @@ describe("ChatMarkdown streaming", () => {
     await rerender(message("- [ ] A longer first task\n- [ ] Second"));
     expect(checkboxes()[1]).toBe(original);
     expect(checkboxes()[1]!.checked).toBe(false);
+  });
+
+  it("animates whole streamed graphemes and removes motion when the preference is disabled", async () => {
+    setup();
+    characterMotion.enabled = true;
+    onTestFinished(() => {
+      characterMotion.enabled = false;
+    });
+    const markdown = (text: string, streaming: boolean) => (
+      <ChatMarkdown
+        cwd="/tmp/project"
+        text={text}
+        streamId="grapheme-browser-stream"
+        isStreaming={streaming}
+        animateInitialStreamChunk={streaming}
+      />
+    );
+    await using screen = await render(markdown("First 👩‍💻", true));
+    const animated = () =>
+      [...screen.container.querySelectorAll("[data-stream-character]")].map(
+        (node) => node.textContent,
+      );
+    await vi.waitFor(() => {
+      expect(animated().join("")).toBe("First👩‍💻");
+    });
+    expect(screen.container.textContent).toBe("First 👩‍💻");
+    expect(animated()).toContain("👩‍💻");
+    // Words positions no paragraph or emphasis, so their text still has to find its source.
+    await screen.rerender(markdown("First 👩‍💻 **final**", false));
+    await vi.waitFor(() => {
+      expect(animated().join("")).toContain("final");
+    });
+    expect(screen.container.textContent).toBe("First 👩‍💻 final");
+    characterMotion.enabled = false;
+    await screen.rerender(markdown("First 👩‍💻 final disabled", false));
+    expect(animated()).toEqual([]);
+    await expect.element(page.getByText("First 👩‍💻 final disabled", { exact: true })).toBeVisible();
   });
 });
 

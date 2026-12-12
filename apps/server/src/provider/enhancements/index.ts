@@ -11,21 +11,6 @@ export type {
 } from "./AgentPromptPolicy.ts";
 export { applyAgentEnhancementsToProviderInput } from "./AgentPromptPolicy.ts";
 
-export type { CavemanPromptMode, CavemanPromptStyleOptions } from "./CavemanPromptStyle.ts";
-export { buildCavemanPromptAppendix, injectCavemanPromptStyle } from "./CavemanPromptStyle.ts";
-
-export type {
-  DeepThinkingAccumulatedData,
-  DeepThinkingRequestPolicyOptions,
-} from "./DeepThinkingPrompts.ts";
-export {
-  buildAccumulatedDeepThinkingData,
-  buildAnswerSystemPrompt,
-  buildAnswerUserPrompt,
-  buildDecomposeSystemPrompt,
-  buildStepWorkUserPrompt,
-} from "./DeepThinkingPrompts.ts";
-
 export type {
   AgentSkillContext,
   AgentSkillDefinition,

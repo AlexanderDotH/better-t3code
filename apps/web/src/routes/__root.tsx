@@ -50,6 +50,7 @@ import { NotificationSuppressionProvider } from "../components/ui/notificationSu
 import { InterfaceLanguageSyncCoordinator } from "../interfaceLanguageSync";
 import { ProjectThreadPreviewSyncCoordinator } from "../projectThreadPreviewSync";
 import { ChatVisualModeSyncCoordinator } from "../chatVisualModeSync";
+import { MicroMotionRootSync } from "../microMotionRootSync";
 import {
   deriveLogicalProjectKeyFromSettings,
   derivePhysicalProjectKeyFromPath,
@@ -158,6 +159,7 @@ function RootRouteView() {
           <SharedTooltipProvider>
             <InterfaceLanguageSyncCoordinator />
             <ChatVisualModeSyncCoordinator />
+            <MicroMotionRootSync />
             <ProjectThreadPreviewSyncCoordinator />
             <RootRouteBranch />
           </SharedTooltipProvider>

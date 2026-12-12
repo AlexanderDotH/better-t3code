@@ -50,6 +50,9 @@ import * as Ws from "./ws.ts";
 import { ProjectionHarnessChatSyncRepositoryLive } from "./persistence/Layers/ProjectionHarnessChatSync.ts";
 import * as AiEndpointDiscovery from "./provider/discovery/AiEndpointDiscovery.ts";
 import * as SpeechRuntime from "./speech/SpeechRuntime.ts";
+import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
+import * as AgentApps from "./agentApps/AgentApps.ts";
+import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
 import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
 import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
 import * as ForkWorkspaceRuntime from "./projectIndexing/integration/ForkWorkspaceRuntime.ts";
@@ -793,6 +796,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   BetterT3Runtime.layer,
   AiEndpointDiscovery.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   SpeechRuntime.layer,
+  ThreadAiSearch.layer,
   ForkWorkspaceRuntime.layer,
   GitWorkbenchLayer.layer,
   AgentAwarenessRelay.layer,
@@ -807,6 +811,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   OnePasswordVault.layer,
+  AgentApps.layer.pipe(Layer.provide(ServerSecretStore.layer)),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -1010,6 +1015,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
+    AgentAppsHttp.layerUploadRoute,
+    AgentAppsHttp.layerDownloadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,

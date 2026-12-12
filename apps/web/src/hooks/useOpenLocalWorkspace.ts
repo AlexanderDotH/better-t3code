@@ -17,6 +17,7 @@ import { projectEnvironment } from "../state/projects";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { setProjectsHidden } from "./useHiddenProjects";
 import { reportProjectFailure } from "./useProjectGroupUpdate";
 import { useNewThreadHandler } from "./useHandleNewThread";
 
@@ -87,13 +88,14 @@ export function useOpenLocalWorkspace() {
             candidate.environmentId === projectRef.environmentId &&
             candidate.id === projectRef.projectId,
         );
-        // Opening an archived project's folder again brings the project back.
+        // Opening an archived or hidden project's folder again brings the project back.
         if (project?.archivedAt != null) {
           void updateProject({
             environmentId: projectRef.environmentId,
             input: { projectId: projectRef.projectId, archived: false },
           }).then((result) => reportProjectFailure(m(msg("Failed to unarchive project")), result));
         }
+        setProjectsHidden([projectRef], false);
         return openThread(projectRef);
       },
     });

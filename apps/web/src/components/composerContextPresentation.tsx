@@ -266,7 +266,7 @@ function ImageContextChip(props: {
           previewUrl={props.record.previewUrl}
           size={formatAttachmentSize(props.record.sizeBytes, messages, locale)}
           suffix={suffix}
-          onClick={() => actions.expandImage(props.record.id)}
+          onClick={(event) => actions.expandImage(props.record.id, event.currentTarget)}
         />
       }
       label={attachmentTooltip(props.record, props.upload, messages, locale)}

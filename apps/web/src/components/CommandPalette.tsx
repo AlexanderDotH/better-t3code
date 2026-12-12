@@ -65,6 +65,8 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BugIcon,
+  AppWindowIcon,
+  PuzzleIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -85,6 +87,7 @@ import {
   PinIcon,
   PinOffIcon,
   PlugIcon,
+  ScanSearchIcon,
   SquarePenIcon,
   TextSearchIcon,
   UserPlusIcon,
@@ -135,6 +138,7 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { agentAppsAtom } from "../state/agentApps";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
@@ -251,6 +255,7 @@ import {
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
   type SearchOverlayMode,
+  overlayModeStepsBack,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
@@ -295,6 +300,8 @@ import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
 import { openUseInAnotherApp } from "./mcp/useInAnotherAppDialogStore";
 import { ProjectContentSearchDialog } from "./search/ProjectContentSearchDialog";
+import { ThreadSearchSuperKey } from "./search/ThreadSearchSuperKey";
+import { ThreadSpotlight } from "./search/ThreadSpotlight";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import { resolveShortcutCommand, threadJumpIndexFromCommand } from "../keybindings";
 import { CommandDialog, CommandDialogPopup, CommandFooterAction } from "./ui/command";
@@ -363,6 +370,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <ThreadSearchSuperKey />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {
@@ -371,7 +379,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
             eventDetails.cancel();
             return;
           }
-          if (!open && eventDetails.reason === "escape-key" && state.mode !== "command") {
+          if (!open && eventDetails.reason === "escape-key" && overlayModeStepsBack(state.mode)) {
             eventDetails.cancel();
             dispatchCommandPalette({ _tag: "BackToCommand" });
             return;
@@ -421,9 +429,16 @@ function CommandPaletteDialog(props: {
           ? gt`File picker`
           : props.mode === "content"
             ? gt`Search project contents`
-            : gt`Command palette`
+            : props.mode === "threads"
+              ? gt`Thread search`
+              : gt`Command palette`
       }
-      className={cn("overflow-hidden", props.mode === "content" && "h-105")}
+      className={cn(
+        "overflow-hidden",
+        props.mode === "content" && "h-105",
+        props.mode === "threads" && "max-h-none max-w-2xl",
+      )}
+      motion={props.mode === "threads" ? "rise" : "scale"}
       data-command-palette="true"
       data-palette-mode={props.mode}
       data-testid="command-palette"
@@ -446,6 +461,8 @@ function CommandPaletteDialog(props: {
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
+      ) : props.mode === "threads" ? (
+        <ThreadSpotlight key={props.session} setOpen={props.setOpen} />
       ) : (
         <OpenCommandPaletteDialog
           key={props.session}
@@ -524,6 +541,7 @@ function OpenCommandPaletteDialog(props: {
   const viewGeneration = useRef(0);
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
   const deferredQuery = useDeferredValue(query);
+  const agentApps = useAtomValue(agentAppsAtom);
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
@@ -1820,6 +1838,19 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
+  actionItems.push({
+    kind: "action",
+    value: "action:search-threads-ai",
+    searchTerms: ["search threads", "find thread", "ai search", "spotlight", "describe thread"],
+    title: gt`Search threads with AI`,
+    icon: <ScanSearchIcon className={ITEM_ICON_CLASS} />,
+    keepOpen: true,
+    shortcutCommand: "threadSearch.toggle",
+    run: async () => {
+      dispatchCommandPalette({ _tag: "ToggleMode", mode: "threads" });
+    },
+  });
+
   if (newProjectEnvironmentOptions.length > 0) {
     actionItems.push({
       kind: "action",
@@ -2003,6 +2034,18 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:apps",
+    searchTerms: ["apps", "app", "tools", "saved apps", "dynamic apps", "agent ui"],
+    title: gt`Open apps`,
+    icon: <PuzzleIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "apps.open",
+    run: async () => {
+      await navigate({ to: "/apps" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:usage",
     searchTerms: ["usage", "use", "tokens", "cost", "spend", "limits", "stats", "analytics"],
     title: gt`Open usage`,
@@ -2116,7 +2159,37 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);
+  const appItems = agentApps.flatMap(({ environmentId, app }): CommandPaletteActionItem[] => {
+    const params = { environmentId, appId: app.id };
+    const open: CommandPaletteActionItem = {
+      kind: "action",
+      value: `app:${environmentId}:${app.id}`,
+      searchTerms: [app.name, app.description],
+      title: app.name,
+      ...(app.description ? { description: app.description } : {}),
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await navigate({ to: "/apps/$environmentId/$appId", params });
+      },
+    };
+    if (deferredQuery.trim().length === 0) return [open];
+    const manageTitle = gt`Manage ${{ name: app.name }}`;
+    return [
+      open,
+      {
+        kind: "action",
+        value: `app-manage:${environmentId}:${app.id}`,
+        searchTerms: [manageTitle, app.name, "manage", "credentials", "files", "rename", "delete"],
+        title: manageTitle,
+        icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+        secondary: true,
+        run: async () => {
+          await navigate({ to: "/apps/$environmentId/$appId", params, search: { manage: true } });
+        },
+      },
+    ];
+  });
+  const rootGroups = buildRootGroups({ actionItems, recentThreadItems, appItems }, messages);
   const sourceSelectionViewValue =
     addProjectEnvironmentId === null ? null : `sources:${addProjectEnvironmentId}`;
   const activeGroups =

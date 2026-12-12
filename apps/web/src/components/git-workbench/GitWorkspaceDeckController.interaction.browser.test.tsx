@@ -377,6 +377,7 @@ async function createControllerFixture() {
   async function openReview() {
     await renderController();
     await click('[data-workspace-card-peek="git"] [data-workspace-card-peek-trigger]');
+    await click('[aria-label="git.workbench.expand"]');
   }
 
   async function openPreparedCommit(activeTurn = false) {
@@ -423,7 +424,7 @@ async function createControllerFixture() {
 }
 
 describe("Git workbench direct entry", () => {
-  it("opens Changes directly from the peek and preserves the mounted chat draft", async () => {
+  it("shows the compact Git card from the peek, expands on request, and preserves the mounted chat draft", async () => {
     await using fixture = await createControllerFixture();
     await fixture.renderController();
     const composer = fixture.container.querySelector<HTMLTextAreaElement>(
@@ -432,6 +433,18 @@ describe("Git workbench direct entry", () => {
     expect(runtime.queries.some((query) => query.kind === "workbench")).toBe(false);
 
     await fixture.click('[data-workspace-card-peek="git"] [data-workspace-card-peek-trigger]');
+    expect(
+      fixture.container
+        .querySelector("[data-chat-workspace-deck]")
+        ?.getAttribute("data-active-card"),
+    ).toBe("git");
+    expect(
+      fixture.container
+        .querySelector("[data-workspace-card-deck]")
+        ?.getAttribute("data-expanded-card"),
+    ).toBeFalsy();
+
+    await fixture.click('[aria-label="git.workbench.expand"]');
     fixture.expectOpenChanges();
     expect(fixture.container.querySelector('[aria-label="Chat composer"]')).toBe(composer);
     expect(composer?.value).toBe("Draft");
@@ -538,6 +551,7 @@ describe("Git workbench direct entry", () => {
         );
         peek?.focus();
         await fixture.click('[data-workspace-card-peek="git"] [data-workspace-card-peek-trigger]');
+        await fixture.click('[aria-label="git.workbench.expand"]');
       } else {
         await act(() => {
           requestGitWorkbenchEntry({ cwd: "/repo", environmentId, focusCommit: true });

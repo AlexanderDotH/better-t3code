@@ -10,6 +10,11 @@
   max-width: calc(var(--spacing) * 1.5);
 }
 
+/* Opaque, so the provider color of the bar below never tints it. */
+@utility usage-pace-catch-up {
+  background-color: color-mix(in oklab, var(--muted-foreground) 85%, var(--background));
+}
+
 @utility usage-pace-overdraw {
   background-image: repeating-linear-gradient(
     135deg,

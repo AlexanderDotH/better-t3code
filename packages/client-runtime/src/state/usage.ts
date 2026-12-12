@@ -1,4 +1,9 @@
-import type { EnvironmentId, UsageModelFilter, UsageSummaryInput } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  UsageModelFilter,
+  UsageSummary,
+  UsageSummaryInput,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import type { AtomRegistry } from "effect/reactivity";
@@ -19,6 +24,26 @@ export function usageSummaryInput(
   modelFilter: UsageModelFilter | undefined,
 ): UsageSummaryInput {
   return modelFilter === undefined ? input : { ...input, modelFilter };
+}
+
+/**
+ * Environments whose Cursor login only the off setting keeps unread. None once any of them reads
+ * a Cursor account, which already reports that account's history from every machine.
+ */
+export function cursorKeychainOfferEnvironments<
+  E extends { readonly summary: UsageSummary | null },
+>(environments: readonly E[]): readonly E[] {
+  const sources = environments.flatMap((environment) => environment.summary?.sources ?? []);
+  if (
+    sources.some(
+      ({ fingerprint }) => fingerprint.provider === "cursor" && fingerprint.hostId === "cursor.com",
+    )
+  ) {
+    return [];
+  }
+  return environments.filter((environment) =>
+    environment.summary?.sources.some((source) => source.action === "enableCursorKeychain"),
+  );
 }
 
 /** The server's reason a reset credit could not be used, or a generic line when it gave none. */

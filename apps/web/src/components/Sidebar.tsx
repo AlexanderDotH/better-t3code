@@ -128,6 +128,7 @@ import {
   buildProjectGroups,
   groupIconFallbacks,
   memberIconFallbacks,
+  partitionHiddenThreads,
   pickableProjectGroups,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
@@ -152,7 +153,13 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useBetterT3DeviceFeature } from "../hooks/useBetterT3Feature";
-import { useHideProject, useProjectsByVisibility } from "../hooks/useHiddenProjects";
+import {
+  setThreadsHidden,
+  useHideProject,
+  useHideThreads,
+  useProjectsByVisibility,
+} from "../hooks/useHiddenProjects";
+import { useInterfaceTranslator } from "../hooks/useInterfaceTranslator";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -257,6 +264,7 @@ import {
 } from "./Sidebar.drag";
 import { SidebarPointerSensor } from "./Sidebar.pointer";
 import { createSidebarListMotion } from "./Sidebar.motion";
+import { attachHoverMarker } from "../microMotionMarkers";
 import { createSidebarShiftGuard } from "./Sidebar.shiftGuard";
 import {
   pickSnoozePreset,
@@ -302,6 +310,7 @@ import {
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
+import { SidebarAppsSection } from "./sidebar/SidebarAppsSection";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -327,6 +336,7 @@ import {
   useSidebarDrafts,
 } from "./sidebar/SidebarDraftBlock";
 import {
+  FOLDER_DISCLOSURE_CLASS_NAME,
   SidebarProjectFolderHeader,
   SidebarProjectFolderSettledToggle,
   SidebarProjectFolderOlderSettled,
@@ -435,6 +445,11 @@ interface SidebarThreadPartitionInput {
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
+}
+
+function attachSidebarHoverMarker(element: HTMLDivElement | null) {
+  if (!element) return;
+  return attachHoverMarker(element, "[data-hover-surface]", "bg-sidebar-row-hover");
 }
 
 function scrollSidebarToTop(content: HTMLElement | null) {
@@ -1155,6 +1170,7 @@ function readRouteThreadKey(router: AnyRouter): string | null {
 
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
+  const translate = useInterfaceTranslator().message;
   const messages = useMessages();
   const {
     projects,
@@ -1380,11 +1396,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const isSearchingThreads = threadSearchQuery.trim().length > 0;
   const threads = useQuietThreadShells(isSearchingThreads);
+  const hiddenThreadKeys = useClientSettings((s) => s.sidebarHiddenThreads);
+  const shownThreads = partitionHiddenThreads(threads, hiddenThreadKeys).listed;
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
     promotingDraftThreadKeys.length === 0
-      ? threads
-      : threads.map((thread) =>
+      ? shownThreads
+      : shownThreads.map((thread) =>
           promotingDraftThreadKeys.includes(threadShellKey(thread))
             ? asLaunchingThread(thread)
             : thread,
@@ -1418,10 +1436,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     scopedProjectKeys: chosenScopeProjectKeys,
     delegatedUnderParent,
-    // An unsent draft's key names no thread, so it never scans the list.
+    // An unsent draft's key names no thread, so it never scans the list. A hidden chat or a
+    // hidden project's thread lists no row, so opening one keeps the chosen scope.
     findThread: (key) =>
       key === routeRowThreadKey
-        ? threads.find((candidate) => threadShellKey(candidate) === key)
+        ? shownThreads.find(
+            (candidate) =>
+              threadShellKey(candidate) === key &&
+              (listedProjectKeys === null ||
+                listedProjectKeys.has(`${candidate.environmentId}:${candidate.projectId}`)),
+          )
         : undefined,
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
@@ -1530,6 +1554,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
   const hideProject = useHideProject();
+  const hideThreads = useHideThreads();
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
@@ -2526,7 +2551,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders
       ?.map(
         (folder) =>
-          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
+          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}` +
+          `:${folder.settled.open}:${folder.settled.hiddenCount}:${folder.settled.threads.map(threadShellKey).join(",")}`,
       )
       .join("\n") ?? "",
     draftIds.join("\n"),
@@ -2534,21 +2560,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const listMotionAnimate = dragState === null && sidebarListItems.length + draftIds.length > 0;
   // Cache on both fields so layout-key changes trigger the effect even when animate is unchanged.
   const listMotionPass = { layoutKey: listMotionLayoutKey, animate: listMotionAnimate };
+  // Shelves sit at the bottom, so an opening shelf's rows ride its header up from below and would
+  // cross any shelf header beneath it. Only the lowest shelf animates.
+  const lowestShelfExpanded = projectFolders === null ? settledShelfExpanded : snoozedShelfExpanded;
   const shelfLayoutKey = [
-    workingShelfExpanded,
-    snoozedShelfExpanded,
-    settledShelfExpanded,
+    projectFolders === null ? workingShelfExpanded : null,
+    projectFolders === null ? snoozedShelfExpanded : null,
     showEmptyState,
   ].join(":");
   const previousShelfLayoutKeyRef = useRef(shelfLayoutKey);
+  // Opening or closing part of the list is one deliberate change, so it may move more rows than
+  // micro-motion otherwise allows. Sorted so folders reordering by activity is not a disclosure.
+  const disclosureKey = [
+    projectFolders
+      ?.filter((folder) => folder.collapsed || folder.canShowLess)
+      .map((folder) => `${folder.group.projectKey}:${folder.collapsed}`)
+      .toSorted()
+      .join("\n") ?? "",
+    olderProjectsExpanded,
+    settledVisibleCount,
+  ].join("\0");
+  const previousDisclosureKeyRef = useRef(disclosureKey);
+  // These disclosures stay instant without micro-animations, as they always have.
+  const microDisclosureKey = [
+    projectFolders
+      ?.filter((folder) => folder.settled.open)
+      .map((folder) => `${folder.group.projectKey}:${folder.settled.visibleCount}`)
+      .toSorted()
+      .join("\n") ?? "",
+    lowestShelfExpanded,
+  ].join("\0");
+  const previousMicroDisclosureKeyRef = useRef(microDisclosureKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
   useLayoutEffect(() => {
     shiftGuardRef.current?.update();
-    // Expanding a shelf or hiding the empty state shifts offsets even for stationary rows.
+    // Expanding an upper shelf or hiding the empty state shifts offsets even for stationary rows.
     const shelvesUnchanged = previousShelfLayoutKeyRef.current === shelfLayoutKey;
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
-    listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-  }, [listMotionPass, shelfLayoutKey]);
+    const disclosed = previousDisclosureKeyRef.current !== disclosureKey;
+    previousDisclosureKeyRef.current = disclosureKey;
+    // Collapsing a folder also closes its settled chats; the collapse decides.
+    const microOnly = !disclosed && previousMicroDisclosureKeyRef.current !== microDisclosureKey;
+    previousMicroDisclosureKeyRef.current = microDisclosureKey;
+    const fold = disclosed || microOnly;
+    listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged, { fold, microOnly });
+  }, [listMotionPass, shelfLayoutKey, disclosureKey, microDisclosureKey]);
   const handleThreadDragOver = (event: DragOverEvent) => {
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
@@ -3044,6 +3100,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ]
               : []),
             {
+              id: "hide",
+              label: translate("sidebar.thread.menu.hideMany", { count }),
+              icon: "eye-off",
+            },
+            {
               id: "delete",
               label: gt`Delete (${{ count }})`,
               destructive: true,
@@ -3071,6 +3132,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (clicked.value === "settle" && actionTargets.length === 0) return;
       if (
         clicked.value !== "mark-unread" &&
+        clicked.value !== "hide" &&
         !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value))
       )
         return;
@@ -3131,6 +3193,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         clearSelection();
+        return;
+      }
+      if (clicked.value === "hide") {
+        clearSelection();
+        hideThreads(
+          selectedThreads.map((thread) => ({
+            ref: scopeThreadRef(thread.environmentId, thread.id),
+            title: thread.title,
+          })),
+        );
         return;
       }
       if (clicked.value === "mark-unread") {
@@ -3345,6 +3417,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 canTurnIntoProject: canTurnThreadIntoProject(threadRef),
                 canRename: !fromSearch,
                 hideProjectLabel: threadProjectGroup?.displayName ?? null,
+                isHidden: hiddenThreadKeys.includes(threadKey),
                 supports: {
                   settlement: configLoaded,
                   autoSettleOptOut: supportsAutoSettleOptOut,
@@ -3401,6 +3474,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "hide-project":
             if (threadProjectGroup) hideProject(threadProjectGroup);
+            return;
+          case "hide-thread":
+            hideThreads([{ ref: threadRef, title: thread.title }]);
+            return;
+          case "show-thread":
+            setThreadsHidden([threadRef], false);
             return;
           case "project-settings":
             if (threadProjectGroup)
@@ -3998,7 +4077,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </SidebarGroup>
         }
       >
-        <SidebarGroup className="flex-1" role="presentation">
+        <SidebarAppsSection />
+        <SidebarGroup
+          ref={attachSidebarHoverMarker}
+          className="flex-1 micro:isolate"
+          role="presentation"
+        >
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
@@ -4104,6 +4188,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Add project</T>
                   </button>
                 </>
+              ) : projectGroups.length === 0 ? (
+                translate("sidebar.project.allHidden")
               ) : scopedProjectGroups.length > 0 ? (
                 <>
                   <span>
@@ -4145,7 +4231,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   // controls.
                   role="presentation"
                   className={cn(
-                    "relative flex flex-col gap-px",
+                    "relative flex flex-col gap-px micro:[&_[data-hover-surface]:hover]:bg-transparent",
                     sidebarListItems.length > 0 && "flex-1",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
@@ -4421,11 +4507,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
                                   }
-                                  className={REVEAL_ROW_CLASS_NAME}
+                                  className={FOLDER_DISCLOSURE_CLASS_NAME}
                                 >
                                   <ChevronDownIcon
                                     aria-hidden
-                                    className={cn("size-4 shrink-0", !showMore && "rotate-180")}
+                                    className={cn("size-3 shrink-0", !showMore && "rotate-180")}
                                   />
                                   {showMore
                                     ? gt`${plural(

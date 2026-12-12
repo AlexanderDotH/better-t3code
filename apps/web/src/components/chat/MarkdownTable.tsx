@@ -40,6 +40,7 @@ import {
   serializeTableElementToMarkdown,
 } from "../../markdown-clipboard";
 import { Button } from "../ui/button";
+import { IconSwap } from "../ui/icon-swap";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { ScrollArea } from "../ui/scroll-area";
 import { reportMarkdownActionFailure, type TableCopyFormat } from "./markdownActionFailure";
@@ -435,7 +436,9 @@ export function MarkdownTable({
             }
             label={copyLabel}
           >
-            {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+            <IconSwap swapKey={copied ? "check" : "copy"}>
+              {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
+            </IconSwap>
           </SharedTooltipTrigger>
           <MenuPopup align="end">
             <MenuItem onClick={() => handleCopy("markdown")}>

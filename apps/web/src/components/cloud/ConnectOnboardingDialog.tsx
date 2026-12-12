@@ -272,7 +272,7 @@ function ConfiguredConnectOnboardingDialog() {
             />
           ) : null}
         </WizardHeader>
-        <WizardPanel>
+        <WizardPanel step={step}>
           {step === "publish" ? (
             <PublishStep
               exposeEnvironment={exposeEnvironment}

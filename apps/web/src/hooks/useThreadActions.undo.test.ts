@@ -45,6 +45,7 @@ vi.mock("react", async (original) => ({
   useRef: (value: unknown) => ({ current: value }),
 }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => router }));
+vi.mock("./useHiddenProjects", () => ({ setThreadsHidden: () => {} }));
 vi.mock("./useSettings", () => ({ useClientSettings: () => false }));
 vi.mock("./useHandleNewThread", () => ({
   useNewThreadHandler: () => async () => {

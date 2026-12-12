@@ -10,10 +10,11 @@ import {
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
-import { readThemeHalvesRaw } from "../../hooks/useTheme";
+import { readThemeHalvesRaw, type ThemeChangeOptions } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
+import { originOfPointer, type ThemeRevealOrigin } from "../../themeReveal";
 import {
   getThemeDefinition,
   singleAppearanceOf,
@@ -539,16 +540,20 @@ export function ThemeLibrary({
   setThemeHalf,
 }: {
   theme: string;
-  setTheme: (theme: string) => boolean;
+  setTheme: (theme: string, change?: ThemeChangeOptions) => boolean;
   appearanceMode: ThemeMode;
-  setAppearanceMode: (mode: ThemeMode) => boolean;
+  setAppearanceMode: (mode: ThemeMode, change?: ThemeChangeOptions) => boolean;
   customThemes: ReadonlyArray<ThemeDefinition>;
   initialAppearance: ThemeAppearance;
   refreshTheme: () => void;
   isImportOpen: boolean;
   onImportOpenChange: (open: boolean) => void;
   themeHalves: ThemeHalves | null;
-  setThemeHalf: (appearance: ThemeAppearance, themeId: string | null) => boolean;
+  setThemeHalf: (
+    appearance: ThemeAppearance,
+    themeId: string | null,
+    change?: ThemeChangeOptions,
+  ) => boolean;
 }) {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -561,6 +566,9 @@ export function ThemeLibrary({
   const [isThemeRemovalOpen, setIsThemeRemovalOpen] = useState(false);
   const [themeIdsToRemove, setThemeIdsToRemove] = useState<ReadonlyArray<string>>([]);
   const themeIdsToRemoveSet = new Set(themeIdsToRemove);
+  // Set while a click inside the library dispatches, so the theme it picks spreads from there.
+  const clickOriginRef = useRef<ThemeRevealOrigin | null>(null);
+  const clickChange = (): ThemeChangeOptions => ({ origin: clickOriginRef.current ?? undefined });
   const removeDialogTheme = themeRemovalTarget?.theme;
   const removeDialogCollectionThemes = themeRemovalTarget?.collectionThemes ?? [];
   const canRemoveCollection = removeDialogCollectionThemes.length > 1;
@@ -588,7 +596,7 @@ export function ThemeLibrary({
   };
 
   const persistTheme = (nextTheme: string) => {
-    const didSave = setTheme(nextTheme);
+    const didSave = setTheme(nextTheme, clickChange());
     if (!didSave) notifyThemeSaveFailure();
     return didSave;
   };
@@ -643,13 +651,13 @@ export function ThemeLibrary({
       // base.
       const otherOwner = readThemeHalvesRaw()[otherAppearance] ?? baseCardId;
       if (!persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) return;
-      if (!setThemeHalf(otherAppearance, otherOwner)) {
+      if (!setThemeHalf(otherAppearance, otherOwner, clickChange())) {
         setTheme(theme);
         notifyThemeSaveFailure();
       }
       return;
     }
-    if (!setThemeHalf(appearance, cardId)) {
+    if (!setThemeHalf(appearance, cardId, clickChange())) {
       notifyThemeSaveFailure();
     }
   };
@@ -669,7 +677,7 @@ export function ThemeLibrary({
   };
 
   const setMode = (mode: ThemeMode) => {
-    if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
+    if (!setAppearanceMode(mode, clickChange())) notifyThemeSaveFailure();
   };
 
   const handlePairPick = (cardId: string | null) => (mode: ThemeMode) => {
@@ -863,7 +871,15 @@ export function ThemeLibrary({
   );
 
   return (
-    <div className="space-y-3">
+    <div
+      className="space-y-3"
+      onClickCapture={(event) => {
+        clickOriginRef.current = originOfPointer(event);
+      }}
+      onClick={() => {
+        clickOriginRef.current = null;
+      }}
+    >
       <h3 className="flex min-h-7 items-center px-3 text-base font-semibold text-foreground sm:px-4">
         {setting("color-scheme").title}
       </h3>

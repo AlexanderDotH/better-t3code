@@ -3611,7 +3611,11 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
           out("session.instructions.entry.put", {
             sessionID: SESSION,
             key: "t3-code",
-            value: buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
+            value: buildRuntimeInstructions({
+              harness: "OpenCode",
+              model: bigPickle.model,
+              interactionMode: "default",
+            }),
           }),
           reply("session.instructions.entry.put", null),
           ...turn,

@@ -15,6 +15,7 @@ import type { GitWorkspaceDeckControllerProps } from "./GitWorkspaceDeckControll
 type CardControllerProps = Pick<
   GitWorkspaceDeckControllerProps,
   | "cwd"
+  | "draftContextStrip"
   | "drawerAvailableHeight"
   | "environmentId"
   | "mcpAuthorizationAvailable"
@@ -39,7 +40,6 @@ export interface UseGitWorkspaceDeckCardsInput {
   readonly selectionBlocked: boolean;
   readonly status: GitCompactStatus;
   readonly onExpandedCardChange: (card: ChatWorkspaceCardId | null) => void;
-  readonly onOpenChanges: () => void;
   readonly selectCard: (card: ChatWorkspaceCardId) => void;
 }
 
@@ -52,6 +52,7 @@ export function useGitWorkspaceDeckCards(
     const chatCard: WorkspaceDeckCardDefinition<ChatWorkspaceCardId> = {
       id: "chat",
       label: translate("git.cards.chatWorkspace"),
+      nextPeekFallback: controller.draftContextStrip,
       renderBody: () =>
         controller.renderChat({
           deckEnabled: true,
@@ -78,7 +79,6 @@ export function useGitWorkspaceDeckCards(
     const mcpCard: WorkspaceDeckCardDefinition<ChatWorkspaceCardId> = {
       id: "mcp",
       label: translate("git.cards.mcpWorkspace"),
-      compactSizing: "content",
       renderBody: ({ active }) => (
         <McpWorkspaceCardController
           active={active}
@@ -116,6 +116,7 @@ export function useGitWorkspaceDeckCards(
           position={position}
           projectCwd={controller.cwd}
           providerDisplayName={controller.mcpProviderDisplayName}
+          providerDriver={controller.mcpProviderDriver}
           providerInstanceId={controller.mcpProviderInstanceId}
           runtimeSessionId={controller.mcpRuntimeSessionId}
           threadId={controller.threadId}
@@ -130,13 +131,13 @@ export function useGitWorkspaceDeckCards(
       id: "git",
       label: translate("git.cards.gitWorkspace"),
       renderBody: () => input.gitCard,
-      renderPeek: ({ blocked, position }) => (
+      renderPeek: ({ blocked, position, requestActivation }) => (
         <WorkspaceCardPeek
           blocked={blocked || input.selectionBlocked}
           cardId="git"
           label={translate("git.cards.gitWorkspace")}
           position={position}
-          onActivate={input.onOpenChanges}
+          onActivate={requestActivation}
         >
           {controller.renderGitPeek({
             blocked: blocked || input.selectionBlocked,

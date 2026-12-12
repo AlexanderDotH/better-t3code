@@ -11,7 +11,7 @@ import {
 import { formatDuration, formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
 import { msg, useGT, useMessages } from "gt-react";
 import { Clock3Icon } from "lucide-react";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
@@ -29,7 +29,7 @@ const DAILY_PACE_LABELS: Record<DailyUsagePaceStatus, string> = {
 };
 
 const PACE_BAR_DESCRIPTION = msg(
-  "The filled bar shows the quota left. Its colored end is available today; the lighter part is catch-up from earlier days. The rest is reserved for later days. A hatched red section beyond the quota boundary is already spent, not available. The boundary remains visible when today's allowance reaches zero.",
+  "The filled bar shows the quota left. Its colored end is available today; the gray part is catch-up from earlier days. The rest is reserved for later days. A hatched red section beyond the quota boundary is already spent, not available. The boundary remains visible when today's allowance reaches zero.",
 );
 
 const PACE_LABELS: Record<LimitPace, string> = {
@@ -153,11 +153,14 @@ export function UsagePaceBar({
   now,
   baseColor = "var(--foreground)",
   shape = "pill",
+  fallback = null,
 }: {
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
   readonly baseColor?: string;
   readonly shape?: "pill" | "segment";
+  /** The plain bar, shown without pace data. Beneath this bar its color would show at the edges. */
+  readonly fallback?: ReactNode;
 }) {
   const settings = useClientSettings();
   const { number } = useInterfaceTranslator();
@@ -166,7 +169,7 @@ export function UsagePaceBar({
   const pace = settings.usagePacingEnabled
     ? dailyUsagePace(window, now, settings.usagePacingWorkdayHours)
     : null;
-  if (pace?.todayUsedPercent == null) return null;
+  if (pace?.todayUsedPercent == null) return fallback;
   const percent = (value: number) => number(value, { maximumFractionDigits: 1 });
   const valueText = [
     gt`${{ left: percent(pace.todayRemainingPercent) }}% left today.`,
@@ -224,10 +227,7 @@ export function UsagePaceBar({
           <div className={`min-w-0 ${color}`} style={{ flex: segments.regularPercent }} />
         ) : null}
         {segments.catchUpPercent > 0 ? (
-          <div
-            className={`min-w-0 opacity-50 ${color}`}
-            style={{ flex: segments.catchUpPercent }}
-          />
+          <div className="usage-pace-catch-up min-w-0" style={{ flex: segments.catchUpPercent }} />
         ) : null}
         {segments.overdrawPercent > 0 ? (
           <div
@@ -235,12 +235,13 @@ export function UsagePaceBar({
             style={{ flex: segments.overdrawPercent }}
           />
         ) : null}
+        {/* A cap takes at most half of the part it rounds into, so a thin part still shows. */}
         {segments.reservedPercent > 0 && adjacentPercent > 0 ? (
           <div
             className={`usage-pace-cap ${rounding}`}
             style={{
               left: `${segments.reservedPercent * scale}%`,
-              width: `${Math.min(segments.reservedPercent, adjacentPercent) * scale}%`,
+              width: `${Math.min(segments.reservedPercent, adjacentPercent / 2) * scale}%`,
               backgroundColor: baseColor,
             }}
           />
@@ -250,7 +251,7 @@ export function UsagePaceBar({
             className={`usage-pace-cap ${rounding} ${color}`}
             style={{
               left: `${(segments.reservedPercent + segments.regularPercent) * scale}%`,
-              width: `${Math.min(segments.regularPercent, segments.catchUpPercent) * scale}%`,
+              width: `${Math.min(segments.regularPercent, segments.catchUpPercent / 2) * scale}%`,
             }}
           />
         ) : null}

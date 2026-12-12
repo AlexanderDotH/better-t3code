@@ -1,163 +1,54 @@
-import { useGT } from "gt-react-native";
-import { serverEnvironment } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  ServerProviderResetCredit,
-  UsageLimitsReport,
-} from "@t3tools/contracts";
+import { providerClients } from "@t3tools/client-runtime/provider-clients";
+import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import {
   accountCreditBalance,
-  availableResetCredits,
+  bankedResetChoices,
   liveResetAccounts,
   redeemedResetCredits,
-  resetGaugeArc,
-  resetGaugePoint,
+  RESET_STAGE_LABEL,
   resetRecommendation,
-  RESET_GAUGE_STAGES,
-  type ResetRecommendation,
+  resetsNeedUsageAccess,
+  type ResetStage,
 } from "@t3tools/shared/resetCredits";
-import { formatResetsIn, usageWindowLabel } from "@t3tools/shared/usageLimits";
-import { useState } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Circle, Line, Path, Svg, Text as SvgText } from "react-native-svg";
+import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { T, useGT, useMessages } from "gt-react-native";
+import { type ReactNode, useState } from "react";
+import { Modal, Platform, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useResolveClassNames } from "uniwind";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { Menu as ControlPillMenu } from "../../components/ui/Menu";
-import { ResetCredits } from "./UsageLimitsSection";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { serverEnvironment } from "../../state/server";
+import { LimitWindowRows, useRedeemResetCredit } from "./UsageLimitsSection";
 
-function RecommendationGauge({ recommendation }: { readonly recommendation: ResetRecommendation }) {
-  const gt = useGT();
-  const translator = useMobileInterfaceTranslator();
-  const low = StyleSheet.flatten(useResolveClassNames("text-primary-text"))?.color;
-  const warning = StyleSheet.flatten(useResolveClassNames("text-warning-foreground"))?.color;
-  const danger = StyleSheet.flatten(useResolveClassNames("text-danger-foreground"))?.color;
-  const muted = StyleSheet.flatten(useResolveClassNames("text-foreground-muted"))?.color;
-  const foreground = StyleSheet.flatten(useResolveClassNames("text-foreground"))?.color;
-  const colors = { low, moderate: warning, high: danger, unavailable: muted };
-  const point = resetGaugePoint(recommendation.score ?? 0, 66);
-  return (
-    <View className="items-center gap-1">
-      <View
-        accessible
-        accessibilityRole="progressbar"
-        accessibilityLabel={translator.message("mobile.ui.resetRecommendation")}
-        accessibilityValue={{
-          min: 0,
-          max: 100,
-          ...(recommendation.score === null ? {} : { now: recommendation.score }),
-          text: recommendation.label,
-        }}
-      >
-        <Svg width={220} height={136} viewBox="0 0 220 136">
-          {RESET_GAUGE_STAGES.map((stage) => (
-            <Path
-              key={stage.stage}
-              d={resetGaugeArc(stage.from + 0.8, stage.to - 0.8)}
-              fill="none"
-              stroke={colors[stage.stage]}
-              strokeWidth={12}
-              strokeLinecap="round"
-              opacity={recommendation.score === null ? 0.25 : 0.8}
-            />
-          ))}
-          {recommendation.score !== null ? (
-            <>
-              <Line
-                x1={110}
-                y1={102}
-                x2={point.x}
-                y2={point.y}
-                stroke={colors[recommendation.stage]}
-                strokeWidth={3}
-                strokeLinecap="round"
-              />
-              <Circle cx={110} cy={102} r={5} fill={colors[recommendation.stage]} />
-            </>
-          ) : null}
-          <SvgText x={28} y={125} textAnchor="middle" fill={muted} fontSize={11}>
-            0
-          </SvgText>
-          <SvgText x={192} y={125} textAnchor="middle" fill={muted} fontSize={11}>
-            100
-          </SvgText>
-          <SvgText
-            x={110}
-            y={132}
-            textAnchor="middle"
-            fill={foreground}
-            fontSize={22}
-            fontWeight="600"
-          >
-            {recommendation.score ?? "–"}
-          </SvgText>
-        </Svg>
-      </View>
-      <Text
-        className="text-center text-base font-t3-medium text-foreground"
-        style={{ color: colors[recommendation.stage] }}
-      >
-        {recommendation.label}
-      </Text>
-      <Text className="text-center text-sm text-foreground-muted">{recommendation.reason}</Text>
-      <Text className="mt-1 text-center text-xs text-foreground-muted">
-        {gt`0 = keep your reset · 100 = strongest reason to reset`}
-      </Text>
-    </View>
-  );
-}
+const STAGE_CLASS: Record<ResetStage, string> = {
+  low: "text-sm text-foreground-muted",
+  moderate: "text-sm text-warning-foreground",
+  high: "text-sm text-adaptive-emerald-600-400",
+};
 
-function timestamp(value: string) {
-  return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+type Account = UsageLimitsReport["accounts"][number];
 
-function CreditRow({
-  credit,
-  history = false,
+function Section({
+  title,
+  aside,
+  children,
 }: {
-  readonly credit: ServerProviderResetCredit;
-  readonly history?: boolean;
+  readonly title: string;
+  readonly aside?: ReactNode;
+  readonly children: ReactNode;
 }) {
-  const gt = useGT();
-  const translator = useMobileInterfaceTranslator();
   return (
-    <View className="gap-1 rounded-2xl bg-card p-3">
-      <View className="flex-row items-center justify-between gap-3">
-        <Text className="flex-1 text-sm font-t3-medium text-foreground">
-          {credit.title ?? translator.message("mobile.ui.usageLimitReset")}
+    <View className="gap-3">
+      <View className="flex-row items-baseline justify-between gap-3">
+        <Text accessibilityRole="header" className="text-base font-t3-bold text-foreground">
+          {title}
         </Text>
-        <Text className="text-xs text-foreground-muted">
-          {history
-            ? translator.message("mobile.ui.used")
-            : translator.message("settings.common.available")}
-        </Text>
+        {aside}
       </View>
-      {credit.description ? (
-        <Text className="text-xs text-foreground-muted">{credit.description}</Text>
-      ) : null}
-      {history ? (
-        <Text className="text-xs text-foreground-muted">
-          {credit.redeemedAt
-            ? gt`Used ${{ date: timestamp(credit.redeemedAt) }}`
-            : translator.message("mobile.ui.redemptionDateNotReported")}
-        </Text>
-      ) : (
-        <>
-          {credit.grantedAt ? (
-            <Text className="text-xs text-foreground-muted">
-              {gt`Granted ${{ date: timestamp(credit.grantedAt) }}`}
-            </Text>
-          ) : null}
-          <Text className="text-xs text-foreground-muted">
-            {credit.expiresAt
-              ? gt`Expires ${{ date: timestamp(credit.expiresAt) }}`
-              : translator.message("mobile.ui.expiryNotReported")}
-          </Text>
-        </>
-      )}
+      {children}
     </View>
   );
 }
@@ -166,117 +57,128 @@ function AccountDetails({
   account,
   environmentId,
   now,
+  needsUsageAccess,
 }: {
-  readonly account: UsageLimitsReport["accounts"][number];
+  readonly account: Account;
   readonly environmentId: EnvironmentId;
   readonly now: number;
+  readonly needsUsageAccess: boolean;
 }) {
   const gt = useGT();
-  const translator = useMobileInterfaceTranslator();
+  const m = useMessages();
+  const { canManageProviders, busyKey, status, confirm } = useRedeemResetCredit(environmentId);
   const { limits } = account;
-  const available = availableResetCredits(limits, now);
+  const choices = bankedResetChoices(account, now, m);
+  const stage = resetRecommendation(limits, now)?.stage;
+  const notice = limitsNotice(limits, m);
+  const balance = accountCreditBalance(limits.accountCredits, m);
   const history = redeemedResetCredits(limits);
-  const input =
-    account.resetCreditInput ?? (account.instanceId ? { instanceId: account.instanceId } : null);
   return (
-    <View className="gap-5">
-      <RecommendationGauge recommendation={resetRecommendation(limits, now)} />
-      <View className="flex-row items-center justify-between gap-4">
-        <View className="flex-1 gap-1">
-          <Text className="text-sm font-t3-medium text-foreground">
-            {account.driver === "codex"
-              ? translator.message("mobile.ui.chatgptCredits")
-              : translator.message("mobile.ui.accountCredits")}
-          </Text>
-          <Text className="text-xs text-foreground-muted">
-            {translator.message("mobile.ui.balanceForExtraUsage")}
-          </Text>
-        </View>
-        <Text className="max-w-[55%] text-right text-lg font-t3-bold tabular-nums text-foreground">
-          {accountCreditBalance(limits.accountCredits)}
-        </Text>
-      </View>
-      <View className="h-px bg-border" />
-      <View className="gap-3">
-        <Text accessibilityRole="header" className="text-base font-t3-bold text-foreground">
-          {translator.message("mobile.ui.availableResets")}
-        </Text>
-        {input && limits.resetCredits ? (
-          <ResetCredits
-            environmentId={environmentId}
-            input={input}
-            credits={limits.resetCredits}
-            now={now}
-          />
-        ) : (
-          <Text className="text-sm text-foreground-muted">
-            {limits.resetCredits
-              ? gt`${{ count: limits.resetCredits.availableCount }} resets available`
-              : translator.message("mobile.ui.resetAvailabilityHasNotBeenReported")}
-          </Text>
-        )}
-        {available.map((credit) => (
-          <CreditRow key={credit.id} credit={credit} />
-        ))}
-        {limits.resetCredits?.availableCount &&
-        available.length < limits.resetCredits.availableCount ? (
-          <Text className="text-xs text-foreground-muted">
-            {gt`The account reports ${{ count: limits.resetCredits.availableCount }} resets; details are available for ${{ available: available.length }}.`}
-          </Text>
-        ) : null}
-      </View>
-      <View className="gap-3">
-        <Text accessibilityRole="header" className="text-base font-t3-bold text-foreground">
-          {translator.message("mobile.ui.currentUsageLimits")}
-        </Text>
-        {limits.windows.length ? (
-          limits.windows.map((window) => (
-            <View key={window.id} className="gap-1.5">
-              <View className="flex-row justify-between gap-3">
-                <Text className="text-sm text-foreground">{usageWindowLabel(window)}</Text>
-                <Text className="text-sm tabular-nums text-foreground">
-                  {gt`${{ percent: Math.round(window.usedPercent) }}% used`}
+    <View className="gap-7">
+      <Section
+        title={gt`Available resets`}
+        aside={
+          stage ? <Text className={STAGE_CLASS[stage]}>{m(RESET_STAGE_LABEL[stage])}</Text> : null
+        }
+      >
+        <View className="overflow-hidden rounded-2xl bg-card">
+          {choices.length === 0 ? (
+            <Text className="px-4 py-5 text-center text-sm text-foreground-muted">
+              {needsUsageAccess
+                ? gt`Allow usage access for Claude in Settings → Providers to see its resets.`
+                : gt`No resets available`}
+            </Text>
+          ) : null}
+          {choices.map((choice, index) => (
+            <View
+              key={choice.key}
+              className={
+                index === 0
+                  ? "min-h-[60px] flex-row items-center gap-3 px-4 py-2"
+                  : "min-h-[60px] flex-row items-center gap-3 border-t border-border-subtle px-4 py-2"
+              }
+            >
+              <SymbolView name="ticket" size={18} tintColorClassName="accent-icon-muted" />
+              <View className="min-w-0 flex-1">
+                <Text numberOfLines={1} className="text-base text-foreground">
+                  {choice.label}
+                  {choice.bankedCount > 1 ? (
+                    <Text className="tabular-nums text-foreground-muted">
+                      {` × ${choice.bankedCount}`}
+                    </Text>
+                  ) : null}
                 </Text>
+                {choice.detail ? (
+                  <Text className="text-xs tabular-nums text-foreground-muted">
+                    {choice.detail}
+                  </Text>
+                ) : null}
               </View>
-              <View className="h-1.5 overflow-hidden rounded-full bg-subtle-strong">
-                <View
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${window.usedPercent}%` }}
-                />
-              </View>
-              <Text className="text-xs text-foreground-muted">
-                {formatResetsIn(window, now) ??
-                  translator.message("mobile.ui.resetTimeNotReported")}
-              </Text>
+              {choice.availableCount > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busyKey !== null || !canManageProviders }}
+                  disabled={busyKey !== null || !canManageProviders}
+                  onPress={() => confirm(choice)}
+                  className="min-h-[44px] justify-center rounded-full bg-subtle-strong px-4 disabled:opacity-[0.45]"
+                >
+                  <Text className="text-sm font-t3-medium text-foreground">
+                    {busyKey === choice.key
+                      ? gt({ context: "reset credit is being used" })`Using…`
+                      : choice.actionLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
-          ))
+          ))}
+        </View>
+        {status ? <Text className="text-sm text-foreground">{status}</Text> : null}
+      </Section>
+      <Section title={gt`Usage limits`}>
+        {notice ? (
+          <Text className="text-sm text-foreground-muted">{notice}</Text>
         ) : (
-          <Text className="text-sm text-foreground-muted">
-            {translator.message("mobile.ui.currentUsageLimitsHaveNotBeenReported")}
-          </Text>
+          <LimitWindowRows
+            driver={account.driver}
+            accentColor={account.accentColor}
+            windows={limits.windows}
+            now={now}
+            paceDetails={false}
+          />
         )}
-      </View>
-      <View className="gap-3">
-        <Text accessibilityRole="header" className="text-base font-t3-bold text-foreground">
-          {translator.message("mobile.ui.resetUsageHistory")}
-        </Text>
-        {history.length ? (
-          history.map((credit) => <CreditRow key={credit.id} credit={credit} history />)
-        ) : (
-          <Text className="text-sm text-foreground-muted">
-            {translator.message("mobile.ui.noPastRedemptionsWereIncludedInThe")}
+      </Section>
+      {balance ? (
+        <View className="flex-row items-baseline justify-between gap-3">
+          <Text className="text-base font-t3-bold text-foreground">
+            <T>Credit balance</T>
           </Text>
-        )}
-        <Text className="text-xs text-foreground-muted">
-          {translator.message("mobile.ui.showsTheResetRecordsReportedByYour")}
-        </Text>
-      </View>
-      <Text className="text-xs text-foreground-muted">
-        {gt`Account data checked ${{ date: timestamp(limits.checkedAt) }}. The gauge is a recommendation based on quota usage and reset times.`}
-      </Text>
+          <Text className="text-base tabular-nums text-foreground">{balance}</Text>
+        </View>
+      ) : null}
+      {history.length > 0 ? (
+        <Section title={gt`Used resets`}>
+          {history.map((credit) => (
+            <View key={credit.id} className="flex-row justify-between gap-3">
+              <Text numberOfLines={1} className="min-w-0 flex-1 text-sm text-foreground-muted">
+                {credit.title ?? gt`Usage limit reset`}
+              </Text>
+              {credit.redeemedAt ? (
+                <Text className="text-sm tabular-nums text-foreground-muted">
+                  {new Date(credit.redeemedAt).toLocaleDateString(undefined, {
+                    dateStyle: "medium",
+                  })}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+        </Section>
+      ) : null}
     </View>
   );
 }
+
+const driverName = (account: Account) =>
+  account.displayName ?? providerClients.get(account.driver)?.label ?? account.driver;
 
 function ResetManagementDialog({
   report,
@@ -342,7 +244,10 @@ function ResetManagementDialog({
                   }
                 >
                   <Text className="text-sm font-t3-medium text-foreground">
-                    {entry.displayName ?? entry.driver} · {index + 1}
+                    {driverName(entry)}
+                    {accounts.filter((other) => other.driver === entry.driver).length > 1
+                      ? ` · ${index + 1}`
+                      : ""}
                   </Text>
                 </Pressable>
               ))}
@@ -351,7 +256,7 @@ function ResetManagementDialog({
           {account ? (
             <>
               <Text className="text-xs text-foreground-muted">
-                {account.displayName ?? account.driver}
+                {driverName(account)}
                 {account.plan ? ` · ${account.plan}` : ""}
               </Text>
               <AccountDetails
@@ -359,6 +264,7 @@ function ResetManagementDialog({
                 account={account}
                 environmentId={environmentId}
                 now={Math.max(openedAt, Date.parse(account.limits.checkedAt))}
+                needsUsageAccess={resetsNeedUsageAccess(account, serverConfig)}
               />
             </>
           ) : (

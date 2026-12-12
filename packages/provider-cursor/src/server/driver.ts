@@ -87,13 +87,13 @@ export const CursorDriver: ProviderDriver<
             windowStartMs,
             retentionCutoffMs,
             awaitRefresh,
-            keychainUsageEnabled:
-              settings.cursorKeychainUsageEnabled &&
-              !instances.some(({ instanceId }) =>
-                settings.providerInstances[instanceId]?.environment?.some(
-                  ({ name }) => name === "CURSOR_API_KEY" || name === "CURSOR_AUTH_TOKEN",
-                ),
+            ...(instances.some(({ instanceId }) =>
+              settings.providerInstances[instanceId]?.environment?.some(
+                ({ name }) => name === "CURSOR_API_KEY" || name === "CURSOR_AUTH_TOKEN",
               ),
+            )
+              ? {}
+              : { keychainUsageEnabled: settings.cursorKeychainUsageEnabled }),
           }),
         ),
       ),

@@ -114,7 +114,11 @@ function expandableMarkdownImageProps(
     event.preventDefault();
     event.stopPropagation();
     const item = markdownImageItems.get(event.currentTarget);
-    if (item) onImageExpand(markdownImageGallery(event.currentTarget, item));
+    if (item)
+      onImageExpand({
+        ...markdownImageGallery(event.currentTarget, item),
+        sourceElement: event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined,
+      });
   };
   return {
     role: "button" as const,

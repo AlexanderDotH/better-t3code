@@ -16,6 +16,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
+  type TimelineEntry,
 } from "../../session-logic";
 import type { ChatMessage } from "../../types";
 import {
@@ -24,13 +25,15 @@ import {
   timelineMessageMatchesReplySource,
 } from "./MessagesTimeline.logic";
 
+const timestamp = (second: number) => `2026-10-01T12:00:${String(second).padStart(2, "0")}.000Z`;
+
 function message(
   id: string,
   role: ChatMessage["role"],
   second: number,
   topic?: string,
 ): ChatMessage {
-  const createdAt = `2026-10-01T12:00:${String(second).padStart(2, "0")}.000Z`;
+  const createdAt = timestamp(second);
   return {
     id: MessageId.make(topic ? `${id}:reply:${topic}` : id),
     role,
@@ -100,6 +103,54 @@ function projectedMessage(value: ChatMessage, position: number): OrchestrationV2
 }
 
 describe("inline reply timeline", () => {
+  it("splits Better T3 tool groups around inline replies and keeps Thinking last", () => {
+    const root = message("request", "user", 0);
+    const call = (id: string, second: number): TimelineEntry => {
+      const createdAt = timestamp(second);
+      return {
+        kind: "work",
+        id,
+        createdAt,
+        entry: {
+          id,
+          createdAt,
+          runId: root.runId,
+          tone: "tool",
+          label: id,
+          itemType: "dynamic_tool",
+          toolLifecycleStatus: "completed",
+        },
+      };
+    };
+    const project = (messages: ChatMessage[]) =>
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: messages.map(projectedMessage),
+        optimisticMessages: [],
+      });
+    const entries = [...project([root]), call("a", 1), call("b", 2), call("c", 3), call("d", 4)];
+    const replies = project([
+      message("question", "user", 2, "reply"),
+      message("answer", "assistant", 5, "reply"),
+    ]);
+    const parent = deriveMessagesTimelineRows({
+      chatVisualMode: "better-t3",
+      timelineEntries: entries,
+      inlineReplyTimes: new Set(replies.map((reply) => reply.createdAt)),
+      isWorking: true,
+      runningRunId: root.runId,
+      activeTurnStartedAt: root.createdAt,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+    expect(insertInlineReplyMessageRows(parent, replies).slice(-5)).toMatchObject([
+      { kind: "work-toggle", detailEntries: [{ id: "a" }, { id: "b" }] },
+      { kind: "message", message: { id: "question:reply:reply" } },
+      { kind: "work-toggle", detailEntries: [{ id: "c" }, { id: "d" }] },
+      { kind: "message", message: { id: "answer:reply:reply" } },
+      { kind: "thinking" },
+    ]);
+  });
+
   it("keeps equal native message references isolated while a reply streams and preserves its quote", () => {
     const root = projectedMessage(message("same-native-message", "assistant", 1), 0);
     const first = projectedMessage(

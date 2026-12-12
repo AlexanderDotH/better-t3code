@@ -363,6 +363,8 @@ export function layerWithRegistry<Error>(
       ServerSettings.layerTest(
         {
           responseStreamingMode: "turn",
+          // Recorded transcripts predate the Agent UI pointer that rides on each turn's input.
+          betterT3Environment: { flags: { "chat.agentUi": false } },
           ...options.settings,
           ...(options.continueThreadsAfterServerUpdate === undefined
             ? {}

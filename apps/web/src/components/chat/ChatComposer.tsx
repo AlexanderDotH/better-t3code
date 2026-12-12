@@ -335,6 +335,7 @@ import {
   resolveProviderSlashCommandsForCwd,
 } from "@t3tools/client-runtime/providerSkills";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useMicroListScope } from "../../hooks/useMicroListMotion";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -487,6 +488,8 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   composerMode?: ComposerMode | undefined;
   planningEnabled?: boolean | undefined;
+  /** Why Plan and Deep Plan are off, shown on their disabled menu items. */
+  planningDisabledReason?: string | null | undefined;
   handleInteractionModeChange?: ((mode: ComposerMode) => void) | undefined;
   showPlanFollowUpPrompt?: boolean | undefined;
   onImplementPlan?: ((strategy: PlanImplementationStrategy) => void | Promise<void>) | undefined;
@@ -495,6 +498,7 @@ export interface ChatComposerProps {
     | undefined;
   activeProposedPlan?: LatestProposedPlanState | null | undefined;
   contextWindow?: ContextWindowSnapshot | null | undefined;
+  /** Where notices go with the card deck. Null while its host is not mounted yet; undefined keeps them on this card. */
   floatingBubbleHost?: HTMLElement | null | undefined;
   restingControlsHost?: HTMLDivElement | null | undefined;
   onVoiceRecordingActiveChange?: ((active: boolean) => void) | undefined;
@@ -894,6 +898,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     routeThreadRef,
   ]);
   const attachmentTargetKey = composerTargetKey(attachmentDraftTarget);
+  useMicroListScope(attachmentTargetKey);
   // Reject async imports after a draft switch.
   const attachmentTargetKeyRef = useRef(attachmentTargetKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the committed attachment target key to a ref so async imports reject after a draft switch
@@ -963,7 +968,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     environmentId,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
-    expandImage: (imageId: string) => {
+    expandImage: (imageId: string, sourceElement?: HTMLElement) => {
       const preview =
         buildExpandedImagePreview(
           composerImages,
@@ -977,7 +982,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ),
           imageId,
         );
-      if (preview) onExpandImage(preview);
+      if (preview) onExpandImage({ ...preview, sourceElement });
     },
     openFile: (fileId: string) => {
       if (composerFiles.some((file) => file.id === fileId)) {
@@ -2262,7 +2267,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !canOperateThread ||
     environmentUnavailable !== null ||
     projectSelectionRequired ||
-    isComposerApprovalState ||
     activePendingIsResponding ||
     activePendingProgress?.activeQuestion?.allowCustomAnswer === false;
   const assemblyAi = useComposerAssemblyAiVoiceInput({
@@ -3209,6 +3213,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           props.handleInteractionModeChange ? handleInteractionModeChange : undefined
         }
         planningEnabled={planModeUiEnabled}
+        planningDisabledReason={props.planningDisabledReason}
         deepPlanningDisabledReason={props.deepPlanningDisabledReason}
         contextWindowSelector={settings.contextWindowSelector}
         autoReasoningEffort={autoReasoningEffort}
@@ -4536,6 +4541,85 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerBannerDock = (
     <ComposerBannerStack items={shelfItems} compact onRestore={restoreComposerFromBanner} />
   );
+  const stashMenuVisible = isStashMenuOpen && !composerMenuOpen;
+  // With the workspace card deck, the stash opens in the floating bubble above the cards
+  // instead of over the card edge that peeks out above the composer.
+  const stashMenuInBubble = props.floatingBubbleHost !== undefined;
+  const stashMenu = stashMenuVisible ? (
+    <ComposerStashMenu
+      composerFormRef={composerFormRef}
+      entries={stashQueue}
+      stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
+        context: {
+          terminalFocus: false,
+          terminalOpen,
+          modelPickerOpen: false,
+        },
+      })}
+      onRestore={restoreStashEntryStable}
+      onDelete={deleteStashEntryStable}
+      onClose={closeStashMenu}
+    />
+  ) : null;
+  const composerBannerShelf = (
+    <ComposerBanner.Dock>
+      <ComposerBanner.Column>
+        {compactBannerDock ? null : <ComposerBannerStack items={shelfItems} />}
+        {!compactBannerDock && props.deepPlanningContent ? (
+          <div
+            data-chat-composer-deep-plan="true"
+            className="max-h-[min(55dvh,32rem)] min-h-0 overflow-y-auto overscroll-contain"
+          >
+            {props.deepPlanningContent}
+          </div>
+        ) : null}
+        {props.activityContent}
+        <ReadAloudBar />
+        {showComposerTopDrawer ? (
+          <ComposerBanner.Attachment>
+            <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
+              {pendingUserInputs.length > 0 ? (
+                <ComposerPendingUserInputPanel
+                  pendingUserInputs={pendingUserInputs}
+                  cwd={gitCwd ?? undefined}
+                  threadRef={routeThreadRef}
+                  disabled={!canOperateThread}
+                  respondingRequestIds={
+                    activePendingIsResponding && activePendingUserInput
+                      ? [...respondingRequestIds, activePendingUserInput.requestId]
+                      : respondingRequestIds
+                  }
+                  answers={activePendingDraftAnswers}
+                  questionIndex={activePendingQuestionIndex}
+                  onToggleOption={onSelectActivePendingUserInputOption}
+                  onAdvance={onAdvanceActivePendingUserInput}
+                  onDismiss={onDismissActivePendingUserInput}
+                />
+              ) : showPlanAnalysisPanel && activeProposedPlan ? (
+                <ComposerPlanFollowUpBanner
+                  planTitle={proposedPlanTitle(activeProposedPlan.planMarkdown) ?? null}
+                  estimate={planExecutionEstimate}
+                />
+              ) : null}
+            </ComposerBanner.Root>
+          </ComposerBanner.Attachment>
+        ) : null}
+        {stashMenuInBubble && stashMenu ? (
+          <ComposerBanner.Attachment className="micro:transition-[opacity,translate] micro:duration-180 micro:ease-out micro:starting:translate-y-1 micro:starting:opacity-0">
+            {stashMenu}
+          </ComposerBanner.Attachment>
+        ) : null}
+      </ComposerBanner.Column>
+      {stashMenuInBubble && stashMenu ? null : (
+        <ComposerStashBadge
+          count={stashQueue.length}
+          menuOpen={isStashMenuOpen}
+          pulseKey={stashPulseKey}
+          onToggleMenu={toggleStashMenuStable}
+        />
+      )}
+    </ComposerBanner.Dock>
+  );
   const composerForm = (
     <form
       ref={composerFormRef}
@@ -4605,54 +4689,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     >
       <div
         aria-hidden="true"
-        hidden={hideComposerDivider || props.floatingBubbleHost != null}
+        hidden={hideComposerDivider || props.floatingBubbleHost !== undefined}
         data-chat-composer-idle-divider="true"
         className="mx-auto mb-3 w-[calc(100%-2.75rem)] border-t border-border/60"
       />
-      <ComposerBanner.Dock>
-        <ComposerBanner.Column>
-          {compactBannerDock ? null : <ComposerBannerStack items={shelfItems} />}
-          {props.floatingBubbleHost && props.activityContent
-            ? createPortal(props.activityContent, props.floatingBubbleHost)
-            : props.activityContent}
-          <ReadAloudBar />
-          {showComposerTopDrawer ? (
-            <ComposerBanner.Attachment>
-              <ComposerBanner.Root data-chat-composer-top-drawer="true" variant="info">
-                {pendingUserInputs.length > 0 ? (
-                  <ComposerPendingUserInputPanel
-                    pendingUserInputs={pendingUserInputs}
-                    cwd={gitCwd ?? undefined}
-                    threadRef={routeThreadRef}
-                    disabled={!canOperateThread}
-                    respondingRequestIds={
-                      activePendingIsResponding && activePendingUserInput
-                        ? [...respondingRequestIds, activePendingUserInput.requestId]
-                        : respondingRequestIds
-                    }
-                    answers={activePendingDraftAnswers}
-                    questionIndex={activePendingQuestionIndex}
-                    onToggleOption={onSelectActivePendingUserInputOption}
-                    onAdvance={onAdvanceActivePendingUserInput}
-                    onDismiss={onDismissActivePendingUserInput}
-                  />
-                ) : showPlanAnalysisPanel && activeProposedPlan ? (
-                  <ComposerPlanFollowUpBanner
-                    planTitle={proposedPlanTitle(activeProposedPlan.planMarkdown) ?? null}
-                    estimate={planExecutionEstimate}
-                  />
-                ) : null}
-              </ComposerBanner.Root>
-            </ComposerBanner.Attachment>
-          ) : null}
-        </ComposerBanner.Column>
-        <ComposerStashBadge
-          count={stashQueue.length}
-          menuOpen={isStashMenuOpen}
-          pulseKey={stashPulseKey}
-          onToggleMenu={toggleStashMenuStable}
-        />
-      </ComposerBanner.Dock>
+      {/* With the workspace card deck, notices float above the cards instead of stacking on this one. */}
+      {props.floatingBubbleHost === undefined
+        ? composerBannerShelf
+        : props.floatingBubbleHost === null
+          ? null
+          : createPortal(
+              <ComposerBanner.FloatingGroup>{composerBannerShelf}</ComposerBanner.FloatingGroup>,
+              props.floatingBubbleHost,
+            )}
+      {showInlineRestingControls && externalRestingControlsHost
+        ? createPortal(restingControls, externalRestingControlsHost)
+        : null}
       {showComposerAttachAction ? (
         <ComposerAttachInput
           ref={composerAttachInputRef}
@@ -4812,24 +4864,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {contextWindowMeter}
                 </div>
               ) : null}
-              {isStashMenuOpen && !composerMenuOpen && (
+              {stashMenu && !stashMenuInBubble ? (
                 <ComposerCommandMenuLayer anchor={composerMenuAnchor} canOverflowTop>
-                  <ComposerStashMenu
-                    composerFormRef={composerFormRef}
-                    entries={stashQueue}
-                    stashShortcutLabel={shortcutLabelForCommand(keybindings, "composer.stash", {
-                      context: {
-                        terminalFocus: false,
-                        terminalOpen,
-                        modelPickerOpen: false,
-                      },
-                    })}
-                    onRestore={restoreStashEntryStable}
-                    onDelete={deleteStashEntryStable}
-                    onClose={closeStashMenu}
-                  />
+                  {stashMenu}
                 </ComposerCommandMenuLayer>
-              )}
+              ) : null}
 
               <div role="status" aria-atomic="true" className="sr-only">
                 {composerSuggestionsVisible && composerMenuItems.length === 0
@@ -5075,6 +5114,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       <ComposerInteractionModeButton
                         mode={composerMode}
                         planningEnabled={planModeUiEnabled}
+                        planningDisabledReason={props.planningDisabledReason}
                         hidden={composerControlsHidden}
                         disabledReason={props.deepPlanningDisabledReason}
                         onModeChange={handleInteractionModeChange}

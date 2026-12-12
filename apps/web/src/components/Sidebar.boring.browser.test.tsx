@@ -102,10 +102,45 @@ it("hides a project from its folder menu and shows it again from Settings", asyn
   await expect.element(folder).not.toBeInTheDocument();
   await expect.element(row).not.toBeInTheDocument();
 
-  await router.navigate({ to: "/settings/general" });
+  await router.navigate({ to: "/settings/better-t3", search: { category: "sidebar" } });
   // Settings opens in a modal outside the container.
   const hidden = page.getByRole("list", { name: "Hidden projects" });
   await hidden.getByRole("button", { name: "Show render in the sidebar" }).click();
+  await expect.element(hidden).not.toBeInTheDocument();
+
+  await router.navigate({ to: threadPath });
+  await expect.element(row).toBeVisible();
+});
+
+it("hides a chat from its row menu and shows it again from Settings", async () => {
+  const kept = threadWithHistory("kept", 1);
+  const hiddenChat = threadWithHistory("hidden", 1);
+  using _environment = installFakeEnvironment([kept, hiddenChat]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    boringSidebarEnabled: true,
+  });
+  await page.viewport(1400, 900);
+  const threadPath = `/${ENVIRONMENT_ID}/${kept.id}`;
+  const router = getRouter(createMemoryHistory({ initialEntries: [threadPath] }));
+  await router.load();
+  const container = document.createElement("div");
+  container.style.cssText = "height:900px;width:1400px";
+  // AppRoot owns the application's router and atom registry.
+  await using screen = await render(<AppRoot router={router} />, { container, router: false });
+
+  const keptRow = screen.getByTestId("sidebar-row-folder").filter({ hasText: kept.title });
+  const row = screen.getByTestId("sidebar-row-folder").filter({ hasText: hiddenChat.title });
+  await expect.element(row).toBeVisible();
+  using _menu = vi.spyOn(ensureLocalApi().contextMenu, "show").mockResolvedValue("hide-thread");
+  await row.click({ button: "right" });
+  await expect.element(row).not.toBeInTheDocument();
+  await expect.element(keptRow).toBeVisible();
+
+  await router.navigate({ to: "/settings/better-t3", search: { category: "sidebar" } });
+  const hidden = page.getByRole("list", { name: "Hidden chats" });
+  await hidden.getByRole("button", { name: `Show ${hiddenChat.title} in the sidebar` }).click();
   await expect.element(hidden).not.toBeInTheDocument();
 
   await router.navigate({ to: threadPath });

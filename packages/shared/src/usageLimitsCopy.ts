@@ -152,8 +152,11 @@ export function resetCreditChoices(
 ): ReadonlyArray<ResetCreditChoice> {
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
-  if (credits.options && "instanceId" in input) {
-    return credits.options.map((option) => {
+  const expiryDetail = (expires: string | null) =>
+    expires ? resolve(msg`Expires in ${{ expires }}`) : null;
+  const locked = credits.lockedOptions ?? [];
+  if ((credits.options || locked.length > 0) && "instanceId" in input) {
+    const usable = (credits.options ?? []).map((option) => {
       const expires = expiresIn(option.expiresAt);
       const values = { label: option.label, count: option.availableCount };
       return {
@@ -163,6 +166,9 @@ export function resetCreditChoices(
               msg`${{ label: values.label }} · ${{ count: values.count }} left · expires in ${{ expires }}`,
             )
           : resolve(msg`${{ label: values.label }} · ${{ count: values.count }} left`),
+        label: option.label,
+        detail: expiryDetail(expires),
+        bankedCount: option.availableCount,
         actionLabel: resolve(msg({ context: "button that redeems a reset credit" })`Use`),
         confirmDescription: resolve(
           msg`${{ label: option.label }}: ${{ description: option.description }} This cannot be undone.`,
@@ -171,6 +177,22 @@ export function resetCreditChoices(
         input: { ...input, creditId: option.creditId },
       };
     });
+    return [
+      ...usable,
+      ...locked.map((option) => ({
+        key: `locked:${option.creditId}`,
+        summary: resolve(
+          msg`${{ label: option.label }} · ${{ count: option.availableCount }} not usable yet`,
+        ),
+        label: option.label,
+        detail: resolve(msg("Not usable yet")),
+        bankedCount: option.availableCount,
+        actionLabel: "",
+        confirmDescription: "",
+        availableCount: 0,
+        input,
+      })),
+    ];
   }
   const count = credits.availableCount;
   const expires = expiresIn(credits.nextExpiresAt);
@@ -203,6 +225,9 @@ export function resetCreditChoices(
                     },
                   )}`,
                 ),
+      label: resolve(msg("Usage limit reset")),
+      detail: count > 0 ? expiryDetail(expires) : null,
+      bankedCount: count,
       actionLabel: resolve(msg("Use reset")),
       confirmDescription: resolve(
         msg(

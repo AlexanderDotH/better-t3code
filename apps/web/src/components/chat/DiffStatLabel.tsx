@@ -2,6 +2,7 @@ import { useGT } from "gt-react";
 import { memo } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
+import { RollingNumber } from "../RollingNumber";
 
 function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
   if (value < 1000) return String(value);
@@ -22,10 +23,13 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
   deletions: number;
   className?: string;
   layout?: "aligned" | "inline";
+  rolling?: boolean;
 }) {
-  const { additions, deletions, className, layout = "aligned" } = props;
+  const { additions, deletions, className, layout = "aligned", rolling = false } = props;
   const gt = useGT();
   const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 1 });
+  const additionsText = formatCompactDiffCount(additions, decimal);
+  const deletionsText = formatCompactDiffCount(deletions, decimal);
   return (
     <span
       role="group"
@@ -38,10 +42,10 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
       )}
     >
       <span aria-hidden="true" className="font-mono text-diff-addition-foreground">
-        +{formatCompactDiffCount(additions, decimal)}
+        +{rolling ? <RollingNumber text={additionsText} /> : additionsText}
       </span>
       <span aria-hidden="true" className="font-mono text-diff-deletion-foreground">
-        -{formatCompactDiffCount(deletions, decimal)}
+        -{rolling ? <RollingNumber text={deletionsText} /> : deletionsText}
       </span>
     </span>
   );

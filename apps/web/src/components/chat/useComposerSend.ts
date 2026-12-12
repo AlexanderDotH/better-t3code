@@ -150,6 +150,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { captureComposerText, flySentMessage } from "./sentMessageFlight";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -288,11 +289,9 @@ interface ComposerSendInput extends ComposerSendView {
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
-  readonly usageLimitsKey: string | null;
   readonly usageLimitsOffered: boolean;
   /** Shows or hides the usage limits panel; resolves false when it could not. */
-  readonly openUsageLimits: () => boolean;
-  readonly clearUsageLimitsFor: (threadKey: string) => void;
+  readonly toggleUsageLimits: () => Promise<boolean>;
   readonly needsLoadBalancing: boolean;
   readonly loadBalancing: DraftEnvironmentRouting["loadBalancing"];
   readonly refreshBeforeSend: DraftEnvironmentRouting["refreshBeforeSend"];
@@ -380,10 +379,8 @@ export function useComposerSend(input: ComposerSendInput) {
     keepFullHistory,
     freshSessionAvailable,
     resumeCompactionTokens,
-    usageLimitsKey,
     usageLimitsOffered,
-    openUsageLimits,
-    clearUsageLimitsFor,
+    toggleUsageLimits,
     needsLoadBalancing,
     loadBalancing,
     refreshBeforeSend,
@@ -524,18 +521,18 @@ export function useComposerSend(input: ComposerSendInput) {
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     if (
       usageLimitsOffered &&
-      usageLimitsKey !== null &&
       !directAnnotation &&
       !draftHasNonPromptContent(composerDraftTarget) &&
       countPreparingComposerImages(composerTargetKey(composerDraftTarget)) === 0 &&
       isUsageLimitsCommand(promptAtSend)
     ) {
-      if (openUsageLimits()) {
-        setComposerDraftPrompt(composerDraftTarget, "");
-        if (currentRouteThreadKeyRef.current === routeThreadKey) {
-          promptRef.current = "";
-          composerRef.current?.resetCursorState();
-        }
+      if (!(await toggleUsageLimits())) return;
+      const shown = currentRouteThreadKeyRef.current === routeThreadKey;
+      if (shown && promptRef.current !== promptAtSend) return;
+      setComposerDraftPrompt(composerDraftTarget, "");
+      if (shown) {
+        promptRef.current = "";
+        composerRef.current?.resetCursorState();
       }
       return;
     }
@@ -1455,12 +1452,15 @@ export function useComposerSend(input: ComposerSendInput) {
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
+    const flightDraftKey = composerTargetKey(composerDraftTarget);
+    let draftHeroText: DOMRect | null = null;
     if (
       isCurrentRouteThread() &&
       multipleModelSelections === null &&
       shouldDockDraftHeroForSubmission({ isDraftHeroState, activeThreadKey, submissionIntent }) &&
       activeThreadKey
     ) {
+      draftHeroText = captureComposerText(flightDraftKey);
       const docking = runMobileComposerTransition(
         () => {
           captureDraftHeroComposerRect();
@@ -1745,6 +1745,14 @@ export function useComposerSend(input: ComposerSendInput) {
     } else {
       optimisticBlobPreviews.release(optimisticMessage);
     }
+    if (
+      !shouldQueueBehindActiveRun &&
+      (!isDraftHeroState || draftHeroText) &&
+      currentRouteThreadKeyRef.current === routeThreadKey &&
+      !draftChangedDuringPreparation()
+    ) {
+      flySentMessage(flightDraftKey, messageIdForSend, draftHeroText);
+    }
     setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
     setThreadError(threadIdForSend, null);
     if (expiredTerminalContextCount > 0) {
@@ -2000,7 +2008,6 @@ export function useComposerSend(input: ComposerSendInput) {
         }
         setKeepFullHistory(routeThreadKey, false);
         if (freshArm !== undefined) disarmFreshSession(routeThreadKey, freshArm);
-        clearUsageLimitsFor(routeThreadKey);
         if (turnUsesAttachmentUploads) {
           releaseDraftAttachments(composerAttachmentsSnapshot);
         }

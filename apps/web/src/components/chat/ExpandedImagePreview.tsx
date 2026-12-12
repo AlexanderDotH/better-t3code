@@ -43,6 +43,8 @@ export interface ExpandedImageItem {
 export interface ExpandedImagePreview {
   images: ExpandedImageItem[];
   index: number;
+  /** The clicked thumbnail, so the image can grow out of it and return to it. */
+  sourceElement?: HTMLElement | undefined;
 }
 
 export async function resolveMarkdownMediaPreview(input: {

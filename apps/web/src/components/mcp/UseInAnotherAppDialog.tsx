@@ -63,6 +63,7 @@ import { WizardFooter, WizardHeader, WizardPanel, WizardPopup, WizardSteps } fro
 import { afterFailedCheck, resolveMcpGate } from "./mcpGate";
 import { MCP_APPS, type McpApp, mcpHandoffAction, OTHER_MCP_APP_STEPS } from "./mcpApps";
 import { closeUseInAnotherApp } from "./useInAnotherAppDialogStore";
+import { IconSwap } from "../ui/icon-swap";
 
 export function UseInAnotherAppDialog({ requested }: { readonly requested: EnvironmentId | null }) {
   const { environment, label } = useAccessEnvironment(requested);
@@ -139,7 +140,7 @@ function Wizard({
           />
         ) : null}
       </WizardHeader>
-      <WizardPanel>
+      <WizardPanel step={shownStep}>
         {gate.gate.kind !== "open" ? (
           <GateScreen environment={environment} gate={gate} />
         ) : step === 0 ? (
@@ -824,7 +825,9 @@ function CopyRow({ label, value }: { readonly label: string; readonly value: str
         aria-label={gt`Copy ${{ label }}`}
         onClick={() => copyToClipboard(value, undefined)}
       >
-        {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        <IconSwap swapKey={isCopied ? "check" : "copy"}>
+          {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+        </IconSwap>
       </Button>
     </div>
   );

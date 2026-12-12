@@ -253,6 +253,27 @@ function withFakeCodexEnv<A, E, R>(
 }
 
 it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
+  it.effect("runs app jobs without a session, shell or user MCP servers", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ text: '{"items":[1]}' }),
+        mcpServers: [{ name: "other", enabled: true }],
+        requireMcpServersOff: ["other"],
+        requireArg: '--config web_search="live" --config features.shell_tool=false',
+        stdinMustContain: "Research",
+      },
+      (generation) =>
+        Effect.gen(function* () {
+          const result = yield* generation.runAgentApp({
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Research",
+            modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+          });
+          expect(result).toBe('{"items":[1]}');
+        }),
+    ),
+  );
   it.effect.each(["exec"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>

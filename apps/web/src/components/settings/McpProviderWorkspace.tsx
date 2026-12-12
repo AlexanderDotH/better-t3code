@@ -1,6 +1,5 @@
 import { useMessages } from "gt-react";
 import type { McpRuntimeAction, ProviderDriverKind } from "@t3tools/contracts";
-import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import {
   ChevronDownIcon,
@@ -72,19 +71,22 @@ export interface McpProviderWorkspaceProps {
   readonly onLoadServerDetails: (serverKey: string) => void;
 }
 
-const TONE_BADGE: Readonly<Record<McpRuntimeTone, "success" | "warning" | "error" | "outline">> = {
-  success: "success",
-  warning: "warning",
-  danger: "error",
-  neutral: "outline",
-};
-
-const PROVIDER_STATUS_DOT: Readonly<Record<McpProviderTab["statusTone"], string>> = {
+const STATUS_DOT: Readonly<Record<McpRuntimeTone, string>> = {
   success: "bg-success",
   warning: "bg-warning",
   danger: "bg-destructive",
   neutral: "bg-muted-foreground/45",
 };
+
+/** A status as a dot and a muted label, the way upstream's Tools page shows a server's state. */
+function StatusNote({ tone, label }: { readonly tone: McpRuntimeTone; readonly label: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[tone])} />
+      {label}
+    </span>
+  );
+}
 
 function runtimeCountLabel(
   server: McpRuntimeServerView,
@@ -108,7 +110,7 @@ function availableRuntimeActions(server: McpRuntimeServerView): ReadonlyArray<Mc
 function RuntimeDetails({ server }: { readonly server: McpRuntimeServerView }) {
   const translate = useInterfaceTranslator().message;
   return (
-    <div className="grid gap-3 border-t border-border/50 px-4 py-3 sm:px-5">
+    <div className="grid gap-3 px-3 pb-3 sm:px-4 sm:ps-9">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-2xs text-muted-foreground">
         {server.version ? (
           <span>{translate("settings.mcp.runtime.version", { version: server.version })}</span>
@@ -125,21 +127,16 @@ function RuntimeDetails({ server }: { readonly server: McpRuntimeServerView }) {
         ) : null}
       </div>
       {server.error ? (
-        <p className="rounded-md bg-destructive/8 px-3 py-2 text-destructive text-xs">
-          {server.error}
-        </p>
+        <p className="text-destructive text-xs wrap-anywhere">{server.error}</p>
       ) : null}
       {server.detailsLoading ? (
         <p className="text-muted-foreground text-xs">
           {translate("settings.mcp.runtime.loadingInventory")}
         </p>
       ) : server.tools && server.tools.length > 0 ? (
-        <div className="grid gap-2">
+        <div className="divide-y divide-border/40">
           {server.tools.map((tool) => (
-            <div
-              key={tool.name}
-              className="rounded-lg border border-border/60 bg-background/40 p-3"
-            >
+            <div key={tool.name} className="py-2 first:pt-0 last:pb-0">
               <div className="flex flex-wrap items-center gap-2">
                 <WrenchIcon className="size-3.5 text-muted-foreground" />
                 <span className="font-mono text-xs font-medium">{tool.title ?? tool.name}</span>
@@ -160,7 +157,7 @@ function RuntimeDetails({ server }: { readonly server: McpRuntimeServerView }) {
                 ) : null}
               </div>
               {tool.description ? (
-                <p className="mt-1.5 text-muted-foreground text-xs">{tool.description}</p>
+                <p className="mt-1 text-muted-foreground text-xs">{tool.description}</p>
               ) : null}
             </div>
           ))}
@@ -186,11 +183,11 @@ function RuntimeResourceList({
   const translate = useInterfaceTranslator().message;
   return (
     <section className="grid gap-2" aria-label={translate("settings.mcp.workspace.resourcesAria")}>
-      <h4 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h4 className="text-xs font-medium text-muted-foreground">
         {translate("settings.mcp.runtime.resources")}
       </h4>
       {resources.slice(0, 100).map((resource) => (
-        <div key={resource.uri} className="min-w-0 rounded-lg border border-border/60 p-3">
+        <div key={resource.uri} className="min-w-0">
           <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
             <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{resource.title ?? resource.name}</span>
@@ -225,11 +222,11 @@ function RuntimeResourceTemplateList({
       className="grid gap-2"
       aria-label={translate("settings.mcp.workspace.resourceTemplatesAria")}
     >
-      <h4 className="text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h4 className="text-xs font-medium text-muted-foreground">
         {translate("settings.mcp.runtime.resourceTemplates")}
       </h4>
       {templates.slice(0, 100).map((template) => (
-        <div key={template.uriTemplate} className="min-w-0 rounded-lg border border-border/60 p-3">
+        <div key={template.uriTemplate} className="min-w-0">
           <div className="flex min-w-0 items-center gap-2 text-xs font-medium">
             <BracesIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <span className="truncate">{template.title ?? template.name}</span>
@@ -313,34 +310,35 @@ function RuntimeServerRow(props: {
           if (nextOpen && hasDetails && !props.server.tools) onLoadDetails();
         }}
       >
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:px-4">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {props.locked ? (
-                <LockKeyholeIcon className="size-4 text-muted-foreground" />
+                <LockKeyholeIcon className="size-3.5 shrink-0 text-muted-foreground" />
               ) : (
-                <ServerIcon className="size-4 text-muted-foreground" />
+                <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               <span className="truncate text-sm font-medium">{props.server.name}</span>
-              <Badge size="sm" variant={TONE_BADGE[presentation.tone]}>
-                {translate(`settings.mcp.runtime.state.${props.server.state}`)}
-              </Badge>
-              {countLabel ? (
-                <span className="text-xs tabular-nums text-muted-foreground">{countLabel}</span>
-              ) : null}
-              {props.server.transport ? (
-                <Badge size="sm" variant="outline">
-                  {props.server.transport}
-                </Badge>
-              ) : null}
+              <StatusNote
+                tone={presentation.tone}
+                label={translate(`settings.mcp.runtime.state.${props.server.state}`)}
+              />
               {props.server.drift ? (
-                <Badge size="sm" variant="warning">
-                  {props.server.drift === "pending-enable"
-                    ? translate("settings.mcp.provider.enableNext")
-                    : translate("settings.mcp.provider.disableNext")}
-                </Badge>
+                <StatusNote
+                  tone="warning"
+                  label={
+                    props.server.drift === "pending-enable"
+                      ? translate("settings.mcp.provider.enableNext")
+                      : translate("settings.mcp.provider.disableNext")
+                  }
+                />
               ) : null}
             </div>
+            {props.server.transport || countLabel ? (
+              <p className="text-xs tabular-nums text-muted-foreground/75">
+                {[props.server.transport, countLabel].filter(Boolean).join(" · ")}
+              </p>
+            ) : null}
             {props.server.authLabel ? (
               <p className="text-warning-foreground text-xs">{props.server.authLabel}</p>
             ) : null}
@@ -402,7 +400,7 @@ function ProviderTabs(props: {
   const translate = useInterfaceTranslator().message;
   if (props.providers.length === 0) {
     return (
-      <div className="p-5 text-muted-foreground text-sm">
+      <p className="px-3 py-3 text-muted-foreground text-xs sm:px-4">
         {translate("settings.mcp.provider.noneConfiguredPrefix")}{" "}
         <a
           className="font-medium text-foreground underline underline-offset-4"
@@ -411,22 +409,19 @@ function ProviderTabs(props: {
           {translate("settings.mcp.provider.settings")}
         </a>
         .
-      </div>
+      </p>
     );
   }
 
   return (
     <div
-      className="overflow-x-auto border-b border-border/60 p-2"
+      className="overflow-x-auto px-2 py-2 sm:px-3"
       role="tablist"
       aria-label={translate("settings.mcp.provider.accounts")}
     >
       <div className="flex min-w-max gap-1">
         {props.providers.map((provider) => {
           const selected = provider.instanceId === props.selectedProviderId;
-          const accentStyle = provider.accentColor
-            ? ({ "--mcp-provider-accent": provider.accentColor } as CSSProperties)
-            : undefined;
           return (
             <Tooltip key={provider.instanceId}>
               <TooltipTrigger
@@ -435,12 +430,11 @@ function ProviderTabs(props: {
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    style={accentStyle}
                     className={cn(
-                      "relative flex h-9 max-w-64 items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      "relative flex h-8 max-w-64 items-center gap-2 rounded-md px-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       selected
-                        ? "mcp-provider-active-tab text-foreground"
-                        : "border-transparent text-muted-foreground hover:border-border/60 hover:bg-muted/50 hover:text-foreground",
+                        ? "bg-accent text-foreground"
+                        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                       provider.disabled && "opacity-55",
                     )}
                     onClick={() => props.onSelectProvider(provider.instanceId)}
@@ -458,7 +452,7 @@ function ProviderTabs(props: {
                     <span
                       className={cn(
                         "size-1.5 shrink-0 rounded-full",
-                        PROVIDER_STATUS_DOT[provider.statusTone],
+                        STATUS_DOT[provider.statusTone],
                       )}
                       aria-label={translate("settings.mcp.provider.statusAria", {
                         status: provider.statusLabel,
@@ -570,13 +564,13 @@ function ConfiguredServerRow(props: {
           if (nextOpen && props.runtime && !props.runtime.tools) onLoadDetails();
         }}
       >
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:px-4">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               {props.server.globalScope ? (
-                <Globe2Icon className="size-4 text-muted-foreground" />
+                <Globe2Icon className="size-3.5 shrink-0 text-muted-foreground" />
               ) : (
-                <ServerIcon className="size-4 text-muted-foreground" />
+                <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               <span
                 className={cn(
@@ -586,44 +580,44 @@ function ConfiguredServerRow(props: {
               >
                 {props.server.name}
               </span>
-              <Badge size="sm" variant="outline">
-                {props.server.transport}
-              </Badge>
               {runtimePresentation && props.server.enabledForProvider ? (
-                <Badge size="sm" variant={TONE_BADGE[runtimePresentation.tone]}>
-                  {translate(`settings.mcp.runtime.state.${props.runtime!.state}`)}
-                </Badge>
+                <StatusNote
+                  tone={runtimePresentation.tone}
+                  label={translate(`settings.mcp.runtime.state.${props.runtime!.state}`)}
+                />
               ) : (
-                <Badge
-                  size="sm"
-                  variant={props.server.enabledForProvider ? "secondary" : "outline"}
-                >
-                  {props.server.enabledForProvider
-                    ? translate("settings.mcp.provider.configured")
-                    : translate("settings.mcp.provider.off")}
-                </Badge>
+                <StatusNote
+                  tone="neutral"
+                  label={
+                    props.server.enabledForProvider
+                      ? translate("settings.mcp.provider.configured")
+                      : translate("settings.mcp.provider.off")
+                  }
+                />
               )}
-              {props.runtime?.toolCount !== undefined ? (
-                <Badge size="sm" variant="secondary">
-                  {translate("settings.mcp.runtime.toolCount", {
-                    count: props.runtime.toolCount,
-                  })}
-                </Badge>
-              ) : null}
-              {props.server.secretCount > 0 ? (
-                <Badge size="sm" variant="secondary">
-                  {translate("settings.mcp.provider.valueCount", {
-                    count: props.server.secretCount,
-                  })}
-                </Badge>
-              ) : null}
             </div>
-            <p className="truncate text-muted-foreground text-xs">{props.server.summary}</p>
-            <p className="text-2xs text-muted-foreground/70">
-              {props.server.scopeLabel} · {translate("settings.mcp.provider.t3Managed")}
-              {!props.hasLiveContext && props.server.enabledForProvider
-                ? ` · ${translate("settings.mcp.provider.configuredNewSessions")}`
-                : ""}
+            <p className="truncate font-mono text-muted-foreground text-xs">
+              {props.server.summary}
+            </p>
+            <p className="text-xs text-muted-foreground/75">
+              {[
+                props.server.transport,
+                props.runtime?.toolCount === undefined
+                  ? null
+                  : translate("settings.mcp.runtime.toolCount", { count: props.runtime.toolCount }),
+                props.server.secretCount > 0
+                  ? translate("settings.mcp.provider.valueCount", {
+                      count: props.server.secretCount,
+                    })
+                  : null,
+                props.server.scopeLabel,
+                translate("settings.mcp.provider.t3Managed"),
+                !props.hasLiveContext && props.server.enabledForProvider
+                  ? translate("settings.mcp.provider.configuredNewSessions")
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
             {props.runtime?.authLabel ? (
               <p className="text-warning-foreground text-xs">{props.runtime.authLabel}</p>
@@ -714,16 +708,9 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
     <div
       data-mcp-provider-workspace={props.embedded ? "embedded" : "standalone"}
       className={cn(
-        "overflow-hidden",
-        props.embedded
-          ? "border-y border-border/60 bg-transparent"
-          : "mcp-provider-accent-border rounded-xl border bg-card/35 shadow-sm",
+        "min-w-0",
+        props.embedded ? "border-y border-border/60" : "divide-y divide-border/50",
       )}
-      style={
-        selectedProvider?.accentColor
-          ? ({ "--mcp-provider-accent": selectedProvider.accentColor } as CSSProperties)
-          : undefined
-      }
     >
       {props.showProviderTabs !== false || props.providers.length === 0 ? (
         <ProviderTabs
@@ -737,12 +724,12 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
       {selectedProvider ? (
         <>
           {props.showRuntimeSelector !== false ? (
-            <div className="grid gap-3 border-b border-border/60 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-5">
+            <div className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8 sm:px-4">
               <div className="min-w-0 space-y-1">
                 <p className="text-sm font-medium">
                   {translate("settings.mcp.workspace.runtimeSession")}
                 </p>
-                <p className="text-muted-foreground text-xs">
+                <p className="max-w-2xl text-pretty text-muted-foreground text-xs">
                   {translate("settings.mcp.provider.runtimeDescription")}
                 </p>
               </div>
@@ -754,7 +741,8 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
                 }}
               >
                 <SelectTrigger
-                  className="min-w-56"
+                  className="min-w-48"
+                  size="sm"
                   aria-label={translate("settings.mcp.workspace.runtimeSession")}
                 >
                   <SelectValue>
@@ -777,47 +765,47 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
           ) : null}
 
           {!props.runtimeSupported ? (
-            <div className="border-b border-border/60 bg-muted/30 px-4 py-3 text-muted-foreground text-xs sm:px-5">
+            <p className="px-3 py-2.5 text-muted-foreground text-xs sm:px-4">
               {translate("settings.mcp.provider.runtimeUnsupported")}
-            </div>
+            </p>
           ) : !selectedProvider.supportsUserMcp ? (
-            <div className="border-b border-border/60 bg-muted/30 px-4 py-3 text-muted-foreground text-xs sm:px-5">
+            <p className="px-3 py-2.5 text-muted-foreground text-xs sm:px-4">
               {translate("settings.mcp.provider.userMcpUnsupported", {
                 provider: selectedProvider.displayName,
               })}
-            </div>
+            </p>
           ) : props.runtimeError ? (
-            <div
+            <p
               role="alert"
-              className="mcp-runtime-error border-b border-border/60 bg-destructive/6 px-4 py-3 text-xs leading-relaxed text-destructive wrap-anywhere sm:px-5"
+              className="mcp-runtime-error px-3 py-2.5 text-xs leading-relaxed text-destructive wrap-anywhere sm:px-4"
             >
               {props.runtimeError}
-            </div>
+            </p>
           ) : props.isLoadingRuntime ? (
-            <div className="border-b border-border/60 px-5 py-3 text-muted-foreground text-xs">
+            <p className="px-3 py-2.5 text-muted-foreground text-xs sm:px-4">
               {translate("settings.mcp.provider.loadingStatus")}
-            </div>
+            </p>
           ) : null}
 
           {props.readOnly ? (
-            <div className="border-b border-border/60 bg-muted/30 px-4 py-3 text-muted-foreground text-xs sm:px-5">
+            <p className="px-3 py-2.5 text-muted-foreground text-xs sm:px-4">
               {translate("settings.mcp.provider.readOnly")}
-            </div>
+            </p>
           ) : null}
 
           <div data-mcp-server-group="managed">
-            <div className="border-b border-border/60 px-4 py-2.5 sm:px-5">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <div className="px-3 pt-3 pb-1 sm:px-4">
+              <h3 className="text-xs font-medium text-muted-foreground">
                 {translate("settings.mcp.runtime.source.t3Managed")}
               </h3>
-              <p className="mt-1 text-2xs text-muted-foreground/80">
+              <p className="mt-0.5 max-w-2xl text-pretty text-xs text-muted-foreground/75">
                 {translate("settings.mcp.provider.managedDescription")}
               </p>
             </div>
             {props.configuredServers.length === 0 && unmatchedManagedServers.length === 0 ? (
-              <div className="p-5 text-muted-foreground text-sm">
+              <p className="px-3 pt-1 pb-3 text-muted-foreground text-sm sm:px-4">
                 {translate("settings.mcp.provider.noServers")}
-              </div>
+              </p>
             ) : (
               props.configuredServers.map((server) => {
                 const runtime = managedRuntimeById.get(server.id);
@@ -866,8 +854,8 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
 
           {nativeServers.length > 0 ? (
             <section data-mcp-server-group="native">
-              <div className="border-y border-border/60 bg-muted/20 px-4 py-2.5 sm:px-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="px-3 pt-3 pb-1 sm:px-4">
+                <h3 className="text-xs font-medium text-muted-foreground">
                   {translate("settings.mcp.workspace.providerManaged")}
                 </h3>
               </div>
@@ -887,8 +875,8 @@ export function McpProviderWorkspace(props: McpProviderWorkspaceProps) {
 
           {systemServers.length > 0 ? (
             <section data-mcp-server-group="system">
-              <div className="border-y border-border/60 bg-muted/20 px-4 py-2.5 sm:px-5">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="px-3 pt-3 pb-1 sm:px-4">
+                <h3 className="text-xs font-medium text-muted-foreground">
                   {translate("settings.mcp.workspace.systemServer")}
                 </h3>
               </div>

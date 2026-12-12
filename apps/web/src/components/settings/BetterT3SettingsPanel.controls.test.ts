@@ -165,9 +165,6 @@ describe("buildBetterT3ScalarControlPatch", () => {
         contextWindowSelector: value,
       });
     }
-    expect(buildBetterT3ScalarControlPatch({ id: "agent.cavemanMode", value: "full" })).toEqual({
-      agentEnhancement: { cavemanMode: "full" },
-    });
     expect(
       buildBetterT3ScalarControlPatch({ id: "chat.sorting.projects", value: "manual" }),
     ).toEqual({ sidebarProjectSortOrder: "manual" });

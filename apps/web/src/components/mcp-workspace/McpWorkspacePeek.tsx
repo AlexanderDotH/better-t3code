@@ -11,16 +11,6 @@ export interface McpWorkspacePeekProps {
   readonly requestActivation: () => void;
 }
 
-function peekStatus(
-  summary: McpWorkspaceSummary,
-  translate: ReturnType<typeof useInterfaceTranslator>["message"],
-): string {
-  if (summary.attentionCount > 0) {
-    return translate("settings.mcp.workspace.needsAttention", { count: summary.attentionCount });
-  }
-  return summary.statusLabel;
-}
-
 export function McpWorkspacePeek(props: McpWorkspacePeekProps) {
   const translate = useInterfaceTranslator().message;
   return (
@@ -36,7 +26,7 @@ export function McpWorkspacePeek(props: McpWorkspacePeekProps) {
         <strong>MCP</strong>
         <span className="mcp-workspace-peek__provider">{props.providerDisplayName}</span>
         <span className="mcp-workspace-peek__status" data-mcp-workspace-state={props.summary.state}>
-          {peekStatus(props.summary, translate)}
+          {props.summary.statusLabel}
         </span>
       </span>
     </WorkspaceCardPeek>

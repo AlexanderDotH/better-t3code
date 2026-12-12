@@ -75,6 +75,7 @@ export function ComposerControlsBar(props: {
   composerMode?: ComposerMode | undefined;
   onComposerModeChange?: ((mode: ComposerMode) => void) | undefined;
   planningEnabled?: boolean | undefined;
+  planningDisabledReason?: string | null | undefined;
   deepPlanningDisabledReason?: string | null | undefined;
   contextWindowSelector?: ContextWindowSelector | undefined;
   autoReasoningEffort?: string | null | undefined;
@@ -372,6 +373,7 @@ export function ComposerControlsBar(props: {
             composerMode={props.composerMode}
             showInteractionModeToggle={showInteractionModeInOverflow}
             planningEnabled={props.planningEnabled}
+            planningDisabledReason={props.planningDisabledReason}
             deepPlanningDisabledReason={props.deepPlanningDisabledReason}
             onComposerModeChange={props.onComposerModeChange}
             // Permissions join the overflow only when their normal home is in it.

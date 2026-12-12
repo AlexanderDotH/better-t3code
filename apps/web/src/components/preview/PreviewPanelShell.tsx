@@ -12,6 +12,7 @@ import {
   type PreviewPanelInlineSize,
   usePreviewPanelInlineSize,
 } from "~/hooks/usePreviewPanelInlineSize";
+import { useRightPanelWindowResize } from "~/hooks/useMacRightPanelWindowExpansion";
 import { RESIZABLE_WIDTH_PROPERTY } from "~/hooks/useResizableWidth";
 import { canReturnFocusTo, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { cn } from "~/lib/utils";
@@ -33,7 +34,6 @@ interface PreviewPanelShellProps {
   /** Use a distinct key per surface to keep remembered widths independent. */
   widthStorageKey?: string;
   defaultWidth?: number;
-  windowExpansionRevealDirection?: "left" | "right" | undefined;
   onMouseDown?: MouseEventHandler<HTMLDivElement>;
   onMouseUp?: MouseEventHandler<HTMLDivElement>;
   children: ReactNode;
@@ -89,8 +89,12 @@ function PreviewPanelShellFrame(
   const restoreFocusOnUnmount = props.restoreFocusOnUnmount ?? collapsible;
   const open = props.open ?? true;
   const maximized = props.maximized ?? false;
-  const windowExpansionRevealDirection =
-    isInline && open ? props.windowExpansionRevealDirection : undefined;
+  const windowResize = useRightPanelWindowResize();
+  // A panel opening with the window follows it from no width; a closing one shrinks with it.
+  const resize =
+    collapsible && !maximized && windowResize !== null && (open || windowResize.fromWidth > 0)
+      ? windowResize
+      : null;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const returnedFocus = useRef(false);
   const focusOrigin = useRef<HTMLElement | null>(null);
@@ -199,40 +203,42 @@ function PreviewPanelShellFrame(
             : "shrink-0 border-l border-border"
           : "w-full",
         collapsible &&
-          !windowExpansionRevealDirection &&
+          !resize &&
           "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        collapsible &&
-          open &&
-          !windowExpansionRevealDirection &&
-          "[[data-panel-animations=true]_&]:starting:w-0!",
+        collapsible && open && !resize && "[[data-panel-animations=true]_&]:starting:w-0!",
         collapsible && !open && "pointer-events-none",
       )}
       style={
         isInline
           ? ({
-              [RESIZABLE_WIDTH_PROPERTY]: `${width}px`,
+              [RESIZABLE_WIDTH_PROPERTY]: `${resize?.panelWidth ?? width}px`,
               width: maximized
                 ? "100%"
-                : collapsible && !open
-                  ? "0px"
-                  : `var(${RESIZABLE_WIDTH_PROPERTY})`,
+                : resize
+                  ? `clamp(0px, calc(${resize.fromWidth}px + 100vw - ${resize.viewportWidth}px), var(${RESIZABLE_WIDTH_PROPERTY}))`
+                  : collapsible && !open
+                    ? "0px"
+                    : `var(${RESIZABLE_WIDTH_PROPERTY})`,
               transitionDuration: suppressWidthTransition ? "0ms" : undefined,
             } as CSSProperties)
           : undefined
       }
       data-preview-panel-mode={props.mode}
       data-preview-panel-maximized={maximized ? "true" : "false"}
-      data-window-expansion-reveal={windowExpansionRevealDirection}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
       {/* Content stays pinned to the right edge, so closing uncovers the chat
-          instead of sliding the tab bar under the title bar controls. The width
-          is passed through explicitly because the property does not inherit. */}
+          instead of sliding the tab bar under the title bar controls, and holds
+          still on screen while a moving window edge uncovers it. The width is
+          passed through explicitly because the property does not inherit. */}
       <div
         className={cn(
           "h-full min-h-0 w-full",
           collapsible && "overflow-clip",
-          collapsible && !maximized && "flex justify-end [--resizable-width:inherit]",
+          collapsible && !maximized && "flex [--resizable-width:inherit]",
+          collapsible &&
+            !maximized &&
+            (resize?.direction === "right" ? "justify-start" : "justify-end"),
         )}
       >
         <div

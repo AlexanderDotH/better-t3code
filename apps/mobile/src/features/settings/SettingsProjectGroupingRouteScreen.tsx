@@ -5,7 +5,6 @@ import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { HiddenProjectsSettings } from "./HiddenProjectsSettings";
 import { SettingsScreen } from "./components/SettingsScreen";
 import {
   mobileProjectGroupingModePatch,
@@ -77,7 +76,6 @@ export function SettingsProjectGroupingRouteScreen() {
             />
           ))}
         </SettingsSection>
-        <HiddenProjectsSettings />
         <WorkingSectionSettings />
         <NewThreadSettingsSection />
         <MobileClientPreferenceRows group="general" />

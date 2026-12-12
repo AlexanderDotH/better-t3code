@@ -2315,26 +2315,29 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const policy = effectiveSettings.agentEnhancement;
         const enhanced =
           input.message.text.trim() === "" || input.message.text.trimStart().startsWith("/")
             ? { providerInput: input.message.text }
             : applyAgentEnhancementsToProviderInput({
                 providerInput: input.message.text,
-                cavemanMode: policy.cavemanMode,
-                deepThinking: {
-                  ...policy.deepThinking,
-                  enabled:
-                    policy.deepThinking.enabled &&
-                    resolveBetterT3FeatureFlag(
-                      effectiveSettings.betterT3Environment,
-                      "agent.deepThinking",
-                    ),
-                },
                 visualizationsEnabled: resolveBetterT3FeatureFlag(
                   effectiveSettings.betterT3Environment,
                   "chat.visualizations",
                 ),
+                agentUiEnabled: resolveBetterT3FeatureFlag(
+                  effectiveSettings.betterT3Environment,
+                  "chat.agentUi",
+                ),
+                // Optional chaining: runtimes built by hand in tests carry no provider session.
+                ...(input.session.providerSession?.capabilities?.tools?.supportsMcpTools === true
+                  ? {
+                      // Claude Code defers every MCP tool behind its own ToolSearch.
+                      agentUiTool:
+                        input.session.driver === "claudeAgent"
+                          ? ("claude-tool-search" as const)
+                          : ("t3-mcp" as const),
+                    }
+                  : {}),
               });
         const turnInput = {
           appThread: input.appThread,

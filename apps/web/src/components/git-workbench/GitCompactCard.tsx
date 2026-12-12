@@ -216,13 +216,13 @@ export function GitCompactCard({ expandButtonRef, ...props }: GitCompactCardProp
                 {translate(`git.workbench.state.${props.status.kind}`)}
               </span>
             </div>
+          </div>
+          <div className="git-compact-card__header-actions">
             <div className="git-compact-card__freshness">
               <Divergence ahead={props.status.ahead} behind={props.status.behind} />
               <span aria-hidden> · </span>
               <span>{props.status.updatedAtLabel}</span>
             </div>
-          </div>
-          <div className="git-compact-card__header-actions">
             <Tooltip>
               <TooltipTrigger
                 render={

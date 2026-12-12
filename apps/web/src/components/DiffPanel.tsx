@@ -1688,6 +1688,7 @@ export default function DiffPanel({
               deletions={diffLineStat.deletions}
               className="mr-1 text-2xs"
               layout="inline"
+              rolling
             />
           </span>
         ) : null}

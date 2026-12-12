@@ -8,7 +8,7 @@ import {
   type ThreadRepositorySection,
   type ThreadRepositorySections as RepositorySections,
 } from "@t3tools/client-runtime/state/thread-repositories";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { formatDiffCount, formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -21,18 +21,13 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  FolderGitIcon,
-  PinOffIcon,
-  PlusIcon,
-} from "lucide-react";
+import { ChevronRightIcon, FolderGitIcon, PinOffIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT } from "gt-react";
 import { memo, useState } from "react";
 
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
 import { useQuietThreadProjection } from "~/state/entities";
 import { filesystemEnvironment, useFilesystemReadAccess } from "~/state/filesystem";
 import { useEnvironmentQuery } from "~/state/query";
@@ -43,6 +38,8 @@ import { useThreadRepositoryPins, useThreadRepositoryPinsStore } from "~/threadR
 import { GitActionsControl } from "../GitActionsControl";
 import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "../ui/menu";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { RollingNumber } from "../RollingNumber";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_CHEVRON_CLASS,
@@ -94,7 +91,6 @@ const RepositorySection = memo(function RepositorySection(props: {
   const summary = repositorySectionSummary(status.data);
   const expandable = props.showActions || props.removable;
   const expanded = props.expanded && expandable;
-  const Chevron = expanded ? ChevronDownIcon : ChevronRightIcon;
   const bodyId = `thread-repository-${props.sectionKey}`;
   const gt = useGT();
 
@@ -117,8 +113,13 @@ const RepositorySection = memo(function RepositorySection(props: {
             }
           : { render: <div /> })}
       >
-        <Chevron
-          className={cn(THREAD_DETAILS_PANEL_CHEVRON_CLASS, !expandable && "invisible")}
+        <ChevronRightIcon
+          className={cn(
+            THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+            DISCLOSURE_CHEVRON_MOTION_CLASS,
+            expanded && "rotate-90",
+            !expandable && "invisible",
+          )}
           aria-hidden
         />
         <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
@@ -138,18 +139,24 @@ const RepositorySection = memo(function RepositorySection(props: {
                 </span>
               ) : null}
               {summary.changedFiles > 0 ? (
-                <span
-                  role="group"
-                  aria-label={gt`${{ additions: summary.insertions }} additions, ${{ deletions: summary.deletions }} deletions`}
-                  className="flex items-baseline gap-2"
+                <SharedTooltipTrigger
+                  render={
+                    <span
+                      role="group"
+                      aria-label={gt`${{ additions: summary.insertions }} additions, ${{ deletions: summary.deletions }} deletions`}
+                      className="pointer-events-auto flex items-baseline gap-2"
+                    />
+                  }
+                  label={`+${formatDiffCount(summary.insertions)} -${formatDiffCount(summary.deletions)}`}
+                  disabled={Math.max(summary.insertions, summary.deletions) < 1_000_000}
                 >
                   <span aria-hidden="true" className="text-diff-addition-foreground">
-                    +{formatDiffCount(summary.insertions)}
+                    +<RollingNumber text={formatShortDiffCount(summary.insertions)} />
                   </span>
                   <span aria-hidden="true" className="text-diff-deletion-foreground">
-                    -{formatDiffCount(summary.deletions)}
+                    -<RollingNumber text={formatShortDiffCount(summary.deletions)} />
                   </span>
-                </span>
+                </SharedTooltipTrigger>
               ) : null}
             </span>
           ) : null}

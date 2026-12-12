@@ -1,5 +1,10 @@
 import { ChatDetailPanel } from "./ChatDetailPanel";
-import { ChatStatusSurface } from "./ChatStatusSurface";
+import {
+  ChatStatusDot,
+  ChatStatusSurface,
+  quietChatTone,
+  type ChatStatusTone,
+} from "./ChatStatusSurface";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
@@ -22,6 +27,7 @@ import {
   resolveViewedImageAsset,
   resolveWorkEntryToolPresentation,
   toolGroupAction,
+  workEntryIsMcpToolCall,
   workEntryViewedImagePath,
 } from "@t3tools/client-runtime/work-log/presentation";
 import { t3ToolResultIndicatesFailure } from "@t3tools/client-runtime/t3ToolSummary";
@@ -84,6 +90,7 @@ import {
   ToolActivityIconView,
 } from "./TimelineToolActivityIcon";
 import {
+  mcpCallTag,
   workToneIcon,
   workEntryRawCommand,
   buildToolCallExpandedBody,
@@ -343,6 +350,8 @@ type WorkEntryRowProps = {
   workspaceRoot: string | undefined;
   displayLabel?: string | undefined;
   groupAnchorKey?: string;
+  /** The last entry of an opened group, where its tree line ends. */
+  treeEnd?: boolean;
 };
 
 export const SimpleWorkEntryRow = memo(function SimpleWorkEntryRow(props: WorkEntryRowProps) {
@@ -400,7 +409,7 @@ export function ViewedImagesTimelineRow({
 }
 
 function WorkEntryLogRow(props: WorkEntryRowProps) {
-  const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
+  const { workEntry, workspaceRoot, displayLabel, groupAnchorKey, treeEnd } = props;
   const ctx = use(TimelineRowCtx);
   const better = ctx.chatVisualMode === "better-t3";
   const serverIcon = useMcpServerIcon(workEntry.toolSource?.key);
@@ -428,8 +437,8 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const syncLayout = useSyncLayout();
   const toggleExpanded = () => {
     const next = !expanded;
-    if (groupView) groupView.onToggleEntry();
-    else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey);
+    if (groupView) groupView.onToggleEntry(next);
+    else if (groupAnchorKey !== undefined) ctx.onToggleWorkEntry(groupAnchorKey, next);
     if (next) expandedEntries.add(workEntry.id);
     else expandedEntries.delete(workEntry.id);
     setExpanded(next);
@@ -565,16 +574,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     !showWarningIndicator &&
     showFailedIndicator &&
     (workEntrySignalsSevereFailure(workEntry) || !workLogEntryIsToolLike(workEntry));
-  const entryIconName =
-    showWarningIndicator || showDestructiveRowStyle
-      ? "circle-alert"
-      : better && workEntry.toolLifecycleStatus === "completed" && !showFailedIndicator
-        ? "check"
-        : workEntryIconName(workEntry);
-  const entryToolIcon =
-    showWarningIndicator || showDestructiveRowStyle
-      ? undefined
-      : (workEntry.toolIcon ?? workEntry.toolSource?.icon ?? serverIcon);
+  // Better T3 shows status as a dot, so warnings stay untinted and icons only name the row's kind.
+  const amberWarning = showWarningIndicator && !better;
+  const statusIcon = amberWarning || (showDestructiveRowStyle && !better);
+  const entryIconName = statusIcon
+    ? "circle-alert"
+    : workEntryIconName(workEntry, { statusIcons: !better });
+  const entryToolIcon = statusIcon
+    ? undefined
+    : (workEntry.toolIcon ?? workEntry.toolSource?.icon ?? serverIcon);
   const answerPreview =
     workEntry.questionAnswer && hasQuestionAnswer(workEntry.questionAnswer)
       ? getQuestionAnswerPreview(
@@ -618,7 +626,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   const expandImage =
     viewedImage && groupViewedImages
       ? (preview: ExpandedImagePreview) =>
-          onImageExpand(workGroupImageGallery(groupViewedImages, viewedImagePath, preview))
+          onImageExpand({
+            ...workGroupImageGallery(groupViewedImages, viewedImagePath, preview),
+            sourceElement: preview.sourceElement,
+          })
       : onImageExpand;
   const canExpand =
     previewText.trim().length > 0 ||
@@ -648,7 +659,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           : Boolean(viewedImage || workEntry.questionAnswer || inspectorHasDetail(item));
   const iconWrapperClass = cn(
     "flex size-4 items-center justify-center",
-    showWarningIndicator
+    amberWarning
       ? "text-warning"
       : showDestructiveRowStyle
         ? "text-destructive"
@@ -658,7 +669,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             ? "text-icon-muted"
             : iconConfig.className,
   );
-  const headingClass = showWarningIndicator
+  const headingClass = amberWarning
     ? "font-medium text-warning"
     : showDestructiveRowStyle
       ? "font-medium text-destructive"
@@ -732,7 +743,10 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           <T>Open subagent</T>
         </InlineButton>
       ) : null}
-      {showFailedIndicator && !showDestructiveRowStyle && !toolIconAcceptsTint(entryToolIcon) ? (
+      {!better &&
+      showFailedIndicator &&
+      !showDestructiveRowStyle &&
+      !toolIconAcceptsTint(entryToolIcon) ? (
         <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
       ) : null}
     </>
@@ -741,6 +755,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     <span
       className={cn(
         "flex size-4 shrink-0 items-center justify-center",
+        better && "mt-1.5 self-start",
         !canExpandProjectedItem && "invisible",
       )}
       aria-hidden
@@ -797,11 +812,32 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   ) : null;
 
   if (better) {
+    const tone: ChatStatusTone = showFailedIndicator
+      ? "error"
+      : showWarningIndicator
+        ? "warning"
+        : workEntry.toolLifecycleStatus === "completed"
+          ? "success"
+          : workEntry.toolLifecycleStatus === "inProgress"
+            ? "info"
+            : "neutral";
+    // Every entry of an opened group keeps the dot's slot, so dots and tree branches line up.
+    const dot =
+      workEntry.tone === "tool" ||
+      showFailedIndicator ||
+      showWarningIndicator ||
+      groupView !== null;
+    const mcpTag =
+      !groupView && workEntryIsMcpToolCall(workEntry)
+        ? mcpCallTag(workEntry.toolSource?.name, previewText)
+        : null;
     const row = (
       <div
         data-work-entry-id={workEntry.id}
         data-v2-item-type={workEntry.projectedItem?.item.type}
         data-v2-item-visibility={workEntry.projectedItem?.visibility}
+        data-tree-end={treeEnd || undefined}
+        data-chat-tone={quietChatTone(tone)}
         className={cn(
           "better-chat-work group/timeline-row relative flex min-w-0 flex-col",
           canExpandProjectedItem &&
@@ -814,8 +850,9 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           data-presentation-status
           className="better-chat-pill-row flex min-w-0 select-none items-center gap-1.5"
         >
+          {dot ? <ChatStatusDot tone={tone} /> : null}
           <span
-            className={cn(iconWrapperClass, "size-6 shrink-0")}
+            className={cn(iconWrapperClass, "mt-0.5 size-6 shrink-0 self-start")}
             role={showFailedIndicator ? "img" : undefined}
             aria-label={showFailedIndicator ? gt`Tool call failed` : undefined}
           >
@@ -826,9 +863,12 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
               muted
             />
           </span>
-          <p className="flex min-w-0 flex-1 items-baseline gap-1.5 text-xs leading-5">
+          <p className="flex min-w-0 flex-1 items-baseline gap-1.5 py-1 text-xs leading-5">
             {heading}
             {answer}
+            {mcpTag ? (
+              <span className="shrink-0 text-3xs font-medium text-muted-foreground">{mcpTag}</span>
+            ) : null}
           </p>
           {trailingActions}
           {chevron}
@@ -847,19 +887,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     return groupView ? (
       row
     ) : (
-      <ChatStatusSurface
-        enabled
-        compact
-        tone={
-          showFailedIndicator
-            ? "error"
-            : showWarningIndicator
-              ? "warning"
-              : workEntry.toolLifecycleStatus === "completed"
-                ? "success"
-                : "neutral"
-        }
-      >
+      <ChatStatusSurface enabled compact quiet tone={tone}>
         {row}
       </ChatStatusSurface>
     );

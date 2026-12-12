@@ -13,6 +13,10 @@ import {
   prepareWorkspaceCardDeckView,
   type WorkspaceDeckCardDefinition,
 } from "./workspaceCardDeck.model";
+import {
+  DEFAULT_WORKSPACE_DECK_MOTION_STYLE,
+  type WorkspaceDeckMotionStyle,
+} from "./workspaceCardDeck.motion";
 import { WorkspaceCardDeckBody, WorkspaceCardDeckPeeks } from "./WorkspaceCardDeckPresentation";
 import { useWorkspaceCardDeckActivation } from "./useWorkspaceCardDeckActivation";
 import { useWorkspaceCardDeckMeasurements } from "./useWorkspaceCardDeckMeasurements";
@@ -31,6 +35,7 @@ export interface WorkspaceCardDeckProps<CardId extends string> {
   readonly onRequestCard: (cardId: CardId, direction: WorkspaceDeckDirection) => boolean | void;
   readonly onExpandedCardCollapseComplete?: (cardId: CardId) => void;
   readonly selectionLocked?: boolean;
+  readonly motionStyle?: WorkspaceDeckMotionStyle;
   readonly className?: string;
 }
 
@@ -87,7 +92,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
   const navigation = useWorkspaceCardDeckNavigation<CardId>();
   const measurements = useWorkspaceCardDeckMeasurements({
     cardIds: view.cardIds,
-    compactHeightReferenceCard: view.compactHeightCard,
+    compactHeightReferenceCard: view.compactHeightReferenceCard,
     expandedCard: props.expandedCard,
     resetKey: props.resetKey,
   });
@@ -103,17 +108,19 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
     onViewportTransitionEnd,
     pendingMorphCaptureRef,
     pendingMorphIntentRef,
+    registerMorphFront,
     registerMorphHost,
     registerPeekSlot,
     transition,
   } = useWorkspaceCardDeckMorphLifecycle({
     activeCard: view.activeCard,
     cardIds: view.cardIds,
-    compactHeightReferenceCard: view.compactHeightCard,
+    compactHeightReferenceCard: view.compactHeightReferenceCard,
     expandedCard: props.expandedCard,
     focusDestination: navigation.focusDestination,
     intrinsicElementRefs: measurements.intrinsicElementRefs,
     measurements: measurements.measurements,
+    motionStyle: props.motionStyle ?? DEFAULT_WORKSPACE_DECK_MOTION_STYLE,
     onExpandedCardCollapseComplete: props.onExpandedCardCollapseComplete,
     prefersReducedMotion,
     requestedActiveCard: props.activeCard,
@@ -135,7 +142,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
     activeCard: view.activeCard,
     cardIds: view.cardIds,
     frozenHeight: frozenCompactHeight,
-    referenceCard: view.compactHeightCard,
+    referenceCard: view.compactHeightReferenceCard,
     measurements: measurements.measurements,
   });
   const activeExpandedHeight =
@@ -166,7 +173,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
         className="workspace-card-deck__viewport"
         data-height-ready={compactHeight !== null ? "true" : undefined}
         data-natural-height={
-          (view.activeCard === view.compactHeightCard &&
+          (view.activeCard === view.compactHeightReferenceCard &&
             props.expandedCard !== view.activeCard &&
             collapsingCard === null &&
             transition === null) ||
@@ -191,6 +198,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
               transition={transition}
               recordFocusedElement={navigation.recordFocusedElement}
               registerIntrinsicElement={measurements.registerIntrinsicElement}
+              registerMorphFront={registerMorphFront}
               registerMorphHost={registerMorphHost}
               registerSection={navigation.registerSection}
             />
@@ -202,6 +210,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
         interactionLocked={interactionLocked}
         onRequestActivation={requestActivation}
         peeks={view.peekCards}
+        nextPeekFallback={view.activeCardDefinition.nextPeekFallback}
         recordKeyboardActivation={navigation.recordKeyboardActivation}
         registerPeekSlot={registerPeekSlot}
       />
@@ -210,6 +219,7 @@ export function WorkspaceCardDeck<CardId extends string>(props: WorkspaceCardDec
 }
 
 export type { WorkspaceDeckCardDefinition } from "./workspaceCardDeck.model";
+export type { WorkspaceDeckMotionStyle } from "./workspaceCardDeck.motion";
 export type {
   WorkspaceDeckDirection,
   WorkspaceDeckPosition,

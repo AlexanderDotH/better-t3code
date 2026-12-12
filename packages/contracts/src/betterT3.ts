@@ -35,6 +35,7 @@ export type BetterT3FeatureControlKind = typeof BetterT3FeatureControlKind.Type;
 
 const featureIds = [
   "chat.visualizations",
+  "chat.agentUi",
   "agent.fetch",
   "agent.fetchModel",
   "agent.parallelPlanImplementation",
@@ -44,8 +45,6 @@ const featureIds = [
   "agent.contextCompactionModel",
   "agent.autoReasoningModel",
   "agent.planMode",
-  "agent.deepThinking",
-  "agent.cavemanMode",
   "agent.promptImprovement",
   "agent.expandedComposerControls",
   "agent.reasoningVisibility",
@@ -56,6 +55,7 @@ const featureIds = [
   "agent.projectCoordination",
   "chat.workspaceCardDeck",
   "chat.cardMorphing",
+  "chat.cardSwitchStyle",
   "chat.hideComposerDivider",
   "chat.messageEditing",
   "chat.messageReplies",
@@ -63,6 +63,10 @@ const featureIds = [
   "chat.characterStreamingMotion",
   "chat.presentation",
   "chat.presentationMotion",
+  "chat.microAnimations",
+  "chat.largeTransitions",
+  "chat.smoothScrollbar",
+  "chat.threadSearchKey",
   "chat.contextWindowSelector",
   "chat.classicBubbleOnly",
   "chat.classicSidebar",
@@ -108,12 +112,12 @@ export type BetterT3FeatureId = typeof BetterT3FeatureId.Type;
 const switchFeatureIds = [
   "agent.contextCompaction",
   "chat.visualizations",
+  "chat.agentUi",
   "chat.messageEditing",
   "chat.messageReplies",
   "agent.fetch",
   "agent.parallelPlanImplementation",
   "agent.planMode",
-  "agent.deepThinking",
   "agent.promptImprovement",
   "agent.expandedComposerControls",
   "agent.reasoningVisibility",
@@ -127,6 +131,10 @@ const switchFeatureIds = [
   "chat.hideComposerDivider",
   "chat.characterStreamingMotion",
   "chat.presentationMotion",
+  "chat.microAnimations",
+  "chat.largeTransitions",
+  "chat.smoothScrollbar",
+  "chat.threadSearchKey",
   "chat.classicBubbleOnly",
   "chat.classicSidebar",
   "chat.workingStatusInHeader",
@@ -251,6 +259,15 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     capabilities: [capability("visualizationsVersion", 1)],
   }),
   descriptor({
+    id: "chat.agentUi",
+    section: "chat-layout",
+    scope: "environment",
+    controlKind: "switch",
+    existing: true,
+    clean: true,
+    capabilities: [capability("agentUiVersion", 1)],
+  }),
+  descriptor({
     id: "agent.fetch",
     section: "agent-workflows",
     scope: "device",
@@ -323,22 +340,6 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     scope: "device",
     controlKind: "switch",
     mirrors: [clientMirror("planModeEnabled")],
-  }),
-  descriptor({
-    id: "agent.deepThinking",
-    section: "agent-workflows",
-    scope: "environment",
-    controlKind: "switch",
-    capabilities: [capability("environmentSettingsVersion", 1)],
-    mirrors: [serverMirror("agentEnhancement.deepThinking.enabled")],
-  }),
-  descriptor({
-    id: "agent.cavemanMode",
-    section: "agent-workflows",
-    scope: "environment",
-    controlKind: "selector",
-    capabilities: [capability("environmentSettingsVersion", 1)],
-    mirrors: [serverMirror("agentEnhancement.cavemanMode")],
   }),
   descriptor({
     id: "agent.promptImprovement",
@@ -423,6 +424,18 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     surfaces: ["web", "desktop"],
   }),
   descriptor({
+    id: "chat.cardSwitchStyle",
+    section: "composer",
+    scope: "device",
+    controlKind: "selector",
+    dependencies: [
+      { featureId: "chat.workspaceCardDeck", condition: "enabled" },
+      { featureId: "chat.cardMorphing", condition: "enabled" },
+    ],
+    surfaces: ["web", "desktop"],
+    mirrors: [clientMirror("cardSwitchStyle")],
+  }),
+  descriptor({
     id: "chat.hideComposerDivider",
     section: "composer",
     scope: "device",
@@ -478,6 +491,45 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     controlKind: "switch",
     existing: true,
     clean: true,
+  }),
+  descriptor({
+    id: "chat.microAnimations",
+    section: "chat-layout",
+    scope: "device",
+    controlKind: "switch",
+    existing: true,
+    clean: true,
+    surfaces: ["web", "desktop"],
+    mirrors: [clientMirror("microAnimations")],
+  }),
+  descriptor({
+    id: "chat.largeTransitions",
+    section: "chat-layout",
+    scope: "device",
+    controlKind: "switch",
+    existing: true,
+    clean: true,
+    surfaces: ["web", "desktop"],
+    mirrors: [clientMirror("largeTransitions")],
+  }),
+  descriptor({
+    id: "chat.smoothScrollbar",
+    section: "chat-layout",
+    scope: "device",
+    controlKind: "switch",
+    existing: true,
+    clean: true,
+    surfaces: ["web", "desktop"],
+    mirrors: [clientMirror("smoothScrollbar")],
+  }),
+  descriptor({
+    id: "chat.threadSearchKey",
+    section: "chat-layout",
+    scope: "device",
+    controlKind: "switch",
+    existing: true,
+    clean: true,
+    surfaces: ["web", "desktop"],
   }),
   descriptor({
     id: "chat.contextWindowSelector",
@@ -768,6 +820,17 @@ export const BetterT3SettingsPatchV1 = Schema.Struct({
   flags: Schema.optionalKey(BetterT3FeatureFlagRecord),
 });
 export type BetterT3SettingsPatchV1 = typeof BetterT3SettingsPatchV1.Type;
+
+// Removed features; persisted settings and older clients may still carry their flags.
+const RETIRED_BETTER_T3_FEATURE_IDS = new Set(["agent.deepThinking", "agent.cavemanMode"]);
+
+export function omitRetiredBetterT3Flags(
+  flags: Readonly<Record<string, boolean>>,
+): Record<string, boolean> {
+  return Object.fromEntries(
+    Object.entries(flags).filter(([featureId]) => !RETIRED_BETTER_T3_FEATURE_IDS.has(featureId)),
+  );
+}
 
 export const BetterT3CompatibilityFlagV1 = Schema.Struct({
   featureId: BetterT3SwitchFeatureId,

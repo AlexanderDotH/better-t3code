@@ -332,6 +332,12 @@ export function selectSpeechVocabularyContext(
   };
 }
 
+// AssemblyAI already knows single dictionary-style words ("Entry", "start"); boosting them wastes
+// the 100-term budget and its docs warn they cause overcorrections. Libraries and files stay.
+function isPlainWordSymbol(entry: SpeechVocabularyEntry): boolean {
+  return entry.kind !== "library" && entry.kind !== "file" && /^[A-Za-z][a-z]*$/u.test(entry.name);
+}
+
 export function speechVocabularyKeyterms(
   entries: readonly SpeechVocabularyEntry[],
   preferredTerms: readonly string[] = [],
@@ -342,7 +348,8 @@ export function speechVocabularyKeyterms(
     if (
       entry.name.length > MAX_STREAMING_KEYTERM_CHARS ||
       !isUsableName(entry.name) ||
-      COMMON_CODE_TERMS.has(entry.name.toLowerCase())
+      COMMON_CODE_TERMS.has(entry.name.toLowerCase()) ||
+      isPlainWordSymbol(entry)
     )
       continue;
     const key = entry.name.toLowerCase();

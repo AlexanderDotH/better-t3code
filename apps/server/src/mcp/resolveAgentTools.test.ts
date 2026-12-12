@@ -121,9 +121,11 @@ it("exposes legacy servers only to their configured project and provider without
     headers: { Authorization: { value: "fixture-token", sensitive: true } },
   });
   const withCwd = McpStdioServerDefinition.make({ ...legacy("legacy-cwd"), cwd: "/fixtures/mcp" });
+  // Store and editor installs keep a display name, which is not a valid upstream server name.
+  const displayNamed = McpStdioServerDefinition.make({ ...legacy("context7"), name: "Context7" });
   const configured: ServerSettings = {
     ...settings,
-    mcp: { servers: [legacy("legacy"), legacy("github"), legacySse, withCwd] },
+    mcp: { servers: [legacy("legacy"), legacy("github"), legacySse, withCwd, displayNamed] },
   };
   const context = { providerInstanceId: codex, projectCwd: "/workspace/project-a" };
   const resolvedNames = (legacyContext?: typeof context) =>
@@ -133,6 +135,7 @@ it("exposes legacy servers only to their configured project and provider without
   expect(resolvedNames(context)).toEqual(["docs", "legacy", "tracker"]);
   const compatible = resolveAgentTools(configured, projectId, undefined, context);
   expect(compatible.legacyServers).toMatchObject([
+    { id: "context7", name: "Context7", transport: "stdio" },
     { name: "legacy-cwd", transport: "stdio", cwd: "/fixtures/mcp" },
     { name: "legacy-sse", transport: "sse" },
   ]);

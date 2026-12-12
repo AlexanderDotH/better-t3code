@@ -142,6 +142,18 @@ describe("resolveUsageLimitsAfterProbe", () => {
       probed: { checkedAt: "2026-09-03T14:00:00.000Z", windows: [{ ...initial, usedPercent: 22 }] },
     })!;
     expect(probed.windows[0]?.usageHistory).toEqual(changed.windows[0]?.usageHistory);
+    // The reset time a provider reports wanders within a second from one response to the next.
+    const drifted = resolveUsageLimitsAfterProbe({
+      published: probed,
+      probed: {
+        checkedAt: "2026-09-03T14:30:00.000Z",
+        windows: [{ ...initial, usedPercent: 23, resetsAt: "2026-09-10T12:00:00.147Z" }],
+      },
+    })!;
+    expect(drifted.windows[0]?.usageHistory).toEqual([
+      ...changed.windows[0]!.usageHistory!,
+      { at: "2026-09-03T14:30:00.000Z", usedPercent: 23 },
+    ]);
     const resetAt = "2026-09-03T15:00:00.000Z";
     const reset = applyUsageLimitsUpdate({
       previous: probed,
@@ -187,6 +199,13 @@ describe("resolveUsageLimitsAfterProbe", () => {
     expect(
       resolveUsageLimitsAfterProbe({ published: previous, probed: { checkedAt, windows: [live] } })
         ?.windows[0]?.usageHistory,
+    ).toEqual(native.usageHistory);
+    expect(
+      applyUsageLimitsUpdate({
+        previous,
+        checkedAt,
+        update: { windows: [{ ...live, resetsAt: "2026-09-10T12:00:01.000Z" }] },
+      })?.windows[0]?.usageHistory,
     ).toEqual(native.usageHistory);
     for (const window of [
       { ...live, usedPercent: 0 },

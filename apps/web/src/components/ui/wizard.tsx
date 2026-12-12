@@ -1,6 +1,8 @@
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
+
+import { isMicroMotionActive } from "~/microMotion";
 
 import { cn } from "../../lib/utils";
 import { AnimatedHeight } from "../AnimatedHeight";
@@ -139,19 +141,56 @@ export function WizardSteps({
 export function WizardPanel({
   children,
   holdHeight = false,
+  step,
   className,
 }: {
   readonly children: ReactNode;
   readonly holdHeight?: boolean;
+  /** The step on show; a change glides the new content in. */
+  readonly step?: number | string;
   readonly className?: string;
 }) {
+  const shownStepRef = useRef<number | string | undefined>(undefined);
+  const glideStep = (node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const previousStep = shownStepRef.current;
+    shownStepRef.current = step;
+    const content = node.firstElementChild;
+    if (
+      previousStep === undefined ||
+      step === undefined ||
+      previousStep === step ||
+      !(content instanceof HTMLElement) ||
+      !isMicroMotionActive()
+    ) {
+      return;
+    }
+    const from =
+      typeof step === "number" && typeof previousStep === "number"
+        ? `${step > previousStep ? 16 : -16}px 0`
+        : "0 8px";
+    // The slide stays inside the padding; clipping keeps it from adding a horizontal scroll range.
+    node.style.overflowX = "clip";
+    const glide = content.animate(
+      [
+        { opacity: 0, translate: from },
+        { opacity: 1, translate: "0 0" },
+      ],
+      { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+    );
+    const unclip = () => {
+      if (content.getAnimations().length === 0) node.style.overflowX = "";
+    };
+    glide.addEventListener("finish", unclip, { once: true });
+    glide.addEventListener("cancel", unclip, { once: true });
+  };
   return (
     <div
       data-slot="dialog-panel"
       className="flex min-h-0 min-w-0 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
     >
       <ScrollArea>
-        <div className={cn("px-6 py-5", className)}>
+        <div ref={glideStep} className={cn("px-6 py-5", className)}>
           <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
         </div>
       </ScrollArea>

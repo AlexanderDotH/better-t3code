@@ -5,6 +5,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Atom } from "effect/reactivity";
 import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   USAGE_CONTRACT_VERSION,
   UsageSpeed,
   type EnvironmentId,
@@ -17,7 +19,11 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
-import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import {
+  cursorKeychainOfferEnvironments,
+  environmentIdsKey,
+  refreshUsageLimits,
+} from "@t3tools/client-runtime/state/usage";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
@@ -47,6 +53,7 @@ import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/ser
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { useEnvironmentScope } from "../../state/session";
 import { mergeAnsweredUsage, useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -592,6 +599,7 @@ export function UsagePage() {
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
+                onCursorEnabled={() => void refresh()}
                 onSelectModel={selectUsageModel}
               />
             )}
@@ -629,6 +637,50 @@ export function UsagePage() {
   );
 }
 
+/** Gated like the Settings switch it stands in for. */
+function CursorKeychainOffer({
+  environment,
+  onEnabled,
+}: {
+  readonly environment: EnvironmentUsageStatus;
+  readonly onEnabled: () => void;
+}) {
+  const gt = useGT();
+  const { environmentId } = environment;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviderAuth = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "enable Cursor account usage",
+  });
+  const [pending, setPending] = useState(false);
+  if (!canWriteSettings || !canManageProviderAuth) return null;
+  const enable = async () => {
+    setPending(true);
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { cursorKeychainUsageEnabled: true } },
+    });
+    setPending(false);
+    if (result._tag === "Success") onEnabled();
+  };
+  return (
+    <div className="mb-4 flex items-center justify-between gap-4">
+      <p className="text-sm text-muted-foreground">
+        {gt`Cursor account usage is off on ${{ environment: environment.label }}. Turning it on reads a Cursor login that machine can already access, without password dialogs.`}
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending}
+        aria-busy={pending}
+        onClick={() => void enable()}
+      >
+        {gt`Turn on`}
+      </Button>
+    </div>
+  );
+}
+
 function UsageOverview({
   merged,
   shownWindow,
@@ -644,6 +696,7 @@ function UsageOverview({
   hiddenProviders,
   refreshingUsage,
   showChatGptSharing,
+  onCursorEnabled,
   onSelectModel,
 }: {
   readonly merged: MergedUsage;
@@ -660,6 +713,7 @@ function UsageOverview({
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
+  readonly onCursorEnabled: () => void;
   readonly onSelectModel: (key: string) => void;
 }) {
   const gt = useGT();
@@ -747,6 +801,15 @@ function UsageOverview({
           {message}
         </p>
       ))}
+      {hiddenProviders.has("cursor")
+        ? null
+        : cursorKeychainOfferEnvironments(selectedEnvironments).map((environment) => (
+            <CursorKeychainOffer
+              key={environment.environmentId}
+              environment={environment}
+              onEnabled={onCursorEnabled}
+            />
+          ))}
       <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex flex-col gap-1">

@@ -927,6 +927,12 @@ const make = Effect.fn("makeHostResources")(function* () {
 
   // Untraced: it runs every few seconds while a client listens.
   const samplePressure = Effect.fnUntraced(function* () {
+    const sampledBefore = yield* Ref.get(lastSampledAt);
+    const unwatched =
+      sampledBefore === null || (yield* Clock.currentTimeMillis) - sampledBefore > EPISODE_GAP_MS;
+    // A level held across the gap is stale. Kept, it opens the new episode at its exit thresholds,
+    // or ungraded where the first CPU reading has nothing recent to compare with, as on a Mac.
+    if (unwatched) yield* Ref.set(levels, CALM);
     const linux = platform === "linux";
     const agents = linux ? yield* agentScope.controlGroups : undefined;
     // Without the agents slice, agents run in the server's cgroup (the container, in one), and
@@ -1022,8 +1028,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies PressureLevels;
     yield* Ref.set(levels, next);
     const now = yield* Clock.currentTimeMillis;
-    const sampledBefore = yield* Ref.getAndSet(lastSampledAt, now);
-    const unwatched = sampledBefore === null || now - sampledBefore > EPISODE_GAP_MS;
+    yield* Ref.set(lastSampledAt, now);
     const since = yield* Ref.updateAndGet(severeSince, (previous) =>
       Object.fromEntries(
         HOST_PRESSURE_KINDS.flatMap((kind) =>

@@ -8,6 +8,7 @@ import {
   assistantCitationsToPlainText,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
+import { agentAppBlocksToNames } from "@t3tools/shared/agentUi";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   isAttachmentOnlyBootstrapPrompt,
@@ -307,7 +308,10 @@ export function QueuedRunsControl({
             ? ""
             : trimMessageText(
                 composerFileLinksToPlainText(
-                  replaceComposerContextReferences(item.text, (reference) => reference.label),
+                  replaceComposerContextReferences(
+                    agentAppBlocksToNames(item.text),
+                    (reference) => reference.label,
+                  ),
                 ),
               );
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
@@ -623,9 +627,10 @@ function QueuedMessage(props: {
                     disabled={!thumbnail.previewUrl}
                     className="size-8 overflow-hidden rounded-md border border-border/70 bg-background enabled:cursor-zoom-in"
                     onPointerDown={(event) => event.preventDefault()}
-                    onClick={() => {
+                    onClick={(event) => {
                       const preview = buildExpandedImagePreview(props.thumbnails, thumbnail.id);
-                      if (preview) props.onImageExpand(preview);
+                      if (preview)
+                        props.onImageExpand({ ...preview, sourceElement: event.currentTarget });
                     }}
                   >
                     {thumbnail.previewUrl ? (

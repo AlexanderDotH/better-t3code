@@ -4,6 +4,7 @@ import { TOOL_CALL, TOOL_SEARCH } from "./McpToolExposure.ts";
 import { isDeepPlanReviewerTool } from "./toolkits/deep-plan/toolNames.ts";
 
 const chatTools = new Set([
+  "agent_ui",
   "device_list",
   "device_screenshot",
   "html_preview",

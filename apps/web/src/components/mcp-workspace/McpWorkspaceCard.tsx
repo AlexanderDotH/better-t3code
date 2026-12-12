@@ -6,6 +6,7 @@ import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { McpServerRows } from "./McpServerRows";
 import type { McpWorkspaceSummary } from "./mcpWorkspace.logic";
 
 export interface McpWorkspaceCardProps {
@@ -18,6 +19,7 @@ export interface McpWorkspaceCardProps {
   readonly expandButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly workbench?: ReactNode;
   readonly onExpand: () => void;
+  readonly onSignIn?: () => void;
 }
 
 export function McpWorkspaceCard({
@@ -25,6 +27,7 @@ export function McpWorkspaceCard({
   expanded,
   expansionBlocked,
   onExpand,
+  onSignIn,
   providerAccentColor,
   providerDisplayName,
   providerDriver,
@@ -32,7 +35,6 @@ export function McpWorkspaceCard({
   workbench,
 }: McpWorkspaceCardProps) {
   const translate = useInterfaceTranslator().message;
-  const live = summary.state === "live";
   return (
     <article
       className="mcp-workspace-card"
@@ -92,40 +94,20 @@ export function McpWorkspaceCard({
         </header>
 
         <section
-          className="mcp-workspace-card__status"
+          className="mcp-workspace-card__servers"
           aria-label={translate("settings.mcp.workspace.serverStatus")}
         >
-          <strong>
-            {live
-              ? translate("settings.mcp.workspace.connected", {
-                  connected: summary.connectedCount,
-                  expected: summary.expectedCount,
-                })
-              : summary.statusLabel}
-          </strong>
-          <span>{live ? summary.statusLabel : summary.freshnessLabel}</span>
+          {summary.rows.length > 0 ? (
+            <McpServerRows
+              providerDisplayName={providerDisplayName}
+              rows={summary.rows}
+              onSignIn={onSignIn}
+            />
+          ) : null}
         </section>
 
         <footer className="mcp-workspace-card__metrics">
-          <span>
-            {translate("settings.mcp.workspace.configuredServerCount", {
-              count: summary.configuredCount,
-            })}
-          </span>
-          <span>
-            {summary.attentionCount > 0
-              ? translate("settings.mcp.workspace.needsAttention", {
-                  count: summary.attentionCount,
-                })
-              : translate("settings.mcp.workspace.noIssues")}
-          </span>
-          <span>
-            {summary.toolCount === null
-              ? translate("settings.mcp.workspace.toolsUnknown")
-              : translate("settings.mcp.workspace.knownToolCount", {
-                  count: summary.toolCount,
-                })}
-          </span>
+          <span data-mcp-workspace-state={summary.state}>{summary.statusLabel}</span>
         </footer>
       </div>
       {expanded ? workbench : null}

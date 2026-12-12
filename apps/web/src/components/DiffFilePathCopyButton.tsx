@@ -6,6 +6,7 @@ import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { ANCHORED_COPY_TOAST_TIMEOUT_MS, showAnchoredCopyErrorToast } from "./ui/anchoredCopyToast";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import { IconSwap } from "./ui/icon-swap";
 
 export function DiffFilePathCopyButton({
   filePath,
@@ -40,7 +41,9 @@ export function DiffFilePathCopyButton({
         </>
       }
     >
-      {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+      <IconSwap swapKey={isCopied ? "check" : "copy"}>
+        {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+      </IconSwap>
     </SharedTooltipTrigger>
   );
 }

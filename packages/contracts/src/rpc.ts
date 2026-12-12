@@ -217,7 +217,12 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
+import {
+  OrchestrationSearchThreadsError,
+  ThreadAiSearchError,
+  ThreadAiSearchInput,
+  ThreadAiSearchUpdate,
+} from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -558,6 +563,32 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import {
+  AGENT_APPS_WS_METHODS,
+  AgentAppClearCredentialInput,
+  AgentAppError,
+  AgentAppFileInput,
+  AgentAppIdInput,
+  AgentAppListFilesResult,
+  AgentAppManifest,
+  AgentAppReadFileTextInput,
+  AgentAppReadFileTextResult,
+  AgentAppRequestInput,
+  AgentAppRequestResult,
+  AgentAppSaveInput,
+  AgentAppSetCredentialInput,
+  AgentAppSummary,
+  AgentAppUploadFileInput,
+  AgentAppFile,
+  AgentAppPrepareUploadInput,
+  AgentAppPrepareUploadResult,
+  AgentAppPrepareDownloadResult,
+  AgentAppSetPreferencesInput,
+  AgentAppStartAgentInput,
+  AgentAppStartAgentResult,
+  AgentAppAgentStatusInput,
+  AgentAppAgentStatusResult,
+} from "./agentApps.ts";
+import {
   DEEP_PLAN_WS_METHODS,
   DeepPlanError,
   DeepPlanGetRunInput,
@@ -749,6 +780,23 @@ import {
 
 export const WS_METHODS = {
   deepPlanGetRun: DEEP_PLAN_WS_METHODS.getRun,
+  agentAppsSubscribe: AGENT_APPS_WS_METHODS.subscribe,
+  agentAppsGet: AGENT_APPS_WS_METHODS.get,
+  agentAppsSave: AGENT_APPS_WS_METHODS.save,
+  agentAppsDelete: AGENT_APPS_WS_METHODS.delete,
+  agentAppsSetCredential: AGENT_APPS_WS_METHODS.setCredential,
+  agentAppsClearCredential: AGENT_APPS_WS_METHODS.clearCredential,
+  agentAppsListFiles: AGENT_APPS_WS_METHODS.listFiles,
+  agentAppsUploadFile: AGENT_APPS_WS_METHODS.uploadFile,
+  agentAppsReadFileText: AGENT_APPS_WS_METHODS.readFileText,
+  agentAppsDeleteFile: AGENT_APPS_WS_METHODS.deleteFile,
+  agentAppsRequest: AGENT_APPS_WS_METHODS.request,
+  agentAppsPrepareUpload: AGENT_APPS_WS_METHODS.prepareUpload,
+  agentAppsPrepareDownload: AGENT_APPS_WS_METHODS.prepareDownload,
+  agentAppsSetPreferences: AGENT_APPS_WS_METHODS.setPreferences,
+  agentAppsCancelAgent: AGENT_APPS_WS_METHODS.cancelAgent,
+  agentAppsStartAgent: AGENT_APPS_WS_METHODS.startAgent,
+  agentAppsAgentStatus: AGENT_APPS_WS_METHODS.agentStatus,
   projectsList: "projects.list",
   projectsAdd: "projects.add",
   projectsRemove: "projects.remove",
@@ -2691,6 +2739,13 @@ const WsOrchestrationV2SearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.s
   error: Schema.Union([OrchestrationSearchThreadsError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2AiSearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.aiSearchThreads, {
+  payload: ThreadAiSearchInput,
+  success: ThreadAiSearchUpdate,
+  error: Schema.Union([ThreadAiSearchError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsOrchestrationV2GetArchivedShellSnapshotRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
   {
@@ -3651,6 +3706,87 @@ const WsSubscribeResourceProtectionRpc = Rpc.make(WS_METHODS.subscribeResourcePr
   error: EnvironmentAuthorizationError,
   stream: true,
 });
+const AgentAppRpcError = Schema.Union([AgentAppError, EnvironmentAuthorizationError]);
+const WsAgentAppsSubscribeRpc = Rpc.make(WS_METHODS.agentAppsSubscribe, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(AgentAppSummary),
+  error: AgentAppRpcError,
+  stream: true,
+});
+const WsAgentAppsGetRpc = Rpc.make(WS_METHODS.agentAppsGet, {
+  payload: AgentAppIdInput,
+  success: AgentAppManifest,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsSaveRpc = Rpc.make(WS_METHODS.agentAppsSave, {
+  payload: AgentAppSaveInput,
+  success: AgentAppManifest,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsDeleteRpc = Rpc.make(WS_METHODS.agentAppsDelete, {
+  payload: AgentAppIdInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsSetCredentialRpc = Rpc.make(WS_METHODS.agentAppsSetCredential, {
+  payload: AgentAppSetCredentialInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsClearCredentialRpc = Rpc.make(WS_METHODS.agentAppsClearCredential, {
+  payload: AgentAppClearCredentialInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsListFilesRpc = Rpc.make(WS_METHODS.agentAppsListFiles, {
+  payload: AgentAppIdInput,
+  success: AgentAppListFilesResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsUploadFileRpc = Rpc.make(WS_METHODS.agentAppsUploadFile, {
+  payload: AgentAppUploadFileInput,
+  success: AgentAppFile,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsReadFileTextRpc = Rpc.make(WS_METHODS.agentAppsReadFileText, {
+  payload: AgentAppReadFileTextInput,
+  success: AgentAppReadFileTextResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsDeleteFileRpc = Rpc.make(WS_METHODS.agentAppsDeleteFile, {
+  payload: AgentAppFileInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsRequestRpc = Rpc.make(WS_METHODS.agentAppsRequest, {
+  payload: AgentAppRequestInput,
+  success: AgentAppRequestResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsPrepareUploadRpc = Rpc.make(WS_METHODS.agentAppsPrepareUpload, {
+  payload: AgentAppPrepareUploadInput,
+  success: AgentAppPrepareUploadResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsPrepareDownloadRpc = Rpc.make(WS_METHODS.agentAppsPrepareDownload, {
+  payload: AgentAppFileInput,
+  success: AgentAppPrepareDownloadResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsSetPreferencesRpc = Rpc.make(WS_METHODS.agentAppsSetPreferences, {
+  payload: AgentAppSetPreferencesInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsCancelAgentRpc = Rpc.make(WS_METHODS.agentAppsCancelAgent, {
+  payload: AgentAppAgentStatusInput,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsStartAgentRpc = Rpc.make(WS_METHODS.agentAppsStartAgent, {
+  payload: AgentAppStartAgentInput,
+  success: AgentAppStartAgentResult,
+  error: AgentAppRpcError,
+});
+const WsAgentAppsAgentStatusRpc = Rpc.make(WS_METHODS.agentAppsAgentStatus, {
+  payload: AgentAppAgentStatusInput,
+  success: AgentAppAgentStatusResult,
+  error: AgentAppRpcError,
+});
 const DeepPlanRpcError = Schema.Union([DeepPlanError, EnvironmentAuthorizationError]);
 const WsDeepPlanGetRunRpc = Rpc.make(DEEP_PLAN_WS_METHODS.getRun, {
   payload: DeepPlanGetRunInput,
@@ -3763,6 +3899,23 @@ export const WsRpcGroup = RpcGroup.make(
   WsKnowledgeGraphCancelRpc,
   WsKnowledgeGraphPauseRpc,
   WsKnowledgeGraphClearRpc,
+  WsAgentAppsSubscribeRpc,
+  WsAgentAppsGetRpc,
+  WsAgentAppsSaveRpc,
+  WsAgentAppsDeleteRpc,
+  WsAgentAppsSetCredentialRpc,
+  WsAgentAppsClearCredentialRpc,
+  WsAgentAppsListFilesRpc,
+  WsAgentAppsUploadFileRpc,
+  WsAgentAppsReadFileTextRpc,
+  WsAgentAppsDeleteFileRpc,
+  WsAgentAppsRequestRpc,
+  WsAgentAppsPrepareUploadRpc,
+  WsAgentAppsPrepareDownloadRpc,
+  WsAgentAppsSetPreferencesRpc,
+  WsAgentAppsCancelAgentRpc,
+  WsAgentAppsStartAgentRpc,
+  WsAgentAppsAgentStatusRpc,
   WsSubscribeBackgroundPolicyRpc,
   WsSubscribeResourceProtectionRpc,
   WsDeepPlanGetRunRpc,
@@ -4032,6 +4185,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
+  WsOrchestrationV2AiSearchThreadsRpc,
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,

@@ -36,6 +36,7 @@ import {
 } from "./toast.logic";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { SharedTooltipTrigger } from "./shared-tooltip";
+import { IconSwap } from "./icon-swap";
 
 export type ThreadToastData = {
   threadRef?: ScopedThreadRef | null;
@@ -174,7 +175,9 @@ function CopyErrorButton({ text }: { text: string }) {
       }
       label={label}
     >
-      {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+      <IconSwap swapKey={isCopied ? "check" : "copy"}>
+        {isCopied ? <CheckIcon className="size-3 text-success" /> : <CopyIcon className="size-3" />}
+      </IconSwap>
     </SharedTooltipTrigger>
   );
 }

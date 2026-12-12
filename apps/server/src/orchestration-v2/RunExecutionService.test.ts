@@ -924,8 +924,7 @@ it.effect.each([
     const input = yield* Deferred.await(started);
     assert.equal(originalMessage.text, prompt);
     if (enabled && !prompt.startsWith("/")) {
-      assert.include(input.message.text, "### Deep thinking");
-      assert.include(input.message.text, "### Caveman mode");
+      assert.include(input.message.text, "### Diagrams and data visualization");
       assert.equal(input.message.text.split("<better_t3_agent_enhancements>").length - 1, 1);
       assert.isTrue(input.message.text.endsWith(prompt));
     } else assert.equal(input.message.text, prompt);
@@ -966,11 +965,7 @@ it.effect.each([
             }),
             ServerSettings.layerTest({
               betterT3Environment: {
-                flags: { "agent.deepThinking": enabled, "chat.visualizations": false },
-              },
-              agentEnhancement: {
-                cavemanMode: enabled ? "full" : "off",
-                deepThinking: { enabled: true },
+                flags: { "chat.visualizations": enabled, "chat.agentUi": false },
               },
             }),
           ),

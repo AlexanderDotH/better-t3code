@@ -86,6 +86,7 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { attachHoverMarker } from "../../microMotionMarkers";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -171,6 +172,15 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/diagnostics": "/settings/maintenance",
   "/settings/open-source-licenses": "/settings/about",
 };
+
+function attachSettingsNavHoverMarker(element: HTMLDivElement | null) {
+  if (!element) return;
+  return attachHoverMarker(
+    element,
+    '[data-sidebar="menu-button"]:not([data-active="true"])',
+    "bg-sidebar-row-hover",
+  );
+}
 
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
@@ -474,7 +484,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                     </SidebarMenuItem>
                   </SidebarMenu>
                 )}
-                <div onKeyDown={handleSettingsSectionKeyDown} className="flex flex-col gap-4">
+                <div
+                  ref={attachSettingsNavHoverMarker}
+                  onKeyDown={handleSettingsSectionKeyDown}
+                  className="flex flex-col gap-4 micro:relative micro:isolate micro:[&_[data-sidebar=menu-button]:not([data-active=true]):not(:active):hover]:bg-transparent"
+                >
                   {navGroups.map((group, index) => (
                     <div
                       key={group.heading}
@@ -493,10 +507,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
                           {group.paths.flatMap((to) => {
-                            if (to === "/settings/better-t3" && activePath === to) {
+                            // Every Better T3 page is listed at all times, with no step to unfold them.
+                            if (to === "/settings/better-t3") {
                               return BETTER_T3_SETTINGS_CATEGORY_IDS.map((category) => {
                                 const Icon = BETTER_T3_CATEGORY_ICONS[category];
-                                const isActive = category === activeCategory;
+                                const isActive = activePath === to && category === activeCategory;
                                 const label = translate(`settings.betterT3.tab.${category}`);
                                 return (
                                   <SidebarMenuItem key={category}>
@@ -504,6 +519,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       data-settings-section={`${to}:${category}`}
                                       aria-current={isActive ? "page" : undefined}
                                       isActive={isActive}
+                                      onPointerEnter={() => preloadSection(to)}
+                                      onFocus={() => preloadSection(to)}
                                       onClick={() => {
                                         void navigate({
                                           to,

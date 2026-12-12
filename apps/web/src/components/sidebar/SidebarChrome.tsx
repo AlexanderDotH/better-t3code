@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, ArrowRightIcon, ChartNoAxesColumnIcon, SettingsIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ChartNoAxesColumnIcon,
+  PuzzleIcon,
+  SettingsIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
 import { memo } from "react";
@@ -218,16 +224,18 @@ function SidebarUtilityItem({
   icon,
   label,
   onClick,
+  active = false,
 }: {
   icon: ReactNode;
   label: string;
   onClick: () => void;
+  active?: boolean;
 }) {
   return (
     <SidebarMenuItem className="shrink-0">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton aria-label={label} isActive={active} onClick={onClick} size="icon">
             {icon}
           </SidebarMenuButton>
         }
@@ -244,6 +252,9 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const { isMobile, setOpenMobile } = useSidebarMobile();
   const isOnUtilityPage = useLocation({
     select: (location) => isSidebarUtilityPage(location.pathname),
+  });
+  const isOnAppsPage = useLocation({
+    select: ({ pathname }) => pathname === "/apps" || pathname.startsWith("/apps/"),
   });
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
@@ -320,6 +331,15 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<PuzzleIcon />}
+            label={gt({ context: "sidebar section, saved agent apps" })`Apps`}
+            active={isOnAppsPage}
+            onClick={() => {
+              closeMobileSidebar();
+              void navigate({ to: "/apps" });
+            }}
+          />
         </>
       )}
       <SidebarThreadUndoNotice />

@@ -26,6 +26,7 @@ import {
   InputRule,
   markInputRule,
   mergeAttributes,
+  Node as TiptapNode,
 } from "@tiptap/core";
 import { isHistoryTransaction } from "@tiptap/pm/history";
 import { canJoin, findWrapping } from "@tiptap/pm/transform";
@@ -35,6 +36,7 @@ import { TaskItem } from "@tiptap/extension-task-item";
 import { TaskList } from "@tiptap/extension-task-list";
 import {
   type EditorState,
+  NodeSelection,
   Plugin,
   PluginKey,
   Selection,
@@ -43,6 +45,7 @@ import {
 } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 
+import { AGENT_APP_FENCE_LANGUAGE, readAgentAppBlock } from "@t3tools/shared/agentUi";
 import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
 import { nextOrderedMarkerText } from "~/composer-list-continuation";
 import {
@@ -553,32 +556,80 @@ const ComposerBlockquoteExtension = Blockquote.extend({
   },
 });
 
+const AGENT_APP_NODE_NAME = "composer-agent-app";
+// Blocks without a caret position, so the draft always keeps a line to type on below them.
+const ATOM_BLOCK_NODE_NAMES = new Set(["horizontalRule", AGENT_APP_NODE_NAME]);
+
+function trailingLinePlugin(nodeName: string) {
+  return new Plugin({
+    appendTransaction: (transactions, _, state) => {
+      if (!transactions.some((tr) => tr.docChanged)) return null;
+      if (state.doc.lastChild?.type.name !== nodeName) return null;
+      return state.tr.insert(state.doc.content.size, state.schema.nodes.paragraph!.create());
+    },
+  });
+}
+
 const ComposerHorizontalRuleExtension = HorizontalRule.extend({
   addAttributes() {
     return { ...this.parent?.(), source: { default: "---" } };
   },
   addProseMirrorPlugins() {
-    return [
-      ...(this.parent?.() ?? []),
-      new Plugin({
-        appendTransaction: (transactions, _, state) => {
-          if (!transactions.some((tr) => tr.docChanged)) return null;
-          if (state.doc.lastChild?.type.name !== "horizontalRule") return null;
-          return state.tr.insert(state.doc.content.size, state.schema.nodes.paragraph!.create());
-        },
-      }),
-    ];
+    return [...(this.parent?.() ?? []), trailingLinePlugin("horizontalRule")];
   },
 });
 
-function isTrailingLineAfterRule(doc: ProseMirrorNode, index: number): boolean {
+// ProseMirror deletes a block atom next to the caret at once. The app's source cannot be typed
+// back in, so the first press only selects it.
+function selectAdjacentAgentApp(editor: Editor, direction: -1 | 1): boolean {
+  const { $from, empty } = editor.state.selection;
+  if (!empty || $from.depth !== 1) return false;
+  if ($from.parentOffset !== (direction === -1 ? 0 : $from.parent.content.size)) return false;
+  const edge = editor.state.doc.resolve(direction === -1 ? $from.before() : $from.after());
+  const node = direction === -1 ? edge.nodeBefore : edge.nodeAfter;
+  if (node?.type.name !== AGENT_APP_NODE_NAME) return false;
+  const position = direction === -1 ? edge.pos - node.nodeSize : edge.pos;
+  editor.view.dispatch(
+    editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, position)).scrollIntoView(),
+  );
+  return true;
+}
+
+/** An `openui-app` fence shown as the app it describes; `source` is the whole fence. */
+export const ComposerAgentAppExtension = TiptapNode.create({
+  name: AGENT_APP_NODE_NAME,
+  group: "block",
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return { source: { default: "" } };
+  },
+  renderHTML() {
+    return ["div", { "data-composer-agent-app": "" }];
+  },
+  addKeyboardShortcuts() {
+    return {
+      Backspace: () => selectAdjacentAgentApp(this.editor, -1),
+      Delete: () => selectAdjacentAgentApp(this.editor, 1),
+    };
+  },
+  addProseMirrorPlugins() {
+    return [trailingLinePlugin(AGENT_APP_NODE_NAME)];
+  },
+});
+
+export function readComposerAgentApp(source: string) {
+  return readAgentAppBlock(source.slice(source.indexOf("\n") + 1, source.lastIndexOf("\n")));
+}
+
+function isTrailingLineAfterAtom(doc: ProseMirrorNode, index: number): boolean {
   const block = doc.child(index);
   return (
     index === doc.childCount - 1 &&
     index > 0 &&
     block.type.name === "paragraph" &&
     block.content.size === 0 &&
-    doc.child(index - 1).type.name === "horizontalRule"
+    ATOM_BLOCK_NODE_NAMES.has(doc.child(index - 1).type.name)
   );
 }
 
@@ -943,7 +994,8 @@ export function buildTiptapContent(
     }));
   }
   const styling = options?.styling ?? true;
-  const blockSyntax = styling && (options?.blocks ?? true);
+  const blocksAllowed = options?.blocks ?? true;
+  const blockSyntax = styling && blocksAllowed;
   let sentinel = "\uFFFC";
   for (let codePoint = 0xe000; value.includes(sentinel); codePoint += 1) {
     sentinel = String.fromCodePoint(codePoint);
@@ -1008,6 +1060,7 @@ export function buildTiptapContent(
   const entries: (
     | { code: Record<string, unknown> }
     | { rule: string }
+    | { app: string }
     | { heading: { level: number; space: string; inline: InlineJson[] } }
     | { quote: { prefix: string; inline: InlineJson[] } }
     | { line: DocLine }
@@ -1027,7 +1080,9 @@ export function buildTiptapContent(
       });
       continue;
     }
-    const opening = blockSyntax ? parseOpeningFence(line) : null;
+    const fence = blocksAllowed ? parseOpeningFence(line) : null;
+    // Like a chip, an app replaces its source even when Markdown styling is off.
+    const opening = blockSyntax || fence?.language === AGENT_APP_FENCE_LANGUAGE ? fence : null;
     if (!opening) {
       if (blockSyntax && /^([-*_])(?:[ \t]*\1){2,}[ \t]*\r?$/.test(line)) {
         entries.push({ rule: line });
@@ -1049,6 +1104,7 @@ export function buildTiptapContent(
       else entries.push({ line: buildDocLine(line) });
       continue;
     }
+    const atomsBefore = atomIndex;
     const language = restoreSources(opening.language);
     const body: string[] = [];
     let cursor = index + 1;
@@ -1064,6 +1120,16 @@ export function buildTiptapContent(
     }
     const closed = cursor < sourceLines.length;
     const content = body.join("\n");
+    if (closed && language === AGENT_APP_FENCE_LANGUAGE && readAgentAppBlock(content)) {
+      entries.push({ app: `${line}\n${content}${close}` });
+      index = cursor;
+      continue;
+    }
+    if (!blockSyntax) {
+      atomIndex = atomsBefore;
+      entries.push({ line: buildDocLine(line) });
+      continue;
+    }
     entries.push({
       code: {
         type: "codeBlock",
@@ -1135,6 +1201,11 @@ export function buildTiptapContent(
       blocks.push({ type: "horizontalRule", attrs: { source: entry.rule } });
       continue;
     }
+    if ("app" in entry) {
+      flushLists();
+      blocks.push({ type: AGENT_APP_NODE_NAME, attrs: { source: entry.app } });
+      continue;
+    }
     if ("heading" in entry) {
       flushLists();
       blocks.push({
@@ -1200,7 +1271,7 @@ export function buildDocJson(
     ...options,
     underscoreEmphasis: false,
   });
-  if (content.at(-1)?.type === "horizontalRule") content.push({ type: "paragraph" });
+  if (ATOM_BLOCK_NODE_NAMES.has(String(content.at(-1)?.type))) content.push({ type: "paragraph" });
   return { type: "doc", content };
 }
 
@@ -1781,7 +1852,7 @@ function serializeDoc(doc: ProseMirrorNode): RichDocMap {
 
   let pmBlockStart = 0;
   blocks.forEach((block, blockIndex) => {
-    if (blockIndex > 0 && !isTrailingLineAfterRule(doc, blockIndex)) pushBreakRun(acc);
+    if (blockIndex > 0 && !isTrailingLineAfterAtom(doc, blockIndex)) pushBreakRun(acc);
     if (blockIndex > 0 && needsBlankLineBetween(blocks, blockIndex)) {
       pushBlankLineRun(acc, pmBlockStart + 1);
     }
@@ -1809,8 +1880,11 @@ function serializeDoc(doc: ProseMirrorNode): RichDocMap {
       acc.value += prefix;
       acc.md += prefix.length;
       appendInlineRuns(block, pmBlockStart + 1, acc);
-    } else if (block.type.name === "horizontalRule") {
-      const source = horizontalRuleSource(block);
+    } else if (ATOM_BLOCK_NODE_NAMES.has(block.type.name)) {
+      const source =
+        block.type.name === AGENT_APP_NODE_NAME
+          ? String(block.attrs.source)
+          : horizontalRuleSource(block);
       acc.runs.push({
         kind: "prefix",
         flatStart: acc.flat,

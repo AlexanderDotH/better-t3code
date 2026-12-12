@@ -158,6 +158,10 @@ describe("Better T3 feature registry", () => {
       "chat.cardMorphing",
       "chat.hideComposerDivider",
       "chat.characterStreamingMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "chat.classicBubbleOnly",
       "chat.shiftClickShowLess",
     ] as const) {
@@ -165,11 +169,8 @@ describe("Better T3 feature registry", () => {
         BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === featureId)?.availability.surfaces,
       ).toEqual(["web", "desktop"]);
     }
-    expect(
-      BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === "agent.deepThinking")?.availability
-        .surfaces,
-    ).toEqual(["web", "desktop", "phone", "tablet"]);
     for (const id of [
+      "chat.agentUi",
       "chat.messageEditing",
       "chat.draftIndicators",
       "integration.suppressErrorsAndWarnings",
@@ -264,8 +265,6 @@ describe("Better T3 feature registry", () => {
     ["agent.parallelPlanReviewer", "agentWorkflowVersion"],
     ["agent.autoReasoningModel", "agentWorkflowVersion"],
     ["agent.promptImprovement", "agentWorkflowVersion"],
-    ["agent.deepThinking", "environmentSettingsVersion"],
-    ["agent.cavemanMode", "environmentSettingsVersion"],
     ["voice.assemblyAi", "environmentSettingsVersion"],
     ["voice.credentials", "environmentSettingsVersion"],
     ["integration.skills", "environmentSettingsVersion"],
@@ -381,6 +380,15 @@ describe("BetterT3SettingsV1", () => {
       }
     }
   });
+  it("keeps Agent UI on by default and persists turning it off", () => {
+    for (const origin of ["clean-install", "existing-install-migration"] as const) {
+      expect(resolveBetterT3FeatureFlag(makeBetterT3SettingsV1(origin), "chat.agentUi")).toBe(true);
+      const settings = makeBetterT3SettingsV1(origin, { "chat.agentUi": false });
+      expect(
+        resolveBetterT3FeatureFlag(decodeSettings(encodeSettings(settings)), "chat.agentUi"),
+      ).toBe(false);
+    }
+  });
   it("persists the optional composer divider preference in both directions", () => {
     for (const origin of ["clean-install", "existing-install-migration"] as const) {
       expect(
@@ -404,16 +412,22 @@ describe("BetterT3SettingsV1", () => {
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(clean, featureId)),
     ).toEqual([
+      "chat.agentUi",
       "agent.contextCompaction",
       "agent.expandedComposerControls",
       "chat.messageEditing",
       "chat.messageReplies",
       "chat.presentationMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "workspace.gitWorkbench",
     ]);
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(existing, featureId)),
     ).toEqual([
+      "chat.agentUi",
       "agent.contextCompaction",
       "agent.expandedComposerControls",
       "agent.generalSubagents",
@@ -424,6 +438,10 @@ describe("BetterT3SettingsV1", () => {
       "chat.messageReplies",
       "chat.characterStreamingMotion",
       "chat.presentationMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "chat.workingStatusInHeader",
       "chat.shiftClickShowLess",
       "chat.draftIndicators",
@@ -524,7 +542,7 @@ describe("BetterT3SettingsBootstrapInputV1", () => {
       compatibilityFlags: [
         { featureId: "chat.classicSidebar", enabled: true },
         { featureId: "agent.fetch", enabled: true },
-        { featureId: "agent.deepThinking", enabled: false },
+        { featureId: "agent.planMode", enabled: false },
       ],
     });
 
@@ -534,7 +552,7 @@ describe("BetterT3SettingsBootstrapInputV1", () => {
       flags: {
         "chat.classicSidebar": false,
         "agent.fetch": true,
-        "agent.deepThinking": false,
+        "agent.planMode": false,
       },
     });
   });

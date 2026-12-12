@@ -78,9 +78,12 @@ function CommandDialogPopup({
   className,
   children,
   finalFocus,
+  motion = "scale",
   onBackdropPointerDown,
   ...props
 }: CommandDialogPrimitive.Popup.Props & {
+  /** `rise` lifts a Spotlight-like surface into place when large transitions are on. */
+  motion?: "scale" | "rise";
   onBackdropPointerDown?: React.PointerEventHandler<HTMLDivElement>;
 }) {
   const popupRef = useRef<HTMLDivElement>(null);
@@ -124,6 +127,8 @@ function CommandDialogPopup({
           className={cn(
             DIALOG_POPUP_CLASS,
             "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
+            motion === "rise" &&
+              "large-motion:duration-300 large-motion:ease-drawer large-motion:data-starting-style:translate-y-3 large-motion:data-starting-style:scale-100",
             className,
           )}
           data-slot="command-dialog-popup"
@@ -155,19 +160,33 @@ function Command({
 function CommandInput({
   className,
   placeholder,
+  variant = "default",
   ...props
-}: React.ComponentProps<typeof AutocompleteInput>) {
+}: React.ComponentProps<typeof AutocompleteInput> & {
+  /** `spotlight` is the larger, macOS Spotlight-like field of the thread search. */
+  variant?: "default" | "spotlight";
+}) {
+  const spotlight = variant === "spotlight";
   return (
-    <div className="px-[var(--command-shell-inset)] py-1.5 [&_[data-slot=autocomplete-start-addon]]:ps-[calc(var(--command-shell-inset)+0.0625rem)]">
+    <div
+      className={cn(
+        "px-[var(--command-shell-inset)] [&_[data-slot=autocomplete-start-addon]]:ps-[calc(var(--command-shell-inset)+0.0625rem)]",
+        spotlight ? "py-2" : "py-1.5",
+      )}
+    >
       <AutocompleteInput
         autoFocus
         className={cn(
           "border-transparent! bg-transparent! shadow-none before:hidden has-focus-visible:ring-0 placeholder:text-placeholder *:data-[slot=autocomplete-input]:ps-9! sm:*:data-[slot=autocomplete-input]:ps-[calc(var(--command-shell-inset)+1.5rem)]!",
+          spotlight &&
+            "text-[1.1875rem]! tracking-[-0.01em] *:data-[slot=autocomplete-input]:h-12! *:data-[slot=autocomplete-input]:leading-12! *:data-[slot=autocomplete-input]:ps-[calc(var(--command-shell-inset)+1.9375rem)]! sm:*:data-[slot=autocomplete-input]:ps-[calc(var(--command-shell-inset)+1.9375rem)]!",
           className,
         )}
         placeholder={placeholder}
         size="lg"
-        startAddon={<SearchIcon className="translate-x-0.5 text-icon-muted" />}
+        startAddon={
+          <SearchIcon className={cn("translate-x-0.5 text-icon-muted", spotlight && "size-5")} />
+        }
         {...props}
       />
     </div>

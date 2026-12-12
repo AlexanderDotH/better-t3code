@@ -476,7 +476,7 @@ it.effect("reads a deterministic bounded set of manifests, README files, and sou
 });
 
 it.effect(
-  "refreshes stale indexed context while keeping an explicitly selected basic profile",
+  "serves stale indexed context while refreshing it, and keeps an explicitly selected basic profile",
   () => {
     let contents = '{"name":"BeforeRename"}';
     return Effect.gen(function* () {
@@ -484,6 +484,9 @@ it.effect(
       const original = yield* profiles.index(projectId);
       contents = '{"name":"AfterRename"}';
       yield* TestClock.adjust("6 minutes");
+      const stale = yield* profiles.contextForProject(projectId);
+      assert.include(stale.keyterms, "BeforeRename");
+      yield* TestClock.adjust("1 second");
       const refreshed = yield* profiles.contextForProject(projectId);
       assert.include(refreshed.keyterms, "AfterRename");
       assert.notInclude(refreshed.keyterms, "BeforeRename");

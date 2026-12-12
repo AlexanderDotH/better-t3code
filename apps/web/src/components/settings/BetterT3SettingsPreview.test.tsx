@@ -52,16 +52,12 @@ function PlanBubbleChoiceHarness() {
   );
 }
 
-function ComposerOrSidebarChoiceHarness({
-  featureId,
-}: {
-  featureId: "agent.expandedComposerControls" | "chat.classicSidebar";
-}) {
+function SidebarStyleChoiceHarness() {
   const [enabled, setEnabled] = useState(false);
   return (
     <BetterT3FeatureChoice
       disabled={false}
-      featureId={featureId}
+      featureId="chat.classicSidebar"
       model={buildBetterT3SettingsPreviewModel({
         features: [],
         chatVisualMode: "current",
@@ -148,22 +144,20 @@ describe("plan bubble visual choice", () => {
   });
 });
 
-describe.each([
-  ["agent.expandedComposerControls", ["Deaktiviert", "Aktiviert"]],
-  ["chat.classicSidebar", ["Standard", "Klassisch", "Boring"]],
-] as const)("%s visual choice", (featureId, labels) => {
+describe("sidebar style visual choice", () => {
+  const labels = ["Standard", "Klassisch", "Boring"];
   it("shows each layout and updates the selected card", async () => {
     let renderer: ReactTestRenderer | undefined;
     try {
       await act(() => {
-        renderer = create(<ComposerOrSidebarChoiceHarness featureId={featureId} />);
+        renderer = create(<SidebarStyleChoiceHarness />);
       });
       const radios = renderer!.root.findAllByProps({ role: "radio" });
       expect(radios.map((radio) => radio.props["aria-label"])).toEqual(labels);
       const selection = () => radios.map((radio) => radio.props["aria-checked"]).slice(0, 2);
       expect(selection()).toEqual([true, false]);
       const previews = renderer!.root.findAllByProps({
-        "data-better-t3-feature-visual": featureId,
+        "data-better-t3-feature-visual": "chat.classicSidebar",
       });
       expect(previews).toHaveLength(labels.length);
 

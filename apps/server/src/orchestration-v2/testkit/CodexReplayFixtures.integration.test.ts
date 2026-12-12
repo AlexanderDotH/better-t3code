@@ -108,9 +108,10 @@ it.effect(
         materializeWorkspace: (transcript, workspace) =>
           Effect.succeed(materializeReplayTranscriptWorkspace(transcript, workspace)),
       }).pipe(Effect.withTracer(tracer), Effect.withTracerEnabled(true));
+      // Each of the two turns adds one write for its time to first token.
       assert.equal(
         writes.reduce((total, count) => total + count, 0),
-        6,
+        8,
       );
       assert.isTrue(writes.every((count) => count <= 3));
     }),

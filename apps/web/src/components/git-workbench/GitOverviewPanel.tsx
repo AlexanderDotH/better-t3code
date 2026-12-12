@@ -112,7 +112,7 @@ export function GitOverviewPanel({
   };
 
   return (
-    <div className="grid min-h-0 gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
+    <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 p-4 @3xl/git-panel:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]">
       <div className="space-y-4">
         <section
           aria-labelledby="repository-pulse-heading"
@@ -152,7 +152,7 @@ export function GitOverviewPanel({
             </Button>
           </div>
 
-          <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <dl className="mt-4 grid grid-cols-2 gap-2 @md/git-panel:grid-cols-4">
             <PulseStat label={translate("git.common.staged")} value={snapshot.staged} />
             <PulseStat label={translate("git.common.unstaged")} value={snapshot.unstaged} />
             <PulseStat label={translate("git.common.untracked")} value={snapshot.untracked} />
@@ -342,7 +342,7 @@ function CodeMixPanel({ insights }: { insights: GitRepositoryInsights | null }) 
               />
             ))}
           </div>
-          <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+          <ul className="mt-3 grid gap-1.5 @md/git-panel:grid-cols-2">
             {insights.codeMix.map((entry) => (
               <li className="flex items-center gap-2 text-sm" key={entry.label}>
                 <span

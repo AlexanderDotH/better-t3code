@@ -8,6 +8,7 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import {
   mobileClientControlValue,
   MOBILE_CLIENT_CONTROL_LABELS,
+  MOBILE_CLIENT_CONTROL_OPTION_LABELS,
   MOBILE_CLIENT_CONTROL_OPTIONS,
   MOBILE_CLIENT_PREFERENCE_GROUPS,
   type MobileClientPreferenceGroup,
@@ -28,7 +29,7 @@ export function MobileClientPreferenceRows(props: { readonly group: MobileClient
           {MOBILE_CLIENT_CONTROL_OPTIONS[key].map((option, index) => (
             <ListChoiceRow
               key={option}
-              label={translator.message(`mobile.prefs.${option}`)}
+              label={translator.message(MOBILE_CLIENT_CONTROL_OPTION_LABELS[option])}
               selected={value === option}
               disabled={!ready}
               separated={index > 0}

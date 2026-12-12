@@ -5,7 +5,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { describe, expect, it } from "vite-plus/test";
 
 import * as ClaudeResetCredits from "./claudeResetCredits.ts";
@@ -28,7 +31,10 @@ const writeLogin = Effect.gen(function* () {
   );
   const accountConfigPath = path.join(directory, ".claude.json");
   yield* fs.writeFileString(accountConfigPath, '{"oauthAccount":{"organizationUuid":"org-1"}}');
-  return { configDir: directory, accountConfigPath };
+  return {
+    login: { configDir: directory, keychainConfigDir: undefined, userName: "ada" },
+    accountConfigPath,
+  };
 });
 
 const respond = (status: number, body: unknown) =>
@@ -70,12 +76,31 @@ describe("claudeResetCreditsToContract", () => {
     ]);
     expect(credits).toMatchObject({ availableCount: 4, nextCreditId: "weekly_a" });
   });
+
+  it("reports banked grants that cannot be used yet apart from the usable ones", () => {
+    const credits = ClaudeResetCredits.claudeResetCreditsToContract(
+      {
+        eligible: true,
+        next_grant_id: null,
+        grants: [
+          grant({ id: "weekly_a", type: "weekly", usable_now: false, resets_left: 2 }),
+          grant({ id: "paused", type: "session", usable_now: false, paused: true }),
+        ],
+      },
+      NOW,
+    );
+    expect(credits).toMatchObject({
+      availableCount: 0,
+      lockedOptions: [{ creditId: "weekly_a", label: "Weekly reset", availableCount: 2 }],
+    });
+    expect(credits?.options).toBeUndefined();
+  });
 });
 
 effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
   it.effect("reads the grants with the CLI's request", () =>
     Effect.gen(function* () {
-      const { configDir } = yield* writeLogin;
+      const { login } = yield* writeLogin;
       const client = HttpClient.make((request) => {
         expect(request.method).toBe("GET");
         expect(request.url).toBe("https://api.anthropic.com/api/oauth/usage");
@@ -92,11 +117,72 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
           ),
         );
       });
-      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
+      const credits = yield* ClaudeResetCredits.readClaudeResetCredits(login, "2.1.0").pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
         Effect.provideService(HttpClient.HttpClient, client),
       );
       expect(credits).toMatchObject({ availableCount: 1, nextCreditId: "grant_a" });
+    }),
+  );
+
+  it.effect("reads the macOS sign-in from the Keychain item Claude Code uses", () =>
+    Effect.gen(function* () {
+      const { login } = yield* writeLogin;
+      const services: Array<string> = [];
+      const tokens: Array<string | undefined> = [];
+      const keychain = (code: number) =>
+        ChildProcessSpawner.make((command) => {
+          if (ChildProcess.isStandardCommand(command)) {
+            expect(command.command).toBe("/usr/bin/security");
+            expect(command.args.slice(0, 4)).toEqual(["find-generic-password", "-a", "ada", "-w"]);
+            services.push(String(command.args.at(-1)));
+          }
+          return Effect.succeed(
+            ChildProcessSpawner.makeHandle({
+              pid: ChildProcessSpawner.ProcessId(1),
+              exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+              exitStatus: Effect.succeed({
+                _tag: "Exited",
+                code: ChildProcessSpawner.ExitCode(code),
+              }),
+              isRunning: Effect.succeed(false),
+              kill: () => Effect.void,
+              unref: Effect.succeed(Effect.void),
+              stdin: Sink.drain,
+              stdout: Stream.make(
+                new TextEncoder().encode('{"claudeAiOauth":{"accessToken":"keychain-token"}}\n'),
+              ),
+              stderr: Stream.empty,
+              all: Stream.empty,
+              getInputFd: () => Sink.drain,
+              getOutputFd: () => Stream.empty,
+            }),
+          );
+        });
+      const client = HttpClient.make((request) => {
+        tokens.push(request.headers.authorization);
+        return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({})));
+      });
+      const read = (code: number, keychainConfigDir?: string) =>
+        ClaudeResetCredits.readClaudeResetCredits({ ...login, keychainConfigDir }, "2.1.0").pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, keychain(code)),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+          Effect.provideService(HttpClient.HttpClient, client),
+        );
+      yield* read(0);
+      yield* read(0, "/Users/ada/.claude_work");
+      yield* read(44);
+      expect(services).toEqual([
+        "Claude Code-credentials",
+        "Claude Code-credentials-27a0ce9a",
+        "Claude Code-credentials",
+      ]);
+      // A missing item means Claude Code fell back to its credentials file.
+      expect(tokens).toEqual([
+        "Bearer keychain-token",
+        "Bearer keychain-token",
+        "Bearer oauth-token",
+      ]);
     }),
   );
 });

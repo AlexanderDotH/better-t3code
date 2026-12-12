@@ -36,6 +36,8 @@ const SUPPLEMENTAL_BETTER_T3_SEARCH_MESSAGES: Partial<
 > = {
   "context-display": ["settings.contextMeter.label", "settings.contextMeter.description"],
   "response-metrics": ["settings.responseMetrics.label", "settings.responseMetrics.description"],
+  "sidebar-hidden": ["sidebar.project.hiddenList"],
+  "usage-accounts": ["mobile.agents.cursorKeychain"],
   "one-password": [
     "onePasswordVault.enable.label",
     "onePasswordVault.agentAccess.label",

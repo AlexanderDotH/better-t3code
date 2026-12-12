@@ -37,6 +37,7 @@ import {
   mapUndo,
   relativeAge,
   resolveGitDeckCardIds,
+  resolveGitDeckIsRepository,
   resolveScopedWorkspaceDeckActiveCard,
   type GitWorkspaceDeckControllerProps,
 } from "./GitWorkspaceDeckController.model";
@@ -74,7 +75,11 @@ export function useGitWorkspaceDeckController({
     if (!workspaceCardDeckEnabled) return ["chat"] as const;
     return resolveGitDeckCardIds({
       cwd: props.cwd,
-      isRepository: props.legacyStatus?.isRepo ?? null,
+      isRepository: resolveGitDeckIsRepository({
+        status: props.legacyStatus,
+        statusPending: props.legacyStatusPending,
+        remembered: props.rememberedIsRepository,
+      }),
       workbenchSupported: props.workbenchSupported && gitWorkbenchEnabled,
     });
   })();
@@ -224,6 +229,9 @@ export function useGitWorkspaceDeckController({
     snapshot,
     workbenchQuery,
   } = queries;
+  // The live workbench subscription stays `waiting` while it is open, so only a missing snapshot
+  // means loading; later snapshots replace the shown one silently.
+  const workbenchLoading = workbenchQuery.isPending && contractSnapshot === null;
 
   const readOnly =
     !useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope) ||
@@ -330,7 +338,7 @@ export function useGitWorkspaceDeckController({
     readOnly ||
     !scopeReady ||
     snapshot?.stale === true ||
-    workbenchQuery.isPending ||
+    workbenchLoading ||
     operation !== null ||
     (snapshot?.conflicts ?? 0) > 0 ||
     operationProgress.status === "running" ||
@@ -360,7 +368,7 @@ export function useGitWorkspaceDeckController({
       ...status,
       blocked:
         !snapshot ||
-        workbenchQuery.isPending ||
+        workbenchLoading ||
         status.kind === "stale" ||
         status.kind === "unavailable" ||
         status.kind === "disconnected",
@@ -542,7 +550,7 @@ export function useGitWorkspaceDeckController({
       indexReadOnly={
         props.activeTurn ||
         snapshot?.stale === true ||
-        workbenchQuery.isPending ||
+        workbenchLoading ||
         operationProgress.status === "running"
       }
       onCurrentFileDraftChange={onCurrentFileDraftChange}
@@ -572,7 +580,7 @@ export function useGitWorkspaceDeckController({
       historyPathFilter={historyPath}
       historyRefFilter={historyRefName}
       insights={insights}
-      loading={workbenchQuery.isPending}
+      loading={workbenchLoading}
       onApplySelection={applyChangeSelection}
       onCancelQueue={(queueId) => {
         const existing = projection?.queuedWorkflow;
@@ -725,7 +733,6 @@ export function useGitWorkspaceDeckController({
     gitCard,
     mcpExpanded,
     onExpandedCardChange: changeExpandedCard,
-    onOpenChanges: openChanges,
     selectCard,
     selectionBlocked,
     status,

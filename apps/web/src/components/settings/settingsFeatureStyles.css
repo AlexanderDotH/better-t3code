@@ -14,12 +14,3 @@
 @utility provider-auth-device-code {
   letter-spacing: 0.16em;
 }
-
-@utility mcp-provider-accent-border {
-  border-color: var(--mcp-provider-accent, var(--border));
-}
-
-@utility mcp-provider-active-tab {
-  border-color: var(--mcp-provider-accent, var(--border));
-  background-color: color-mix(in oklab, var(--mcp-provider-accent, var(--muted)) 10%, transparent);
-}

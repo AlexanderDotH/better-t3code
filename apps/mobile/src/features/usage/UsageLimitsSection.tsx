@@ -15,7 +15,6 @@ import {
 import {
   type ResetCreditChoice,
   paceOf,
-  paceRemainingPercent,
   remainingPercent,
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
@@ -61,39 +60,13 @@ function WindowRow(props: {
   readonly window: ServerProviderUsageWindow;
   readonly color: string | null;
   readonly now: number;
+  readonly paceDetails?: boolean;
 }) {
   const { window, now } = props;
   const remaining = remainingPercent(window);
-  const timeLeft = paceRemainingPercent(window, now);
   const pace = paceOf(window, now);
   const m = useMessages();
   const resetsIn = resetLabels(window, now, m)?.full;
-  const [barWidth, setBarWidth] = useState(0);
-  const tickX =
-    timeLeft === null || barWidth < 6
-      ? null
-      : Math.min(Math.max((barWidth * timeLeft) / 100, 3), barWidth - 3);
-  const bar = (
-    <View
-      className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle"
-      style={barWidth > 0 ? { width: barWidth } : undefined}
-    >
-      <View
-        className={
-          remaining <= 10
-            ? "h-full rounded-full bg-red-500"
-            : remaining <= 30
-              ? "h-full rounded-full bg-amber-500"
-              : "h-full rounded-full bg-foreground"
-        }
-        style={[
-          { flex: remaining },
-          remaining > 30 && props.color ? { backgroundColor: props.color } : null,
-        ]}
-      />
-      <View style={{ flex: 100 - remaining }} />
-    </View>
-  );
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
@@ -104,39 +77,25 @@ function WindowRow(props: {
           </T>
         </Text>
       </View>
-      <View
-        className="h-3 justify-center"
-        onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-      >
-        {tickX === null ? (
-          bar
-        ) : (
-          <View className="h-1.5">
-            {/* Clip the same full-width bar so neither fill proportions nor corner radii change. */}
-            {(
-              [
-                [0, tickX - 3],
-                [tickX + 3, barWidth],
-              ] as const
-            ).map(([start, end]) => (
-              <View
-                key={start}
-                className="absolute top-0 bottom-0 overflow-hidden"
-                style={{ left: start, width: end - start }}
-              >
-                <View style={{ marginLeft: -start }}>{bar}</View>
-              </View>
-            ))}
-          </View>
-        )}
-        {tickX !== null ? (
+      <View className="h-3 justify-center">
+        <View className="h-1.5 flex-row overflow-hidden rounded-full bg-subtle">
           <View
-            className="absolute top-px bottom-px w-0.5 rounded-full bg-foreground"
-            style={{ left: tickX - 1 }}
+            className={
+              remaining <= 10
+                ? "h-full rounded-full bg-red-500"
+                : remaining <= 30
+                  ? "h-full rounded-full bg-amber-500"
+                  : "h-full rounded-full bg-foreground"
+            }
+            style={[
+              { flex: remaining },
+              remaining > 30 && props.color ? { backgroundColor: props.color } : null,
+            ]}
           />
-        ) : null}
+          <View style={{ flex: 100 - remaining }} />
+        </View>
       </View>
-      <UsagePaceDetails window={window} now={now} />
+      {props.paceDetails === false ? null : <UsagePaceDetails window={window} now={now} />}
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
           <Text className="text-xs text-foreground-tertiary">
@@ -145,6 +104,30 @@ function WindowRow(props: {
           <Text className="text-xs tabular-nums text-foreground-tertiary">{resetsIn ?? ""}</Text>
         </View>
       ) : null}
+    </View>
+  );
+}
+
+export function LimitWindowRows(props: {
+  readonly driver: Driver;
+  readonly accentColor?: string | undefined;
+  readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
+  readonly now: number;
+  readonly paceDetails?: boolean;
+}) {
+  const providerColor = useBarColor(props.driver);
+  const color = normalizeProviderAccentColor(props.accentColor) ?? providerColor;
+  return (
+    <View className="gap-3">
+      {props.windows.map((window) => (
+        <WindowRow
+          key={window.id}
+          window={window}
+          color={color}
+          now={props.now}
+          {...(props.paceDetails === undefined ? {} : { paceDetails: props.paceDetails })}
+        />
+      ))}
     </View>
   );
 }
@@ -187,8 +170,6 @@ export function AccountLimits(props: {
   readonly footer?: ReactNode;
 }) {
   const { limits, now, dense = false } = props;
-  const providerColor = useBarColor(props.driver);
-  const color = normalizeProviderAccentColor(props.accentColor) ?? providerColor;
   const m = useMessages();
   if (!limits) return null;
   const notice = limitsNotice(limits, m);
@@ -218,11 +199,12 @@ export function AccountLimits(props: {
       {notice ? (
         <Text className="text-sm text-foreground-muted">{notice}</Text>
       ) : (
-        <View className="gap-3">
-          {limits.windows.map((window) => (
-            <WindowRow key={window.id} window={window} color={color} now={now} />
-          ))}
-        </View>
+        <LimitWindowRows
+          driver={props.driver}
+          accentColor={props.accentColor}
+          windows={limits.windows}
+          now={now}
+        />
       )}
       {externalUsage ? (
         <Pressable
@@ -247,30 +229,20 @@ const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
   alreadyRedeemed: msg("That credit was already redeemed."),
 };
 
-export function ResetCredits(props: {
-  readonly environmentId: EnvironmentId;
-  readonly input: ProviderConsumeResetCreditInput;
-  readonly credits: ServerProviderResetCredits;
-  readonly now: number;
-  readonly dense?: boolean;
-}) {
-  const { environmentId, input, credits, now, dense = false } = props;
+export function useRedeemResetCredit(environmentId: EnvironmentId) {
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, {
     reportFailure: false,
   });
-  const [busy, setBusy] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const gt = useGT();
-  const m = useMessages();
-  if (dense && credits.availableCount === 0 && status === null) return null;
 
   const redeem = async (choice: ResetCreditChoice) => {
     if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
-    setBusy(true);
+    setBusyKey(choice.key);
     setStatus(null);
     const result = await consume({ environmentId, input: choice.input });
-    setBusy(false);
+    setBusyKey(null);
     if (result._tag === "Success") {
       setStatus(result.value.warning ?? resolveNow(OUTCOME_TEXT[result.value.outcome]));
       return;
@@ -285,6 +257,23 @@ export function ResetCredits(props: {
       { text: resolveNow(msg("Use credit")), onPress: () => void redeem(choice) },
     ]);
   };
+
+  return { canManageProviders, busyKey, status, confirm };
+}
+
+export function ResetCredits(props: {
+  readonly environmentId: EnvironmentId;
+  readonly input: ProviderConsumeResetCreditInput;
+  readonly credits: ServerProviderResetCredits;
+  readonly now: number;
+  readonly dense?: boolean;
+}) {
+  const { environmentId, input, credits, now, dense = false } = props;
+  const { canManageProviders, busyKey, status, confirm } = useRedeemResetCredit(environmentId);
+  const busy = busyKey !== null;
+  const gt = useGT();
+  const m = useMessages();
+  if (dense && credits.availableCount === 0 && status === null) return null;
 
   return (
     <View className="gap-1">

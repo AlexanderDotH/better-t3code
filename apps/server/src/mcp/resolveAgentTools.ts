@@ -51,13 +51,12 @@ export function resolveAgentTools(
       (left, right) => Number(right.scope === "project") - Number(left.scope === "project"),
     );
     for (const server of legacy) {
-      if (
-        claimed.has(server.name) ||
-        !validServerName(server.name) ||
-        threadOverrides?.mcpServers?.[server.name] === false
-      )
+      if (claimed.has(server.name) || threadOverrides?.mcpServers?.[server.name] === false)
         continue;
-      if (server.transport === "stdio" && server.cwd === undefined) {
+      // A display name such as "GitHub" is no upstream server name; it keeps the id-keyed legacy path.
+      if (!validServerName(server.name)) {
+        legacyServers.push(server);
+      } else if (server.transport === "stdio" && server.cwd === undefined) {
         servers.push({
           name: server.name,
           transport: {

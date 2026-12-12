@@ -23,7 +23,10 @@ import {
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
-import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
+import {
+  threadSearchOperations,
+  TranscriptionPostProcessingOutput,
+} from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -77,7 +80,9 @@ type TextGenerationOperation =
   | "improvePrompt"
   | "reviewPlanParallelism"
   | "summarizeContext"
-  | "planFetchExploration";
+  | "planFetchExploration"
+  | "planThreadSearch"
+  | "rankThreadSearch";
 
 const responseFormatName: Record<TextGenerationOperation, string> = {
   decisionGeneration: "decision_generation",
@@ -93,6 +98,8 @@ const responseFormatName: Record<TextGenerationOperation, string> = {
   reviewPlanParallelism: "plan_parallelism_review",
   summarizeContext: "context_summary",
   planFetchExploration: "fetch_exploration_plan",
+  planThreadSearch: "thread_search_plan",
+  rankThreadSearch: "thread_search_rank",
 };
 
 function safeRetryAt(now: number, retryAfterSeconds: number | undefined): number | undefined {
@@ -237,6 +244,7 @@ export function makeOpenAiTextGeneration(
   });
 
   return {
+    ...threadSearchOperations("OpenAiTextGeneration", runJson),
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenAiTextGeneration.generateTranscriptionPostProcessing",
     )((input) =>

@@ -793,3 +793,21 @@ it.each([true])(
     await vi.waitFor(() => expect(editor.getText()).toBe("DrXaft"));
   },
 );
+
+it("shows an app in the draft as a preview that a first Backspace only selects", async () => {
+  const before = "Change this saved app:\n\n";
+  const app = '```openui-app\nname: Board\n---\nroot = Stack([t])\nt = Text("Hello")\n```';
+  const onChange = vi.fn();
+  await using screen = await mountEditor(`${before}${app}\nAdd a clock`, true, [], onChange);
+  const card = screen.getByRole("group", { name: "Board" });
+  await expect.element(card).toBeVisible();
+  await expect.element(card.getByText("Hello")).toBeInTheDocument();
+  expect(screen.container.textContent).not.toContain("root = Stack");
+
+  act(() => screen.editor.commands.focus(screen.editor.state.doc.content.size - 12));
+  await userEvent.keyboard("{Backspace}");
+  expect(serializeEditorDoc(screen.editor.state.doc).value).toContain(app);
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(card).not.toBeInTheDocument();
+  expect(onChange.mock.lastCall?.[0]).toBe(`${before}Add a clock`);
+});

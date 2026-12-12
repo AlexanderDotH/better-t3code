@@ -336,6 +336,12 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      if (operation === "runAgentApp" && managedMcpConfig) {
+        return yield* new TextGenerationError({
+          operation,
+          detail: "App jobs require an isolated MCP configuration.",
+        });
+      }
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -350,16 +356,18 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           ...(cliEffort ? ["--effort", cliEffort] : []),
           "--settings",
           settingsArgument,
-          ...(investigate
-            ? [
-                "--tools",
-                CLAUDE_INVESTIGATION_TOOLS,
-                "--allowedTools",
-                CLAUDE_INVESTIGATION_ALLOWED,
-                "--disallowedTools",
-                CLAUDE_INVESTIGATION_DENIED,
-              ]
-            : ["--tools", ""]),
+          ...(operation === "runAgentApp"
+            ? ["--tools", "WebSearch", "--allowedTools", "WebSearch"]
+            : investigate
+              ? [
+                  "--tools",
+                  CLAUDE_INVESTIGATION_TOOLS,
+                  "--allowedTools",
+                  CLAUDE_INVESTIGATION_ALLOWED,
+                  "--disallowedTools",
+                  CLAUDE_INVESTIGATION_DENIED,
+                ]
+              : ["--tools", ""]),
           ...(investigate ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
@@ -413,7 +421,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       runClaudeCommand(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
-            result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
+            operation === "runAgentApp" ||
+            result.exitCode === 0 ||
+            !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
           () => runClaudeCommand(false, withImages),
         ),
       );
@@ -495,9 +505,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  return TextGenerationOperations.fromRunner(
-    "ClaudeTextGeneration",
-    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
-      Effect.scoped(runClaudeJson(request)),
-  );
+  const runner: TextGenerationOperations.Runner = (request) =>
+    Effect.scoped(runClaudeJson(request));
+  return {
+    ...TextGenerationOperations.fromRunner("ClaudeTextGeneration", runner),
+    runAgentApp: TextGenerationOperations.agentAppRunner(runner),
+  };
 });

@@ -94,29 +94,47 @@ type StreamingCharacterStyle = CSSProperties & {
  */
 export function rehypeMarkStreamingText({ frames, source }: StreamingRehypeOptions) {
   return (tree: ChatMarkdownHastNode) => {
-    const visit = (node: ChatMarkdownHastNode) => {
+    // Words positions only code blocks, links, list items and math, so text finds its source by
+    // reading forward from the previous match, inside the nearest positioned ancestor.
+    let cursor = 0;
+    const visit = (node: ChatMarkdownHastNode, bounds: SourceRange) => {
+      const own = readNodeSourceRange(node);
       if (
         node.type === "element" &&
         node.tagName === "pre" &&
         node.children?.some((child) => child.type === "element" && child.tagName === "code")
       ) {
+        const code = own ?? node.children.map(readNodeSourceRange).find((range) => range !== null);
+        if (code) cursor = Math.max(cursor, code.end);
         return;
       }
       if (!node.children) {
         return;
       }
 
+      const childBounds = own ?? bounds;
       const nextChildren: ChatMarkdownHastNode[] = [];
       for (const child of node.children) {
         if (child.type !== "text" || typeof child.value !== "string" || child.value.length === 0) {
-          visit(child);
+          visit(child, childBounds);
           nextChildren.push(child);
           continue;
         }
 
+        const located = locateRenderedText(
+          source,
+          child.value,
+          readNodeSourceRange(child) ?? childBounds,
+          cursor,
+        );
+        if (located === null) {
+          nextChildren.push(child);
+          continue;
+        }
+        cursor = located.end;
         const ranges = findStreamingRenderedRanges({
-          child,
-          parent: node,
+          renderedText: child.value,
+          located,
           frames,
           source,
         });
@@ -150,56 +168,57 @@ export function rehypeMarkStreamingText({ frames, source }: StreamingRehypeOptio
         }
       }
       node.children = nextChildren;
+      if (own) cursor = Math.max(cursor, own.end);
     };
 
-    visit(tree);
+    visit(tree, { start: 0, end: source.length });
   };
 }
 
+function locateRenderedText(
+  source: string,
+  renderedText: string,
+  bounds: SourceRange,
+  cursor: number,
+): SourceRange | null {
+  if (renderedText.trim().length === 0) return null;
+  const start = source.indexOf(renderedText, Math.max(cursor, bounds.start));
+  if (start < 0 || start + renderedText.length > bounds.end) return null;
+  return { start, end: start + renderedText.length };
+}
+
 function findStreamingRenderedRanges({
-  child,
-  parent,
+  renderedText,
+  located,
   frames,
   source,
 }: {
-  readonly child: ChatMarkdownHastNode;
-  readonly parent: ChatMarkdownHastNode;
+  readonly renderedText: string;
+  readonly located: SourceRange;
   readonly frames: readonly StreamingTextMotionFrame[];
   readonly source: string;
 }): readonly FramedRenderedStreamingTextRange[] {
-  const renderedText = child.value;
-  if (typeof renderedText !== "string") {
-    return [];
-  }
-
-  const mappedRanges: FramedRenderedStreamingTextRange[] = [];
-  const sourceRanges = renderedTextSourceRanges(source, renderedText, child, parent);
   const firstFrame = frames[0];
   const lastFrame = frames.at(-1);
   if (
     firstFrame === undefined ||
     lastFrame === undefined ||
-    sourceRanges.every(
-      (range) => range.end <= firstFrame.sourceStart || range.start >= lastFrame.sourceEnd,
-    )
+    located.end <= firstFrame.sourceStart ||
+    located.start >= lastFrame.sourceEnd
   ) {
     return [];
   }
+  const mappedRanges: FramedRenderedStreamingTextRange[] = [];
   for (const frame of frames) {
-    for (const range of sourceRanges) {
-      if (frame.sourceEnd <= range.start || frame.sourceStart >= range.end) continue;
-      const mapped = mapSourceFrameToRenderedText({
-        frame,
-        source,
-        sourceStart: range.start,
-        sourceEnd: range.end,
-        renderedText,
-      });
-      if (mapped !== null) {
-        mappedRanges.push({ ...mapped, frame });
-        break;
-      }
-    }
+    if (frame.sourceEnd <= located.start || frame.sourceStart >= located.end) continue;
+    const mapped = mapSourceFrameToRenderedText({
+      frame,
+      source,
+      sourceStart: located.start,
+      sourceEnd: located.end,
+      renderedText,
+    });
+    if (mapped !== null) mappedRanges.push({ ...mapped, frame });
   }
   mappedRanges.sort((left, right) => left.renderedStart - right.renderedStart);
 
@@ -211,26 +230,6 @@ function findStreamingRenderedRanges({
     disjointRanges.push(range);
   }
   return disjointRanges;
-}
-
-function renderedTextSourceRanges(
-  source: string,
-  renderedText: string,
-  node: ChatMarkdownHastNode,
-  parent: ChatMarkdownHastNode,
-): readonly SourceRange[] {
-  const ranges: SourceRange[] = [];
-  const directRange = readNodeSourceRange(node);
-  if (directRange) {
-    ranges.push(directRange);
-    pushExactRenderedTextRange(ranges, source, renderedText, directRange);
-  }
-
-  const parentRange = readNodeSourceRange(parent);
-  if (parentRange) {
-    pushExactRenderedTextRange(ranges, source, renderedText, parentRange);
-  }
-  return uniqueSourceRanges(ranges);
 }
 
 function readNodeSourceRange(node: ChatMarkdownHastNode): SourceRange | null {
@@ -245,33 +244,6 @@ function readNodeSourceRange(node: ChatMarkdownHastNode): SourceRange | null {
     return null;
   }
   return start >= 0 && start < end ? { start, end } : null;
-}
-
-function pushExactRenderedTextRange(
-  ranges: SourceRange[],
-  source: string,
-  renderedText: string,
-  container: SourceRange,
-): void {
-  const containerText = source.slice(container.start, container.end);
-  const relativeStart = containerText.indexOf(renderedText);
-  if (relativeStart < 0 || relativeStart !== containerText.lastIndexOf(renderedText)) {
-    return;
-  }
-  const start = container.start + relativeStart;
-  ranges.push({ start, end: start + renderedText.length });
-}
-
-function uniqueSourceRanges(ranges: readonly SourceRange[]): readonly SourceRange[] {
-  const seen = new Set<string>();
-  return ranges.filter((range) => {
-    const key = `${range.start}:${range.end}`;
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
 }
 
 function StreamingTextRun({

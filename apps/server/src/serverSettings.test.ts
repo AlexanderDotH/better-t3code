@@ -2122,24 +2122,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("seeds Deep Thinking from an explicitly persisted legacy setting", () =>
-    Effect.gen(function* () {
-      const serverConfig = yield* ServerConfig.ServerConfig;
-      const fileSystem = yield* FileSystem.FileSystem;
-      const serverSettings = yield* ServerSettingsService;
-      yield* fileSystem.writeFileString(
-        serverConfig.settingsPath,
-        JSON.stringify({ agentEnhancement: { deepThinking: { enabled: true } } }),
-      );
-
-      const settings = yield* serverSettings.getSettings;
-
-      assert.isTrue(resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.deepThinking"));
-      assert.isTrue(settings.agentEnhancement.deepThinking.enabled);
-    }).pipe(Effect.provide(layerServerSettings())),
-  );
-
-  it.effect("keeps an explicit Better T3 Deep Thinking flag over its legacy mirror", () =>
+  it.effect("drops retired Deep Thinking and Caveman settings from a stored file", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
@@ -2150,18 +2133,23 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
           betterT3Environment: {
             version: 1,
             initialization: "existing-install-migration",
-            flags: { "agent.deepThinking": false },
+            flags: { "agent.deepThinking": true, "agent.fetch": true },
           },
-          agentEnhancement: { deepThinking: { enabled: true } },
+          agentEnhancement: {
+            cavemanMode: "ultra",
+            defaultReasoningEffort: "high",
+            deepThinking: { enabled: true, stepCount: 1 },
+          },
         }),
       );
 
       const settings = yield* serverSettings.getSettings;
 
-      assert.isFalse(
-        resolveBetterT3FeatureFlag(settings.betterT3Environment, "agent.deepThinking"),
-      );
-      assert.isTrue(settings.agentEnhancement.deepThinking.enabled);
+      assert.deepEqual(settings.betterT3Environment.flags, { "agent.fetch": true });
+      assert.deepEqual(settings.agentEnhancement, { defaultReasoningEffort: "high" });
+      const rewritten = yield* fileSystem.readFileString(serverConfig.settingsPath);
+      assert.notInclude(rewritten, "deepThinking");
+      assert.notInclude(rewritten, "caveman");
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

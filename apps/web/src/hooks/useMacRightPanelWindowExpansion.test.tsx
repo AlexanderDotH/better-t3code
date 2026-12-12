@@ -2,7 +2,11 @@ import { useLayoutEffect } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useMacRightPanelWindowExpansion } from "./useMacRightPanelWindowExpansion";
+import {
+  type RightPanelWindowResize,
+  useMacRightPanelWindowExpansion,
+  useRightPanelWindowResize,
+} from "./useMacRightPanelWindowExpansion";
 
 const mockSettings = vi.hoisted(() => ({ sidebarPosition: "left" as "left" | "right" }));
 
@@ -13,6 +17,8 @@ vi.mock("./useSettings", () => ({
 
 let renderer: ReactTestRenderer;
 let expansion: ReturnType<typeof useMacRightPanelWindowExpansion>;
+let windowResize: RightPanelWindowResize | null;
+let frames: Array<FrameRequestCallback | null>;
 const setWindowExpansion = vi.fn(
   async ({ panelWidth }: { panelWidth: number | null }) => panelWidth !== null,
 );
@@ -24,8 +30,10 @@ function Panel({ open }: { open: boolean }) {
     panelWidthStorageKey: "test-panel-width",
     defaultPanelWidth: 540,
   });
+  const resize = useRightPanelWindowResize();
   useLayoutEffect(() => {
     expansion = result;
+    windowResize = resize;
   });
   return <div data-open={open} />;
 }
@@ -36,7 +44,13 @@ beforeEach(() => {
   setWindowExpansion.mockImplementation(async ({ panelWidth }) => panelWidth !== null);
   storedItems = new Map<string, string>();
   zoomFactor = 1;
+  frames = [];
   const browserWindow = Object.assign(new EventTarget(), {
+    innerWidth: 1000,
+    requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
+    cancelAnimationFrame: (frame: number) => {
+      frames[frame - 1] = null;
+    },
     desktopBridge: {
       setRightPanelWindowExpansion: setWindowExpansion,
       getWindowZoomFactor: () => zoomFactor,
@@ -58,8 +72,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+async function runFrames() {
+  await act(async () => {
+    for (const frame of frames.splice(0)) frame?.(0);
+  });
+}
+
 describe("macOS right-panel window expansion", () => {
-  it("expands before opening a closed panel, then restores on the next expand-button click", async () => {
+  it("opens the panel before the window grows, then restores on the next expand-button click", async () => {
     await act(async () => {
       renderer = create(<Panel open={false} />);
     });
@@ -69,16 +89,25 @@ describe("macOS right-panel window expansion", () => {
     await act(async () => {
       expect(await expansion.prepareOpen()).toBe(true);
     });
+    // The panel is laid out at no width beside the unchanged chat before the window moves.
+    expect(setWindowExpansion).not.toHaveBeenCalled();
+    expect(windowResize).toEqual({
+      direction: "right",
+      fromWidth: 0,
+      panelWidth: 540,
+      viewportWidth: 1000,
+    });
+
+    await act(async () => {
+      await renderer.update(<Panel open />);
+    });
+    await runFrames();
     expect(setWindowExpansion).toHaveBeenCalledExactlyOnceWith({
       panelWidth: 540,
       direction: "right",
     });
     expect(expansion.expanded).toBe(true);
-
-    await act(async () => {
-      await renderer.update(<Panel open />);
-    });
-    expect(setWindowExpansion).toHaveBeenCalledTimes(1);
+    expect(windowResize).toBeNull();
     await act(async () => {
       await expansion.toggle();
     });
@@ -184,6 +213,29 @@ describe("macOS right-panel window expansion", () => {
       direction: "right",
     });
     expect(storedItems.get("test-panel-width")).toBe("420");
+    expect(windowResize).toBeNull();
+
+    // Collapsing with the panel showing shrinks the panel with the window instead of the chat.
+    let finishCollapse!: (applied: boolean) => void;
+    setWindowExpansion.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finishCollapse = resolve)),
+    );
+    let collapse!: Promise<boolean>;
+    await act(async () => {
+      collapse = expansion.toggle();
+    });
+    expect(windowResize).toEqual({
+      direction: "right",
+      fromWidth: 420,
+      panelWidth: 420,
+      viewportWidth: 1000,
+    });
+    await act(async () => {
+      finishCollapse(false);
+      await collapse;
+    });
+    expect(windowResize).toBeNull();
+    expect(expansion.expanded).toBe(false);
   });
 
   it("keeps the saved panel width when the window cannot expand", async () => {
@@ -209,13 +261,14 @@ describe("macOS right-panel window expansion", () => {
     await act(async () => {
       await expansion.prepareOpen();
     });
+    await runFrames();
     expect(setWindowExpansion).toHaveBeenCalledExactlyOnceWith({
       panelWidth: 675,
       direction: "right",
     });
   });
 
-  it("restores a prepared expansion when opening the panel is cancelled", async () => {
+  it("leaves the window alone when opening the prepared panel is cancelled", async () => {
     await act(async () => {
       renderer = create(<Panel open={false} />);
     });
@@ -223,9 +276,11 @@ describe("macOS right-panel window expansion", () => {
       await expansion.prepareOpen();
     });
     await act(async () => {
-      await expansion.cancelPreparedOpen();
+      expansion.cancelPreparedOpen();
     });
-    expect(setWindowExpansion).toHaveBeenLastCalledWith({ panelWidth: null, direction: "right" });
-    expect(expansion.expanded).toBe(false);
+    await runFrames();
+    expect(setWindowExpansion).not.toHaveBeenCalled();
+    expect(expansion.preparing).toBe(false);
+    expect(windowResize).toBeNull();
   });
 });

@@ -12,13 +12,16 @@ import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { persistClientSettingsUpdate, useClientSettings } from "../../hooks/useSettings";
 import { toastManager } from "../ui/toast";
 
+/** The panel stays open across sends, chats, and restarts until the user closes it. */
 export function useComposerUsageLimits({
   instanceId,
+  model,
   providers,
   sources,
   available,
 }: {
   readonly instanceId: ProviderInstanceId | null;
+  readonly model: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots;
   readonly available: boolean;
@@ -40,6 +43,7 @@ export function useComposerUsageLimits({
           providers,
           sources,
           Date.parse(`${nowMinute}:00.000Z`),
+          model,
         )
       : null;
 
@@ -62,7 +66,7 @@ export function useComposerUsageLimits({
     if (
       !offered ||
       instanceId === null ||
-      collectProviderUsageLimits(instanceId, providers, sources, Date.now()) === null
+      collectProviderUsageLimits(instanceId, providers, sources, Date.now(), model) === null
     ) {
       toastManager.add({
         type: "info",

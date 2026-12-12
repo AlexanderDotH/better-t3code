@@ -25,6 +25,7 @@ import {
 } from "./changedFilesPresentation";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { observeResize } from "~/lib/observeResize";
+import { flyToRightPanelTab } from "~/lib/rightPanelFlight";
 
 import { ChatDetailPanel } from "./ChatDetailPanel";
 import { summarizeTurnDiffStats } from "./changedFilesPresentation";
@@ -62,7 +63,10 @@ function CompactChangedFilesCard({
                 className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 data-presentation-file={file.path}
                 aria-label={file.path}
-                onClick={() => onOpenTurnDiff(runId, file.path)}
+                onClick={(event) => {
+                  onOpenTurnDiff(runId, file.path);
+                  flyToRightPanelTab(event.currentTarget);
+                }}
                 onContextMenu={
                   onFileContextMenu
                     ? (event) => {
@@ -235,7 +239,10 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                   size="xs"
                   variant="outline"
                   aria-label={translate("chat.changedFiles.openDiff")}
-                  onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+                  onClick={(event) => {
+                    onOpenTurnDiff(runId, files[0]?.path);
+                    flyToRightPanelTab(event.currentTarget);
+                  }}
                 />
               }
             >
@@ -277,7 +284,10 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                     <button
                       type="button"
                       className="inline-flex max-w-48 items-center gap-1 rounded-md border border-border/70 bg-background/45 px-1.5 py-1 font-mono text-3xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      onClick={() => onOpenTurnDiff(runId, file.path)}
+                      onClick={(event) => {
+                        onOpenTurnDiff(runId, file.path);
+                        flyToRightPanelTab(event.currentTarget);
+                      }}
                       onContextMenu={
                         onFileContextMenu
                           ? (event) => {
@@ -438,7 +448,10 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                   size="xs"
                   variant="ghost-muted"
                   aria-label={gt`Open diff`}
-                  onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+                  onClick={(event) => {
+                    onOpenTurnDiff(runId, files[0]?.path);
+                    flyToRightPanelTab(event.currentTarget);
+                  }}
                 />
               }
             >
@@ -468,7 +481,10 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
             type="button"
             size="xs"
             variant="ghost-muted"
-            onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+            onClick={(event) => {
+              onOpenTurnDiff(runId, files[0]?.path);
+              flyToRightPanelTab(event.currentTarget);
+            }}
           >
             {gt`${plural(
               { count: hiddenFileCount },
@@ -571,7 +587,10 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
         type="button"
         className="group flex h-7 w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
         style={{ paddingLeft: `${leftPadding}px` }}
-        onClick={() => onOpenTurnDiff(runId, node.path)}
+        onClick={(event) => {
+          onOpenTurnDiff(runId, node.path);
+          flyToRightPanelTab(event.currentTarget);
+        }}
         onContextMenu={
           onFileContextMenu
             ? (event) => {

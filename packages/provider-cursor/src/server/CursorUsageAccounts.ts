@@ -32,6 +32,14 @@ import * as CursorAccountReader from "./CursorAccountReader.ts";
 import { readStoredCursorApiKey } from "./credentialStore.ts";
 
 const CURSOR_ACCOUNT_READ_ERROR = "Cursor account usage could not be read.";
+/** Usage clients offer to turn the legacy Keychain login on from this source. */
+const CURSOR_KEYCHAIN_USAGE_OFF = {
+  dir: "cursor-account",
+  volumeId: "",
+  files: null,
+  message: "Cursor account usage is off on this environment.",
+  action: "enableCursorKeychain",
+} as const satisfies ProviderUsageScan;
 
 const decodeCacheFile = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown as unknown as Schema.Codec<unknown>),
@@ -48,6 +56,7 @@ export class CursorUsageAccounts extends Context.Service<
       readonly windowStartMs: number;
       readonly retentionCutoffMs: number;
       readonly awaitRefresh: boolean;
+      /** The legacy Keychain login: read when true, offered when false, ruled out when absent. */
       readonly keychainUsageEnabled?: boolean;
     }) => Effect.Effect<ReadonlyArray<ProviderUsageScan>>;
     readonly awaitPersisted: Effect.Effect<void>;
@@ -326,7 +335,7 @@ const make = Effect.gen(function* () {
       // an unrelated named account. The upstream API-key scanner always wins.
       const legacy = instances.find(({ instanceId }) => instanceId === "cursor")?.environment;
       if (
-        keychainUsageEnabled !== true ||
+        keychainUsageEnabled === undefined ||
         platform !== "darwin" ||
         legacy === undefined ||
         apiKeyReads.some((read) => read._tag === "Failure") ||
@@ -337,6 +346,7 @@ const make = Effect.gen(function* () {
       ) {
         return [];
       }
+      if (!keychainUsageEnabled) return [CURSOR_KEYCHAIN_USAGE_OFF];
       const source = yield* accountSource(
         { kind: "keychain" },
         windowStartMs,

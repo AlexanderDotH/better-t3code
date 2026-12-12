@@ -1,5 +1,6 @@
 .better-chat-bubble,
-.better-chat-work-group {
+.better-chat-work-group,
+.better-chat-work-group-details .better-chat-work {
   --chat-tone: var(--foreground);
   --chat-pill-radius: 20px;
   --chat-pill-inset: 4px;
@@ -53,7 +54,9 @@
   --chat-surface: color-mix(in srgb, var(--warning-foreground) 11%, var(--message-surface));
 }
 
-:is(.better-chat-bubble, .better-chat-work-group)[data-chat-tone="error"] {
+:is(.better-chat-bubble, .better-chat-work-group)[data-chat-tone="error"],
+/* A listed entry's own surface follows its own status; the group's tint stays on the pill and tree. */
+.better-chat-work-group-details .better-chat-work[data-chat-tone="error"] {
   --chat-tone: var(--destructive-foreground);
   --chat-surface: color-mix(in srgb, var(--destructive-foreground) 11%, var(--message-surface));
 }
@@ -77,6 +80,49 @@
   background:
     linear-gradient(var(--chat-surface), var(--chat-surface)),
     rgb(from var(--app-theme-canvas, var(--app-chrome-background)) r g b / 1);
+}
+
+/* Tool rows show their status as a dot; untinted, their surface sits a step deeper than a message. */
+.better-chat-status[data-chat-quiet][data-chat-tone="neutral"] {
+  --chat-surface: color-mix(in srgb, var(--message-surface) 94%, black);
+
+  @variant dark {
+    --chat-surface: color-mix(in srgb, var(--message-surface) 70%, black);
+  }
+}
+
+/* A pill row's first line is centred 16px down, and 16px is the radius of its rounded end:
+   the dot sits at both centres, on any row height and in every list. */
+.better-chat-status-dot {
+  --chat-dot-tone: var(--muted-foreground);
+  flex: none;
+  align-self: flex-start;
+  width: 6px;
+  height: 6px;
+  margin-block-start: 11px;
+  margin-inline: 1px -2px;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--chat-dot-tone) 82%, white);
+
+  @variant dark {
+    background: color-mix(in oklab, var(--chat-dot-tone) 72%, white);
+  }
+}
+
+.better-chat-status-dot[data-chat-tone="info"] {
+  --chat-dot-tone: var(--app-theme-message-action, var(--info-foreground));
+}
+
+.better-chat-status-dot[data-chat-tone="success"] {
+  --chat-dot-tone: var(--app-theme-update-foreground, var(--success-foreground));
+}
+
+.better-chat-status-dot[data-chat-tone="warning"] {
+  --chat-dot-tone: var(--warning-foreground);
+}
+
+.better-chat-status-dot[data-chat-tone="error"] {
+  --chat-dot-tone: var(--destructive-foreground);
 }
 
 .better-chat-bubble[data-presentation-bubble] {
@@ -146,6 +192,7 @@ html[data-theme-id=""]
 
 .better-chat-bubble[data-presentation-bubble]:is(
     [data-expanded-table],
+    [data-bubble-tailless],
     :has(
       [aria-expanded="true"]:not([aria-haspopup]),
       details[open],
@@ -742,6 +789,16 @@ html[data-theme-id=""]
       margin-block-start 180ms cubic-bezier(0.22, 1, 0.36, 1) 120ms,
       opacity 180ms ease-out 140ms;
   }
+
+  /* Content that moved under a resting pointer waits for it to move (useTimelineRestingPointer). */
+  [data-pointer-resting]
+    [data-timeline-row-kind="message"]:hover:not(:focus-within)
+    [data-message-hover-details]:not([data-response-metrics-live]) {
+    height: 0;
+    margin-block-start: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
 }
 
 [data-chat-presentation="better-t3"][data-presentation-motion="true"] .better-chat-actions::before,
@@ -801,26 +858,67 @@ html[data-theme-id=""]
   background: var(--chat-hover, var(--accent));
 }
 
+/* The tree's trunk runs under the group pill's dot. Each entry draws its own part of the tree,
+   because the virtualized list positions entries itself and clips anything outside it. */
 .better-chat-work-group-details {
+  --chat-tree-trunk: 5.5px;
+  --chat-tree-reach: 25px;
+  --chat-tree-line: var(--input);
   position: relative;
-  margin-inline-start: 20px;
-  padding: 8px 0 6px 16px;
+  margin-inline-start: 14px;
+  padding: 8px 0 6px;
+}
+
+/* Reasoning starts under the brain icon and has no status dot before the text. */
+.better-chat-reasoning .better-chat-work-group-details {
+  --chat-tree-reach: 18px;
+  --chat-tree-line: color-mix(in srgb, var(--foreground) 25%, transparent);
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: 22px;
 }
 
 .better-chat-work-group-details::before {
   content: "";
   position: absolute;
-  inset-block: 0 6px;
-  inset-inline-start: 0;
-  width: 12px;
-  border-inline-start: 1px solid var(--input);
-  border-block-end: 1px solid var(--input);
-  border-end-start-radius: 12px;
+  inset-block-start: 0;
+  inset-inline-start: var(--chat-tree-trunk);
+  height: 8px;
+  border-inline-start: 1px solid var(--chat-tree-line);
   pointer-events: none;
 }
 
 .better-chat-work-group-details .better-chat-work {
   margin-block: 2px;
+  padding-inline-start: 12px;
+}
+
+.better-chat-work-group-details .better-chat-work::before,
+.better-chat-work-group-details .better-chat-work::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  inset-inline-start: var(--chat-tree-trunk);
+  pointer-events: none;
+}
+
+/* Only the trunk stretches as the details open. The elbow stays on the first line. */
+.better-chat-work-group-details .better-chat-work::before {
+  inset-block: 10.5px -2px;
+  border-inline-start: 1px solid var(--chat-tree-line);
+}
+
+.better-chat-work-group-details .better-chat-work::after {
+  inset-block-start: -2px;
+  width: calc(var(--chat-tree-reach) - var(--chat-tree-trunk));
+  height: 18.5px;
+  border-inline-start: 1px solid var(--chat-tree-line);
+  border-block-end: 1px solid var(--chat-tree-line);
+  border-end-start-radius: 6px;
+}
+
+.better-chat-work-group-details .better-chat-work[data-tree-end]::before {
+  content: none;
 }
 
 .better-chat-work-group-details .better-chat-work > [data-presentation-status] {

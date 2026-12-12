@@ -1,4 +1,6 @@
 import { useVisualizationsEnabled } from "../hooks/useVisualizationsEnabled";
+import { useAgentUiEnabled } from "../hooks/useAgentUiEnabled";
+import { AGENT_APP_FENCE_LANGUAGE, AGENT_UI_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
 import {
   isClosedVisualizationFence,
   normalizeVisualizationFormat,
@@ -285,6 +287,8 @@ interface ChatMarkdownProps {
   /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
   streamingId?: string | undefined;
   streamId?: string | undefined;
+  /** The message this text belongs to, handed to Agent UI app blocks. */
+  messageId?: string | undefined;
   animateInitialStreamChunk?: boolean;
   streamingMotionEnabled?: boolean;
   streamingBlockMotionEnabled?: boolean;
@@ -626,6 +630,7 @@ function useChatMarkdownState(
     onRunShellCommand,
     streamId,
     streamingId,
+    messageId,
     onVisualizationAction,
     imageBaseDir,
     workspaceMutationId,
@@ -691,6 +696,7 @@ function useChatMarkdownState(
   const pullRequestLinking = usePullRequestLinking(threadRef?.environmentId);
   const environmentId = threadRef?.environmentId ?? explicitEnvironmentId ?? null;
   const visualizationsEnabled = useVisualizationsEnabled(environmentId);
+  const agentUiEnabled = useAgentUiEnabled(environmentId);
   const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
   const isClientHost = useAtomValue(clientHostEnvironmentAtom(environmentId));
@@ -722,11 +728,12 @@ function useChatMarkdownState(
       (preview) => {
         if (preview && mediaRequestId.current === requestId) {
           const selected = preview.images[preview.index];
-          expandMedia(
-            selected && selected.type !== "video" && markdownRef.current
+          expandMedia({
+            ...(selected && selected.type !== "video" && markdownRef.current
               ? markdownImageGallery(clickedImage ?? markdownRef.current, selected)
-              : preview,
-          );
+              : preview),
+            sourceElement: clickedImage ?? undefined,
+          });
         }
       },
       (error: unknown) => {
@@ -1162,7 +1169,9 @@ function useChatMarkdownState(
     agentDirectories,
     canOperateHost,
     streamId: streamId ?? streamingId,
+    messageId,
     visualizationsEnabled,
+    agentUiEnabled,
     onVisualizationAction,
     canOperatePreview,
     cwd,
@@ -1224,6 +1233,11 @@ const MarkdownBlockOffsetContext = React.createContext(0);
 const VisualizationBlock = React.lazy(() =>
   import("./visualizations/VisualizationBlock").then((module) => ({
     default: module.VisualizationBlock,
+  })),
+);
+const AgentUiChatBlock = React.lazy(() =>
+  import("./agent-ui/AgentUiChatBlock").then((module) => ({
+    default: module.AgentUiChatBlock,
   })),
 );
 
@@ -2001,11 +2015,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
       diffThemeName,
       expandMedia,
       visualizationsEnabled,
+      agentUiEnabled,
       onVisualizationAction,
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
+      environmentId,
+      threadRef,
+      cwd,
+      streamId,
+      messageId,
+      openExternalLink,
     } = use(ChatMarkdownRendererContext);
+    const blockOffset = use(MarkdownBlockOffsetContext);
     const text = use(ChatMarkdownTextContext);
     const motion = use(StreamingTextRenderContext);
     const codeBlock = extractCodeBlock(children);
@@ -2092,6 +2114,44 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
+    if (
+      agentUiEnabled &&
+      (language === AGENT_UI_FENCE_LANGUAGE || language === AGENT_APP_FENCE_LANGUAGE)
+    ) {
+      const codeBlockFrame = (
+        <MarkdownCodeBlock
+          code={codeBlock.code}
+          language={language}
+          fenceTitle={fenceTitle}
+          theme={resolvedTheme}
+          isStreaming={isStreaming}
+        >
+          {highlightedCode}
+        </MarkdownCodeBlock>
+      );
+      return (
+        <RenderErrorBoundary resetKeys={[codeBlock.code, resolvedTheme]} fallback={codeBlockFrame}>
+          <Suspense fallback={codeBlockFrame}>
+            <AgentUiChatBlock
+              code={codeBlock.code}
+              language={language}
+              isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
+              theme={resolvedTheme}
+              stateKey={JSON.stringify([
+                environmentId,
+                threadRef?.threadId ?? cwd,
+                streamId ?? fnv1a32(text),
+                blockOffset + (fenceStart ?? 0),
+              ])}
+              messageId={messageId ?? null}
+              onOpenUrl={(url) => void openExternalLink(url)}
+            >
+              {highlightedCode}
+            </AgentUiChatBlock>
+          </Suspense>
+        </RenderErrorBoundary>
+      );
+    }
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock

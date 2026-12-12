@@ -70,6 +70,7 @@ const reactTests = [
   "src/features/threads/ChatPresentationMotion.test.tsx",
   "src/features/threads/ChangedFilesSummary.test.tsx",
   "src/features/settings/appearance/sections/ChatVisualsAppearanceSection.test.tsx",
+  "src/features/agent-ui/AgentUiChatBlock.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;

@@ -29,7 +29,10 @@ import {
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
-import { TranscriptionPostProcessingOutput } from "@t3tools/provider-core/server/textGenerationOperations";
+import {
+  threadSearchOperations,
+  TranscriptionPostProcessingOutput,
+} from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -116,6 +119,7 @@ export function makeOpenAiCompatibleTextGeneration(
   });
 
   return {
+    ...threadSearchOperations("OpenAiCompatibleTextGeneration", runJson),
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenAiCompatibleTextGeneration.generateTranscriptionPostProcessing",
     )((input) =>

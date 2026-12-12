@@ -7,6 +7,7 @@ import { useCustomThemes } from "../hooks/useCustomThemes";
 import { useEnvironmentThemeDefinitions } from "../hooks/useEnvironmentTheme";
 import { useTheme } from "../hooks/useTheme";
 import { getThemeDefinition } from "../themePalette";
+import { centerOfViewport } from "../themeReveal";
 import {
   ADDON_ICON_CLASS,
   ITEM_ICON_CLASS,
@@ -115,8 +116,8 @@ export function useCommandPaletteThemeItems() {
           run: async () => {
             const saved =
               previews.length === 1 && id !== null
-                ? setThemeHalf(previews[0]!.mode, id)
-                : setTheme(id ?? appearanceMode);
+                ? setThemeHalf(previews[0]!.mode, id, { origin: centerOfViewport() })
+                : setTheme(id ?? appearanceMode, { origin: centerOfViewport() });
             if (!saved) notifyThemeSaveFailure();
           },
         })),
@@ -149,7 +150,7 @@ export function useCommandPaletteThemeItems() {
               </span>
             ) : undefined,
           run: async () => {
-            if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
+            if (!setAppearanceMode(mode, { origin: centerOfViewport() })) notifyThemeSaveFailure();
           },
         })),
       },

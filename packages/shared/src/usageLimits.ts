@@ -25,12 +25,7 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 import { formatDuration, limitsNotice } from "./usageLimitsCopy.ts";
-export {
-  collectLimitNotices,
-  formatDuration,
-  formatResetsIn,
-  limitsNotice,
-} from "./usageLimitsCopy.ts";
+export { collectLimitNotices, formatResetsIn, limitsNotice } from "./usageLimitsCopy.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -1122,6 +1117,10 @@ function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
 export interface ResetCreditChoice {
   readonly key: string;
   readonly summary: string;
+  readonly label: string;
+  readonly detail: string | null;
+  /** Includes resets that cannot be used yet, unlike `availableCount`. */
+  readonly bankedCount: number;
   readonly actionLabel: string;
   readonly confirmDescription: string;
   readonly availableCount: number;

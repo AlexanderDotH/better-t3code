@@ -1,6 +1,6 @@
 import {
+  omitRetiredBetterT3Flags,
   resolveBetterT3FeatureFlag,
-  type CavemanMode,
   type ContextWindowSelector,
   type ModelSelection,
   type SidebarProjectSortOrder,
@@ -209,7 +209,6 @@ export const MOBILE_BETTER_T3_DIRECT_CONTROL_IDS = [
   "agent.reasoningVisibility",
   "agent.contextCompactionModel",
   "agent.autoReasoningModel",
-  "agent.cavemanMode",
   "chat.sorting",
   "chat.settling",
   "chat.classicSidebar",
@@ -290,7 +289,6 @@ export function createMobileBetterT3DeviceControlPatch(
 }
 
 type MobileBetterT3EnvironmentControlUpdate =
-  | { readonly id: "agent.cavemanMode"; readonly value: CavemanMode }
   | { readonly id: "agent.contextCompactionModel"; readonly value: ModelSelection | null }
   | { readonly id: "agent.autoReasoningModel"; readonly value: ModelSelection | null };
 
@@ -298,8 +296,6 @@ export function createMobileBetterT3EnvironmentControlPatch(
   update: MobileBetterT3EnvironmentControlUpdate,
 ): ServerSettingsPatch {
   switch (update.id) {
-    case "agent.cavemanMode":
-      return { agentEnhancement: { cavemanMode: update.value } };
     case "agent.contextCompactionModel":
       return {
         contextCompactionModelSelection:
@@ -564,7 +560,10 @@ export function createMobileBetterT3EnvironmentPatch(input: {
 }): ServerSettingsPatch {
   return {
     betterT3Environment: {
-      flags: { ...input.settings.flags, [input.featureId]: input.enabled },
+      flags: omitRetiredBetterT3Flags({
+        ...input.settings.flags,
+        [input.featureId]: input.enabled,
+      }),
     },
   };
 }

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ServerProviderUsageLimits } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProviderUsageLimits,
+} from "@t3tools/contracts";
 import {
   accountCreditBalance,
   availableResetCredits,
+  bankedResetChoices,
   redeemedResetCredits,
   resetRecommendation,
 } from "./resetCredits.ts";
@@ -27,9 +32,8 @@ describe("reset recommendations", () => {
     [30, 0, "low"],
     [75, 50, "moderate"],
     [95, 90, "high"],
-  ] as const)("explains %s percent usage as score %s", (used, score, stage) => {
+  ] as const)("rates %s percent usage as score %s", (used, score, stage) => {
     expect(resetRecommendation(limits(used), now)).toMatchObject({ score, stage });
-    expect(resetRecommendation(limits(used), now).reason).toContain(`${used}%`);
   });
   it("prefers the strongest live window and waits when a natural reset is imminent", () => {
     const current = limits(100);
@@ -49,13 +53,13 @@ describe("reset recommendations", () => {
           ],
         },
         now,
-      ).score,
+      )?.score,
     ).toBe(100);
   });
   it("accounts for an expiring credit without encouraging a reset of unused limits", () => {
     const expiring = { availableCount: 1, nextExpiresAt: "2026-10-13T11:00:00Z" };
-    expect(resetRecommendation({ ...limits(75), resetCredits: expiring }, now).score).toBe(60);
-    expect(resetRecommendation({ ...limits(0), resetCredits: expiring }, now).score).toBe(0);
+    expect(resetRecommendation({ ...limits(75), resetCredits: expiring }, now)?.score).toBe(60);
+    expect(resetRecommendation({ ...limits(0), resetCredits: expiring }, now)?.score).toBe(0);
   });
   it("does not turn missing, expired or unavailable information into a recommendation", () => {
     const current = limits(99);
@@ -66,7 +70,7 @@ describe("reset recommendations", () => {
       { ...current, unavailable: { reason: "probeFailed" as const } },
       { ...current, resetCredits: { availableCount: 1, nextExpiresAt: "2026-10-12T10:00:00Z" } },
     ])
-      expect(resetRecommendation(entry, now).score).toBeNull();
+      expect(resetRecommendation(entry, now)).toBeNull();
   });
 });
 
@@ -105,12 +109,52 @@ describe("reset management data", () => {
     ]);
     expect(redeemedResetCredits(current).map((credit) => credit.id)).toEqual(["used"]);
   });
-  it("does not invent an account balance from a missing field", () => {
-    expect(accountCreditBalance(undefined)).toBe("Not reported");
-    expect(accountCreditBalance({ hasCredits: true, unlimited: false })).toBe(
-      "Available · balance not reported",
+  it("has no balance to show when none is reported or nothing is left", () => {
+    expect(accountCreditBalance(undefined)).toBeNull();
+    expect(accountCreditBalance({ hasCredits: false, unlimited: false, balance: "0" })).toBeNull();
+    expect(accountCreditBalance({ hasCredits: true, unlimited: false })).toBe("Available");
+    expect(accountCreditBalance({ hasCredits: true, unlimited: false, balance: "42.50" })).toBe(
+      "42.5",
     );
-    expect(accountCreditBalance({ hasCredits: false, unlimited: false, balance: "0" })).toBe("0");
     expect(accountCreditBalance({ hasCredits: true, unlimited: true })).toBe("Unlimited");
+  });
+  it("offers each Claude reset by its own credit and lists the ones it cannot use yet", () => {
+    const option = (creditId: string, label: string, availableCount = 1) => ({
+      creditId,
+      label,
+      description: `${label}.`,
+      availableCount,
+    });
+    const instanceId = ProviderInstanceId.make("claudeAgent");
+    const choices = bankedResetChoices(
+      {
+        id: "claudeAgent",
+        label: "Claude",
+        driver: ProviderDriverKind.make("claudeAgent"),
+        instanceId,
+        limits: {
+          ...limits(80),
+          resetCredits: {
+            availableCount: 2,
+            nextCreditId: "weekly",
+            options: [
+              { ...option("weekly", "Weekly reset", 2), expiresAt: "2026-10-14T10:00:00Z" },
+            ],
+            lockedOptions: [option("fable", "Fable reset")],
+          },
+        },
+      },
+      now,
+    );
+    expect(choices).toMatchObject([
+      {
+        label: "Weekly reset",
+        detail: "Expires in 1d 0h",
+        bankedCount: 2,
+        availableCount: 2,
+        input: { instanceId, creditId: "weekly" },
+      },
+      { label: "Fable reset", detail: "Not usable yet", bankedCount: 1, availableCount: 0 },
+    ]);
   });
 });

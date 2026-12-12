@@ -4,6 +4,7 @@ import type * as NodeOS from "node:os";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -754,5 +755,28 @@ describe("HostResources pressure on macOS", () => {
         "none",
       ]);
     }).pipe(Effect.provide(layerDarwin(answersOnce(4)))),
+  );
+
+  it.effect("does not carry an overload across a gap nobody watched into a new episode", () =>
+    Effect.gen(function* () {
+      setup(0.98);
+      host.load = 8 * 3.5;
+      const hostResources = yield* HostResources.HostResources;
+      const sampleAfter = Effect.fnUntraced(function* (wait: Duration.Input) {
+        yield* TestClock.adjust(wait);
+        return yield* hostResources.readPressure;
+      });
+      yield* sampleAfter("5 seconds");
+      expect(yield* sampleAfter("5 seconds")).toMatchObject({
+        cpu: "severe",
+        severeSince: { cpu: 10_000 },
+      });
+      // The Mac slept, and the overload ended with it.
+      host.busy = 0;
+      host.load = 0;
+      // The first CPU reading after a gap has nothing recent to compare with.
+      const afterGap = yield* sampleAfter("1 minute");
+      expect([afterGap.cpu, afterGap.severeSince]).toEqual(["none", {}]);
+    }).pipe(Effect.provide(layerDarwin(Effect.succeed(1)))),
   );
 });

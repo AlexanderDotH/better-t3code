@@ -115,7 +115,7 @@ export function VoiceInputSetup(props: {
               : gt`Pick a microphone, then start talking.`
           }
         />
-        <WizardPanel>
+        <WizardPanel step={props.step}>
           {props.step === 0 ? (
             <section className="space-y-3 text-sm">
               {model ? (

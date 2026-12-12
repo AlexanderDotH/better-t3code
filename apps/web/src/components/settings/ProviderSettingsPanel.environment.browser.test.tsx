@@ -182,6 +182,7 @@ vi.mock(import("../ProviderUpdatesAction"), async (original) => ({
 
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { providerManualRefreshStampAtom } from "../../state/server";
+import { CursorAccountUsageSettings } from "./CursorAccountUsageSettings";
 import { EnvironmentProviderSettings } from "./ProviderSettingsPanel";
 
 const environmentId = EnvironmentId.make("remote-device");
@@ -264,45 +265,6 @@ async function setup() {
 }
 
 describe("EnvironmentProviderSettings routing", () => {
-  it("enables the legacy Cursor usage fallback on Darwin only by explicit permissioned choice", async () => {
-    await setup();
-    const config = {
-      environment: { platform: { os: "darwin" }, capabilities: {} },
-    } as ServerConfig;
-    await act(async () => appAtomRegistry.set(state.config, config));
-    await using screen = await render(panel());
-    const toggle = page.getByRole("switch", { name: "Cursor account usage" });
-    await expect.element(toggle).not.toBeChecked();
-    expect(state.updateServerSettings).not.toHaveBeenCalled();
-    await userEvent.click(toggle);
-    await vi.waitFor(() =>
-      expect(state.updateServerSettings).toHaveBeenCalledExactlyOnceWith({
-        environmentId,
-        input: { patch: { cursorKeychainUsageEnabled: true } },
-      }),
-    );
-    await vi.waitFor(() =>
-      expect(state.refresh).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} }),
-    );
-    await expect.element(toggle).not.toBeDisabled();
-    state.updateServerSettings.mockRejectedValueOnce(new Error("Connection interrupted"));
-    await userEvent.click(toggle);
-    await vi.waitFor(() => expect(state.updateServerSettings).toHaveBeenCalledTimes(2));
-    await expect.element(toggle).not.toBeDisabled();
-    expect(state.refresh).toHaveBeenCalledTimes(1);
-    state.canManageProviders = false;
-    await screen.rerender(panel());
-    await expect.element(toggle).toBeDisabled();
-    state.canManageProviders = true;
-    await act(async () =>
-      appAtomRegistry.set(state.config, {
-        ...config,
-        environment: { ...config.environment, platform: { os: "linux" } },
-      } as ServerConfig),
-    );
-    await expect.element(toggle).not.toBeInTheDocument();
-  });
-
   it("does not substitute another account when the requested instance was removed", async () => {
     await setup();
     await setProviders([provider()]);
@@ -477,5 +439,51 @@ describe("EnvironmentProviderSettings instance removal", () => {
         () => appAtomRegistry.get(providerManualRefreshStampAtom(environmentId))?.serverCheckedAt,
       )
       .toBe(concurrentCheckedAt);
+  });
+});
+
+describe("CursorAccountUsageSettings", () => {
+  it("enables the legacy Cursor usage fallback on Darwin only by explicit permissioned choice", async () => {
+    await setup();
+    const config = {
+      environment: { platform: { os: "darwin" }, capabilities: {} },
+    } as ServerConfig;
+    await act(async () => appAtomRegistry.set(state.config, config));
+    const cursorUsage = () => (
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <CursorAccountUsageSettings environmentId={environmentId} />
+      </RegistryContext.Provider>
+    );
+    await using screen = await render(cursorUsage());
+    const toggle = page.getByRole("switch", { name: "Cursor account usage" });
+    await expect.element(toggle).not.toBeChecked();
+    expect(state.updateServerSettings).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    await vi.waitFor(() =>
+      expect(state.updateServerSettings).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        input: { patch: { cursorKeychainUsageEnabled: true } },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(state.refresh).toHaveBeenCalledExactlyOnceWith({ environmentId, input: {} }),
+    );
+    await expect.element(toggle).not.toBeDisabled();
+    state.updateServerSettings.mockRejectedValueOnce(new Error("Connection interrupted"));
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(state.updateServerSettings).toHaveBeenCalledTimes(2));
+    await expect.element(toggle).not.toBeDisabled();
+    expect(state.refresh).toHaveBeenCalledTimes(1);
+    state.canManageProviders = false;
+    await screen.rerender(cursorUsage());
+    await expect.element(toggle).toBeDisabled();
+    state.canManageProviders = true;
+    await act(async () =>
+      appAtomRegistry.set(state.config, {
+        ...config,
+        environment: { ...config.environment, platform: { os: "linux" } },
+      } as ServerConfig),
+    );
+    await expect.element(toggle).not.toBeInTheDocument();
   });
 });

@@ -204,13 +204,14 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortClassicProjectThreads } from "./sidebar/sortClassicProjectThreads";
+import { SidebarAppsSection } from "./sidebar/SidebarAppsSection";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { CommandDialogTrigger } from "./ui/command";
 import { useClientSettings, updateClientSettings } from "~/hooks/useSettings";
 import { useBetterT3DeviceFeature } from "~/hooks/useBetterT3Feature";
-import { useHideProject } from "~/hooks/useHiddenProjects";
+import { useHideProject, useHideThreads } from "~/hooks/useHiddenProjects";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { primaryServerKeybindingsAtom } from "../state/server";
 import {
@@ -218,6 +219,7 @@ import {
   derivePhysicalProjectKey,
   getProjectOrderKey,
   partitionHiddenProjects,
+  partitionHiddenThreads,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { SidebarThreadSummary } from "../types";
@@ -1477,15 +1479,17 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   const openPrLink = useOpenPrLink();
   const delegatedUnderParent = useDelegatedUnderParent();
   const hiddenThreadKeys = useHiddenThreadKeys();
-  const sidebarThreads = useThreadShellsForProjectRefs(project.memberProjectRefs).filter(
-    (thread) => {
-      const ref = scopeThreadRef(thread.environmentId, thread.id);
-      return (
-        !isShownUnderParent(ref, thread.lineage, delegatedUnderParent) &&
-        !hiddenThreadKeys.has(scopedThreadKey(ref))
-      );
-    },
-  );
+  const deviceHiddenThreadKeys = useClientSettings((s) => s.sidebarHiddenThreads);
+  const sidebarThreads = partitionHiddenThreads(
+    useThreadShellsForProjectRefs(project.memberProjectRefs),
+    deviceHiddenThreadKeys,
+  ).listed.filter((thread) => {
+    const ref = scopeThreadRef(thread.environmentId, thread.id);
+    return (
+      !isShownUnderParent(ref, thread.lineage, delegatedUnderParent) &&
+      !hiddenThreadKeys.has(scopedThreadKey(ref))
+    );
+  });
   const sidebarThreadByKey = new Map(
     sidebarThreads.map(
       (thread) =>
@@ -1892,6 +1896,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     }
   };
   const hideProject = useHideProject();
+  const hideThreads = useHideThreads();
   const handleProjectButtonContextMenu = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     suppressProjectClickForContextMenuRef.current = true;
@@ -2075,19 +2080,40 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       ({ thread }) => thread.runtime?.status === "running",
     );
     const clicked = await api.contextMenu.show(
-      buildMultiSelectThreadContextMenuItems({ count, hasRunningThread }).map((item) => ({
-        ...item,
-        label: translator.message(
-          item.id === "mark-unread"
-            ? "sidebar.thread.action.markUnreadCount"
-            : item.id === "archive"
-              ? "sidebar.thread.action.archiveCount"
-              : "sidebar.thread.action.deleteCount",
-          { count },
-        ),
-      })),
+      buildMultiSelectThreadContextMenuItems({ count, hasRunningThread }).flatMap((item) => [
+        ...(item.id === "delete"
+          ? [
+              {
+                id: "hide" as const,
+                label: translator.message("sidebar.thread.menu.hideMany", { count }),
+                icon: "eye-off",
+              },
+            ]
+          : []),
+        {
+          ...item,
+          label: translator.message(
+            item.id === "mark-unread"
+              ? "sidebar.thread.action.markUnreadCount"
+              : item.id === "archive"
+                ? "sidebar.thread.action.archiveCount"
+                : "sidebar.thread.action.deleteCount",
+            { count },
+          ),
+        },
+      ]),
       position,
     );
+    if (clicked === "hide") {
+      clearSelection();
+      hideThreads(
+        selectedThreadEntries.map(({ threadRef, thread }) => ({
+          ref: threadRef,
+          title: thread.title,
+        })),
+      );
+      return;
+    }
     if (clicked === "mark-unread") {
       for (const { threadRef } of selectedThreadEntries) {
         markThreadUnread(threadRef);
@@ -2421,6 +2447,11 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
         { id: "copy-path", label: translator.message("sidebar.project.menu.copyPath") },
         { id: "copy-thread-id", label: translator.message("sidebar.thread.menu.id") },
         {
+          id: "hide-thread",
+          label: translator.message("sidebar.thread.menu.hide"),
+          icon: "eye-off",
+        },
+        {
           id: "delete",
           label: translator.message("sidebar.thread.menu.delete"),
           destructive: true,
@@ -2461,6 +2492,10 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
           }),
         );
       }
+      return;
+    }
+    if (clicked === "hide-thread") {
+      hideThreads([{ ref: threadRef, title: thread.title }]);
       return;
     }
     if (clicked === "rename") {
@@ -3400,6 +3435,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
         </SidebarGroup>
       ) : null}
       <LocalSecondaryStatus />
+      <SidebarAppsSection />
       <SidebarGroup>
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
           <span className="text-xs font-medium text-sidebar-muted-foreground/80">
@@ -3468,7 +3504,11 @@ export default function LegacySidebar() {
   const allSidebarThreads = useThreadShells();
   const delegatedUnderParent = useDelegatedUnderParent();
   const hiddenThreadKeys = useHiddenThreadKeys();
-  const sidebarThreads = allSidebarThreads.filter((thread) => {
+  const deviceHiddenThreadKeys = useClientSettings((s) => s.sidebarHiddenThreads);
+  const sidebarThreads = partitionHiddenThreads(
+    allSidebarThreads,
+    deviceHiddenThreadKeys,
+  ).listed.filter((thread) => {
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     return (
       !isShownUnderParent(ref, thread.lineage, delegatedUnderParent) &&

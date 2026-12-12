@@ -15,19 +15,38 @@ const subgroupDefinitions = [
     targetIds: [],
   },
   {
+    id: "shortcuts",
+    categoryId: "general",
+    featureIds: ["chat.threadSearchKey"],
+    targetIds: [],
+  },
+  {
     id: "glass",
     categoryId: "appearance",
     featureIds: [],
     targetIds: ["setting-glass-opacity", "macos-window-transparency"],
   },
   {
+    id: "animations",
+    categoryId: "appearance",
+    featureIds: [
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.presentationMotion",
+      "chat.characterStreamingMotion",
+      "chat.cardMorphing",
+      "chat.cardSwitchStyle",
+    ],
+    targetIds: [],
+  },
+  {
     id: "chat-display",
     categoryId: "chat",
     featureIds: [
       "chat.visualizations",
+      "chat.agentUi",
       "chat.presentation",
-      "chat.presentationMotion",
-      "chat.characterStreamingMotion",
       "chat.workingStatusInHeader",
     ],
     targetIds: [],
@@ -64,7 +83,7 @@ const subgroupDefinitions = [
     id: "composer-input",
     categoryId: "composer",
     featureIds: ["agent.promptImprovement", "agent.expandedComposerControls"],
-    targetIds: [],
+    targetIds: ["composer-layout", "composer-collapse"],
   },
   {
     id: "context-display",
@@ -75,12 +94,7 @@ const subgroupDefinitions = [
   {
     id: "composer-cards",
     categoryId: "composer",
-    featureIds: [
-      "chat.workspaceCardDeck",
-      "chat.cardMorphing",
-      "chat.hideComposerDivider",
-      "chat.classicBubbleOnly",
-    ],
+    featureIds: ["chat.workspaceCardDeck", "chat.hideComposerDivider", "chat.classicBubbleOnly"],
     targetIds: [],
   },
   {
@@ -108,6 +122,12 @@ const subgroupDefinitions = [
     targetIds: [],
   },
   {
+    id: "sidebar-hidden",
+    categoryId: "sidebar",
+    featureIds: [],
+    targetIds: ["hidden-projects", "hidden-chats"],
+  },
+  {
     id: "usage-display",
     categoryId: "usage",
     featureIds: [],
@@ -126,21 +146,26 @@ const subgroupDefinitions = [
     targetIds: ["usage-workday"],
   },
   {
+    id: "usage-accounts",
+    categoryId: "usage",
+    featureIds: [],
+    targetIds: ["cursor-keychain-usage"],
+  },
+  {
+    id: "plan-mode",
+    categoryId: "agents",
+    featureIds: [
+      "agent.planMode",
+      "agent.parallelPlanImplementation",
+      "agent.parallelPlanReviewer",
+      "agent.deepPlanReviewModel",
+    ],
+    targetIds: [],
+  },
+  {
     id: "fetch",
     categoryId: "agents",
     featureIds: ["agent.fetch", "agent.fetchModel"],
-    targetIds: [],
-  },
-  {
-    id: "parallel-plan",
-    categoryId: "agents",
-    featureIds: ["agent.parallelPlanImplementation", "agent.parallelPlanReviewer"],
-    targetIds: [],
-  },
-  {
-    id: "deep-plan",
-    categoryId: "agents",
-    featureIds: ["agent.deepPlanReviewModel"],
     targetIds: [],
   },
   {
@@ -153,12 +178,6 @@ const subgroupDefinitions = [
     id: "auto-reasoning",
     categoryId: "agents",
     featureIds: ["agent.autoReasoningModel"],
-    targetIds: [],
-  },
-  {
-    id: "agent-workflow",
-    categoryId: "agents",
-    featureIds: ["agent.planMode", "agent.deepThinking", "agent.cavemanMode"],
     targetIds: [],
   },
   {

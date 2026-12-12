@@ -8,9 +8,9 @@
   pointer-events: auto;
 }
 
+/* The notices stay mounted while another card hides the bubble, so it must give up its space. */
 .composer-floating-bubble-region[aria-hidden="true"] {
-  visibility: hidden;
-  pointer-events: none;
+  display: none;
 }
 
 .composer-floating-bubble-region:has(> .composer-floating-bubble-host:empty) {

@@ -1,6 +1,6 @@
 import type { TimelineToolDiffTarget } from "./use-timeline-review-sections";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { useMessageTimeFormatter } from "./useMessageTimeFormatter";
+import { useMessageTimeFormatter, usePreferred24HourClock } from "./useMessageTimeFormatter";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ThreadSubagentGroup } from "./thread-subagent-group";
@@ -1043,6 +1043,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const gt = useGT();
   const messages = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
+  const preferred24HourClock = usePreferred24HourClock();
   const serverIcon = useMcpServerIcon(row.workEntry.toolSource?.key);
   const openLinkedThread = useOpenLinkedThread();
   const readTarget = threadReadTarget(row.projectedItem.item, props.environmentId);
@@ -1104,6 +1105,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           day: "numeric",
           hour: "numeric",
           minute: "2-digit",
+          ...(preferred24HourClock === undefined
+            ? {}
+            : { hourCycle: preferred24HourClock ? "h23" : "h12" }),
         })} (${new Intl.DateTimeFormat().resolvedOptions().timeZone})`
       : null;
     const label = warning

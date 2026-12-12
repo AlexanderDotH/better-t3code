@@ -93,15 +93,22 @@ export function composerMainSurfaceClassName(className?: string) {
   );
 }
 
-/** A row under the card (environment, worktree, branch); page-coloured glass hides the timeline scrolling behind it. */
-function ContextStrip({ className, ...props }: ComponentProps<"div">) {
+/**
+ * A row under the card (environment, worktree, branch); page-coloured glass hides the timeline
+ * scrolling behind it. A workspace card peek hosts the row bare, on the peek's own surface.
+ */
+function ContextStrip({
+  className,
+  bare = false,
+  ...props
+}: ComponentProps<"div"> & { bare?: boolean }) {
   const classic = useClientSettings((settings) => settings.composerLayout === "classic");
   return (
     <div
       data-slot="composer-context-strip"
       className={cn(
         "group/composer-context relative flex items-center gap-2 overflow-x-clip text-muted-foreground",
-        classic ? classicContextStripClasses : "surface-glass w-full px-2 pt-2",
+        bare ? "w-full" : classic ? classicContextStripClasses : "surface-glass w-full px-2 pt-2",
         className,
       )}
       {...props}

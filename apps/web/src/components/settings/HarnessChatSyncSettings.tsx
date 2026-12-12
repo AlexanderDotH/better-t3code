@@ -53,7 +53,6 @@ import {
   setHarnessChatSelected,
   toHarnessChatSelection,
 } from "./HarnessChatSyncSettings.logic";
-import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const HARNESS_CHAT_PAGE_SIZE = 10;
 
@@ -1008,8 +1007,8 @@ function HarnessChatSyncEnvironmentView({
 }) {
   const translator = useInterfaceTranslator();
   return (
-    <div className="space-y-3 rounded-2xl border border-border/70 bg-muted/10 p-3 sm:p-4">
-      <div className="flex items-center justify-between gap-3 px-1">
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-semibold">{label}</h3>
           <p className="truncate text-xs text-muted-foreground">{detail}</p>
@@ -1035,44 +1034,31 @@ function supportsHarnessChatSync(config: Pick<ServerConfig, "environment"> | und
   return (config?.environment.capabilities.harnessChatSyncVersion ?? 0) >= 1;
 }
 
+/** Nothing where the server cannot sync; the row around it says so. */
 export function HarnessChatSyncSettings({
-  environmentId = null,
+  environmentId,
 }: {
-  environmentId?: EnvironmentId | null;
+  readonly environmentId: EnvironmentId;
 }) {
-  const translator = useInterfaceTranslator();
   const { environments } = useEnvironments();
   const serverConfigs = useServerConfigs();
   const projects = useProjects();
-  const capableEnvironments = environments.filter(
-    (environment) =>
-      (environmentId === null || environment.environmentId === environmentId) &&
-      environment.connection.phase === "connected" &&
-      supportsHarnessChatSync(serverConfigs.get(environment.environmentId)),
-  );
-  if (capableEnvironments.length === 0) return null;
+  const environment = environments.find((candidate) => candidate.environmentId === environmentId);
+  if (
+    environment?.connection.phase !== "connected" ||
+    !supportsHarnessChatSync(serverConfigs.get(environmentId))
+  )
+    return null;
 
   return (
-    <SettingsSection
-      id="harness-chat-sync"
-      title={translator.message("settings.harness.title")}
-      icon={<CloudDownloadIcon className="size-4" />}
-    >
-      <SettingsRow
-        title={translator.message("settings.harness.title")}
-        description={translator.message("settings.harness.description")}
+    <div className="py-2">
+      <HarnessChatSyncEnvironment
+        key={environmentId}
+        environment={environment}
+        projects={projects
+          .filter((project) => project.environmentId === environmentId)
+          .map(({ id, title, workspaceRoot }) => ({ id, title, workspaceRoot }))}
       />
-      <div className="space-y-4">
-        {capableEnvironments.map((environment) => (
-          <HarnessChatSyncEnvironment
-            key={environment.environmentId}
-            environment={environment}
-            projects={projects
-              .filter((project) => project.environmentId === environment.environmentId)
-              .map(({ id, title, workspaceRoot }) => ({ id, title, workspaceRoot }))}
-          />
-        ))}
-      </div>
-    </SettingsSection>
+    </div>
   );
 }

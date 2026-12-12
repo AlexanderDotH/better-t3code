@@ -369,6 +369,18 @@ export const make = Effect.gen(function* () {
             accelerator: "CmdOrCtrl+Shift+V",
             click: pasteAsTextClick,
           },
+          // Dictation takes ⇧⌘V outside the terminal; ⌥⇧⌘V is macOS's own Paste and Match Style.
+          ...(environment.platform === "darwin"
+            ? [
+                {
+                  label: m(msg("Paste as Text")),
+                  accelerator: "Alt+Shift+Command+V",
+                  visible: false,
+                  acceleratorWorksWhenHidden: true,
+                  click: pasteAsTextClick,
+                },
+              ]
+            : []),
           { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
           { role: "selectAll", label: m(msg({ context: "Edit menu item" })`Select All`) },

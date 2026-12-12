@@ -4,6 +4,8 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import {
+  AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   EnvironmentId,
   USAGE_CONTRACT_VERSION,
   UsageSpeed,
@@ -15,6 +17,7 @@ import {
   usageEnvironmentProgress,
   usageProgress,
 } from "@t3tools/client-runtime/state/usage-progress";
+import { cursorKeychainOfferEnvironments } from "@t3tools/client-runtime/state/usage";
 import {
   isCompatibleUsageContractVersion,
   type DailyTotals,
@@ -56,6 +59,10 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
+import { Button } from "../../components/ui/Button";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
@@ -422,6 +429,13 @@ function UsageScreen(props: {
                           {message}
                         </Text>
                       ))}
+                      {cursorKeychainOfferEnvironments(selectedEnvironments).map((environment) => (
+                        <CursorKeychainOffer
+                          key={environment.environmentId}
+                          environment={environment}
+                          onEnabled={() => void refresh()}
+                        />
+                      ))}
                       <UsageUpdating dimmed={progress.dimmed} label={progress.label}>
                         {wide ? (
                           <View className="flex-row gap-6">
@@ -663,6 +677,39 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
               },
             )}`}
       </Text>
+    </View>
+  );
+}
+
+/** Gated like the Settings switch it stands in for. */
+function CursorKeychainOffer(props: {
+  readonly environment: EnvironmentUsageStatus;
+  readonly onEnabled: () => void;
+}) {
+  const gt = useGT();
+  const { environmentId } = props.environment;
+  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
+  const canManageProviderAuth = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
+    label: "enable Cursor account usage",
+  });
+  const [pending, setPending] = useState(false);
+  if (!canWriteSettings || !canManageProviderAuth) return null;
+  const enable = async () => {
+    setPending(true);
+    const result = await updateSettings({
+      environmentId,
+      input: { patch: { cursorKeychainUsageEnabled: true } },
+    });
+    setPending(false);
+    if (result._tag === "Success") props.onEnabled();
+  };
+  return (
+    <View className="flex-row items-center gap-3">
+      <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
+        {gt`Cursor account usage is off on ${{ environment: props.environment.label }}. Turning it on reads a Cursor login that machine can already access, without password dialogs.`}
+      </Text>
+      <Button label={gt`Turn on`} size="compact" loading={pending} onPress={() => void enable()} />
     </View>
   );
 }

@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { SettingsGroup } from "./SettingsGroup";
 
-/** A titled card of related settings, the one layout every Better T3 page is built from. */
+/** A titled group of related settings, the one layout every Better T3 page is built from. */
 export function BetterT3SettingsSubgroup({
   groupId,
   title,
@@ -23,10 +23,8 @@ export function BetterT3SettingsSubgroup({
   const group = BETTER_T3_SETTINGS_SUBGROUPS.find((candidate) => candidate.id === groupId);
   const label = title ?? (group ? translator.message(group.titleMessageId) : groupId);
   return (
-    <div data-better-t3-subgroup={groupId} className="space-y-2">
-      {hideTitle ? null : (
-        <h3 className="px-1 text-xs font-medium text-muted-foreground">{label}</h3>
-      )}
+    <div data-better-t3-subgroup={groupId} className="space-y-2.5">
+      {hideTitle ? null : <h3 className="px-3 text-sm text-foreground/70 sm:px-4">{label}</h3>}
       <SettingsGroup>{children}</SettingsGroup>
     </div>
   );

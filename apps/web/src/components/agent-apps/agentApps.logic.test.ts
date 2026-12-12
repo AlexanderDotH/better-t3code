@@ -1,0 +1,70 @@
+import { AgentAppId } from "@t3tools/contracts";
+import { parseAgentAppBlock } from "@t3tools/shared/agentUi";
+import { describe, expect, it } from "vite-plus/test";
+
+import { agentAppApprovalChanges, agentAppBlockText, findSameAgentApp } from "./agentApps.logic";
+
+describe("findSameAgentApp", () => {
+  const apps = [
+    { id: AgentAppId.make("a"), name: "Weather", sourceThreadId: "thread-1" },
+    { id: AgentAppId.make("b"), name: "Weather", sourceThreadId: "thread-2" },
+  ];
+
+  it("matches the app an edit thread changes, else the same name from the same thread", () => {
+    expect(findSameAgentApp(apps, { name: " weather " }, "thread-2", null)?.id).toBe("b");
+    expect(findSameAgentApp(apps, { name: "Renamed" }, "thread-9", AgentAppId.make("a"))?.id).toBe(
+      "a",
+    );
+    expect(findSameAgentApp(apps, { name: "Weather" }, "thread-3", null)).toBeNull();
+    expect(findSameAgentApp(apps, { name: "Other" }, "thread-1", null)).toBeNull();
+  });
+});
+
+describe("agentAppApprovalChanges", () => {
+  it("reports new hosts and changed credentials", () => {
+    expect(
+      agentAppApprovalChanges(
+        { hosts: ["a.example"], credentials: [{ name: "KEY", label: "Key" }], agents: false },
+        {
+          hosts: ["a.example", "b.example"],
+          credentials: [{ name: "KEY", label: "Renamed" }],
+          agents: true,
+        },
+      ),
+    ).toEqual({
+      addedHosts: ["b.example"],
+      removedHosts: [],
+      credentialsChanged: false,
+      agentsAdded: true,
+    });
+    expect(
+      agentAppApprovalChanges(
+        { hosts: ["a.example"], credentials: [], agents: true },
+        { hosts: [], credentials: [{ name: "TOKEN", label: "Token" }], agents: true },
+      ),
+    ).toEqual({
+      addedHosts: [],
+      removedHosts: ["a.example"],
+      credentialsChanged: true,
+      agentsAdded: false,
+    });
+  });
+});
+
+describe("agentAppBlockText", () => {
+  it("rebuilds a block that parses back to the same app", () => {
+    const app = {
+      name: "Weather",
+      description: "Forecast for a city",
+      hosts: ["api.example.com"],
+      credentials: [{ name: "API_KEY", label: "API key" }],
+      agents: true,
+      document: 'root = Stack([note])\nnote = Text("```")',
+    };
+    const text = agentAppBlockText(app);
+    const fence = text.split("\n")[0]!;
+    expect(fence).toBe("````openui-app");
+    const body = text.slice(fence.length + 1, text.lastIndexOf("\n"));
+    expect(parseAgentAppBlock(body)).toEqual(app);
+  });
+});

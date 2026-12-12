@@ -864,6 +864,7 @@ export const BranchToolbar = memo(function BranchToolbar({
   return (
     <ComposerSurface.ContextStrip
       ref={attachStrip}
+      bare={cardPeek}
       data-compact={labelsOverflow ? "" : undefined}
       data-workspace-card-peek-position={orientation}
       className={cn(

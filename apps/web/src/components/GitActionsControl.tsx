@@ -141,8 +141,9 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { formatDiffCount, formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
+import { RollingNumber } from "./RollingNumber";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 
@@ -653,7 +654,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
           />
         </WizardHeader>
 
-        <WizardPanel>
+        <WizardPanel step={publishWizardStep}>
           <div className={cn("space-y-2", publishWizardStep !== 0 && "hidden")}>
             <span id="publish-provider-cards-label" className="text-xs font-medium text-foreground">
               <T>Provider</T>
@@ -1962,7 +1963,7 @@ function CheckoutGitActionsControl({
                       : "text-muted-foreground"
                   }
                 >
-                  +{formatDiffCount(changesTotals.insertions)}
+                  +<RollingNumber text={formatShortDiffCount(changesTotals.insertions)} />
                 </span>
                 <span
                   aria-hidden="true"
@@ -1972,7 +1973,7 @@ function CheckoutGitActionsControl({
                       : "text-muted-foreground"
                   }
                 >
-                  -{formatDiffCount(changesTotals.deletions)}
+                  -<RollingNumber text={formatShortDiffCount(changesTotals.deletions)} />
                 </span>
               </span>
             </span>
@@ -2159,14 +2160,14 @@ function CheckoutGitActionsControl({
                       className="flex justify-end font-mono"
                     >
                       <span aria-hidden="true" className="text-diff-addition">
-                        +{formatDiffCount(selectedInsertions)}
+                        +<RollingNumber text={formatDiffCount(selectedInsertions)} />
                       </span>
                       <span aria-hidden="true" className="text-muted-foreground">
                         {" "}
                         /{" "}
                       </span>
                       <span aria-hidden="true" className="text-diff-deletion">
-                        -{formatDiffCount(selectedDeletions)}
+                        -<RollingNumber text={formatDiffCount(selectedDeletions)} />
                       </span>
                     </div>
                   </div>
