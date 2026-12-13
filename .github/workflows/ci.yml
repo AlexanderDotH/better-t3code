@@ -674,7 +674,8 @@ jobs:
     name: Mobile Native Static Analysis
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
-    runs-on: macos-15-intel
+    # Homebrew has no Intel builds of the JDK that ktlint and detekt need, and compiling it times out.
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -694,8 +695,20 @@ jobs:
             args:
               - --filter=@t3tools/scripts...
 
+      # Homebrew only offers the latest ktlint, and 2.0 reports sources that 1.8 accepts.
       - name: Install mobile native static analysis tools
-        run: brew bundle install --file apps/mobile/Brewfile
+        env:
+          KTLINT_VERSION: 1.8.0
+          KTLINT_SHA256: a3fd620207d5c40da6ca789b95e7f823c54e854b7fade7f613e91096a3706d75
+          HOMEBREW_BUNDLE_BREW_SKIP: ktlint
+        run: |
+          brew bundle install --file apps/mobile/Brewfile
+          mkdir -p "$RUNNER_TEMP/ktlint"
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/ktlint/ktlint" \
+            "https://github.com/pinterest/ktlint/releases/download/$KTLINT_VERSION/ktlint"
+          echo "$KTLINT_SHA256  $RUNNER_TEMP/ktlint/ktlint" | shasum -a 256 --check
+          chmod +x "$RUNNER_TEMP/ktlint/ktlint"
+          echo "$RUNNER_TEMP/ktlint" >> "$GITHUB_PATH"
 
       - name: Lint mobile native sources
         run: vp run lint:mobile
