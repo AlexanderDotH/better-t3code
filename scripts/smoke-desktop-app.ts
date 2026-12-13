@@ -102,6 +102,10 @@ try {
   try {
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
+    // The fixture's project has been idle for over a week, which folds it into this shelf.
+    const olderProjects = page.getByTestId("sidebar-older-projects-shelf-toggle");
+    await thread.or(olderProjects).first().waitFor({ timeout: STEP_TIMEOUT_MS });
+    if (!(await thread.isVisible())) await olderProjects.click();
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "opening the thread";
     await thread.click();
