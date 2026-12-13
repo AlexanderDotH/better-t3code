@@ -200,9 +200,6 @@ jobs:
           test -s "$RUNNER_TEMP/apt-status" || { echo "::error::apt did not finish in 280s"; exit 1; }
           exit "$(cat "$RUNNER_TEMP/apt-status")"
 
-      - uses: ./.github/actions/setup-project-indexers
-        if: needs.changes.outputs.build != 'false'
-
       - name: Build desktop pipeline
         id: build
         if: ${{ !cancelled() && steps.electron.outcome == 'success' && steps.apt.outcome == 'success' && needs.changes.outputs.build != 'false' }}
@@ -552,13 +549,6 @@ jobs:
           path: node_modules/.vitest-cache
           key: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: vitest-modules-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
-
-      - uses: ./.github/actions/setup-project-indexers
-        if: steps.changes.outputs.test_server != 'false'
-
-      - name: Build project indexing analyzers
-        if: steps.changes.outputs.test_server != 'false'
-        run: node scripts/build-project-indexers.ts
 
       - name: Test
         if: steps.changes.outputs.test_server != 'false'

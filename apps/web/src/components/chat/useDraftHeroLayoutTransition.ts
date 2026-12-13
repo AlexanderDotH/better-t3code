@@ -1,3 +1,9 @@
+import {
+  captureFirstComposer,
+  dismissDraftHeadline,
+  dockFirstComposer,
+  type FirstMessageOrigin,
+} from "./firstMessageTransition";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useLayoutEffect, useRef } from "react";
 import {
@@ -15,8 +21,15 @@ export function useDraftHeroLayoutTransition(
   const previousStateRef = useRef(isDraftHeroState);
   const previousComposerRectRef = useRef<DOMRect | null>(null);
   const animationRef = useRef<Animation | null>(null);
-  const captureComposerRect = useStableCallback(() => {
+  const firstTransitionRef = useRef<
+    { message: FirstMessageOrigin; composer: ReturnType<typeof captureFirstComposer> } | undefined
+  >(undefined);
+  const captureComposerRect = useStableCallback((message: FirstMessageOrigin | undefined) => {
+    const group = transitionGroupRef.current;
     previousComposerRectRef.current = composerAnchorRef.current?.getBoundingClientRect() ?? null;
+    firstTransitionRef.current =
+      message && group ? { message, composer: captureFirstComposer(group, message) } : undefined;
+    if (message && group) dismissDraftHeadline(group);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the committed composer rect and starts a FLIP Web Animation before paint
@@ -31,9 +44,11 @@ export function useDraftHeroLayoutTransition(
     animationRef.current?.cancel();
     animationRef.current = null;
     const previousComposerRect = previousComposerRectRef.current;
+    const transition = !isDraftHeroState ? firstTransitionRef.current : undefined;
+    firstTransitionRef.current = undefined;
     if (
       stateChanged &&
-      animationsActive &&
+      (transition || animationsActive) &&
       !mobileComposerTransitionActive &&
       transitionGroup &&
       previousComposerRect &&
@@ -42,17 +57,19 @@ export function useDraftHeroLayoutTransition(
     ) {
       const translateX = previousComposerRect.left - nextComposerRect.left;
       const translateY = previousComposerRect.top - nextComposerRect.top;
-      if (Math.abs(translateX) >= 0.5 || Math.abs(translateY) >= 0.5) {
-        const animation = transitionGroup.animate(
-          [
-            { transform: `translate3d(${translateX}px, ${translateY}px, 0)` },
-            { transform: "translate3d(0, 0, 0)" },
-          ],
-          {
-            duration: animationDurationMs,
-            easing: DRAFT_HERO_TRANSITION_EASING,
-          },
-        );
+      if (transition || Math.abs(translateX) >= 0.5 || Math.abs(translateY) >= 0.5) {
+        const animation = transition
+          ? dockFirstComposer(transitionGroup, transition.message, transition.composer)
+          : transitionGroup.animate(
+              [
+                { transform: `translate3d(${translateX}px, ${translateY}px, 0)` },
+                { transform: "translate3d(0, 0, 0)" },
+              ],
+              {
+                duration: animationDurationMs,
+                easing: DRAFT_HERO_TRANSITION_EASING,
+              },
+            );
         animation.id = DRAFT_HERO_TRANSITION_ANIMATION_ID;
         animationRef.current = animation;
         void animation.finished

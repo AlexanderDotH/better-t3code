@@ -36,6 +36,7 @@ const NoopWorkspaceEntriesLayer = Layer.succeed(
     searchContents: () => Effect.die("Workspace content search is not used by this test."),
     browse: () => Effect.die("Workspace entries browse must not be used by workspace context."),
     invalidate: () => Effect.void,
+    markSearched: () => Effect.void,
     list: () => Effect.die("Native workspace index list must not be used by workspace context."),
     refresh: () =>
       Effect.die("Native workspace index refresh must not be used by workspace context."),

@@ -613,8 +613,6 @@ export function applyServerSettingsPatch(
   const fetchModelSelectionPatch = patch.fetchModelSelection;
   const contextCompactionSelectionPatch = patch.contextCompactionModelSelection;
   const voiceTranslationSelectionPatch = patch.voiceTranslationModelSelection;
-  const knowledgeGraphSelectionPatch = patch.knowledgeGraphModelSelection;
-  const projectIndexingSelectionPatch = patch.projectIndexingDefaultModelSelection;
   const parallelPlanReviewSelectionPatch = patch.parallelPlanReviewModelSelection;
   const {
     betterT3Environment,
@@ -952,12 +950,6 @@ export function applyServerSettingsPatch(
       : {}),
     ...(voiceTranslationSelectionPatch !== undefined
       ? { voiceTranslationModelSelection: voiceTranslationSelectionPatch }
-      : {}),
-    ...(knowledgeGraphSelectionPatch !== undefined
-      ? { knowledgeGraphModelSelection: knowledgeGraphSelectionPatch }
-      : {}),
-    ...(projectIndexingSelectionPatch !== undefined
-      ? { projectIndexingDefaultModelSelection: projectIndexingSelectionPatch }
       : {}),
     ...(patch.mcp?.servers !== undefined
       ? { mcp: { ...next.mcp, servers: patch.mcp.servers } }

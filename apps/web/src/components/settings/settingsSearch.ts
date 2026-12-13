@@ -335,6 +335,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "chat-first-message-transition",
+    title: msg("First message transition"),
+    to: "/settings/better-t3",
+    targetId: "chat.largeTransitions",
+    searchTerms: [
+      "Erste Nachricht Übergang Abheben Falten Wortwelle Lift off Fold Word wave animation new chat erster Chat",
+    ],
+  },
+  {
     id: "chat-smooth-scrollbar",
     title: msg("Smooth scrollbar"),
     to: "/settings/better-t3",

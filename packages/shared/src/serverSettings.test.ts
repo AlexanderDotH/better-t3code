@@ -916,40 +916,6 @@ describe("serverSettings helpers", () => {
     );
   });
 
-  it("replaces project indexing default models atomically and preserves explicit resets", () => {
-    const original = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
-      projectIndexingEnabled: true,
-      projectIndexingDefaultModelSelection: createModelSelection(
-        ProviderInstanceId.make("first-provider"),
-        "first-model",
-        [{ id: "reasoningEffort", value: "high" }],
-      ),
-    });
-    const selection = createModelSelection(
-      ProviderInstanceId.make("second-provider"),
-      "second-model",
-    );
-    const replaced = applyServerSettingsPatch(original, {
-      projectIndexingDefaultModelSelection: selection,
-    });
-    expect(replaced.projectIndexingEnabled).toBe(true);
-    expect(replaced.projectIndexingDefaultModelSelection).toEqual(selection);
-    expect(replaced.projectIndexingDefaultModelSelection?.options).toBeUndefined();
-    const disabled = applyServerSettingsPatch(replaced, { projectIndexingEnabled: false });
-    expect(disabled.projectIndexingDefaultModelSelection).toEqual(selection);
-    expect(disabled.projectIndexingEnabled).toBe(false);
-    const reset = applyServerSettingsPatch(disabled, {
-      projectIndexingDefaultModelSelection: null,
-    });
-    expect(reset.projectIndexingDefaultModelSelection).toBeNull();
-    expect(
-      applyServerSettingsPatch(reset, { defaultAutoPull: true })
-        .projectIndexingDefaultModelSelection,
-    ).toBeNull();
-    expect(DEFAULT_SERVER_SETTINGS.projectIndexingEnabled).toBe(false);
-    expect(DEFAULT_SERVER_SETTINGS.projectIndexingDefaultModelSelection).toBeNull();
-  });
-
   it("updates voice defaults without losing the key and resets only the selected project", () => {
     const first = ProjectId.make("voice-one");
     const second = ProjectId.make("voice-two");

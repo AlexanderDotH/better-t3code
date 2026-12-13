@@ -70,7 +70,7 @@ import {
   PuzzleIcon,
   BlocksIcon,
   ChartNoAxesColumnIcon,
-  NetworkIcon,
+  FolderSearchIcon,
   CheckIcon,
   ChevronRightIcon,
   CornerLeftUpIcon,
@@ -1754,24 +1754,16 @@ function OpenCommandPaletteDialog(props: {
 
   if (
     activeThread !== null &&
-    (activeThreadServerConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 4 &&
+    (activeThreadServerConfig?.environment.capabilities.projectKnowledgeVersion ?? 0) >= 1 &&
     readEnvironmentScope(activeThread.environmentId, AuthOrchestrationReadScope)
   ) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
       value: "action:knowledge-graph",
-      searchTerms: [
-        "knowledge",
-        "graph",
-        "project",
-        "index",
-        "architecture",
-        "dependencies",
-        "impact",
-      ],
-      title: translate("knowledgeGraph.title"),
-      icon: <NetworkIcon className={ITEM_ICON_CLASS} />,
+      searchTerms: ["knowledge", "project", "find", "where", "folders", "notes", "files"],
+      title: gt`Open Project knowledge`,
+      icon: <FolderSearchIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "knowledge-graph");
       },

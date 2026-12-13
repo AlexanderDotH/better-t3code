@@ -12,13 +12,15 @@ import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
 
-const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
+const { focusedWebContents, ownerWindow, getMediaAccessStatus } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
   ownerWindow: vi.fn(),
+  getMediaAccessStatus: vi.fn(),
 }));
 vi.mock("electron", () => ({
   webContents: { getFocusedWebContents: focusedWebContents },
   BrowserWindow: { fromWebContents: ownerWindow },
+  systemPreferences: { getMediaAccessStatus },
 }));
 
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
@@ -29,11 +31,15 @@ import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
+import * as MacPermissions from "../../permissions/MacPermissions.ts";
+import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
+  checkSystemPermission,
+  openSystemSettings,
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
   pickFolder,
@@ -481,3 +487,27 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
       assert.include(editors, "webstorm");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.effect("uses the microphone privacy pane and status independently of Full Disk Access", () => {
+  const open = vi.fn(() => Effect.succeed(true));
+  return Effect.gen(function* () {
+    getMediaAccessStatus.mockReturnValueOnce("denied").mockReturnValueOnce("granted");
+    assert.isFalse(yield* checkSystemPermission.handler("microphone"));
+    assert.isTrue(yield* openSystemSettings.handler("microphone"));
+    assert.deepEqual(open.mock.calls, [["microphone"]]);
+    assert.isTrue(yield* checkSystemPermission.handler("microphone"));
+    assert.deepEqual(getMediaAccessStatus.mock.calls, [["microphone"], ["microphone"]]);
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        Layer.mock(MacPermissions.MacPermissions, {}),
+        Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          platform: "darwin",
+          isPackaged: true,
+        } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]),
+        Layer.mock(ElectronShell.ElectronShell)({ openSystemSettings: open }),
+      ),
+    ),
+  );
+});

@@ -150,7 +150,8 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
-import { captureComposerText, flySentMessage } from "./sentMessageFlight";
+import type { FirstMessageOrigin } from "./firstMessageTransition";
+import { captureFirstMessage, flySentMessage } from "./sentMessageFlight";
 import type { SideChatMessage } from "./useSideChat";
 import { type ComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import {
@@ -301,7 +302,7 @@ interface ComposerSendInput extends ComposerSendView {
   readonly activePendingUserInput: PendingThreadRequests["activePendingUserInput"];
   readonly onAdvanceActivePendingUserInput: PendingThreadRequests["onAdvanceActivePendingUserInput"];
   readonly onRespondToApproval: PendingThreadRequests["onRespondToApproval"];
-  readonly captureDraftHeroComposerRect: () => void;
+  readonly captureDraftHeroComposerRect: (message: FirstMessageOrigin | undefined) => void;
   /** Takes ownership of, and later releases, an optimistic message's blob previews. */
   readonly optimisticBlobPreviews: {
     readonly track: (message: ChatMessage) => void;
@@ -1453,17 +1454,17 @@ export function useComposerSend(input: ComposerSendInput) {
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
 
     const flightDraftKey = composerTargetKey(composerDraftTarget);
-    let draftHeroText: DOMRect | null = null;
+    let firstMessage: ReturnType<typeof captureFirstMessage> = null;
     if (
       isCurrentRouteThread() &&
       multipleModelSelections === null &&
       shouldDockDraftHeroForSubmission({ isDraftHeroState, activeThreadKey, submissionIntent }) &&
       activeThreadKey
     ) {
-      draftHeroText = captureComposerText(flightDraftKey);
+      firstMessage = captureFirstMessage(flightDraftKey, preferences.firstMessageTransition);
       const docking = runMobileComposerTransition(
         () => {
-          captureDraftHeroComposerRect();
+          captureDraftHeroComposerRect(firstMessage ?? undefined);
           setDockedDraftHeroThreadKey(activeThreadKey);
         },
         {
@@ -1747,11 +1748,11 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     if (
       !shouldQueueBehindActiveRun &&
-      (!isDraftHeroState || draftHeroText) &&
+      (!isDraftHeroState || firstMessage) &&
       currentRouteThreadKeyRef.current === routeThreadKey &&
       !draftChangedDuringPreparation()
     ) {
-      flySentMessage(flightDraftKey, messageIdForSend, draftHeroText);
+      flySentMessage(flightDraftKey, messageIdForSend, firstMessage);
     }
     setOptimisticUserMessages((existing) => [...existing, optimisticMessage]);
     setThreadError(threadIdForSend, null);

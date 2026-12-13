@@ -30,9 +30,6 @@ import {
   resolveContextCompactionModel,
 } from "./contextCompactionPolicy.ts";
 import { forkParked } from "../serverActivation.ts";
-import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
-import { ProjectIndexingRuntime } from "../projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
-import { captureProjectReferences } from "./ProjectCheckpointReferences.ts";
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -42,8 +39,6 @@ export const layer = Layer.effectDiscard(
     const settings = yield* ServerSettingsService;
     const text = yield* TextGeneration;
     const decisions = yield* DecisionGeneration;
-    const query = Option.getOrUndefined(yield* Effect.serviceOption(ProjectContextQuery));
-    const index = Option.getOrUndefined(yield* Effect.serviceOption(ProjectIndexingRuntime));
     const crypto = yield* SecureRandom.SecureRandom;
     const failure = (cause: unknown) =>
       new ContextCompactionError({
@@ -165,7 +160,6 @@ export const layer = Layer.effectDiscard(
     const engine = yield* makeContextCompactionEngine({
       load,
       configuration,
-      ...(query && index ? { captureReferences: captureProjectReferences(query, index) } : {}),
       summarize: (input) => text.summarizeContext(input).pipe(Effect.mapError(failure)),
       decide: (input) => decisions.decide(input).pipe(Effect.mapError(failure)),
       publish: Effect.fn("ContextCompactionRuntime.publish")(

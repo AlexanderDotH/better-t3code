@@ -48,7 +48,6 @@ import {
   BETTER_T3_SETTINGS_CATEGORY_IDS,
   type BetterT3SettingsCategoryId,
 } from "@t3tools/client-runtime/better-t3-settings-layout";
-import { projectIndexingDefaultsSupported } from "@t3tools/client-runtime/project-indexing";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AsyncResult } from "effect/reactivity";
@@ -84,14 +83,12 @@ import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/
 import { serverEnvironment } from "../../state/server";
 import { agentSettingsEnvironment } from "../../state/agent-settings";
 import { onePasswordVaultEnvironment } from "../../state/onePasswordVault";
-import { environmentSession, useEnvironmentScope } from "../../state/session";
-import { mobileProjectIndexPermissions } from "../project-indexing/mobile-project-indexing";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ModelSelectionModal, modelSelectionLabel } from "./SettingsAgentEnvironmentsRouteScreen";
-import { MobileProjectIndexDefaultModelSetting } from "./MobileProjectIndexDefaultModelSetting";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { BETTER_T3_CATEGORY_ICONS } from "./better-t3-category-icons";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -161,9 +158,6 @@ type BetterT3SettingsNavigation = NativeStackNavigationProp<{
   SettingsBetterT3TranscriptPortability: { readonly environmentId: EnvironmentId };
   SettingsEnvironments: undefined;
   SettingsProjects: undefined;
-  SettingsProjectIndexing:
-    | { readonly environmentId?: string; readonly projectId?: string }
-    | undefined;
   SettingsVault: { readonly environmentId?: EnvironmentId } | undefined;
 }>;
 
@@ -566,13 +560,6 @@ function BetterT3SettingsPage(props: {
   });
   const environmentAvailable = environmentTargetId !== null;
   const canWriteSettings = useEnvironmentScope(environmentTargetId, AuthSettingsWriteScope);
-  const indexingSession = useEnvironmentQuery(
-    environmentTargetId !== null &&
-      projectIndexingDefaultsSupported(serverConfig?.environment.capabilities)
-      ? environmentSession.sessionStateAtom(environmentTargetId)
-      : null,
-  );
-  const indexingCanOperate = mobileProjectIndexPermissions(indexingSession.data).canOperate;
   const welcome = useEnvironmentQuery(
     environmentTargetId !== null
       ? serverEnvironment.welcome({ environmentId: environmentTargetId, input: {} })
@@ -690,7 +677,6 @@ function BetterT3SettingsPage(props: {
             projectId: selectedProject.id,
             checkpointsEnabled: selectedProject.checkpointsEnabled !== false,
           },
-    knowledgeGraphStatus: null,
   });
 
   const updateEnvironmentSettings = async (patch: ServerSettingsPatch): Promise<boolean> => {
@@ -760,12 +746,6 @@ function BetterT3SettingsPage(props: {
       case "SettingsProjects":
         navigation.navigate("SettingsProjects");
         return;
-      case "SettingsProjectIndexing":
-        if (environmentTargetId !== null)
-          navigation.navigate("SettingsProjectIndexing", {
-            environmentId: String(environmentTargetId),
-          });
-        return;
       case "SettingsBetterT3ResourceDiagnostics":
         if (selectedEnvironmentId !== null) {
           navigation.navigate("SettingsBetterT3ResourceDiagnostics", {
@@ -814,38 +794,6 @@ function BetterT3SettingsPage(props: {
               }),
             )
           }
-        />
-      );
-    }
-    if (
-      control.id === "knowledge.projectIndexingDefaultModel" &&
-      serverConfig &&
-      environmentTargetId
-    ) {
-      return (
-        <MobileProjectIndexDefaultModelSetting
-          key={control.id}
-          environmentId={environmentTargetId}
-          config={serverConfig}
-          disabled={!available || !indexingCanOperate}
-          updateSettings={(patch) => {
-            void updateEnvironmentSettings(patch);
-          }}
-        />
-      );
-    }
-    if (control.id === "knowledge.projectIndexingMaster") {
-      return (
-        <SettingsSwitchRow
-          key={control.id}
-          disabled={!available || !indexingCanOperate}
-          icon={SECTION_ICONS[control.descriptor.section]}
-          label={label}
-          subtitle={available ? description : `${description} · ${status}`}
-          value={serverConfig?.settings.projectIndexingEnabled ?? false}
-          onValueChange={(projectIndexingEnabled) => {
-            void updateEnvironmentSettings({ projectIndexingEnabled });
-          }}
         />
       );
     }

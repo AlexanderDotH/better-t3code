@@ -45,7 +45,6 @@ import ThreadSidebar from "./Sidebar";
 import LegacyThreadSidebar from "./LegacySidebar";
 import { useBetterT3DeviceFeature } from "../hooks/useBetterT3Feature";
 import { resolveAppSidebarPlacement } from "./AppSidebarLayout.logic";
-import { ProjectIndexActivitySubscriptions } from "./project-indexing/ProjectIndexActivitySubscriptions";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -500,7 +499,6 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        <ProjectIndexActivitySubscriptions />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

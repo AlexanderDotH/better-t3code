@@ -13,12 +13,12 @@ export function isIgnoredProjectSpeechDirectoryName(name: string): boolean {
     name.startsWith(".") ||
     /^(?:dist|build)[-_]/i.test(name) ||
     IGNORED_DIRECTORY_NAMES.has(name.toLowerCase()) ||
-    isSecretKnowledgeGraphPath(name)
+    isSecretSourcePath(name)
   );
 }
 
 export function isIgnoredProjectSpeechPath(path: string): boolean {
-  if (isSecretKnowledgeGraphPath(path)) return true;
+  if (isSecretSourcePath(path)) return true;
   const segments = path.replace(/\\/g, "/").split("/").filter(Boolean);
   if (
     segments.some(
@@ -36,4 +36,4 @@ export function isIgnoredProjectSpeechPath(path: string): boolean {
     filename.endsWith(".map")
   );
 }
-import { isSecretKnowledgeGraphPath } from "../knowledge-graph/extraction/KnowledgeGraphPathPolicy.ts";
+import { isSecretSourcePath } from "../projectKnowledge/source/SourcePathPolicy.ts";

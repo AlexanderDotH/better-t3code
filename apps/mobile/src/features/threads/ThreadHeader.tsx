@@ -40,7 +40,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
-  readonly onOpenKnowledgeGraph?: () => void;
+  readonly onOpenProjectKnowledge?: () => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -118,13 +118,13 @@ export function ThreadHeader(props: {
                 "jump-list",
               ),
           },
-          ...(props.onOpenKnowledgeGraph
+          ...(props.onOpenProjectKnowledge
             ? [
                 {
-                  id: "knowledge-graph",
-                  title: gt`Knowledge graph`,
+                  id: "project-knowledge",
+                  title: gt`Project knowledge`,
                   icon: "doc.text" as const,
-                  onPress: props.onOpenKnowledgeGraph,
+                  onPress: props.onOpenProjectKnowledge,
                 },
               ]
             : []),

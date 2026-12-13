@@ -17,7 +17,7 @@ import * as ProjectMemoryStore from "../../../projectMemory/ProjectMemoryStore.t
 
 export const ProjectMemoryTool = Tool.make("project_memory", {
   description:
-    "Search, remember, or forget durable project-owned memory. The server binds the authenticated project and canonical workspace path. Root agents may remember or forget when agent writes are enabled; child agents may only search. Search is deterministic and bounded to 2% of the supplied context window, between 1000 and 4000 estimated tokens.",
+    'Search, remember, or forget durable project-owned memory. The server binds the authenticated project and canonical workspace path. Root agents may remember or forget when agent writes are enabled; child agents may only search. Search is deterministic and bounded to 2% of the supplied context window, between 1000 and 4000 estimated tokens. Section "code-map": after you found out where something lives and it was not obvious, remember a short note with `paths` (up to 8 workspace-relative files or folders, forward slashes).',
   parameters: ProjectMemoryToolInput,
   success: ProjectMemoryToolResult,
   failure: Schema.Union([

@@ -56,7 +56,7 @@ import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
 import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
 import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
-import * as ForkWorkspaceRuntime from "./projectIndexing/integration/ForkWorkspaceRuntime.ts";
+import * as ForkWorkspaceRuntime from "./forkRuntime/ForkWorkspaceRuntime.ts";
 import * as GitWorkbenchLayer from "./git-workbench/GitWorkbenchLayer.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";

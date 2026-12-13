@@ -85,15 +85,6 @@ const featureIds = [
   "voice.transcriptPortability",
   "voice.credentials",
   "knowledge.graph",
-  "knowledge.projectIndexing",
-  "knowledge.projectIndexingMaster",
-  "knowledge.projectIndexingDefaultModel",
-  "knowledge.projectIndexingDecisionModel",
-  "knowledge.projectIndexingReview",
-  "knowledge.progress",
-  "knowledge.rebuild",
-  "knowledge.pause",
-  "knowledge.clear",
   "resource.adaptiveAdmission",
   "resource.processSuspension",
   "resource.diagnostics",
@@ -143,7 +134,6 @@ const switchFeatureIds = [
   "workspace.gitWorkbench",
   "voice.assemblyAi",
   "knowledge.graph",
-  "knowledge.projectIndexingMaster",
   "resource.adaptiveAdmission",
   "resource.processSuspension",
   "integration.suppressErrorsAndWarnings",
@@ -680,53 +670,7 @@ export const BETTER_T3_FEATURE_REGISTRY = [
     section: "knowledge-automation",
     scope: "environment",
     controlKind: "switch",
-    capabilities: [capability("knowledgeGraphVersion", 2)],
-  }),
-  descriptor({
-    id: "knowledge.projectIndexingMaster",
-    section: "knowledge-automation",
-    scope: "environment",
-    controlKind: "switch",
-    capabilities: [
-      capability("projectIndexingVersion", 3),
-      capability("projectIndexingDefaultsVersion", 1),
-    ],
-    mirrors: [serverMirror("projectIndexingEnabled")],
-  }),
-  descriptor({
-    id: "knowledge.projectIndexingDefaultModel",
-    section: "knowledge-automation",
-    scope: "environment",
-    controlKind: "selector",
-    capabilities: [
-      capability("projectIndexingVersion", 3),
-      capability("projectIndexingDefaultsVersion", 1),
-    ],
-    mirrors: [serverMirror("projectIndexingDefaultModelSelection")],
-  }),
-  descriptor({
-    id: "knowledge.projectIndexingDecisionModel",
-    section: "knowledge-automation",
-    scope: "environment",
-    controlKind: "selector",
-    capabilities: [capability("projectIndexingVersion", 3), capability("decisionModelsVersion", 1)],
-    mirrors: [serverMirror("projectIndexingDecisionModelSelection")],
-  }),
-  descriptor({
-    id: "knowledge.projectIndexing",
-    section: "knowledge-automation",
-    scope: "project",
-    controlKind: "link",
-    capabilities: [capability("projectIndexingVersion", 3)],
-    mirrors: [{ store: "project-settings", path: "projectIndexing", access: "deep-link" }],
-  }),
-  descriptor({
-    id: "knowledge.projectIndexingReview",
-    section: "knowledge-automation",
-    scope: "project",
-    controlKind: "link",
-    capabilities: [capability("projectIndexingVersion", 3)],
-    mirrors: [{ store: "project-settings", path: "projectIndexing", access: "deep-link" }],
+    capabilities: [capability("projectKnowledgeVersion", 1)],
   }),
   descriptor({
     id: "resource.adaptiveAdmission",
@@ -824,7 +768,19 @@ export const BetterT3SettingsPatchV1 = Schema.Struct({
 export type BetterT3SettingsPatchV1 = typeof BetterT3SettingsPatchV1.Type;
 
 // Removed features; persisted settings and older clients may still carry their flags.
-const RETIRED_BETTER_T3_FEATURE_IDS = new Set(["agent.deepThinking", "agent.cavemanMode"]);
+const RETIRED_BETTER_T3_FEATURE_IDS = new Set([
+  "agent.deepThinking",
+  "agent.cavemanMode",
+  "knowledge.projectIndexing",
+  "knowledge.projectIndexingMaster",
+  "knowledge.projectIndexingDefaultModel",
+  "knowledge.projectIndexingDecisionModel",
+  "knowledge.projectIndexingReview",
+  "knowledge.progress",
+  "knowledge.rebuild",
+  "knowledge.pause",
+  "knowledge.clear",
+]);
 
 export function omitRetiredBetterT3Flags(
   flags: Readonly<Record<string, boolean>>,

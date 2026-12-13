@@ -2,7 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 import { MicrophonePicker } from "./MicrophonePicker";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 
@@ -156,4 +156,54 @@ it("only opens a permission stream on request and releases it after discovering 
   expect(stop).toHaveBeenCalledOnce();
   await screen.getByRole("combobox", { name: "Microphone" }).click();
   await expect.element(page.getByRole("option", { name: "Studio" })).toBeVisible();
+});
+
+it("recognizes an existing macOS grant even if the browser hides device IDs", async () => {
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    checkSystemPermission: async (pane: string) => pane === "microphone",
+  });
+  const stop = vi.fn();
+  const track = { label: "Desk mic", getSettings: () => ({ deviceId: "desk" }), stop };
+  using _list = vi.spyOn(navigator.mediaDevices, "enumerateDevices").mockResolvedValue([]);
+  using capture = vi.spyOn(navigator.mediaDevices, "getUserMedia").mockResolvedValue({
+    getAudioTracks: () => [track],
+    getTracks: () => [track],
+  } as unknown as MediaStream);
+  await using screen = await render(<MicrophonePicker assemblyAi />);
+  const detect = screen.getByRole("button", { name: "Detect microphones" });
+  await expect.element(detect).toBeVisible();
+  expect(screen.getByText("Allow microphone access").query()).toBeNull();
+  expect(capture).not.toHaveBeenCalled();
+  await detect.click();
+  expect(stop).toHaveBeenCalledOnce();
+  await screen.getByRole("combobox", { name: "Microphone" }).click();
+  await expect.element(page.getByRole("option", { name: "Desk mic" })).toBeVisible();
+});
+
+it("opens macOS microphone settings after denial and refreshes on return", async () => {
+  const openSystemSettings = vi.fn(async () => true);
+  using _bridge = stubGlobal("desktopBridge", {
+    getClientPlatform: () => "darwin",
+    checkSystemPermission: async () => false,
+    openSystemSettings,
+  });
+  using enumeration = vi.spyOn(navigator.mediaDevices, "enumerateDevices").mockResolvedValue([]);
+  using capture = vi
+    .spyOn(navigator.mediaDevices, "getUserMedia")
+    .mockRejectedValue(new DOMException("Denied", "NotAllowedError"));
+  await using screen = await render(<MicrophonePicker assemblyAi />);
+  await screen.getByRole("button", { name: "Allow microphone access" }).click();
+  await screen.getByRole("button", { name: "Open microphone settings" }).click();
+  expect(openSystemSettings).toHaveBeenCalledWith("microphone");
+  enumeration.mockResolvedValue([
+    { kind: "audioinput", deviceId: "studio", label: "Studio" } as MediaDeviceInfo,
+  ]);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect
+    .element(screen.getByRole("button", { name: "Open microphone settings" }))
+    .not.toBeInTheDocument();
+  expect(capture).toHaveBeenCalledOnce();
 });

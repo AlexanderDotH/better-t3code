@@ -61,6 +61,24 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("lets readers ask project knowledge but only operators change its notes", () => {
+    for (const method of [
+      WS_METHODS.projectKnowledgeFind,
+      WS_METHODS.projectKnowledgePlace,
+      WS_METHODS.projectKnowledgeMap,
+      WS_METHODS.projectKnowledgeGraph,
+      WS_METHODS.projectKnowledgeNotes,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationReadScope);
+    }
+    for (const method of [
+      WS_METHODS.projectKnowledgeSaveNote,
+      WS_METHODS.projectKnowledgeDeleteNote,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
+  });
+
   it("lets only a session that operates threads approve sending a feedback report", () => {
     // Guest links have no RPC session, and read-only sessions lack this scope.
     expect(requiredScopeForRpcMethod(WS_METHODS.agentFeedbackAnswerRequest)).toBe(

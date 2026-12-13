@@ -2,7 +2,7 @@ import { compactThread } from "./orchestration-v2/BetterT3Runtime.ts";
 import { McpConfigurationReconciler } from "./mcp/McpConfigurationReconciler.ts";
 import { AiEndpointDiscovery } from "./provider/discovery/AiEndpointDiscovery.ts";
 import { subscribeCodexAuthCallback } from "./provider/CodexAuthCallback.ts";
-import { makeForkRpcHandlers } from "./projectIndexing/integration/ForkRpcHandlers.ts";
+import { SubagentResourceGovernor } from "./resourceProtection/SubagentResourceGovernor.ts";
 import * as ProjectSpeechProfiles from "./speech/ProjectSpeechProfiles.ts";
 import * as ProjectTextTransforms from "./speech/ProjectTextTransforms.ts";
 import { AssemblyAiDictation } from "./speech/AssemblyAiDictation.ts";
@@ -19,6 +19,10 @@ import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as OnePasswordVault from "./secrets/OnePasswordVault.ts";
 import * as AssemblyAiStreamingSessions from "./speech/AssemblyAiStreamingSessions.ts";
 import * as ProjectMemoryStore from "./projectMemory/ProjectMemoryStore.ts";
+import {
+  ProjectKnowledge,
+  type ProjectKnowledgeWorkspace,
+} from "./projectKnowledge/ProjectKnowledge.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as GitWorkbenchService from "./git-workbench/GitWorkbenchService.ts";
 import {
@@ -27,6 +31,9 @@ import {
   ProviderAuthOperationError,
   ProjectMemoryError,
   type ProjectMemoryOperation,
+  ProjectKnowledgeError,
+  type ProjectKnowledgeScope,
+  resolveBetterT3FeatureFlag,
   type GitWorkbenchOperationEvent,
   type GitWorkbenchServiceError,
   type TerminalEvent,
@@ -1268,9 +1275,8 @@ const TOOL_WS_RPC_PREFIXES = [
   "mcp",
   "skills",
   "extensions",
-  "projectIndex",
   "projectMemory",
-  "knowledgeGraph",
+  "projectKnowledge",
 ] as const;
 type ToolWsRpc = Extract<
   ServerWsRpc,
@@ -2769,6 +2775,42 @@ export const layerWsRpc = (
           actor: "root" as const,
         };
       });
+      const projectKnowledge = yield* ProjectKnowledge;
+      // The search root is the thread's worktree; notes always live with the project's root.
+      const resolveProjectKnowledgeWorkspace = Effect.fn("ws.resolveProjectKnowledgeWorkspace")(
+        function* (scope: ProjectKnowledgeScope) {
+          const unavailable = () => new ProjectKnowledgeError({ reason: "workspace_unavailable" });
+          const settings = yield* serverSettings.getSettings.pipe(Effect.mapError(unavailable));
+          if (!resolveBetterT3FeatureFlag(settings.betterT3Environment, "knowledge.graph")) {
+            return yield* new ProjectKnowledgeError({
+              reason: "disabled",
+              detail: "Project knowledge is switched off on this environment.",
+            });
+          }
+          const memory = yield* resolveProjectMemoryScope(scope.projectId, "read").pipe(
+            Effect.mapError(unavailable),
+          );
+          if (scope.threadId === undefined) {
+            return {
+              workspaceRoot: memory.workspaceRoot,
+              memory,
+            } satisfies ProjectKnowledgeWorkspace;
+          }
+          const { thread } = yield* threadManagement
+            .getThreadRecords(scope.threadId, [])
+            .pipe(Effect.mapError(unavailable));
+          if (thread.projectId !== scope.projectId) {
+            return yield* new ProjectKnowledgeError({
+              reason: "workspace_unavailable",
+              detail: "The thread belongs to another project.",
+            });
+          }
+          return {
+            workspaceRoot: thread.worktreePath ?? memory.workspaceRoot,
+            memory: { ...memory, threadId: thread.id },
+          } satisfies ProjectKnowledgeWorkspace;
+        },
+      );
       const aiEndpointDiscovery = yield* AiEndpointDiscovery;
       const projectMemory = yield* ProjectMemoryStore.ProjectMemoryStore;
       const projectSpeechProfiles = yield* ProjectSpeechProfiles.make;
@@ -2802,7 +2844,7 @@ export const layerWsRpc = (
             ),
           ),
         );
-      const forkHandlers = yield* makeForkRpcHandlers();
+      const resourceProtection = yield* SubagentResourceGovernor;
 
       const handlers = ServerWsRpcGroup.of({
         [WS_METHODS.serverDiscoverAiEndpoints]: (input) => aiEndpointDiscovery.discover(input),
@@ -2984,6 +3026,32 @@ export const layerWsRpc = (
           resolveProjectMemoryScope(input.projectId, "document-clear").pipe(
             Effect.flatMap((scope) => projectMemory.clearDocument(scope, input)),
           ),
+        [WS_METHODS.projectKnowledgeFind]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.find(workspace, input)),
+          ),
+        [WS_METHODS.projectKnowledgePlace]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.place(workspace, input)),
+          ),
+        [WS_METHODS.projectKnowledgeMap]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.map(workspace, input)),
+          ),
+        [WS_METHODS.projectKnowledgeGraph]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.graph(workspace, input)),
+          ),
+        [WS_METHODS.projectKnowledgeNotes]: ({ scope }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(Effect.flatMap(projectKnowledge.notes)),
+        [WS_METHODS.projectKnowledgeSaveNote]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.saveNote(workspace, input)),
+          ),
+        [WS_METHODS.projectKnowledgeDeleteNote]: ({ scope, ...input }) =>
+          resolveProjectKnowledgeWorkspace(scope).pipe(
+            Effect.flatMap((workspace) => projectKnowledge.deleteNote(workspace, input)),
+          ),
         [WS_METHODS.skillsList]: (input) => skillEngine.list(input),
         [WS_METHODS.extensionCatalogSearch]: (input) =>
           searchExtensionCatalog(input).pipe(Effect.provide(FetchHttpClient.layer)),
@@ -3039,25 +3107,6 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.mcpRuntimeServerDetails]: (input) => mcpRuntimeRegistry.getServerDetails(input),
         [WS_METHODS.mcpRuntimeAction]: (input) => mcpRuntimeRegistry.runAction(input),
-        [WS_METHODS.projectIndexGetSettings]: forkHandlers[WS_METHODS.projectIndexGetSettings],
-        [WS_METHODS.projectIndexGetStatus]: forkHandlers[WS_METHODS.projectIndexGetStatus],
-        [WS_METHODS.projectIndexUpdateSettings]:
-          forkHandlers[WS_METHODS.projectIndexUpdateSettings],
-        [WS_METHODS.projectIndexStart]: forkHandlers[WS_METHODS.projectIndexStart],
-        [WS_METHODS.projectIndexControl]: forkHandlers[WS_METHODS.projectIndexControl],
-        [WS_METHODS.projectIndexCheckModel]: forkHandlers[WS_METHODS.projectIndexCheckModel],
-        [WS_METHODS.projectIndexReview]: forkHandlers[WS_METHODS.projectIndexReview],
-        [WS_METHODS.projectIndexQuery]: forkHandlers[WS_METHODS.projectIndexQuery],
-        [WS_METHODS.projectIndexSubscribe]: forkHandlers[WS_METHODS.projectIndexSubscribe],
-        [WS_METHODS.projectIndexSubscribeActivity]:
-          forkHandlers[WS_METHODS.projectIndexSubscribeActivity],
-        [WS_METHODS.knowledgeGraphQuery]: forkHandlers[WS_METHODS.knowledgeGraphQuery],
-        [WS_METHODS.knowledgeGraphNodeContent]: forkHandlers[WS_METHODS.knowledgeGraphNodeContent],
-        [WS_METHODS.knowledgeGraphRebuild]: forkHandlers[WS_METHODS.knowledgeGraphRebuild],
-        [WS_METHODS.knowledgeGraphCancel]: forkHandlers[WS_METHODS.knowledgeGraphCancel],
-        [WS_METHODS.knowledgeGraphPause]: forkHandlers[WS_METHODS.knowledgeGraphPause],
-        [WS_METHODS.knowledgeGraphClear]: forkHandlers[WS_METHODS.knowledgeGraphClear],
-        [WS_METHODS.knowledgeGraphSubscribe]: forkHandlers[WS_METHODS.knowledgeGraphSubscribe],
         [WS_METHODS.pullRequestsCheckLog]: (input) => pullRequests.checkLog(input),
         [WS_METHODS.gitSubscribeWorkbench]: (input) => gitWorkbench.subscribe(input),
         [WS_METHODS.gitRefreshWorkbench]: (input) => gitWorkbench.snapshot(input),
@@ -3168,8 +3217,12 @@ export const layerWsRpc = (
         [WS_METHODS.vaultReveal]: (input) => onePasswordVault.reveal(input),
         [WS_METHODS.vaultReload]: (_input) => onePasswordVault.reload,
         [WS_METHODS.previewPickElementAt]: (input) => serverBrowser.pickElementAt(input),
-        [WS_METHODS.subscribeResourceProtection]:
-          forkHandlers[WS_METHODS.subscribeResourceProtection],
+        [WS_METHODS.subscribeResourceProtection]: () =>
+          Stream.unwrap(
+            Effect.map(resourceProtection.subscribe, ({ latest, changes }) =>
+              Stream.concat(Stream.make(latest), changes),
+            ),
+          ),
         [WS_METHODS.issuesList]: (input) => issues.list(input),
         [WS_METHODS.issuesDetail]: (input) => issues.detail(input),
         [WS_METHODS.issuesComments]: (input) => issues.comments(input),

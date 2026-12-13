@@ -20,7 +20,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { openSettings } from "../settings/settings-navigation";
 import { useSettingsEnvironmentFilter } from "../settings/settings-environment-filter";
 import type { GroupedThreadListGroup } from "./homeThreadList";
-import { ProjectIndexingIndicator } from "./ProjectIndexingIndicator";
 
 const DOT_COLORS = {
   attention: "bg-warning",
@@ -150,7 +149,6 @@ function ProjectFolderHeader(props: {
               {group.hiddenThreadCount}
             </AppText>
           ) : null}
-          <ProjectIndexingIndicator projects={group.projects} />
         </Pressable>
       </Menu>
       <Menu actions={menu} onPressAction={onMenuAction}>

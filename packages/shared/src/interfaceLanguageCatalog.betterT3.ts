@@ -10,7 +10,6 @@ import {
   type InterfaceMessageTemplate,
   type LocalizedInterfaceCatalog,
 } from "./interfaceLanguageCatalog.types.ts";
-import { projectIndexingFeatureCopy } from "./interfaceLanguageCatalog.projectIndexing.ts";
 
 const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   "settings.betterT3.title": ["Better T3", "Better T3", "Better T3"],
@@ -174,19 +173,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Transfert des transcriptions",
   ],
   "settings.betterT3.subgroup.knowledge-graph": [
-    "Knowledge Graph",
-    "Knowledge Graph",
-    "Graphe de connaissances",
-  ],
-  "settings.betterT3.subgroup.project-indexing": [
-    "Project indexing",
-    "Projektindexierung",
-    "Indexation des projets",
-  ],
-  "settings.betterT3.subgroup.indexing-models": [
-    "Indexing models",
-    "Indexierungsmodelle",
-    "Modèles d’indexation",
+    "Project knowledge",
+    "Projektwissen",
+    "Connaissance du projet",
   ],
   "settings.betterT3.subgroup.resources": [
     "Resource control",
@@ -259,9 +248,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Dictée, traduction et nettoyage des transcriptions.",
   ],
   "settings.betterT3.category.knowledge.description": [
-    "Knowledge graph and project indexing.",
-    "Wissensgraph und Projektindexierung.",
-    "Graphe de connaissances et indexation des projets.",
+    "Project knowledge and notes.",
+    "Projektwissen und Notizen.",
+    "Connaissance du projet et notes.",
   ],
   "settings.betterT3.category.system.description": [
     "Resource limits, diagnostics and connection health.",
@@ -483,31 +472,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Example: German dictation",
     "Beispiel: deutsches Diktat",
     "Exemple : dictée en allemand",
-  ],
-  "settings.betterT3.preview.examples.index.title": [
-    "How project context reaches the chat",
-    "So gelangt Projektkontext in den Chat",
-    "Du projet au contexte de discussion",
-  ],
-  "settings.betterT3.preview.examples.index.files": [
-    "Project files",
-    "Projektdateien",
-    "Fichiers du projet",
-  ],
-  "settings.betterT3.preview.examples.index.facts": [
-    "Project Index",
-    "Projektindex",
-    "Index du projet",
-  ],
-  "settings.betterT3.preview.examples.index.context": [
-    "Relevant context",
-    "Relevanter Kontext",
-    "Contexte pertinent",
-  ],
-  "settings.betterT3.preview.examples.index.description": [
-    "The index finds project facts that help with the current request.",
-    "Der Index findet Projektwissen, das zur aktuellen Anfrage passt.",
-    "L’index retrouve les informations utiles à la demande en cours.",
   ],
   "settings.betterT3.preview.examples.sidebar.title": [
     "Sidebar preview",
@@ -737,11 +701,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "{{status}} · {{supported}}/{{total}} unterstützt",
     "{{status}} · {{supported}}/{{total}} pris en charge",
   ],
-  "settings.betterT3.status.knowledgeProgress": [
-    "{{processed}}/{{total}} files · {{queued}} semantic queued",
-    "{{processed}}/{{total}} Dateien · {{queued}} semantisch vorgemerkt",
-    "{{processed}}/{{total}} fichiers · {{queued}} sémantiques en attente",
-  ],
   "settings.betterT3.providers.additionalHeading": [
     "Additional Better T3 providers",
     "Zusätzliche Better-T3-Provider",
@@ -763,11 +722,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Same as implementation",
     "Wie bei der Umsetzung",
     "Même modèle que pour l’implémentation",
-  ],
-  "settings.betterT3.value.projectIndexDecisionOff": [
-    "Off: always use found context",
-    "Aus – gefundenen Kontext immer verwenden",
-    "Désactivé : toujours utiliser le contexte trouvé",
   ],
   "chat.model.decision.native": ["Native decision", "Native Entscheidung", "Décision native"],
   "chat.model.decision.prompted": ["Prompted", "Prompt-basiert", "Guidé par prompt"],
@@ -1156,35 +1110,7 @@ const featureLabels = {
     "Portabilité des transcriptions",
   ],
   "voice.credentials": ["Voice credentials", "Sprachzugangsdaten", "Identifiants vocaux"],
-  "knowledge.graph": ["Knowledge Graph", "Wissensgraph", "Graphe de connaissances"],
-  "knowledge.projectIndexingMaster":
-    projectIndexingFeatureCopy["knowledge.projectIndexingMaster"].label,
-  "knowledge.projectIndexingDefaultModel":
-    projectIndexingFeatureCopy["knowledge.projectIndexingDefaultModel"].label,
-  "knowledge.projectIndexingDecisionModel": [
-    "Project Index context decision model",
-    "Entscheidungsmodell für Project-Index-Kontext",
-    "Modèle de décision du contexte Project Index",
-  ],
-  "knowledge.projectIndexing": projectIndexingFeatureCopy["knowledge.projectIndexing"].label,
-  "knowledge.projectIndexingReview":
-    projectIndexingFeatureCopy["knowledge.projectIndexingReview"].label,
-  "knowledge.progress": [
-    "Indexing progress",
-    "Indexierungsfortschritt",
-    "Progression de l’indexation",
-  ],
-  "knowledge.rebuild": [
-    "Rebuild Knowledge Graph",
-    "Wissensgraph neu aufbauen",
-    "Reconstruire le graphe de connaissances",
-  ],
-  "knowledge.pause": ["Pause indexing", "Indexierung pausieren", "Suspendre l’indexation"],
-  "knowledge.clear": [
-    "Clear Knowledge Graph",
-    "Wissensgraph leeren",
-    "Effacer le graphe de connaissances",
-  ],
+  "knowledge.graph": ["Project knowledge", "Projektwissen", "Connaissance du projet"],
   "resource.adaptiveAdmission": [
     "Adaptive admission",
     "Adaptive Zulassung",
@@ -1271,18 +1197,11 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Wird von Better T3 Code verwendet. Ein normales Modell wählt relevante Inhalte aus und fasst sie zusammen. Optional übernimmt ein Decision Model die Auswahl; ein normales Modell fasst weiterhin zusammen. Automatisch bevorzugt Luna, danach das Textgenerierungsmodell. Gesprächsinhalte gehen an die gewählten Provider.",
     "Utilisé par Better T3 Code. Un modèle classique sélectionne le contenu utile et le résume. Un Decision Model peut assurer la sélection ; un modèle classique produit toujours le résumé. Automatique privilégie Luna, puis le modèle de génération de texte. Le contenu est envoyé aux fournisseurs choisis.",
   ],
-  "knowledge.projectIndexingMaster":
-    projectIndexingFeatureCopy["knowledge.projectIndexingMaster"].description,
-  "knowledge.projectIndexingDefaultModel":
-    projectIndexingFeatureCopy["knowledge.projectIndexingDefaultModel"].description,
-  "knowledge.projectIndexingDecisionModel": [
-    "After local retrieval, decide whether to include the found Project Index context. The current prompt and retrieved context are sent to the selected provider. Off always includes found context.",
-    "Entscheidet nach der lokalen Suche, ob der gefundene Project-Index-Kontext verwendet wird. Der aktuelle Prompt und der gefundene Kontext werden an den ausgewählten Provider gesendet. Aus verwendet gefundenen Kontext immer.",
-    "Après la recherche locale, décide d’inclure ou non le contexte Project Index trouvé. Le prompt actuel et le contexte trouvé sont envoyés au fournisseur sélectionné. Désactivé inclut toujours le contexte trouvé.",
+  "knowledge.graph": [
+    "Shows you and your agents where things are handled and where new code belongs, with notes on how the project is laid out.",
+    "Zeigt dir und deinen Agenten, wo etwas umgesetzt ist und wohin neuer Code gehört, mit Notizen zum Aufbau des Projekts.",
+    "Montre, à vous comme à vos agents, où chaque chose est traitée et où placer le nouveau code, avec des notes sur l’organisation du projet.",
   ],
-  "knowledge.projectIndexing": projectIndexingFeatureCopy["knowledge.projectIndexing"].description,
-  "knowledge.projectIndexingReview":
-    projectIndexingFeatureCopy["knowledge.projectIndexingReview"].description,
   "integration.suppressErrorsAndWarnings": [
     "Hide error and warning messages, including provider status banners and slow-request notices. Provider and connection state remain unchanged.",
     "Blendet Fehler- und Warnmeldungen aus, einschließlich Provider-Status-Bannern und Hinweisen auf langsame Anfragen. Provider- und Verbindungsstatus bleiben unverändert.",

@@ -225,15 +225,13 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   /** Provider-native historical chat discovery, import, and resume linkage.
       Missing on older servers, so clients hide harness sync controls. */
   harnessChatSyncVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned continuous project Knowledge Graph queries and mutation controls. */
-  knowledgeGraphVersion: Schema.optionalKey(PositiveInt),
   /** Saved agent apps (`agentApps.*`). Missing on older servers, so clients hide them.
       Version 4 adds stored records. Version 3 adds background jobs, pins and favorites.
       Version 2 adds large-file upload and download, ranged text reads, `saveAs`, and agents;
       on version 1 clients upload only through `agentApps.uploadFile` and hide the rest. */
   agentAppsVersion: Schema.optionalKey(PositiveInt),
-  projectIndexingVersion: Schema.optionalKey(PositiveInt),
-  projectIndexingDefaultsVersion: Schema.optionalKey(PositiveInt),
+  /** Project knowledge (`projectKnowledge.*`) and the `project_knowledge` MCP tool. */
+  projectKnowledgeVersion: Schema.optionalKey(PositiveInt),
   decisionModelsVersion: Schema.optionalKey(PositiveInt),
   contextCompactionVersion: Schema.optionalKey(PositiveInt),
   /** Versioned adaptive admission and provider-process suspension policies.

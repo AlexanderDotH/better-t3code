@@ -2,9 +2,6 @@ import { it } from "@effect/vitest";
 import { expect, describe } from "vite-plus/test";
 import {
   EventId,
-  EMPTY_PROJECT_INDEX_COVERAGE,
-  ProjectId,
-  type ProjectIndexStatusV1,
   MessageId,
   ProviderInstanceId,
   RuntimeSessionId,
@@ -35,7 +32,6 @@ import {
 import type { ContextSummaryInput } from "../textGeneration/ContextSummaryGeneration.ts";
 import type { DecisionGenerationRequest } from "../decisionGeneration/DecisionGenerationProvider.ts";
 import { boundDecisionState } from "../decisionGeneration/DecisionGeneration.ts";
-import { captureProjectReferences, projectReferenceIds } from "./ProjectCheckpointReferences.ts";
 
 const threadId = ThreadId.make("context-thread");
 const selection = { instanceId: ProviderInstanceId.make("codex"), model: "test-luna" };
@@ -159,123 +155,6 @@ function harness(input?: {
 }
 
 describe("background context compaction", () => {
-  it.effect(
-    "persists only current project references and skips unavailable or disabled indexing",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const h = harness();
-          const projectId = ProjectId.make("app");
-          const scope = {
-            projectId,
-            workspaceFingerprint: "worktree-a",
-            scopeId: "scope-a",
-            threadId,
-          };
-          const status: ProjectIndexStatusV1 = {
-            version: 1,
-            revision: 3,
-            state: "idle",
-            scope,
-            job: null,
-            updatedAt: now,
-            settings: {
-              enabled: true,
-              modelSelection: null,
-              reviewEnabled: false,
-              autoRefresh: true,
-            },
-            coverage: EMPTY_PROJECT_INDEX_COVERAGE,
-            gaps: [],
-          };
-          h.setSource({ ...h.source(), projectId });
-          const capture = captureProjectReferences(
-            {
-              query: ({ operation }) =>
-                Effect.succeed({
-                  version: 1,
-                  scope,
-                  revision: 3,
-                  operation,
-                  summary: "",
-                  entities: [],
-                  callsites: [],
-                  modules: [],
-                  behaviors: [],
-                  flows: [],
-                  rules: [],
-                  evidence: [],
-                  gaps: [],
-                  coverage: EMPTY_PROJECT_INDEX_COVERAGE,
-                  estimatedTokens: 0,
-                  truncated: false,
-                  nextCursor: null,
-                  intelligence: {
-                    mode: "full",
-                    revision: 3,
-                    truncated: false,
-                    gaps: [],
-                    edges: [],
-                    nodes: [
-                      {
-                        id: operation,
-                        kind: "file",
-                        label: "private source",
-                        freshness: "current",
-                        confidence: 1,
-                        provenance: "static",
-                      },
-                      {
-                        id: "old",
-                        kind: "file",
-                        label: "old",
-                        freshness: "stale",
-                        confidence: 1,
-                        provenance: "static",
-                      },
-                    ],
-                  },
-                }),
-            },
-            { getStatus: () => Effect.succeed(status) },
-          );
-          const engine = yield* makeContextCompactionEngine({
-            ...h.dependencies,
-            captureReferences: capture,
-          });
-          yield* engine.observe(threadId, { usedTokens: 700, maxTokens: 1000 });
-          yield* engine.drain;
-          const saved = h.published[0]?.checkpoint.projectReferences;
-          expect(saved).toEqual({
-            projectId,
-            workspaceFingerprint: "worktree-a",
-            revision: 3,
-            ids: ["task", "changes"],
-          });
-          expect(projectReferenceIds({ ...status, revision: 4 }, saved)).toEqual([
-            "task",
-            "changes",
-          ]);
-          expect(
-            projectReferenceIds(
-              { ...status, scope: { ...scope, workspaceFingerprint: "worktree-b" } },
-              saved,
-            ),
-          ).toBeUndefined();
-          expect(
-            projectReferenceIds(
-              { ...status, settings: { ...status.settings, compactionReferences: false } },
-              saved,
-            ),
-          ).toBeUndefined();
-          const unavailable = captureProjectReferences(
-            { query: () => Effect.die("unavailable") },
-            { getStatus: () => Effect.succeed(status) },
-          );
-          expect(yield* unavailable(h.source(), "continue")).toBeUndefined();
-        }),
-      ),
-  );
   it.effect("leaves context to Codex and resumes Better T3 checkpoints after switching back", () =>
     Effect.scoped(
       Effect.gen(function* () {

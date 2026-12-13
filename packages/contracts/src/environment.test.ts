@@ -119,34 +119,18 @@ describe("ExecutionEnvironmentCapabilities", () => {
     ).toThrow();
   });
 
-  it("keeps Knowledge Graph optional and versioned under mixed clients", () => {
-    const legacy = decodeCapabilities({ repositoryIdentity: true });
-    const current = decodeCapabilities({
+  it("keeps project knowledge optional and ignores the capabilities of removed index features", () => {
+    const legacy = decodeCapabilities({
       repositoryIdentity: true,
-      knowledgeGraphVersion: 1,
+      knowledgeGraphVersion: 3,
+      projectIndexingVersion: 4,
     });
-
-    expect(legacy.knowledgeGraphVersion).toBeUndefined();
-    expect(current.knowledgeGraphVersion).toBe(1);
-    expect(() =>
-      decodeCapabilities({ repositoryIdentity: true, knowledgeGraphVersion: 0 }),
-    ).toThrow();
-  });
-
-  it("distinguishes project indexing from optional environment defaults support", () => {
-    const legacy = decodeCapabilities({ repositoryIdentity: true, projectIndexingVersion: 1 });
-    expect(legacy.projectIndexingVersion).toBe(1);
-    expect(legacy.projectIndexingDefaultsVersion).toBeUndefined();
+    expect(legacy.projectKnowledgeVersion).toBeUndefined();
+    expect(legacy).not.toHaveProperty("knowledgeGraphVersion");
     expect(
-      decodeCapabilities({
-        repositoryIdentity: true,
-        projectIndexingVersion: 1,
-        projectIndexingDefaultsVersion: 1,
-      }).projectIndexingDefaultsVersion,
+      decodeCapabilities({ repositoryIdentity: true, projectKnowledgeVersion: 1 })
+        .projectKnowledgeVersion,
     ).toBe(1);
-    expect(() =>
-      decodeCapabilities({ repositoryIdentity: true, projectIndexingDefaultsVersion: 0 }),
-    ).toThrow();
   });
 
   it("keeps decision models unavailable until a server advertises the versioned contract", () => {

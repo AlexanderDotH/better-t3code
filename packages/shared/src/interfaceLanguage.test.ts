@@ -21,18 +21,6 @@ const crossSurfaceKeys = [
   "browser.device.responsive",
   "settings.betterT3.section.agent-workflows",
   "settings.betterT3.providers.additionalHeading",
-  "knowledgeGraph.search.placeholder",
-  "knowledgeGraph.noResults",
-  "knowledgeGraph.empty.extracting",
-  "knowledgeGraph.empty.persisting",
-  "knowledgeGraph.empty.error",
-  "knowledgeGraph.clearConfirm.description",
-  "knowledgeGraph.nodeKind.architecture",
-  "knowledgeGraph.edgeKind.co-changes-with",
-  "knowledgeGraph.status.rate-limited",
-  "knowledgeGraph.indexedFileCount",
-  "knowledgeGraph.nodeCount",
-  "knowledgeGraph.accessibility.relationship",
   "common.rebuild",
   "betterT3.agent.autoReasoningModel.label",
   "betterT3.agent.autoReasoningModel.description",
@@ -165,9 +153,6 @@ const mobileSettingsKeys = [
   "mobile.settings.projects.settings.checkpoints",
   "mobile.settings.projects.settings.defaultModel",
   "mobile.settings.projects.settings.unavailable",
-  "mobile.settings.projects.settings.graphRequiresUpdate",
-  "mobile.settings.projects.settings.graphExplore",
-  "mobile.settings.projects.settings.graphEnable",
   "mobile.settings.projects.settings.empty",
   "mobile.settings.betterT3.updateFailedTitle",
   "mobile.settings.betterT3.updateFailedDescription",
@@ -386,10 +371,10 @@ describe("interface language", () => {
       const german = createInterfaceTranslator({ language: "de", locale: "de-DE" });
       const french = createInterfaceTranslator({ language: "fr", locale: "fr-FR" });
 
-      expect(german.message("knowledgeGraph.resultCount", { count: 1 })).toBe("1 Ergebnis");
-      expect(german.message("knowledgeGraph.resultCount", { count: 0 })).toBe("0 Ergebnisse");
-      expect(french.message("knowledgeGraph.resultCount", { count: 0 })).toBe("0 résultat");
-      expect(french.message("knowledgeGraph.resultCount", { count: 2 })).toBe("2 résultats");
+      expect(german.message("chat.stash.fileCount", { count: 1 })).toBe("1 Datei");
+      expect(german.message("chat.stash.fileCount", { count: 0 })).toBe("0 Dateien");
+      expect(french.message("chat.stash.fileCount", { count: 0 })).toBe("0 fichier");
+      expect(french.message("chat.stash.fileCount", { count: 2 })).toBe("2 fichiers");
       expect(german.list(["Alpha", "Beta"])).toBe("Alpha, Beta");
     } finally {
       vi.unstubAllGlobals();
@@ -400,11 +385,10 @@ describe("interface language", () => {
     const swissGerman = createInterfaceTranslator({ language: "de", locale: "de-CH" });
     const french = createInterfaceTranslator({ language: "fr", locale: "fr-FR" });
 
-    expect(swissGerman.message("knowledgeGraph.resultCount", { count: 1 })).toBe("1 Ergebnis");
-    expect(swissGerman.message("knowledgeGraph.resultCount", { count: 2 })).toBe("2 Ergebnisse");
-    expect(french.message("knowledgeGraph.resultCount", { count: 2 })).toBe("2 résultats");
-    expect(french.message("knowledgeGraph.indexedFileCount", { count: 2 })).toContain("2");
-    expect(swissGerman.message("knowledgeGraph.nodeCount", { count: 2 })).toContain("2");
+    expect(swissGerman.message("chat.stash.fileCount", { count: 1 })).toBe("1 Datei");
+    expect(swissGerman.message("chat.stash.fileCount", { count: 2 })).toBe("2 Dateien");
+    expect(french.message("chat.stash.fileCount", { count: 2 })).toBe("2 fichiers");
+    expect(french.message("chat.changedFiles.count", { count: 2 })).toBe("2 fichiers modifiés");
     expect(swissGerman.number(12_345.5)).toBe(new Intl.NumberFormat("de-CH").format(12_345.5));
     expect(french.list(["Alpha", "Beta"])).toBe(
       new Intl.ListFormat("fr-FR", { style: "long", type: "conjunction" }).format([
@@ -418,16 +402,9 @@ describe("interface language", () => {
     );
   });
 
-  it("localizes Knowledge Graph provenance and confidence formatting", () => {
+  it("formats percentages with the resolved locale", () => {
     const german = createInterfaceTranslator({ language: "de", locale: "de-DE" });
-    const french = createInterfaceTranslator({ language: "fr", locale: "fr-FR" });
 
-    expect(german.message("knowledgeGraph.provenance.deterministic" as InterfaceMessageKey)).toBe(
-      "Deterministisch",
-    );
-    expect(french.message("knowledgeGraph.provenance.semantic" as InterfaceMessageKey)).toBe(
-      "Sémantique",
-    );
     expect(german.number(0.875, { style: "percent", maximumFractionDigits: 0 })).toBe(
       new Intl.NumberFormat("de-DE", { style: "percent", maximumFractionDigits: 0 }).format(0.875),
     );
@@ -435,12 +412,12 @@ describe("interface language", () => {
 
   it("keeps interpolated user and repository content byte-for-byte while pseudo-localizing copy", () => {
     const repositoryValue = "src/Überblick.ts: prompt {{do not translate}}";
-    const translated = pseudoLocalizeInterfaceMessage("knowledgeGraph.sourceSummary", {
-      source: repositoryValue,
+    const translated = pseudoLocalizeInterfaceMessage("chat.timeline.downloadFile", {
+      name: repositoryValue,
     });
 
     expect(translated).toContain(repositoryValue);
-    expect(translated).not.toBe(`Source: ${repositoryValue}`);
+    expect(translated).not.toBe(`Download ${repositoryValue}`);
     expect(pseudoLocalizeInterfaceMessage("chat.empty.startConversation")).toMatch(/^⟦.+⟧$/);
   });
 });

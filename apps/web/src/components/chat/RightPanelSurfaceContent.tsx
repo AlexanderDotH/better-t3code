@@ -5,9 +5,7 @@ import { AgentsPanel } from "../AgentsPanel";
 import { deriveAgentPanelModel } from "./agentPanelModel";
 import { searchableSetting } from "../settings/settingsSearch";
 import { useProject } from "../../state/entities";
-import { useEnvironment } from "../../state/environments";
-import { KnowledgeGraphPanelController } from "../knowledge-graph/KnowledgeGraphPanelController";
-import { bindProjectIndexApi } from "../../state/projectIndexing";
+import { ProjectKnowledgePanel } from "../project-knowledge/ProjectKnowledgePanel";
 import { useGT } from "gt-react";
 import type {
   EditorId,
@@ -88,8 +86,7 @@ interface RightPanelFileProps {
 }
 
 export function RightPanelSurfaceContent(props: {
-  readonly onAddGraphContext?: ((value: string) => void) | undefined;
-  readonly onOpenProjectIndexingSettings?: (() => void) | undefined;
+  readonly onAddProjectKnowledgeContext?: ((value: string) => void) | undefined;
   readonly surface: RightPanelSurface | null;
   readonly activeSurfaceId: string | null;
   readonly threadRef: ScopedThreadRef;
@@ -121,10 +118,9 @@ export function RightPanelSurfaceContent(props: {
       return <AgentsSurface threadRef={threadRef} />;
     case "knowledge-graph":
       return (
-        <KnowledgeGraphSurface
+        <ProjectKnowledgeSurface
           threadRef={threadRef}
-          onOpenSettings={props.onOpenProjectIndexingSettings}
-          onAddContext={props.onAddGraphContext}
+          onAddContext={props.onAddProjectKnowledgeContext}
         />
       );
     case "vault":
@@ -391,43 +387,35 @@ function VaultSurface({ environmentId }: { environmentId: EnvironmentId }) {
   );
 }
 
-function KnowledgeGraphSurface({
+function ProjectKnowledgeSurface({
   threadRef,
   onAddContext,
-  onOpenSettings,
 }: {
   threadRef: ScopedThreadRef;
-  onOpenSettings?: (() => void) | undefined;
   onAddContext?: ((value: string) => void) | undefined;
 }) {
+  const navigate = useNavigate();
   const thread = useThreadProjection(threadRef);
   const projectId = thread?.projection.thread.projectId;
   const project = useProject(
     projectId ? { environmentId: threadRef.environmentId, projectId } : null,
   );
-  const environment = useEnvironment(threadRef.environmentId);
   if (!project) return null;
   return (
-    <KnowledgeGraphPanelController
-      currentTask={thread?.projection.messages.findLast((row) => row.role === "user")?.text ?? ""}
-      onAddContext={onAddContext}
+    <ProjectKnowledgePanel
+      key={`${threadRef.environmentId}:${project.id}:${threadRef.threadId}`}
       environmentId={threadRef.environmentId}
       projectId={project.id}
       threadId={threadRef.threadId}
-      {...(environment?.serverConfig?.environment.capabilities.knowledgeGraphVersion === undefined
-        ? {}
-        : {
-            knowledgeGraphVersion:
-              environment.serverConfig.environment.capabilities.knowledgeGraphVersion,
-          })}
-      {...(environment?.serverConfig?.environment.capabilities.projectIndexingVersion === undefined
-        ? {}
-        : {
-            projectIndexingVersion:
-              environment.serverConfig.environment.capabilities.projectIndexingVersion,
-          })}
-      projectIndexingApi={bindProjectIndexApi(threadRef.environmentId)}
-      {...(onOpenSettings ? { onOpenProjectIndexingSettings: onOpenSettings } : {})}
+      onAddContext={onAddContext}
+      onOpenSettings={() =>
+        void navigate({
+          to: "/settings/better-t3",
+          search: { environment: threadRef.environmentId },
+          hash: "knowledge.graph",
+          hashScrollIntoView: false,
+        })
+      }
       onOpenSource={(path, line) =>
         useRightPanelStore.getState().openFile(threadRef, path, line ?? undefined)
       }

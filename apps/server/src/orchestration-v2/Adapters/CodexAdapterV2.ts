@@ -1822,8 +1822,7 @@ function codexStdioMcpServerNames(mcpServers: unknown): ReadonlyArray<string> {
 
 // Read-only workspace tools a Fetch worker may call; the worker prompt names these.
 export const CODEX_FETCH_WORKER_T3_TOOLS = [
-  "project_context",
-  "knowledge_graph_query",
+  "project_knowledge",
   "workspace_find",
   "workspace_read",
   "workspace_context",

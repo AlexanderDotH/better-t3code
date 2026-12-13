@@ -25,7 +25,6 @@ export interface CodexT3ToolAvailability {
   readonly coordination: boolean;
   readonly threadContext: boolean;
   readonly projectMemory: boolean;
-  readonly knowledgeGraph: boolean;
   readonly deepPlan?: DeepPlanInstructionContext;
 }
 

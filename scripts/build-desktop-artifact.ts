@@ -7,11 +7,6 @@ import * as NodeModule from "node:module";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
 import sharp from "sharp";
-import {
-  ProjectIndexerStagingError,
-  pruneProjectIndexerRuntimeAssets,
-  stageProjectIndexerDeclarations,
-} from "./build-project-indexers.ts";
 
 import {
   createPackageWithOptions,
@@ -1007,8 +1002,6 @@ export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 export const DESKTOP_FILE_EXCLUSIONS = [
   "!**/.t3",
   "!**/.t3/**/*",
-  "!apps/desktop/prod-resources/project-indexer-declarations",
-  "!apps/desktop/prod-resources/project-indexer-declarations/**/*",
   // Cursor walks from argv[1] to platform assets; helpers and native addons need real paths outside ASAR.
   "!**/node_modules/@cursor/sdk-*/**/*",
   "!apps/desktop/prod-resources/cursor-sdk",
@@ -1056,24 +1049,7 @@ export const WINDOWS_SERVER_ASAR_RESOURCE = "server.asar";
 // Native modules and executables need real paths, so place them in ASAR's .unpacked sibling.
 export const WINDOWS_NATIVE_ASAR_UNPACK_GLOB =
   "{**/*.node,**/*.dll,**/*.exe,**/*.so,**/*.so.*,**/*.dylib}";
-export const PROJECT_INDEXER_ASAR_UNPACK_GLOBS = [
-  "**/apps/server/dist/**/*.mjs",
-  "**/apps/server/dist/project-indexer/**",
-  "**/node_modules/@typescript/**",
-  "**/node_modules/web-tree-sitter/**",
-  "**/node_modules/tree-sitter-wasms/**",
-] as const;
-// Electron's node_modules filter strips declaration files even from unpacked
-// packages. Both TypeScript runtimes read their standard libraries from disk.
-export const PROJECT_INDEXER_DECLARATION_RESOURCES = [
-  {
-    from: "apps/desktop/prod-resources/project-indexer-declarations",
-    to: "app.asar.unpacked/node_modules/@typescript",
-    filter: ["**/*.d.ts"],
-  },
-] as const;
 export const WINDOWS_SERVER_ASAR_UNPACK_GLOBS = [
-  ...PROJECT_INDEXER_ASAR_UNPACK_GLOBS,
   "**/resource-monitor/**/t3-resource-monitor",
   "**/*.dll",
   "**/*.exe",
@@ -2978,7 +2954,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(platform === "win" ? [] : PROJECT_INDEXER_DECLARATION_RESOURCES),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
@@ -3026,7 +3001,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSCameraUsageDescription:
           "T3 Code lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
-          "T3 Code lets commands run by terminals and coding agents use the microphone.",
+          "T3 Code uses the microphone for voice input. Commands run by terminals and coding agents can also use it.",
         NSAppleEventsUsageDescription:
           "T3 Code lets commands run by terminals and coding agents control other apps.",
         NSSpeechRecognitionUsageDescription:
@@ -3345,15 +3320,6 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
 
-  yield* Effect.tryPromise({
-    try: () => pruneProjectIndexerRuntimeAssets(serverStageDir),
-    catch: (cause) =>
-      new ProjectIndexerStagingError({
-        stageRoot: serverStageDir,
-        operation: "prune runtime assets",
-        cause,
-      }),
-  });
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
   yield* packWindowsServerAsar({
@@ -4283,30 +4249,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   );
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
-  if (options.platform !== "win") {
-    yield* Effect.tryPromise({
-      try: () => pruneProjectIndexerRuntimeAssets(stageAppDir),
-      catch: (cause) =>
-        new ProjectIndexerStagingError({
-          stageRoot: stageAppDir,
-          operation: "prune runtime assets",
-          cause,
-        }),
-    });
-    yield* Effect.tryPromise({
-      try: () =>
-        stageProjectIndexerDeclarations(
-          stageAppDir,
-          path.join(stageAppDir, "apps/desktop/prod-resources/project-indexer-declarations"),
-        ),
-      catch: (cause) =>
-        new ProjectIndexerStagingError({
-          stageRoot: stageAppDir,
-          operation: "stage declarations",
-          cause,
-        }),
-    });
-  }
 
   if (options.platform === "win" && windowsServerAsarPath) {
     yield* stageWindowsServerSidecar({

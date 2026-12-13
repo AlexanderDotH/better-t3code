@@ -175,35 +175,6 @@ export default mergeConfig(
           ),
         },
       },
-      {
-        entry: {
-          "project-indexer-typescript-compatible":
-            "src/projectIndexing/extraction/typescriptCompatibleWorker.ts",
-        },
-        outDir: "dist",
-        clean: false,
-        sourcemap: true,
-        deps: {
-          alwaysBundle: shouldBundleCliDependency,
-          neverBundle: isExternalCliDependency,
-          onlyBundle: false as const,
-        },
-      },
-      {
-        // CLI archives copy this worker alone, so it must not import shared build chunks.
-        entry: {
-          "knowledge-graph-extraction-worker":
-            "src/knowledge-graph/extraction/KnowledgeGraphExtractionWorker.ts",
-        },
-        outDir: "dist",
-        clean: false,
-        sourcemap: true,
-        deps: {
-          alwaysBundle: shouldBundleCliDependency,
-          neverBundle: isExternalCliDependency,
-          onlyBundle: false as const,
-        },
-      },
     ],
     test: {
       // Parallel sqlite/git/worktree/orchestration tests introduce load-sensitive flakes.

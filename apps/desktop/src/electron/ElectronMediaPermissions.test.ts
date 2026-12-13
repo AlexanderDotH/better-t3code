@@ -4,11 +4,13 @@ import { beforeEach, vi } from "vite-plus/test";
 
 const {
   askForMediaAccessMock,
+  getMediaAccessStatusMock,
   focusedWebContents,
   setPermissionCheckHandlerMock,
   setPermissionRequestHandlerMock,
 } = vi.hoisted(() => ({
   askForMediaAccessMock: vi.fn(() => Promise.resolve(true)),
+  getMediaAccessStatusMock: vi.fn(() => "not-determined"),
   focusedWebContents: {},
   setPermissionCheckHandlerMock: vi.fn(),
   setPermissionRequestHandlerMock: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock("electron", () => ({
   },
   systemPreferences: {
     askForMediaAccess: askForMediaAccessMock,
+    getMediaAccessStatus: getMediaAccessStatusMock,
   },
 }));
 
@@ -34,6 +37,7 @@ import * as ElectronMediaPermissions from "./ElectronMediaPermissions.ts";
 describe("ElectronMediaPermissions", () => {
   beforeEach(() => {
     askForMediaAccessMock.mockClear();
+    getMediaAccessStatusMock.mockReturnValue("not-determined");
     setPermissionCheckHandlerMock.mockClear();
     setPermissionRequestHandlerMock.mockClear();
   });
@@ -102,6 +106,44 @@ describe("ElectronMediaPermissions", () => {
       assert.strictEqual(setPermissionCheckHandlerMock.mock.calls.at(-1)?.[0], null);
       assert.strictEqual(setPermissionRequestHandlerMock.mock.calls.at(-1)?.[0], null);
     }).pipe(Effect.provide(ElectronMediaPermissions.layer)),
+  );
+
+  it.effect("reports an existing macOS grant to the app only and never prompts on checks", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        yield* (yield* ElectronMediaPermissions.ElectronMediaPermissions).configure({
+          applicationUrl: "t3code://app/",
+          platform: "darwin",
+        });
+        const check = setPermissionCheckHandlerMock.mock.calls[0]![0];
+        const request = setPermissionRequestHandlerMock.mock.calls[0]![0];
+        const origin = "t3code://app";
+        const details = {
+          isMainFrame: true,
+          mediaType: "audio",
+          requestingUrl: origin + "/settings/better-t3",
+        };
+        assert.isFalse(check(focusedWebContents, "media", origin, details));
+        getMediaAccessStatusMock.mockReturnValue("granted");
+        assert.isTrue(check(focusedWebContents, "media", origin, details));
+        assert.isFalse(check({}, "media", origin, details));
+        assert.isFalse(check(focusedWebContents, "media", "https://example.com", details));
+        assert.isFalse(
+          check(focusedWebContents, "media", origin, { ...details, isMainFrame: false }),
+        );
+        assert.isFalse(
+          check(focusedWebContents, "media", origin, { ...details, mediaType: "video" }),
+        );
+        const callback = vi.fn();
+        for (const status of ["granted", "denied", "restricted"]) {
+          getMediaAccessStatusMock.mockReturnValue(status);
+          request(focusedWebContents, "media", callback, { ...details, mediaTypes: ["audio"] });
+          assert.equal(check(focusedWebContents, "media", origin, details), status === "granted");
+        }
+        assert.deepEqual(callback.mock.calls, [[true], [false], [false]]);
+        assert.equal(askForMediaAccessMock.mock.calls.length, 0);
+      }),
+    ).pipe(Effect.provide(ElectronMediaPermissions.layer)),
   );
 
   it.effect("rejects capture requests from non-app content without prompting macOS", () =>

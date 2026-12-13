@@ -115,6 +115,11 @@ export class WorkspaceEntries extends Context.Service<
     readonly searchContents: (
       input: ProjectSearchContentsInput,
     ) => Effect.Effect<ProjectSearchContentsResult, WorkspaceEntriesError>;
+    /** Records a search another service ran on this root's index, so `refresh` keeps that index. */
+    readonly markSearched: (
+      cwd: string,
+      variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
+    ) => Effect.Effect<void>;
     readonly refresh: (cwd: string, mode?: "passive") => Effect.Effect<void>;
   }
 >()("t3/workspace/WorkspaceEntries") {}
@@ -774,11 +779,22 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  const markSearchedElsewhere: WorkspaceEntries["Service"]["markSearched"] = Effect.fn(
+    "WorkspaceEntries.markSearched",
+  )(function* (cwd, variant) {
+    const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(Effect.orElseSucceed(() => cwd));
+    markSearched(
+      WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant),
+      yield* Clock.currentTimeMillis,
+    );
+  });
+
   return WorkspaceEntries.of({
     browse,
     invalidate,
     list,
     listIgnoredFiles,
+    markSearched: markSearchedElsewhere,
     refresh,
     search,
     searchContents,

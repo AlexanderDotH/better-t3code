@@ -4,7 +4,6 @@ import {
   missingWorkspaceMessage,
 } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
-import { deliveredProjectReferences } from "../contextCompaction/ProjectCheckpointReferences.ts";
 import { isAutoReasoningEnabled, modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -1205,14 +1204,7 @@ export const layer: Layer.Layer<
               Effect.flatMap((project) =>
                 turnPromptContext.prepare({
                   thread: turnThread,
-                  projectReferences: deliveredProjectReferences(
-                    turnThread.contextCompaction?.state === "applied"
-                      ? turnThread.contextCompaction.checkpoint
-                      : undefined,
-                    handoffs,
-                  ),
                   workspaceRoot: project?.workspaceRoot,
-                  cwd: resolvedPolicy.success.cwd,
                   modelSelection: effectiveModelSelection,
                   text: projectedText,
                   attachmentCount: providerMessage.attachments.length,

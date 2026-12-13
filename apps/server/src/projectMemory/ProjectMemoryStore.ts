@@ -730,6 +730,9 @@ export const make = Effect.fn("make")(function* (options: ProjectMemoryStoreOpti
             verified: request.verified,
             sourceThreadId: scope.threadId,
             ...(checkpointRef === undefined ? {} : { checkpointRef }),
+            ...(request.paths === undefined || request.paths.length === 0
+              ? {}
+              : { paths: request.paths }),
           };
           const updated = upsertProjectMemoryEntry(initialized.entries, entry);
           yield* writeEntries(resolved, updated.entries, "save");

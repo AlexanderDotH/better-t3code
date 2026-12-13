@@ -82,6 +82,9 @@ import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestr
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
+import { ProjectKnowledgeToolkit } from "../../apps/server/src/mcp/toolkits/project-knowledge/tools.ts";
+import { projectKnowledgeAgentHint } from "../../apps/server/src/projectKnowledge/ProjectKnowledgeAgentHint.ts";
+import { ProjectMemoryToolkit } from "../../apps/server/src/mcp/toolkits/project-memory/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
@@ -413,6 +416,18 @@ export const McpToolUseCase = Schema.Struct({
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
     ),
+    /**
+     * Project knowledge is on: T3 puts its hint ahead of the thread's first prompt. `notes` are
+     * the notes saved so far; `canSaveNotes: false` is a project whose memory refuses agent writes.
+     */
+    projectKnowledge: Schema.optional(
+      Schema.Struct({
+        notes: Schema.optional(
+          Schema.Array(Schema.Struct({ key: Schema.String, paths: Schema.Array(Schema.String) })),
+        ),
+        canSaveNotes: Schema.optional(Schema.Boolean),
+      }),
+    ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
@@ -551,6 +566,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   VaultToolkit,
   WorkspaceToolkit,
   WorkspaceEditToolkit,
+  ProjectKnowledgeToolkit,
+  ProjectMemoryToolkit,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -1377,8 +1394,17 @@ export const buildMessages = (sample: Sample) => {
   const prompt =
     sideChatContext === undefined ? enhanced : withInlineContext(sideChatContext, enhanced);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
+  const knowledge = testCase.setup.projectKnowledge;
+  // T3 sends the hint to a root agent, with a conversation's first prompt only.
+  const rootPrompt =
+    knowledge === undefined || priorTurns.length > 0
+      ? prompt
+      : `${projectKnowledgeAgentHint({
+          notes: knowledge.notes ?? [],
+          canSaveNotes: knowledge.canSaveNotes ?? true,
+        })}\n\n${prompt}`;
   if (testCase.prompt !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+    push("user", text(role === "delegated-child" ? childPrompt() : rootPrompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));

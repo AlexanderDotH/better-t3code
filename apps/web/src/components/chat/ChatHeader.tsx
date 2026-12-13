@@ -2,7 +2,6 @@ import type { ThreadTokenUsage } from "@t3tools/client-runtime/thread-token-usag
 import { ChatExtensions } from "../extensions/ChatExtensions";
 import { HeaderWorkingStatus } from "./ComposerActivityStatus";
 import { ChatTranscriptCopyButton } from "./ChatTranscriptCopyButton";
-import { ProjectIndexActivitySummary } from "../project-indexing/ProjectIndexActivitySummary";
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
@@ -67,7 +66,6 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
-  projectIndexAvailable?: boolean;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -99,7 +97,6 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
-  projectIndexAvailable = false,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -468,16 +465,6 @@ export const ChatHeader = memo(function ChatHeader({
         {isServerThread && onExtensionTerminal && (
           <ChatExtensions thread={activeThreadRef} onTerminal={onExtensionTerminal} />
         )}
-        {isServerThread && projectIndexAvailable && activeProject ? (
-          <ProjectIndexActivitySummary
-            current={{
-              environmentId: activeThreadEnvironmentId,
-              projectId: activeProject.id,
-              threadId: activeThreadId,
-            }}
-            projectLabel={activeProject.title}
-          />
-        ) : null}
         {isServerThread && supportsTranscriptExport ? (
           <ChatTranscriptCopyButton
             key={`${activeThreadEnvironmentId}:${activeThreadId}`}

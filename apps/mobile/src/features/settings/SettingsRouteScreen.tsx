@@ -329,11 +329,6 @@ function useSettingsIndexSections(): SettingsListSection[] {
             : {}),
         }),
         page(
-          "SettingsProjectIndexing",
-          "folder",
-          translator.message("settings.betterT3.subgroup.project-indexing"),
-        ),
-        page(
           "SettingsProjects",
           "text.bubble",
           translator.message("settings.application.title.importChats"),

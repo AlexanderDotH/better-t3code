@@ -27,11 +27,9 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@toon-format/toon": "4.1.1",
     "@types/plist": "catalog:",
     "@types/pngjs": "6.0.5",
     "esbuild": "0.28.2",
-    "gpt-tokenizer": "4.0.0",
     "jszip": "3.10.1",
     "typescript": "catalog:",
     "typescript-legacy": "npm:typescript@~6.0.3",

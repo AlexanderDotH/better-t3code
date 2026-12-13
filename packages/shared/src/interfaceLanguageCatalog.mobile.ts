@@ -1,6 +1,6 @@
 import { defineLocalizedInterfaceCatalog } from "./interfaceLanguageCatalog.types.ts";
 
-/** Mobile-only copy lives here. Shared settings and Knowledge Graph copy stay in their domain catalogs. */
+/** Mobile-only copy lives here. Shared settings copy stays in its domain catalogs. */
 export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
   "mobile.navigation.chats": ["Chats", "Chats", "Discussions"],
   "mobile.navigation.pulls": ["Pulls", "PRs", "PR"],
@@ -439,21 +439,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Unavailable",
     "Nicht verfügbar",
     "Indisponible",
-  ],
-  "mobile.settings.projects.settings.graphRequiresUpdate": [
-    "Requires an updated server",
-    "Erfordert einen aktualisierten Server",
-    "Nécessite un serveur mis à jour",
-  ],
-  "mobile.settings.projects.settings.graphExplore": [
-    "Explore graph",
-    "Graph erkunden",
-    "Explorer le graphe",
-  ],
-  "mobile.settings.projects.settings.graphEnable": [
-    "Enable in Better T3 settings",
-    "In den Better-T3-Einstellungen aktivieren",
-    "Activer dans les réglages Better T3",
   ],
   "mobile.settings.projects.settings.empty": [
     "No projects are available in this environment.",

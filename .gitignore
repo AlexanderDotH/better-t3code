@@ -43,8 +43,6 @@ scripts/.e2e/
 apps/web/public/visualizations/
 apps/mobile/assets/visualizations/
 native/**/target/
-native/project-indexer-dotnet/bin/
-native/project-indexer-dotnet/obj/
 node_modules/
 .alchemy/
 *.log

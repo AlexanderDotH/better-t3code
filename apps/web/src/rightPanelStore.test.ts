@@ -943,7 +943,7 @@ describe("persisted fork panel compatibility", () => {
   });
 });
 
-describe("knowledge graph surface", () => {
+describe("project knowledge surface", () => {
   it("opens independently per thread, survives restart normalization and can close and reopen", () => {
     const store = useRightPanelStore.getState();
     store.open(refA, "knowledge-graph");

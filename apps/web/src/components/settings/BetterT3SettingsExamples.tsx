@@ -224,35 +224,6 @@ export function BetterT3FeatureExample(props: {
   }
 }
 
-export function ProjectIndexingPreview({ translate }: { translate: Translate }) {
-  const steps = [
-    "settings.betterT3.preview.examples.index.files",
-    "settings.betterT3.preview.examples.index.facts",
-    "settings.betterT3.preview.examples.index.context",
-  ] as const;
-  return (
-    <figure className="mb-3 rounded-lg bg-muted/40 p-3">
-      <figcaption className="mb-3 flex items-center justify-between gap-2 text-xs font-medium">
-        <span>{translate("settings.betterT3.preview.examples.index.title")}</span>
-        <span className="font-normal text-muted-foreground">
-          {translate("settings.betterT3.preview.example")}
-        </span>
-      </figcaption>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        {steps.map((step, index) => (
-          <div className="flex items-center gap-2" key={step}>
-            {index > 0 ? <ArrowRightIcon className="size-4 text-muted-foreground" /> : null}
-            <span className="rounded-md bg-background/70 px-3 py-2 text-xs">{translate(step)}</span>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-xs text-muted-foreground">
-        {translate("settings.betterT3.preview.examples.index.description")}
-      </p>
-    </figure>
-  );
-}
-
 export function SidebarSettingsPreview(props: {
   previewCount: number;
   projectOrder: SidebarProjectSortOrder;

@@ -40,7 +40,6 @@ import {
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
   DEFAULT_SERVER_SETTINGS,
-  resolveBetterT3FeatureFlag,
   EnvironmentId,
   isProviderNativeSubagentThread,
   MessageId,
@@ -110,7 +109,7 @@ import { GitOverviewSheet } from "./git/GitOverviewSheet";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSelectedThreadGitActions } from "../../state/use-selected-thread-git-actions";
 import { useSelectedThreadGitState } from "../../state/use-selected-thread-git-state";
-import { mobileKnowledgeGraphThreadEntryTarget } from "../knowledge-graph/mobile-knowledge-graph";
+import { projectKnowledgeThreadEntry } from "../project-knowledge/projectKnowledge.logic";
 import { useSelectedThreadRequests } from "../../state/use-selected-thread-requests";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
@@ -928,18 +927,13 @@ function ThreadRouteContent(
   }, [previewTarget]);
   const routeEnvironmentRuntime = useRemoteEnvironmentRuntime(environmentId);
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
-  const knowledgeGraphTarget =
+  const projectKnowledgeTarget =
     selectedThread && serverConfig
-      ? mobileKnowledgeGraphThreadEntryTarget({
-          knowledgeGraphVersion: serverConfig.environment.capabilities.knowledgeGraphVersion,
-          projectIndexingVersion: serverConfig.environment.capabilities.projectIndexingVersion,
-          enabled: resolveBetterT3FeatureFlag(
-            serverConfig.settings.betterT3Environment,
-            "knowledge.graph",
-          ),
-          environmentId: selectedThread.environmentId,
-          projectId: selectedThread.projectId,
-          threadId: selectedThread.id,
+      ? projectKnowledgeThreadEntry({
+          config: serverConfig,
+          environmentId: String(selectedThread.environmentId),
+          projectId: String(selectedThread.projectId),
+          threadId: String(selectedThread.id),
         })
       : null;
   const routeConnectionState =
@@ -1547,10 +1541,12 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
-              onOpenKnowledgeGraph={
-                knowledgeGraphTarget
+              onOpenProjectKnowledge={
+                projectKnowledgeTarget
                   ? () =>
-                      navigation.dispatch(StackActions.push("KnowledgeGraph", knowledgeGraphTarget))
+                      navigation.dispatch(
+                        StackActions.push("ProjectKnowledge", projectKnowledgeTarget),
+                      )
                   : undefined
               }
               onReturnToThread={props.onReturnToThread}

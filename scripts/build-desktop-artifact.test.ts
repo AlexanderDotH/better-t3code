@@ -645,10 +645,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         ]);
 
         assert.equal(result.packagedAppDir, fixture.packagedAppDir);
-        assert.deepStrictEqual(result.unpackedFiles, [
-          "apps/server/dist/bin.mjs",
-          "node_modules/native/addon.node",
-        ]);
+        assert.deepStrictEqual(result.unpackedFiles, ["node_modules/native/addon.node"]);
         assert.isBelow(result.fileCount, WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT);
         assert.deepStrictEqual(secondAsar, firstAsar);
       }),
@@ -761,7 +758,6 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.instanceOf(error, WindowsPackagedPayloadValidationError);
         assert.equal(error.reason, "unpacked-native-missing");
         assert.deepStrictEqual(error.missingFiles, [
-          "server.asar.unpacked/apps/server/dist/bin.mjs",
           "server.asar.unpacked/node_modules/native/addon.node",
         ]);
       }),

@@ -89,20 +89,13 @@ guidance changes on the next turn. Turning it back on also renders diagrams in o
 
 ## Decision models
 
-Environments that support decision models show a dedicated model selector for Auto Reasoning and,
-when Project Index is available, under **Settings → Better T3 → Knowledge Automation**. These
-selectors include both ordinary text models and provider-native decision models. Native decision
+Environments that support decision models show a dedicated model selector for Auto Reasoning. This
+selector includes both ordinary text models and provider-native decision models. Native decision
 models do not appear in normal agent or text-generation model lists.
 
 Auto Reasoning considers the combined work in a turn, including investigation and verification.
 If automatic selection fails, it uses at least medium reasoning when the model supports it.
 Choose a reasoning level manually when you want a fixed effort.
-
-The Project Index decision is off by default. When enabled, T3 first retrieves local indexed
-context and then asks the selected model whether that candidate is useful for the current prompt.
-The prompt and retrieved candidate are sent to that model's provider. A failed decision keeps the
-context, so enabling the experiment cannot remove context merely because the provider is
-unavailable. The thread activity shows whether context was used, skipped, or retained by fallback.
 
 ## Thinking traces
 

@@ -89,7 +89,7 @@ import {
   type BetterT3VisualChoiceValue,
 } from "./BetterT3SettingsPreview";
 import { buildBetterT3SettingsPreviewModel } from "./BetterT3SettingsPreview.logic";
-import { ProjectIndexingPreview, SidebarSettingsPreview } from "./BetterT3SettingsExamples";
+import { SidebarSettingsPreview } from "./BetterT3SettingsExamples";
 import { animationSettingExamples } from "./AnimationSettingExamples";
 import { CardSwitchStyleExample } from "./CardSwitchStyleExample";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
@@ -101,7 +101,6 @@ import { HiddenProjectsSettings, HiddenThreadsSettings } from "./HiddenProjectsS
 import { TranscriptPortabilityControl } from "./TranscriptPortabilitySettings";
 import { UsagePacingSettings } from "./UsagePacingSettings";
 import { VoiceInputSettings } from "./VoiceInputSettings";
-import { ProjectIndexingGlobalSettings } from "../project-indexing/ProjectIndexingGlobalSettings";
 import { searchableSetting } from "./settingsSearch";
 import { ChatWidthPreview } from "./ChatWidthPreview";
 import { ContextWindowMeterChoice } from "./ContextWindowMeterPreview";
@@ -129,7 +128,6 @@ export interface BetterT3SettingsPanelViewProps {
   readonly sidebarNavigationSettings?: ReactNode;
   readonly hiddenSidebarSettings?: ReactNode;
   readonly voiceSettings?: ReactNode;
-  readonly projectIndexingSettings?: ReactNode;
   readonly onePasswordSettings?: ReactNode;
   readonly visualSettings?: ReactNode;
   readonly featureVisuals?: Partial<Record<BetterT3FeatureId, ReactNode>>;
@@ -447,12 +445,7 @@ function visibleBetterT3Features(props: BetterT3SettingsPanelViewProps) {
       props.consumedFeatureIds?.includes(id)
     )
       return false;
-    if (props.voiceSettings && id === "voice.credentials") return false;
-    return !(
-      props.projectIndexingSettings &&
-      id.startsWith("knowledge.projectIndexing") &&
-      id !== "knowledge.projectIndexingDecisionModel"
-    );
+    return !(props.voiceSettings && id === "voice.credentials");
   });
 }
 function renderBetterT3FeatureRow(
@@ -519,8 +512,7 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
           visibleFeatures.some((feature) => subgroup.featureIds.includes(feature.descriptor.id)),
       ) ||
       (category.id === "usage" && props.usagePacingControl) ||
-      (category.id === "voice" && props.voiceSettings) ||
-      (category.id === "knowledge" && props.projectIndexingSettings),
+      (category.id === "voice" && props.voiceSettings),
   );
   const shownGroups = props.activeCategory
     ? groups.filter((group) => group.id === props.activeCategory)
@@ -562,9 +554,7 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
             ? props.usagePacingControl
             : group.id === "voice"
               ? props.voiceSettings
-              : group.id === "knowledge"
-                ? props.projectIndexingSettings
-                : null;
+              : null;
         if (subgroups.length === 0 && !specialized) return null;
         return (
           <SettingsSearchTarget
@@ -1077,7 +1067,6 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
         }
       : null,
     project: null,
-    knowledgeGraphStatus: null,
   });
   const preparedStatusControls = (() => {
     const controls: Partial<Record<BetterT3FeatureId, ReactNode>> = {};
@@ -1177,7 +1166,6 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
         "voice.assemblyAi",
         "voice.outputLanguage",
         "voice.transcriptPortability",
-        "knowledge.projectIndexingDecisionModel",
       ]}
       featureChoices={featureChoices}
       featureVisuals={{
@@ -1225,13 +1213,6 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
         <OnePasswordVaultSettings
           key={props.environment.environmentId}
           environmentId={props.environment.environmentId}
-        />
-      }
-      projectIndexingSettings={
-        <ProjectIndexingGlobalSettings
-          environmentId={props.environment.environmentId}
-          decisionModelSettings={featureRow("knowledge.projectIndexingDecisionModel")}
-          preview={<ProjectIndexingPreview translate={translate} />}
         />
       }
       voiceSettings={

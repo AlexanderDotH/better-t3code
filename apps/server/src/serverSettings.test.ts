@@ -3248,32 +3248,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("defaults, persists, and clears the Project Index decision model", () =>
+  it.effect("reads a settings file that still carries removed project index settings", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const serverConfig = yield* ServerConfig.ServerConfig;
       const fileSystem = yield* FileSystem.FileSystem;
-      const initial = yield* serverSettings.getSettings;
-      const selection = createModelSelection(
-        ProviderInstanceId.make("openrouter_work"),
-        "labs/system-one",
+      const selection = { instanceId: "codex", model: "gpt-5.4" };
+      yield* fileSystem.writeFileString(
+        serverConfig.settingsPath,
+        JSON.stringify({
+          defaultRuntimeMode: "approval-required",
+          projectIndexingEnabled: true,
+          projectIndexingDefaultModelSelection: selection,
+          projectIndexingDecisionModelSelection: selection,
+          knowledgeGraphModelSelection: selection,
+          betterT3Environment: {
+            version: 1,
+            initialization: "clean-install",
+            flags: { "knowledge.graph": false, "knowledge.projectIndexingMaster": true },
+          },
+        }),
       );
 
-      assert.equal(initial.projectIndexingDecisionModelSelection, null);
+      const settings = yield* serverSettings.getSettings;
 
-      const saved = yield* serverSettings.updateSettings({
-        projectIndexingDecisionModelSelection: selection,
-      });
-      assert.deepEqual(saved.projectIndexingDecisionModelSelection, selection);
-      const savedRaw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      assert.deepEqual(JSON.parse(savedRaw).projectIndexingDecisionModelSelection, selection);
-
-      const reset = yield* serverSettings.updateSettings({
-        projectIndexingDecisionModelSelection: null,
-      });
-      assert.equal(reset.projectIndexingDecisionModelSelection, null);
-      const resetRaw = yield* fileSystem.readFileString(serverConfig.settingsPath);
-      assert.equal(JSON.parse(resetRaw).projectIndexingDecisionModelSelection, undefined);
+      assert.equal(settings.defaultRuntimeMode, "approval-required");
+      assert.notProperty(settings, "projectIndexingEnabled");
+      assert.notProperty(settings, "projectIndexingDecisionModelSelection");
+      assert.deepEqual(settings.betterT3Environment.flags, { "knowledge.graph": false });
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

@@ -54,7 +54,6 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { SettingsGroup } from "./SettingsGroup";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
-import { ProjectIndexingProjectSettings } from "../project-indexing/ProjectIndexingSettingsSection";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
@@ -782,16 +781,11 @@ function ProjectDetail({
             />
           </SettingsGroup>
           {group.memberProjects.map((member) => (
-            <div className="space-y-6" key={member.physicalProjectKey}>
-              <ProjectMemorySettingsController
-                project={member}
-                readOnly={!editableIds.has(member.environmentId)}
-              />
-              <ProjectIndexingProjectSettings
-                environmentId={member.environmentId}
-                projectId={member.id}
-              />
-            </div>
+            <ProjectMemorySettingsController
+              key={member.physicalProjectKey}
+              project={member}
+              readOnly={!editableIds.has(member.environmentId)}
+            />
           ))}
         </section>
         <SettingsSection title={gt`Danger`}>

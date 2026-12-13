@@ -143,7 +143,7 @@ describe("buildBetterT3ControlStates", () => {
       betterT3Environment: { version: 1, flags: { "chat.visualizations": true } },
     });
   });
-  it("keeps Knowledge Graph actions on their owning page", () => {
+  it("offers Project knowledge as one switch without the removed index actions", () => {
     const legacy = buildBetterT3ControlStates({
       registry: BETTER_T3_FEATURE_REGISTRY,
       device: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
@@ -156,7 +156,7 @@ describe("buildBetterT3ControlStates", () => {
       device: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       environment: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       surface: "web",
-      capabilities: { knowledgeGraphVersion: 2 },
+      capabilities: { projectKnowledgeVersion: 1 },
     });
 
     expect(legacy).toHaveLength(BETTER_T3_FEATURE_REGISTRY.length);

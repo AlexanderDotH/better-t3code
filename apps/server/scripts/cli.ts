@@ -88,25 +88,6 @@ const buildCmd = Command.make(
         }),
       );
 
-      yield* runCommand(
-        ChildProcess.make(
-          process.execPath,
-          [
-            path.join(repoRoot, "scripts/build-project-indexers.ts"),
-            "--repo-root",
-            repoRoot,
-            "--server-dist",
-            path.join(serverDir, "dist"),
-          ],
-          {
-            cwd: repoRoot,
-            stdout: config.verbose ? "inherit" : "ignore",
-            stderr: "inherit",
-            shell: false,
-          },
-        ),
-      );
-
       const webDist = path.join(repoRoot, "apps/web/dist");
       const clientTarget = path.join(serverDir, "dist/client");
 

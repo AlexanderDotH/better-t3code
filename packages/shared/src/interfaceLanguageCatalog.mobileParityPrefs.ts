@@ -215,11 +215,6 @@ export const mobileParityPrefsInterfaceCatalog = defineLocalizedInterfaceCatalog
     "„Bitte behebe den Fehler.“ → “Please fix the bug.”",
     "« Please fix the bug. »",
   ],
-  "mobile.prefs.indexExplanation": [
-    "Project files → searchable index → relevant context for the agent.",
-    "Projektdateien → durchsuchbarer Index → passender Kontext für den Agenten.",
-    "Fichiers du projet → index consultable → contexte pertinent pour l’agent.",
-  ],
   "mobile.prefs.plan": ["Plan", "Planen", "Planifier"],
   "mobile.prefs.build": ["Build", "Umsetzen", "Réaliser"],
   "mobile.prefs.planDescription": [

@@ -67,10 +67,8 @@ import { WorkspaceToolkit } from "./toolkits/workspace/tools.ts";
 import { WorkspaceToolkitHandlersLive } from "./toolkits/workspace/handlers.ts";
 import { WorkspaceEditToolkit } from "./toolkits/workspace/tools.ts";
 import { WorkspaceEditToolkitHandlersLive } from "./toolkits/workspace/handlers.ts";
-import { ProjectContextToolkit } from "./toolkits/project-context/tools.ts";
-import { ProjectContextToolkitHandlersLive } from "./toolkits/project-context/handlers.ts";
-import { KnowledgeGraphToolkit } from "./toolkits/knowledge-graph/tools.ts";
-import { KnowledgeGraphToolkitHandlersLive } from "./toolkits/knowledge-graph/handlers.ts";
+import { ProjectKnowledgeToolkit } from "./toolkits/project-knowledge/tools.ts";
+import { ProjectKnowledgeToolkitHandlersLive } from "./toolkits/project-knowledge/handlers.ts";
 import { ThreadContextToolkit } from "./toolkits/thread-context/tools.ts";
 import { ThreadContextToolkitHandlersLive } from "./toolkits/thread-context/handlers.ts";
 import { ProjectMemoryToolkit } from "./toolkits/project-memory/tools.ts";
@@ -382,6 +380,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
         settings.betterT3Environment,
         "agent.projectCoordination",
       ),
+      projectKnowledgeEnabled: resolveBetterT3FeatureFlag(
+        settings.betterT3Environment,
+        "knowledge.graph",
+      ),
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
@@ -390,6 +392,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       threadGroups: false,
       generalSubagentsEnabled: false,
       projectCoordinationEnabled: false,
+      projectKnowledgeEnabled: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -1748,8 +1751,7 @@ export const layerTools = Layer.mergeAll(
   toolkitRegistration(CoordinationToolkit, CoordinationToolkitHandlersLive),
   toolkitRegistration(ProjectMemoryToolkit, ProjectMemoryToolkitHandlersLive),
   toolkitRegistration(ThreadContextToolkit, ThreadContextToolkitHandlersLive),
-  toolkitRegistration(KnowledgeGraphToolkit, KnowledgeGraphToolkitHandlersLive),
-  toolkitRegistration(ProjectContextToolkit, ProjectContextToolkitHandlersLive),
+  toolkitRegistration(ProjectKnowledgeToolkit, ProjectKnowledgeToolkitHandlersLive),
   toolkitRegistration(WorkspaceEditToolkit, WorkspaceEditToolkitHandlersLive),
   toolkitRegistration(WorkspaceToolkit, WorkspaceToolkitHandlersLive),
   layerPreviewToolkit,

@@ -2,6 +2,7 @@ import { observeResize } from "~/lib/observeResize";
 const COMPOSER_SURFACES =
   "[data-chat-composer-floating-bubble-host], [data-composer-banner-surface]";
 
+const scheduleMeasurements = new WeakMap<HTMLElement, () => void>();
 const pinnedOcclusions = new WeakMap<HTMLElement, { height: number }>();
 
 /** Keep intermediate widget positions from changing the destination during a resize. */
@@ -9,7 +10,10 @@ export function pinComposerOcclusion(overlay: HTMLElement, height: number) {
   const pin = { height };
   pinnedOcclusions.set(overlay, pin);
   return () => {
-    if (pinnedOcclusions.get(overlay) === pin) pinnedOcclusions.delete(overlay);
+    if (pinnedOcclusions.get(overlay) !== pin) return;
+    pinnedOcclusions.delete(overlay);
+    // A banner could have changed size or been dismissed while measurements were pinned.
+    scheduleMeasurements.get(overlay)?.();
   };
 }
 
@@ -56,11 +60,13 @@ export function observeComposerOcclusion(overlay: HTMLElement, onChange: () => v
     attributes: true,
     attributeFilter: ["aria-hidden", "inert", "data-hide-empty"],
   });
+  scheduleMeasurements.set(overlay, scheduleChange);
   overlay.addEventListener("transitionend", scheduleChange);
   overlay.addEventListener("animationend", scheduleChange);
   observeSurfaces();
   return () => {
     stopObserving();
+    if (scheduleMeasurements.get(overlay) === scheduleChange) scheduleMeasurements.delete(overlay);
     mutations.disconnect();
     overlay.removeEventListener("transitionend", scheduleChange);
     overlay.removeEventListener("animationend", scheduleChange);

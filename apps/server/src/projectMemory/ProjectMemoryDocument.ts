@@ -6,7 +6,7 @@ import {
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { redactKnowledgeGraphEvidenceExcerpt } from "../knowledge-graph/extraction/KnowledgeGraphSecretRedaction.ts";
+import { redactSecrets } from "../projectKnowledge/source/SecretRedaction.ts";
 
 const sections: ReadonlyArray<readonly [ProjectMemorySection, string]> = [
   ["project-profile", "Project profile"],
@@ -14,13 +14,14 @@ const sections: ReadonlyArray<readonly [ProjectMemorySection, string]> = [
   ["verified-workflows", "Verified workflows"],
   ["known-pitfalls", "Known pitfalls"],
   ["recent-outcomes", "Recent outcomes"],
+  ["code-map", "Where things live"],
 ];
 
 const sectionByHeading = new Map(sections.map(([section, heading]) => [heading, section]));
 const sectionOrder = new Map(sections.map(([section], index) => [section, index]));
 const decodeEntry = Schema.decodeUnknownOption(ProjectMemoryEntrySchema);
 const minimumRelevance = 40;
-const commonQueryTokens = new Set([
+export const commonQueryTokens: ReadonlySet<string> = new Set([
   "aber",
   "als",
   "am",
@@ -136,7 +137,7 @@ const commonQueryTokens = new Set([
 ]);
 
 export function sanitizeProjectMemoryContent(content: string): string {
-  return redactKnowledgeGraphEvidenceExcerpt(content).trim();
+  return redactSecrets(content).trim();
 }
 
 function quotedContent(content: string): string {
@@ -176,6 +177,9 @@ export function serializeProjectMemoryDocument(entries: ReadonlyArray<ProjectMem
       if (entry.checkpointRef !== undefined) {
         lines.push(`- Checkpoint: \`${entry.checkpointRef}\``);
       }
+      if (entry.paths !== undefined && entry.paths.length > 0) {
+        lines.push(`- Paths: ${entry.paths.map((path) => `\`${path}\``).join(", ")}`);
+      }
       lines.push("", quotedContent(entry.content), "");
     }
   }
@@ -209,6 +213,11 @@ export function parseProjectMemoryDocument(markdown: string): ReadonlyArray<Proj
     const verified = body.find((line) => line.startsWith("- Verified: "))?.slice(12) === "yes";
     const sourceThreadId = /^- Source thread: `([^`]+)`$/m.exec(body.join("\n"))?.[1];
     const checkpointRef = /^- Checkpoint: `([^`]+)`$/m.exec(body.join("\n"))?.[1];
+    const pathsLine = body.find((line) => line.startsWith("- Paths: "));
+    const paths =
+      pathsLine === undefined
+        ? []
+        : [...pathsLine.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? "").filter(Boolean);
     const firstContentLine = body.findIndex((line) => line === ">" || line.startsWith("> "));
     const decoded = decodeEntry({
       section,
@@ -217,6 +226,7 @@ export function parseProjectMemoryDocument(markdown: string): ReadonlyArray<Proj
       verified,
       sourceThreadId,
       ...(checkpointRef === undefined ? {} : { checkpointRef }),
+      ...(paths.length === 0 ? {} : { paths }),
     });
     if (Option.isSome(decoded)) entries.push(decoded.value);
   }
@@ -274,11 +284,12 @@ function relevance(
 
   const keyTokens = new Set(searchTokens(entry.key));
   const contentTokens = new Set(searchTokens(entry.content));
+  const pathTokens = new Set(searchTokens((entry.paths ?? []).join(" ")));
   let score = queryTokens.reduce((total, token) => {
     const structured = /[_.:/-]/u.test(token);
     if (!structured && frequentTokens.has(token)) return total;
     if (keyTokens.has(token)) return total + (structured ? 200 : 80);
-    if (contentTokens.has(token)) return total + (structured ? 160 : 40);
+    if (contentTokens.has(token) || pathTokens.has(token)) return total + (structured ? 160 : 40);
     return total;
   }, 0);
 
@@ -336,7 +347,9 @@ export function selectProjectMemoryEntries(
   const queryValue = query.trim();
   const tokenFrequency = new Map<string, number>();
   for (const entry of entries) {
-    for (const token of new Set(searchTokens(`${entry.key} ${entry.content}`))) {
+    for (const token of new Set(
+      searchTokens(`${entry.key} ${entry.content} ${(entry.paths ?? []).join(" ")}`),
+    )) {
       tokenFrequency.set(token, (tokenFrequency.get(token) ?? 0) + 1);
     }
   }

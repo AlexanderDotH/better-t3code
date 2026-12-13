@@ -131,6 +131,8 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
     readonly threadId?: ThreadId;
+    /** The folder the screen lists; the workspace root when omitted. */
+    readonly path?: string;
   };
   ThreadExtensions: {
     readonly environmentId: EnvironmentId;

@@ -5,7 +5,6 @@ import {
   createAssemblyAiCapture,
 } from "../voice-input/assemblyAiCapture";
 import { assemblyAiStreamingEnvironmentAtom } from "../voice-input/voiceDestination";
-import { ProjectIndexChatStatus } from "../project-indexing/ProjectIndexChatStatus";
 import { threadAutoReasoningEffort } from "./thread-settings-summary";
 import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
 import { agentSettingsEnvironment } from "../../state/agent-settings";
@@ -1116,34 +1115,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               onPress={() => void refreshHarnessStatus()}
             />
           </View>
-        ) : null}
-        {!props.isDraft &&
-        props.serverConfig &&
-        (props.serverConfig.environment.capabilities.projectIndexingVersion ?? 0) >= 1 ? (
-          <ProjectIndexChatStatus
-            environmentId={props.environmentId}
-            projectId={props.selectedThread.projectId}
-            threadId={props.selectedThread.id}
-            config={props.serverConfig}
-            projectLabel={project?.title ?? props.selectedThread.title}
-            onOpenIndex={() =>
-              navigation.dispatch(
-                StackActions.push("KnowledgeGraph", {
-                  environmentId: String(props.environmentId),
-                  projectId: String(props.selectedThread.projectId),
-                  threadId: String(props.selectedThread.id),
-                }),
-              )
-            }
-            onOpenSettings={() =>
-              navigation.dispatch(
-                StackActions.push("SettingsProjectIndexing", {
-                  environmentId: String(props.environmentId),
-                  projectId: String(props.selectedThread.projectId),
-                }),
-              )
-            }
-          />
         ) : null}
         {!props.isDraft ? (
           <ThreadReplyTopicStatus

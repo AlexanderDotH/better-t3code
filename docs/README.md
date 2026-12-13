@@ -28,7 +28,7 @@ New to T3 Code? Start with the **[User Guide & Index](./user/README.md)** for ho
 ### Better T3 Code
 
 - [Better T3 settings](./user/better-t3.md) explains the fork settings and links to the affected workflows.
-- [Git workbench](./user/git-workbench.md) · [Project indexing](./user/project-indexing.md) · [Native providers](./user/providers-native.md)
+- [Git workbench](./user/git-workbench.md) · [Project knowledge](./user/project-knowledge.md) · [Native providers](./user/providers-native.md)
 
 ### Providers
 
@@ -67,7 +67,7 @@ anything.
 - [16 · Performance regression checks](./internals/16_performance-regressions.md)
 - [17 · Scripts](./internals/17_scripts.md)
 
-Better T3 internals: [Knowledge graph](./internals/knowledge-graph.md) · [Project indexing](./internals/project-indexing.md) · [Resource telemetry](./internals/resource-telemetry.md)
+Better T3 internals: [Project knowledge](./internals/project-knowledge.md) · [Resource telemetry](./internals/resource-telemetry.md)
 
 ### Runbooks
 

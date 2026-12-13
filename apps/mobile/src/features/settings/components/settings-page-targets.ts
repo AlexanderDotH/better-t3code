@@ -3,7 +3,6 @@ export const SETTINGS_PAGE_TARGETS = [
   "SettingsBetterT3",
   "SettingsAgents",
   "SettingsProjects",
-  "SettingsProjectIndexing",
   "SettingsBetterT3ResourceDiagnostics",
   "SettingsBetterT3TranscriptPortability",
   "SettingsEnvironments",

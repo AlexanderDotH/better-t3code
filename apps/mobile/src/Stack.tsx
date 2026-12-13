@@ -177,7 +177,6 @@ import { SettingsProjectScriptsRouteScreen } from "./features/settings/SettingsP
 import { SettingsDevicesRouteScreen } from "./features/settings/SettingsDevicesRouteScreen";
 import { SettingsAgentEnvironmentsRouteScreen } from "./features/settings/SettingsAgentEnvironmentsRouteScreen";
 import { SettingsProjectsRouteScreen } from "./features/settings/SettingsProjectsRouteScreen";
-import { SettingsProjectIndexingRouteScreen } from "./features/settings/SettingsProjectIndexingRouteScreen";
 import {
   SettingsBetterT3CategoryRouteScreen,
   SettingsBetterT3RouteScreen,
@@ -187,7 +186,7 @@ import { SettingsBetterT3TranscriptPortabilityRouteScreen } from "./features/set
 import { SettingsDiffsRouteScreen } from "./features/settings/SettingsDiffsRouteScreen";
 import { SettingsUpdateEverythingRouteScreen } from "./features/updates/SettingsUpdateEverythingRouteScreen";
 import { SettingsServerDiagnosticsRouteScreen } from "./features/diagnostics/SettingsServerDiagnosticsRouteScreen";
-import { KnowledgeGraphRouteScreen } from "./features/knowledge-graph/KnowledgeGraphRouteScreen";
+import { ProjectKnowledgeRouteScreen } from "./features/project-knowledge/ProjectKnowledgeRouteScreen";
 import { ProjectGitWorkbenchScreen } from "./features/threads/git/ProjectGitWorkbenchScreen";
 
 const settingsPage = () => pageRoute({ itemStyle: "standard" });
@@ -223,14 +222,13 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsDevices: msg("Devices"),
   SettingsAgents: msg("Agents"),
   SettingsProjects: msg("Projects"),
-  SettingsProjectIndexing: msg("Project indexing"),
   SettingsBetterT3: msg("Better T3"),
   SettingsBetterT3ResourceDiagnostics: msg("Resource diagnostics"),
   SettingsBetterT3TranscriptPortability: msg("Transcript portability"),
   SettingsDiffs: msg("Diffs"),
   SettingsUpdateEverything: msg("Update everything"),
   SettingsServerDiagnostics: msg("Server diagnostics"),
-  KnowledgeGraph: msg("Knowledge graph"),
+  ProjectKnowledge: msg("Project knowledge"),
   SettingsThreadRows: msg("Thread rows"),
   SettingsAppearance: msg("Appearance"),
   SettingsProjectGrouping: msg("General"),
@@ -403,10 +401,6 @@ const SETTINGS_SCREENS = {
   }),
   SettingsProjects: createNativeStackScreen({
     screen: SettingsProjectsRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsProjectIndexing: createNativeStackScreen({
-    screen: SettingsProjectIndexingRouteScreen,
     options: settingsPage(),
   }),
   SettingsBetterT3: createNativeStackScreen({
@@ -974,8 +968,8 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadHandoffSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
     }),
-    KnowledgeGraph: createNativeStackScreen({
-      screen: KnowledgeGraphRouteScreen,
+    ProjectKnowledge: createNativeStackScreen({
+      screen: ProjectKnowledgeRouteScreen,
       options: pageRoute({ header: "none" }),
     }),
     ProjectGitWorkbench: createNativeStackScreen({

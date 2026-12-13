@@ -4,13 +4,11 @@ import * as AssemblyAiStreamingToken from "./speech/Layers/AssemblyAiStreamingTo
 import * as DeepPlanWorkflow from "./deepPlanning/DeepPlanWorkflow.ts";
 import * as GitWorkbenchService from "./git-workbench/GitWorkbenchService.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
-import * as KnowledgeGraphRuntime from "./knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
 import * as McpConfigEngine from "./mcp/McpConfigEngine.ts";
 import * as McpConfigurationReconciler from "./mcp/McpConfigurationReconciler.ts";
 import * as McpRuntimeRegistry from "./mcp/McpRuntimeRegistry.ts";
 import * as PlanParallelismReview from "./plan/PlanParallelismReview.ts";
-import * as ProjectContextQuery from "./projectIndexing/query/ProjectContextQuery.ts";
-import * as ProjectIndexingRuntime from "./projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
+import * as ProjectKnowledge from "./projectKnowledge/ProjectKnowledge.ts";
 import * as ProjectMemoryStore from "./projectMemory/ProjectMemoryStore.ts";
 import * as ProjectSpeechProfileStore from "./speech/ProjectSpeechProfileStore.ts";
 import * as ProjectSpeechVocabulary from "./speech/ProjectSpeechVocabulary.ts";
@@ -1638,14 +1636,12 @@ const layerUnusedForkRpcServices = Layer.mergeAll(
   Layer.mock(GitWorkbenchService.GitWorkbenchService)({}),
   Layer.mock(HostPowerMonitor.HostPowerMonitor)({}),
   IdAllocator.layer,
-  Layer.mock(KnowledgeGraphRuntime.KnowledgeGraphRuntime)({}),
   Layer.mock(McpConfigEngine.McpConfigEngine)({}),
   Layer.mock(McpConfigurationReconciler.McpConfigurationReconciler)({}),
   Layer.mock(McpRuntimeRegistry.McpRuntimeRegistry)({}),
   Layer.mock(PlanParallelismReview.PlanParallelismReview)({}),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-  Layer.mock(ProjectContextQuery.ProjectContextQuery)({}),
-  Layer.mock(ProjectIndexingRuntime.ProjectIndexingRuntime)({}),
+  Layer.mock(ProjectKnowledge.ProjectKnowledge)({}),
   Layer.mock(ProjectMemoryStore.ProjectMemoryStore)({}),
   Layer.mock(ProjectSpeechProfileStore.ProjectSpeechProfileStore)({}),
   Layer.mock(ProjectSpeechVocabulary.ProjectSpeechVocabulary)({}),

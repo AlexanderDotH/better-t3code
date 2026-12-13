@@ -126,7 +126,6 @@ import * as ServerHttp from "../src/http.ts";
 import * as IssueService from "../src/issue/IssueService.ts";
 import * as IssueTrackerConnections from "../src/issue/IssueTrackerConnections.ts";
 import * as Keybindings from "../src/keybindings.ts";
-import * as KnowledgeGraphRuntime from "../src/knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
 import * as AgentMcpServers from "../src/mcp/AgentMcpServers.ts";
 import * as McpConfigEngine from "../src/mcp/McpConfigEngine.ts";
 import * as McpConfigurationReconciler from "../src/mcp/McpConfigurationReconciler.ts";
@@ -181,8 +180,7 @@ import * as ProjectSetupScriptRunner from "../src/project/ProjectSetupScriptRunn
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as ThreadWorkspaceService from "../src/project/ThreadWorkspaceService.ts";
 import * as WorktreeSetupTracker from "../src/project/WorktreeSetupTracker.ts";
-import * as ProjectContextQuery from "../src/projectIndexing/query/ProjectContextQuery.ts";
-import * as ProjectIndexingRuntime from "../src/projectIndexing/runtime/ProjectIndexingRuntimeService.ts";
+import * as ProjectKnowledge from "../src/projectKnowledge/ProjectKnowledge.ts";
 import * as ProjectMemoryStore from "../src/projectMemory/ProjectMemoryStore.ts";
 import * as AcpRegistrySessions from "../src/provider/AcpRegistrySessions.ts";
 import * as AntigravityInstallation from "../src/provider/AntigravityInstallation.ts";
@@ -1034,15 +1032,13 @@ const layerUnusedForkRpcServices = Layer.mergeAll(
   Layer.mock(DeepPlanWorkflow.DeepPlanWorkflow)({}),
   Layer.mock(GitWorkbenchService.GitWorkbenchService)({}),
   IdAllocator.layer,
-  Layer.mock(KnowledgeGraphRuntime.KnowledgeGraphRuntime)({}),
   Layer.mock(McpConfigEngine.McpConfigEngine)({}),
   Layer.mock(McpConfigurationReconciler.McpConfigurationReconciler)({}),
   Layer.mock(McpRuntimeRegistry.McpRuntimeRegistry)({}),
   Layer.mock(OnePasswordVault.OnePasswordVault)({}),
   Layer.mock(PlanParallelismReview.PlanParallelismReview)({}),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-  Layer.mock(ProjectContextQuery.ProjectContextQuery)({}),
-  Layer.mock(ProjectIndexingRuntime.ProjectIndexingRuntime)({}),
+  Layer.mock(ProjectKnowledge.ProjectKnowledge)({}),
   Layer.mock(ProjectMemoryStore.ProjectMemoryStore)({}),
   Layer.mock(ProjectSpeechProfileStore.ProjectSpeechProfileStore)({}),
   Layer.mock(ProjectSpeechWorkspaceScanner.ProjectSpeechWorkspaceScanner)({}),

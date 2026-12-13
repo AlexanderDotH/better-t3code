@@ -218,6 +218,11 @@ html[data-theme-id=""]
   }
 }
 
+/* The copy of a first message flies without its tail, which joins as the bubble lands. */
+.better-chat-bubble[data-first-message-flight] > [data-presentation-surface]::before {
+  transition: clip-path 160ms ease-out;
+}
+
 /* Keep a fixed radius when tool output expands, so tall cards never become ovals. */
 .better-chat-bubble[data-chat-compact="true"] {
   padding: var(--chat-pill-inset);

@@ -9,8 +9,6 @@ import { ChatWorkspaceDeckController } from "./workspace-deck/ChatWorkspaceDeckC
 import { GitWorkspaceChangesIndicator } from "./git-workbench/GitWorkspaceChangesIndicator";
 import type { GitWorkspaceDeckChatControls } from "./git-workbench/GitWorkspaceDeckController.contracts";
 import { useGitWorkbenchCheckout } from "./git-workbench/useGitWorkbenchCheckout";
-import { selectProjectIndexActivity } from "../lib/projectIndexActivitySelection";
-import { useProjectIndexActivityStore } from "../state/projectIndexActivity";
 import {
   getProviderInteractionMode,
   canSteerComposerMode,
@@ -329,7 +327,6 @@ import {
 } from "../lib/chatThreadActions";
 import {
   deriveLogicalProjectKeyFromSettings,
-  derivePhysicalProjectKey,
   selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -3822,25 +3819,12 @@ export default function ChatView(props: ChatViewProps) {
     settings.betterT3Device,
     "agent.nativeSubagentDisplay",
   );
-  const projectIndexEnabled = useProjectIndexActivityStore((state) => {
-    if (!activeProject) return false;
-    const activity = selectProjectIndexActivity(
-      state.activitiesByEnvironment.get(activeProject.environmentId),
-      activeProject.id,
-      activeThread?.id,
-    );
-    return activity?.settings.enabled === true && activity.defaults?.enabled !== false;
-  });
-  const knowledgeGraphOwnerAvailable =
+  const projectKnowledgeSupported =
     activeProject !== null &&
-    ((serverConfig?.environment.capabilities.knowledgeGraphVersion ?? 0) >= 2 ||
-      (serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3);
-  const knowledgeGraphAvailable =
-    knowledgeGraphOwnerAvailable &&
-    (projectIndexEnabled ||
-      (serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 4) &&
-    ((serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3 ||
-      resolveBetterT3FeatureFlag(settings.betterT3Environment, "knowledge.graph"));
+    (serverConfig?.environment.capabilities.projectKnowledgeVersion ?? 0) >= 1;
+  const projectKnowledgeAvailable =
+    projectKnowledgeSupported &&
+    resolveBetterT3FeatureFlag(settings.betterT3Environment, "knowledge.graph");
   const vaultSurfaceAvailable = serverConfig?.onePasswordVault === true;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Remove persisted panel surfaces after their provider or feature becomes unavailable.
   useEffect(() => {
@@ -3848,7 +3832,7 @@ export default function ChatView(props: ChatViewProps) {
     for (const surface of rightPanelState.surfaces) {
       if (
         (surface.kind === "agents" && clientSettingsHydrated && !nativeSubagentDisplay) ||
-        (surface.kind === "knowledge-graph" && !knowledgeGraphOwnerAvailable) ||
+        (surface.kind === "knowledge-graph" && !projectKnowledgeSupported) ||
         (surface.kind === "vault" && !vaultSurfaceAvailable)
       )
         useRightPanelStore.getState().closeSurface(activeThreadRef, surface.id);
@@ -3859,7 +3843,7 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelState.surfaces,
     clientSettingsHydrated,
     nativeSubagentDisplay,
-    knowledgeGraphOwnerAvailable,
+    projectKnowledgeSupported,
     vaultSurfaceAvailable,
   ]);
   const messageRepliesEnabled =
@@ -4407,24 +4391,7 @@ export default function ChatView(props: ChatViewProps) {
       onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
       sideChatParentPanel={sideChatParentPanel}
-      onAddGraphContext={canOperateThread ? appendVisualizationPromptStable : undefined}
-      onOpenProjectIndexingSettings={
-        activeProject
-          ? () =>
-              void navigate({
-                to: "/settings/projects",
-                search: {
-                  project: deriveLogicalProjectKeyFromSettings(
-                    activeProject,
-                    projectGroupingSettings,
-                  ),
-                  machine: activeProject.environmentId,
-                  checkout: derivePhysicalProjectKey(activeProject),
-                },
-                hash: "project-indexing-enabled",
-              })
-          : undefined
-      }
+      onAddProjectKnowledgeContext={canOperateThread ? appendVisualizationPromptStable : undefined}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
@@ -5058,9 +5025,6 @@ export default function ChatView(props: ChatViewProps) {
               activeTurnInProgress={isWorking || !latestRunSettled}
               environmentUnavailable={activeEnvironmentUnavailable}
               isServerThread={isServerThread}
-              projectIndexAvailable={
-                (serverConfig?.environment.capabilities.projectIndexingVersion ?? 0) >= 3
-              }
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
@@ -5357,9 +5321,17 @@ export default function ChatView(props: ChatViewProps) {
                       onScrollToEnd={() => scrollToEnd(true)}
                     />
                   </div>
-                  {composerFloatingBubbleLayout.placement === "hero" ? (
-                    <div className="absolute inset-x-0 bottom-full">
+                  {/* Keep the banner portal mounted as it moves from above the draft into the stack. */}
+                  <div
+                    className={
+                      composerFloatingBubbleLayout.placement === "hero"
+                        ? "absolute inset-x-0 bottom-full"
+                        : "contents"
+                    }
+                  >
+                    {composerFloatingBubbleLayout.placement === "hero" ? (
                       <div
+                        data-draft-hero-headline=""
                         className={
                           composerBubbleEnabled
                             ? "pb-8 group-has-data-[composer-shoulder-tab]/composer-stack:pb-4"
@@ -5377,11 +5349,9 @@ export default function ChatView(props: ChatViewProps) {
                           activeProjectTitle={activeProject?.title ?? null}
                         />
                       </div>
-                      {composerFloatingBubble}
-                    </div>
-                  ) : (
-                    composerFloatingBubble
-                  )}
+                    ) : null}
+                    {composerFloatingBubble}
+                  </div>
                   <div
                     ref={draftHeroComposerAnchorRef}
                     className="relative z-10"
@@ -5648,10 +5618,10 @@ export default function ChatView(props: ChatViewProps) {
           onAddDevice={addDeviceSurfaceStable}
           onAddAgents={() => useRightPanelStore.getState().open(activeThreadRef, "agents")}
           agentsAvailable={nativeSubagentDisplay}
-          onAddKnowledgeGraph={() =>
+          onAddProjectKnowledge={() =>
             useRightPanelStore.getState().open(activeThreadRef, "knowledge-graph")
           }
-          knowledgeGraphAvailable={knowledgeGraphAvailable}
+          projectKnowledgeAvailable={projectKnowledgeAvailable}
           onAddVault={
             vaultSurfaceAvailable
               ? () => useRightPanelStore.getState().open(activeThreadRef, "vault")

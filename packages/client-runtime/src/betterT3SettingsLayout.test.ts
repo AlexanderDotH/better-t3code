@@ -91,10 +91,6 @@ describe("Better T3 settings layout", () => {
       ["voice.credentials", "voice-access"],
       ["voice-cleanup-model", "voice-cleanup"],
       ["project-speech-context", "voice-project-context"],
-      ["knowledge.projectIndexingMaster", "project-indexing"],
-      ["knowledge.projectIndexingDefaultModel", "indexing-models"],
-      ["knowledge.projectIndexingDecisionModel", "indexing-models"],
-      ["knowledge.projectIndexingReviewDefaults", "indexing-models"],
       ["one-password-vault", "one-password"],
     ] as const) {
       expect(getBetterT3SettingsSubgroupForTarget(target)?.id).toBe(owner);

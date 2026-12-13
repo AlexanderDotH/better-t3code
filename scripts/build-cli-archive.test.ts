@@ -9,12 +9,7 @@ import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import {
-  awaitCliNotarization,
-  CliArchiveInputMissingError,
-  signMacArchiveContents,
-  stageCliRuntimeAssets,
-} from "./build-cli-archive.ts";
+import { awaitCliNotarization, signMacArchiveContents } from "./build-cli-archive.ts";
 
 const signedEnv = {
   T3CODE_CLI_MAC_SIGN_IDENTITY: "Developer ID Application: Test (TEAM)",
@@ -221,100 +216,5 @@ it.layer(NodeServices.layer)("build-cli-archive notarization", (it) => {
       assert.equal(error._tag, "CliArchiveNotarizationRejectedError");
       assert.isTrue(notarySubcommands(stub.calls)[0]?.includes("--wait"));
     }).pipe(Effect.scoped),
-  );
-});
-
-it.layer(NodeServices.layer)("CLI runtime assets", (it) => {
-  it.effect("copies compiler helpers and CPU workers beside the executable", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-runtime-assets-" });
-      const serverDistDir = path.join(root, "dist");
-      const contentDir = path.join(root, "archive");
-      yield* fs.makeDirectory(path.join(serverDistDir, "project-indexer"), { recursive: true });
-      yield* fs.makeDirectory(contentDir);
-      yield* fs.writeFileString(
-        path.join(serverDistDir, "project-indexer/ProjectIndexer.dll"),
-        "dotnet",
-      );
-      yield* fs.writeFileString(
-        path.join(serverDistDir, "project-indexer/project-indexer-java.jar"),
-        "java",
-      );
-      yield* fs.writeFileString(
-        path.join(serverDistDir, "project-indexer-typescript-compatible.mjs"),
-        "worker",
-      );
-
-      yield* fs.writeFileString(
-        path.join(serverDistDir, "knowledge-graph-extraction-worker.mjs"),
-        "knowledge graph worker",
-      );
-      yield* stageCliRuntimeAssets({ serverDistDir, contentDir });
-
-      assert.equal(
-        yield* fs.readFileString(path.join(contentDir, "project-indexer/ProjectIndexer.dll")),
-        "dotnet",
-      );
-      assert.equal(
-        yield* fs.readFileString(path.join(contentDir, "project-indexer/project-indexer-java.jar")),
-        "java",
-      );
-      assert.equal(
-        yield* fs.readFileString(
-          path.join(contentDir, "project-indexer-typescript-compatible.mjs"),
-        ),
-        "worker",
-      );
-      assert.equal(
-        yield* fs.readFileString(path.join(contentDir, "knowledge-graph-extraction-worker.mjs")),
-        "knowledge graph worker",
-      );
-    }),
-  );
-
-  it.effect("refuses a missing graph worker before copying any runtime asset", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-graph-worker-" });
-      const serverDistDir = path.join(root, "dist");
-      const contentDir = path.join(root, "archive");
-      yield* fs.makeDirectory(path.join(serverDistDir, "project-indexer"), { recursive: true });
-      yield* fs.makeDirectory(contentDir);
-      yield* fs.writeFileString(
-        path.join(serverDistDir, "project-indexer-typescript-compatible.mjs"),
-        "worker",
-      );
-      const error = yield* stageCliRuntimeAssets({ serverDistDir, contentDir }).pipe(Effect.flip);
-      assert.instanceOf(error, CliArchiveInputMissingError);
-      assert.equal(
-        error.inputPath,
-        path.join(serverDistDir, "knowledge-graph-extraction-worker.mjs"),
-      );
-      assert.deepEqual(yield* fs.readDirectory(contentDir), []);
-    }),
-  );
-
-  it.effect("refuses incomplete compiler output before copying any runtime asset", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-runtime-assets-" });
-      const serverDistDir = path.join(root, "dist");
-      const contentDir = path.join(root, "archive");
-      yield* fs.makeDirectory(path.join(serverDistDir, "project-indexer"), { recursive: true });
-      yield* fs.makeDirectory(contentDir);
-
-      const error = yield* stageCliRuntimeAssets({ serverDistDir, contentDir }).pipe(Effect.flip);
-
-      assert.instanceOf(error, CliArchiveInputMissingError);
-      assert.equal(
-        error.inputPath,
-        path.join(serverDistDir, "project-indexer-typescript-compatible.mjs"),
-      );
-      assert.deepEqual(yield* fs.readDirectory(contentDir), []);
-    }),
   );
 });

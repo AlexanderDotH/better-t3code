@@ -35,6 +35,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.agentAppsSaveRecord]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsDeleteRecord]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentAppsClearData]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectKnowledgeSaveNote]: AuthOrchestrationOperateScope,
+  [WS_METHODS.projectKnowledgeDeleteNote]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverCreateAssemblyAiStreamingToken]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechStartStreamingSession]: AuthOrchestrationOperateScope,
   [WS_METHODS.speechPushStreamingAudio]: AuthOrchestrationOperateScope,

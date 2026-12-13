@@ -232,13 +232,13 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
             title={labelOf(member) ?? m(msg("Environment"))}
             lines={[member.workspaceRoot]}
           />,
-          ...((presentations.get(member.environmentId)?.serverConfig?.environment.capabilities
-            .projectIndexingVersion ?? 0) >= 4
+          ...(presentations.get(member.environmentId)?.serverConfig?.environment.capabilities
+            .projectKnowledgeVersion !== undefined
             ? [
                 <GroupedRow
                   key={`${member.environmentId}:${member.id}:knowledge`}
-                  icon="point.3.connected.trianglepath.dotted"
-                  title={m(msg("Knowledge graph"))}
+                  icon="doc.text"
+                  title={m(msg("Project knowledge"))}
                   chevron
                   disabled={!connected(member)}
                   onPress={() =>

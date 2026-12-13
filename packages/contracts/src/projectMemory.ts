@@ -80,6 +80,7 @@ export const ProjectMemorySection = Schema.Literals([
   "verified-workflows",
   "known-pitfalls",
   "recent-outcomes",
+  "code-map",
 ]);
 export type ProjectMemorySection = typeof ProjectMemorySection.Type;
 
@@ -88,6 +89,10 @@ export const ProjectMemoryStableKey = TrimmedNonEmptyString.check(
 );
 export type ProjectMemoryStableKey = typeof ProjectMemoryStableKey.Type;
 
+/** Workspace-relative paths with forward slashes that an entry points at. */
+export const ProjectMemoryEntryPaths = Schema.Array(Schema.String).check(Schema.isMaxLength(8));
+export type ProjectMemoryEntryPaths = typeof ProjectMemoryEntryPaths.Type;
+
 export const ProjectMemoryEntry = Schema.Struct({
   section: ProjectMemorySection,
   key: ProjectMemoryStableKey,
@@ -95,6 +100,7 @@ export const ProjectMemoryEntry = Schema.Struct({
   verified: Schema.Boolean,
   sourceThreadId: ThreadId,
   checkpointRef: Schema.optionalKey(CheckpointRef),
+  paths: Schema.optionalKey(ProjectMemoryEntryPaths),
 });
 export type ProjectMemoryEntry = typeof ProjectMemoryEntry.Type;
 
@@ -173,6 +179,7 @@ export const ProjectMemoryToolInput = Schema.Union([
     content: TrimmedNonEmptyString,
     verified: Schema.Boolean,
     checkpointRef: Schema.optionalKey(CheckpointRef),
+    paths: Schema.optionalKey(ProjectMemoryEntryPaths),
   }),
   Schema.Struct({
     action: Schema.Literal("forget"),

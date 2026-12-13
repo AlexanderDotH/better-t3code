@@ -1,14 +1,10 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import {
-  resolveBetterT3FeatureFlag,
-  type ModelSelection,
-  type ServerConfig,
-  type ThreadEnvMode,
-} from "@t3tools/contracts";
+import { type ModelSelection, type ServerConfig, type ThreadEnvMode } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { useGT } from "gt-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, Pressable, Share, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -37,11 +33,7 @@ import {
 } from "./ProjectMemorySettingsCard";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
-import {
-  resolveMobileKnowledgeGraphAccess,
-  resolveMobileKnowledgeGraphRoutePolicy,
-  supportsMobileStaticKnowledgeGraph,
-} from "../knowledge-graph/mobile-knowledge-graph";
+import { resolveProjectKnowledgeAccess } from "../project-knowledge/projectKnowledge.logic";
 
 function workspaceModeMessageKey(mode: ThreadEnvMode | null) {
   if (mode === "local") return "mobile.settings.projects.settings.projectDirectory" as const;
@@ -123,11 +115,11 @@ function ProjectSettingsCard(props: {
   readonly project: EnvironmentProject;
   readonly environmentLabel?: string;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation<
     NativeStackNavigationProp<{
-      KnowledgeGraph: { readonly environmentId: string; readonly projectId: string };
-      SettingsProjectIndexing: { readonly environmentId: string; readonly projectId: string };
+      ProjectKnowledge: { readonly environmentId: string; readonly projectId: string };
     }>
   >();
   const config = useEnvironmentServerConfig(props.project.environmentId);
@@ -135,18 +127,7 @@ function ProjectSettingsCard(props: {
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const supported = supportsProjectSettings(config);
-  const indexingSupported = (config?.environment.capabilities.projectIndexingVersion ?? 0) >= 3;
-  const graphEnabled =
-    config !== null &&
-    resolveBetterT3FeatureFlag(config.settings.betterT3Environment, "knowledge.graph");
-  const graphAccess = resolveMobileKnowledgeGraphAccess({
-    knowledgeGraphVersion: config?.environment.capabilities.knowledgeGraphVersion,
-    enabled: graphEnabled,
-  });
-  const graphRoutePolicy = resolveMobileKnowledgeGraphRoutePolicy(
-    graphAccess,
-    supportsMobileStaticKnowledgeGraph(config?.environment.capabilities.knowledgeGraphVersion),
-  );
+  const knowledgeAccess = config ? resolveProjectKnowledgeAccess(config) : "unsupported";
 
   const update = useCallback(
     async (patch: {
@@ -167,14 +148,22 @@ function ProjectSettingsCard(props: {
           error instanceof Error
             ? error.message
             : translator.message("mobile.settings.projects.settings.saveFailed", {
-                message: translator.message("knowledgeGraph.error"),
+                message: gt`The server did not say why.`,
               });
         Alert.alert(
           translator.message("mobile.settings.projects.settings.updateFailed", { message }),
         );
       }
     },
-    [props.project.environmentId, props.project.id, saving, supported, translator, updateProject],
+    [
+      gt,
+      props.project.environmentId,
+      props.project.id,
+      saving,
+      supported,
+      translator,
+      updateProject,
+    ],
   );
 
   const chooseWorkspaceMode = useCallback(() => {
@@ -290,10 +279,10 @@ function ProjectSettingsCard(props: {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ disabled: !graphRoutePolicy.canOpenOwnerRoute }}
-              disabled={!graphRoutePolicy.canOpenOwnerRoute}
+              accessibilityState={{ disabled: knowledgeAccess === "unsupported" }}
+              disabled={knowledgeAccess === "unsupported"}
               onPress={() =>
-                navigation.navigate("KnowledgeGraph", {
+                navigation.navigate("ProjectKnowledge", {
                   environmentId: String(props.project.environmentId),
                   projectId: String(props.project.id),
                 })
@@ -301,22 +290,20 @@ function ProjectSettingsCard(props: {
               className="flex-row items-center gap-3 border-t border-border-subtle p-4 disabled:opacity-45"
             >
               <SymbolView
-                name="point.3.connected.trianglepath.dotted"
+                name="doc.text"
                 size={21}
                 tintColorClassName={"accent-icon"}
                 type="monochrome"
                 weight="regular"
               />
               <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-lg text-foreground">
-                  {translator.message("knowledgeGraph.title")}
-                </Text>
+                <Text className="text-lg text-foreground">{gt`Project knowledge`}</Text>
                 <Text className="text-sm text-foreground-muted">
-                  {graphAccess === "unsupported"
-                    ? translator.message("mobile.settings.projects.settings.graphRequiresUpdate")
-                    : graphAccess === "available"
-                      ? translator.message("mobile.settings.projects.settings.graphExplore")
-                      : translator.message("mobile.settings.projects.settings.graphEnable")}
+                  {knowledgeAccess === "unsupported"
+                    ? gt`Update T3 Code on this environment to use project knowledge.`
+                    : knowledgeAccess === "available"
+                      ? gt`Search files, browse folders and review the notes agents saved.`
+                      : gt`Turn on Project knowledge in Settings under Better T3 on this environment.`}
                 </Text>
               </View>
               <SymbolView
@@ -330,44 +317,6 @@ function ProjectSettingsCard(props: {
           </>
         )}
       </View>
-      <Pressable
-        accessibilityRole="button"
-        disabled={!indexingSupported}
-        className="flex-row items-center gap-3 rounded-[24px] bg-card p-4 disabled:opacity-45"
-        onPress={() =>
-          navigation.navigate("SettingsProjectIndexing", {
-            environmentId: String(props.project.environmentId),
-            projectId: String(props.project.id),
-          })
-        }
-      >
-        <SymbolView
-          name="point.3.connected.trianglepath.dotted"
-          size={21}
-          tintColorClassName="accent-icon"
-          type="monochrome"
-          weight="regular"
-        />
-        <View className="min-w-0 flex-1 gap-1">
-          <Text className="text-lg text-foreground">
-            {translator.message("projectIndexing.projectSettings")}
-          </Text>
-          <Text className="text-sm text-foreground-muted">
-            {translator.message(
-              indexingSupported
-                ? "projectIndexing.enabledDescription"
-                : "projectIndexing.updateServer",
-            )}
-          </Text>
-        </View>
-        <SymbolView
-          name="chevron.right"
-          size={15}
-          tintColorClassName="accent-icon"
-          type="monochrome"
-          weight="semibold"
-        />
-      </Pressable>
       <ProjectMemorySettingsController project={props.project} />
       {config ? (
         <ModelSelectionModal

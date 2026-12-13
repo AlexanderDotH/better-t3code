@@ -202,6 +202,8 @@ export interface McpInvocationScope {
   readonly linkedEnvironments?: boolean;
   readonly generalSubagentsEnabled?: boolean;
   readonly projectCoordinationEnabled?: boolean;
+  /** The Better T3 `knowledge.graph` flag here; `/mcp` reads it per request. */
+  readonly projectKnowledgeEnabled?: boolean;
   /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */
   readonly agentFeedback?: AgentFeedbackMode;
   /** The broadest runtime mode an administrator lets a thread run in here. Unset is full access. */
@@ -468,6 +470,16 @@ export const hasPlanModeCaller = threadOnlyPredicate(() => {
     scope.thread.subagent !== true &&
     scope.messageReply === undefined &&
     scope.capabilities.has("orchestration")
+  );
+});
+
+export const hasProjectKnowledgeCapability = threadOnlyPredicate((): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    scope.capabilities.has("workspace") &&
+    scope.projectKnowledgeEnabled !== false
   );
 });
 

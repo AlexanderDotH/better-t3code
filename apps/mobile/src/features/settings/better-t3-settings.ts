@@ -30,10 +30,7 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
 import { stripAutoReasoning } from "@t3tools/shared/model";
 
-type MobileVisiblePreparedStatusFeatureId = Exclude<
-  keyof BetterT3PreparedStatusModel,
-  "knowledge.progress"
->;
+type MobileVisiblePreparedStatusFeatureId = keyof BetterT3PreparedStatusModel;
 export type MobilePreparedStatusInput = {
   [FeatureId in MobileVisiblePreparedStatusFeatureId]: {
     readonly featureId: FeatureId;
@@ -202,7 +199,6 @@ export type MobileBetterT3SettingsDestination =
   | "SettingsBetterT3ResourceDiagnostics"
   | "SettingsBetterT3TranscriptPortability"
   | "SettingsEnvironments"
-  | "SettingsProjectIndexing"
   | "SettingsProjects";
 
 export const MOBILE_BETTER_T3_DIRECT_CONTROL_IDS = [
@@ -226,14 +222,6 @@ export function resolveMobileBetterT3Destination(
   if (featureId === "resource.diagnostics") {
     return "SettingsBetterT3ResourceDiagnostics";
   }
-  if (featureId === "knowledge.progress") return null;
-  if (
-    featureId === "knowledge.projectIndexingMaster" ||
-    featureId === "knowledge.projectIndexingDefaultModel" ||
-    featureId === "knowledge.projectIndexingDecisionModel"
-  )
-    return "SettingsProjectIndexing";
-  if (featureId.startsWith("knowledge.projectIndexing")) return "SettingsProjects";
   if (featureId.startsWith("chat.")) return "SettingsAppearance";
   if (featureId.startsWith("workspace.") || featureId.startsWith("knowledge.")) {
     return "SettingsProjects";
@@ -457,14 +445,9 @@ export function buildMobileBetterT3Categories(input: {
     )
       continue;
     const value = switchValue(descriptor, input.deviceSettings, input.environmentSettings);
-    const unsupported =
-      descriptor.availability.capabilities.some(
-        (requirement) => !capabilityMeetsRequirement(input.capabilities, requirement),
-      ) ||
-      (descriptor.id === "knowledge.graph" &&
-        (input.capabilities.knowledgeGraphVersion ?? 0) < 2) ||
-      (descriptor.id === "knowledge.projectIndexingMaster" &&
-        (input.capabilities.projectIndexingVersion ?? 0) < 3);
+    const unsupported = descriptor.availability.capabilities.some(
+      (requirement) => !capabilityMeetsRequirement(input.capabilities, requirement),
+    );
     const dependency = dependencyAvailability(descriptor, controlsById);
     const requiresDevice = descriptor.scope === "device";
     const requiresEnvironment = descriptor.scope !== "device";

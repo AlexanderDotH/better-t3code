@@ -4,7 +4,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 
 import * as Context from "effect/Context";
-import { isPrivateProjectPath } from "../projectIndexing/privacy/WorkspacePrivacy.ts";
+import { isPrivateProjectPath } from "../workspace/WorkspacePrivacy.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

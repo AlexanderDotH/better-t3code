@@ -16,14 +16,14 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
-import { extractKnowledgeGraphManifestDependencies } from "../knowledge-graph/extraction/KnowledgeGraphManifestAnalysis.ts";
-import { isEligibleKnowledgeGraphFile } from "../knowledge-graph/extraction/KnowledgeGraphPathPolicy.ts";
+import { extractManifestDependencies } from "../projectKnowledge/source/ManifestAnalysis.ts";
+import { isEligibleSourceFile } from "../projectKnowledge/source/SourcePathPolicy.ts";
 import {
-  extractKnowledgeGraphImports,
-  extractKnowledgeGraphSymbols,
-  knowledgeGraphDependencyNameFromSpecifier,
-  knowledgeGraphLanguageForPath,
-} from "../knowledge-graph/extraction/KnowledgeGraphSourceAnalysis.ts";
+  extractSourceImports,
+  extractSourceSymbols,
+  dependencyNameFromSpecifier,
+  languageForPath,
+} from "../projectKnowledge/source/SourceAnalysis.ts";
 import { isIgnoredProjectSpeechPath } from "./ProjectSpeechPathPolicy.ts";
 import { ProjectSpeechWorkspaceScanner } from "./ProjectSpeechWorkspaceScanner.ts";
 
@@ -176,8 +176,8 @@ export function extractSpeechVocabularyFile(input: {
   ];
   const lines = input.content.split(/\r?\n/u);
   const source = { ...input, path: input.path.replace(/\.[cm](js|ts)$/u, ".$1") };
-  const symbols = [...extractKnowledgeGraphSymbols(source)];
-  const language = knowledgeGraphLanguageForPath(source.path);
+  const symbols = [...extractSourceSymbols(source)];
+  const language = languageForPath(source.path);
   for (const [index, line] of lines.entries()) {
     if (language === undefined || symbols.length >= MAX_SYMBOLS_PER_FILE) break;
     const name =
@@ -200,12 +200,12 @@ export function extractSpeechVocabularyFile(input: {
     });
   }
   const libraries = new Map<string, number | undefined>();
-  for (const dependency of extractKnowledgeGraphManifestDependencies(input)) {
+  for (const dependency of extractManifestDependencies(input)) {
     if (isUsableName(dependency)) libraries.set(dependency, undefined);
   }
-  for (const imported of extractKnowledgeGraphImports(input)) {
+  for (const imported of extractSourceImports(input)) {
     if (/^[./#]/u.test(imported.specifier) || imported.specifier.includes("://")) continue;
-    const name = knowledgeGraphDependencyNameFromSpecifier(imported.specifier);
+    const name = dependencyNameFromSpecifier(imported.specifier);
     if (isUsableName(name) && !libraries.has(name)) libraries.set(name, imported.line);
   }
   for (const [name, line] of libraries) {
@@ -411,7 +411,7 @@ async function readVocabularyFile(
     name: NodePath.posix.basename(relativePath),
     path: relativePath,
   };
-  if (!isEligibleKnowledgeGraphFile(relativePath) || stat.size > BigInt(MAX_SOURCE_FILE_BYTES)) {
+  if (!isEligibleSourceFile(relativePath) || stat.size > BigInt(MAX_SOURCE_FILE_BYTES)) {
     return {
       path: relativePath,
       fingerprint: currentFingerprint,

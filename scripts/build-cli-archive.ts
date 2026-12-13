@@ -32,10 +32,6 @@ import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-package
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
-import {
-  ProjectIndexerStagingError,
-  pruneProjectIndexerRuntimeAssets,
-} from "./build-project-indexers.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -207,15 +203,6 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     }),
     "vp install --prod (cli archive runtime externals)",
   );
-  yield* Effect.tryPromise({
-    try: () => pruneProjectIndexerRuntimeAssets(input.stageDir),
-    catch: (cause) =>
-      new ProjectIndexerStagingError({
-        stageRoot: input.stageDir,
-        operation: "prune runtime assets",
-        cause,
-      }),
-  });
 
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
@@ -335,28 +322,6 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
     "patchelf --set-rpath",
   );
   yield* Effect.log(`[cli-archive] Bundled ${source} as lib/libatomic.so.1.`);
-});
-
-export const stageCliRuntimeAssets = Effect.fn("stageCliRuntimeAssets")(function* (input: {
-  readonly serverDistDir: string;
-  readonly contentDir: string;
-}) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const assets = [
-    "project-indexer",
-    "project-indexer-typescript-compatible.mjs",
-    "knowledge-graph-extraction-worker.mjs",
-  ];
-  for (const asset of assets) {
-    yield* requireInput(
-      path.join(input.serverDistDir, asset),
-      "Run `vp run --filter t3 build` to build the server runtime assets.",
-    );
-  }
-  for (const asset of assets) {
-    yield* fs.copy(path.join(input.serverDistDir, asset), path.join(input.contentDir, asset));
-  }
 });
 
 const MacSigningConfig = Config.all({
@@ -671,7 +636,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
   yield* stageWebClient(webClient, path.join(contentDir, "client"));
   yield* fs.copy(resourceMonitorDir, path.join(contentDir, "resource-monitor"));
-  yield* stageCliRuntimeAssets({ serverDistDir: path.join(serverDir, "dist"), contentDir });
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,

@@ -39,49 +39,86 @@ export function MicrophonePicker({
       ? { kind: "device" as const, ...automatic }
       : { kind: "default" as const };
   const selectedMicrophone = selectedEntry.kind === "device" ? selectedEntry.deviceId : "";
-  const [permissionNeeded, setPermissionNeeded] = useState(false);
-  const [loadingMicrophones, setLoadingMicrophones] = useState(false);
+  const desktop =
+    window.desktopBridge?.getClientPlatform?.() === "darwin" ? window.desktopBridge : undefined;
+  const [access, setAccess] = useState<"unknown" | "ask" | "granted" | "blocked">("unknown");
+  const [requesting, setRequesting] = useState(false);
+  const [listing, setListing] = useState(false);
   const [microphoneError, setMicrophoneError] = useState<string | null>(null);
   const microphoneRefreshId = useRef(0);
-  const refreshMicrophones = useStableCallback(async () => {
+  const loadingMicrophones = requesting || listing;
+  const refreshMicrophones = useStableCallback(async (stream?: MediaStream) => {
     if (!navigator.mediaDevices?.enumerateDevices) return;
     const requestId = ++microphoneRefreshId.current;
-    setLoadingMicrophones(true);
+    setListing(true);
     const devices = await listBrowserMicrophones().catch(() => null);
+    const inputs = devices?.filter((entry) => !isSystemDefaultDeviceId(entry.deviceId)) ?? [];
+    const hidden = devices?.every((device) => !device.deviceId) ?? true;
+    const granted =
+      stream !== undefined ||
+      !hidden ||
+      (assemblyAi && (await desktop?.checkSystemPermission?.("microphone").catch(() => false)));
     if (requestId !== microphoneRefreshId.current) return;
 
-    if (devices === null) {
+    if (stream && !inputs.length) {
+      // Some engines expose only the active track, even while the permission stream is open.
+      const track = stream.getAudioTracks?.()[0];
+      const deviceId = track?.getSettings().deviceId;
+      if (track && deviceId && !isSystemDefaultDeviceId(deviceId)) {
+        inputs.push({ deviceId, label: track.label || gt`Microphone` });
+      }
+    }
+    setAccess((current) => (granted ? "granted" : current === "blocked" ? current : "ask"));
+    if (devices === null && !inputs.length) {
       setMicrophoneError(m(msg("Couldn’t list microphones. The system default still works.")));
     } else {
-      setPermissionNeeded(devices.every((device) => !device.deviceId));
-      setMicrophones(devices.filter((entry) => !isSystemDefaultDeviceId(entry.deviceId)));
+      setMicrophones(inputs);
       setMicrophoneError(null);
     }
-    setLoadingMicrophones(false);
+    setListing(false);
   });
   const allowAccess = async () => {
-    setLoadingMicrophones(true);
+    setRequesting(true);
+    setMicrophoneError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      await refreshMicrophones().finally(() => {
+      await refreshMicrophones(stream).finally(() => {
         stream.getTracks().forEach((track) => track.stop());
       });
-    } catch {
-      setMicrophoneError(
-        gt`Microphone access is required for voice input. Allow access in your browser or system settings and try again.`,
-      );
-      setLoadingMicrophones(false);
+    } catch (error) {
+      const denied =
+        error instanceof DOMException &&
+        (error.name === "NotAllowedError" || error.name === "SecurityError");
+      if (denied && desktop) {
+        setAccess("blocked");
+      } else {
+        setMicrophoneError(
+          denied
+            ? gt`Microphone access is required for voice input. Allow access in your browser or system settings and try again.`
+            : error instanceof DOMException && error.name === "NotFoundError"
+              ? gt`No microphone found.`
+              : gt`Could not access the microphone.`,
+        );
+      }
     }
+    setRequesting(false);
   };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listen only while the microphone picker is visible
+  const openSettings = async () => {
+    const opened = await desktop?.openSystemSettings?.("microphone").catch(() => false);
+    if (!opened) setMicrophoneError(gt`Unable to open System Settings.`);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refresh after device changes and on returning from privacy settings
   useEffect(() => {
     if (!active) return;
-    queueMicrotask(() => void refreshMicrophones());
+    const refresh = () => void refreshMicrophones();
+    refresh();
     const mediaDevices = navigator.mediaDevices;
-    mediaDevices?.addEventListener?.("devicechange", refreshMicrophones);
+    mediaDevices?.addEventListener?.("devicechange", refresh);
+    window.addEventListener("focus", refresh);
     return () => {
       microphoneRefreshId.current++;
-      mediaDevices?.removeEventListener?.("devicechange", refreshMicrophones);
+      mediaDevices?.removeEventListener?.("devicechange", refresh);
+      window.removeEventListener("focus", refresh);
     };
   }, [active, refreshMicrophones]);
   const selectedDevice = selectedMicrophone
@@ -147,7 +184,16 @@ export function MicrophonePicker({
           <RefreshCwIcon className="size-3.5" />
         </Button>
       </div>
-      {permissionNeeded && assemblyAi ? (
+      {assemblyAi && access === "blocked" ? (
+        <>
+          <p role="alert" className="text-xs text-muted-foreground">
+            <T>Enable microphone access for this app in System Settings, then reopen the app.</T>
+          </p>
+          <Button type="button" size="xs" variant="outline" onClick={() => void openSettings()}>
+            <T>Open microphone settings</T>
+          </Button>
+        </>
+      ) : assemblyAi && (access === "ask" || requesting) ? (
         <Button
           type="button"
           size="xs"
@@ -155,8 +201,24 @@ export function MicrophonePicker({
           disabled={loadingMicrophones}
           onClick={() => void allowAccess()}
         >
-          <T>Allow microphone access</T>
+          {requesting ? gt`Opening microphone…` : <T>Allow microphone access</T>}
         </Button>
+      ) : null}
+      {assemblyAi && access === "granted" && !microphones.length && !requesting ? (
+        <>
+          <p role="status" className="text-xs text-muted-foreground">
+            <T>Microphone access granted. Only the system default is available.</T>
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={loadingMicrophones}
+            onClick={() => void allowAccess()}
+          >
+            <T>Detect microphones</T>
+          </Button>
+        </>
       ) : null}
       {microphoneError ? (
         <p role="alert" className="text-xs text-muted-foreground">

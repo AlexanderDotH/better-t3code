@@ -53,7 +53,6 @@
         "wsl-runtime-probe.cjs",
         // Standalone diagnostics are invoked directly by maintainers.
         "windows-native-runtime-smoke.mjs",
-        "verify-project-indexing-fts.cjs",
       ],
       "ignoreDependencies": ["esbuild"],
       // The `t3` npm package's files: copied into the package, never imported.
@@ -64,7 +63,6 @@
       "entry": [
         "src/bin.ts!",
         "src/claude-history-worker.ts!",
-        "src/projectIndexing/extraction/typescriptCompatibleWorker.ts!",
         "scripts/cli.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
@@ -83,12 +81,9 @@
       "ignoreDependencies": [
         "@effect/platform-node-shared",
         "@t3tools/web",
-        // The native indexer resolves its platform executable through this package's on-disk metadata.
-        "@typescript/typescript-native-runtime",
         "ffi-rs",
         "koffi",
         "speech-rule-engine",
-        "tree-sitter-wasms",
         "transcribe-cpp",
       ],
     },

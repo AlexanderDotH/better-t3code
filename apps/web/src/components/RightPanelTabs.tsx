@@ -60,7 +60,7 @@ import {
   Files,
   Globe2,
   MessagesSquare,
-  Network,
+  FolderSearch,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -185,8 +185,8 @@ export interface RightPanelTabsProps {
   onAddPullRequests: () => void;
   onAddAgents?: (() => void) | undefined;
   agentsAvailable?: boolean | undefined;
-  onAddKnowledgeGraph?: (() => void) | undefined;
-  knowledgeGraphAvailable?: boolean | undefined;
+  onAddProjectKnowledge?: (() => void) | undefined;
+  projectKnowledgeAvailable?: boolean | undefined;
   onAddDevice: () => void;
   /** Absent where the environment's server has no 1Password integration. */
   onAddVault?: (() => void) | undefined;
@@ -228,7 +228,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   agents: msg("Agents are only available from a thread."),
-  knowledgeGraph: msg("Enable Project Indexing for this project to open its knowledge graph."),
+  projectKnowledge: msg("Project knowledge is off, or this environment does not offer it yet."),
   device: msg("Devices are only available from a thread."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
@@ -261,7 +261,7 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
   agents: msg("Available from a thread."),
-  knowledgeGraph: msg("Enable Project Indexing for this project."),
+  projectKnowledge: msg("Turn on Project knowledge in settings."),
   sideChat: msg("Available after the first message."),
 } as const;
 
@@ -391,8 +391,8 @@ function RightPanelEmptyState(props: {
   onAddPullRequests: () => void;
   onAddAgents?: (() => void) | undefined;
   agentsAvailable?: boolean | undefined;
-  onAddKnowledgeGraph?: (() => void) | undefined;
-  knowledgeGraphAvailable?: boolean | undefined;
+  onAddProjectKnowledge?: (() => void) | undefined;
+  projectKnowledgeAvailable?: boolean | undefined;
   onAddDevice: () => void;
   /** Absent where the environment's server has no 1Password integration. */
   onAddVault?: (() => void) | undefined;
@@ -466,16 +466,16 @@ function RightPanelEmptyState(props: {
           },
         ]
       : []),
-    ...(props.onAddKnowledgeGraph
+    ...(props.onAddProjectKnowledge
       ? [
           {
-            label: msg("Knowledge graph"),
-            description: msg("Explore project knowledge and sources."),
-            icon: Network,
+            label: msg("Project knowledge"),
+            description: msg("Find where things live and keep notes about it."),
+            icon: FolderSearch,
             shortcut: "K",
-            available: props.knowledgeGraphAvailable === true,
-            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.knowledgeGraph),
-            onClick: props.onAddKnowledgeGraph,
+            available: props.projectKnowledgeAvailable === true,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.projectKnowledge),
+            onClick: props.onAddProjectKnowledge,
           },
         ]
       : []),
@@ -717,7 +717,7 @@ function surfaceTitle(
     case "agents":
       return resolve(msg("Agents"));
     case "knowledge-graph":
-      return resolve(msg("Knowledge graph"));
+      return resolve(msg("Project knowledge"));
     case "vault":
       return resolve(msg("1Password"));
     case "issue":
@@ -821,7 +821,7 @@ function SurfaceIcon({
     case "agents":
       return <Bot className="size-3 shrink-0" />;
     case "knowledge-graph":
-      return <Network className="size-3.5" />;
+      return <FolderSearch className="size-3 shrink-0" />;
     case "vault":
       return <OnePasswordIcon className="size-3 shrink-0" />;
     case "pull-requests":
@@ -1433,15 +1433,15 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
-    ...(props.onAddKnowledgeGraph
+    ...(props.onAddProjectKnowledge
       ? [
           {
-            label: msg("Knowledge graph"),
-            icon: Network,
+            label: msg("Project knowledge"),
+            icon: FolderSearch,
             shortcut: "K",
-            available: props.knowledgeGraphAvailable === true,
-            disabledReason: messages(SURFACE_DISABLED_REASONS.knowledgeGraph),
-            onClick: props.onAddKnowledgeGraph,
+            available: props.projectKnowledgeAvailable === true,
+            disabledReason: messages(SURFACE_DISABLED_REASONS.projectKnowledge),
+            onClick: props.onAddProjectKnowledge,
           },
         ]
       : []),
@@ -2015,8 +2015,8 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             onAddAgents={props.onAddAgents}
             agentsAvailable={props.agentsAvailable}
-            knowledgeGraphAvailable={props.knowledgeGraphAvailable}
-            onAddKnowledgeGraph={props.onAddKnowledgeGraph}
+            projectKnowledgeAvailable={props.projectKnowledgeAvailable}
+            onAddProjectKnowledge={props.onAddProjectKnowledge}
             deviceAvailable={props.deviceAvailable}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}

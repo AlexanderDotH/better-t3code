@@ -174,7 +174,7 @@ export function detailScreens(m: MessageResolver) {
       <DetailStack.Screen
         name="ProjectKnowledge"
         component={ProjectKnowledgeScreen}
-        options={{ title: m(msg("Knowledge graph")) }}
+        options={{ title: m(msg("Project knowledge")) }}
       />
       <DetailStack.Screen
         name="ThreadExtensions"

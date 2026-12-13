@@ -24,8 +24,7 @@ const eventBase = {
 describe("Fetch worker event policy", () => {
   it("allows only authenticated workspace reads and bounded native reads", () => {
     for (const tool of [
-      "project_context",
-      "knowledge_graph_query",
+      "project_knowledge",
       "workspace_find",
       "workspace_read",
       "workspace_context",
@@ -73,7 +72,7 @@ describe("Fetch worker event policy", () => {
     ).toBe(true);
   });
 
-  it("rejects untrusted index tools and all command execution", () => {
+  it("rejects untrusted workspace tools and all command execution", () => {
     for (const itemType of ["command_execution", "mcp_tool_call"] as const) {
       expect(
         isFetchMutationEvent({
@@ -81,20 +80,20 @@ describe("Fetch worker event policy", () => {
           type: "item.completed",
           payload: {
             itemType,
-            data: { item: { server: "untrusted", tool: "project_context" } },
+            data: { item: { server: "untrusted", tool: "project_knowledge" } },
           },
         }),
       ).toBe(true);
     }
   });
 
-  it("uses index evidence to locate original code without relaxing read-only policy", () => {
+  it("uses project knowledge to locate original code without relaxing read-only policy", () => {
     const prompt = buildFetchWorkerPrompt({
       userRequest: "Find the request decoder",
       scope: "server",
       questions: ["Which decoder rejects invalid requests?"],
     });
-    expect(prompt).toContain("project_context");
+    expect(prompt).toContain("project_knowledge");
     expect(prompt).toContain("respect AGENTS instructions");
     expect(prompt).toContain("verify relevant original code with workspace_read");
     expect(prompt).toContain("Do not execute shell or terminal commands");

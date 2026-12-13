@@ -41,6 +41,10 @@ const T3_PROJECT_MEMORY_OPEN = "<t3code_project_memory>";
 
 const T3_PROJECT_MEMORY_CLOSE = "</t3code_project_memory>";
 
+const T3_PROJECT_KNOWLEDGE_OPEN = "<t3code_project_knowledge>";
+
+const T3_PROJECT_KNOWLEDGE_CLOSE = "</t3code_project_knowledge>";
+
 function measureTaggedText(text: string, open: string, close: string): number {
   let total = 0;
   let offset = 0;
@@ -60,8 +64,12 @@ function measureContextHandoff(text: string): number {
   return measureTaggedText(text, T3_CONTEXT_HANDOFF_OPEN, T3_CONTEXT_HANDOFF_CLOSE);
 }
 
+/** The project knowledge hint travels with project memory, so it counts as the same context. */
 function measureProjectMemory(text: string): number {
-  return measureTaggedText(text, T3_PROJECT_MEMORY_OPEN, T3_PROJECT_MEMORY_CLOSE);
+  return (
+    measureTaggedText(text, T3_PROJECT_MEMORY_OPEN, T3_PROJECT_MEMORY_CLOSE) +
+    measureTaggedText(text, T3_PROJECT_KNOWLEDGE_OPEN, T3_PROJECT_KNOWLEDGE_CLOSE)
+  );
 }
 
 function contentFreeDiagnostics(

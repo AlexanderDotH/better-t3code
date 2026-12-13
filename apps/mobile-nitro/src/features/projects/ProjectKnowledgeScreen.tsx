@@ -1,49 +1,31 @@
-import { useAtomValue } from "@effect/atom-react";
+import { knowledgeNeighbours } from "@t3tools/client-runtime/state/project-knowledge";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  createMobileGraphBrowser,
-  deriveProjectIndexActions,
-  filterMobileGraph,
-  mobileGraphActions,
-  mobileGraphCitation,
-  mobileGraphDiagnostics,
-  mobileGraphDraft,
-  mobileGraphTask,
-  mobileGraphFilterOptions,
-  mobileGraphFilters,
-  mobileGraphPerspectives,
-  mobileIntelligenceFields,
-  mobileIntelligenceModelOptions,
-  mobileIntelligenceModels,
-  mobileIntelligenceToggles,
-  mobileSettingPatch,
-  mobileSettingValue,
-  type MobileGraphFilter,
-  type MobileGraphPerspective,
-  type ProjectIndexController,
-} from "@t3tools/client-runtime/project-indexing";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  type ProjectIndexStatusV1,
-  type ProjectIntelligenceNode,
-  type ServerConfig,
+  PROJECT_KNOWLEDGE_QUERY_MAX_CHARS,
+  ProjectKnowledgeFailureReason,
+  resolveBetterT3FeatureFlag,
+  type ProjectKnowledgeFile,
+  type ProjectKnowledgeNote,
+  type ProjectKnowledgeScope,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { msg } from "gt-i18n";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import * as Schema from "effect/Schema";
+import { msg, part, plural } from "gt-i18n";
+import { useState } from "react";
 import { useNavigation, useRoute, type StackNavigationProp } from "nitro-ui-navigation";
 
-import { useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
-import { readComposerDraft, waitForComposerDraftsLoaded } from "../../state/composerDrafts.ts";
-import { nitroProjectIndex } from "../../state/projectIndex.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
-import { environmentProjects, environmentThreadDetails } from "../../state/threads.ts";
+import { environmentPresentations } from "../../state/environments.ts";
+import {
+  projectKnowledgeEnvironment,
+  projectKnowledgeQueries,
+} from "../../state/projectKnowledge.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { projectEnvironment } from "../../state/projects.ts";
 import { GroupedRow, GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
-import { chooseOption, prompt, showAlert } from "../../ui/uikit.ts";
 import {
   ActionRow,
   ConfirmRow,
@@ -51,594 +33,518 @@ import {
   Note,
   SettingsPage,
   TextBlock,
-  ToggleRow,
 } from "../settings/controls.tsx";
-import { queueComposerDraft } from "../thread/Composer.tsx";
 
 type Target = DetailRoutes["ProjectKnowledge"];
-type Props = { target: Target; config: ServerConfig; disabled: boolean };
-type ContentProps = Props & { status: ProjectIndexStatusV1; controller: ProjectIndexController };
+type Navigation = StackNavigationProp<DetailRoutes>;
 
-export function ProjectKnowledgeScreen() {
-  const target = useRoute().params as Target;
-  const config = useAtomValue(serverEnvironment.configValueAtom(target.environmentId));
-  const read = useEnvironmentScope(target.environmentId, AuthOrchestrationReadScope);
-  const write = useEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope);
-  const m = useMessages();
-  if (!config || !read || (config.environment.capabilities.projectIndexingVersion ?? 0) < 4)
-    return (
-      <SettingsPage>
-        <Note>
-          {!config
-            ? m(msg("Loading…"))
-            : !read
-              ? m(msg("Access denied"))
-              : m(msg("Update the server"))}
-        </Note>
-      </SettingsPage>
-    );
-  return <Scoped key={JSON.stringify(target)} target={target} config={config} disabled={!write} />;
+const isFailureReason = Schema.is(ProjectKnowledgeFailureReason);
+
+function failureText(failure: unknown, fallback: string, m: MessageResolver): string {
+  const reason =
+    typeof failure === "object" &&
+    failure !== null &&
+    "_tag" in failure &&
+    failure._tag === "ProjectKnowledgeError" &&
+    "reason" in failure &&
+    isFailureReason(failure.reason)
+      ? failure.reason
+      : null;
+  switch (reason) {
+    case "disabled":
+      return m(msg("Project knowledge is switched off on this environment."));
+    case "workspace_unavailable":
+      return m(msg("This project's folder is not available on the environment right now."));
+    case "invalid_path":
+      return m(msg("This folder is outside the project."));
+    case "write_forbidden":
+      return m(msg("You are not allowed to change notes on this environment."));
+    case "search_failed":
+      return m(msg("The search did not finish. Try again."));
+    case null:
+      return fallback;
+  }
 }
 
-function Scoped(props: Props) {
+function resultFailure<A, E>(result: AsyncResult.AsyncResult<A, E>): unknown {
+  return result._tag === "Failure" ? Cause.squash(result.cause) : null;
+}
+
+const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
+
+/** Search, folders and notes of one project, as agents see them through project knowledge. */
+export function ProjectKnowledgeScreen() {
+  const target = useRoute().params as Target;
   const m = useMessages();
-  const { environmentId, projectId, threadId } = props.target;
-  const controller = useMemo(
-    () => nitroProjectIndex(environmentId, { projectId, ...(threadId ? { threadId } : {}) }),
-    [environmentId, projectId, threadId],
+  const presentation = useAtomValue(environmentPresentations.presentationsAtom).get(
+    target.environmentId,
   );
-  const state = useSyncExternalStore(
-    controller.subscribe,
-    controller.getSnapshot,
-    controller.getSnapshot,
-  );
-  const status = state.status;
+  const config = presentation?.serverConfig ?? null;
+  const title = target.path ? fileName(target.path) : m(msg("Project knowledge"));
+  const note =
+    presentation?.connection.phase !== "connected" || config === null
+      ? m(msg("Connect to this environment to see its project knowledge."))
+      : config.environment.capabilities.projectKnowledgeVersion === undefined
+        ? m(msg("Update T3 Code on this environment to use project knowledge."))
+        : !resolveBetterT3FeatureFlag(config.settings.betterT3Environment, "knowledge.graph")
+          ? m(msg("Turn on Project knowledge in Settings under Better T3 on this environment."))
+          : null;
   return (
     <>
       <NavigationBar
-        title={{ text: m(msg("Knowledge graph")), subtitle: props.config.environment.label }}
+        title={{
+          text: title,
+          ...(target.path
+            ? { subtitle: target.path }
+            : config
+              ? { subtitle: config.environment.label }
+              : {}),
+        }}
       />
-      <SettingsPage>
-        {state.error ? <Note tone="danger">{state.error}</Note> : null}
-        {status ? (
-          <Content
-            key={status.scope.workspaceFingerprint}
-            {...props}
-            status={status}
-            controller={controller}
-            disabled={props.disabled || state.pendingAction !== null}
-          />
-        ) : (
-          <GroupedSection>
-            <ActionRow
-              icon="arrow.clockwise"
-              title={m(msg("Retry"))}
-              busy={state.loading}
-              busyTitle={m(msg("Loading…"))}
-              onPress={() => void controller.refresh().catch(() => undefined)}
-            />
-          </GroupedSection>
-        )}
-      </SettingsPage>
+      {note === null ? (
+        <Content
+          key={JSON.stringify(target)}
+          target={target}
+          supportsGraph={(config?.environment.capabilities.projectKnowledgeVersion ?? 0) >= 2}
+        />
+      ) : (
+        <SettingsPage>
+          <Note>{note}</Note>
+        </SettingsPage>
+      )}
     </>
   );
 }
 
-function Content(props: ContentProps) {
+function Content(props: { readonly target: Target; readonly supportsGraph: boolean }) {
+  const [graph, setGraph] = useState(false);
   const m = useMessages();
-  const { controller, status, target, disabled } = props;
-  const settings = status.settings;
-  const actions = deriveProjectIndexActions(status);
-  const full = settings.enabled && status.defaults?.enabled !== false;
-  const [expanded, setExpanded] = useState(false);
-  const update = (patch: Parameters<typeof controller.updateSettings>[0]) => {
-    if (!disabled) void controller.updateSettings(patch).catch(() => undefined);
+  const [text, setText] = useState("");
+  const [query, setQuery] = useState("");
+  const scope: ProjectKnowledgeScope = {
+    projectId: props.target.projectId,
+    ...(props.target.threadId ? { threadId: props.target.threadId } : {}),
   };
+  const search = () => setQuery(text.trim().slice(0, PROJECT_KNOWLEDGE_QUERY_MAX_CHARS));
   return (
-    <>
-      <GroupedSection title={m(msg("Project indexing"))}>
-        <ToggleRow
-          title={m(msg("Full indexing"))}
-          value={settings.enabled}
-          disabled={disabled}
-          onChange={(enabled) => update({ enabled })}
+    <SettingsPage>
+      <GroupedSection>
+        <FieldRow
+          placeholder={
+            props.target.path
+              ? m(msg("Search this folder"))
+              : m(
+                  msg({
+                    context: "placeholder, searches files and notes of a project",
+                  })`Search the project`,
+                )
+          }
+          defaultValue={text}
+          onChange={setText}
         />
-        <ToggleRow
-          title={m(msg("Lightweight graph"))}
-          value={settings.lightweightEnabled ?? true}
-          disabled={disabled}
-          onChange={(lightweightEnabled) => update({ lightweightEnabled })}
-        />
-        <TextBlock lines={[status.state, status.lastError, status.updatedAt]} />
-        {actions.canStart ? (
+        <ActionRow icon="magnifyingglass" title={m(msg("Search"))} onPress={search} />
+        {props.supportsGraph && (
           <ActionRow
-            icon="arrow.clockwise"
-            title={actions.canRebuild ? m(msg("Reindex")) : m(msg("Index project"))}
-            disabled={disabled}
-            onPress={() => void controller.start(actions.canRebuild).catch(() => undefined)}
-          />
-        ) : null}
-        {actions.canPause || actions.canResume ? (
-          <ActionRow
-            icon={actions.canPause ? "pause" : "play"}
-            title={actions.canPause ? m(msg("Pause")) : m(msg("Resume"))}
-            disabled={disabled}
-            onPress={() =>
-              void controller.control(actions.canPause ? "pause" : "resume").catch(() => undefined)
-            }
-          />
-        ) : null}
-        {actions.canCancel ? (
-          <ActionRow
-            icon="xmark"
-            title={m(msg("Cancel"))}
-            disabled={disabled}
-            onPress={() => void controller.control("cancel").catch(() => undefined)}
-          />
-        ) : null}
-        <ActionRow
-          icon="gearshape"
-          title={expanded ? m(msg("Hide settings")) : m(msg("Show settings"))}
-          onPress={() => setExpanded(!expanded)}
-        />
-      </GroupedSection>
-      {expanded ? (
-        <GroupedSection title={m(msg("Project intelligence"))}>
-          <TextBlock
-            lines={[
-              m(
-                msg(
-                  "Enhanced indexing sends selected source excerpts to the configured models. Set a monthly token limit first. Metered providers also need a USD limit.",
-                ),
-              ),
-            ]}
-          />
-          {(Object.keys(mobileIntelligenceToggles) as (keyof typeof mobileIntelligenceToggles)[])
-            .filter((key) => key !== "lightweightEnabled")
-            .map((key) => (
-              <ToggleRow
-                key={key}
-                title={m(mobileIntelligenceToggles[key])}
-                value={settings[key] ?? key !== "enhanced"}
-                disabled={
-                  disabled ||
-                  (key === "enhanced" && !settings.enhanced && (!full || !settings.monthlyTokens))
-                }
-                onChange={(value) => update({ [key]: value })}
-              />
-            ))}
-          <GroupedRow
-            title={m(msg("Background priority"))}
-            detail={settings.priority ?? "normal"}
-            disabled={disabled}
-            onPress={async () => {
-              const options = ["low", "normal", "high"] as const;
-              const index = await chooseOption(
-                m(msg("Background priority")),
-                options.map((value) => ({
-                  title:
-                    value === "low"
-                      ? m(msg("Low"))
-                      : value === "high"
-                        ? m(msg("High"))
-                        : m(msg("Normal")),
-                  selected: value === (settings.priority ?? "normal"),
-                })),
-              );
-              const priority = options[index];
-              if (priority) update({ priority });
+            icon={graph ? "arrow.left" : "arrow.triangle.branch"}
+            title={graph ? m(msg("Back")) : m(msg("Graph"))}
+            onPress={() => {
+              if (!graph) search();
+              setGraph(!graph);
             }}
           />
-          {(Object.keys(mobileIntelligenceFields) as (keyof typeof mobileIntelligenceFields)[]).map(
-            (key) => {
-              const title = m(mobileIntelligenceFields[key]);
-              const value = mobileSettingValue(settings, key);
-              return (
-                <GroupedRow
-                  key={key}
-                  title={title}
-                  detail={value}
-                  disabled={disabled}
-                  onPress={async () => {
-                    const next = await prompt({
-                      title,
-                      initialValue: value,
-                      confirmText: m(msg("Save")),
-                    });
-                    if (next === undefined || value === next) return;
-                    const patch = mobileSettingPatch(key, next);
-                    if (patch) update(patch);
-                    else void showAlert(title, m(msg("Invalid value")));
-                  }}
-                />
-              );
-            },
-          )}
-          {(Object.keys(mobileIntelligenceModels) as (keyof typeof mobileIntelligenceModels)[]).map(
-            (key) => {
-              const title = m(mobileIntelligenceModels[key]);
-              const options = mobileIntelligenceModelOptions(props.config, key, m);
-              const selected = settings[key];
-              return (
-                <GroupedRow
-                  key={key}
-                  title={title}
-                  detail={
-                    selected ? selected.instanceId + " · " + selected.model : options[0]!.label
-                  }
-                  disabled={disabled}
-                  onPress={async () => {
-                    const index = await chooseOption(
-                      title,
-                      options.map((option) => ({
-                        title: option.label,
-                        selected:
-                          option.value?.model === selected?.model &&
-                          option.value?.instanceId === selected?.instanceId,
-                      })),
-                    );
-                    const option = options[index];
-                    if (option) update({ [key]: option.value });
-                  }}
-                />
-              );
-            },
-          )}
-          {actions.canClear ? (
-            <ConfirmRow
-              icon="trash"
-              title={m(msg("Clear index"))}
-              confirmTitle={m(msg("Clear index"))}
-              destructive
-              disabled={disabled}
-              onConfirm={() => void controller.control("clear").catch(() => undefined)}
-            />
-          ) : null}
+        )}
+        {query ? (
+          <ActionRow icon="xmark" title={m(msg("Clear search"))} onPress={() => setQuery("")} />
+        ) : null}
+      </GroupedSection>
+      {props.supportsGraph && graph ? (
+        <KnowledgeConnections key={query} target={props.target} scope={scope} query={query} />
+      ) : query ? (
+        <SearchResults target={props.target} scope={scope} query={query} />
+      ) : (
+        <>
+          <Folders target={props.target} scope={scope} />
+          <Notes target={props.target} scope={scope} />
+        </>
+      )}
+    </SettingsPage>
+  );
+}
+
+interface SectionProps {
+  readonly target: Target;
+  readonly scope: ProjectKnowledgeScope;
+}
+
+function SearchResults(props: SectionProps & { readonly query: string }) {
+  const m = useMessages();
+  const navigation = useNavigation<Navigation>();
+  const { environmentId, path } = props.target;
+  const atom = projectKnowledgeQueries.find({
+    environmentId,
+    input: { scope: props.scope, query: props.query, ...(path ? { path } : {}) },
+  });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(result, () => null);
+  if (data === null) {
+    return result._tag === "Failure" ? (
+      <GroupedSection title={m(msg("Search failed"))}>
+        <TextBlock
+          tone="danger"
+          lines={[failureText(resultFailure(result), m(msg("An error occurred.")), m)]}
+        />
+        <ActionRow icon="arrow.clockwise" title={m(msg("Try again"))} onPress={refresh} />
+      </GroupedSection>
+    ) : (
+      <Note>{m(msg("Searching…"))}</Note>
+    );
+  }
+  if (data.files.length === 0 && data.notes.length === 0) {
+    const query = props.query;
+    return (
+      <Note>
+        {m(msg`No files or notes match "${{ query }}". Try other words or a shorter search.`)}
+      </Note>
+    );
+  }
+  return (
+    <>
+      {data.notes.length > 0 ? (
+        <GroupedSection title={m(msg("Notes"))}>
+          {data.notes.map((note) => (
+            <NoteBlock key={note.key} note={note} />
+          ))}
         </GroupedSection>
       ) : null}
-      {full || settings.lightweightEnabled !== false ? (
-        <Explorer target={target} controller={controller} status={status} disabled={disabled} />
+      {data.files.length > 0 ? (
+        <GroupedSection
+          title={m(msg("Files"))}
+          {...(data.truncated
+            ? { footer: m(msg("The search stopped early, so more files may match.")) }
+            : {})}
+        >
+          {data.files.map((file) => (
+            <FileRow key={file.path} target={props.target} file={file} />
+          ))}
+        </GroupedSection>
+      ) : null}
+      {data.areas.length > 0 ? (
+        <GroupedSection title={m(msg("Folders"))}>
+          {data.areas.map((area) => {
+            const count = area.files;
+            return (
+              <GroupedRow
+                key={area.path}
+                icon="folder"
+                title={area.path}
+                detail={m(
+                  msg`${plural({ count }, { one: part`${{ count }} match`, other: part`${{ count }} matches` })}`,
+                )}
+                chevron
+                onPress={() =>
+                  navigation.push("ProjectKnowledge", { ...props.target, path: area.path })
+                }
+              />
+            );
+          })}
+        </GroupedSection>
       ) : null}
     </>
   );
 }
 
-function ProjectSource({
-  target,
-  node,
-}: {
-  target: Target;
-  node: ProjectIntelligenceNode & { path: string };
-}) {
-  const project = useAtomValue(
-    environmentProjects.projectAtom({
-      environmentId: target.environmentId,
-      projectId: target.projectId,
-    }),
-  );
-  if (!project) return null;
-  return <SourceLines target={target} node={node} cwd={project.workspaceRoot} />;
-}
-function SourceLines({
-  target,
-  node,
-  cwd,
-}: {
-  target: Target;
-  node: ProjectIntelligenceNode & { path: string };
-  cwd: string;
-}) {
-  const m = useMessages();
-  const file = useAtomValue(
-    projectEnvironment.readFile({
-      environmentId: target.environmentId,
-      input: { cwd, relativePath: node.path },
-    }),
-  );
-  const contents = AsyncResult.getOrElse(file, () => null);
-  const start = Math.max(0, (node.line ?? 1) - 3);
-  const lines = contents?.contents
-    .split("\n")
-    .slice(start, start + 12)
-    .map((text, index) => String(start + index + 1) + "  " + text.slice(0, 400));
+function FileRow(props: { readonly target: Target; readonly file: ProjectKnowledgeFile }) {
+  const navigation = useNavigation<Navigation>();
+  const { file, target } = props;
+  const threadId = target.threadId;
+  const subtitle = [
+    file.reasons.join(" · "),
+    ...file.lines.map((line) => `${line.line}  ${line.text.trim()}`),
+  ]
+    .filter(Boolean)
+    .join("\n");
   return (
-    <TextBlock
-      title={node.path}
-      lines={
-        lines?.length
-          ? lines
-          : [file._tag === "Initial" ? m(msg("Loading…")) : m(msg("Source unavailable"))]
-      }
+    <GroupedRow
+      icon="doc.text"
+      title={file.path}
+      {...(subtitle ? { subtitle } : {})}
+      {...(threadId
+        ? {
+            chevron: true,
+            onPress: () =>
+              navigation.push("ThreadFile", {
+                environmentId: target.environmentId,
+                threadId,
+                path: file.path,
+                ...(file.lines[0] ? { line: file.lines[0].line } : {}),
+              }),
+          }
+        : {})}
     />
   );
 }
 
-function Explorer({ controller, status, target, disabled }: Omit<ContentProps, "config">) {
+function Folders(props: SectionProps) {
   const m = useMessages();
-  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
-  const { scopeId, workspaceFingerprint, projectId, threadId } = status.scope;
-  const browser = useMemo(
-    () =>
-      createMobileGraphBrowser(
-        { scopeId, workspaceFingerprint, projectId, ...(threadId ? { threadId } : {}) },
-        controller.query,
-      ),
-    [controller, scopeId, workspaceFingerprint, projectId, threadId],
+  const navigation = useNavigation<Navigation>();
+  const { environmentId, path } = props.target;
+  const result = useAtomValue(
+    projectKnowledgeQueries.map({
+      environmentId,
+      input: { scope: props.scope, depth: 1, ...(path ? { path } : {}) },
+    }),
   );
-  const state = useSyncExternalStore(browser.subscribe, browser.getSnapshot, browser.getSnapshot);
-  const [text, setText] = useState("");
-  const [gitRef, setGitRef] = useState("");
-  const [filters, setFilters] = useState<Partial<Record<MobileGraphFilter, string>>>({});
-  const [isolate, setIsolate] = useState(false);
-  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
-  const [diagnostics, setDiagnostics] = useState(false);
-  const [sourceId, setSourceId] = useState<string | null>(null);
-  useEffect(() => {
-    void browser.sync(status.revision, status.settings);
-  }, [browser, status.revision, status.settings]);
-  const graph = state.result?.intelligence;
-  const selected = graph?.nodes.find((node) => node.id === state.selectedId);
-  const filtered = graph
-    ? filterMobileGraph(graph, filters, isolate ? state.selectedId : null, pinned)
-    : null;
-  const perspective = state.request.perspective;
-  const browse = (mode: MobileGraphPerspective) => {
-    setFilters({});
-    setIsolate(false);
-    const task =
-      mode === "task" && threadId && !text.trim()
-        ? mobileGraphTask(
-            appAtomRegistry.get(
-              environmentThreadDetails.timelineVisibleTurnItemsAtom({
-                environmentId: target.environmentId,
-                threadId,
-              }),
-            ),
-          )
-        : "";
-    void browser.browse({
-      perspective: mode,
-      text: task || text,
-      gitRef,
-      ...(mode === "impact" && selected && selected.id.length <= 512
-        ? { entityId: selected.id }
-        : {}),
-    });
-  };
-  const draft = async (node: ProjectIntelligenceNode, ask: boolean) => {
-    if (!threadId || disabled) return;
-    await waitForComposerDraftsLoaded();
-    const existing = readComposerDraft(target.environmentId + ":" + threadId).text;
-    const context = mobileGraphDraft(node, ask, m);
-    queueComposerDraft(
-      { environmentId: target.environmentId, threadId },
-      [existing, context].filter(Boolean).join("\n"),
+  const data = AsyncResult.getOrElse(result, () => null);
+  if (data === null) {
+    return result._tag === "Failure" ? (
+      <Note tone="danger">
+        {failureText(resultFailure(result), m(msg("The folders could not be loaded.")), m)}
+      </Note>
+    ) : (
+      <Note>{m(msg("Loading…"))}</Note>
     );
-    navigation.goBack();
-  };
+  }
+  const folders = data.entries.filter((entry) => entry.depth === 1);
+  if (folders.length === 0 && data.files.length === 0) {
+    return <Note>{m(msg("This folder has no files."))}</Note>;
+  }
   return (
     <>
-      <GroupedSection title={m(msg("Knowledge graph"))}>
-        <GroupedRow
-          title={m(mobileGraphPerspectives[perspective])}
-          icon="point.3.connected.trianglepath.dotted"
-          detail={graph?.mode}
-          chevron
-          onPress={async () => {
-            const keys = Object.keys(mobileGraphPerspectives) as MobileGraphPerspective[];
-            const index = await chooseOption(
-              m(msg("Knowledge graph")),
-              keys.map((key) => ({
-                title: m(mobileGraphPerspectives[key]),
-                selected: perspective === key,
-              })),
+      {folders.length > 0 ? (
+        <GroupedSection
+          title={m(msg("Folders"))}
+          {...(data.truncated ? { footer: m(msg("Only the largest folders are shown.")) } : {})}
+        >
+          {folders.map((entry) => {
+            const count = entry.files;
+            const files = m(
+              msg`${plural({ count }, { one: part`${{ count }} file`, other: part`${{ count }} files` })}`,
             );
-            const next = keys[index];
-            if (next) browse(next);
-          }}
-        />
-        <FieldRow
-          placeholder={perspective === "task" ? m(msg("Current task")) : m(msg("Search"))}
-          defaultValue={text}
-          onChange={setText}
-        />
-        {perspective === "changes" ? (
-          <FieldRow
-            placeholder={m(msg("Git reference"))}
-            defaultValue={gitRef}
-            onChange={setGitRef}
-          />
-        ) : null}
-        <ActionRow
-          icon="magnifyingglass"
-          title={m(msg("Search"))}
-          busy={state.loading}
-          busyTitle={m(msg("Loading…"))}
-          onPress={() => browse(perspective)}
-        />
-        {state.canGoBack ? (
-          <ActionRow
-            icon="chevron.left"
-            title={m(msg("Back"))}
-            onPress={() => void browser.go(-1)}
-          />
-        ) : null}
-        {state.canGoForward ? (
-          <ActionRow
-            icon="chevron.right"
-            title={m(msg("Forward"))}
-            onPress={() => void browser.go(1)}
-          />
-        ) : null}
-        {graph
-          ? (Object.keys(mobileGraphFilters) as MobileGraphFilter[]).map((key) => (
+            const notes = entry.noteKeys.length;
+            return (
               <GroupedRow
-                key={key}
-                title={m(mobileGraphFilters[key])}
-                detail={filters[key] || m(msg("All"))}
+                key={entry.path}
+                icon="folder"
+                title={fileName(entry.path)}
+                subtitle={entry.packageName ? `${entry.packageName} · ${files}` : files}
+                {...(notes > 0
+                  ? {
+                      detail: m(
+                        msg`${plural({ count: notes }, { one: part`${{ count: notes }} note`, other: part`${{ count: notes }} notes` })}`,
+                      ),
+                    }
+                  : {})}
                 chevron
-                onPress={async () => {
-                  const options = ["", ...mobileGraphFilterOptions(graph, key)];
-                  const index = await chooseOption(
-                    m(mobileGraphFilters[key]),
-                    options.map((value) => ({
-                      title: value || m(msg("All")),
-                      selected: (filters[key] ?? "") === value,
-                    })),
-                  );
-                  const choice = options[index];
-                  if (choice !== undefined) setFilters({ ...filters, [key]: choice });
-                }}
+                onPress={() =>
+                  navigation.push("ProjectKnowledge", { ...props.target, path: entry.path })
+                }
               />
-            ))
-          : null}
-        {state.error ? <TextBlock tone="danger" lines={[state.error]} /> : null}
-        {state.result ? (
+            );
+          })}
+        </GroupedSection>
+      ) : null}
+      {data.files.length > 0 ? (
+        <GroupedSection title={m(msg("Files"))}>
+          {data.files.map((file) => (
+            <FileRow
+              key={file}
+              target={props.target}
+              file={{ path: file, reasons: [], lines: [] }}
+            />
+          ))}
+        </GroupedSection>
+      ) : null}
+    </>
+  );
+}
+
+function Notes(props: SectionProps) {
+  const m = useMessages();
+  const { environmentId, path } = props.target;
+  const atom = projectKnowledgeQueries.notes({ environmentId, input: { scope: props.scope } });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const canOperate = useAtomValue(
+    projectKnowledgeEnvironment.deleteNote.permissionAtom(environmentId),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const data = AsyncResult.getOrElse(result, () => null);
+  if (data === null) {
+    return result._tag === "Failure" ? (
+      <Note tone="danger">
+        {failureText(resultFailure(result), m(msg("The notes could not be loaded.")), m)}
+      </Note>
+    ) : null;
+  }
+  const notes = path
+    ? data.notes.filter((note) =>
+        note.paths.some((notePath) => notePath === path || notePath.startsWith(`${path}/`)),
+      )
+    : data.notes;
+  const canDelete = data.writable && canOperate;
+  const remove = (note: ProjectKnowledgeNote) => {
+    setError(null);
+    setDeleting(note.key);
+    void runAtomCommand(appAtomRegistry, projectKnowledgeEnvironment.deleteNote, {
+      environmentId,
+      input: { scope: props.scope, key: note.key },
+    }).then((outcome) => {
+      setDeleting(null);
+      if (outcome._tag === "Failure") {
+        setError(
+          failureText(
+            squashAtomCommandFailure(outcome),
+            m(msg("The note could not be deleted.")),
+            m,
+          ),
+        );
+      } else refresh();
+    });
+  };
+  const footer = !data.writable
+    ? m(msg("Project memory is off for this project, so notes cannot be changed."))
+    : !canOperate
+      ? m(msg("You can read notes on this environment but not change them."))
+      : undefined;
+  return (
+    <GroupedSection title={m(msg("Notes"))} {...(footer ? { footer } : {})}>
+      {error ? <TextBlock tone="danger" lines={[error]} /> : null}
+      {notes.length === 0 ? (
+        <TextBlock
+          lines={[
+            path
+              ? m(msg("No notes point into this folder."))
+              : m(
+                  msg(
+                    "No notes yet. Agents save a note here when they find out where something lives.",
+                  ),
+                ),
+          ]}
+        />
+      ) : null}
+      {notes.flatMap((note) => [
+        <NoteBlock key={note.key} note={note} />,
+        ...(canDelete
+          ? [
+              <ConfirmRow
+                key={`${note.key}:delete`}
+                icon="trash"
+                title={m(msg({ context: "verb, deletes a note" })`Delete`)}
+                confirmTitle={m(msg`Delete the note ${{ key: note.key }}?`)}
+                destructive
+                disabled={deleting === note.key}
+                onConfirm={() => remove(note)}
+              />,
+            ]
+          : []),
+      ])}
+    </GroupedSection>
+  );
+}
+
+function NoteBlock(props: { readonly note: ProjectKnowledgeNote }) {
+  const m = useMessages();
+  const missing = new Set(props.note.missingPaths);
+  return (
+    <TextBlock
+      title={props.note.key}
+      lines={[
+        props.note.text,
+        ...props.note.paths.map((notePath) =>
+          missing.has(notePath) ? m(msg`${{ path: notePath }} (missing)`) : notePath,
+        ),
+      ]}
+    />
+  );
+}
+
+function KnowledgeConnections({ target, scope, query }: SectionProps & { query: string }) {
+  const m = useMessages();
+  const [id, setId] = useState("");
+  const [focus, setFocus] = useState("");
+  const atom = projectKnowledgeQueries.graph({
+    environmentId: target.environmentId,
+    input: {
+      scope,
+      ...(target.path ? { path: target.path } : {}),
+      ...(focus ? { file: focus } : query ? { query } : {}),
+    },
+  });
+  const result = useAtomValue(atom);
+  const refresh = useAtomRefresh(atom);
+  const data = AsyncResult.getOrElse(result, () => null);
+  if (!data)
+    return result._tag === "Failure" ? (
+      <Note tone="danger">{failureText(resultFailure(result), m(msg("Search failed")), m)}</Note>
+    ) : (
+      <Note>{m(msg("Searching…"))}</Note>
+    );
+  const selected = data.nodes.find((node) => node.id === id) ?? data.nodes[0];
+  const neighbours = selected ? knowledgeNeighbours(data, selected.id) : [];
+  return (
+    <>
+      <GroupedSection title={selected?.label ?? m(msg("Nothing found"))}>
+        {focus && (
           <ActionRow
-            icon="info.circle"
-            title={m(msg("Diagnostics"))}
+            icon="arrow.left"
+            title={m(msg("Back"))}
             onPress={() => {
-              if (!diagnostics) void browser.inspect();
-              setDiagnostics(!diagnostics);
+              setFocus("");
+              setId("");
             }}
           />
-        ) : null}
+        )}
+        {selected?.path && (
+          <FileRow target={target} file={{ path: selected.path, reasons: [], lines: [] }} />
+        )}
+        {selected?.path && selected.path !== focus && (
+          <ActionRow
+            icon="arrow.triangle.branch"
+            title={m(msg("Explore file"))}
+            onPress={() => setFocus(selected.path!)}
+          />
+        )}
+        {neighbours.map(({ other, edge, incoming }) => (
+          <GroupedRow
+            key={other.id + edge.source}
+            icon={other.path ? "doc.text" : "link"}
+            title={other.path ?? "#" + other.label}
+            subtitle={[incoming ? "←" : "→", edge.evidence, edge.line ? `L${edge.line}` : null]
+              .filter(Boolean)
+              .join(" ")}
+            chevron
+            onPress={() => setId(other.id)}
+          />
+        ))}
+        <ActionRow title={m(msg("Refresh"))} icon="arrow.clockwise" onPress={refresh} />
       </GroupedSection>
-      {state.result && diagnostics ? (
-        <GroupedSection title={m(msg("Usage history"))}>
-          <TextBlock lines={mobileGraphDiagnostics(state.result, status, m, state.diagnostics)} />
-          {state.diagnostics?.preview ? (
-            <TextBlock title={m(msg("Source preview"))} lines={[state.diagnostics.preview]} />
-          ) : null}
-        </GroupedSection>
-      ) : null}
-      {selected ? (
-        <GroupedSection title={mobileGraphCitation(selected)}>
-          <TextBlock
-            lines={[
-              selected.feature,
-              selected.summary,
-              selected.reason,
-              [
-                selected.language,
-                selected.provenance,
-                selected.freshness,
-                Math.round(selected.confidence * 100) + "%",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ]}
-          />
-          {selected.path ? (
+      {data.truncated && <Note>{m(msg("Showing a selection. Search to narrow the graph."))}</Note>}
+      <GroupedSection title={m(msg("Keywords"))}>
+        {data.nodes
+          .filter((n) => !n.path)
+          .map((node) => (
             <ActionRow
-              icon="doc.text"
-              title={m(msg("Open source"))}
-              onPress={() => {
-                if (!selected.path) return;
-                if (threadId)
-                  navigation.push("ThreadFile", {
-                    environmentId: target.environmentId,
-                    threadId,
-                    path: selected.path,
-                    line: selected.line ?? 1,
-                  });
-                else setSourceId(sourceId === selected.id ? null : selected.id);
-              }}
-            />
-          ) : null}
-          {selected.path && sourceId === selected.id && !threadId ? (
-            <ProjectSource target={target} node={{ ...selected, path: selected.path }} />
-          ) : null}
-          {threadId ? (
-            <>
-              <ActionRow
-                icon="bubble.left"
-                title={m(msg("Ask agent"))}
-                disabled={disabled}
-                onPress={() => void draft(selected, true)}
-              />
-              <ActionRow
-                icon="plus"
-                title={m(msg("Add to context"))}
-                disabled={disabled}
-                onPress={() => void draft(selected, false)}
-              />
-            </>
-          ) : null}
-          <ActionRow
-            icon="pin"
-            title={pinned.has(selected.id) ? m(msg("Unpin")) : m(msg("Pin"))}
-            onPress={() =>
-              setPinned((prev) => {
-                const next = new Set(prev);
-                if (next.has(selected.id)) next.delete(selected.id);
-                else next.add(selected.id);
-                return next;
-              })
-            }
-          />
-          <ActionRow
-            icon="scope"
-            title={isolate ? m(msg("Show all")) : m(msg("Isolate"))}
-            onPress={() => setIsolate(!isolate)}
-          />
-          {mobileGraphActions(selected, m, graph, pinned).map(({ label, request }) => (
-            <ActionRow
-              key={label}
-              title={label}
-              icon="arrow.triangle.branch"
-              onPress={() => void browser.browse(request)}
-            />
-          ))}
-          {filtered?.edges
-            .filter((edge) => edge.source === selected.id || edge.target === selected.id)
-            .slice(0, 20)
-            .map((edge) => {
-              const other = graph?.nodes.find(
-                (node) => node.id === (edge.source === selected.id ? edge.target : edge.source),
-              );
-              return other ? (
-                <GroupedRow
-                  key={JSON.stringify([edge.source, edge.target, edge.kind, edge.path, edge.line])}
-                  title={other.label}
-                  subtitle={[
-                    edge.source === selected.id ? "→" : "←",
-                    edge.kind,
-                    edge.path + ":" + edge.line,
-                    edge.provenance,
-                    Math.round(edge.confidence * 100) + "%",
-                  ].join(" ")}
-                  chevron
-                  onPress={() => browser.select(other.id)}
-                />
-              ) : null;
-            })}
-        </GroupedSection>
-      ) : null}
-      {filtered ? (
-        <GroupedSection title={m(mobileGraphPerspectives[perspective])}>
-          {filtered.nodes.length === 0 ? (
-            <TextBlock lines={[state.result?.summary || m(msg("No results"))]} />
-          ) : null}
-          {filtered.nodes.map((node) => (
-            <GroupedRow
               key={node.id}
-              title={node.label}
-              subtitle={node.path ?? node.feature ?? node.kind}
-              icon={pinned.has(node.id) ? "pin" : "circle"}
-              selected={selected === node}
-              onPress={() => browser.select(node.id)}
+              icon="link"
+              title={"#" + node.label}
+              onPress={() => setId(node.id)}
             />
           ))}
-          {state.result?.nextCursor ? (
+      </GroupedSection>
+      <GroupedSection title={m(msg("Files"))}>
+        {data.nodes
+          .filter((n) => n.path)
+          .map((node) => (
             <ActionRow
-              icon="chevron.right"
-              title={m(msg("Next"))}
-              onPress={() => void browser.more()}
+              key={node.id}
+              icon="doc.text"
+              title={node.path!}
+              onPress={() => setId(node.id)}
             />
-          ) : null}
-        </GroupedSection>
-      ) : null}
+          ))}
+      </GroupedSection>
     </>
   );
 }

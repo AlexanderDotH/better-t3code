@@ -251,22 +251,6 @@ const subgroupDefinitions = [
     targetIds: [],
   },
   {
-    id: "project-indexing",
-    categoryId: "knowledge",
-    featureIds: [
-      "knowledge.projectIndexing",
-      "knowledge.projectIndexingMaster",
-      "knowledge.projectIndexingReview",
-    ],
-    targetIds: ["better-t3-project-indexing"],
-  },
-  {
-    id: "indexing-models",
-    categoryId: "knowledge",
-    featureIds: ["knowledge.projectIndexingDefaultModel", "knowledge.projectIndexingDecisionModel"],
-    targetIds: ["knowledge.projectIndexingReviewDefaults"],
-  },
-  {
     id: "resources",
     categoryId: "system",
     featureIds: ["resource.adaptiveAdmission", "resource.processSuspension"],

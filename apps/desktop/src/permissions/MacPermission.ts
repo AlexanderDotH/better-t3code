@@ -1,6 +1,7 @@
 import { msg } from "gt-i18n";
 
 export const MAC_PERMISSION_SETTINGS_URLS = {
+  microphone: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",
   "screen-recording":
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
   accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
@@ -8,7 +9,8 @@ export const MAC_PERMISSION_SETTINGS_URLS = {
     "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles",
 };
 
-export type MacPermission = keyof typeof MAC_PERMISSION_SETTINGS_URLS;
+// Only permissions that accept dropping an app onto the settings pane use the drag helper.
+export type MacPermission = Exclude<keyof typeof MAC_PERMISSION_SETTINGS_URLS, "microphone">;
 
 export const MAC_PERMISSION_SETUP_TITLES: Record<MacPermission, string> = {
   "screen-recording": msg("Set up Screen Recording"),

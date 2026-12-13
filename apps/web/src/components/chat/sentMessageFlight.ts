@@ -1,26 +1,32 @@
+import type { FirstMessageTransition } from "@t3tools/contracts";
 import { isLargeMotionActive } from "~/largeMotion";
 import { createFlightGhost, flyGhost } from "~/lib/ghostFlight";
 import { DRAFT_HERO_TRANSITION_ANIMATION_ID } from "./draftHeroTransition";
+import {
+  animateFirstMessage,
+  FIRST_MESSAGE_DURATION_MS,
+  measureWords,
+  type FirstMessageOrigin,
+} from "./firstMessageTransition";
 
 const FLIGHT_DURATION_MS = 380;
-const FIRST_MESSAGE_DURATION_MS = 480;
 const MAX_WAIT_FRAMES = 6;
 const MIN_VIEWPORT_WIDTH = 640;
 const MAX_BUBBLE_VIEWPORT_SHARE = 0.4;
 
-const composerTextRectReaders = new Map<string, () => DOMRect | null>();
+const composerEditors = new Map<string, () => HTMLElement | null>();
 const claimedMessages = new Map<string, Set<(landed: boolean) => void>>();
 
 /** The mounted composer editor for `draftKey` tells the send code where its text is on screen. */
-export function registerComposerTextRect(draftKey: string, read: () => DOMRect | null) {
-  composerTextRectReaders.set(draftKey, read);
+export function registerComposerEditor(draftKey: string, read: () => HTMLElement | null) {
+  composerEditors.set(draftKey, read);
   return () => {
-    if (composerTextRectReaders.get(draftKey) === read) composerTextRectReaders.delete(draftKey);
+    if (composerEditors.get(draftKey) === read) composerEditors.delete(draftKey);
   };
 }
 
 /** Viewport box of the editor's text nodes, clipped to the editor's visible box. */
-export function readEditorTextRect(root: HTMLElement): DOMRect | null {
+function readEditorTextRect(root: HTMLElement): DOMRect | null {
   const range = document.createRange();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let left = Infinity;
@@ -85,33 +91,26 @@ function firstTextOffset(bubble: HTMLElement, bounds: DOMRect) {
   return { x: 0, y: 0 };
 }
 
-export function captureComposerText(draftKey: string) {
+function composerEditor(draftKey: string) {
   if (!isLargeMotionActive() || window.innerWidth < MIN_VIEWPORT_WIDTH) return null;
-  return composerTextRectReaders.get(draftKey)?.() ?? null;
+  return composerEditors.get(draftKey)?.() ?? null;
 }
 
-function unfoldFirstMessage(ghost: HTMLElement, bounds: DOMRect) {
-  const tilt = Math.min(2.5, 800 / bounds.width);
-  const animation = ghost.animate(
-    [
-      {
-        transform: "none",
-        clipPath: "inset(8px 10px round 12px)",
-        easing: "ease-out",
-      },
-      {
-        offset: 0.24,
-        transform: `rotate(-${tilt}deg) scale(1.025)`,
-        clipPath: "inset(0 -10px 0 0 round 0px)",
-        easing: "ease-in-out",
-      },
-      { offset: 0.72, transform: `rotate(${tilt * 0.2}deg) scale(0.99)`, easing: "ease-out" },
-      { transform: "none", clipPath: "inset(0 -10px 0 0 round 0px)" },
-    ],
-    { duration: FIRST_MESSAGE_DURATION_MS },
-  );
-  // A fast server can promote the draft while its message is still travelling.
-  animation.id = DRAFT_HERO_TRANSITION_ANIMATION_ID;
+export function captureFirstMessage(
+  draftKey: string,
+  style: FirstMessageTransition,
+): FirstMessageOrigin | null {
+  const editor = composerEditor(draftKey);
+  if (!editor) return null;
+  const text = readEditorTextRect(editor);
+  if (!text) return null;
+  return {
+    style,
+    editor,
+    text,
+    surface: editor.closest("[data-chat-composer-surface]")?.getBoundingClientRect() ?? text,
+    words: style === "wave" ? measureWords(editor) : [],
+  };
 }
 
 /**
@@ -121,13 +120,19 @@ function unfoldFirstMessage(ghost: HTMLElement, bounds: DOMRect) {
 export function flySentMessage(
   draftKey: string,
   messageId: string,
-  draftHeroText: DOMRect | null = null,
+  first: FirstMessageOrigin | null = null,
 ): void {
-  const text = draftHeroText ?? captureComposerText(draftKey);
+  const editor = first ? null : composerEditor(draftKey);
+  const text = first?.text ?? (editor && readEditorTextRect(editor));
   if (!text) return;
-  const durationMs = draftHeroText ? FIRST_MESSAGE_DURATION_MS : FLIGHT_DURATION_MS;
+  const durationMs = first ? FIRST_MESSAGE_DURATION_MS[first.style] : FLIGHT_DURATION_MS;
   claimedMessages.set(messageId, new Set());
   let frames = 0;
+  const giveUp = () => {
+    // Nothing takes the draft composer's copy over, so it leaves on its own.
+    first?.old?.dismiss();
+    releaseClaim(messageId, false);
+  };
   const start = (bubble: HTMLElement) => {
     const bounds = bubble.getBoundingClientRect();
     if (
@@ -136,7 +141,7 @@ export function flySentMessage(
       bounds.height > window.innerHeight * MAX_BUBBLE_VIEWPORT_SHARE ||
       typeof bubble.animate !== "function"
     ) {
-      releaseClaim(messageId, false);
+      giveUp();
       return;
     }
     const offset = firstTextOffset(bubble, bounds);
@@ -148,11 +153,14 @@ export function flySentMessage(
     );
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const hidden = bubble.animate({ opacity: [0, 0] }, { duration: durationMs, fill: "both" });
+    if (first) {
+      // Keep draft promotion from remounting the timeline before the message lands.
+      hidden.id = DRAFT_HERO_TRANSITION_ANIMATION_ID;
+    }
     flyGhost({
       ghost,
-      from: { x: text.left - offset.x, y: text.top - offset.y },
+      from: first ? null : { x: text.left - offset.x, y: text.top - offset.y },
       durationMs,
-      arc: draftHeroText !== null,
       getTarget: () =>
         bubble.isConnected &&
         !reducedMotion.matches &&
@@ -164,14 +172,43 @@ export function flySentMessage(
         releaseClaim(messageId, landed);
       },
     });
-    if (draftHeroText) unfoldFirstMessage(ghost, bounds);
+    if (first && ghost.isConnected) {
+      const landed = readEditorTextRect(
+        bubble.querySelector<HTMLElement>("[data-user-message-body]") ?? bubble,
+      );
+      // The bubble is narrower than the editor, so a longer message may wrap at other words.
+      const rewrapped =
+        landed !== null &&
+        (Math.abs(landed.width - first.text.width) > 2 ||
+          Math.abs(landed.height - first.text.height) > 2);
+      animateFirstMessage(first, bubble, bounds, ghost, offset, rewrapped);
+    }
   };
-  const find = () => {
-    frames += 1;
+  // The optimistic row can commit after the frame callback. Claim it before that paint so
+  // the message never flashes in the timeline before leaving the editor.
+  let frame: number;
+  const observer = first ? new MutationObserver(tryStart) : null;
+  function tryStart() {
     const bubble = findBubble(messageId);
-    if (bubble) start(bubble);
-    else if (frames < MAX_WAIT_FRAMES) requestAnimationFrame(find);
-    else releaseClaim(messageId, false);
+    if (!bubble) return false;
+    observer?.disconnect();
+    cancelAnimationFrame(frame);
+    start(bubble);
+    return true;
+  }
+  const find = () => {
+    if (tryStart()) return;
+    if (++frames < MAX_WAIT_FRAMES) frame = requestAnimationFrame(find);
+    else {
+      observer?.disconnect();
+      giveUp();
+    }
   };
-  requestAnimationFrame(find);
+  if (observer) {
+    const scope = composerEditors
+      .get(draftKey)?.()
+      ?.closest("[data-chat-column], [data-animation-example]");
+    observer.observe(scope ?? document.body, { childList: true, subtree: true });
+  }
+  frame = requestAnimationFrame(find);
 }

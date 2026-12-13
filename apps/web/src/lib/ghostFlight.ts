@@ -56,13 +56,11 @@ export function createFlightGhost(source: HTMLElement): HTMLElement {
 export interface GhostFlightOptions {
   /** Visual copy to move. It becomes a fixed, inert layer on <body> and is removed when the flight ends. */
   readonly ghost: HTMLElement;
-  /** Viewport position of the ghost's top-left corner at the start. */
-  readonly from: { readonly x: number; readonly y: number };
+  /** Start position, or null for a self-animated ghost that only needs destination corrections. */
+  readonly from: { readonly x: number; readonly y: number } | null;
   /** Current viewport rectangle of the target, read every frame because it may move. Null aborts. */
   readonly getTarget: () => DOMRect | null;
   readonly durationMs: number;
-  /** Lead with horizontal motion, then settle vertically into the target. */
-  readonly arc?: boolean;
   /** Fraction of the flight (0 to 1) after which the ghost fades out. Omit to keep it opaque. */
   readonly fadeFrom?: number;
   readonly onEnd?: (landed: boolean) => void;
@@ -71,6 +69,11 @@ export interface GhostFlightOptions {
 /** Flies `ghost` to a target that may move while the flight runs. Returns a function that aborts it. */
 export function flyGhost(options: GhostFlightOptions): () => void {
   const { ghost, from, getTarget, durationMs, fadeFrom, onEnd } = options;
+  const initial = from ?? getTarget();
+  if (!initial) {
+    onEnd?.(false);
+    return () => {};
+  }
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
   Object.assign(ghost.style, {
@@ -80,7 +83,7 @@ export function flyGhost(options: GhostFlightOptions): () => void {
     margin: "0",
     pointerEvents: "none",
     zIndex: "150",
-    translate: `${from.x}px ${from.y}px`,
+    translate: `${initial.x}px ${initial.y}px`,
   });
   document.body.append(ghost);
 
@@ -94,6 +97,9 @@ export function flyGhost(options: GhostFlightOptions): () => void {
     onEnd?.(landed);
   };
   const startedAt = performance.now();
+  let lastTime = 0;
+  let left = initial.x;
+  let top = initial.y;
   const step = (now: number) => {
     const target = getTarget();
     if (target === null) {
@@ -101,11 +107,20 @@ export function flyGhost(options: GhostFlightOptions): () => void {
       return;
     }
     const time = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
-    const progress = options.arc ? 1 - (1 - time) ** 2 : drawerEase(time);
-    const horizontal = options.arc ? 1 - (1 - progress) ** 2 : progress;
-    const x = from.x + (target.left - from.x) * horizontal;
-    const y = from.y + (target.top - from.y) * progress;
-    ghost.style.translate = `${x}px ${y}px`;
+    if (from) {
+      const remaining = 1 - drawerEase(time);
+      const x = target.left + (from.x - target.left) * remaining;
+      const y = target.top + (from.y - target.top) * remaining;
+      ghost.style.translate = `${x}px ${y}px`;
+    } else if (target.left !== left || target.top !== top) {
+      // A short viewport may scroll while the new turn settles. Ease the correction over
+      // the remaining flight, reaching the real bubble exactly even at a low frame rate.
+      const remaining = ((1 - time) / (1 - lastTime)) ** 3;
+      left = target.left + (left - target.left) * remaining;
+      top = target.top + (top - target.top) * remaining;
+      ghost.style.translate = `${left}px ${top}px`;
+    }
+    lastTime = time;
     if (fadeFrom !== undefined && time > fadeFrom) {
       ghost.style.opacity = String(1 - (time - fadeFrom) / (1 - fadeFrom));
     }

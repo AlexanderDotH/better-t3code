@@ -1,4 +1,8 @@
-import type { BetterT3FeatureControlStateV1, BetterT3FeatureId } from "@t3tools/contracts";
+import {
+  FirstMessageTransition,
+  type BetterT3FeatureControlStateV1,
+  type BetterT3FeatureId,
+} from "@t3tools/contracts";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { useGT } from "gt-react";
 import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileIcon } from "lucide-react";
@@ -12,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import {
@@ -19,14 +24,16 @@ import {
   type ChatPresentationMotionKind,
 } from "../chat/chatPresentationMotion";
 import {
+  captureFirstMessage,
   flySentMessage,
-  readEditorTextRect,
-  registerComposerTextRect,
+  registerComposerEditor,
 } from "../chat/sentMessageFlight";
 import { StreamingLabelText } from "../chat/streamingMarkdown";
 import "../chat/streamingMarkdown.css";
 import { startPresentationAnimation } from "../chat/useChatPresentationMotion";
 import { useStreamingTextMotion } from "../chat/useStreamingTextMotion";
+import { useDraftHeroLayoutTransition } from "../chat/useDraftHeroLayoutTransition";
+import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { RollingNumber } from "../RollingNumber";
 import { SmoothScrollbar } from "../SmoothScrollbar";
 import { DISCLOSURE_CHEVRON_MOTION_CLASS, IconSwap } from "../ui/icon-swap";
@@ -75,16 +82,19 @@ function AnimationExampleFrame(
     readonly caption: string;
     readonly children: ReactNode;
     readonly example: string;
+    readonly replayKey?: string;
     readonly onPlay: () => void;
   },
 ) {
   const gt = useGT();
   const play = useStableCallback(props.onPlay);
   const previousEnabledRef = useRef(props.enabled);
-  const { enabled } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching the setting on plays the example once
+  const { enabled, replayKey } = props;
+  const previousKeyRef = useRef(replayKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching on or changing the style plays the example once
   useEffect(() => {
-    if (previousEnabledRef.current === enabled) return;
+    if (previousEnabledRef.current === enabled && previousKeyRef.current === replayKey) return;
+    previousKeyRef.current = replayKey;
     previousEnabledRef.current = enabled;
     if (!enabled) return;
     // The root motion flags and the components that read them update after this effect.
@@ -92,7 +102,7 @@ function AnimationExampleFrame(
       frame = requestAnimationFrame(play);
     });
     return () => cancelAnimationFrame(frame);
-  }, [enabled, play]);
+  }, [enabled, play, replayKey]);
   const offCaption = gt`Switched off, the same change happens without animation.`;
   return (
     <div className="mx-auto mt-3 w-full max-w-md pb-3" data-animation-example={props.example}>
@@ -202,11 +212,23 @@ function LargeTransitionsExample(props: ExampleProps) {
   const roundRef = useRef(0);
   const [sentId, setSentId] = useState<string | null>(null);
   const message = gt`Fix the login bug`;
+  const style = useClientSettings((settings) => settings.firstMessageTransition);
+  const title = gt`First message transition`;
+  const labels = {
+    lift: gt`Lift off`,
+    fold: gt({ context: "first message animation" })`Fold`,
+    wave: gt`Word wave`,
+  };
+  const { transitionGroupRef, composerAnchorRef, captureComposerRect } =
+    useDraftHeroLayoutTransition(sentId === null, false, 0);
   const send = () => {
     roundRef.current += 1;
     const messageId = `${draftKey}:${roundRef.current}`;
-    // Flies only while large transitions are on; otherwise the bubble simply appears.
-    flySentMessage(draftKey, messageId);
+    const first = captureFirstMessage(draftKey, style);
+    if (first) {
+      captureComposerRect(first);
+      flySentMessage(draftKey, messageId, first);
+    }
     setSentId(messageId);
   };
   const play = () => {
@@ -219,47 +241,71 @@ function LargeTransitionsExample(props: ExampleProps) {
     timers.after(SEND_PAUSE_MS, send);
   };
   return (
-    <AnimationExampleFrame
-      {...props}
-      caption={gt`The sent message rises from the composer into the conversation.`}
-      example="large"
-      onPlay={play}
-    >
-      <div className="flex h-full flex-col gap-2 p-2.5 text-xs">
-        <div className="space-y-1.5">
-          <PlaceholderLine className="w-3/4" />
-          <PlaceholderLine className="w-1/2" />
-        </div>
-        <div className="flex min-h-6 justify-end" data-message-id={sentId ?? undefined}>
-          {sentId === null ? null : (
-            <span
-              className="rounded-2xl bg-message px-2.5 py-1 text-message-foreground"
-              data-user-message-bubble=""
-            >
-              {message}
-            </span>
-          )}
-        </div>
-        <div className="mt-auto flex h-7 shrink-0 items-center gap-2 rounded-lg border border-border/60 bg-background ps-2.5 pe-1">
-          <span className="min-w-0 flex-1 truncate">
-            {sentId === null ? (
-              <span
-                ref={(node) =>
-                  node
-                    ? registerComposerTextRect(draftKey, () => readEditorTextRect(node))
-                    : undefined
-                }
-              >
-                {message}
-              </span>
-            ) : null}
-          </span>
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            <ArrowUpIcon className="size-3" />
-          </span>
-        </div>
+    <>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+        <span className="text-xs font-medium">{title}</span>
+        <ToggleGroup
+          aria-label={title}
+          disabled={props.disabled || !props.enabled}
+          value={[style]}
+          onValueChange={(values) => {
+            const next = FirstMessageTransition.literals.find((value) => value === values[0]);
+            if (next) void updateClientSettings({ firstMessageTransition: next });
+          }}
+        >
+          {FirstMessageTransition.literals.map((value) => (
+            <Toggle key={value} value={value}>
+              {labels[value]}
+            </Toggle>
+          ))}
+        </ToggleGroup>
       </div>
-    </AnimationExampleFrame>
+      <AnimationExampleFrame
+        {...props}
+        label={labels[style]}
+        caption={gt`Click the preview to replay the transition.`}
+        example="large"
+        onPlay={play}
+        replayKey={style}
+      >
+        <div className="flex h-full flex-col justify-between p-2.5 text-xs">
+          <div className="flex min-h-6 justify-end" data-message-id={sentId ?? undefined}>
+            {sentId === null ? (
+              <PlaceholderLine className="mx-auto mt-3 w-1/2" />
+            ) : (
+              <span
+                className="rounded-2xl bg-message px-2.5 py-1 text-message-foreground"
+                data-user-message-bubble=""
+              >
+                <span data-user-message-body="true">{message}</span>
+              </span>
+            )}
+          </div>
+          <div ref={transitionGroupRef} className={sentId === null ? "mb-5" : undefined}>
+            <div
+              ref={composerAnchorRef}
+              data-chat-composer-surface="true"
+              className="flex h-7 items-center gap-2 rounded-lg border border-border/60 bg-background ps-2.5 pe-1"
+            >
+              <span className="min-w-0 flex-1 truncate">
+                {sentId === null ? (
+                  <span
+                    ref={(node) =>
+                      node ? registerComposerEditor(draftKey, () => node) : undefined
+                    }
+                  >
+                    {message}
+                  </span>
+                ) : null}
+              </span>
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                <ArrowUpIcon className="size-3" />
+              </span>
+            </div>
+          </div>
+        </div>
+      </AnimationExampleFrame>
+    </>
   );
 }
 

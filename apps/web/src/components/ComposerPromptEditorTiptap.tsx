@@ -136,7 +136,7 @@ import { hasCommandForKeyDown } from "~/shortcuts/dispatcher";
 import { fileDisplayName } from "@t3tools/shared/path";
 import { WorkspaceEntryTooltip } from "./chat/WorkspaceEntryIcon";
 import { FileTagChipContent } from "./chat/FileTagChip";
-import { readEditorTextRect, registerComposerTextRect } from "./chat/sentMessageFlight";
+import { registerComposerEditor } from "./chat/sentMessageFlight";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
@@ -1836,8 +1836,8 @@ function ComposerPromptEditorTiptapInner(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the imperative send flight where this editor's text is on screen
   useEffect(() => {
     if (!editor || textRectDraftKey === undefined) return;
-    return registerComposerTextRect(textRectDraftKey, () =>
-      editor.isDestroyed ? null : readEditorTextRect(editor.view.dom),
+    return registerComposerEditor(textRectDraftKey, () =>
+      editor.isDestroyed ? null : editor.view.dom,
     );
   }, [editor, textRectDraftKey]);
 

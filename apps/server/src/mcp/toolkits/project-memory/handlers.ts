@@ -80,6 +80,7 @@ export const invokeProjectMemory = Effect.fn("ProjectMemoryToolkit.invoke")(func
           verified: input.verified,
           sourceThreadId: invocation.threadId,
           ...(checkpointRef === undefined ? {} : { checkpointRef }),
+          ...(input.paths === undefined ? {} : { paths: input.paths }),
         }),
       };
     }

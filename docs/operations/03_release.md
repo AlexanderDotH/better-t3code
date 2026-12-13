@@ -20,20 +20,6 @@ The release workflows are disabled by default in Better T3 Code forks. See
 - **Smoke fixture:** `scripts/fixtures/desktop-launch` is intentionally an old SQLite snapshot to verify forward migrations on packaged builds—never regenerate it on schema changes.
 - **Hosted web & marketing:** Vercel Git auto-deployments stay disabled (`apps/{web,marketing}/vercel.ts`). Releases build with `--skip-domain` and alias `app.t3.codes` / `latest.app.t3.codes` (stable) or `nightly.app.t3.codes` + marketing (nightly) only after publication.
 
-### Better T3 project-indexing artifacts
-
-Desktop and CLI builds also package the project-indexing analyzers. The shared
-`setup-project-indexers` action provisions .NET 10, Java 21, and Maven for those
-builds and for compiler-backed server tests. Local builds require the same
-toolchains; `T3CODE_INDEXER_DOTNET`, `T3CODE_INDEXER_MAVEN`, `JAVA_HOME`, and
-`T3CODE_INDEXER_MAVEN_REPOSITORY` can select existing installations and caches.
-`scripts/build-project-indexers.ts` builds only the checked-in analyzer helpers.
-Never build a user's project as part of indexing.
-
-Before release, run `scripts/verify-project-indexing-artifacts.ts` against the
-packaged module URL with `--probe-helpers`. This checks real unpacked compiler
-paths and the archive's exclusion of `.t3` data without launching the app.
-
 ## Update feed
 
 Nightly installs check `releases.atom` (the 10 newest git tags), then the `update-feed` release's `nightly.json` pointer, then the GitHub API as fallback. **Never delete the `update-feed` release.**

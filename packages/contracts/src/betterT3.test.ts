@@ -8,6 +8,7 @@ import {
   type BetterT3SwitchFeatureId,
   bootstrapBetterT3SettingsV1,
   makeBetterT3SettingsV1,
+  omitRetiredBetterT3Flags,
   resolveBetterT3FeatureFlag,
 } from "./betterT3.ts";
 
@@ -59,7 +60,7 @@ describe("Better T3 feature registry", () => {
     }
   });
 
-  it("places composer controls together and omits duplicate Knowledge Graph actions", () => {
+  it("places composer controls together", () => {
     for (const id of [
       "agent.promptImprovement",
       "agent.expandedComposerControls",
@@ -73,13 +74,6 @@ describe("Better T3 feature registry", () => {
         "composer",
       );
     }
-    for (const id of [
-      "knowledge.progress",
-      "knowledge.rebuild",
-      "knowledge.pause",
-      "knowledge.clear",
-    ])
-      expect(BETTER_T3_FEATURE_REGISTRY.some((feature) => feature.id === id)).toBe(false);
     expect(
       BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === "agent.expandedComposerControls")
         ?.defaults,
@@ -98,56 +92,23 @@ describe("Better T3 feature registry", () => {
     expect(suspension?.dependencies).toEqual([]);
   });
 
-  it("owns project indexing defaults in the environment while keeping project controls separate", () => {
-    for (const [id, controlKind, path] of [
-      ["knowledge.projectIndexingMaster", "switch", "projectIndexingEnabled"],
-      ["knowledge.projectIndexingDefaultModel", "selector", "projectIndexingDefaultModelSelection"],
-    ] as const) {
-      expect(BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === id)).toMatchObject({
-        scope: "environment",
-        controlKind,
-        defaults: { clean: false, existing: false },
-        compatibilityMirrors: [{ store: "server-settings", path, access: "read-write" }],
-        availability: {
-          capabilities: [
-            { name: "projectIndexingVersion", minimumVersion: 3 },
-            { name: "projectIndexingDefaultsVersion", minimumVersion: 1 },
-          ],
-        },
-      });
-    }
-    for (const id of ["knowledge.projectIndexing", "knowledge.projectIndexingReview"] as const) {
-      expect(BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === id)).toMatchObject({
-        scope: "project",
-        compatibilityMirrors: [
-          { store: "project-settings", path: "projectIndexing", access: "deep-link" },
-        ],
-      });
-    }
-  });
-
-  it("keeps the project-index decision model opt-in and version-gated", () => {
+  it("keeps one project knowledge switch and drops the flags of removed index features", () => {
     expect(
-      BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === "knowledge.projectIndexingDecisionModel"),
-    ).toMatchObject({
-      section: "knowledge-automation",
-      scope: "environment",
-      controlKind: "selector",
-      defaults: { clean: false, existing: false },
-      compatibilityMirrors: [
-        {
-          store: "server-settings",
-          path: "projectIndexingDecisionModelSelection",
-          access: "read-write",
-        },
-      ],
-      availability: {
-        capabilities: [
-          { name: "projectIndexingVersion", minimumVersion: 3 },
-          { name: "decisionModelsVersion", minimumVersion: 1 },
-        ],
+      BETTER_T3_FEATURE_REGISTRY.filter(({ section }) => section === "knowledge-automation"),
+    ).toMatchObject([
+      {
+        id: "knowledge.graph",
+        controlKind: "switch",
+        availability: { capabilities: [{ name: "projectKnowledgeVersion", minimumVersion: 1 }] },
       },
-    });
+    ]);
+    expect(
+      omitRetiredBetterT3Flags({
+        "knowledge.graph": true,
+        "knowledge.projectIndexingMaster": true,
+        "knowledge.clear": false,
+      }),
+    ).toEqual({ "knowledge.graph": true });
   });
 
   it("does not advertise web-only controls on mobile while keeping real server mirrors", () => {

@@ -454,21 +454,6 @@ export function BetterT3FeaturePreview(props: {
       ["sidebar-previews", "sidebar-sorting", "sidebar-cleanup"].includes(props.group) ? (
         <ThreadListSettingsPreview interactive />
       ) : null}
-      {props.group === "project-indexing" ? (
-        <BetterT3PreviewFrame
-          label={translator.message("mobile.prefs.indexExplanation")}
-          animationKey={props.controls.map((control) => `${control.id}:${control.value}`).join(":")}
-        >
-          {() => (
-            <View className="gap-3">
-              <Text className="text-center text-xl">📁 → ⌕ → ✦</Text>
-              <PreviewReveal delay={180}>
-                <ExampleText message="mobile.prefs.indexExplanation" />
-              </PreviewReveal>
-            </View>
-          )}
-        </BetterT3PreviewFrame>
-      ) : null}
     </>
   );
 }

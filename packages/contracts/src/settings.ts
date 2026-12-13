@@ -95,7 +95,6 @@ import {
   McpServers,
 } from "./agentTools.ts";
 import { SkillSettings } from "./skills.ts";
-import { ProjectIndexModelSelection } from "./projectIndexing/common.ts";
 
 // ── Synchronized Client Preferences ────────────────────────────
 
@@ -505,6 +504,9 @@ export const CardSwitchStyle = Schema.Literals(["ride", "stack", "spring", "draw
 export type CardSwitchStyle = typeof CardSwitchStyle.Type;
 const DEFAULT_CARD_SWITCH_STYLE: CardSwitchStyle = "ride";
 
+export const FirstMessageTransition = Schema.Literals(["lift", "fold", "wave"]);
+export type FirstMessageTransition = typeof FirstMessageTransition.Type;
+
 const ComposerLayout = Schema.Literals(["current", "classic"]);
 
 export const UsagePacingWorkdayHours = Schema.Literals([8, 24]);
@@ -593,6 +595,9 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   microAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   largeTransitions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  firstMessageTransition: FirstMessageTransition.pipe(
+    Schema.withDecodingDefault(Effect.succeed("lift" as const)),
+  ),
   smoothScrollbar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   composerUsageLimitsVisible: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -2378,20 +2383,10 @@ export const ServerSettings = Schema.Struct({
   autoReasoningModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
-  projectIndexingDecisionModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
   fetchModelSelection: Schema.NullOr(ModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   voiceTranslationModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  knowledgeGraphModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  projectIndexingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  projectIndexingDefaultModelSelection: Schema.NullOr(ProjectIndexModelSelection).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   parallelPlanReviewModelSelection: ModelSelection.pipe(
@@ -3193,16 +3188,10 @@ export const ServerSettingsPatch = Schema.Struct({
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
   contextCompactionModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   autoReasoningModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  projectIndexingDecisionModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   // Fetch selection is an atomic value: provider, model, and traits must
   // always be replaced together so a patch cannot mix two runtimes.
   fetchModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   voiceTranslationModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  knowledgeGraphModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  projectIndexingEnabled: Schema.optionalKey(Schema.Boolean),
-  projectIndexingDefaultModelSelection: Schema.optionalKey(
-    Schema.NullOr(ProjectIndexModelSelection),
-  ),
   parallelPlanReviewModelSelection: Schema.optionalKey(ModelSelectionPatch),
   deepPlanReviewModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   agentEnhancement: Schema.optionalKey(AgentEnhancementSettingsPatch),
@@ -3405,6 +3394,7 @@ export const ClientSettingsPatch = Schema.Struct({
   cardSwitchStyle: Schema.optionalKey(CardSwitchStyle),
   microAnimations: Schema.optionalKey(Schema.Boolean),
   largeTransitions: Schema.optionalKey(Schema.Boolean),
+  firstMessageTransition: Schema.optionalKey(FirstMessageTransition),
   smoothScrollbar: Schema.optionalKey(Schema.Boolean),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),
   effortDisplay: Schema.optionalKey(EffortDisplay),

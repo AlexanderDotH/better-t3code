@@ -31,7 +31,7 @@ import {
   resolveContextCompactionModel,
 } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { T, useGT } from "gt-react";
 import { type ReactNode } from "react";
 import { ChatVisualModeSyncNotice } from "./ChatVisualModeSyncNotice";
 import { useChatVisualMode, useSetChatVisualMode } from "../../chatVisualModeSync";
@@ -55,7 +55,6 @@ const WEB_BETTER_T3_PREPARED_CONTROL_IDS = [
   "agent.contextCompactionModel",
   "agent.fetchModel",
   "agent.autoReasoningModel",
-  "knowledge.projectIndexingDecisionModel",
   "agent.parallelPlanReviewer",
   "agent.deepPlanReviewModel",
   "chat.presentation",
@@ -144,14 +143,6 @@ export function buildAutoReasoningModelSelectionPatch(
 ): ServerSettingsPatch {
   return {
     autoReasoningModelSelection: selection === null ? null : stripAutoReasoning(selection),
-  };
-}
-export function buildProjectIndexingDecisionModelSelectionPatch(
-  selection: ModelSelection | null,
-): ServerSettingsPatch {
-  return {
-    projectIndexingDecisionModelSelection:
-      selection === null ? null : stripAutoReasoning(selection),
   };
 }
 function firstSelectableModel(
@@ -301,7 +292,7 @@ function BetterT3ModelSelectionControl(props: {
           to="/settings/providers"
           className="text-xs text-muted-foreground underline underline-offset-2"
         >
-          {props.translate("knowledgeGraph.configureProvider")}
+          <T>Set up a provider</T>
         </Link>
       )}
     </fieldset>
@@ -568,27 +559,6 @@ export function useBetterT3PreparedControls(input: {
         translate={input.translate}
         onChange={(autoReasoningModelSelection) =>
           input.updateSettings(buildAutoReasoningModelSelectionPatch(autoReasoningModelSelection))
-        }
-      />
-    ),
-    "knowledge.projectIndexingDecisionModel": (
-      <BetterT3ModelSelectionControl
-        environmentId={input.environmentId}
-        featureId="knowledge.projectIndexingDecisionModel"
-        settings={input.settings}
-        providers={input.providers}
-        selection={input.settings.projectIndexingDecisionModelSelection ?? null}
-        fallbackSelection={input.settings.textGenerationModelSelection}
-        allowAutomatic
-        automaticLabel={input.translate("settings.betterT3.value.projectIndexDecisionOff")}
-        purpose="decision"
-        disabled={scalarControlDisabled("knowledge.projectIndexingDecisionModel")}
-        predicate={acceptsAnyProvider}
-        translate={input.translate}
-        onChange={(projectIndexingDecisionModelSelection) =>
-          input.updateSettings(
-            buildProjectIndexingDecisionModelSelectionPatch(projectIndexingDecisionModelSelection),
-          )
         }
       />
     ),

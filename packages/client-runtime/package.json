@@ -124,10 +124,6 @@
       "types": "./src/work-log/reasoning.ts",
       "default": "./src/work-log/reasoning.ts"
     },
-    "./project-indexing": {
-      "types": "./src/projectIndexing.ts",
-      "default": "./src/projectIndexing.ts"
-    },
     "./load-balancing": {
       "types": "./src/load-balancing.ts",
       "default": "./src/load-balancing.ts"
@@ -684,14 +680,6 @@
       "types": "./src/git-workbench/index.ts",
       "default": "./src/git-workbench/index.ts"
     },
-    "./knowledge-graph": {
-      "types": "./src/knowledgeGraphViewModel.ts",
-      "default": "./src/knowledgeGraphViewModel.ts"
-    },
-    "./state/knowledge-graph": {
-      "types": "./src/state/knowledgeGraph.ts",
-      "default": "./src/state/knowledgeGraph.ts"
-    },
     "./state/extensions": {
       "types": "./src/state/extensions.ts",
       "default": "./src/state/extensions.ts"
@@ -699,6 +687,10 @@
     "./state/agent-apps": {
       "types": "./src/state/agentApps.ts",
       "default": "./src/state/agentApps.ts"
+    },
+    "./state/project-knowledge": {
+      "types": "./src/state/projectKnowledge.ts",
+      "default": "./src/state/projectKnowledge.ts"
     },
     "./plan-implementation": {
       "types": "./src/planImplementation.ts",

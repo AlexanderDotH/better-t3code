@@ -48,6 +48,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   isProviderNativeSubagentThread,
+  resolveBetterT3FeatureFlag,
   type RunId,
   type ScopedThreadRef,
   type ThreadGuestMessage,
@@ -623,7 +624,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const canReadKnowledge = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
   const supportsKnowledge = useAtomValue(
     serverEnvironment.configValueAtom(environmentId),
-    (config) => (config?.environment.capabilities.projectIndexingVersion ?? 0) >= 4,
+    (config) =>
+      config !== null &&
+      config.environment.capabilities.projectKnowledgeVersion !== undefined &&
+      resolveBetterT3FeatureFlag(config.settings.betterT3Environment, "knowledge.graph"),
   );
   const showKnowledge =
     supportsKnowledge &&
@@ -990,8 +994,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       ? [
           {
             id: "project-knowledge",
-            title: m(msg("Knowledge graph")),
-            systemImage: "point.3.connected.trianglepath.dotted",
+            title: m(msg("Project knowledge")),
+            systemImage: "doc.text",
           },
         ]
       : []),

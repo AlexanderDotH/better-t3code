@@ -528,6 +528,7 @@ export const openSystemSettings = DesktopIpc.makeIpcMethod({
     const shell = yield* ElectronShell.ElectronShell;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
+    if (pane === "microphone") return yield* shell.openSystemSettings(pane);
     const owner = Electron.BrowserWindow.getFocusedWindow();
     const opened = yield* shell.openSystemSettings(pane);
     if (opened && environment.isPackaged) {
@@ -698,9 +699,12 @@ export const checkSystemPermission = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL,
   payload: SystemSettingsPaneSchema,
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* () {
+  handler: Effect.fn("desktop.ipc.window.checkSystemPermission")(function* (pane) {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     if (environment.platform !== "darwin") return false;
+    if (pane === "microphone") {
+      return Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted";
+    }
     const check = yield* safariPermissionCheck;
     return yield* Effect.promise(check);
   }),

@@ -596,6 +596,23 @@ import {
   AgentAppSaveRecordInput,
 } from "./agentApps.ts";
 import {
+  ProjectKnowledgeDeleteNoteInput,
+  ProjectKnowledgeDeleteNoteResult,
+  ProjectKnowledgeError,
+  ProjectKnowledgeFindInput,
+  ProjectKnowledgeFindResult,
+  ProjectKnowledgeMapInput,
+  ProjectKnowledgeMapResult,
+  ProjectKnowledgeGraphInput,
+  ProjectKnowledgeGraphResult,
+  ProjectKnowledgeNote,
+  ProjectKnowledgeNotesInput,
+  ProjectKnowledgeNotesResult,
+  ProjectKnowledgePlaceInput,
+  ProjectKnowledgePlaceResult,
+  ProjectKnowledgeSaveNoteInput,
+} from "./projectKnowledge.ts";
+import {
   ExtensionsCommand,
   ExtensionsError,
   ExtensionsResult,
@@ -607,25 +624,6 @@ import {
   DeepPlanGetRunInput,
   DeepPlanGetRunResult,
 } from "./deepPlanning.ts";
-import {
-  ProjectIndexGetSettingsInput,
-  ProjectIndexSettings,
-  ProjectIndexGetStatusInput,
-  ProjectIndexStatusV1,
-  ProjectIndexUpdateSettingsInput,
-  ProjectIndexStartInput,
-  ProjectIndexControlInput,
-  ProjectIndexSubscribeInput,
-  ProjectIndexStreamEvent,
-  ProjectIndexActivityEvent,
-  ProjectIndexQueryInput,
-  ProjectIndexQueryResultV1,
-  ProjectIndexModelCheckInput,
-  ProjectIndexModelCheckResult,
-  ProjectIndexReviewInput,
-  ProjectIndexReviewResultV1,
-  ProjectIndexOperationError,
-} from "./projectIndexing.ts";
 import {
   AiEndpointDiscoveryError,
   AiEndpointDiscoveryEvent,
@@ -663,20 +661,6 @@ import {
   GitWorkbenchSnapshot,
   GitWorkbenchStreamEvent,
 } from "./gitWorkbench.ts";
-import {
-  KnowledgeGraphCancelInput,
-  KnowledgeGraphClearInput,
-  KnowledgeGraphMutationResultV1,
-  KnowledgeGraphNodeContentInput,
-  KnowledgeGraphNodeContentResultV1,
-  KnowledgeGraphOperationError,
-  KnowledgeGraphPauseInput,
-  KnowledgeGraphQueryInput,
-  KnowledgeGraphQueryResultV1,
-  KnowledgeGraphRebuildInput,
-  KnowledgeGraphStreamEvent,
-  KnowledgeGraphSubscribeInput,
-} from "./knowledgeGraph.ts";
 import {
   ProjectMemoryDocumentClearRequest,
   ProjectMemoryDocumentMutationResponse,
@@ -817,6 +801,13 @@ export const WS_METHODS = {
   agentAppsDeleteRecord: AGENT_APPS_WS_METHODS.deleteRecord,
   agentAppsDataInfo: AGENT_APPS_WS_METHODS.dataInfo,
   agentAppsClearData: AGENT_APPS_WS_METHODS.clearData,
+  projectKnowledgeFind: "projectKnowledge.find",
+  projectKnowledgePlace: "projectKnowledge.place",
+  projectKnowledgeMap: "projectKnowledge.map",
+  projectKnowledgeGraph: "projectKnowledge.graph",
+  projectKnowledgeNotes: "projectKnowledge.notes",
+  projectKnowledgeSaveNote: "projectKnowledge.saveNote",
+  projectKnowledgeDeleteNote: "projectKnowledge.deleteNote",
   projectsList: "projects.list",
   projectsAdd: "projects.add",
   projectsRemove: "projects.remove",
@@ -905,23 +896,6 @@ export const WS_METHODS = {
   mcpRuntimeServerDetails: "mcp.runtimeServerDetails",
   mcpRuntimeAction: "mcp.runtimeAction",
   pullRequestsCheckLog: "pullRequests.checkLog",
-  knowledgeGraphSubscribe: "knowledgeGraph.subscribe",
-  knowledgeGraphQuery: "knowledgeGraph.query",
-  knowledgeGraphNodeContent: "knowledgeGraph.nodeContent",
-  knowledgeGraphRebuild: "knowledgeGraph.rebuild",
-  knowledgeGraphCancel: "knowledgeGraph.cancel",
-  knowledgeGraphPause: "knowledgeGraph.pause",
-  knowledgeGraphClear: "knowledgeGraph.clear",
-  projectIndexGetSettings: "projectIndex.getSettings",
-  projectIndexGetStatus: "projectIndex.getStatus",
-  projectIndexUpdateSettings: "projectIndex.updateSettings",
-  projectIndexStart: "projectIndex.start",
-  projectIndexControl: "projectIndex.control",
-  projectIndexSubscribe: "projectIndex.subscribe",
-  projectIndexSubscribeActivity: "projectIndex.subscribeActivity",
-  projectIndexQuery: "projectIndex.query",
-  projectIndexCheckModel: "projectIndex.checkModel",
-  projectIndexReview: "projectIndex.review",
   gitSubscribeWorkbench: "git.subscribeWorkbench",
   subscribeTerminalEvents: "subscribeTerminalEvents",
   subscribeBackgroundPolicy: "subscribeBackgroundPolicy",
@@ -3618,102 +3592,6 @@ const WsSubscribeTerminalEventsRpc = Rpc.make(WS_METHODS.subscribeTerminalEvents
   error: EnvironmentAuthorizationError,
   stream: true,
 });
-const ProjectIndexRpcError = Schema.Union([
-  ProjectIndexOperationError,
-  EnvironmentAuthorizationError,
-]);
-const WsProjectIndexGetSettingsRpc = Rpc.make(WS_METHODS.projectIndexGetSettings, {
-  payload: ProjectIndexGetSettingsInput,
-  success: ProjectIndexSettings,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexGetStatusRpc = Rpc.make(WS_METHODS.projectIndexGetStatus, {
-  payload: ProjectIndexGetStatusInput,
-  success: ProjectIndexStatusV1,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexUpdateSettingsRpc = Rpc.make(WS_METHODS.projectIndexUpdateSettings, {
-  payload: ProjectIndexUpdateSettingsInput,
-  success: ProjectIndexStatusV1,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexStartRpc = Rpc.make(WS_METHODS.projectIndexStart, {
-  payload: ProjectIndexStartInput,
-  success: ProjectIndexStatusV1,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexControlRpc = Rpc.make(WS_METHODS.projectIndexControl, {
-  payload: ProjectIndexControlInput,
-  success: ProjectIndexStatusV1,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexSubscribeRpc = Rpc.make(WS_METHODS.projectIndexSubscribe, {
-  payload: ProjectIndexSubscribeInput,
-  success: ProjectIndexStreamEvent,
-  error: ProjectIndexRpcError,
-  stream: true,
-});
-const WsProjectIndexSubscribeActivityRpc = Rpc.make(WS_METHODS.projectIndexSubscribeActivity, {
-  payload: Schema.Struct({}),
-  success: ProjectIndexActivityEvent,
-  error: ProjectIndexRpcError,
-  stream: true,
-});
-const WsProjectIndexQueryRpc = Rpc.make(WS_METHODS.projectIndexQuery, {
-  payload: ProjectIndexQueryInput,
-  success: ProjectIndexQueryResultV1,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexCheckModelRpc = Rpc.make(WS_METHODS.projectIndexCheckModel, {
-  payload: ProjectIndexModelCheckInput,
-  success: ProjectIndexModelCheckResult,
-  error: ProjectIndexRpcError,
-});
-const WsProjectIndexReviewRpc = Rpc.make(WS_METHODS.projectIndexReview, {
-  payload: ProjectIndexReviewInput,
-  success: ProjectIndexReviewResultV1,
-  error: ProjectIndexRpcError,
-});
-const KnowledgeGraphRpcError = Schema.Union([
-  KnowledgeGraphOperationError,
-  EnvironmentAuthorizationError,
-]);
-export const WsKnowledgeGraphSubscribeRpc = Rpc.make(WS_METHODS.knowledgeGraphSubscribe, {
-  payload: KnowledgeGraphSubscribeInput,
-  success: KnowledgeGraphStreamEvent,
-  error: KnowledgeGraphRpcError,
-  stream: true,
-});
-export const WsKnowledgeGraphQueryRpc = Rpc.make(WS_METHODS.knowledgeGraphQuery, {
-  payload: KnowledgeGraphQueryInput,
-  success: KnowledgeGraphQueryResultV1,
-  error: KnowledgeGraphRpcError,
-});
-export const WsKnowledgeGraphNodeContentRpc = Rpc.make(WS_METHODS.knowledgeGraphNodeContent, {
-  payload: KnowledgeGraphNodeContentInput,
-  success: KnowledgeGraphNodeContentResultV1,
-  error: KnowledgeGraphRpcError,
-});
-export const WsKnowledgeGraphRebuildRpc = Rpc.make(WS_METHODS.knowledgeGraphRebuild, {
-  payload: KnowledgeGraphRebuildInput,
-  success: KnowledgeGraphMutationResultV1,
-  error: KnowledgeGraphRpcError,
-});
-export const WsKnowledgeGraphCancelRpc = Rpc.make(WS_METHODS.knowledgeGraphCancel, {
-  payload: KnowledgeGraphCancelInput,
-  success: KnowledgeGraphMutationResultV1,
-  error: KnowledgeGraphRpcError,
-});
-export const WsKnowledgeGraphPauseRpc = Rpc.make(WS_METHODS.knowledgeGraphPause, {
-  payload: KnowledgeGraphPauseInput,
-  success: KnowledgeGraphMutationResultV1,
-  error: KnowledgeGraphRpcError,
-});
-export const WsKnowledgeGraphClearRpc = Rpc.make(WS_METHODS.knowledgeGraphClear, {
-  payload: KnowledgeGraphClearInput,
-  success: KnowledgeGraphMutationResultV1,
-  error: KnowledgeGraphRpcError,
-});
 const WsSubscribeBackgroundPolicyRpc = Rpc.make(WS_METHODS.subscribeBackgroundPolicy, {
   payload: Schema.Struct({}),
   success: BackgroundPolicySnapshot,
@@ -3843,6 +3721,45 @@ const WsAgentAppsClearDataRpc = Rpc.make(WS_METHODS.agentAppsClearData, {
   payload: AgentAppIdInput,
   error: AgentAppRpcError,
 });
+const ProjectKnowledgeRpcError = Schema.Union([
+  ProjectKnowledgeError,
+  EnvironmentAuthorizationError,
+]);
+const WsProjectKnowledgeFindRpc = Rpc.make(WS_METHODS.projectKnowledgeFind, {
+  payload: ProjectKnowledgeFindInput,
+  success: ProjectKnowledgeFindResult,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgePlaceRpc = Rpc.make(WS_METHODS.projectKnowledgePlace, {
+  payload: ProjectKnowledgePlaceInput,
+  success: ProjectKnowledgePlaceResult,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgeMapRpc = Rpc.make(WS_METHODS.projectKnowledgeMap, {
+  payload: ProjectKnowledgeMapInput,
+  success: ProjectKnowledgeMapResult,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgeGraphRpc = Rpc.make(WS_METHODS.projectKnowledgeGraph, {
+  payload: ProjectKnowledgeGraphInput,
+  success: ProjectKnowledgeGraphResult,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgeNotesRpc = Rpc.make(WS_METHODS.projectKnowledgeNotes, {
+  payload: ProjectKnowledgeNotesInput,
+  success: ProjectKnowledgeNotesResult,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgeSaveNoteRpc = Rpc.make(WS_METHODS.projectKnowledgeSaveNote, {
+  payload: ProjectKnowledgeSaveNoteInput,
+  success: ProjectKnowledgeNote,
+  error: ProjectKnowledgeRpcError,
+});
+const WsProjectKnowledgeDeleteNoteRpc = Rpc.make(WS_METHODS.projectKnowledgeDeleteNote, {
+  payload: ProjectKnowledgeDeleteNoteInput,
+  success: ProjectKnowledgeDeleteNoteResult,
+  error: ProjectKnowledgeRpcError,
+});
 const DeepPlanRpcError = Schema.Union([DeepPlanError, EnvironmentAuthorizationError]);
 const WsDeepPlanGetRunRpc = Rpc.make(DEEP_PLAN_WS_METHODS.getRun, {
   payload: DeepPlanGetRunInput,
@@ -3938,23 +3855,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewAutomationRespondRpc,
   WsPreviewAutomationFocusHostRpc,
   WsSubscribeTerminalEventsRpc,
-  WsProjectIndexGetSettingsRpc,
-  WsProjectIndexGetStatusRpc,
-  WsProjectIndexUpdateSettingsRpc,
-  WsProjectIndexStartRpc,
-  WsProjectIndexControlRpc,
-  WsProjectIndexSubscribeRpc,
-  WsProjectIndexSubscribeActivityRpc,
-  WsProjectIndexQueryRpc,
-  WsProjectIndexCheckModelRpc,
-  WsProjectIndexReviewRpc,
-  WsKnowledgeGraphSubscribeRpc,
-  WsKnowledgeGraphQueryRpc,
-  WsKnowledgeGraphNodeContentRpc,
-  WsKnowledgeGraphRebuildRpc,
-  WsKnowledgeGraphCancelRpc,
-  WsKnowledgeGraphPauseRpc,
-  WsKnowledgeGraphClearRpc,
   WsExtensionsSubscribe,
   WsExtensionsCommand,
   WsAgentAppsSubscribeRpc,
@@ -3979,6 +3879,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentAppsDeleteRecordRpc,
   WsAgentAppsDataInfoRpc,
   WsAgentAppsClearDataRpc,
+  WsProjectKnowledgeFindRpc,
+  WsProjectKnowledgePlaceRpc,
+  WsProjectKnowledgeMapRpc,
+  WsProjectKnowledgeGraphRpc,
+  WsProjectKnowledgeNotesRpc,
+  WsProjectKnowledgeSaveNoteRpc,
+  WsProjectKnowledgeDeleteNoteRpc,
   WsSubscribeBackgroundPolicyRpc,
   WsSubscribeResourceProtectionRpc,
   WsDeepPlanGetRunRpc,

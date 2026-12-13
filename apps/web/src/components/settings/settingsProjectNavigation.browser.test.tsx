@@ -19,7 +19,7 @@ it("keeps the project, machine, and checkout selected after scrolling to indexin
     validateSearch: validateSettingsScopeSearch,
     component: () => (
       <SettingsPageContainer>
-        <SettingsRow id="project-indexing-enabled" title="Enable indexing" />
+        <SettingsRow id="project-memory-enabled" title="Enable memory" />
       </SettingsPageContainer>
     ),
   });
@@ -27,17 +27,17 @@ it("keeps the project, machine, and checkout selected after scrolling to indexin
     routeTree: root.addChildren([route]),
     history: createMemoryHistory({
       initialEntries: [
-        "/settings/projects?project=repo-a&machine=remote-b&checkout=remote-b%3A%2Frepos%2Fcheckout-c#project-indexing-enabled",
+        "/settings/projects?project=repo-a&machine=remote-b&checkout=remote-b%3A%2Frepos%2Fcheckout-c#project-memory-enabled",
       ],
     }),
   });
   await router.load();
   // This test supplies the complete settings route and its history.
   await using screen = await render(<RouterProvider router={router} />, { router: false });
-  await expect.element(screen.getByText("Enable indexing")).toBeVisible();
+  await expect.element(screen.getByText("Enable memory")).toBeVisible();
   await vi.waitFor(() => {
     expect(router.state.location.hash).toBe("");
-    expect(document.activeElement?.id).toBe("project-indexing-enabled");
+    expect(document.activeElement?.id).toBe("project-memory-enabled");
   });
   expect(router.state.location.search).toEqual({
     project: "repo-a",

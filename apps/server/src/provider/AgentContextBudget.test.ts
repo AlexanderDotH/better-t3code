@@ -2,9 +2,8 @@ import { CheckpointDiffQuery } from "../checkpointing/CheckpointDiffQuery.ts";
 import { DeepPlanExploration } from "../deepPlanning/DeepPlanExploration.ts";
 import { DeepPlanWorkflow } from "../deepPlanning/DeepPlanWorkflow.ts";
 import { GeneralSubagentCoordinator } from "../subagents/GeneralSubagentCoordinator.ts";
-import { KnowledgeGraphRuntime } from "../knowledge-graph/runtime/KnowledgeGraphRuntimeService.ts";
 import { ProjectAgentCoordinator } from "../projectAgent/ProjectAgentCoordinator.ts";
-import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
+import { ProjectKnowledge } from "../projectKnowledge/ProjectKnowledge.ts";
 import { ProjectMemoryPolicy } from "../projectMemory/ProjectMemoryPolicy.ts";
 import { ProjectMemoryStore } from "../projectMemory/ProjectMemoryStore.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
@@ -86,9 +85,8 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(DeepPlanExploration)({}),
   Layer.mock(DeepPlanWorkflow)({}),
   Layer.mock(GeneralSubagentCoordinator)({}),
-  Layer.mock(KnowledgeGraphRuntime)({}),
   Layer.mock(ProjectAgentCoordinator)({}),
-  Layer.mock(ProjectContextQuery)({}),
+  Layer.mock(ProjectKnowledge)({}),
   Layer.mock(ProjectMemoryPolicy)({}),
   Layer.mock(ProjectMemoryStore)({}),
   Layer.mock(ProjectStoreV2)({}),

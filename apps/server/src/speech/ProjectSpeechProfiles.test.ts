@@ -62,6 +62,7 @@ function workspaceLayer(options: {
         list: options.list,
         refresh: () => Effect.void,
         invalidate: () => Effect.void,
+        markSearched: () => Effect.void,
         search: () => Effect.die("unused"),
         searchContents: () => Effect.die("unused"),
         listIgnoredFiles: () => Effect.die("unused"),
