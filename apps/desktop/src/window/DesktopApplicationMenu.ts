@@ -4,25 +4,26 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type * as Electron from "electron";
-import { resolveInterfaceLocaleSyncRecord } from "@t3tools/client-runtime/interface-language-sync";
-import { DEFAULT_INTERFACE_LOCALE_PREFERENCE_V1 } from "@t3tools/contracts";
-import {
-  resolveInterfaceLocale,
-  translateInterfaceMessage,
-  type ResolvedInterfaceLanguage,
-} from "@t3tools/shared/interfaceLanguage";
+import type { DesktopUpdateChannel } from "@t3tools/contracts";
+import * as Electron from "electron";
+import { msg } from "gt-i18n";
 
 import { makeComponentLogger } from "../app/DesktopObservability.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as ElectronMenu from "../electron/ElectronMenu.ts";
-import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as DesktopCredentialMigration from "../app/DesktopCredentialMigration.ts";
-import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
-import * as DesktopWindow from "./DesktopWindow.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
+import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
+import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
-import { setDesktopInterfaceLanguage } from "../settings/DesktopInterfaceLanguage.ts";
+import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
+import { pickCustomFrontend } from "./DesktopFrontendPicker.ts";
+import * as DesktopWindow from "./DesktopWindow.ts";
+import { translateDesktopInterfaceMessage as t } from "../settings/DesktopInterfaceLanguage.ts";
 
 export class DesktopApplicationMenuActionError extends Schema.TaggedError<DesktopApplicationMenuActionError>()(
   "DesktopApplicationMenuActionError",
@@ -46,8 +47,10 @@ export class DesktopApplicationMenu extends Context.Service<
 type DesktopApplicationMenuRuntimeServices =
   | DesktopUpdates.DesktopUpdates
   | DesktopWindow.DesktopWindow
-  | ElectronDialog.ElectronDialog
-  | DesktopCredentialMigration.DesktopCredentialMigration;
+  | ElectronShell.ElectronShell
+  | DesktopEnvironment.DesktopEnvironment
+  | ElectronWindow.ElectronWindow
+  | ElectronDialog.ElectronDialog;
 
 const { logInfo: logUpdaterInfo } = makeComponentLogger("desktop-updater");
 
@@ -76,9 +79,12 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
   yield* desktopWindow.runMainContentsCommand(command);
 });
 
-const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(function* (
-  language: ResolvedInterfaceLanguage,
-) {
+const trackLabel = (channel: DesktopUpdateChannel) =>
+  channel === "nightly"
+    ? m(msg({ context: "release track" })`Nightly`)
+    : m(msg({ context: "release track" })`Stable`);
+
+const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
   const result = yield* updates.check("menu");
@@ -86,64 +92,103 @@ const checkForUpdatesFromMenu = Effect.fn("desktop.menu.checkForUpdates")(functi
   if (updateState.status === "up-to-date") {
     yield* electronDialog.showMessageBox({
       type: "info",
-      title: translateInterfaceMessage(language, "desktop.update.upToDateTitle"),
-      message: translateInterfaceMessage(language, "desktop.update.upToDateMessage", {
-        version: updateState.currentVersion,
-      }),
-      buttons: [translateInterfaceMessage(language, "common.ok")],
+      title: m(msg("You're up to date!")),
+      message: m(
+        msg`T3 Code ${{ version: updateState.currentVersion }} is currently the newest version available.`,
+      ),
+      buttons: [m(msg("OK"))],
     });
+  } else if (updateState.status === "available") {
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Update available")),
+      message:
+        updateState.availableVersion === null
+          ? m(msg("A new version of T3 Code is available."))
+          : m(msg`T3 Code ${{ version: updateState.availableVersion }} is available.`),
+      detail: m(msg`You're running T3 Code ${{ version: updateState.currentVersion }}.`),
+      buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) yield* updates.download;
+  } else if (updateState.status === "downloading") {
+    yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Update downloading")),
+      message:
+        updateState.availableVersion === null
+          ? m(msg("A new version of T3 Code is already downloading."))
+          : m(msg`T3 Code ${{ version: updateState.availableVersion }} is already downloading.`),
+      buttons: [m(msg("OK"))],
+    });
+  } else if (updateState.status === "downloaded") {
+    const version = updateState.downloadedVersion ?? updateState.availableVersion;
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Update ready")),
+      message:
+        version === null
+          ? m(msg("A new version of T3 Code is ready to install."))
+          : m(msg`T3 Code ${{ version }} is ready to install.`),
+      detail: m(msg("T3 Code will restart to install it. Any running tasks will be interrupted.")),
+      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response === 0) yield* updates.install;
   } else if (updateState.status === "error") {
     yield* electronDialog.showMessageBox({
       type: "warning",
-      title: translateInterfaceMessage(language, "desktop.update.checkFailedTitle"),
-      message: translateInterfaceMessage(language, "desktop.update.checkFailedMessage"),
+      title: m(msg("Update check failed")),
+      message: m(msg("Could not check for updates.")),
       detail:
-        updateState.message ?? translateInterfaceMessage(language, "desktop.update.unknownError"),
-      buttons: [translateInterfaceMessage(language, "common.ok")],
+        updateState.trackMismatch !== undefined
+          ? m(
+              msg`This ${{ build: trackLabel(updateState.trackMismatch.buildChannel) }} build can't update from the ${{ saved: trackLabel(updateState.channel) }} track on its own. Switch the update track back to ${{ build: trackLabel(updateState.trackMismatch.buildChannel) }}, or use Review beside Update track to retry the switch to ${{ saved: trackLabel(updateState.channel) }}.`,
+            )
+          : (updateState.message ?? m(msg("An unknown error occurred. Please try again later."))),
+      buttons: [m(msg("OK"))],
     });
   }
 });
 
-const handleCheckForUpdatesMenuClick = Effect.fn("desktop.menu.handleCheckForUpdatesClick")(
-  function* (language: ResolvedInterfaceLanguage) {
-    const updates = yield* DesktopUpdates.DesktopUpdates;
-    const electronDialog = yield* ElectronDialog.ElectronDialog;
-    const disabledReason = yield* updates.disabledReason;
-    const disabledMessageId = Option.isSome(disabledReason)
-      ? DesktopUpdates.updateDisabledReasonMessageId(disabledReason.value)
-      : undefined;
-    if (Option.isSome(disabledReason)) {
-      yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
-        disabledReason: disabledReason.value,
-      });
-      yield* electronDialog.showMessageBox({
-        type: "info",
-        title: translateInterfaceMessage(language, "desktop.update.unavailableTitle"),
-        message: translateInterfaceMessage(language, "desktop.update.unavailableMessage"),
-        detail:
-          disabledMessageId === undefined
-            ? disabledReason.value
-            : translateInterfaceMessage(language, disabledMessageId),
-        buttons: [translateInterfaceMessage(language, "common.ok")],
-      });
-      return;
-    }
+const handleCheckForUpdatesMenuClick = Effect.gen(function* () {
+  const updates = yield* DesktopUpdates.DesktopUpdates;
+  const electronDialog = yield* ElectronDialog.ElectronDialog;
+  const disabledReason = yield* updates.disabledReason;
+  if (Option.isSome(disabledReason)) {
+    yield* logUpdaterInfo("manual update check requested, but updates are disabled", {
+      disabledReason: disabledReason.value,
+    });
+    yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Updates unavailable")),
+      message: m(msg("Automatic updates are not available right now.")),
+      detail: disabledReason.value,
+      buttons: [m(msg("OK"))],
+    });
+    return;
+  }
 
-    const desktopWindow = yield* DesktopWindow.DesktopWindow;
-    yield* desktopWindow.activate;
-    yield* checkForUpdatesFromMenu(language);
-  },
-);
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
+  yield* desktopWindow.activate;
+  yield* checkForUpdatesFromMenu;
+});
 
 /** @public */
 export const make = Effect.gen(function* () {
   const electronApp = yield* ElectronApp.ElectronApp;
   const electronMenu = yield* ElectronMenu.ElectronMenu;
+  const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+  const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const migration = yield* DesktopCredentialMigration.DesktopCredentialMigration;
-  const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
+  const clientSettings = yield* Effect.serviceOption(DesktopClientSettings.DesktopClientSettings);
   const context = yield* Effect.context<DesktopApplicationMenuRuntimeServices>();
   const runPromise = Effect.runPromiseWith(context);
+  const runFork = Effect.runForkWith(context);
+  const runSync = Effect.runSyncWith(context);
 
   const runMenuEffect = <E>(
     action: string,
@@ -162,36 +207,33 @@ export const make = Effect.gen(function* () {
   };
 
   const configure = Effect.gen(function* () {
-    const storedSettings = yield* clientSettings.get.pipe(
-      Effect.orElseSucceed(() => Option.none()),
+    const saved = (yield* settings.get).customFrontend;
+    const active = frontend.current() !== undefined;
+    const source = saved && ("server" in saved ? saved.server : saved.directory);
+    const chooseFrontend = pickCustomFrontend(
+      settings.get.pipe(Effect.map((current) => current.customFrontend)),
+      frontend.choose,
     );
-    const preference = Option.match(storedSettings, {
-      onNone: () => DEFAULT_INTERFACE_LOCALE_PREFERENCE_V1,
-      onSome: (settings) =>
-        resolveInterfaceLocaleSyncRecord({
-          localeRecord: settings.interfaceLocaleLocalRecordV1,
-          legacyRecord: settings.interfaceLanguageLocalRecord,
-        })?.preference ?? DEFAULT_INTERFACE_LOCALE_PREFERENCE_V1,
-    });
-    const language = resolveInterfaceLocale(preference, [yield* electronApp.systemLocale]).language;
-    setDesktopInterfaceLanguage(language);
-    const t = (
-      key: Parameters<typeof translateInterfaceMessage>[1],
-      values?: Parameters<typeof translateInterfaceMessage>[2],
-    ) => translateInterfaceMessage(language, key, values);
+
     const checkForUpdatesClick = () => {
-      runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick(language));
+      runMenuEffect("check-for-updates", handleCheckForUpdatesMenuClick);
     };
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
-    // Chromium and the renderer already handle this chord; injecting another paste duplicates text.
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
       event: Electron.KeyboardEvent,
     ) => {
-      if (event.triggeredByAccelerator === true) return;
+      if (event.triggeredByAccelerator === true) {
+        // Chromium pastes this chord itself except on macOS. Paste synchronously there:
+        // a renderer round trip can land after the terminal's own clipboard read.
+        if (environment.platform === "darwin") {
+          runSync(electronMenu.pasteAndMatchStyle);
+        }
+        return;
+      }
       runMenuEffect("paste-as-text", dispatchMenuAction("paste-as-text"));
     };
     const zoomClick = (direction: DesktopWindow.MainWindowZoomDirection) => () => {
@@ -210,14 +252,14 @@ export const make = Effect.gen(function* () {
       template.push({
         label: environment.displayName,
         submenu: [
-          { role: "about", label: t("desktop.menu.aboutApp", { app: environment.displayName }) },
+          { role: "about", label: m(msg`About ${{ appName: environment.displayName }}`) },
           {
-            label: t("desktop.menu.checkForUpdates"),
+            label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
           },
           { type: "separator" },
           {
-            label: t("desktop.menu.settings"),
+            label: m(msg("Settings...")),
             accelerator: "CmdOrCtrl+,",
             click: settingsClick,
           },
@@ -262,93 +304,142 @@ export const make = Effect.gen(function* () {
               ]
             : []),
           { type: "separator" },
-          { role: "services" },
+          { role: "services", label: m(msg({ context: "macOS app menu item" })`Services`) },
           { type: "separator" },
-          { role: "hide", label: t("desktop.menu.hideApp", { app: environment.displayName }) },
-          { role: "hideOthers" },
-          { role: "unhide" },
+          { role: "hide", label: m(msg`Hide ${{ appName: environment.displayName }}`) },
+          { role: "hideOthers", label: m(msg("Hide Others")) },
+          {
+            role: "unhide",
+            label: m(msg({ context: "macOS app menu item, shows hidden apps" })`Show All`),
+          },
           { type: "separator" },
-          { role: "quit", label: t("desktop.menu.quitApp", { app: environment.displayName }) },
+          { role: "quit", label: m(msg`Quit ${{ appName: environment.displayName }}`) },
         ],
       });
     }
 
     template.push(
       {
-        label: t("desktop.menu.file"),
+        label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
           ...(environment.platform === "darwin"
             ? []
             : [
                 {
-                  label: t("desktop.menu.settings"),
+                  label: m(msg("Settings...")),
                   accelerator: "CmdOrCtrl+,",
                   click: settingsClick,
                 },
                 { type: "separator" as const },
               ]),
+          {
+            label: m(msg("Close Developer Tools")),
+            accelerator: "CmdOrCtrl+W",
+            visible: false,
+            click: () => {
+              Electron.webContents
+                .getAllWebContents()
+                .find((contents) => !contents.isDestroyed() && contents.isDevToolsFocused())
+                ?.closeDevTools();
+            },
+          },
           // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
           environment.platform === "darwin"
-            ? { label: t("desktop.menu.closeWindow"), click: (_item, window) => window?.close() }
-            : { role: "quit" },
+            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
+            : {
+                role: "quit",
+                label:
+                  environment.platform === "win32"
+                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
+                    : m(msg("Quit")),
+              },
         ],
       },
       {
-        label: t("desktop.menu.edit"),
+        label: m(msg({ context: "menu bar title" })`Edit`),
         submenu: [
-          { role: "undo" },
-          { role: "redo" },
+          { role: "undo", label: m(msg({ context: "Edit menu item" })`Undo`) },
+          { role: "redo", label: m(msg({ context: "Edit menu item" })`Redo`) },
           { type: "separator" },
-          { role: "cut" },
-          { role: "copy" },
-          { role: "paste" },
+          { role: "cut", label: m(msg({ context: "Edit menu item" })`Cut`) },
+          { role: "copy", label: m(msg({ context: "Edit menu item" })`Copy`) },
+          { role: "paste", label: m(msg({ context: "Edit menu item" })`Paste`) },
           {
-            label: t("desktop.menu.pasteAsText"),
+            label: m(msg("Paste as Text")),
             accelerator: "CmdOrCtrl+Shift+V",
             click: pasteAsTextClick,
           },
-          { role: "delete" },
+          // Dictation takes ⇧⌘V outside the terminal; ⌥⇧⌘V is macOS's own Paste and Match Style.
+          ...(environment.platform === "darwin"
+            ? [
+                {
+                  label: m(msg("Paste as Text")),
+                  accelerator: "Alt+Shift+Command+V",
+                  visible: false,
+                  acceleratorWorksWhenHidden: true,
+                  click: pasteAsTextClick,
+                },
+              ]
+            : []),
+          { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
-          { role: "selectAll" },
+          { role: "selectAll", label: m(msg({ context: "Edit menu item" })`Select All`) },
           ...(environment.platform === "darwin"
             ? [
                 { type: "separator" as const },
                 {
-                  label: t("desktop.menu.speech"),
-                  submenu: [{ role: "startSpeaking" as const }, { role: "stopSpeaking" as const }],
+                  label: m(msg({ context: "menu, text-to-speech" })`Speech`),
+                  submenu: [
+                    { role: "startSpeaking" as const, label: m(msg("Start Speaking")) },
+                    { role: "stopSpeaking" as const, label: m(msg("Stop Speaking")) },
+                  ],
                 },
               ]
             : []),
         ],
       },
       {
-        label: t("desktop.menu.view"),
+        label: m(msg({ context: "menu bar title" })`View`),
         submenu: [
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app. */
           {
-            label: t("desktop.menu.reload"),
+            label: m(msg("Reload")),
             accelerator: "CmdOrCtrl+R",
             click: mainContentsClick("reload"),
           },
           {
-            label: t("desktop.menu.forceReload"),
+            label: m(msg("Force Reload")),
             accelerator: "Shift+CmdOrCtrl+R",
             click: mainContentsClick("forceReload"),
           },
           {
-            label: t("desktop.menu.toggleDeveloperTools"),
+            label: m(msg("Toggle Developer Tools")),
             accelerator: environment.platform === "darwin" ? "Alt+Command+I" : "Ctrl+Shift+I",
             click: mainContentsClick("toggleDevTools"),
           },
-          { type: "separator" },
           {
-            label: t("desktop.menu.actualSize"),
-            accelerator: "CmdOrCtrl+0",
-            click: zoomClick("reset"),
+            label: m(msg("Use Custom Frontend…")),
+            click: () => runMenuEffect("use-custom-frontend", chooseFrontend),
           },
-          { label: t("desktop.menu.zoomIn"), accelerator: "CmdOrCtrl+=", click: zoomClick("in") },
+          ...(source
+            ? [
+                { label: source.replaceAll("&", "&&"), enabled: false },
+                ...(!active
+                  ? [{ label: m(msg("Saved frontend unavailable")), enabled: false }]
+                  : []),
+                {
+                  label: environment.isDevelopment
+                    ? m(msg("Restore Default Frontend"))
+                    : m(msg("Restore Bundled Frontend")),
+                  click: () => runMenuEffect("restore-frontend", frontend.restore),
+                },
+              ]
+            : []),
+          { type: "separator" },
+          { label: m(msg("Actual Size")), accelerator: "CmdOrCtrl+0", click: zoomClick("reset") },
+          { label: m(msg("Zoom In")), accelerator: "CmdOrCtrl+=", click: zoomClick("in") },
           {
-            label: t("desktop.menu.zoomIn"),
+            label: m(msg("Zoom In")),
             accelerator: "CmdOrCtrl+Plus",
             visible: false,
             click: zoomClick("in"),
@@ -356,54 +447,61 @@ export const make = Effect.gen(function* () {
           ...(environment.platform === "darwin"
             ? [
                 {
-                  label: t("desktop.menu.zoomIn"),
+                  label: m(msg("Zoom In")),
                   accelerator: "CmdOrCtrl+Shift+=",
                   visible: false,
                   click: zoomClick("in"),
                 },
               ]
             : []),
-          { label: t("desktop.menu.zoomOut"), accelerator: "CmdOrCtrl+-", click: zoomClick("out") },
+          { label: m(msg("Zoom Out")), accelerator: "CmdOrCtrl+-", click: zoomClick("out") },
           // Keypad codes do not match number-row accelerators.
           {
-            label: t("desktop.menu.actualSize"),
+            label: m(msg("Actual Size")),
             accelerator: "CmdOrCtrl+num0",
             visible: false,
             click: zoomClick("reset"),
           },
           {
-            label: t("desktop.menu.zoomIn"),
+            label: m(msg("Zoom In")),
             accelerator: "CmdOrCtrl+numadd",
             visible: false,
             click: zoomClick("in"),
           },
           {
-            label: t("desktop.menu.zoomOut"),
+            label: m(msg("Zoom Out")),
             accelerator: "CmdOrCtrl+numsub",
             visible: false,
             click: zoomClick("out"),
           },
           { type: "separator" },
-          { role: "togglefullscreen" },
+          { role: "togglefullscreen", label: m(msg("Toggle Full Screen")) },
         ],
       },
       {
         // Electron's default Window submenu adds a Ctrl+W close role off macOS.
         role: "windowMenu",
+        label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
-          { role: "minimize" },
-          { role: "zoom" },
+          { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) },
+          {
+            role: "zoom",
+            label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
+          },
           ...(environment.platform === "darwin"
-            ? [{ type: "separator" as const }, { role: "front" as const }]
+            ? [
+                { type: "separator" as const },
+                { role: "front" as const, label: m(msg("Bring All to Front")) },
+              ]
             : []),
         ],
       },
       {
-        label: t("desktop.menu.help"),
         role: "help",
+        label: m(msg({ context: "menu bar title" })`Help`),
         submenu: [
           {
-            label: t("desktop.menu.checkForUpdates"),
+            label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
           },
         ],
@@ -413,8 +511,30 @@ export const make = Effect.gen(function* () {
     yield* electronMenu.setApplicationMenu(template);
   }).pipe(Effect.withSpan("desktop.menu.configure"));
 
+  // Load the saved language before the first build so the menu never starts in English.
+  const applySavedLanguage = Effect.gen(function* () {
+    if (Option.isNone(clientSettings)) return;
+    const saved = yield* clientSettings.value.get.pipe(Effect.orElseSucceed(() => Option.none()));
+    if (Option.isSome(saved)) {
+      yield* applyLanguage(saved.value.language).pipe(
+        Effect.provideService(ElectronApp.ElectronApp, electronApp),
+      );
+    }
+  });
+
+  yield* frontend.onChange(() => runFork(configure));
+  let rebuildsOnLocaleChange = false;
   return DesktopApplicationMenu.of({
-    configure,
+    configure: applySavedLanguage.pipe(
+      Effect.andThen(configure),
+      Effect.tap(() =>
+        Effect.sync(() => {
+          if (rebuildsOnLocaleChange) return;
+          rebuildsOnLocaleChange = true;
+          onLocaleChange(() => runFork(configure));
+        }),
+      ),
+    ),
   });
 });
 

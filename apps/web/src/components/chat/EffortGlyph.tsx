@@ -1,5 +1,4 @@
 import { effortBarHeights } from "@t3tools/client-runtime/model-traits";
-export { effortBarHeights, resolveEffortGlyph } from "@t3tools/client-runtime/model-traits";
 import { ZapIcon } from "lucide-react";
 
 import type { ComposerControlSize } from "./ComposerControl";
@@ -8,6 +7,8 @@ const GLYPH_HEIGHT_SM = 14;
 const GLYPH_HEIGHT_XS = 12;
 // Bars stop this far above the box's bottom, which puts their flat base on the text baseline.
 const BASELINE_INSET = 2;
+
+export { resolveEffortGlyph } from "@t3tools/client-runtime/model-traits";
 
 /**
  * Rising bars on whole pixels so they stay sharp on 1x displays. Color follows the text.

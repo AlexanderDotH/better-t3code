@@ -31,6 +31,11 @@ export function createOnePasswordVaultEnvironmentAtoms<R, E>(
       idleTtlMs: 30_000,
       refreshTrigger: ({ environmentId }) => loadedAt(environmentId),
     }),
+    // The first read of an item runs `op` on the host, so it is a command, not a cached query.
+    readItem: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:one-password-vault:read-item",
+      tag: WS_METHODS.vaultReadItem,
+    }),
     // The plaintext belongs to the caller alone: no caching, refresh, or retry here.
     reveal: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:one-password-vault:reveal",

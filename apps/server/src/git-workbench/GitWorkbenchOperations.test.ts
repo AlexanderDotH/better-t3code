@@ -3,6 +3,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 
 import {
   GitWorkbenchOperationCommandError,
@@ -16,6 +17,9 @@ import {
 } from "./GitWorkbenchOperations.ts";
 import { GitRebaseControlledEditor } from "./GitRebaseControlledEditor.ts";
 import { GitWorkbenchUndoService } from "./GitWorkbenchUndoService.ts";
+
+const isGitWorkbenchOperationConflict = Schema.is(GitWorkbenchOperationConflict);
+const isGitWorkbenchOperationCommandError = Schema.is(GitWorkbenchOperationCommandError);
 
 const HEAD = "a".repeat(40);
 const TARGET = "b".repeat(40);
@@ -133,7 +137,7 @@ describe("GitWorkbenchOperations", () => {
         })
         .pipe(Effect.flip);
 
-      assert(error instanceof GitWorkbenchOperationConflict);
+      assert(isGitWorkbenchOperationConflict(error));
       assert.equal(error.reason, "stale_state");
       expect(run).not.toHaveBeenCalled();
     }).pipe(Effect.provide(makeLayer({ run })));
@@ -315,7 +319,7 @@ describe("GitWorkbenchOperations", () => {
         })
         .pipe(Effect.flip);
 
-      assert(error instanceof GitWorkbenchOperationCommandError);
+      assert(isGitWorkbenchOperationCommandError(error));
       assert.equal(error.exitCode, 128);
     }).pipe(
       Effect.provide(
@@ -455,7 +459,7 @@ describe("GitWorkbenchOperations", () => {
         })
         .pipe(Effect.flip);
 
-      assert(error instanceof GitWorkbenchOperationConflict);
+      assert(isGitWorkbenchOperationConflict(error));
       assert.equal(error.reason, "active_operation");
       expect(run).not.toHaveBeenCalled();
     }).pipe(Effect.provide(makeLayer({ read, run })));

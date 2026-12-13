@@ -1,29 +1,61 @@
 import type {
+  ModelSelection,
   OrchestrationV2TurnItemStatus,
   OrchestrationV2ThreadShell,
   OrchestrationProjectShell,
   ServerProvider,
 } from "@t3tools/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
-import { fileBasename } from "@t3tools/shared/path";
+import { fileDisplayName } from "@t3tools/shared/path";
+import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
+import { mFallback, msg, plural, part } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export function subagentGroupSummary(
   members: ReadonlyArray<{ readonly status: OrchestrationV2TurnItemStatus }>,
+  resolve: M = mFallback,
 ) {
   const active = members.some(
     ({ status }) => status === "pending" || status === "running" || status === "waiting",
   );
   return {
-    label: `${active ? "Kicked off" : "Ran"} ${members.length} ${members.length === 1 ? "subagent" : "subagents"}`,
+    label: active
+      ? resolve(
+          msg`${plural(
+            { count: members.length },
+            {
+              one: part`Kicked off ${{ count: members.length }} subagent`,
+              other: part`Kicked off ${{ count: members.length }} subagents`,
+            },
+          )}`,
+        )
+      : resolve(
+          msg`${plural(
+            { count: members.length },
+            {
+              one: part`Ran ${{ count: members.length }} subagent`,
+              other: part`Ran ${{ count: members.length }} subagents`,
+            },
+          )}`,
+        ),
     active,
     failed: members.some(({ status }) => status === "failed"),
   };
 }
 
+const SUBAGENT_STATUS_COUNTS = {
+  working: ({ count }: { count: number }) => msg`${{ count }} working`,
+  done: ({ count }: { count: number }) => msg`${{ count }} done`,
+  failed: ({ count }: { count: number }) => msg`${{ count }} failed`,
+  stopped: ({ count }: { count: number }) => msg`${{ count }} stopped`,
+  idle: ({ count }: { count: number }) => msg`${{ count }} idle`,
+};
+
 export function summarizeSubagentStatuses(
   statuses: ReadonlyArray<OrchestrationV2TurnItemStatus>,
+  resolve: M = mFallback,
 ): string {
   const counts = { working: 0, done: 0, failed: 0, stopped: 0, idle: 0 };
   for (const status of statuses) {
@@ -35,7 +67,7 @@ export function summarizeSubagentStatuses(
   }
   return (Object.keys(counts) as Array<keyof typeof counts>)
     .filter((key) => counts[key] > 0)
-    .map((key) => `${counts[key]} ${key}`)
+    .map((key) => resolve(SUBAGENT_STATUS_COUNTS[key]({ count: counts[key] })))
     .join(" · ");
 }
 
@@ -48,24 +80,28 @@ export function formatSubagentDisplayTitle(title: string): string {
   return name.replace(/(^|\s)\S/gu, (letter) => letter.toUpperCase()) || displayTitle;
 }
 
-export function resolveSubagentMetadata(input: {
-  readonly model: string | null;
-  readonly provider?: Pick<ServerProvider, "driver" | "models"> | null | undefined;
-  readonly parentThread?:
-    | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath">
-    | null
-    | undefined;
-  readonly childThread?:
-    | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath">
-    | null
-    | undefined;
-  readonly parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | null | undefined;
-  readonly childProject?:
-    | Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot">
-    | null
-    | undefined;
-}) {
-  const model = input.model?.trim();
+export function resolveSubagentMetadata(
+  input: {
+    readonly model: string | null;
+    readonly modelSelection?: Pick<ModelSelection, "model"> | undefined;
+    readonly provider?: Pick<ServerProvider, "driver" | "models"> | null | undefined;
+    readonly parentThread?:
+      | Pick<OrchestrationV2ThreadShell, "projectId" | "worktreePath">
+      | null
+      | undefined;
+    readonly childThread?:
+      | Pick<OrchestrationV2ThreadShell, "branch" | "worktreePath">
+      | null
+      | undefined;
+    readonly parentProject?: Pick<OrchestrationProjectShell, "workspaceRoot"> | null | undefined;
+    readonly childProject?:
+      | Pick<OrchestrationProjectShell, "id" | "title" | "workspaceRoot">
+      | null
+      | undefined;
+  },
+  resolve: M = mFallback,
+) {
+  const model = input.model?.trim() || input.modelSelection?.model.trim();
   const slug = input.provider
     ? resolveSelectableModel(input.provider.driver, model, input.provider.models)
     : model;
@@ -74,7 +110,7 @@ export function resolveSubagentMetadata(input: {
     ? (resolveModelShortName(catalogModel, input.provider?.driver) ?? catalogModel.name)
     : model
       ? formatModelSlugName(model)
-      : "Not reported";
+      : resolve(msg("Not reported"));
   const qualifier = catalogModel?.subProvider?.trim();
   const modelLabel = qualifier
     ? reportedLabel
@@ -93,22 +129,27 @@ export function resolveSubagentMetadata(input: {
     ...(input.parentThread &&
     input.childProject &&
     input.childProject.id !== input.parentThread.projectId
-      ? [{ label: "Project", value: input.childProject.title }]
+      ? [
+          {
+            label: resolve(msg({ context: "field label" })`Project`),
+            value: input.childProject.title,
+          },
+        ]
       : []),
     ...(parentWorkspace && childWorkspace && parentWorkspace !== childWorkspace
       ? [
           {
             label: input.childThread?.branch
-              ? "Branch"
+              ? resolve(msg({ context: "field label" })`Branch`)
               : input.childThread?.worktreePath
-                ? "Worktree"
-                : "Workspace",
-            value: input.childThread?.branch ?? fileBasename(childWorkspace),
+                ? resolve(msg({ context: "field label" })`Worktree`)
+                : resolve(msg({ context: "field label" })`Workspace`),
+            value: input.childThread?.branch ?? fileDisplayName(childWorkspace),
           },
         ]
       : []),
   ];
-  return { modelLabel, workspace };
+  return { modelLabel, modelSlug: slug ?? model ?? null, workspace };
 }
 
 export function subagentDetailPreview(input: {
@@ -122,17 +163,121 @@ export function subagentDetailPreview(input: {
   const detail = preferred?.trimStart() || fallback?.trimStart() || "";
   if (detail.length <= 280) return detail.trimEnd().replace(/\s+/gu, " ") || null;
   const whitespace = /\s+/uy;
-  let compact = "";
-  for (let index = 0; index < detail.length; index += 1) {
+  const characters: string[] = [];
+  let units = 0;
+  for (let index = 0; index < detail.length;) {
     whitespace.lastIndex = index;
     const gap = whitespace.exec(detail);
     if (gap) {
       index += gap[0].length;
       if (index === detail.length) break;
-      if (compact.length > 0) compact += " ";
+      if (characters.length > 0) {
+        if (units + 1 > 280) {
+          return `${trimCutPrefix(characters.join(""), " ")}…`;
+        }
+        characters.push(" ");
+        units += 1;
+      }
     }
-    compact += detail[index];
-    if (compact.length > 280) return `${compact.slice(0, 280).trimEnd()}…`;
+    const character = String.fromCodePoint(detail.codePointAt(index) ?? 0);
+    index += character.length;
+    if (units + character.length > 280) {
+      const end = characters.length;
+      characters.push(character);
+      const cut = graphemeCutIndex(characters, end);
+      return `${trimCutPrefix(characters.slice(0, cut).join(""), characters[cut] ?? "")}…`;
+    }
+    characters.push(character);
+    units += character.length;
   }
-  return compact || null;
+  return characters.join("") || null;
+}
+
+export function subagentCardDetail(detail: string | null | undefined): string | null {
+  if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
+  return (
+    detail
+      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
+      .replace(/`/g, "")
+      .replace(/^[ \t]*[-*][ \t]+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim() || null
+  );
+}
+
+// Older and compact projections can omit the child shell or clear the original prompt.
+export function isFetchAgent(
+  agent:
+    | {
+        readonly origin: string;
+        readonly title: string | null;
+        readonly prompt?: string | null | undefined;
+        readonly remoteChild?: unknown;
+      }
+    | null
+    | undefined,
+  worker?: OrchestrationV2ThreadShell["fetchWorker"],
+): boolean {
+  if (agent && (agent.origin !== "app_owned" || agent.remoteChild != null)) return false;
+  if (worker) return worker.deepPlanRunId === undefined;
+  return (
+    !!agent?.title?.startsWith("Fetch: ") && (!agent.prompt || agent.prompt.startsWith("T3 FETCH:"))
+  );
+}
+
+type FetchDetails = Parameters<typeof subagentDetailPreview>[0];
+
+export function fetchAgentSummary(agent: FetchDetails): string | null {
+  const raw = isTerminalSubagentStatus(agent.status)
+    ? agent.result?.trim() || agent.progress
+    : agent.progress?.trim() || agent.result;
+  if (!raw || /^\s*T3 FETCH:/u.test(raw)) return null;
+  // Settled results can arrive as a single line with their Markdown headings flattened.
+  const lines = raw
+    .slice(0, 8192)
+    .replace(
+      /^#{1,6}\s+(?:Findings|Results|Befunde|Ergebnisse)\b[ \t]*(?:\*\*[^*]+\*\*:?)?[ \t]*/iu,
+      "",
+    )
+    .split(/\r?\n/u);
+  const items = lines.filter((line) => /^\s*(?:[-*•]|\d+[.)])\s+/u.test(line));
+  const findings = new Set<string>();
+  for (const line of items.length ? items : lines) {
+    if (/^\s*(?:#{1,6}\s+.*|\*\*[^*]+\*\*:?|---+|\x60{3}.*)\s*$/u.test(line)) continue;
+    const text = subagentCardDetail(
+      line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/u, "").replaceAll("**", ""),
+    );
+    if (!text) continue;
+    const preview = subagentDetailPreview({ status: "completed", result: text });
+    if (preview) findings.add(preview);
+    if (findings.size === 3) break;
+  }
+  return [...findings].join("\n\n") || null;
+}
+
+export function subagentStatusLabel(status: OrchestrationV2TurnItemStatus, resolve: M): string {
+  switch (status) {
+    case "pending":
+    case "running":
+      return resolve(msg({ context: "agent status" })`Working`);
+    case "waiting":
+      return resolve(msg({ context: "agent status" })`Waiting`);
+    case "idle":
+      return resolve(msg({ context: "agent status" })`Idle`);
+    case "completed":
+      return resolve(msg({ context: "agent status" })`Completed`);
+    case "failed":
+      return resolve(msg({ context: "agent status" })`Failed`);
+    case "cancelled":
+      return resolve(msg({ context: "agent status" })`Cancelled`);
+    case "interrupted":
+      return resolve(msg({ context: "agent status" })`Interrupted`);
+  }
+}
+
+export function fetchAgentAlert(agent: FetchDetails, resolve: M, elapsed?: string | null): string {
+  const status = subagentStatusLabel(agent.status, resolve);
+  return [[status, elapsed].filter(Boolean).join(" · "), fetchAgentSummary(agent)]
+    .filter(Boolean)
+    .join("\n\n");
 }

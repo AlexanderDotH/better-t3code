@@ -1,8 +1,12 @@
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type { DesktopSshPasswordPromptRequest } from "@t3tools/contracts";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
+import { msg, T, useGT, Var } from "gt-react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
+
+import { m } from "../../i18n/messages";
 
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -18,7 +22,6 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 
 function describeSshTarget(request: DesktopSshPasswordPromptRequest): string {
   return request.username ? `${request.username}@${request.destination}` : request.destination;
@@ -28,9 +31,11 @@ function formatRemainingSeconds(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function getPromptErrorMessage(error: unknown, fallback: string, expired: string): string {
-  const message = error instanceof Error ? error.message : fallback;
-  return message.includes("expired") || message.includes("no longer pending") ? expired : message;
+function getPromptErrorMessage(error: unknown): string {
+  const message = thrownErrorMessage(error, m) ?? m(msg("SSH verification prompt failed."));
+  return message.includes("expired") || message.includes("no longer pending")
+    ? m(msg("This SSH verification prompt expired. Try connecting again."))
+    : message;
 }
 
 let promptQueue: readonly DesktopSshPasswordPromptRequest[] = [];
@@ -46,11 +51,17 @@ function setPromptQueue(next: readonly DesktopSshPasswordPromptRequest[]) {
  * that arrives while no dialog is mounted still waits for one.
  */
 export function startSshPasswordPromptQueue(): () => void {
-  return (
-    window.desktopBridge?.onSshPasswordPrompt((request) => {
-      setPromptQueue([...promptQueue, request]);
-    }) ?? (() => undefined)
-  );
+  const bridge = window.desktopBridge;
+  if (!bridge) return () => undefined;
+  const stopPrompts = bridge.onSshPasswordPrompt((request) => {
+    if (promptQueue.some((queued) => queued.requestId === request.requestId)) return;
+    setPromptQueue([...promptQueue, request]);
+  });
+  const stopSettled = bridge.onSshPasswordPromptSettled(removeSshPasswordPrompt);
+  return () => {
+    stopPrompts();
+    stopSettled();
+  };
 }
 
 function subscribePromptQueue(listener: () => void): () => void {
@@ -63,7 +74,8 @@ function subscribePromptQueue(listener: () => void): () => void {
 const readPromptQueue = () => promptQueue;
 
 function removeSshPasswordPrompt(requestId: string) {
-  if (promptQueue[0]?.requestId === requestId) setPromptQueue(promptQueue.slice(1));
+  if (!promptQueue.some((request) => request.requestId === requestId)) return;
+  setPromptQueue(promptQueue.filter((request) => request.requestId !== requestId));
 }
 
 export function SshPasswordPromptDialog() {
@@ -82,7 +94,7 @@ function ActiveSshPasswordPrompt({
 }: {
   readonly request: DesktopSshPasswordPromptRequest;
 }) {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
   const [password, setPassword] = useState("");
   const [isResponding, setIsResponding] = useState(false);
   const [responseError, setResponseError] = useState<string | null>(null);
@@ -102,7 +114,7 @@ function ActiveSshPasswordPrompt({
   const remainingLabel =
     remainingSeconds === null ? null : formatRemainingSeconds(remainingSeconds);
   const visibleResponseError = isExpired
-    ? translator.message("sshPassword.expired")
+    ? gt`This SSH verification prompt expired. Try connecting again.`
     : responseError;
 
   const respond = async (nextPassword: string | null) => {
@@ -112,7 +124,7 @@ function ActiveSshPasswordPrompt({
 
     const requestId = request.requestId;
     if (nextPassword !== null && isExpired) {
-      setResponseError(translator.message("sshPassword.expired"));
+      setResponseError(gt`This SSH verification prompt expired. Try connecting again.`);
       return;
     }
 
@@ -125,13 +137,7 @@ function ActiveSshPasswordPrompt({
     if (AsyncResult.isSuccess(result) || nextPassword === null) {
       removeSshPasswordPrompt(requestId);
     } else {
-      setResponseError(
-        getPromptErrorMessage(
-          Cause.squash(result.cause),
-          translator.message("sshPassword.failureFallback"),
-          translator.message("sshPassword.expired"),
-        ),
-      );
+      setResponseError(getPromptErrorMessage(Cause.squash(result.cause)));
     }
     isRespondingRef.current = false;
     setIsResponding(false);
@@ -162,9 +168,18 @@ function ActiveSshPasswordPrompt({
     >
       <DialogPopup className="max-w-md" initialFocus={inputRef} showCloseButton={false}>
         <DialogHeader>
-          <DialogTitle>{translator.message("sshPassword.title")}</DialogTitle>
+          <DialogTitle>
+            <T>SSH verification required</T>
+          </DialogTitle>
           <DialogDescription>
-            {translator.message("sshPassword.description", { target })}
+            <T>
+              Enter the password or verification code required by{" "}
+              <code>
+                <Var>{target}</Var>
+              </code>
+              . T3 Code passes your response to the local SSH process and keeps it in memory to
+              reuse for this host. T3 Code does not write it to disk.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>
@@ -187,7 +202,7 @@ function ActiveSshPasswordPrompt({
                         : "shrink-0 text-xs text-muted-foreground"
                     }
                   >
-                    {isExpired ? translator.message("sshPassword.expiredLabel") : remainingLabel}
+                    {isExpired ? gt`Expired` : remainingLabel}
                   </span>
                 ) : null}
               </div>
@@ -205,17 +220,20 @@ function ActiveSshPasswordPrompt({
               <p className="text-sm text-destructive">{visibleResponseError}</p>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {translator.message("sshPassword.keysHint")}
+                <T>
+                  SSH keys may replace a password, but your server can still require a verification
+                  code.
+                </T>
               </p>
             )}
           </form>
         </DialogPanel>
         <DialogFooter>
           <Button disabled={isResponding} type="button" variant="outline" onClick={cancelPrompt}>
-            {translator.message(isExpired ? "cloud.action.dismiss" : "common.cancel")}
+            {isExpired ? gt`Dismiss` : gt`Cancel`}
           </Button>
           <Button disabled={isResponding || isExpired} form={formId} type="submit">
-            {translator.message("cloud.action.continue")}
+            <T>Continue</T>
           </Button>
         </DialogFooter>
       </DialogPopup>

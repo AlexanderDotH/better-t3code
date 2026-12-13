@@ -43,7 +43,7 @@ describe("Better T3 settings layout", () => {
     }
   });
 
-  it("preserves Composer cards and the combined reasoning control", () => {
+  it("keeps the card deck on Composer, gathers motion under Appearance and keeps reasoning combined", () => {
     expect(getBetterT3SettingsSubgroupForFeature("chat.classicBubbleOnly")).toMatchObject({
       id: "composer-cards",
       categoryId: "composer",
@@ -51,6 +51,20 @@ describe("Better T3 settings layout", () => {
     expect(getBetterT3SettingsSubgroupForFeature("chat.workspaceCardDeck")?.id).toBe(
       "composer-cards",
     );
+    expect(getBetterT3SettingsSubgroups("appearance").map((group) => group.id)).toEqual([
+      "glass",
+      "animations",
+    ]);
+    expect(getBetterT3SettingsSubgroups("appearance")[1]?.featureIds).toEqual([
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.presentationMotion",
+      "chat.characterStreamingMotion",
+      "chat.cardMorphing",
+      "chat.cardSwitchStyle",
+    ]);
+    expect(resolveBetterT3SettingsCategoryForTarget("chat.cardSwitchStyle")).toBe("appearance");
     expect(getBetterT3SettingsSubgroupForFeature("agent.reasoningWorkingOverlay")?.id).toBe(
       getBetterT3SettingsSubgroupForFeature("agent.reasoningVisibility")?.id,
     );
@@ -77,10 +91,6 @@ describe("Better T3 settings layout", () => {
       ["voice.credentials", "voice-access"],
       ["voice-cleanup-model", "voice-cleanup"],
       ["project-speech-context", "voice-project-context"],
-      ["knowledge.projectIndexingMaster", "project-indexing"],
-      ["knowledge.projectIndexingDefaultModel", "indexing-models"],
-      ["knowledge.projectIndexingDecisionModel", "indexing-models"],
-      ["knowledge.projectIndexingReviewDefaults", "indexing-models"],
       ["one-password-vault", "one-password"],
     ] as const) {
       expect(getBetterT3SettingsSubgroupForTarget(target)?.id).toBe(owner);
@@ -89,12 +99,10 @@ describe("Better T3 settings layout", () => {
 
   it("lists a category's groups in order", () => {
     expect(getBetterT3SettingsSubgroups("agents").map((group) => group.id)).toEqual([
+      "plan-mode",
       "fetch",
-      "parallel-plan",
-      "deep-plan",
       "context-compaction",
       "auto-reasoning",
-      "agent-workflow",
       "agent-collaboration",
     ]);
     expect(getBetterT3SettingsSubgroups("unknown")).toEqual([]);

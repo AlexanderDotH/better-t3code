@@ -1,7 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import type { EnvironmentId, ExtensionCatalogEntry, ProviderInstanceId } from "@t3tools/contracts";
-import { CheckIcon, SearchIcon, ShoppingBagIcon, SparklesIcon, UnplugIcon } from "lucide-react";
+import { BoxIcon, CheckIcon, SearchIcon, ShoppingBagIcon, UnplugIcon } from "lucide-react";
 import { useState } from "react";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { agentSettingsEnvironment } from "~/state/agentSettings";
@@ -88,7 +88,7 @@ export function ExtensionStore(props: ExtensionStoreProps) {
               {value === "mcp" ? (
                 <UnplugIcon className="size-3.5" />
               ) : (
-                <SparklesIcon className="size-3.5" />
+                <BoxIcon className="size-3.5" />
               )}
               {t(value === "mcp" ? "settings.mcp.store.servers" : "settings.mcp.store.skills")}
             </Button>

@@ -57,20 +57,30 @@ export const make = ElectronMediaPermissions.of({
       Effect.sync(() => {
         const browserSession = Electron.session.defaultSession;
 
+        const approved = new WeakSet<Electron.WebContents>();
         browserSession.setPermissionCheckHandler(
-          (_webContents, permission, _requestingOrigin, _details) => {
-            if (permission !== "media") return true;
-
-            // Returning false makes Chromium continue to the request handler below,
-            // where macOS can show its native prompt in response to the user's click.
-            return false;
+          (webContents, permission, requestingOrigin, details) => {
+            if (permission !== "media") return permission !== "openExternal";
+            // Chromium checks permission again when enumerating devices after capture stops.
+            // A check must never show a prompt or grant a preview frame access.
+            if (
+              !webContents ||
+              webContents !== Electron.BrowserWindow.getFocusedWindow()?.webContents ||
+              !details?.isMainFrame ||
+              details.mediaType !== "audio" ||
+              !isSameDesktopLocation(input.applicationUrl, requestingOrigin) ||
+              (details.requestingUrl &&
+                !isSameDesktopLocation(input.applicationUrl, details.requestingUrl))
+            )
+              return false;
+            return input.platform === "darwin"
+              ? Electron.systemPreferences.getMediaAccessStatus("microphone") === "granted"
+              : approved.has(webContents);
           },
         );
         browserSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-          // Keep Electron's existing default behavior for unrelated permissions;
-          // this handler only narrows and coordinates microphone capture.
           if (permission !== "media") {
-            callback(true);
+            callback(permission !== "openExternal");
             return;
           }
           const mediaDetails = details as Electron.MediaAccessPermissionRequest;
@@ -88,10 +98,16 @@ export const make = ElectronMediaPermissions.of({
             return;
           }
           if (input.platform !== "darwin") {
+            approved.add(webContents);
             callback(true);
             return;
           }
 
+          const status = Electron.systemPreferences.getMediaAccessStatus("microphone");
+          if (status !== "not-determined") {
+            callback(status === "granted");
+            return;
+          }
           void Electron.systemPreferences.askForMediaAccess("microphone").then(
             (granted) => callback(granted),
             () => callback(false),

@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
-import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
-import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import * as Effect from "effect/Effect";
 
 const settingsWrite = vi.hoisted(() => ({
-  run: vi.fn<() => Promise<AtomCommandResult<void, Error>>>(),
+  run: vi.fn<() => Effect.Effect<void, Error>>(),
   reportError: vi.fn<(message: string) => void>(),
 }));
 
@@ -31,11 +29,7 @@ afterEach(() => {
 describe("mobile remembered settings errors", () => {
   it.each(["failure", "defect"] as const)("reports a persistence %s to the user", async (kind) => {
     const error = new Error("Could not save project chat settings.");
-    if (kind === "failure") {
-      settingsWrite.run.mockResolvedValue(AsyncResult.failure(Cause.fail(error)));
-    } else {
-      settingsWrite.run.mockRejectedValue(error);
-    }
+    settingsWrite.run.mockReturnValue(kind === "failure" ? Effect.fail(error) : Effect.die(error));
     const reported = new Promise<string>((resolve) => {
       settingsWrite.reportError.mockImplementationOnce(resolve);
     });

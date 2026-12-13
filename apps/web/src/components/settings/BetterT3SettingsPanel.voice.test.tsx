@@ -39,6 +39,19 @@ const fixture = vi.hoisted(() => ({
     },
   ],
 }));
+vi.mock("gt-react", async (original) => {
+  const actual = await original<typeof import("gt-react")>();
+  return {
+    ...actual,
+    useGT:
+      () =>
+      (strings: TemplateStringsArray, ...holes: ReadonlyArray<Record<string, string | number>>) =>
+        actual.mFallback(actual.msg(strings, ...holes)),
+    useMessages: () => actual.mFallback,
+    T: ({ children }: { children: ReactNode }) => children,
+  };
+});
+
 vi.mock("../../hooks/useSettings", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../hooks/useSettings")>()),
   useEnvironmentSettings: (environmentId: string) => fixture.settings.get(environmentId),
@@ -145,6 +158,7 @@ it("shows each voice setting once and keeps credentials, models, and projects in
   );
 
   let renderer: ReactTestRenderer | undefined;
+
   try {
     await act(() => {
       renderer = create(content("remote"));
@@ -211,7 +225,11 @@ it("shows each voice setting once and keeps credentials, models, and projects in
       await renderer!.root
         .findAllByType("button")
         .find((node) => node.props["aria-label"] === "Reset AssemblyAI API key to default")!
-        .props.onClick({ stopPropagation: vi.fn(), nativeEvent: {} });
+        .props.onClick({
+          stopPropagation: vi.fn(),
+          nativeEvent: {},
+          currentTarget: { parentElement: null },
+        });
     });
     expect(fixture.saveSettings).toHaveBeenLastCalledWith({
       environmentId: "remote",

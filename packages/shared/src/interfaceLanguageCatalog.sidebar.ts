@@ -140,14 +140,14 @@ export const sidebarInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "{{project}} est masqué",
   ],
   "sidebar.project.hiddenDescription": [
-    "Show it again in Settings → General → Hidden projects.",
-    "Unter Einstellungen → Allgemein → Ausgeblendete Projekte wieder einblenden.",
-    "Réaffichez-le dans Réglages → Général → Projets masqués.",
+    "Show it again in Settings → Better T3 → Sidebar → Hidden projects.",
+    "Unter Einstellungen → Better T3 → Seitenleiste → Ausgeblendete Projekte wieder einblenden.",
+    "Réaffichez-le dans Réglages → Better T3 → Barre latérale → Projets masqués.",
   ],
   "sidebar.project.allHidden": [
-    "All projects are hidden. Show them again in Settings → General.",
-    "Alle Projekte sind ausgeblendet. Unter Einstellungen → Allgemein wieder einblenden.",
-    "Tous les projets sont masqués. Réaffichez-les dans Réglages → Général.",
+    "All projects are hidden. Show them again in Settings → Better T3 → Sidebar.",
+    "Alle Projekte sind ausgeblendet. Unter Einstellungen → Better T3 → Seitenleiste wieder einblenden.",
+    "Tous les projets sont masqués. Réaffichez-les dans Réglages → Better T3 → Barre latérale.",
   ],
   "sidebar.project.hiddenList": ["Hidden projects", "Ausgeblendete Projekte", "Projets masqués"],
   "sidebar.project.hiddenListDescription": [
@@ -285,6 +285,48 @@ export const sidebarInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Reportée jusqu’à {{time}}",
   ],
   "sidebar.thread.undo": ["Undo", "Rückgängig", "Annuler"],
+  "sidebar.thread.menu.hide": ["Hide chat", "Chat ausblenden", "Masquer la discussion"],
+  "sidebar.thread.menu.hideMany": [
+    { one: "Hide {{count}} chat", other: "Hide {{count}} chats" },
+    { one: "{{count}} Chat ausblenden", other: "{{count}} Chats ausblenden" },
+    { one: "Masquer {{count}} discussion", other: "Masquer {{count}} discussions" },
+  ],
+  "sidebar.thread.hidden": [
+    "{{thread}} is hidden",
+    "{{thread}} ist ausgeblendet",
+    "{{thread}} est masquée",
+  ],
+  "sidebar.thread.hiddenMany": [
+    { one: "{{count}} chat is hidden", other: "{{count}} chats are hidden" },
+    { one: "{{count}} Chat ist ausgeblendet", other: "{{count}} Chats sind ausgeblendet" },
+    { one: "{{count}} discussion est masquée", other: "{{count}} discussions sont masquées" },
+  ],
+  "sidebar.thread.hiddenDescription": [
+    "Show it again in Settings → Better T3 → Sidebar → Hidden chats.",
+    "Unter Einstellungen → Better T3 → Seitenleiste → Ausgeblendete Chats wieder einblenden.",
+    "Réaffichez-la dans Réglages → Better T3 → Barre latérale → Discussions masquées.",
+  ],
+  "sidebar.thread.hiddenManyDescription": [
+    "Show them again in Settings → Better T3 → Sidebar → Hidden chats.",
+    "Unter Einstellungen → Better T3 → Seitenleiste → Ausgeblendete Chats wieder einblenden.",
+    "Réaffichez-les dans Réglages → Better T3 → Barre latérale → Discussions masquées.",
+  ],
+  "sidebar.thread.hiddenList": ["Hidden chats", "Ausgeblendete Chats", "Discussions masquées"],
+  "sidebar.thread.hiddenListDescription": [
+    "Chats hidden from the sidebar on this device. A hidden chat comes back while it waits for your answer or approval.",
+    "Auf diesem Gerät aus der Seitenleiste ausgeblendete Chats. Wartet ein ausgeblendeter Chat auf deine Antwort oder Freigabe, erscheint er so lange wieder.",
+    "Discussions masquées de la barre latérale sur cet appareil. Une discussion masquée réapparaît tant qu’elle attend votre réponse ou votre approbation.",
+  ],
+  "sidebar.thread.hiddenListEmpty": [
+    "No hidden chats. Right-click a chat in the sidebar to hide it.",
+    "Keine ausgeblendeten Chats. Rechtsklick auf einen Chat in der Seitenleiste blendet ihn aus.",
+    "Aucune discussion masquée. Faites un clic droit sur une discussion dans la barre latérale pour la masquer.",
+  ],
+  "sidebar.thread.showNamed": [
+    "Show {{thread}} in the sidebar",
+    "{{thread}} in der Seitenleiste einblenden",
+    "Afficher {{thread}} dans la barre latérale",
+  ],
   "sidebar.thread.regenerateTitlesFailed": [
     "Failed to regenerate thread titles",
     "Chat-Titel konnten nicht neu erzeugt werden",

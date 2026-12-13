@@ -86,8 +86,9 @@ export const make = Effect.fn("AssemblyAiStreamingSessions.make")(function* (
     if (sessions.size >= MAX_SESSIONS)
       return yield* new SpeechStreamingProxyError({ reason: "Too many active voice sessions." });
     const configured = yield* dictation.createStreamingConfiguration(input);
+    // Advanced mode processes the result in the chat's project, which a projectless session lacks.
     const config =
-      configured.options && input.supportsAdvancedMode !== true
+      configured.options && (input.supportsAdvancedMode !== true || input.projectId === undefined)
         ? { ...configured, options: { ...configured.options, advancedMode: false } }
         : configured;
     const started = yield* Effect.tryPromise({
@@ -139,7 +140,8 @@ export const make = Effect.fn("AssemblyAiStreamingSessions.make")(function* (
         try: () => proxy.finish(sessionId),
         catch: () => new SpeechStreamingProxyError({ reason: "Could not finish voice streaming." }),
       });
-      if (!finished.audio || !finished.transcript.trim())
+      const { projectId } = session.input;
+      if (!finished.audio || !finished.transcript.trim() || projectId === undefined)
         return { transcript: finished.transcript };
       const audio = finished.audio;
       return yield* Effect.gen(function* () {
@@ -151,7 +153,7 @@ export const make = Effect.fn("AssemblyAiStreamingSessions.make")(function* (
         const first = Option.isSome(alternatives) ? alternatives.value[0] : undefined;
         const second = Option.isSome(alternatives) ? alternatives.value[1] : undefined;
         const processed = yield* dictation.process({
-          projectId: session.input.projectId,
+          projectId,
           ...(session.input.threadId ? { threadId: session.input.threadId } : {}),
           transcript: finished.transcript,
           ...(first && second ? { additionalTranscripts: [first, second] as const } : {}),

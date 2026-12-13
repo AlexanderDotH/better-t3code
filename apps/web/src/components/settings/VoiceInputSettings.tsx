@@ -1,3 +1,6 @@
+import { msg, useGT } from "gt-react";
+import { MicrophonePicker } from "../chat/MicrophonePicker";
+import { m } from "../../i18n/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -310,6 +313,7 @@ export function VoiceInputSettings({
   readonly translationSettings?: ReactNode;
   readonly transcriptTransferSettings?: ReactNode;
 }) {
+  const gt = useGT();
   const translator = useInterfaceTranslator();
   const translate = translator.message;
   const settings = useEnvironmentSettings(environmentId);
@@ -342,7 +346,8 @@ export function VoiceInputSettings({
       input: { patch: { speechTranscription: { assemblyAi: { apiKey } } } },
     });
     if (result._tag === "Success") modelsQuery.refresh();
-    else toastManager.add({ type: "error", title: "Could not save AssemblyAI credentials" });
+    else
+      toastManager.add({ type: "error", title: m(msg("Could not save AssemblyAI credentials")) });
   };
 
   const persistVoiceOptions = useStableCallback(
@@ -552,6 +557,16 @@ export function VoiceInputSettings({
         <BetterT3SettingsSubgroup groupId="voice-access" hideTitle={!accessSettings}>
           {accessSettings}
           <SettingsRow
+            id="better-t3-voice-microphone"
+            title={gt`Microphone`}
+            description={gt`Choose the microphone for your next recording.`}
+            control={
+              <div className="w-full min-w-0 sm:w-72">
+                <MicrophonePicker assemblyAi />
+              </div>
+            }
+          />
+          <SettingsRow
             id="voice.credentials"
             data-better-t3-feature="voice.credentials"
             title={translate("settings.voice.apiKey.title")}
@@ -564,7 +579,9 @@ export function VoiceInputSettings({
             resetAction={
               assemblyAiApiKeyConfigured ? (
                 <SettingResetButton
-                  label={translate("settings.voice.apiKey.title")}
+                  ariaLabel={translate("settings.common.resetAria", {
+                    label: translate("settings.voice.apiKey.title"),
+                  })}
                   disabled={disabled}
                   onClick={() => void persistAssemblyAiKey(EMPTY_SECRET_VALUE)}
                 />
@@ -600,7 +617,9 @@ export function VoiceInputSettings({
             resetAction={
               settings.voiceTranslationModelSelection !== null ? (
                 <SettingResetButton
-                  label={translate("settings.voice.model.resetLabel")}
+                  ariaLabel={translate("settings.common.resetAria", {
+                    label: translate("settings.voice.model.resetLabel"),
+                  })}
                   disabled={disabled}
                   onClick={() => updateSettings({ voiceTranslationModelSelection: null })}
                 />

@@ -11,6 +11,8 @@ import {
   isActiveSubagentStatus,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import { isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
+import { FetchAgentDialog } from "./chat/FetchAgentDialog";
 import { useState } from "react";
 import {
   runtimeSubagentSummary,
@@ -61,7 +63,8 @@ export function ThreadSubagents({
     };
   });
   const selected = runtimeAgents.find((agent) => agent.id === selectedId);
-  const detail = selected ? runtimeSubagentTranscript(selected) : null;
+  const fetch = selected && isFetchAgent(sourcesById.get(selected.id));
+  const detail = selected && !fetch ? runtimeSubagentTranscript(selected) : null;
 
   return (
     <>
@@ -72,24 +75,33 @@ export function ThreadSubagents({
         selectedSubagentId={selectedId}
         onSelectSubagent={(id) => {
           const agent = runtimeAgents.find((candidate) => candidate.id === id);
-          if (agent?.childThreadId && onOpenThread)
+          if (agent?.childThreadId && onOpenThread && !isFetchAgent(sourcesById.get(id)))
             onOpenThread(ThreadId.make(agent.childThreadId));
           else setSelectedId(id);
         }}
       />
-      <SubagentTranscriptDialog
-        open={selectedId !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelectedId(null);
-        }}
-        subagent={detail}
-        isLoading={selectedId !== null && detail === null}
-        errorMessage={null}
-        threadRef={threadRef}
-        timestampFormat={timestampFormat}
-        streamingMotionEnabled={streamingMotionEnabled}
-        {...(markdownCwd ? { markdownCwd } : {})}
-      />
+      {fetch ? (
+        <FetchAgentDialog
+          title={selected.title}
+          status={selected.status}
+          agent={selected}
+          onClose={() => setSelectedId(null)}
+        />
+      ) : (
+        <SubagentTranscriptDialog
+          open={selectedId !== null}
+          onOpenChange={(open) => {
+            if (!open) setSelectedId(null);
+          }}
+          subagent={detail}
+          isLoading={selectedId !== null && detail === null}
+          errorMessage={null}
+          threadRef={threadRef}
+          timestampFormat={timestampFormat}
+          streamingMotionEnabled={streamingMotionEnabled}
+          {...(markdownCwd ? { markdownCwd } : {})}
+        />
+      )}
     </>
   );
 }

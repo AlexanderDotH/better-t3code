@@ -4,14 +4,13 @@ import {
   GitCommandError,
   GitPreparePullRequestThreadResult,
   GitRunStackedActionInput,
-} from "./git.ts";
-import {
   VcsCreateWorktreeInput,
   GitPreparePullRequestThreadInput,
   GitRunStackedActionResult,
   GitResolvePullRequestResult,
   TextGenerationError,
 } from "./git.ts";
+
 const decodeTextGenerationError = Schema.decodeUnknownSync(TextGenerationError);
 const decodeResolvePullRequestResult = Schema.decodeUnknownSync(GitResolvePullRequestResult);
 const decodeRunStackedActionResult = Schema.decodeUnknownSync(GitRunStackedActionResult);

@@ -2,9 +2,11 @@ import {
   assemblyAiDictationBlocksSubmission,
   type AssemblyAiDictationState,
 } from "@t3tools/client-runtime/assembly-ai";
+import { msg } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ComposerThreadTarget } from "../composerDraftStore";
+import { m } from "../i18n/messages";
 import { startAssemblyAiStreamingTranscription } from "../lib/assemblyAiStreamingTranscription";
 import {
   attachComposerDictationSurface,
@@ -65,8 +67,8 @@ export function useAssemblyAiDictation(
   const start = useStableCallback(async () => {
     if (!configured) {
       input.onNotice({
-        title: "Voice input is not configured",
-        error: new Error("Add an AssemblyAI API key in Settings → Better T3 → Voice."),
+        title: m(msg("Voice input is not configured")),
+        error: new Error(m(msg("Add an AssemblyAI API key in Settings → Better T3 → Voice."))),
       });
       return;
     }

@@ -1,3 +1,5 @@
+import { vcsActionLabelText } from "@t3tools/client-runtime/state/vcs";
+import { useMessages } from "gt-react-native";
 import { useMemo } from "react";
 
 import { dedupeRemoteBranchesWithLocalMatches } from "@t3tools/shared/git";
@@ -6,20 +8,24 @@ import { useBranches } from "./queries";
 import { useEnvironmentQuery } from "./query";
 import { sourceControlEnvironment } from "./sourceControl";
 import { useVcsActionState } from "./use-vcs-action-state";
+import type { GitRepositoryTarget } from "./thread-git-target";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
 
-export function useSelectedThreadGitState(enabled = true) {
+/** Git state for the selected thread's own folder, or for `repository` when given. */
+export function useSelectedThreadGitState(repository?: GitRepositoryTarget) {
+  const messages = useMessages();
   const { selectedThread } = useThreadSelection();
-  const { selectedThreadCwd } = useSelectedThreadWorktree();
+  const threadWorktree = useSelectedThreadWorktree();
+  const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
 
   const selectedThreadGitTarget = {
-    environmentId: enabled ? (selectedThread?.environmentId ?? null) : null,
-    cwd: enabled ? selectedThreadCwd : null,
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
   };
   const gitActionState = useVcsActionState(selectedThreadGitTarget);
   const sourceControlDiscovery = useEnvironmentQuery(
-    !enabled || selectedThread === null
+    selectedThread === null
       ? null
       : sourceControlEnvironment.discovery({
           environmentId: selectedThread.environmentId,
@@ -28,8 +34,8 @@ export function useSelectedThreadGitState(enabled = true) {
   );
 
   const selectedThreadBranchTarget = {
-    environmentId: enabled ? (selectedThread?.environmentId ?? null) : null,
-    cwd: enabled ? selectedThreadCwd : null,
+    environmentId: selectedThread?.environmentId ?? null,
+    cwd: selectedThreadCwd,
     query: null,
   };
   const selectedThreadBranchState = useBranches(selectedThreadBranchTarget);
@@ -42,9 +48,8 @@ export function useSelectedThreadGitState(enabled = true) {
   );
 
   return {
-    gitOperationLabel: gitActionState.currentLabel,
+    gitOperationLabel: vcsActionLabelText(gitActionState, messages),
     sourceControlDiscovery,
     selectedThreadBranches,
-    selectedThreadBranchesLoading: selectedThreadBranchState.isPending,
   };
 }

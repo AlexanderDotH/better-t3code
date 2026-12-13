@@ -22,6 +22,10 @@ import {
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
+import {
+  threadSearchOperations,
+  TranscriptionPostProcessingOutput,
+} from "@t3tools/provider-core/server/textGenerationOperations";
 import * as TextGeneration from "./TextGeneration.ts";
 import {
   sanitizeCommitSubject,
@@ -67,12 +71,15 @@ export const makeChatGptTextGeneration = (
         | "generatePrContent"
         | "generateBranchName"
         | "generateThreadMetadata"
+        | "generateTranscriptionPostProcessing"
         | "generateThreadTitle"
         | "translateTranscriptToEnglish"
         | "improvePrompt"
         | "reviewPlanParallelism"
         | "summarizeContext"
-        | "planFetchExploration";
+        | "planFetchExploration"
+        | "planThreadSearch"
+        | "rankThreadSearch";
       readonly prompt: string;
       readonly outputSchema: S;
       readonly modelSelection: ModelSelection;
@@ -186,6 +193,17 @@ export const makeChatGptTextGeneration = (
   );
 
   return {
+    ...threadSearchOperations("ChatGptTextGeneration", runJson),
+    generateTranscriptionPostProcessing: Effect.fn(
+      "ChatGptTextGeneration.generateTranscriptionPostProcessing",
+    )((input) =>
+      runJson({
+        operation: "generateTranscriptionPostProcessing",
+        prompt: input.prompt,
+        outputSchema: TranscriptionPostProcessingOutput,
+        modelSelection: input.modelSelection,
+      }),
+    ),
     generateReviewGuide: () =>
       Effect.fail(
         new TextGenerationError({

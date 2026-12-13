@@ -1,5 +1,4 @@
 import {
-  buildSurfaceMorphDescriptor,
   captureSurfaceGeometry,
   type SurfaceGeometry,
   type SurfaceMorphDescriptor,
@@ -7,18 +6,17 @@ import {
   type SurfaceRect,
 } from "../chat/surfaceMorph";
 import { type WorkspaceDeckDirection } from "./workspaceCardDeck.logic";
+import {
+  workspaceDeckDepthKeyframes,
+  workspaceDeckFadeKeyframes,
+  workspaceDeckFrameKeyframes,
+  workspaceDeckLandingFades,
+  type WorkspaceDeckBodyMotion,
+} from "./workspaceCardDeck.motion";
 
-export const WORKSPACE_DECK_MORPH_DURATION_MS = 560;
-
-const WORKSPACE_DECK_FRAME_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
-const WORKSPACE_DECK_FRAME_DETACH_OFFSET = 0.12;
-const WORKSPACE_DECK_FRAME_ATTACH_OFFSET = 0.88;
-const WORKSPACE_DECK_CONTENT_HANDOFF_OFFSET = 0.22;
-const WORKSPACE_DECK_CONTENT_VISIBLE_THRESHOLD = 0.5;
-const WORKSPACE_DECK_CONTENT_FADE_END_OFFSET = 0.65;
+const WORKSPACE_DECK_LIFT_SHADOW = "0 26px 44px -16px rgb(0 0 0 / 40%)";
 
 export type WorkspaceDeckMorphProxyRole = "incoming" | "outgoing";
-export type WorkspaceDeckContentHandoffRole = "incoming" | "outgoing" | "peek";
 
 export interface WorkspaceDeckFrameMorphDescriptor {
   readonly appearanceKeyframes: readonly Keyframe[];
@@ -47,15 +45,6 @@ export interface WorkspaceDeckMorphProxy {
   readonly geometryAnimation: Animation | null;
 }
 
-export interface WorkspaceDeckContentHandoffState {
-  readonly opacity: number;
-}
-
-export interface WorkspaceDeckContentHandoffMotion {
-  readonly animation: Animation;
-  readonly restoreStyles: () => void;
-}
-
 export interface WorkspaceDeckMorphIntent<CardId extends string> {
   readonly direction: WorkspaceDeckDirection;
   readonly fromId: CardId;
@@ -66,7 +55,10 @@ export interface WorkspaceDeckMorphCapture<
   CardId extends string,
 > extends WorkspaceDeckMorphIntent<CardId> {
   readonly active: WorkspaceDeckSurfaceSnapshot;
-  readonly contentStates: ReadonlyMap<CardId, WorkspaceDeckContentHandoffState>;
+  /** A still copy of the outgoing card, which leaves the document when the switch commits. */
+  readonly outgoingGhost: HTMLElement | null;
+  /** A still copy of the incoming card's peek label, which leaves with its peek. */
+  readonly incomingLabelGhost: HTMLElement | null;
   readonly peeks: ReadonlyMap<CardId, WorkspaceDeckSurfaceSnapshot>;
 }
 
@@ -74,9 +66,7 @@ export interface ActiveWorkspaceDeckMorph {
   readonly animations: readonly Animation[];
   readonly cleanupCallbacks: readonly (() => void)[];
   readonly coordinators: readonly Pick<SurfaceMorphCoordinator, "dispose">[];
-  readonly contentElements: readonly HTMLElement[];
   readonly proxies: readonly HTMLElement[];
-  readonly backPeek: HTMLElement | null;
   readonly token: number;
 }
 
@@ -91,7 +81,6 @@ export function disposeWorkspaceDeckMorph(morph: ActiveWorkspaceDeckMorph): void
   for (const coordinator of morph.coordinators) coordinator.dispose();
   for (const cleanup of morph.cleanupCallbacks) cleanup();
   for (const proxy of morph.proxies) proxy.remove();
-  if (morph.backPeek) delete morph.backPeek.dataset.deckMorphBackPeek;
 }
 
 export type WorkspaceDeckStyleReader = (
@@ -145,29 +134,109 @@ export function createWorkspaceDeckMorphProxy(input: {
   return { appearanceAnimation, cornerAnimation, element, geometryAnimation };
 }
 
-export function buildWorkspaceDeckFrameMorphDescriptor(input: {
-  readonly direction: WorkspaceDeckDirection;
-  readonly durationMs: number;
-  readonly from: SurfaceGeometry;
-  readonly role: WorkspaceDeckMorphProxyRole;
-  readonly to: SurfaceGeometry;
-}): WorkspaceDeckFrameMorphDescriptor {
-  const base = buildSurfaceMorphDescriptor({
-    direction:
-      input.role === "outgoing"
-        ? "automatic"
-        : input.direction === "forward"
-          ? "from-bottom"
-          : "from-top",
-    durationMs: input.durationMs,
-    from: input.from,
-    to: input.to,
+/**
+ * Copies a card or peek label that the switch is about to unmount, so it can travel with its
+ * frame. The copy sits inside an inert proxy and never takes input.
+ */
+export function createWorkspaceDeckGhost(
+  source: HTMLElement,
+  options: { readonly chromeless: boolean; readonly frame?: HTMLElement },
+): HTMLElement {
+  const rect = source.getBoundingClientRect();
+  const frame = (options.frame ?? source).getBoundingClientRect();
+  const ghost = source.cloneNode(true) as HTMLElement;
+  // The deck tucks its peeks away while it holds a resting composer, which it finds by attribute.
+  const stateful = ghost.querySelectorAll<HTMLElement>("[id], [data-chat-composer-resting]");
+  for (const node of [ghost, ...stateful]) {
+    node.removeAttribute("id");
+    node.removeAttribute("data-chat-composer-resting");
+  }
+  ghost.dataset.deckMorphGhost = "true";
+  if (options.chromeless) markWorkspaceDeckMorphSurface(ghost);
+  Object.assign(ghost.style, {
+    position: "absolute",
+    // The proxy's 1px border insets its children, and the proxy matches the frame's outer edge.
+    left: `${rect.left - frame.left - 1}px`,
+    top: `${rect.top - frame.top - 1}px`,
+    width: `${rect.width}px`,
+    height: `${rect.height}px`,
+    margin: "0",
   });
-  const descriptor = adaptWorkspaceDeckFrameMorphDescriptor(base);
-  return {
-    ...descriptor,
-    cornerKeyframes: createWorkspaceDeckCornerKeyframes(input),
-  };
+  return ghost;
+}
+
+/** A travelling card frame for a card switch. The outgoing one carries its content as a ghost. */
+export function createWorkspaceDeckMotionProxy(input: {
+  readonly behindFrom: number | null;
+  readonly durationMs: number;
+  readonly from: WorkspaceDeckChromeAppearance;
+  readonly ghost: HTMLElement | null;
+  readonly host: HTMLElement;
+  readonly liftOffset: number | null;
+  readonly motion: WorkspaceDeckBodyMotion;
+  readonly role: WorkspaceDeckMorphProxyRole;
+  readonly to: WorkspaceDeckChromeAppearance;
+}): {
+  readonly animations: readonly Animation[];
+  readonly element: HTMLDivElement;
+  readonly travel: Animation | null;
+} {
+  const element = input.host.ownerDocument.createElement("div");
+  element.className = "workspace-card-deck__morph-proxy";
+  element.dataset.surfaceMorphProxy = `deck-${input.role}`;
+  element.setAttribute("aria-hidden", "true");
+  element.setAttribute("inert", "");
+  applyAppearance(element, input.from);
+  if (input.ghost) element.append(input.ghost);
+  input.host.append(element);
+  if (typeof element.animate !== "function") return { animations: [], element, travel: null };
+
+  const options = { duration: input.durationMs, easing: "linear", fill: "both" } as const;
+  const outgoing = input.role === "outgoing";
+  const travel = element.animate(
+    workspaceDeckFrameKeyframes(input.motion.path, input.host.getBoundingClientRect()),
+    options,
+  );
+  const animations = [travel, element.animate(motionAppearanceKeyframes(input), options)];
+  if (input.ghost) {
+    const ghostFade = outgoing ? input.motion.content : input.motion.label;
+    animations.push(input.ghost.animate(workspaceDeckFadeKeyframes(ghostFade), options));
+  }
+  if (outgoing) {
+    animations.push(
+      element.animate(workspaceDeckDepthKeyframes(input.behindFrom ?? 0), options),
+      element.animate(
+        workspaceDeckFadeKeyframes(workspaceDeckLandingFades(input.motion.label).proxy),
+        options,
+      ),
+    );
+  }
+  return { animations, element, travel };
+}
+
+function motionAppearanceKeyframes(input: {
+  readonly from: WorkspaceDeckChromeAppearance;
+  readonly liftOffset: number | null;
+  readonly motion: WorkspaceDeckBodyMotion;
+  readonly role: WorkspaceDeckMorphProxyRole;
+  readonly to: WorkspaceDeckChromeAppearance;
+}): Keyframe[] {
+  const first = { ...createWorkspaceDeckAppearanceKeyframe(input.from), offset: 0 };
+  const last = { ...createWorkspaceDeckAppearanceKeyframe(input.to), offset: 1 };
+  if (input.liftOffset === null) {
+    return [{ ...first, easing: input.motion.path[0]?.easing ?? "linear" }, last];
+  }
+  // Only a full card is lifted: the outgoing one starts as a card, the incoming one ends as one.
+  const card = input.role === "outgoing" ? input.from : input.to;
+  return [
+    first,
+    {
+      ...createWorkspaceDeckAppearanceKeyframe(card),
+      boxShadow: WORKSPACE_DECK_LIFT_SHADOW,
+      offset: input.liftOffset,
+    },
+    last,
+  ];
 }
 
 export function adaptWorkspaceDeckFrameMorphDescriptor(
@@ -203,107 +272,6 @@ export function markWorkspaceDeckMorphSurface(surface: HTMLElement): () => void 
 
   return () => {
     for (const element of marked) delete element.dataset.deckMorphSurface;
-  };
-}
-
-export function animateWorkspaceDeckBackPeek(input: {
-  readonly duration: number;
-  readonly element: HTMLElement;
-}): Animation {
-  input.element.dataset.deckMorphBackPeek = "true";
-  return input.element.animate(
-    [
-      {
-        offset: 0,
-        opacity: 1,
-      },
-      {
-        offset: 1,
-        opacity: 1,
-      },
-    ],
-    { duration: input.duration, easing: "linear", fill: "both" },
-  );
-}
-
-export function captureWorkspaceDeckContentHandoffState(
-  element: HTMLElement,
-  readStyle: WorkspaceDeckStyleReader = getComputedStyle,
-): WorkspaceDeckContentHandoffState {
-  const style = readStyle(element);
-  return { opacity: normalizeOpacity(style.opacity) };
-}
-
-export function animateWorkspaceDeckContentHandoff(input: {
-  readonly duration: number;
-  readonly element: HTMLElement;
-  readonly handoffOffset: number;
-  readonly role: WorkspaceDeckContentHandoffRole;
-}): WorkspaceDeckContentHandoffMotion {
-  const previous = {
-    opacity: input.element.style.opacity,
-    willChange: input.element.style.willChange,
-  };
-  input.element.style.willChange = "opacity";
-  const animation = input.element.animate(createWorkspaceDeckContentHandoffKeyframes(input), {
-    duration: input.duration,
-    easing: "linear",
-    fill: "both",
-  });
-  return {
-    animation,
-    restoreStyles: () => {
-      input.element.style.opacity = previous.opacity;
-      input.element.style.willChange = previous.willChange;
-    },
-  };
-}
-
-function createWorkspaceDeckContentHandoffKeyframes(input: {
-  readonly handoffOffset: number;
-  readonly role: WorkspaceDeckContentHandoffRole;
-}): Keyframe[] {
-  const handoffOffset = normalizeOffset(input.handoffOffset);
-  const finalOpacity = input.role === "outgoing" ? 0 : 1;
-  if (input.role !== "outgoing") {
-    return [
-      contentHandoffKeyframe(0, 0),
-      ...(handoffOffset > 0
-        ? [contentHandoffKeyframe(handoffOffset, 0, WORKSPACE_DECK_FRAME_EASING)]
-        : []),
-      contentHandoffKeyframe(Math.max(handoffOffset, WORKSPACE_DECK_CONTENT_FADE_END_OFFSET), 1),
-      contentHandoffKeyframe(1, 1),
-    ];
-  }
-  if (handoffOffset === 0) {
-    return [contentHandoffKeyframe(0, finalOpacity), contentHandoffKeyframe(1, finalOpacity)];
-  }
-
-  const initialOpacity = input.role === "outgoing" ? 1 : 0;
-  return [
-    contentHandoffKeyframe(0, initialOpacity, WORKSPACE_DECK_FRAME_EASING),
-    contentHandoffKeyframe(handoffOffset, finalOpacity),
-    contentHandoffKeyframe(1, finalOpacity),
-  ];
-}
-
-export function resolveWorkspaceDeckContentHandoffOffset(
-  outgoingState: WorkspaceDeckContentHandoffState | undefined,
-): number {
-  if (
-    outgoingState &&
-    normalizeOpacity(outgoingState.opacity) < WORKSPACE_DECK_CONTENT_VISIBLE_THRESHOLD
-  ) {
-    return 0;
-  }
-  return WORKSPACE_DECK_CONTENT_HANDOFF_OFFSET;
-}
-
-function contentHandoffKeyframe(offset: number, opacity: number, easing?: string): Keyframe {
-  return {
-    offset,
-    opacity,
-    ...(easing ? { easing } : {}),
   };
 }
 
@@ -353,7 +321,7 @@ export function createWorkspaceDeckAppearanceKeyframe(
   };
 }
 
-export function createWorkspaceDeckAppearanceKeyframes(
+function createWorkspaceDeckAppearanceKeyframes(
   descriptor: WorkspaceDeckFrameMorphDescriptor,
   from: WorkspaceDeckChromeAppearance,
   to: WorkspaceDeckChromeAppearance,
@@ -371,55 +339,6 @@ function applyAppearance(element: HTMLElement, appearance: WorkspaceDeckChromeAp
   element.style.backgroundColor = appearance.backgroundColor;
   element.style.borderColor = appearance.borderColor;
   element.style.boxShadow = appearance.boxShadow;
-}
-
-function createWorkspaceDeckCornerKeyframes(input: {
-  readonly from: SurfaceGeometry;
-  readonly role: WorkspaceDeckMorphProxyRole;
-  readonly to: SurfaceGeometry;
-}): Keyframe[] {
-  const start = cornerRadiusKeyframe(input.from.radii, 0);
-  const end = cornerRadiusKeyframe(input.to.radii, 1);
-  if (input.role === "incoming") {
-    return [
-      { ...start, easing: WORKSPACE_DECK_FRAME_EASING },
-      cornerRadiusKeyframe(input.to.radii, WORKSPACE_DECK_FRAME_DETACH_OFFSET),
-      end,
-    ];
-  }
-
-  return [
-    { ...start, easing: WORKSPACE_DECK_FRAME_EASING },
-    cornerRadiusKeyframe(
-      uniformCornerRadii(maxCornerRadius(input.from.radii, input.to.radii)),
-      WORKSPACE_DECK_FRAME_DETACH_OFFSET,
-    ),
-    {
-      ...cornerRadiusKeyframe(
-        uniformCornerRadii(maxCornerRadius(input.from.radii, input.to.radii)),
-        WORKSPACE_DECK_FRAME_ATTACH_OFFSET,
-      ),
-      easing: WORKSPACE_DECK_FRAME_EASING,
-    },
-    end,
-  ];
-}
-
-function maxCornerRadius(from: SurfaceGeometry["radii"], to: SurfaceGeometry["radii"]): number {
-  return Math.max(...Object.values(from), ...Object.values(to));
-}
-
-function uniformCornerRadii(radius: number): SurfaceGeometry["radii"] {
-  return { topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius };
-}
-
-function cornerRadiusKeyframe(radii: SurfaceGeometry["radii"], offset: number): Keyframe {
-  return {
-    offset,
-    borderRadius: [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft]
-      .map(formatPixel)
-      .join(" "),
-  };
 }
 
 function geometryOnlyKeyframe(keyframe: Keyframe): Keyframe {
@@ -443,20 +362,10 @@ function timelineOnlyKeyframe(keyframe: Keyframe): Keyframe {
   };
 }
 
-function formatPixel(value: number): string {
-  const rounded = Math.round(value * 1_000) / 1_000;
-  return `${Object.is(rounded, -0) ? 0 : rounded}px`;
-}
-
 function normalizeOpacity(value: string | number): number {
   const parsed = typeof value === "number" ? value : Number.parseFloat(value);
   if (!Number.isFinite(parsed)) return 1;
   return Math.min(1, Math.max(0, parsed));
-}
-
-function normalizeOffset(value: number): number {
-  if (!Number.isFinite(value)) return WORKSPACE_DECK_CONTENT_HANDOFF_OFFSET;
-  return Math.min(1, Math.max(0, value));
 }
 
 function localizePixel(value: unknown, origin: number): string {

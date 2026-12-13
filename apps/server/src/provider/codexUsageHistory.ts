@@ -13,12 +13,13 @@ import {
   type TranscriptFile,
   type TranscriptParsePosition,
 } from "../usage/usageTranscriptReader.ts";
-import { codexUsageFormat, type CodexScanState } from "./Drivers/codexUsage.ts";
+import { CodexScanState, codexUsageFormat, initialCodexScanState } from "./Drivers/codexUsage.ts";
 import { codexRateLimitsToUpdate } from "./codexUsageLimits.ts";
 
 const HISTORY_LOOKBACK_MS = 48 * 60 * 60 * 1_000;
 // Retain the first token event after every possible modern time-zone midnight.
 const ACTIVITY_BUCKET_MS = 15 * 60 * 1_000;
+const RESET_DRIFT_MS = 60 * 1_000;
 const NativeWindow = Schema.Struct({
   used_percent: Schema.Number,
   window_minutes: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -85,15 +86,30 @@ function weeklySamples(
   );
 }
 
-// Codex's usage reducer supplies fork-copy suppression and whether a token event billed usage.
+const CodexHistoryState = Schema.Struct({
+  ...CodexScanState.fields,
+  usageSinceSample: Schema.mutableKey(Schema.Boolean),
+});
+type CodexHistoryState = typeof CodexHistoryState.Type;
+
+// Codex's usage reducer supplies fork-copy suppression and billed usage. Request ledgers bill
+// on their own line just before the token event that carries the rate limits.
 const observe = (
   parsed: readonly unknown[],
-  state: CodexScanState,
-  decoded: () => Option.Option<typeof TokenCountRateLimits.Type>,
-) => (state.suppressingForkCopies ? [] : weeklySamples(decoded(), parsed.length > 0));
+  state: CodexHistoryState,
+  decode: () => Option.Option<typeof TokenCountRateLimits.Type>,
+) => {
+  state.usageSinceSample ||= parsed.length > 0;
+  if (state.suppressingForkCopies) return [];
+  const decoded = decode();
+  if (Option.isNone(decoded)) return [];
+  const hasUsage = state.usageSinceSample;
+  state.usageSinceSample = false;
+  return weeklySamples(decoded, hasUsage);
+};
 
 const codexPayloadFields = codexUsageFormat.selectFields["payload"];
-const codexUsageHistoryFormat: TranscriptUsageFormat<CodexScanState, NativeUsageSample> = {
+const codexUsageHistoryFormat: TranscriptUsageFormat<CodexHistoryState, NativeUsageSample> = {
   ...codexUsageFormat,
   selectFields: {
     ...codexUsageFormat.selectFields,
@@ -102,14 +118,18 @@ const codexUsageHistoryFormat: TranscriptUsageFormat<CodexScanState, NativeUsage
         ? true
         : { ...codexPayloadFields, rate_limits: true },
   },
-  parseLine: (line, state) => {
-    const parsed = codexUsageFormat.parseLine(line, state);
-    return line.includes('"rate_limits"') ? observe(parsed, state, () => decodeLine(line)) : [];
-  },
+  parseLine: (line, state) =>
+    observe(codexUsageFormat.parseLine(line, state), state, () =>
+      line.includes('"rate_limits"') ? decodeLine(line) : Option.none(),
+    ),
   parseProjected: (projected, state) =>
     observe(codexUsageFormat.parseProjected(projected, state), state, () =>
       decodeProjected(projected),
     ),
+  state: {
+    initial: () => ({ ...initialCodexScanState(), usageSinceSample: false }),
+    schema: CodexHistoryState,
+  },
 };
 
 function compactHistory(samples: readonly NativeUsageSample[], since: number) {
@@ -186,9 +206,11 @@ export function makeCodexUsageHistoryReader(homePath: string) {
       ...limits,
       windows: limits.windows.map((window) => {
         if (window.kind !== "weekly") return window;
+        // Codex derives each response's reset time anew, so one window's reset drifts by seconds.
         const history = samples.filter(
           (sample) =>
-            sample.resetsAt === window.resetsAt &&
+            Math.abs(Date.parse(sample.resetsAt) - Date.parse(window.resetsAt ?? "")) <=
+              RESET_DRIFT_MS &&
             sample.windowDurationMins === window.windowDurationMins &&
             Date.parse(sample.at) <= now,
         );
@@ -211,6 +233,6 @@ export function makeCodexUsageHistoryReader(homePath: string) {
   };
 
   return Effect.fn("CodexUsageHistory.read")(function* (limits: ServerProviderUsageLimits) {
-    return yield* Effect.tryPromise(() => read(limits)).pipe(Effect.orElseSucceed(() => limits));
+    return yield* Effect.promise(() => read(limits).catch(() => limits));
   });
 }

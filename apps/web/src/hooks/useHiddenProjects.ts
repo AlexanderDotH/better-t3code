@@ -1,9 +1,11 @@
 import {
   areProjectsHidden,
+  areThreadsHidden,
   partitionHiddenProjects,
   withProjectsHidden,
+  withThreadsHidden,
 } from "@t3tools/client-runtime/state/project-grouping";
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { useProjects } from "../state/entities";
@@ -47,6 +49,48 @@ export function useHideProject() {
           onClick: () => {
             toastManager.close(toastId);
             setProjectsHidden(project.memberProjectRefs, false);
+          },
+        },
+        data: { hideCopyButton: true },
+      }),
+    );
+  };
+}
+
+export function readThreadHidden(ref: ScopedThreadRef): boolean {
+  return areThreadsHidden(getClientSettings().sidebarHiddenThreads, [ref]);
+}
+
+export function setThreadsHidden(refs: ReadonlyArray<ScopedThreadRef>, hidden: boolean): void {
+  const current = getClientSettings().sidebarHiddenThreads;
+  if (!hidden && !refs.some((ref) => areThreadsHidden(current, [ref]))) return;
+  void updateClientSettings({ sidebarHiddenThreads: withThreadsHidden(current, refs, hidden) });
+}
+
+/** Hides chats with the same Undo toast as a hidden project, since their rows leave at once. */
+export function useHideThreads() {
+  const translate = useInterfaceTranslator().message;
+  return (threads: ReadonlyArray<{ readonly ref: ScopedThreadRef; readonly title: string }>) => {
+    if (threads.length === 0) return;
+    const refs = threads.map((thread) => thread.ref);
+    setThreadsHidden(refs, true);
+    const toastId = toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title:
+          threads.length === 1
+            ? translate("sidebar.thread.hidden", { thread: threads[0]!.title })
+            : translate("sidebar.thread.hiddenMany", { count: threads.length }),
+        description: translate(
+          threads.length === 1
+            ? "sidebar.thread.hiddenDescription"
+            : "sidebar.thread.hiddenManyDescription",
+        ),
+        actionProps: {
+          children: translate("sidebar.thread.undo"),
+          onClick: () => {
+            toastManager.close(toastId);
+            setThreadsHidden(refs, false);
           },
         },
         data: { hideCopyButton: true },

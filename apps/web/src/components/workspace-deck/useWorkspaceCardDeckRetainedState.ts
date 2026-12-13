@@ -20,6 +20,7 @@ export function useWorkspaceCardDeckRetainedState<CardId extends string>(input: 
   const transitionTokenRef = useRef(0);
   const deckRef = useRef<HTMLDivElement | null>(null);
   const morphHostRefs = useRef(new Map<CardId, HTMLDivElement>());
+  const morphFrontRefs = useRef(new Map<CardId, HTMLDivElement>());
   const peekSlotRefs = useRef(new Map<CardId, HTMLDivElement>());
   const expandedCardRef = useRef<CardId | null>(input.expandedCard);
   const cardIdsRef = useRef(input.cardIds);
@@ -68,6 +69,7 @@ export function useWorkspaceCardDeckRetainedState<CardId extends string>(input: 
     expandedCardRef,
     expansionMorphTokenRef,
     frozenCompactHeight,
+    morphFrontRefs,
     morphHostRefs,
     peekSlotRefs,
     pendingMorphCaptureRef,

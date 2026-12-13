@@ -17,5 +17,8 @@ An existing project document takes precedence. If none exists, applicable Codex 
 it once. Remembering an existing key updates that entry instead of duplicating it. Agent writes can
 be disabled; subagents can search memory, but the root agent owns changes.
 
+The **Where things live** section holds [project knowledge](project-knowledge.md) notes: where
+something in the project lives, with the files or folders it points to.
+
 Only relevant excerpts enter a turn's context. Compaction preserves the durable memory and canonical
 thread history; older messages remain available through thread-context tools.

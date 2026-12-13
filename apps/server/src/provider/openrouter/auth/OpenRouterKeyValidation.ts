@@ -10,7 +10,19 @@ const OPENROUTER_ORIGIN = new URL(OPENROUTER_API_ORIGIN).origin;
 const OPENROUTER_CURRENT_KEY_URL = `${OPENROUTER_API_ORIGIN}/key`;
 const MAX_SAME_ORIGIN_REDIRECTS = 2;
 
-const decodeCurrentKeyResponse = HttpClientResponse.schemaBodyJson(Generated.GetCurrentKey200);
+// Budget and region metadata can evolve independently of these required key checks.
+const currentKey = Generated.GetCurrentKey200.fields.data.fields;
+const decodeCurrentKeyResponse = HttpClientResponse.schemaBodyJson(
+  Schema.Struct({
+    data: Schema.Struct({
+      label: currentKey.label,
+      is_free_tier: currentKey.is_free_tier,
+      is_management_key: currentKey.is_management_key,
+      is_provisioning_key: currentKey.is_provisioning_key,
+      expires_at: currentKey.expires_at,
+    }),
+  }),
+);
 
 export class OpenRouterKeyValidationError extends Schema.TaggedError<OpenRouterKeyValidationError>()(
   "OpenRouterKeyValidationError",

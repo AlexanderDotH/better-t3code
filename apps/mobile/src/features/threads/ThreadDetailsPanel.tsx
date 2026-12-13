@@ -1,3 +1,5 @@
+import { ExtensionDetails } from "../extensions/ThreadExtensions";
+import { ThreadTokenUsageDetails } from "./ThreadTokenUsageSheet";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { deriveLatestContextWindowSnapshot } from "@t3tools/client-runtime/context-window";
@@ -135,6 +137,7 @@ export function ThreadDetailsPanel(props: {
         {cwd ? `\n${cwd}` : ""}
         {thread?.branch ? `\n${thread.branch}` : ""}
       </AppText>
+      <ExtensionDetails threadRef={props.threadRef} />
       {cwd && config?.availableEditors.length ? (
         <>
           <AppText className="text-sm font-t3-medium">
@@ -256,10 +259,7 @@ export function ThreadDetailsPanel(props: {
       <AppText className="font-t3-semibold">{t.message("mobile.panels.usage")}</AppText>
       {usage ? (
         <View className="gap-2">
-          <AppText className="text-sm text-foreground-muted">
-            {t.message("chat.timeline.inputTokens")}: {t.number(usage.totals.inputTokens)} ·{" "}
-            {t.message("chat.timeline.outputTokens")}: {t.number(usage.totals.outputTokens)}
-          </AppText>
+          <ThreadTokenUsageDetails usage={usage.totals} />
           {usage.context ? (
             <>
               <AppText className="text-sm text-foreground-muted">

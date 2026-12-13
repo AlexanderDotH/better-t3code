@@ -1,10 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
-import * as Cause from "effect/Cause";
+import { msg } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { ProjectChatSettings, ScopedProjectRef } from "@t3tools/contracts";
 import type { ResolvedProjectChatSettings } from "@t3tools/client-runtime/project-chat-settings";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  isAtomCommandInterrupted,
+  runAtomCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 
+import { m } from "../i18n/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { serverEnvironment } from "./server";
 import { setPendingConnectionError } from "./use-remote-environment-registry";
@@ -29,10 +35,10 @@ export function rememberMobileProjectChatSettings(
     { ...target, settings },
     { reportFailure: false, reportDefect: false },
   ).then((result) => {
-    if (!AsyncResult.isFailure(result)) return;
-    const error = Cause.squash(result.cause);
+    if (!AsyncResult.isFailure(result) || isAtomCommandInterrupted(result)) return;
     setPendingConnectionError(
-      error instanceof Error ? error.message : "Could not remember project chat settings.",
+      errorDisplayMessage(squashAtomCommandFailure(result), m) ??
+        m(msg("Could not remember project chat settings.")),
     );
   });
 }

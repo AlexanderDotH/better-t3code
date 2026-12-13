@@ -52,5 +52,13 @@ export function createNativeServerSpeechSession(
       session.pushAudio(new Uint8Array(chunk));
   };
 
-  return { ...session, pushAudio };
+  return {
+    ...session,
+    pushAudio,
+    stop: () => {
+      for (const chunk of encoder?.flush() ?? []) session.pushAudio(new Uint8Array(chunk));
+      encoder = null;
+      return session.stop();
+    },
+  };
 }

@@ -11,8 +11,10 @@ import ChatMarkdown from "../ChatMarkdown";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { ReasoningTitle, type WorkingReasoningTrace } from "./WorkingReasoningDialog";
 import { ChatDetailPanel } from "./ChatDetailPanel";
+import { useDisclosurePreload } from "./useDisclosurePreload";
 import { useChatWidthMotion } from "./ChatSizeMotion";
 import { cn } from "../../lib/utils";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
 
 type ReasoningMarkdownProps = Omit<ComponentProps<typeof ChatMarkdown>, "text">;
 
@@ -23,16 +25,22 @@ export function ChatReasoningDisclosure({
   traces,
   motion,
   expanded,
+  recent = false,
   onExpandedChange,
+  onTraceToggle,
   markdown,
 }: {
   traces: readonly WorkingReasoningTrace[];
   motion: boolean;
   expanded: boolean;
+  /** One of the timeline's latest groups, whose content is laid out before it opens. */
+  recent?: boolean;
   onExpandedChange: (expanded: boolean) => void;
+  onTraceToggle?: (opening: boolean) => void;
   markdown: ReasoningMarkdownProps;
 }) {
   const translator = useInterfaceTranslator();
+  const { preload, intentProps } = useDisclosurePreload(recent);
   const active = traces.some((trace) => trace.streaming);
   const label = translator.message(active ? "chat.timeline.thinking" : "chat.timeline.thought");
   const duration = active ? null : reasoningDurationMs(traces);
@@ -50,7 +58,7 @@ export function ChatReasoningDisclosure({
   const widthRef = useChatWidthMotion<HTMLButtonElement>(`${traces.length}:${active}`, motion);
   if (traces.length === 0) return null;
   return (
-    <div className="better-chat-reasoning" data-motion={motion}>
+    <div className="better-chat-reasoning" data-motion={motion} {...intentProps}>
       <div className="better-chat-bubble better-chat-status" data-chat-compact="true">
         <button
           data-presentation-status
@@ -70,7 +78,11 @@ export function ChatReasoningDisclosure({
           ) : null}
           <ChevronRightIcon
             aria-hidden
-            className={cn("better-chat-chevron size-3 shrink-0", expanded && "rotate-90")}
+            className={cn(
+              "better-chat-chevron size-3 shrink-0",
+              DISCLOSURE_CHEVRON_MOTION_CLASS,
+              expanded && "rotate-90",
+            )}
           />
           {!active ? (
             <span className="better-chat-reasoning-duration text-muted-foreground">
@@ -81,14 +93,16 @@ export function ChatReasoningDisclosure({
           ) : null}
         </button>
       </div>
-      <ChatDetailPanel expanded={expanded} motion={motion} id={panelId}>
+      <ChatDetailPanel expanded={expanded} motion={motion} preload={preload} id={panelId}>
         <div className="better-chat-work-group-details">
-          {traces.map((trace) => (
+          {traces.map((trace, index) => (
             <ReasoningTraceRow
               key={trace.id}
               trace={trace}
+              treeEnd={index === traces.length - 1}
               fallback={label}
               motion={motion}
+              onToggle={onTraceToggle}
               markdown={markdown}
             />
           ))}
@@ -100,57 +114,67 @@ export function ChatReasoningDisclosure({
 
 function ReasoningTraceRow({
   trace,
+  treeEnd,
   fallback,
   motion,
+  onToggle,
   markdown,
 }: {
   trace: WorkingReasoningTrace;
+  treeEnd: boolean;
   fallback: string;
   motion: boolean;
+  onToggle: ((opening: boolean) => void) | undefined;
   markdown: ReasoningMarkdownProps;
 }) {
   const [expanded, setExpanded] = useState(false);
   const panelId = useId();
   const { title, detail } = reasoningTraceParts(trace.detail);
   const titleContent = <ReasoningTitle title={title || fallback} fallback={fallback} />;
-  if (detail === null) {
-    return (
-      <div className={cn("better-chat-work select-text wrap-anywhere", titleRowClassName)}>
-        {titleContent}
-      </div>
-    );
-  }
   return (
-    <div className="better-chat-work">
-      <button
-        data-presentation-status
-        type="button"
-        aria-expanded={expanded}
-        aria-controls={panelId}
-        onClick={() => setExpanded(!expanded)}
-        className={disclosureClassName}
-      >
-        <span className="min-w-0 truncate">{titleContent}</span>
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("better-chat-chevron size-3 shrink-0", expanded && "rotate-90")}
-        />
-      </button>
-      <ChatDetailPanel expanded={expanded} motion={motion} id={panelId}>
-        <div className="better-chat-work-output select-text">
-          <ChatMarkdown
-            {...markdown}
-            text={detail}
-            streamId={
-              markdown.streamId === undefined ? undefined : `${markdown.streamId}:${trace.id}`
-            }
-            isStreaming={trace.streaming}
-            animateInitialStreamChunk={false}
-            streamingBlockMotionEnabled={false}
-            lineBreaks
-          />
-        </div>
-      </ChatDetailPanel>
+    <div className="better-chat-work relative" data-tree-end={treeEnd || undefined}>
+      {detail === null ? (
+        <div className={cn("select-text wrap-anywhere", titleRowClassName)}>{titleContent}</div>
+      ) : (
+        <>
+          <button
+            data-presentation-status
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={() => {
+              onToggle?.(!expanded);
+              setExpanded(!expanded);
+            }}
+            className={disclosureClassName}
+          >
+            <span className="min-w-0 truncate">{titleContent}</span>
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(
+                "better-chat-chevron size-3 shrink-0",
+                DISCLOSURE_CHEVRON_MOTION_CLASS,
+                expanded && "rotate-90",
+              )}
+            />
+          </button>
+          <ChatDetailPanel expanded={expanded} motion={motion} id={panelId}>
+            <div className="better-chat-work-output select-text">
+              <ChatMarkdown
+                {...markdown}
+                text={detail}
+                streamId={
+                  markdown.streamId === undefined ? undefined : `${markdown.streamId}:${trace.id}`
+                }
+                isStreaming={trace.streaming}
+                animateInitialStreamChunk={false}
+                streamingBlockMotionEnabled={false}
+                lineBreaks
+              />
+            </div>
+          </ChatDetailPanel>
+        </>
+      )}
     </div>
   );
 }

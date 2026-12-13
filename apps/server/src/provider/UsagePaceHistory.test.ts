@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
@@ -105,7 +106,7 @@ it.effect("restores observed baselines after restart and isolates accounts and r
     expect(
       (yield* again.record({ key: "claude:one", limits: reset })).windows[0]?.usageHistory,
     ).toEqual([{ at: checkedAt, usedPercent: 0 }]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );
 
 it.effect("leaves native Codex history and windows without a duration untouched", () =>
@@ -125,5 +126,5 @@ it.effect("leaves native Codex history and windows without a duration untouched"
       expect(yield* history.record({ key: "account", limits: current })).toBe(current);
     }
     expect(yield* fs.readDirectory(directory)).toEqual([]);
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  }).pipe(Effect.scoped, Effect.provide([NodeServices.layer, NodeCrypto.layer])),
 );

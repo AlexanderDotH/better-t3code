@@ -1,13 +1,16 @@
-// Holds every 1Password item of the configured account in memory for the server's lifetime.
-// Secret field values stay sealed (AES-256-GCM, per-process key) and are opened only to
-// reveal, compute a one-time code, write a private file, or fill a preview field.
+// Holds the configured account's item list in memory for the server's lifetime. An item's values
+// are read from 1Password only when a client or agent first needs one of them, then stay sealed
+// (AES-256-GCM, per-process key) until the next load, and are opened only to reveal, compute a
+// one-time code, write a private file, or fill a preview field.
 import {
   ONE_PASSWORD_VAULT_SEARCH_DEFAULT_LIMIT,
   OnePasswordVaultError,
   type OnePasswordCategorySummary,
   type OnePasswordCliFailureReason,
+  type OnePasswordItem,
   type OnePasswordItemField,
   type OnePasswordItemSummary,
+  type OnePasswordVaultReadItemInput,
   type OnePasswordVaultRevealInput,
   type OnePasswordVaultRevealResult,
   type OnePasswordVaultSearchInput,
@@ -21,6 +24,8 @@ import {
   type VaultMcpSearchResult,
   type VaultMcpUseInput,
   type VaultMcpUseResult,
+  type VaultScriptReadInput,
+  type VaultScriptReadResult,
 } from "@t3tools/contracts";
 import * as OnePasswordCli from "@t3tools/secret-provider-onepassword/server/vault";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- random private file names, as SecretRequests does.
@@ -35,6 +40,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
@@ -49,7 +55,6 @@ import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import { resolveWorkspaceMcpScope } from "../mcp/WorkspaceMcpScope.ts";
 import type * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import type * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "./SecretRequests.ts";
 import { makeSealer, type SealedValue } from "./vaultSeal.ts";
@@ -62,6 +67,10 @@ export class OnePasswordVault extends Context.Service<
     readonly search: (
       input: OnePasswordVaultSearchInput,
     ) => Effect.Effect<OnePasswordVaultSearchResult, OnePasswordVaultError>;
+    /** One item with its fields; the first call for an item reads it from 1Password. */
+    readonly readItem: (
+      input: OnePasswordVaultReadItemInput,
+    ) => Effect.Effect<OnePasswordItem, OnePasswordVaultError>;
     /** Plaintext for an authorized Settings client; an OTP field yields its current code. */
     readonly reveal: (
       input: OnePasswordVaultRevealInput,
@@ -82,6 +91,13 @@ export class OnePasswordVault extends Context.Service<
       scope: McpThreadInvocationScope,
       input: VaultMcpChangeInput,
     ) => Effect.Effect<VaultMcpChangeResult, OnePasswordVaultError>;
+    /**
+     * Values for `op://` references to fields of items already read. Never runs `op`; a
+     * reference that does not resolve to exactly one such field is absent from the result.
+     */
+    readonly scriptRead: (
+      input: VaultScriptReadInput,
+    ) => Effect.Effect<VaultScriptReadResult, OnePasswordVaultError>;
   }
 >()("t3/secrets/OnePasswordVault") {}
 
@@ -98,14 +114,28 @@ const DISABLED_SETTINGS: OnePasswordVaultSettings = {
   agentAccess: false,
 };
 
-interface CachedItem {
-  readonly summary: OnePasswordItemSummary;
-  /** Every field in `summary.fields` except the one the username came from, by field id. */
-  readonly sealed: ReadonlyMap<string, SealedValue>;
+interface CachedItemBase {
   readonly haystack: string;
   /** `summary.updatedAt` in epoch milliseconds; 0 without a readable one, which sorts it last. */
   readonly updatedMillis: number;
 }
+
+/** Listed only: no value of it was read yet. */
+interface ListedItem extends CachedItemBase {
+  readonly summary: OnePasswordItemSummary;
+  readonly sealed?: undefined;
+}
+
+interface ItemWithValues extends CachedItemBase {
+  readonly summary: OnePasswordItem;
+  /**
+   * Every field in `summary.fields` except the one the username came from, by field id, plus
+   * `<fieldId>?ssh-format=openssh` for SSH keys.
+   */
+  readonly sealed: ReadonlyMap<string, SealedValue>;
+}
+
+type CachedItem = ListedItem | ItemWithValues;
 
 interface Cache {
   readonly items: ReadonlyMap<string, CachedItem>;
@@ -181,7 +211,20 @@ const buildCache = (items: ReadonlyMap<string, CachedItem>, loadedAt: number): C
   };
 };
 
-const defaultSecretField = (item: CachedItem) =>
+const cachedItemBase = (summary: OnePasswordItemSummary): CachedItemBase => ({
+  haystack: haystackOf(summary),
+  updatedMillis: Date.parse(summary.updatedAt ?? "") || 0,
+});
+
+const listedItem = (summary: OnePasswordItemSummary): ListedItem => ({
+  ...cachedItemBase(summary),
+  summary,
+});
+
+const allWithValues = (items: ReadonlyArray<CachedItem>) =>
+  items.every((item): item is ItemWithValues => item.sealed !== undefined) ? items : undefined;
+
+const defaultSecretField = (item: ItemWithValues) =>
   item.summary.fields.find((field) => field.purpose === "PASSWORD" && item.sealed.has(field.id)) ??
   item.summary.fields.find((field) => field.type === "CONCEALED" && item.sealed.has(field.id));
 
@@ -190,6 +233,56 @@ const accountInput = (settings: OnePasswordVaultSettings) =>
 
 const stripOneLineEnding = (value: string) =>
   value.endsWith("\r\n") ? value.slice(0, -2) : value.endsWith("\n") ? value.slice(0, -1) : value;
+
+const SCRIPT_REF_PREFIX = "op://";
+const OPENSSH_QUERY = "ssh-format=openssh";
+
+/** `op://vault/item[/section]/field[?ssh-format=openssh]`, segments taken literally. */
+const parseScriptRef = (ref: string) => {
+  if (!ref.startsWith(SCRIPT_REF_PREFIX)) return undefined;
+  const [path = "", query, ...rest] = ref.slice(SCRIPT_REF_PREFIX.length).split("?");
+  if (rest.length > 0 || (query !== undefined && query !== OPENSSH_QUERY)) return undefined;
+  const segments = path.split("/");
+  if (segments.length < 3 || segments.length > 4 || segments.some((segment) => !segment)) {
+    return undefined;
+  }
+  return {
+    vault: segments[0]!,
+    item: segments[1]!,
+    section: segments.length === 4 ? segments[2] : undefined,
+    field: segments.at(-1)!,
+    openssh: query !== undefined,
+  };
+};
+
+type ScriptRef = NonNullable<ReturnType<typeof parseScriptRef>>;
+
+/** The one read item and field `ref` names; `undefined` when none or several match. */
+const findScriptField = (cached: Cache, ref: ScriptRef) => {
+  const vault = ref.vault.toLowerCase();
+  const inVault = (item: CachedItem) =>
+    item.summary.vaultId === ref.vault || item.summary.vaultName.toLowerCase() === vault;
+  const byTitle = () => {
+    const titled = cached.sorted.filter(
+      (candidate) => candidate.summary.title === ref.item && inVault(candidate),
+    );
+    return titled.length === 1 ? titled[0] : undefined;
+  };
+  const byId = cached.items.get(ref.item);
+  const item = byId !== undefined && inVault(byId) ? byId : byTitle();
+  if (item?.sealed === undefined) return undefined;
+  const label = ref.field.toLowerCase();
+  const section = ref.section?.toLowerCase();
+  const fields = item.summary.fields.filter(
+    (candidate) =>
+      (candidate.id === ref.field || candidate.label.toLowerCase() === label) &&
+      (section === undefined || candidate.section?.toLowerCase() === section),
+  );
+  const field = fields.length === 1 ? fields[0] : undefined;
+  // A one-time password field holds the seed, not a code.
+  if (field === undefined || field.type.toUpperCase() === "OTP") return undefined;
+  return { item, field };
+};
 
 const make = Effect.gen(function* () {
   const settingsService = yield* ServerSettings.ServerSettingsService;
@@ -244,15 +337,10 @@ const make = Effect.gen(function* () {
   // Computed under the ref's lock, so the last publish always reflects the latest state.
   const publish = SubscriptionRef.update(statusRef, computeStatus);
 
-  const toCachedItem = (parsed: OnePasswordCli.ParsedOnePasswordItem): CachedItem => {
+  const toCachedItem = (parsed: OnePasswordCli.ParsedOnePasswordItem): ItemWithValues => {
     const sealed = new Map<string, SealedValue>();
     for (const secret of parsed.secrets) sealed.set(secret.fieldId, sealer.seal(secret.value));
-    return {
-      summary: parsed.summary,
-      sealed,
-      haystack: haystackOf(parsed.summary),
-      updatedMillis: Date.parse(parsed.summary.updatedAt ?? "") || 0,
-    };
+    return { ...cachedItemBase(parsed.summary), summary: parsed.summary, sealed };
   };
 
   const openSealed = (sealed: SealedValue) =>
@@ -312,14 +400,9 @@ const make = Effect.gen(function* () {
     activeLoad = mine;
     lastFailure = undefined;
     yield* publish;
-    const items = new Map<string, CachedItem>();
     return yield* Effect.gen(function* () {
-      const outcome = yield* OnePasswordCli.loadAll({
+      const outcome = yield* OnePasswordCli.listItems({
         ...accountInput(settings),
-        onItem: (item) =>
-          Effect.sync(() => {
-            items.set(item.summary.id, toCachedItem(item));
-          }),
         timeout: LOAD_TIMEOUT,
       }).pipe(Effect.provideContext(cliContext), Effect.result);
       if (generation !== startGeneration) return yield* droppedLoadError();
@@ -332,7 +415,11 @@ const make = Effect.gen(function* () {
         yield* Effect.logWarning("Could not load 1Password items", { reason, stage });
         return yield* new OnePasswordVaultError({ reason: "load_failed", cliReason: reason });
       }
-      cache = buildCache(items, at);
+      // A fresh list drops every value read before, so the next use reads the current one.
+      cache = buildCache(
+        new Map(outcome.success.map((summary) => [summary.id, listedItem(summary)])),
+        at,
+      );
       yield* publish;
       yield* Effect.annotateCurrentSpan({ "vault.item_count": cache.items.size });
       yield* Effect.logInfo("Loaded 1Password items", {
@@ -375,6 +462,13 @@ const make = Effect.gen(function* () {
       }),
     );
   });
+
+  // Agents load the list on first use, so starting T3 never runs `op`.
+  const agentCache = Effect.suspend(() =>
+    cache !== undefined
+      ? Effect.succeed(cache)
+      : startLoad.pipe(Effect.flatMap(Deferred.await), Effect.andThen(loadedCache)),
+  );
 
   const dropCache = Effect.suspend(() => {
     generation += 1;
@@ -437,7 +531,71 @@ const make = Effect.gen(function* () {
     return parsed.summary;
   }, opLock.withPermits(1));
 
-  const valueOf = (item: CachedItem, field: OnePasswordItemField) => {
+  const lookup = (cached: Cache, itemIds: ReadonlyArray<string>) =>
+    Effect.forEach(itemIds, (itemId) => {
+      const item = cached.items.get(itemId);
+      if (item !== undefined) return Effect.succeed(item);
+      return Effect.fail(
+        new OnePasswordVaultError({
+          reason: "item_not_found",
+          ...(itemIds.length > 1 ? { detail: `Unknown item id: ${itemId}.` } : {}),
+        }),
+      );
+    });
+
+  // One `op` run per item not read yet. Under `opLock`, callers asking for the same item read it once.
+  const readValues = Effect.fn("OnePasswordVault.readValues")(function* (
+    itemIds: ReadonlyArray<string>,
+  ) {
+    const startGeneration = generation;
+    const cached = yield* loadedCache;
+    const items = yield* lookup(cached, itemIds);
+    const settings = yield* readVaultSettings;
+    const read = new Map<string, ItemWithValues>();
+    const result: Array<ItemWithValues> = [];
+    for (const item of items) {
+      if (item.sealed !== undefined) {
+        result.push(item);
+        continue;
+      }
+      const itemId = item.summary.id;
+      let withValues = read.get(itemId);
+      if (withValues === undefined) {
+        const parsed = yield* OnePasswordCli.readItem({ ...accountInput(settings), itemId }).pipe(
+          Effect.provideContext(cliContext),
+          Effect.mapError(
+            (error) =>
+              new OnePasswordVaultError({ reason: "load_failed", cliReason: error.reason }),
+          ),
+        );
+        withValues = toCachedItem(parsed);
+        read.set(itemId, withValues);
+      }
+      result.push(withValues);
+    }
+    // While `opLock` is held, only dropping the cache replaces it.
+    if (generation !== startGeneration) return yield* droppedLoadError();
+    if (read.size > 0) {
+      const next = new Map(cached.items);
+      for (const [itemId, item] of read) next.set(itemId, item);
+      cache = buildCache(next, cached.loadedAt);
+    }
+    yield* Effect.annotateCurrentSpan({ "vault.read_count": read.size });
+    return result;
+  }, opLock.withPermits(1));
+
+  /** The named items with their values, in order; reads from 1Password only the ones not read yet. */
+  const itemsWithValues = Effect.fn("OnePasswordVault.itemsWithValues")(function* (
+    itemIds: ReadonlyArray<string>,
+  ) {
+    const ready = allWithValues(yield* lookup(yield* loadedCache, itemIds));
+    return ready ?? (yield* readValues(itemIds));
+  });
+
+  const itemWithValues = (itemId: string) =>
+    itemsWithValues([itemId]).pipe(Effect.map((items) => items[0]!));
+
+  const valueOf = (item: ItemWithValues, field: OnePasswordItemField) => {
     const sealed = item.sealed.get(field.id);
     if (sealed !== undefined) return openSealed(sealed);
     // The one listed field without a sealed value is where the username came from.
@@ -445,8 +603,17 @@ const make = Effect.gen(function* () {
     return Effect.fail(new OnePasswordVaultError({ reason: "field_not_found" }));
   };
 
+  const scriptValue = (cached: Cache, ref: string) => {
+    const parsed = parseScriptRef(ref);
+    const target = parsed === undefined ? undefined : findScriptField(cached, parsed);
+    if (parsed === undefined || target === undefined) return undefined;
+    if (!parsed.openssh) return valueOf(target.item, target.field);
+    const sealed = target.item.sealed.get(`${target.field.id}?${OPENSSH_QUERY}`);
+    return sealed === undefined ? undefined : openSealed(sealed);
+  };
+
   const currentCode = Effect.fn("OnePasswordVault.currentCode")(function* (
-    item: CachedItem,
+    item: ItemWithValues,
     field: OnePasswordItemField | undefined,
   ) {
     const sealed = field?.type === "OTP" ? item.sealed.get(field.id) : undefined;
@@ -457,13 +624,21 @@ const make = Effect.gen(function* () {
     return code;
   });
 
-  const secretFieldFor = (item: CachedItem, fieldId: string | undefined) => {
+  const secretFieldFor = (
+    item: ItemWithValues,
+    fieldId: string | undefined,
+  ): Effect.Effect<OnePasswordItemField, OnePasswordVaultError> => {
     const field =
       fieldId === undefined
         ? defaultSecretField(item)
         : item.summary.fields.find((candidate) => candidate.id === fieldId);
     if (field === undefined) {
-      return Effect.fail(new OnePasswordVaultError({ reason: "field_not_found" }));
+      return Effect.fail(
+        new OnePasswordVaultError({
+          reason: "field_not_found",
+          detail: `t3_vault_search now lists the fields of “${item.summary.title}”.`,
+        }),
+      );
     }
     // A file or a filled field would hand out the seed, not a code.
     if (field.type === "OTP") {
@@ -715,9 +890,8 @@ const make = Effect.gen(function* () {
 
   const reveal: OnePasswordVault["Service"]["reveal"] = Effect.fn("OnePasswordVault.reveal")(
     function* (input) {
-      const cached = yield* requireCache;
-      const item = cached.items.get(input.itemId);
-      if (item === undefined) return yield* new OnePasswordVaultError({ reason: "item_not_found" });
+      yield* requireCache;
+      const item = yield* itemWithValues(input.itemId);
       const field = item.summary.fields.find((candidate) => candidate.id === input.fieldId);
       if (field === undefined) {
         return yield* new OnePasswordVaultError({ reason: "field_not_found" });
@@ -735,6 +909,13 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const readItem: OnePasswordVault["Service"]["readItem"] = Effect.fn("OnePasswordVault.readItem")(
+    function* (input) {
+      yield* requireCache;
+      return (yield* itemWithValues(input.itemId)).summary;
+    },
+  );
+
   const reload: OnePasswordVault["Service"]["reload"] = Effect.gen(function* () {
     if (!(yield* readVaultSettings).enabled) {
       return yield* new OnePasswordVaultError({ reason: "disabled" });
@@ -746,7 +927,7 @@ const make = Effect.gen(function* () {
     "OnePasswordVault.agentSearch",
   )(function* (_scope, input) {
     yield* requireAgentAccess;
-    const cached = yield* loadedCache;
+    const cached = yield* agentCache;
     const vault = input.vault?.trim().toLowerCase() || undefined;
     const words = queryWords(input.query);
     const matched = cached.sorted.filter(
@@ -766,39 +947,77 @@ const make = Effect.gen(function* () {
 
   const agentUse: OnePasswordVault["Service"]["agentUse"] = Effect.fn("OnePasswordVault.agentUse")(
     function* (scope, input) {
-      yield* Effect.annotateCurrentSpan({ "vault.action": input.action });
+      yield* Effect.annotateCurrentSpan({
+        "vault.action": input.action,
+        "vault.item_count": input.items.length,
+      });
       yield* requireAgentAccess;
-      const cached = yield* loadedCache;
-      const item = cached.items.get(input.itemId);
-      if (item === undefined) return yield* new OnePasswordVaultError({ reason: "item_not_found" });
-      const itemTitle = item.summary.title;
+      if (input.action === "fill" && input.items.length !== 1) {
+        return yield* new OnePasswordVaultError({
+          reason: "invalid_request",
+          detail: "fill takes exactly one item.",
+        });
+      }
+      yield* agentCache;
+      const items = yield* itemsWithValues(input.items.map((entry) => entry.itemId));
+      const requests = input.items.map((entry, index) => ({
+        fieldId: entry.fieldId,
+        item: items[index]!,
+      }));
+
+      if (input.action === "prepare") {
+        return {
+          results: items.map((item) => ({
+            action: "prepare" as const,
+            itemId: item.summary.id,
+            itemTitle: item.summary.title,
+            fields: item.summary.fields,
+          })),
+        };
+      }
 
       if (input.action === "otp") {
-        const field =
-          input.fieldId === undefined
-            ? item.summary.fields.find((candidate) => candidate.type === "OTP")
-            : item.summary.fields.find((candidate) => candidate.id === input.fieldId);
-        const code = yield* currentCode(item, field);
-        return {
-          action: "otp" as const,
-          code: code.code,
-          expiresInSeconds: code.expiresInSeconds,
-          itemTitle,
-        };
+        const results = yield* Effect.forEach(requests, ({ fieldId, item }) =>
+          Effect.gen(function* () {
+            const field =
+              fieldId === undefined
+                ? item.summary.fields.find((candidate) => candidate.type === "OTP")
+                : item.summary.fields.find((candidate) => candidate.id === fieldId);
+            const code = yield* currentCode(item, field);
+            return {
+              action: "otp" as const,
+              itemId: item.summary.id,
+              code: code.code,
+              expiresInSeconds: code.expiresInSeconds,
+              itemTitle: item.summary.title,
+            };
+          }),
+        );
+        return { results };
       }
 
       if (input.action === "file") {
-        const field = yield* secretFieldFor(item, input.fieldId);
-        const file = yield* writePrivateFile(yield* valueOf(item, field));
-        return {
-          action: "file" as const,
-          file,
-          itemTitle,
-          fieldLabel: field.label,
-          expiresInSeconds: FILE_TTL_SECONDS,
-        };
+        // Every field is checked before the first file is written.
+        const chosen = yield* Effect.forEach(requests, ({ fieldId, item }) =>
+          secretFieldFor(item, fieldId).pipe(Effect.map((field) => ({ field, item }))),
+        );
+        const results = yield* Effect.forEach(chosen, ({ field, item }) =>
+          Effect.gen(function* () {
+            const file = yield* writePrivateFile(yield* valueOf(item, field));
+            return {
+              action: "file" as const,
+              itemId: item.summary.id,
+              file,
+              itemTitle: item.summary.title,
+              fieldLabel: field.label,
+              expiresInSeconds: FILE_TTL_SECONDS,
+            };
+          }),
+        );
+        return { results };
       }
 
+      const { fieldId, item } = requests[0]!;
       const locator = input.locator;
       if (locator === undefined) {
         return yield* new OnePasswordVaultError({
@@ -810,7 +1029,7 @@ const make = Effect.gen(function* () {
       if (allowedHosts.length === 0) {
         return yield* new OnePasswordVaultError({ reason: "no_website" });
       }
-      const field = yield* secretFieldFor(item, input.fieldId);
+      const field = yield* secretFieldFor(item, fieldId);
       const value = yield* valueOf(item, field);
       yield* broker
         .fillSecret({
@@ -833,7 +1052,16 @@ const make = Effect.gen(function* () {
               }),
           ),
         );
-      return { action: "fill" as const, itemTitle, fieldLabel: field.label };
+      return {
+        results: [
+          {
+            action: "fill" as const,
+            itemId: item.summary.id,
+            itemTitle: item.summary.title,
+            fieldLabel: field.label,
+          },
+        ],
+      };
     },
   );
 
@@ -873,6 +1101,24 @@ const make = Effect.gen(function* () {
     return yield* planned.apply;
   });
 
+  const scriptRead: OnePasswordVault["Service"]["scriptRead"] = Effect.fn(
+    "OnePasswordVault.scriptRead",
+  )(function* (input) {
+    yield* Effect.annotateCurrentSpan({ "vault.ref_count": input.refs.length });
+    yield* requireAgentAccess;
+    const values: Record<string, string> = {};
+    const cached = cache;
+    if (cached === undefined) return { values };
+    for (const ref of input.refs) {
+      const read = scriptValue(cached, ref);
+      if (read === undefined) continue;
+      const value = yield* Effect.option(read);
+      if (Option.isSome(value)) values[ref] = value.value;
+    }
+    yield* Effect.annotateCurrentSpan({ "vault.hit_count": Object.keys(values).length });
+    return { values };
+  });
+
   const changes = yield* settingsService.subscribeChanges;
   current = yield* settingsService.getSettings.pipe(
     Effect.map((settings) => settings.onePasswordVault),
@@ -888,18 +1134,17 @@ const make = Effect.gen(function* () {
   yield* Stream.runForEach(changes, (settings) => applySettings(settings.onePasswordVault)).pipe(
     Effect.forkScoped,
   );
-  if (current.enabled) {
-    yield* forkParked(startLoad.pipe(Effect.flatMap(Deferred.await), Effect.ignore));
-  }
 
   return OnePasswordVault.of({
     status: SubscriptionRef.changes(statusRef),
     search,
+    readItem,
     reveal,
     reload,
     agentSearch,
     agentUse,
     agentChange,
+    scriptRead,
   });
 });
 

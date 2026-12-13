@@ -8,6 +8,7 @@ import type {
   McpRuntimeServerDetailsResult,
   McpRuntimeSnapshot,
   McpRuntimeContext,
+  McpNativeServer,
   McpServerDefinition,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -15,6 +16,7 @@ import type {
   ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import type { RefObject } from "react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 
@@ -30,7 +32,16 @@ import type { ChatComposerHandle } from "../chat/ChatComposer";
 import { McpServersSettingsPanel } from "../settings/McpServersSettings";
 import { SkillsSettingsPanel } from "../settings/SkillsSettings";
 import { ExtensionStore } from "./ExtensionStore";
+import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../ui/empty";
 import { UnplugIcon } from "lucide-react";
 import {
   type McpRuntimeActionPending,
@@ -39,6 +50,7 @@ import {
   useMcpManagementRuntime,
 } from "../mcp-management";
 import { WorkspaceCardDrawerShell } from "../workspace-deck/WorkspaceCardDrawerShell";
+import { McpServerRows } from "./McpServerRows";
 import { McpWorkspaceCard } from "./McpWorkspaceCard";
 import { McpWorkspacePanel, type McpWorkspaceSection } from "./McpWorkspacePanel";
 import { McpWorkspacePeek } from "./McpWorkspacePeek";
@@ -75,6 +87,7 @@ interface McpRuntimeWorkspaceState {
   readonly selectedContext: McpRuntimeContext | undefined;
   readonly selectedContextId: string | null;
   readonly selectedProvider: ServerProvider | null;
+  readonly nativeServers: readonly McpNativeServer[];
   readonly selectContext: (contextId: string | null) => void;
   readonly selectProvider: (providerInstanceId: ProviderInstanceId) => void;
 }
@@ -100,6 +113,7 @@ const EMPTY_RUNTIME: McpRuntimeWorkspaceState = {
   selectedContext: undefined,
   selectedContextId: null,
   selectedProvider: null,
+  nativeServers: [],
   selectContext: () => {},
   selectProvider: () => {},
 };
@@ -166,6 +180,25 @@ export function McpWorkspaceRuntimeProvider(props: McpWorkspaceRuntimeProviderPr
       : {}),
     requirePreferredExact: selectedChatProvider && selectedContextId === null,
   });
+  // One read of the providers' own config files per environment and project; names and transports only.
+  const nativeQuery = (scope: "global" | "project") =>
+    props.workspaceSupported && (scope === "global" || props.projectCwd !== null)
+      ? agentSettingsEnvironment.mcp.providerStatusQuery({
+          environmentId: props.environmentId,
+          input: {
+            includeNative: true,
+            scope,
+            ...(scope === "project" && props.projectCwd ? { projectCwd: props.projectCwd } : {}),
+          },
+        })
+      : null;
+  const globalNative = useEnvironmentQuery(nativeQuery("global"));
+  const projectNative = useEnvironmentQuery(nativeQuery("project"));
+  const nativeServers = [globalNative.data, projectNative.data].flatMap(
+    (result) =>
+      result?.providers.find((provider) => provider.instanceId === providerInstanceId)
+        ?.nativeServers ?? [],
+  );
   const visible = props.active || props.expanded;
   const state: McpRuntimeWorkspaceState = {
     snapshot: visible ? managementRuntime.snapshot : inactiveRuntime.data,
@@ -177,6 +210,7 @@ export function McpWorkspaceRuntimeProvider(props: McpWorkspaceRuntimeProviderPr
     selectedContext: managementRuntime.selectedContext,
     selectedContextId,
     selectedProvider,
+    nativeServers,
     selectContext: setSelectedContextId,
     selectProvider: (nextProviderInstanceId) => {
       setSelectedProviderId(nextProviderInstanceId);
@@ -347,9 +381,27 @@ function McpExactRuntimePanel(props: RuntimePanelProps) {
 function UpgradeRequired() {
   const translate = useInterfaceTranslator().message;
   return (
-    <div className="mcp-workspace-panel__empty" data-mcp-workspace-upgrade-required="true">
-      <strong>{translate("settings.mcp.workspace.upgradeRequired")}</strong>
-      <p>{translate("settings.mcp.workspace.upgradeDescription")}</p>
+    <Empty size="compact" data-mcp-workspace-upgrade-required="true">
+      <EmptyHeader>
+        <EmptyTitle>{translate("settings.mcp.workspace.upgradeRequired")}</EmptyTitle>
+        <EmptyDescription>
+          {translate("settings.mcp.workspace.upgradeDescription")}
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function UpgradeRequiredNotice() {
+  const translate = useInterfaceTranslator().message;
+  return (
+    <div className="px-5 pt-4" data-mcp-workspace-upgrade-required="true">
+      <Alert size="compact" variant="warning">
+        <AlertTitle>{translate("settings.mcp.workspace.upgradeRequired")}</AlertTitle>
+        <AlertDescription>
+          {translate("settings.mcp.workspace.upgradeDescription")}
+        </AlertDescription>
+      </Alert>
     </div>
   );
 }
@@ -363,18 +415,24 @@ function RuntimeUnavailable({
 }) {
   const translate = useInterfaceTranslator().message;
   return (
-    <div className="mcp-workspace-panel__empty">
-      <UnplugIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-      <strong>{translate("settings.mcp.store.noSession")}</strong>
-      <p>
-        {selectedContextMissing
-          ? translate("settings.mcp.workspace.selectedRuntimeEnded")
-          : translate("settings.mcp.store.noSessionDescription")}
-      </p>
-      <Button size="sm" variant="outline" onClick={onBrowse}>
-        {translate("settings.mcp.store.browse")}
-      </Button>
-    </div>
+    <Empty size="compact">
+      <EmptyMedia variant="icon">
+        <UnplugIcon />
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>{translate("settings.mcp.store.noSession")}</EmptyTitle>
+        <EmptyDescription>
+          {selectedContextMissing
+            ? translate("settings.mcp.workspace.selectedRuntimeEnded")
+            : translate("settings.mcp.store.noSessionDescription")}
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button size="sm" variant="outline" onClick={onBrowse}>
+          {translate("settings.mcp.store.browse")}
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }
 
@@ -390,13 +448,19 @@ function McpWorkspaceControllerView(props: McpWorkspaceCardControllerProps) {
   const selectedProviderInstanceId = selectedProvider?.instanceId ?? null;
   const selectedProviderDisplayName =
     selectedProvider?.displayName ?? selectedProvider?.instanceId ?? props.providerDisplayName;
-  const summary = deriveMcpWorkspaceSummary({
-    configuredServers: props.configuredServers,
-    projectCwd: props.projectCwd,
-    providerInstanceId: selectedProviderInstanceId,
-    runtimeSnapshot: runtime.snapshot,
-    workspaceSupported: props.workspaceSupported,
-  });
+  const messages = useMessages();
+  const summary = deriveMcpWorkspaceSummary(
+    {
+      configuredServers: props.configuredServers,
+      nativeServers: runtime.nativeServers,
+      projectCwd: props.projectCwd,
+      providerDriver: selectedProvider?.driver ?? props.providerDriver,
+      providerInstanceId: selectedProviderInstanceId,
+      runtimeSnapshot: runtime.snapshot,
+      workspaceSupported: props.workspaceSupported,
+    },
+    messages,
+  );
   const runtimeContent = !props.workspaceSupported ? (
     <UpgradeRequired />
   ) : selectedProviderInstanceId && runtime.selectedContext ? (
@@ -413,6 +477,11 @@ function McpWorkspaceControllerView(props: McpWorkspaceCardControllerProps) {
       threadId={runtime.selectedContext.threadId}
       onManageServers={() => setActiveSection("servers")}
     />
+  ) : summary.rows.length > 0 ? (
+    <div className="mcp-workspace-panel__configured" data-mcp-workspace-configured="true">
+      <p>{summary.freshnessLabel}</p>
+      <McpServerRows providerDisplayName={selectedProviderDisplayName} rows={summary.rows} />
+    </div>
   ) : (
     <RuntimeUnavailable
       selectedContextMissing={runtime.selectedContextId !== null}
@@ -505,7 +574,7 @@ function McpWorkspaceControllerView(props: McpWorkspaceCardControllerProps) {
             selectedProviderId={selectedProviderInstanceId}
             servers={
               <>
-                {!props.workspaceSupported ? <UpgradeRequired /> : null}
+                {!props.workspaceSupported ? <UpgradeRequiredNotice /> : null}
                 <McpServersSettingsPanel
                   embedded
                   onBrowseStore={() => {
@@ -550,6 +619,7 @@ export function McpWorkspacePeekController(
     | "environmentId"
     | "projectCwd"
     | "providerDisplayName"
+    | "providerDriver"
     | "providerInstanceId"
     | "runtimeSessionId"
     | "threadId"
@@ -561,6 +631,7 @@ export function McpWorkspacePeekController(
   },
 ) {
   const runtime = useContext(McpWorkspaceRuntimeContext);
+  const messages = useMessages();
   const selectedProviderInstanceId =
     runtime.selectedProvider?.instanceId ?? props.providerInstanceId;
   const selectedProviderDisplayName =
@@ -572,13 +643,18 @@ export function McpWorkspacePeekController(
       blocked={props.blocked}
       position={props.position}
       providerDisplayName={selectedProviderDisplayName}
-      summary={deriveMcpWorkspaceSummary({
-        configuredServers: props.configuredServers,
-        projectCwd: props.projectCwd,
-        providerInstanceId: selectedProviderInstanceId,
-        runtimeSnapshot: runtime.snapshot,
-        workspaceSupported: props.workspaceSupported,
-      })}
+      summary={deriveMcpWorkspaceSummary(
+        {
+          configuredServers: props.configuredServers,
+          nativeServers: runtime.nativeServers,
+          projectCwd: props.projectCwd,
+          providerDriver: runtime.selectedProvider?.driver ?? props.providerDriver,
+          providerInstanceId: selectedProviderInstanceId,
+          runtimeSnapshot: runtime.snapshot,
+          workspaceSupported: props.workspaceSupported,
+        },
+        messages,
+      )}
       requestActivation={props.requestActivation}
     />
   );

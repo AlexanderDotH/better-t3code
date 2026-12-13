@@ -1,3 +1,4 @@
+import { ScrollView } from "react-native";
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { useAtomValue } from "@effect/atom-react";
 import { DevicePicker } from "./DevicePicker";
@@ -13,23 +14,26 @@ import {
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import { msg, T, useGT } from "gt-react-native";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as Haptics from "expo-haptics";
 import { Accelerometer } from "expo-sensors";
-import { Pressable, ScrollView, StatusBar, View } from "react-native";
+import { Pressable, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
 import { ControlPill } from "../../components/ui/ControlPill";
 import { Menu } from "../../components/ui/Menu";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import {
-  androidHeaderMenuActions,
-  findHeaderMenuAction,
-} from "../../components/ui/headerMenu.android";
+  findAppBarMenuItem,
+  menuActionsFromAppBarItems,
+} from "../../components/ui/menuActionItems";
+import { AppBar } from "../../components/ui/AppBar";
+import { m } from "../../i18n/messages";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { useAppForeground } from "../../lib/appState";
 import { useHardwareBack } from "../../lib/backHandler";
@@ -94,13 +98,16 @@ export function DevicePreviewScreen({
   const translator = useMobileInterfaceTranslator();
   const embedded = onMaximize !== undefined;
   const insets = useSafeAreaInsets();
-  // NativeColumnContent already insets the sides, so only a book fold moves the reveal handle.
+  // In a pane the stream sits below the pane's bar, which content otherwise slides under.
+  const barOverlap = useBarOverlap();
+  // NativeColumnContent already insets the sides, so only a book fold moves the hidden-controls pill.
   const handleBounds = deriveBottomControlInsets(useNativeColumnLayoutMetrics());
   const { themeVariables } = useAppearancePreferences();
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const [selectedKey, setSelectedKey] = useState<string | null>(initialDeviceKey ?? null);
   const [inputConnected, setInputConnected] = useState(false);
+  const gt = useGT();
   const [streamAttempt, setStreamAttempt] = useState(0);
   const [shuttingDown, setShuttingDown] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -125,7 +132,7 @@ export function DevicePreviewScreen({
   }
   const onInputConnected = async (connected: boolean) => {
     setInputConnected(connected);
-    if (connected && !embedded) setControlsVisible(false);
+    if (!connected) setControlsVisible(true);
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the Accelerometer while focused to toggle controls on a shake
   useEffect(() => {
@@ -156,10 +163,7 @@ export function DevicePreviewScreen({
       },
     }).finally(() => setShuttingDown(false));
     if (result._tag === "Failure") {
-      Dialog.alert(
-        translator.message("mobile.ui.couldNotShutDownDevice"),
-        String(Cause.squash(result.cause)),
-      );
+      Dialog.alert(m(msg("Could not shut down device")), String(Cause.squash(result.cause)));
     }
   };
 
@@ -204,7 +208,7 @@ export function DevicePreviewScreen({
       )
       .map((host) => ({
         id: `retry-${host.id}`,
-        title: `Retry ${host.label}`,
+        title: gt`Retry ${{ host: host.label }}`,
         icon: "arrow.clockwise" as const,
         onPress: () => {
           void retryHost({ environmentId, input: { retryHostId: host.id } });
@@ -214,7 +218,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "check-device-tools",
-            title: translator.message("mobile.ui.checkDeviceToolVersions"),
+            title: gt`Check device tool versions`,
             icon: "arrow.clockwise" as const,
             onPress: () => {
               void retryHost({ environmentId, input: { inspectOnly: true } });
@@ -224,19 +228,21 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "device-tools",
-      title: translator.message("mobile.ui.deviceToolVersions"),
+      title: gt`Device tool versions`,
       icon: "info.circle",
       onPress: () =>
         Dialog.alert(
-          translator.message("mobile.ui.deviceToolVersions"),
-          deviceToolUpdateOwnership +
+          m(msg("Device tool versions")),
+          m(deviceToolUpdateOwnership) +
             "\n\n" +
             deviceToolUpdatePolicy(
               state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
+              m,
             ) +
             "\n\n" +
             deviceToolVersionLabels(
               state.data?.hosts.find((host) => host.id === preview?.session.hostId)?.tools,
+              m,
             ).join("\n") +
             "\n" +
             (state.data?.hosts.find((host) => host.id === preview?.session.hostId)
@@ -247,7 +253,7 @@ export function DevicePreviewScreen({
     },
     {
       id: "reload",
-      title: translator.message("mobile.ui.reloadStream"),
+      title: gt`Reload stream`,
       icon: "arrow.clockwise" as const,
       disabled: !preview || shuttingDown,
       onPress: () => {
@@ -259,7 +265,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "back",
-            title: translator.message("browser.files.back"),
+            title: gt({ context: "Android back button" })`Back`,
             icon: "arrow.left",
             disabled: !inputConnected,
             onPress: () => streamRef.current?.back(),
@@ -268,7 +274,7 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "app-switcher",
-      title: translator.message("mobile.ui.appSwitcher"),
+      title: gt`App switcher`,
       icon: "square.on.square",
       disabled: !inputConnected,
       onPress: () => streamRef.current?.appSwitcher(),
@@ -277,7 +283,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "rotate",
-            title: translator.message("mobile.ui.rotateDevice"),
+            title: gt`Rotate device`,
             icon: "arrow.clockwise" as const,
             disabled: !inputConnected,
             onPress: () => streamRef.current?.rotate(),
@@ -286,9 +292,7 @@ export function DevicePreviewScreen({
       : []),
     {
       id: "shutdown",
-      title: shuttingDown
-        ? translator.message("mobile.ui.shuttingDown")
-        : translator.message("mobile.ui.shutDownDevice"),
+      title: shuttingDown ? gt`Shutting down…` : gt`Shut down device`,
       icon: "power",
       disabled: !preview || shuttingDown || !canShutdown,
       onPress: () => void shutDownDevice(),
@@ -310,7 +314,7 @@ export function DevicePreviewScreen({
       ? [
           {
             id: "devices",
-            title: translator.message("settings.providers.panel.devices"),
+            title: gt({ context: "device list heading" })`Devices`,
             inline: true,
             items: previews.map((device) => ({
               id: device.key,
@@ -326,25 +330,27 @@ export function DevicePreviewScreen({
   ];
   return (
     <View className="flex-1" style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}>
-      {!embedded ? <StatusBar hidden animated /> : null}
       {embedded ? (
-        <View
-          className="flex-row items-center gap-1 px-2 pb-2"
-          style={{ paddingTop: Math.max(insets.top, 8) }}
-        >
-          <SheetCloseButton
-            accessibilityLabel={translator.message("mobile.ui.closeDevicePreview")}
-            onClose={onClose}
+        <>
+          <AppBar
+            title={preview?.name ?? gt({ context: "screen title" })`Devices`}
+            actions={[
+              {
+                accessibilityLabel: gt({ context: "device home button" })`Home`,
+                icon: "house",
+                disabled: !inputConnected,
+                onPress: pressHome,
+              },
+              {
+                accessibilityLabel: gt`Maximize device`,
+                icon: "arrow.up.left.and.arrow.down.right",
+                onPress: () => onMaximize(preview?.key ?? null),
+              },
+            ]}
+            menus={[{ title: gt`Device options`, icon: "ellipsis", items: menuItems }]}
           />
-          <AppText numberOfLines={1} className="min-w-0 flex-1 font-t3-medium text-sm">
-            {preview?.name ?? translator.message("settings.providers.panel.devices")}
-          </AppText>
-          <ControlPill
-            accessibilityLabel={translator.message("mobile.ui.maximizeDevice")}
-            icon="arrow.up.left.and.arrow.down.right"
-            onPress={() => onMaximize(preview?.key ?? null)}
-          />
-        </View>
+          <View style={{ height: barOverlap }} />
+        </>
       ) : null}
       {preview && focused && foreground ? (
         <OpenDevicePreview
@@ -372,11 +378,7 @@ export function DevicePreviewScreen({
                 {state.error}
               </AppText>
               <View className="items-center">
-                <Button
-                  label={translator.message("common.retry")}
-                  tone="secondary"
-                  onPress={state.refresh}
-                />
+                <Button label={gt`Retry`} tone="secondary" onPress={state.refresh} />
               </View>
             </>
           ) : focused && foreground ? (
@@ -384,20 +386,7 @@ export function DevicePreviewScreen({
           ) : null}
         </View>
       )}
-      {embedded ? (
-        <View
-          className="flex-row items-center justify-center gap-2 px-3 py-2"
-          style={{ paddingBottom: Math.max(insets.bottom, 8) }}
-        >
-          <ControlPill
-            accessibilityLabel={translator.message("mobile.ui.home")}
-            icon="house"
-            disabled={!inputConnected}
-            onPress={pressHome}
-          />
-          <DeviceOptionsMenu items={menuItems} />
-        </View>
-      ) : controlsVisible ? (
+      {embedded ? null : controlsVisible ? (
         <Animated.View
           entering={OVERLAY_ENTERING}
           exiting={OVERLAY_EXITING}
@@ -406,22 +395,19 @@ export function DevicePreviewScreen({
         >
           {inputConnected ? (
             <Pressable
-              accessibilityLabel={translator.message("mobile.ui.hideDeviceControls")}
+              accessibilityLabel={gt`Hide device controls`}
               className="absolute inset-0 bg-black/30"
               onPress={() => setControlsVisible(false)}
             />
           ) : null}
           <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
             <GlassSurface className="flex-row items-center gap-1 p-1">
-              <SheetCloseButton
-                accessibilityLabel={translator.message("mobile.ui.closeDevicePreview")}
-                onClose={onClose}
-              />
+              <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
               <AppText numberOfLines={1} className="flex-1 text-center font-t3-medium text-base">
-                {preview?.name ?? translator.message("settings.providers.panel.devices")}
+                {preview?.name ?? gt({ context: "screen title" })`Devices`}
               </AppText>
               <ControlPill
-                accessibilityLabel={translator.message("mobile.ui.home")}
+                accessibilityLabel={gt({ context: "device home button" })`Home`}
                 icon="house"
                 disabled={!inputConnected}
                 onPress={pressHome}
@@ -431,20 +417,23 @@ export function DevicePreviewScreen({
           </View>
         </Animated.View>
       ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={translator.message("mobile.ui.showDeviceControls")}
-          accessibilityHint={translator.message("mobile.ui.shakingThePhoneAlsoShowsThem")}
-          hitSlop={12}
-          className="absolute h-11 w-16 items-center justify-center self-center"
+        <View
+          pointerEvents="box-none"
+          className="absolute self-center"
           style={{
             top: Math.max(insets.top, 12),
             transform: [{ translateX: (handleBounds.left - handleBounds.right) / 2 }],
           }}
-          onPress={() => setControlsVisible(true)}
         >
-          <View className="h-1.5 w-10 rounded-full bg-white/40" />
-        </Pressable>
+          <GlassSurface className="flex-row items-center gap-1 p-1">
+            <SheetCloseButton accessibilityLabel={gt`Close device preview`} onClose={onClose} />
+            <ControlPill
+              accessibilityLabel={gt`Show device controls`}
+              icon="chevron.down"
+              onPress={() => setControlsVisible(true)}
+            />
+          </GlassSurface>
+        </View>
       )}
       {pickerOpen ? (
         <ThreadPanelSheet
@@ -473,24 +462,18 @@ export function DevicePreviewScreen({
 }
 
 function DeviceOptionsMenu({ items }: { readonly items: ReadonlyArray<AppBarMenuItem> }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   return (
     <Menu
-      actions={androidHeaderMenuActions(items)}
+      actions={menuActionsFromAppBarItems(items)}
       isAnchoredToRight
-      title={translator.message("mobile.ui.deviceOptions")}
+      title={gt`Device options`}
       onPressAction={({ nativeEvent }) => {
-        const action = findHeaderMenuAction(items, nativeEvent.event);
+        const action = findAppBarMenuItem(items, nativeEvent.event);
         if (action && !action.disabled) action.onPress();
       }}
     >
-      <Pressable
-        accessibilityLabel={translator.message("mobile.ui.deviceOptions")}
-        accessibilityRole="button"
-        className="size-11 items-center justify-center rounded-full bg-subtle"
-      >
-        <SymbolView name="ellipsis" size={18} tintColorClassName="accent-icon" />
-      </Pressable>
+      <ControlPill icon="ellipsis" accessibilityLabel={gt`Device options`} />
     </Menu>
   );
 }
@@ -506,9 +489,9 @@ function OpenDevicePreview({
   readonly streamRef: RefObject<DeviceStreamRef | null>;
   readonly onInputConnected: (connected: boolean) => Promise<void>;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { session } = preview;
   const { themeVariables } = useAppearancePreferences();
+  const gt = useGT();
   const [viewer] = useState(uuidv4);
   const { access, error, refresh } = useDeviceHubAccess(environmentId, session.hostId, viewer);
   const onUnauthorized = async () => refresh();
@@ -538,14 +521,14 @@ function OpenDevicePreview({
             {error}
           </AppText>
           <View className="items-center">
-            <Button label={translator.message("common.retry")} tone="secondary" onPress={refresh} />
+            <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
           </View>
         </>
       ) : (
         <>
           <AppActivityIndicator color={themeVariables["--color-icon"]} />
           <AppText className="text-sm text-foreground-muted">
-            {translator.message("mobile.ui.connectingToDevice")}
+            <T>Connecting to device...</T>
           </AppText>
         </>
       )}

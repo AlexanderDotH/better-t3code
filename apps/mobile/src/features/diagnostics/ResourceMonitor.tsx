@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused } from "@react-navigation/native";
 import {
@@ -337,6 +338,7 @@ function ProcessDetails(props: {
   readonly live: boolean;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const permitted = useAtomValue(
     serverEnvironment.signalProcess.permissionAtom(props.environmentId),
@@ -391,7 +393,7 @@ function ProcessDetails(props: {
         {props.process.command}
       </Text>
       <InsightValue
-        label="CPU / RSS"
+        label={gt`CPU / RSS`}
         value={`${props.process.cpuPercent.toFixed(1)}% / ${bytes(props.process.residentBytes)}`}
       />
       <InsightValue

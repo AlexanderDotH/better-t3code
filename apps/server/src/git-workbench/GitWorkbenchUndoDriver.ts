@@ -3,13 +3,16 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 import { GitWorkbenchOperationsDriver } from "./GitWorkbenchOperations.ts";
-import {
-  GitWorkbenchUndoError,
-  type GitWorkbenchUndoReason,
-  type GitWorkbenchUndoSnapshot,
+import { GitWorkbenchUndoError } from "./GitWorkbenchUndoError.ts";
+import type {
+  GitWorkbenchUndoReason,
+  GitWorkbenchUndoSnapshot,
 } from "./GitWorkbenchUndoService.ts";
+
+const isGitWorkbenchUndoError = Schema.is(GitWorkbenchUndoError);
 
 export interface GitWorkbenchUndoCaptureInput {
   readonly id: string;
@@ -119,7 +122,7 @@ export const make = Effect.gen(function* () {
       { discard: true },
     ).pipe(
       Effect.mapError((cause) =>
-        cause instanceof GitWorkbenchUndoError
+        isGitWorkbenchUndoError(cause)
           ? cause
           : toError("delete", snapshot.cwd, "Failed to delete undo refs.", cause),
       ),
@@ -206,7 +209,7 @@ export const make = Effect.gen(function* () {
         );
       }).pipe(
         Effect.mapError((cause) =>
-          cause instanceof GitWorkbenchUndoError
+          isGitWorkbenchUndoError(cause)
             ? cause
             : toError("capture", input.cwd, "Failed to capture an undo snapshot.", cause),
         ),
@@ -286,7 +289,7 @@ export const make = Effect.gen(function* () {
         yield* required("restore", snapshot.worktreeRoot, ["read-tree", snapshot.indexTreeOid]);
       }).pipe(
         Effect.mapError((cause) =>
-          cause instanceof GitWorkbenchUndoError
+          isGitWorkbenchUndoError(cause)
             ? cause
             : toError("restore", snapshot.cwd, "Failed to restore an undo snapshot.", cause),
         ),

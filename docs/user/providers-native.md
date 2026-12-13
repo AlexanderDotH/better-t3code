@@ -40,7 +40,7 @@ In the OpenRouter model picker on web and desktop, narrow the catalog by agent r
 capabilities, author, minimum context size, or favorites, and choose its sort order. Text search
 applies within those filters. Use **Reset filters** if a model you expect is hidden.
 
-A [Claude instance routed through OpenRouter](./providers-claude.md#openrouter) is a separate setup
+A [Claude instance routed through OpenRouter](./providers-claude.md#openrouter-and-local-routers) is a separate setup
 and continues to use Claude Code and its configuration.
 
 ## Gemini

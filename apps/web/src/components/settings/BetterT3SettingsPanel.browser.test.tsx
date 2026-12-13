@@ -134,28 +134,6 @@ it("keeps all reasoning choices directly visible and updates their existing sett
     });
   }
 });
-it("keeps the Project Index decision selector in its model group exactly once", async () => {
-  await using fixture = await setupFixture();
-  const { render, features, translate } = fixture;
-  await render(
-    <BetterT3SettingsContent
-      features={features}
-      translate={translate}
-      controls={{
-        "knowledge.projectIndexingDecisionModel": <button>Decision model</button>,
-      }}
-      projectIndexingSettings={<span>Project Index settings</span>}
-      onSwitchChange={vi.fn()}
-    />,
-  );
-  expect(fixture.host.textContent).toContain("Project Index settings");
-  expect(
-    fixture.host.querySelectorAll(
-      '[data-better-t3-feature="knowledge.projectIndexingDecisionModel"]',
-    ),
-  ).toHaveLength(1);
-  expect(fixture.host.textContent).toContain("Decision model");
-});
 it("shows every feature row without any folded group", async () => {
   await using fixture = await setupFixture();
   const { render, features, translate } = fixture;

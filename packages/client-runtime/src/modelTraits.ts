@@ -10,8 +10,11 @@ import {
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
   isAutoReasoningEnabled,
+  isSummarizedProviderOption,
 } from "@t3tools/shared/model";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 const REASONING_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
   ...REASONING_EFFORT_OPTION_IDS,
@@ -48,28 +51,33 @@ export function isReasoningSelect(
   return descriptor.type === "select" && isReasoningControl(descriptor);
 }
 
+// Max, Ultra, Default and workflow levels retain their names.
+const NAMED_LEVELS = new Set(["ultracode", "max", "default", "ultra"]);
+const OFF_LEVELS = new Set(["off", "none"]);
+
 export function resolveEffortGlyph(
   descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>,
   current: string | null,
 ) {
-  const special = new Set([...(descriptor.promptInjectedValues ?? []), "ultracode", "max"]);
-  const levels = descriptor.options.filter((option) => !special.has(option.id));
-  if (levels.length < 2 || levels.length > MAX_EFFORT_BARS || current === null) return null;
-  const startsAtOff = ["off", "none"].includes(levels[0]!.id);
+  const special = new Set([...(descriptor.promptInjectedValues ?? []), ...NAMED_LEVELS]);
+  const listed = descriptor.options.filter((option) => !special.has(option.id));
+  if (listed.length < 2 || listed.length > MAX_EFFORT_BARS || current === null) return null;
+  // ACP agents may list levels high to low; an off level last marks that order.
+  const levels = OFF_LEVELS.has(listed.at(-1)!.id) ? [...listed].reverse() : listed;
+  const startsAtOff = OFF_LEVELS.has(levels[0]!.id);
   const count = startsAtOff ? levels.length - 1 : levels.length;
   if (special.has(current)) {
     const label = descriptor.options.find((option) => option.id === current)?.label ?? current;
     return { count, filled: count, special: label, label };
   }
   const index = levels.findIndex((option) => option.id === current);
-  return index < 0
-    ? null
-    : {
-        count,
-        filled: startsAtOff ? index : index + 1,
-        special: null,
-        label: levels[index]!.label,
-      };
+  if (index < 0) return null;
+  return {
+    count,
+    filled: startsAtOff ? index : index + 1,
+    special: null,
+    label: levels[index]!.label,
+  };
 }
 
 export function effortBarHeights(count: number, maxBar: number): number[] {
@@ -156,28 +164,36 @@ export function getTraitSelectChange(
   };
 }
 
-export function buildTraitsTriggerDisplay(input: {
-  provider: ProviderDriverKind;
-  descriptors: ReadonlyArray<ProviderOptionDescriptor>;
-  primarySelectDescriptorId: string | null;
-  ultrathinkPromptControlled: boolean;
-  modelSelection?: ModelSelection | null;
-  reportedModelSelection?: ModelSelection | null | undefined;
-  autoReasoningEnabled?: boolean | undefined;
-  autoReasoningEffort?: string | null | undefined;
-  autoLabel?: string | undefined;
-}): {
+export function buildTraitsTriggerDisplay(
+  input: {
+    provider?: ProviderDriverKind | null | undefined;
+    descriptors: ReadonlyArray<ProviderOptionDescriptor>;
+    primarySelectDescriptorId: string | null;
+    ultrathinkPromptControlled: boolean;
+    modelSelection?: ModelSelection | null;
+    reportedModelSelection?: ModelSelection | null | undefined;
+    autoReasoningEnabled?: boolean | undefined;
+    autoReasoningEffort?: string | null | undefined;
+    autoLabel?: string | undefined;
+  },
+  resolve: M = mFallback,
+): {
   label: string;
   /** "Fast" or "Ultrafast" when a speed option is on. */
   speedLabel: string | null;
+  ultracode: boolean;
 } {
   let fastModeFallbackLabel: string | null = null;
   let speedLabel: string | null = null;
   let reasoningLabelIndex = -1;
+  let ultracodeLabelIndex = -1;
   const labels: Array<string> = [];
-  for (const descriptor of input.descriptors) {
+  const autoReasoning =
+    input.provider === "codex" &&
+    (input.autoReasoningEnabled ?? isAutoReasoningEnabled(input.modelSelection));
+  for (const descriptor of input.descriptors.filter(isSummarizedProviderOption)) {
     if (
-      input.provider === "codex" &&
+      (input.provider === undefined || input.provider === "codex") &&
       descriptor.id === "daybreak" &&
       descriptor.type === "boolean"
     ) {
@@ -186,14 +202,17 @@ export function buildTraitsTriggerDisplay(input: {
     }
     if (descriptor.id === "fastMode" && descriptor.type === "boolean") {
       speedLabel = descriptor.currentValue === true ? "Fast" : null;
-      fastModeFallbackLabel = speedLabel ?? "Normal";
+      fastModeFallbackLabel = speedLabel ?? resolve(msg({ context: "model speed tier" })`Normal`);
       continue;
     }
-    if (
-      input.provider === "codex" &&
-      descriptor.id === "serviceTier" &&
-      descriptor.type === "select"
-    ) {
+    if (descriptor.id === "ultracode" && descriptor.type === "boolean") {
+      if (descriptor.currentValue === true) {
+        ultracodeLabelIndex = labels.length;
+        labels.push(descriptor.label);
+      }
+      continue;
+    }
+    if (descriptor.id === "serviceTier" && descriptor.type === "select") {
       const currentValue = getProviderOptionCurrentValue(descriptor);
       const fastTier = descriptor.options.find(({ label }) => label === "Fast");
       const ultrafastTier = descriptor.options.find(({ label }) => label === "Ultrafast");
@@ -209,33 +228,29 @@ export function buildTraitsTriggerDisplay(input: {
               ? "Fast"
               : null;
         fastModeFallbackLabel =
-          descriptor.options.find(({ id }) => id === currentValue)?.label ?? "Normal";
+          descriptor.options.find(({ id }) => id === currentValue)?.label ??
+          resolve(msg({ context: "model speed tier" })`Normal`);
         continue;
       }
     }
-    let label: string | undefined;
-    if (
-      input.provider === "codex" &&
-      descriptor.id === "reasoningEffort" &&
-      descriptor.type === "select" &&
-      (input.autoReasoningEnabled === true || isAutoReasoningEnabled(input.modelSelection))
-    ) {
-      const autoLabel = input.autoLabel ?? "Auto";
-      const effortLabel = descriptor.options.find(
-        (option) => option.id === input.autoReasoningEffort,
-      )?.label;
-      label = effortLabel === undefined ? autoLabel : `${autoLabel} · ${effortLabel}`;
+    let label: string | null | undefined;
+    if (autoReasoning && descriptor.id === "reasoningEffort" && descriptor.type === "select") {
+      const autoLabel = input.autoLabel ?? resolve(msg("Auto"));
+      const resolved = descriptor.options.find((option) => option.id === input.autoReasoningEffort);
+      label = resolved === undefined ? autoLabel : `${autoLabel} · ${resolved.label}`;
     } else {
       label =
         input.ultrathinkPromptControlled && descriptor.id === input.primarySelectDescriptorId
           ? "Ultrathink"
           : descriptor.type === "boolean"
-            ? `${descriptor.label} ${descriptor.currentValue === true ? "On" : "Off"}`
-            : getProviderOptionCurrentLabel(
+            ? descriptor.currentValue === true
+              ? resolve(msg`${{ label: descriptor.label }} On`)
+              : resolve(msg`${{ label: descriptor.label }} Off`)
+            : (getProviderOptionCurrentLabel(
                 descriptor,
                 input.modelSelection,
                 input.reportedModelSelection,
-              );
+              ) ?? (descriptor.id === "thinking" ? descriptor.label : null));
     }
     if (typeof label === "string" && label.length > 0) {
       if (reasoningLabelIndex === -1 && isReasoningSelect(descriptor)) {
@@ -245,8 +260,9 @@ export function buildTraitsTriggerDisplay(input: {
     }
   }
 
+  const ultracode = ultracodeLabelIndex >= 0;
   if (labels.length === 0 && fastModeFallbackLabel !== null) {
-    return { label: fastModeFallbackLabel, speedLabel };
+    return { label: fastModeFallbackLabel, speedLabel, ultracode };
   }
   if (speedLabel) {
     if (reasoningLabelIndex >= 0) {
@@ -255,5 +271,5 @@ export function buildTraitsTriggerDisplay(input: {
       labels.push(speedLabel);
     }
   }
-  return { label: labels.join(" · "), speedLabel };
+  return { label: labels.join(" · "), speedLabel, ultracode };
 }

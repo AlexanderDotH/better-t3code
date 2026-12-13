@@ -4,9 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { applyLanguage } from "../../i18n/messages.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
-import * as DesktopApplicationMenu from "../../window/DesktopApplicationMenu.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -59,8 +59,6 @@ export const setClientSettings = DesktopIpc.makeIpcMethod({
       const desktopWindow = yield* DesktopWindow.DesktopWindow;
       yield* desktopWindow.syncAppearance;
     }
-    if (!didInterfaceLocaleSelectionChange(previousSettings, settings)) return;
-    const applicationMenu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
-    yield* applicationMenu.configure;
+    yield* applyLanguage(settings.language);
   }),
 });

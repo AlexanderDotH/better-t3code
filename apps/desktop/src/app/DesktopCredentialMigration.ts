@@ -44,6 +44,13 @@ export class DesktopCredentialMigrationError extends Schema.TaggedError<DesktopC
   }
 }
 
+const isDesktopCredentialMigrationError = Schema.is(DesktopCredentialMigrationError);
+const migrationError = (cause: unknown) =>
+  isDesktopCredentialMigrationError(cause) ? cause : new DesktopCredentialMigrationError({ cause });
+
+const tryMigration = <A>(run: () => Promise<A>) =>
+  Effect.tryPromise({ try: run, catch: migrationError });
+
 export class DesktopCredentialMigration extends Context.Service<
   DesktopCredentialMigration,
   {
@@ -77,6 +84,12 @@ function mergeCredentialCatalogs(
       (value) => value.environmentId,
     ),
     ...(permissions === undefined ? {} : { githubRoutingPermissions: permissions }),
+    pinnedEnvironmentIds: [
+      ...new Set([
+        ...current.pinnedEnvironmentIds,
+        ...older.pinnedEnvironmentIds.filter((id) => !existingEnvironments.has(id)),
+      ]),
+    ],
     disabledEnvironmentIds: [
       ...new Set([
         ...current.disabledEnvironmentIds,
@@ -136,7 +149,7 @@ const make = Effect.gen(function* () {
   const marker = NodePath.join(environment.stateDir, "keychain-import-complete.json");
   const oldCatalogPath = NodePath.join(environment.stateDir, "connection-catalog.json");
   const oldTokensPath = NodePath.join(environment.stateDir, "clerk-tokens.json");
-  const pending = Effect.tryPromise(
+  const pending = tryMigration(
     async () =>
       environment.platform === "darwin" &&
       !(await exists(marker)) &&
@@ -162,7 +175,7 @@ const make = Effect.gen(function* () {
   );
   const run = Effect.gen(function* () {
     if (!(yield* pending)) return;
-    const oldDocument = yield* Effect.tryPromise(() => readOptionalJson(oldCatalogPath));
+    const oldDocument = yield* tryMigration(() => readOptionalJson(oldCatalogPath));
     let oldCatalog = EMPTY_CONNECTION_CATALOG_DOCUMENT;
     if (oldDocument !== undefined) {
       const envelope = decodeEnvelope(oldDocument);
@@ -170,7 +183,7 @@ const make = Effect.gen(function* () {
         return yield* new DesktopCredentialMigrationError({
           cause: "The old connection catalog is invalid.",
         });
-      const plaintext = yield* Effect.tryPromise(() =>
+      const plaintext = yield* tryMigration(() =>
         decryptLegacy(Buffer.from(envelope.value.encryptedCatalog, "base64")),
       );
       const decoded = decodeCatalog(plaintext);
@@ -186,14 +199,17 @@ const make = Effect.gen(function* () {
         oldCatalogPath,
       );
     }
-    const oldTokens = yield* Effect.tryPromise(() => readOptionalJson(oldTokensPath));
+    const oldTokens = yield* tryMigration(() => readOptionalJson(oldTokensPath));
     const importedTokens: Array<readonly [string, string]> = [];
     if (oldTokens !== undefined) {
-      const entries = yield* Effect.try(() => legacyTokenEntries(oldTokens));
+      const entries = yield* Effect.try({
+        try: () => legacyTokenEntries(oldTokens),
+        catch: migrationError,
+      });
       for (const [name, token] of entries) {
         const plaintext = token.startsWith("raw:")
           ? token.slice(4)
-          : yield* Effect.tryPromise(() => decryptLegacy(Buffer.from(token.slice(4), "base64")));
+          : yield* tryMigration(() => decryptLegacy(Buffer.from(token.slice(4), "base64")));
         importedTokens.push([name, plaintext]);
       }
     }
@@ -226,16 +242,11 @@ const make = Effect.gen(function* () {
       return yield* new DesktopCredentialMigrationError({
         cause: "Connections changed during import. Try again.",
       });
-    yield* Effect.tryPromise(() => local.tokens.importItems(importedTokens));
-    yield* Effect.tryPromise(() => DesktopLocalSecrets.writePrivateFile(marker, '{"version":1}\n'));
-  }).pipe(
-    lock.withPermits(1),
-    Effect.mapError((cause) => new DesktopCredentialMigrationError({ cause })),
-  );
+    yield* tryMigration(() => local.tokens.importItems(importedTokens));
+    yield* tryMigration(() => DesktopLocalSecrets.writePrivateFile(marker, '{"version":1}\n'));
+  }).pipe(lock.withPermits(1), Effect.mapError(migrationError));
   return {
-    pending: pending.pipe(
-      Effect.mapError((cause) => new DesktopCredentialMigrationError({ cause })),
-    ),
+    pending,
     run,
   };
 });

@@ -182,13 +182,17 @@ export const make = Effect.gen(function* () {
   });
 
   const startScan = Effect.fn("AiEndpointDiscovery.startScan")(function* (resource: ScanResource) {
-    const plan = yield* Effect.try(() => resolveDiscoveryHosts(readInterfaces())).pipe(
-      Effect.orElseSucceed(() => ({
-        hosts: LOOPBACK_HOSTS,
-        limited: true,
-        message: "Network interfaces could not be read. Only loopback was checked.",
-      })),
-    );
+    const plan = yield* Effect.sync(() => {
+      try {
+        return resolveDiscoveryHosts(readInterfaces());
+      } catch {
+        return {
+          hosts: LOOPBACK_HOSTS,
+          limited: true,
+          message: "Network interfaces could not be read. Only loopback was checked.",
+        };
+      }
+    });
     const updates = yield* PubSub.sliding<AiEndpointDiscoveryEvent>({ capacity: 1, replay: 1 });
     yield* Scope.addFinalizer(resource.scope, PubSub.shutdown(updates));
     const scan: Scan = {

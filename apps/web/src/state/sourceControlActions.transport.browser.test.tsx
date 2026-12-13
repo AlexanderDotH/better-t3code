@@ -43,7 +43,12 @@ function CommitPreparation({ onSettled }: { onSettled: () => void }) {
   );
   return (
     <>
-      <GitActionsControl gitCwd={scope.cwd} activeThreadRef={{ environmentId, threadId }} />
+      <GitActionsControl
+        name="repo"
+        acceptWorkbenchRequests
+        gitCwd={scope.cwd}
+        activeThreadRef={{ environmentId, threadId }}
+      />
       {preparing ? (
         <GitCommitComposer
           {...scope}
@@ -144,6 +149,7 @@ it("submits the actual composer through the actual control and web hook to the r
       action: "commit",
       commitMessage,
       commitSelection: { mode: "staged" },
+      expectedBranch: "feature/test",
       threadId,
     },
   ]);

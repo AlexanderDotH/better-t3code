@@ -2,16 +2,21 @@
 export const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@cursor/sdk",
   "playwright-core",
-  "web-tree-sitter",
-  "tree-sitter-wasms",
-  "typescript/",
-  "@typescript/",
-  "@types/emscripten",
   "node-pty",
   "ffi-rs",
   "@yuuang/",
   "@ff-labs/",
-  "@harperfast/",
+  "transcribe-cpp",
+  "@transcribe-cpp/",
+  "koffi",
+  "@koromix/",
+  // The local speech worker imports it from disk to encode MP3 off the server's thread.
+  "@breezystack/lamejs",
+  // Speech Rule Engine reads its rule files from beside its module, and requires these.
+  "speech-rule-engine",
+  "@xmldom/xmldom",
+  "commander",
+  "wicked-good-xpath",
   "@clerk/electron-passkeys",
   "msgpackr",
   "ordered-binary",
@@ -40,7 +45,6 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
 
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (
-    id === "typescript" ||
     CLI_RUNTIME_EXTERNAL_PREFIXES.some((prefix) => id.startsWith(prefix)) ||
     CURSOR_RUNTIME_DEPENDENCIES.some((name) => id === name || id.startsWith(`${name}/`))
   );
@@ -64,24 +68,20 @@ export function selectCliRuntimeExternalDependencies(
   );
 }
 
-/** regionCount distinguishes a clean bundle from a changed marker format the scan cannot see. */
-export function findInlinedExternalPackages(source: string): {
-  readonly regionCount: number;
+/** moduleCount distinguishes a clean bundle from a scan that saw no modules. */
+export function findInlinedExternalPackages(modulePaths: Iterable<string>): {
+  readonly moduleCount: number;
   readonly inlined: ReadonlyArray<string>;
   readonly inlinedPackages: ReadonlyArray<string>;
 } {
-  // Rolldown marks each inlined module with a `//#region <path>` line; newer
-  // releases (vite-plus 1.4) emit a bare `// <path>` line instead.
-  const regionPattern = /^\/\/(?:#region)?[ \t]+(\S+)[ \t]*$/gm;
   const packagePattern = /node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//g;
 
-  let regionCount = 0;
+  let moduleCount = 0;
   const inlined = new Set<string>();
   const inlinedPackages = new Set<string>();
-  for (const region of source.matchAll(regionPattern)) {
-    regionCount += 1;
-    const regionPath = region[1] ?? "";
-    for (const candidate of regionPath.matchAll(packagePattern)) {
+  for (const modulePath of modulePaths) {
+    moduleCount += 1;
+    for (const candidate of modulePath.matchAll(packagePattern)) {
       const name = candidate[1];
       if (name === undefined || name === ".pnpm") continue;
       inlinedPackages.add(name);
@@ -90,7 +90,7 @@ export function findInlinedExternalPackages(source: string): {
   }
 
   return {
-    regionCount,
+    moduleCount,
     inlined: [...inlined].sort(),
     inlinedPackages: [...inlinedPackages].sort(),
   };

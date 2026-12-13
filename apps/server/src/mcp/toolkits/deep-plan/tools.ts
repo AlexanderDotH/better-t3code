@@ -32,7 +32,7 @@ import { ProjectStoreV2 } from "../../../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../../../orchestration-v2/ProjectionStore.ts";
 import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import { WorkspacePaths } from "../../../workspace/WorkspacePaths.ts";
-import { McpInvocationContext } from "../../McpInvocationContext.ts";
+import { McpInvocationContext, threadOnlyPredicate } from "../../McpInvocationContext.ts";
 import { isDeepPlanToolForPhase } from "./toolNames.ts";
 
 export class DeepPlanToolScopeError extends Schema.TaggedError<DeepPlanToolScopeError>()(
@@ -172,19 +172,20 @@ const failure = Schema.Union([
 const bindingDependencies = [ThreadManagementService, McpInvocationContext, ProjectionStoreV2];
 const updateDependencies = [...bindingDependencies, DeepPlanWorkflow];
 
-const listedForDeepPlan = (tool: string) => (): boolean => {
-  const fiber = Fiber.getCurrent();
-  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  if (scope?.thread === undefined) return false;
-  if (scope.deepPlan?.phase === "review") return isDeepPlanToolForPhase("review", tool);
-  // Providers may cache tool discovery before a later turn binds a different Deep Plan role.
-  if (scope.capabilities.has("deep-plan-tools")) return true;
-  return (
-    scope.capabilities.has("deep-plan") &&
-    scope.deepPlan !== undefined &&
-    isDeepPlanToolForPhase(scope.deepPlan.phase, tool)
-  );
-};
+const listedForDeepPlan = (tool: string) =>
+  threadOnlyPredicate((): boolean => {
+    const fiber = Fiber.getCurrent();
+    const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+    if (scope?.thread === undefined) return false;
+    if (scope.deepPlan?.phase === "review") return isDeepPlanToolForPhase("review", tool);
+    // Providers may cache tool discovery before a later turn binds a different Deep Plan role.
+    if (scope.capabilities.has("deep-plan-tools")) return true;
+    return (
+      scope.capabilities.has("deep-plan") &&
+      scope.deepPlan !== undefined &&
+      isDeepPlanToolForPhase(scope.deepPlan.phase, tool)
+    );
+  });
 
 const DeepPlanStateTool = Tool.make("deep_plan_state", {
   description:

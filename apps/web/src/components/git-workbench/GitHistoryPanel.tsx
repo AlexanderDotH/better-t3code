@@ -63,7 +63,7 @@ export function GitHistoryPanel(props: GitHistoryPanelProps) {
 
   return (
     <div
-      className="grid h-fit max-h-full w-full min-h-0 grid-rows-[minmax(0,1fr)] overflow-hidden @container/git-history @3xl/git-history:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.4fr)]"
+      className="grid h-fit max-h-full w-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden @container/git-history @3xl/git-history:grid-cols-[minmax(18rem,0.85fr)_minmax(0,1.4fr)]"
       data-git-history-layout="content"
     >
       <aside
@@ -131,8 +131,13 @@ export function GitHistoryPanel(props: GitHistoryPanelProps) {
                 {commit.decorations.length ? (
                   <span className="mt-0.5 flex gap-1 overflow-hidden">
                     {commit.decorations.slice(0, 2).map((decoration) => (
-                      <Badge key={decoration} size="sm" variant="outline">
-                        {decoration}
+                      <Badge
+                        className="min-w-0 max-w-full shrink"
+                        key={decoration}
+                        size="sm"
+                        variant="outline"
+                      >
+                        <span className="truncate">{decoration}</span>
                       </Badge>
                     ))}
                   </span>
@@ -202,7 +207,7 @@ function GitCommitDetailPanel({
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold text-lg">{commit.subject}</h2>
           <p className="mt-1 break-all font-mono text-muted-foreground text-xs">{commit.oid}</p>
-          <dl className="mt-3 grid gap-1 text-sm sm:grid-cols-2">
+          <dl className="mt-3 grid gap-1 text-sm @md/git-history:grid-cols-2">
             <div>
               <dt className="inline text-muted-foreground">{translate("git.history.author")} </dt>
               <dd className="inline">{commit.author}</dd>

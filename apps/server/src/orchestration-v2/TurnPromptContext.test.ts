@@ -1,23 +1,18 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  EMPTY_PROJECT_INDEX_COVERAGE,
   type OrchestrationV2AppThread,
   type OrchestrationV2ThreadShell,
-  type ProjectIndexQueryResultV1,
   ProjectId,
   ProjectMemoryError,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import { TestClock } from "effect/testing";
 
-import * as DecisionGeneration from "../decisionGeneration/DecisionGeneration.ts";
-import { PROJECT_INDEX_CONTEXT_DECISION_QUESTION_ID } from "../projectIndexing/integration/ProjectIndexContextDecision.ts";
-import { ProjectContextQuery } from "../projectIndexing/query/ProjectContextQuery.ts";
+import { Extensions } from "../extensions/Extensions.ts";
+import { serializeProjectMemoryDocument } from "../projectMemory/ProjectMemoryDocument.ts";
 import * as ProjectMemoryStore from "../projectMemory/ProjectMemoryStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { SkillEngine } from "../skills/Services/SkillEngine.ts";
@@ -26,7 +21,6 @@ import * as TurnPromptContext from "./TurnPromptContext.ts";
 
 const projectId = ProjectId.make("prompt-project");
 const threadId = ThreadId.make("prompt-thread");
-const decisionModel = { instanceId: ProviderInstanceId.make("codex"), model: "router" };
 const rootLineage = { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId };
 const childLineage = {
   parentThreadId: ThreadId.make("prompt-parent"),
@@ -46,42 +40,6 @@ const shell = (id: string, fields: Partial<OrchestrationV2ThreadShell> = {}) =>
     ...fields,
   }) as OrchestrationV2ThreadShell;
 
-const indexResult = {
-  version: 1,
-  scope: { scopeId: "scope", projectId, workspaceFingerprint: "fingerprint" },
-  revision: 7,
-  operation: "task",
-  summary: "Indexed source facts.",
-  entities: [
-    {
-      id: "resolveConfig",
-      filePath: "src/resolveConfig.ts",
-      kind: "function",
-      name: "resolveConfig",
-      qualifiedName: "resolveConfig",
-      signature: "resolveConfig(): Config",
-      language: "typescript",
-      range: { startLine: 4, startColumn: 1, endLine: 4, endColumn: 20 },
-      sourceHash: "hash",
-      provenance: "compiler",
-      freshness: "current",
-      evidenceIds: [],
-    },
-  ],
-  callsites: [],
-  imports: [],
-  modules: [],
-  behaviors: [],
-  flows: [],
-  rules: [],
-  evidence: [],
-  gaps: [],
-  coverage: EMPTY_PROJECT_INDEX_COVERAGE,
-  nextCursor: null,
-  truncated: false,
-  estimatedTokens: 0,
-} satisfies ProjectIndexQueryResultV1;
-
 const memoryRead = {
   mode: "project",
   storage: "workspace",
@@ -89,25 +47,40 @@ const memoryRead = {
   markdown: "Use vp.\n",
 } as never;
 
-const coordinationSettings = {
-  betterT3Environment: {
-    version: 1,
-    initialization: "existing-install-migration",
-    flags: { "agent.projectCoordination": true },
-  },
-} as const;
+const flags = (values: Record<string, boolean>) =>
+  ({
+    betterT3Environment: {
+      version: 1,
+      initialization: "existing-install-migration",
+      flags: { "knowledge.graph": false, "agent.projectCoordination": false, ...values },
+    },
+  }) as const;
+const coordinationSettings = flags({ "agent.projectCoordination": true });
+
+const notesDocument = serializeProjectMemoryDocument([
+  {
+    section: "code-map",
+    key: "auth",
+    content: "Login and sessions are handled here.",
+    verified: true,
+    sourceThreadId: threadId,
+    paths: ["apps/server/src/auth"],
+  } as never,
+]);
 
 const setup = (options: {
   readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
+  readonly extension?: string;
   readonly threads?: ReadonlyArray<OrchestrationV2ThreadShell>;
   readonly read?: ProjectMemoryStore.ProjectMemoryStoreShape["read"];
+  readonly view?: ProjectMemoryStore.ProjectMemoryStoreShape["view"];
   readonly rewrite?: SkillEngine["Service"]["rewritePromptForProvider"];
-  readonly decide?: DecisionGeneration.DecisionGeneration["Service"]["decide"];
 }) => {
-  const calls = { read: 0, settings: 0, query: 0, rewrite: 0, snapshot: 0 };
+  const calls = { read: 0, settings: 0, rewrite: 0, snapshot: 0 };
   const layer = TurnPromptContext.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
+        Layer.mock(Extensions)({ context: () => Effect.succeed(options.extension ?? "") }),
         Layer.mock(SkillEngine)({
           rewritePromptForProvider: (input) => {
             calls.rewrite += 1;
@@ -119,6 +92,8 @@ const setup = (options: {
             calls.read += 1;
             return options.read?.(scope, request) ?? Effect.succeed(memoryRead);
           },
+          view: (scope, request) =>
+            options.view?.(scope, request) ?? Effect.die("project memory view is not set up"),
           getSettings: () => {
             calls.settings += 1;
             return Effect.succeed({
@@ -127,25 +102,15 @@ const setup = (options: {
             });
           },
         }),
-        Layer.succeed(
-          ProjectContextQuery,
-          ProjectContextQuery.of({
-            query: () => {
-              calls.query += 1;
-              return Effect.succeed(indexResult);
-            },
-          }),
-        ),
-        Layer.mock(DecisionGeneration.DecisionGeneration)({
-          decide: options.decide ?? (() => Effect.die("decide unused")),
-        }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
           getShellSnapshot: () => {
             calls.snapshot += 1;
             return Effect.succeed({ threads: options.threads ?? [] } as never);
           },
         }),
-        ServerSettings.layerTest(options.settings ?? {}).pipe(Layer.provide(NodeServices.layer)),
+        ServerSettings.layerTest(options.settings ?? flags({})).pipe(
+          Layer.provide(NodeServices.layer),
+        ),
       ),
     ),
   );
@@ -159,7 +124,6 @@ const prepare = (
     service.prepare({
       thread: thread(),
       workspaceRoot: "/prompt-project",
-      cwd: "/prompt-project",
       modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       text: "Fix the build",
       attachmentCount: 0,
@@ -168,15 +132,43 @@ const prepare = (
     }),
   );
 
-it.effect("gives a root chat its skills, memory and project index context", () => {
-  const { calls, layer } = setup({});
+it.effect("gives a root chat its skills, memory and extension context", () => {
+  const { calls, layer } = setup({ extension: "story ABC-12" });
   return Effect.gen(function* () {
     const prompt = yield* prepare();
     expect(prompt.text).toBe("expanded Fix the build");
     expect(prompt.memory).toBe("<t3code_project_memory>\nUse vp.\n</t3code_project_memory>");
-    expect(prompt.projectContext).toContain("<t3_project_knowledge>");
+    expect(prompt.projectContext).toBe("<extension_data>\nstory ABC-12\n</extension_data>");
     expect(prompt.projectMemoryMode).toBe("project");
-    expect(calls).toMatchObject({ read: 1, settings: 0, query: 1, snapshot: 0 });
+    expect(calls).toMatchObject({ read: 1, settings: 0, snapshot: 0 });
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect("tells a root chat to search and keep notes, and lists the notes so far", () => {
+  let allowAgentWrites = true;
+  const { layer } = setup({
+    settings: {},
+    view: () =>
+      Effect.succeed({
+        status: "active",
+        rawMarkdown: notesDocument,
+        settings: { memoryMode: "project", allowAgentWrites },
+      } as never),
+  });
+  return Effect.gen(function* () {
+    const first = (yield* prepare()).memory ?? "";
+    expect(first.startsWith("<t3code_project_knowledge>")).toBe(true);
+    expect(first).toContain("`project_knowledge`");
+    expect(first).toContain('section "code-map"');
+    expect(first).toContain('action "graph"');
+    expect(first).toContain("#keywords");
+    expect(first).toContain("Notes so far: auth (apps/server/src/auth).");
+    expect(first.endsWith("<t3code_project_memory>\nUse vp.\n</t3code_project_memory>")).toBe(true);
+
+    allowAgentWrites = false;
+    const readOnly = (yield* prepare()).memory ?? "";
+    expect(readOnly).toContain("`project_knowledge`");
+    expect(readOnly).not.toContain("project_memory`");
   }).pipe(Effect.provide(layer));
 });
 
@@ -207,7 +199,7 @@ it.effect.each([
       memory: undefined,
       projectMemoryMode: "provider",
     });
-    expect(calls).toMatchObject({ read: 0, settings: 1, query: 0, snapshot: 0 });
+    expect(calls).toMatchObject({ read: 0, settings: 1, snapshot: 0 });
   }).pipe(Effect.provide(layer));
 });
 
@@ -239,7 +231,7 @@ it.effect.each([
   },
   {
     name: "the coordination flag off",
-    settings: {},
+    settings: flags({}),
     threads: [shell("peer", { activeRunId: "run" as never })],
     coordinated: false,
   },
@@ -281,38 +273,5 @@ it.effect("fails open to the plain prompt when every source breaks", () => {
     expect(prompt.text).toBe("Fix the build");
     expect(prompt.memory).toBeUndefined();
     expect(prompt.projectMemoryMode).toBeUndefined();
-  }).pipe(Effect.provide(layer));
-});
-
-const decision = (choice: "include" | "skip") => ({
-  model: "router",
-  answers: { [PROJECT_INDEX_CONTEXT_DECISION_QUESTION_ID]: { choice, confidence: 0.9 } },
-});
-
-it.effect.each([
-  { choice: "include", expected: true },
-  { choice: "skip", expected: false },
-] as const)("honors a Project Index decision to $choice", ({ choice, expected }) => {
-  const { layer } = setup({
-    settings: { projectIndexingDecisionModelSelection: decisionModel },
-    decide: () => Effect.succeed(decision(choice)),
-  });
-  return Effect.gen(function* () {
-    const prompt = yield* prepare();
-    expect(prompt.projectContext !== undefined).toBe(expected);
-  }).pipe(Effect.provide(layer));
-});
-
-it.effect("keeps the candidate when the Project Index decision times out", () => {
-  const { layer } = setup({
-    settings: { projectIndexingDecisionModelSelection: decisionModel },
-    decide: () => Effect.never,
-  });
-  return Effect.gen(function* () {
-    const pending = yield* prepare().pipe(Effect.forkChild);
-    yield* Effect.yieldNow;
-    yield* TestClock.adjust("15 seconds");
-    const prompt = yield* Fiber.join(pending);
-    expect(prompt.projectContext).toContain("<t3_project_knowledge>");
   }).pipe(Effect.provide(layer));
 });

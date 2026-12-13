@@ -85,20 +85,21 @@ vi.mock("../connection/runtime", () => {
   return { connectionAtomRuntime };
 });
 
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => () => Promise.resolve(),
-}));
 vi.mock("~/state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   const config = Atom.make({
     environment: { capabilities: { gitWorkbenchVersion: 1 } },
     availableEditors: [],
+    settings: {},
   });
-  return { serverEnvironment: { configValueAtom: () => config } };
+  return {
+    serverEnvironment: { configValueAtom: () => config },
+    themeServerEnvironmentThemesAtom: Atom.make([]),
+  };
 });
 vi.mock("~/state/entities", () => ({
   useQuietThreadShell: () => ({ id: testState.threadId, branch: "feature/test" }),
+  useQuietThreadProjection: () => null,
 }));
 vi.mock("~/state/threads", () => ({
   threadEnvironment: {
@@ -111,19 +112,14 @@ vi.mock("~/state/threads", () => ({
     },
   },
 }));
-vi.mock("~/composerDraftStore", () => {
-  const store = {
-    getDraftSession: () => null,
-    getDraftThreadByRef: () => null,
-    setDraftThreadContext: () => undefined,
-  };
-  return { useComposerDraftStore: (select: (value: typeof store) => unknown) => select(store) };
-});
 vi.mock("~/editorPreferences", () => ({
   useOpenInPreferredEditor: () => () => Promise.resolve(),
 }));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => () => Promise.resolve() }));
-vi.mock("~/lib/openPullRequestLink", () => ({ useOpenPrLink: () => () => Promise.resolve() }));
+vi.mock("~/lib/openPullRequestLink", () => ({
+  useOpenPrLink: () => () => Promise.resolve(),
+  useOpenChangeRequestLink: () => () => false,
+}));
 vi.mock("~/components/ui/toast", () => ({
   toastManager: { add: vi.fn(() => "toast"), update: vi.fn(), close: vi.fn() },
   stackedThreadToast: (toast: unknown) => toast,
@@ -138,6 +134,7 @@ const result: GitRunStackedActionResult = {
   commit: { status: "created", commitSha: "abc123", subject: "Chosen changes" },
   push: { status: "pushed", branch: "feature" },
   pr: { status: "skipped_not_requested" },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- transport fixture output
   toast: { title: "Changes pushed", cta: { kind: "none" } },
 };
 
@@ -213,14 +210,16 @@ export async function setupTransportTest(options: { status?: VcsStatusResult } =
           const session: RpcSession = {
             client,
             inboundFrames: Effect.succeed(0),
+            awaitingReply: Effect.succeed(false),
             initialConfig: Effect.never,
-            subscribeServerConfig: (input) => client.subscribeServerConfig(input),
+            subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
             ready: Effect.void,
             probe: Effect.void,
             closed: Effect.never,
           };
           const target = new PrimaryConnectionTarget({
             environmentId,
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- transport fixture environment
             label: "Test environment",
             httpBaseUrl: "https://environment.example.test",
             wsBaseUrl: "wss://environment.example.test",

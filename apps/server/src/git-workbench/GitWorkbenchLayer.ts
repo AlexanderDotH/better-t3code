@@ -1,6 +1,7 @@
 import * as Layer from "effect/Layer";
 
 import * as GitWorkbenchUndoStorage from "../persistence/Layers/GitWorkbenchUndoStorage.ts";
+import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import * as GitRepositoryQueryService from "./GitRepositoryQueryService.ts";
 import * as GitRebaseControlledEditor from "./GitRebaseControlledEditor.ts";
 import * as GitWorkbenchDriver from "./GitWorkbenchDriver.ts";
@@ -47,6 +48,7 @@ const queue = GitWorkbenchQueueService.GitWorkbenchQueueLive.pipe(
 );
 
 export const layer = GitWorkbenchService.layer.pipe(
+  Layer.provide(TaskFolderStore.layer),
   Layer.provideMerge(
     GitWorkbenchQueueReactor.GitWorkbenchQueueReactorWorkerLive.pipe(
       Layer.provideMerge(GitWorkbenchQueueReactor.GitWorkbenchQueueReactorLive),

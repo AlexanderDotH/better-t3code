@@ -1,3 +1,4 @@
+import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { formatTokens } from "@t3tools/shared/usageFormat";
 import type { MergedUsage, ProjectTotals } from "@t3tools/shared/usageMerge";
@@ -17,6 +18,7 @@ export function UsageProjects({
   readonly chartWindow: UsageChartWindow;
   readonly readProject: (project: ProjectTotals) => MergedUsage;
 }) {
+  const gt = useGT();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const project = usage.projects.find((entry) => entry.key === selectedKey) ?? usage.projects[0];
   const detail = project === undefined ? null : readProject(project);
@@ -27,7 +29,7 @@ export function UsageProjects({
       <div className="flex min-w-0 flex-col gap-1">
         {usage.projects.length === 0 ? (
           <p className="py-2 text-sm text-muted-foreground">
-            No usage linked to a project in this window.
+            <T>No usage linked to a project in this window.</T>
           </p>
         ) : null}
         {usage.projects.map((entry) => (
@@ -62,7 +64,9 @@ export function UsageProjects({
         ))}
         {usage.unassignedProjectTokens > 0 ? (
           <p className="flex justify-between gap-3 px-3 py-2 text-xs text-muted-foreground">
-            <span>Unassigned tokens</span>
+            <span>
+              <T>Unassigned tokens</T>
+            </span>
             <span className="tabular-nums">{formatTokens(usage.unassignedProjectTokens)}</span>
           </p>
         ) : null}
@@ -70,7 +74,11 @@ export function UsageProjects({
       {detail === null ? null : (
         <div className="flex min-w-0 flex-col gap-3">
           <h3 className="text-sm font-medium">
-            {chartWindow.resolution === "hour" ? "Hourly" : "Daily"} project tokens
+            {chartWindow.resolution === "hour" ? (
+              <T>Hourly project tokens</T>
+            ) : (
+              <T>Daily project tokens</T>
+            )}
           </h3>
           <UsageProviderChart
             {...chartWindow}
@@ -79,7 +87,7 @@ export function UsageProjects({
             hourly={detail.hourly}
             metric="tokens"
           />
-          <ul aria-label="Project tokens by model" className="divide-y divide-border/50">
+          <ul aria-label={gt`Project tokens by model`} className="divide-y divide-border/50">
             {sortModelsByTokens(detail.models).map((model) => (
               <li
                 key={`${model.provider}:${model.model}`}

@@ -10,7 +10,6 @@ import {
   type InterfaceMessageTemplate,
   type LocalizedInterfaceCatalog,
 } from "./interfaceLanguageCatalog.types.ts";
-import { projectIndexingFeatureCopy } from "./interfaceLanguageCatalog.projectIndexing.ts";
 
 const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   "settings.betterT3.title": ["Better T3", "Better T3", "Better T3"],
@@ -46,6 +45,11 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Les préférences de l’appareil sont encore en cours de chargement.",
   ],
   "settings.betterT3.subgroup.language": ["Language", "Sprache", "Langue"],
+  "settings.betterT3.subgroup.shortcuts": [
+    "Keyboard shortcuts",
+    "Tastenkürzel",
+    "Raccourcis clavier",
+  ],
   "settings.betterT3.subgroup.warnings": [
     "Errors and warnings",
     "Fehler und Warnungen",
@@ -56,11 +60,8 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Glasdarstellung und Transparenz",
     "Verre et transparence",
   ],
-  "settings.betterT3.subgroup.chat-display": [
-    "Display and streaming",
-    "Darstellung und Streaming",
-    "Affichage et diffusion",
-  ],
+  "settings.betterT3.subgroup.animations": ["Animations", "Animationen", "Animations"],
+  "settings.betterT3.subgroup.chat-display": ["Display", "Darstellung", "Affichage"],
   "settings.betterT3.subgroup.messages": [
     "Editing and replies",
     "Bearbeiten und Antworten",
@@ -88,9 +89,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Affichage du contexte",
   ],
   "settings.betterT3.subgroup.composer-cards": [
-    "Cards and transitions",
-    "Karten und Übergänge",
-    "Cartes et transitions",
+    "Cards and layout",
+    "Karten und Layout",
+    "Cartes et disposition",
   ],
   "settings.betterT3.subgroup.sidebar-layout": [
     "Layout and position",
@@ -108,6 +109,7 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Automatisches Aufräumen",
     "Nettoyage automatique",
   ],
+  "settings.betterT3.subgroup.sidebar-hidden": ["Hidden", "Ausgeblendet", "Masqués"],
   "settings.betterT3.subgroup.usage-display": [
     "Usage display",
     "Nutzungsanzeige",
@@ -115,13 +117,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   ],
   "settings.betterT3.subgroup.daily-budget": ["Daily budget", "Tagesbudget", "Budget quotidien"],
   "settings.betterT3.subgroup.workday": ["Workday", "Arbeitstag", "Journée de travail"],
+  "settings.betterT3.subgroup.usage-accounts": ["Accounts", "Konten", "Comptes"],
+  "settings.betterT3.subgroup.plan-mode": ["Plan mode", "Planmodus", "Mode Plan"],
   "settings.betterT3.subgroup.fetch": ["Fetch", "Fetch", "Fetch"],
-  "settings.betterT3.subgroup.parallel-plan": [
-    "Parallel planning",
-    "Parallele Planung",
-    "Planification parallèle",
-  ],
-  "settings.betterT3.subgroup.deep-plan": ["Deep Plan", "Deep Plan", "Deep Plan"],
   "settings.betterT3.subgroup.context-compaction": [
     "Context compaction",
     "Kontextkompaktierung",
@@ -132,7 +130,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Auto Reasoning",
     "Raisonnement automatique",
   ],
-  "settings.betterT3.subgroup.agent-workflow": ["Working style", "Arbeitsweise", "Mode de travail"],
   "settings.betterT3.subgroup.agent-collaboration": [
     "Collaboration",
     "Zusammenarbeit",
@@ -176,19 +173,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Transfert des transcriptions",
   ],
   "settings.betterT3.subgroup.knowledge-graph": [
-    "Knowledge Graph",
-    "Knowledge Graph",
-    "Graphe de connaissances",
-  ],
-  "settings.betterT3.subgroup.project-indexing": [
-    "Project indexing",
-    "Projektindexierung",
-    "Indexation des projets",
-  ],
-  "settings.betterT3.subgroup.indexing-models": [
-    "Indexing models",
-    "Indexierungsmodelle",
-    "Modèles d’indexation",
+    "Project knowledge",
+    "Projektwissen",
+    "Connaissance du projet",
   ],
   "settings.betterT3.subgroup.resources": [
     "Resource control",
@@ -208,6 +195,11 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   ],
   "settings.betterT3.subgroup.privacy": ["Privacy", "Datenschutz", "Confidentialité"],
   "settings.betterT3.subgroup.one-password": ["1Password", "1Password", "1Password"],
+  "settings.betterT3.project.description": [
+    "What Better T3 adds to this project.",
+    "Was Better T3 bei diesem Projekt ergänzt.",
+    "Ce que Better T3 ajoute à ce projet.",
+  ],
   "settings.betterT3.summary.on": ["On", "An", "Activé"],
   "settings.betterT3.summary.off": ["Off", "Aus", "Désactivé"],
   "settings.betterT3.category.general.description": [
@@ -216,9 +208,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Langue et signalement des problèmes.",
   ],
   "settings.betterT3.category.appearance.description": [
-    "Glass, transparency and the look of the window.",
-    "Glas, Transparenz und das Aussehen des Fensters.",
-    "Verre, transparence et apparence de la fenêtre.",
+    "Glass, transparency, animations and the look of the window.",
+    "Glas, Transparenz, Animationen und das Aussehen des Fensters.",
+    "Verre, transparence, animations et apparence de la fenêtre.",
   ],
   "settings.betterT3.category.chat.description": [
     "How conversations, messages and thinking appear.",
@@ -231,14 +223,14 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "La zone de saisie, ses commandes et ses cartes de contexte.",
   ],
   "settings.betterT3.category.sidebar.description": [
-    "Sidebar style, previews, sorting and cleanup.",
-    "Stil der Seitenleiste, Vorschauen, Sortierung und Aufräumen.",
-    "Style de la barre latérale, aperçus, tri et nettoyage.",
+    "Sidebar style, previews, sorting, cleanup and hidden items.",
+    "Stil der Seitenleiste, Vorschauen, Sortierung, Aufräumen und Ausgeblendetes.",
+    "Style de la barre latérale, aperçus, tri, nettoyage et éléments masqués.",
   ],
   "settings.betterT3.category.usage.description": [
-    "Token pacing, daily budget and your workday.",
-    "Token-Tempo, Tagesbudget und dein Arbeitstag.",
-    "Rythme des tokens, budget quotidien et journée de travail.",
+    "Token pacing, daily budget, your workday and account usage.",
+    "Token-Tempo, Tagesbudget, dein Arbeitstag und Kontonutzung.",
+    "Rythme des tokens, budget quotidien, journée de travail et utilisation des comptes.",
   ],
   "settings.betterT3.category.agents.description": [
     "Fetch, planning, compaction and how agents work together.",
@@ -256,9 +248,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Dictée, traduction et nettoyage des transcriptions.",
   ],
   "settings.betterT3.category.knowledge.description": [
-    "Knowledge graph and project indexing.",
-    "Wissensgraph und Projektindexierung.",
-    "Graphe de connaissances et indexation des projets.",
+    "Project knowledge and notes.",
+    "Projektwissen und Notizen.",
+    "Connaissance du projet et notes.",
   ],
   "settings.betterT3.category.system.description": [
     "Resource limits, diagnostics and connection health.",
@@ -481,31 +473,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Beispiel: deutsches Diktat",
     "Exemple : dictée en allemand",
   ],
-  "settings.betterT3.preview.examples.index.title": [
-    "How project context reaches the chat",
-    "So gelangt Projektkontext in den Chat",
-    "Du projet au contexte de discussion",
-  ],
-  "settings.betterT3.preview.examples.index.files": [
-    "Project files",
-    "Projektdateien",
-    "Fichiers du projet",
-  ],
-  "settings.betterT3.preview.examples.index.facts": [
-    "Project Index",
-    "Projektindex",
-    "Index du projet",
-  ],
-  "settings.betterT3.preview.examples.index.context": [
-    "Relevant context",
-    "Relevanter Kontext",
-    "Contexte pertinent",
-  ],
-  "settings.betterT3.preview.examples.index.description": [
-    "The index finds project facts that help with the current request.",
-    "Der Index findet Projektwissen, das zur aktuellen Anfrage passt.",
-    "L’index retrouve les informations utiles à la demande en cours.",
-  ],
   "settings.betterT3.preview.examples.sidebar.title": [
     "Sidebar preview",
     "Sidebar-Vorschau",
@@ -632,6 +599,16 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Zuerst die erforderliche Funktion aktivieren",
     "Activez d’abord la fonction requise",
   ],
+  "settings.betterT3.availability.requires": [
+    "Turn on “{{feature}}” first",
+    "Zuerst „{{feature}}“ einschalten",
+    "Activez d’abord « {{feature}} »",
+  ],
+  "settings.betterT3.availability.requiresOnPage": [
+    "Turn on “{{feature}}” on the {{page}} page first",
+    "Zuerst „{{feature}}“ auf der Seite {{page}} einschalten",
+    "Activez d’abord « {{feature}} » sur la page {{page}}",
+  ],
   "settings.betterT3.availability.unsupported": [
     "Unsupported by this client or environment",
     "Von diesem Client oder dieser Umgebung nicht unterstützt",
@@ -700,9 +677,9 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "{{connected}}/{{runtime}} connectés · {{attention}} nécessitent une attention · {{authRequired}} nécessitent une authentification",
   ],
   "settings.betterT3.status.mcpConfiguredCount": [
-    "{{status}} · {{count}} configured",
-    "{{status}} · {{count}} konfiguriert",
-    "{{status}} · {{count}} configurés",
+    "{{status}} · {{count}} configured in T3 Code",
+    "{{status}} · {{count}} in T3 Code konfiguriert",
+    "{{status}} · {{count}} configurés dans T3 Code",
   ],
   "settings.betterT3.status.skillsLoaded": [
     "{{enabled}}/{{total}} enabled",
@@ -723,11 +700,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "{{status}} · {{supported}}/{{total}} supported",
     "{{status}} · {{supported}}/{{total}} unterstützt",
     "{{status}} · {{supported}}/{{total}} pris en charge",
-  ],
-  "settings.betterT3.status.knowledgeProgress": [
-    "{{processed}}/{{total}} files · {{queued}} semantic queued",
-    "{{processed}}/{{total}} Dateien · {{queued}} semantisch vorgemerkt",
-    "{{processed}}/{{total}} fichiers · {{queued}} sémantiques en attente",
   ],
   "settings.betterT3.providers.additionalHeading": [
     "Additional Better T3 providers",
@@ -750,11 +722,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Same as implementation",
     "Wie bei der Umsetzung",
     "Même modèle que pour l’implémentation",
-  ],
-  "settings.betterT3.value.projectIndexDecisionOff": [
-    "Off: always use found context",
-    "Aus – gefundenen Kontext immer verwenden",
-    "Désactivé : toujours utiliser le contexte trouvé",
   ],
   "chat.model.decision.native": ["Native decision", "Native Entscheidung", "Décision native"],
   "chat.model.decision.prompted": ["Prompted", "Prompt-basiert", "Guidé par prompt"],
@@ -783,9 +750,6 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   ],
   "settings.betterT3.value.english": ["English", "Englisch", "Anglais"],
   "settings.betterT3.value.off": ["Off", "Aus", "Désactivé"],
-  "settings.betterT3.value.lite": ["Lite", "Leicht", "Léger"],
-  "settings.betterT3.value.full": ["Full", "Voll", "Complet"],
-  "settings.betterT3.value.ultra": ["Ultra", "Ultra", "Ultra"],
   "settings.betterT3.value.days": [
     { one: "{{count}} day", other: "{{count}} days" },
     { one: "{{count}} Tag", other: "{{count}} Tage" },
@@ -846,16 +810,7 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Transkript-Portabilität",
     "Portabilité des transcriptions",
   ],
-  "settings.betterT3.transcript.title": [
-    "Transcript portability",
-    "Transkript-Portabilität",
-    "Portabilité des transcriptions",
-  ],
-  "settings.betterT3.transcript.description": [
-    "Select a thread before copying its complete Markdown transcript.",
-    "Wähle einen Chat aus, bevor du sein vollständiges Markdown-Transkript kopierst.",
-    "Sélectionnez une discussion avant de copier sa transcription Markdown complète.",
-  ],
+
   "settings.betterT3.transcript.selectThread": [
     "Select a thread",
     "Chat auswählen",
@@ -1000,6 +955,7 @@ const featureLabels = {
     "Diagramme & Datenvisualisierung",
     "Diagrammes et visualisation des données",
   ],
+  "chat.agentUi": ["Agent UI", "Agent-UI", "Interface d’agent"],
   "agent.fetch": ["Fetch", "Fetch", "Fetch"],
   "agent.fetchModel": ["Fetch model", "Fetch-Modell", "Modèle Fetch"],
   "agent.parallelPlanImplementation": [
@@ -1023,8 +979,6 @@ const featureLabels = {
     "Modèle d’évaluation du raisonnement automatique",
   ],
   "agent.planMode": ["Plan Mode", "Planmodus", "Mode Plan"],
-  "agent.deepThinking": ["Deep Thinking", "Tiefes Denken", "Réflexion approfondie"],
-  "agent.cavemanMode": ["Caveman Mode", "Caveman-Modus", "Mode Caveman"],
   "agent.promptImprovement": [
     "Prompt improvement",
     "Prompt-Verbesserung",
@@ -1078,20 +1032,33 @@ const featureLabels = {
     "Jeu de cartes de l’espace de travail",
   ],
   "chat.cardMorphing": ["Card morphing", "Karten-Morphing", "Morphing des cartes"],
+  "chat.cardSwitchStyle": [
+    "Card switch style",
+    "Kartenwechsel-Stil",
+    "Style de changement de carte",
+  ],
   "chat.hideComposerDivider": [
     "Hide divider above the input",
     "Trennlinie über dem Eingabefeld ausblenden",
     "Masquer la ligne au-dessus de la zone de saisie",
   ],
   "chat.characterStreamingMotion": [
-    "Character streaming motion",
-    "Zeichen-Streaming-Animation",
+    "Streaming animation",
+    "Streaming-Animation",
     "Animation du texte diffusé",
   ],
   "chat.presentationMotion": [
-    "Better T3 transitions",
-    "Better-T3-Übergänge",
-    "Transitions Better T3",
+    "Message animation",
+    "Nachrichten-Animation",
+    "Animation des messages",
+  ],
+  "chat.microAnimations": ["Micro-animations", "Mikroanimationen", "Micro-animations"],
+  "chat.largeTransitions": ["Large transitions", "Große Übergänge", "Grandes transitions"],
+  "chat.smoothScrollbar": ["Smooth scrollbar", "Weiche Scrollleiste", "Barre de défilement fluide"],
+  "chat.threadSearchKey": [
+    "Thread search key",
+    "Thread-Suche per Tastendruck",
+    "Touche de recherche de fils",
   ],
   "chat.presentation": ["Chat presentation", "Chat-Darstellung", "Présentation de la discussion"],
   "chat.contextWindowSelector": [
@@ -1143,35 +1110,7 @@ const featureLabels = {
     "Portabilité des transcriptions",
   ],
   "voice.credentials": ["Voice credentials", "Sprachzugangsdaten", "Identifiants vocaux"],
-  "knowledge.graph": ["Knowledge Graph", "Wissensgraph", "Graphe de connaissances"],
-  "knowledge.projectIndexingMaster":
-    projectIndexingFeatureCopy["knowledge.projectIndexingMaster"].label,
-  "knowledge.projectIndexingDefaultModel":
-    projectIndexingFeatureCopy["knowledge.projectIndexingDefaultModel"].label,
-  "knowledge.projectIndexingDecisionModel": [
-    "Project Index context decision model",
-    "Entscheidungsmodell für Project-Index-Kontext",
-    "Modèle de décision du contexte Project Index",
-  ],
-  "knowledge.projectIndexing": projectIndexingFeatureCopy["knowledge.projectIndexing"].label,
-  "knowledge.projectIndexingReview":
-    projectIndexingFeatureCopy["knowledge.projectIndexingReview"].label,
-  "knowledge.progress": [
-    "Indexing progress",
-    "Indexierungsfortschritt",
-    "Progression de l’indexation",
-  ],
-  "knowledge.rebuild": [
-    "Rebuild Knowledge Graph",
-    "Wissensgraph neu aufbauen",
-    "Reconstruire le graphe de connaissances",
-  ],
-  "knowledge.pause": ["Pause indexing", "Indexierung pausieren", "Suspendre l’indexation"],
-  "knowledge.clear": [
-    "Clear Knowledge Graph",
-    "Wissensgraph leeren",
-    "Effacer le graphe de connaissances",
-  ],
+  "knowledge.graph": ["Project knowledge", "Projektwissen", "Connaissance du projet"],
   "resource.adaptiveAdmission": [
     "Adaptive admission",
     "Adaptive Zulassung",
@@ -1213,6 +1152,31 @@ const featureLabels = {
 } as const satisfies Readonly<Record<BetterT3FeatureId, FeatureLabel>>;
 
 const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabel>> = {
+  "workspace.chatPortability": [
+    "Review Codex, Claude Code, OpenCode, and other harness sessions before adding or updating T3 Code chats. Nothing syncs until you choose Sync selected.",
+    "Prüfe Sitzungen von Codex, Claude Code, OpenCode und anderen Harnesses, bevor T3-Code-Chats hinzugefügt oder aktualisiert werden. Erst „Auswahl synchronisieren“ startet die Synchronisierung.",
+    "Examinez les sessions Codex, Claude Code, OpenCode et autres avant d’ajouter ou de mettre à jour les discussions T3 Code. Rien n’est synchronisé avant de choisir « Synchroniser la sélection ».",
+  ],
+  "voice.transcriptPortability": [
+    "Copy the complete Markdown transcript of one chat.",
+    "Kopiere das vollständige Markdown-Transkript eines Chats.",
+    "Copiez la transcription Markdown complète d’une discussion.",
+  ],
+  "resource.adaptiveAdmission": [
+    "Hold new agent work back while memory is short and start it once enough is free.",
+    "Hält neue Agentenarbeit zurück, solange der Arbeitsspeicher knapp ist, und startet sie, sobald genug frei ist.",
+    "Retient le nouveau travail des agents tant que la mémoire manque et le démarre dès qu’il y en a assez.",
+  ],
+  "resource.processSuspension": [
+    "Pause the fastest-growing provider process while memory stays critically short and resume it when memory recovers.",
+    "Pausiert den am schnellsten wachsenden Provider-Prozess, solange der Arbeitsspeicher kritisch knapp bleibt, und setzt ihn fort, sobald sich der Speicher erholt.",
+    "Met en pause le processus de fournisseur qui grossit le plus vite tant que la mémoire reste critique, puis le reprend quand elle se rétablit.",
+  ],
+  "resource.diagnostics": [
+    "Open this environment's memory budget, waiting work and resource monitor status.",
+    "Öffnet Speicherbudget, wartende Arbeit und den Zustand des Ressourcen-Monitors dieser Umgebung.",
+    "Ouvre le budget mémoire, le travail en attente et l’état du moniteur de ressources de cet environnement.",
+  ],
   "agent.deepPlanReviewModel": [
     "Model used for independent step reviews and the final review in Deep Plan.",
     "Modell für unabhängige Schritt-Reviews und das Abschlussreview in Deep Plan.",
@@ -1233,18 +1197,11 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Wird von Better T3 Code verwendet. Ein normales Modell wählt relevante Inhalte aus und fasst sie zusammen. Optional übernimmt ein Decision Model die Auswahl; ein normales Modell fasst weiterhin zusammen. Automatisch bevorzugt Luna, danach das Textgenerierungsmodell. Gesprächsinhalte gehen an die gewählten Provider.",
     "Utilisé par Better T3 Code. Un modèle classique sélectionne le contenu utile et le résume. Un Decision Model peut assurer la sélection ; un modèle classique produit toujours le résumé. Automatique privilégie Luna, puis le modèle de génération de texte. Le contenu est envoyé aux fournisseurs choisis.",
   ],
-  "knowledge.projectIndexingMaster":
-    projectIndexingFeatureCopy["knowledge.projectIndexingMaster"].description,
-  "knowledge.projectIndexingDefaultModel":
-    projectIndexingFeatureCopy["knowledge.projectIndexingDefaultModel"].description,
-  "knowledge.projectIndexingDecisionModel": [
-    "After local retrieval, decide whether to include the found Project Index context. The current prompt and retrieved context are sent to the selected provider. Off always includes found context.",
-    "Entscheidet nach der lokalen Suche, ob der gefundene Project-Index-Kontext verwendet wird. Der aktuelle Prompt und der gefundene Kontext werden an den ausgewählten Provider gesendet. Aus verwendet gefundenen Kontext immer.",
-    "Après la recherche locale, décide d’inclure ou non le contexte Project Index trouvé. Le prompt actuel et le contexte trouvé sont envoyés au fournisseur sélectionné. Désactivé inclut toujours le contexte trouvé.",
+  "knowledge.graph": [
+    "Shows you and your agents where things are handled and where new code belongs, with notes on how the project is laid out.",
+    "Zeigt dir und deinen Agenten, wo etwas umgesetzt ist und wohin neuer Code gehört, mit Notizen zum Aufbau des Projekts.",
+    "Montre, à vous comme à vos agents, où chaque chose est traitée et où placer le nouveau code, avec des notes sur l’organisation du projet.",
   ],
-  "knowledge.projectIndexing": projectIndexingFeatureCopy["knowledge.projectIndexing"].description,
-  "knowledge.projectIndexingReview":
-    projectIndexingFeatureCopy["knowledge.projectIndexingReview"].description,
   "integration.suppressErrorsAndWarnings": [
     "Hide error and warning messages, including provider status banners and slow-request notices. Provider and connection state remain unchanged.",
     "Blendet Fehler- und Warnmeldungen aus, einschließlich Provider-Status-Bannern und Hinweisen auf langsame Anfragen. Provider- und Verbindungsstatus bleiben unverändert.",
@@ -1254,6 +1211,11 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Show diagrams and charts for learning and data analysis, and encourage agents to use them when helpful. Applies to all clients connected to this environment.",
     "Diagramme und Charts zum Lernen und zur Datenauswertung anzeigen und Agenten zur passenden Nutzung ermutigen. Gilt für alle Clients dieser Umgebung.",
     "Afficher des diagrammes pour apprendre et analyser les données, et encourager les agents à les utiliser lorsque cela aide. Pour tous les clients de cet environnement.",
+  ],
+  "chat.agentUi": [
+    "Let agents answer with small interactive UI, such as forms, tables and dashboards, and render it in the chat. Off shows it as code. Applies to all clients connected to this environment.",
+    "Agenten können mit kleinen interaktiven Oberflächen wie Formularen, Tabellen und Dashboards antworten, die im Chat angezeigt werden. Aus zeigt sie als Code. Gilt für alle Clients dieser Umgebung.",
+    "Permet aux agents de répondre avec une petite interface interactive, comme des formulaires, des tableaux et des tableaux de bord, affichée dans le chat. Désactivé, elle s’affiche comme du code. Pour tous les clients de cet environnement.",
   ],
   "agent.autoReasoningModel": [
     "Used to select the reasoning level. Automatic uses the text-generation model.",
@@ -1291,9 +1253,9 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Regroupez les traces de raisonnement en haut de la réponse de l’agent. En attendant une réponse, elles restent visibles dans la discussion.",
   ],
   "agent.reasoningWorkingOverlay": [
-    "Follow live thoughts in the Working overlay as scrolling lyrics, or keep the full traces in chat. Uses your character streaming setting.",
-    "Live-Gedanken im Working-Overlay als Lyrics-Scroller verfolgen oder die vollständigen Traces im Chat behalten. Nutzt deine Character-Streaming-Einstellung.",
-    "Suivez les pensées en direct dans la bulle de travail comme des paroles défilantes, ou conservez les traces complètes dans la discussion. Utilise votre animation de texte.",
+    "Follow live thoughts in the Working overlay as scrolling lyrics, or keep the full traces in chat. Uses your Streaming animation setting.",
+    "Live-Gedanken im Working-Overlay als Lyrics-Scroller verfolgen oder die vollständigen Traces im Chat behalten. Nutzt deine Einstellung „Streaming-Animation“.",
+    "Suivez les pensées en direct dans la bulle de travail comme des paroles défilantes, ou conservez les traces complètes dans la discussion. Utilise votre réglage « Animation du texte diffusé ».",
   ],
   "chat.messageEditing": [
     "Edit user and assistant messages directly in the chat. Your next message uses the corrected conversation.",
@@ -1326,9 +1288,34 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Choisissez Actuel, Classique ou Better T3. Actuel est le réglage par défaut ; vos autres réglages sont conservés.",
   ],
   "chat.presentationMotion": [
-    "Use brief transitions in Better T3 mode on this device. Reduced motion disables them; text streaming has its own setting.",
-    "Kurze Übergänge im Better-T3-Modus auf diesem Gerät. Reduzierte Bewegung deaktiviert sie; Zeichen-Streaming wird separat eingestellt.",
-    "Utilise de brèves transitions en mode Better T3 sur cet appareil. La réduction des animations les désactive ; le texte diffusé a son propre réglage.",
+    "New messages, changed files and status updates fade and slide into the chat. Only in the Better T3 chat presentation; follows the system setting for reduced motion.",
+    "Neue Nachrichten, geänderte Dateien und Statusmeldungen gleiten sanft in den Chat. Nur in der Chat-Darstellung Better T3; richtet sich nach der Systemeinstellung für reduzierte Bewegung.",
+    "Les nouveaux messages, les fichiers modifiés et les mises à jour d’état apparaissent en fondu dans la discussion. Uniquement avec la présentation Better T3 ; suit le réglage système de réduction des animations.",
+  ],
+  "chat.characterStreamingMotion": [
+    "While the agent replies, new text fades in character by character instead of appearing in chunks. Follows the system setting for reduced motion.",
+    "Während der Agent antwortet, blendet neuer Text Zeichen für Zeichen ein, statt in Blöcken zu erscheinen. Richtet sich nach der Systemeinstellung für reduzierte Bewegung.",
+    "Pendant que l’agent répond, le nouveau texte apparaît caractère par caractère au lieu d’arriver par blocs. Suit le réglage système de réduction des animations.",
+  ],
+  "chat.microAnimations": [
+    "Short transitions for menus, lists, tabs, icons and counters. Follows the system setting for reduced motion.",
+    "Kurze Übergänge für Menüs, Listen, Tabs, Symbole und Zähler. Richtet sich nach der Systemeinstellung für reduzierte Bewegung.",
+    "Brèves transitions pour les menus, les listes, les onglets, les icônes et les compteurs. Suit le réglage système de réduction des animations.",
+  ],
+  "chat.largeTransitions": [
+    "Bigger one-shot transitions: images grow out of their thumbnail, sent messages rise into the conversation, Settings rises over the chat, themes spread from the click and opened files fly to their tab. Follows the system setting for reduced motion.",
+    "Größere einmalige Übergänge: Bilder wachsen aus ihrer Vorschau, gesendete Nachrichten steigen in den Verlauf, die Einstellungen steigen über dem Chat ein, Themes breiten sich vom Klick aus und geöffnete Dateien fliegen zu ihrem Tab. Richtet sich nach der Systemeinstellung für reduzierte Bewegung.",
+    "Transitions ponctuelles plus amples : les images s’agrandissent depuis leur miniature, les messages envoyés montent dans la conversation, les réglages s’élèvent au-dessus de la discussion, les thèmes se propagent depuis le clic et les fichiers ouverts volent vers leur onglet. Suit le réglage système de réduction des animations.",
+  ],
+  "chat.smoothScrollbar": [
+    "The chat scrollbar glides to its new position and follows the pointer directly while you drag it. Follows the system setting for reduced motion.",
+    "Die Scrollleiste im Chat gleitet an ihre neue Position und folgt beim Ziehen direkt dem Zeiger. Richtet sich nach der Systemeinstellung für reduzierte Bewegung.",
+    "La barre de défilement de la discussion glisse vers sa nouvelle position et suit directement le pointeur quand vous la faites glisser. Suit le réglage système de réduction des animations.",
+  ],
+  "chat.threadSearchKey": [
+    "Tap ⌘ and ⌃ together, without another key, to open the thread search. Ctrl and the Windows key do the same on Windows and Linux.",
+    "⌘ und ⌃ gemeinsam antippen, ohne eine weitere Taste, öffnet die Thread-Suche. Unter Windows und Linux tun das Strg und die Windows-Taste.",
+    "Appuyer ensemble sur ⌘ et ⌃, sans autre touche, ouvre la recherche de fils. Ctrl et la touche Windows font de même sous Windows et Linux.",
   ],
   "chat.contextWindowSelector": [
     "Use the native T3 Code menu or the Better T3 slider for Codex. Only one is shown; your selected context size is preserved.",
@@ -1349,6 +1336,16 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Stack Chat, MCP, and Git as quick-switch cards around the composer.",
     "Stapelt Chat, MCP und Git als schnell wechselbare Karten um das Eingabefeld.",
     "Empile Chat, MCP et Git sous forme de cartes accessibles rapidement autour de la zone de saisie.",
+  ],
+  "chat.cardMorphing": [
+    "Animate the switch between Chat, Git and MCP in the workspace card deck above the composer. When off, cards switch instantly.",
+    "Animiert den Wechsel zwischen Chat, Git und MCP im Workspace-Kartendeck über dem Eingabefeld. Ausgeschaltet wechseln die Karten sofort.",
+    "Anime le passage entre Chat, Git et MCP dans le jeu de cartes au-dessus de la zone de saisie. Désactivé, les cartes changent instantanément.",
+  ],
+  "chat.cardSwitchStyle": [
+    "Choose how the cards of the workspace card deck move when you switch between Chat, Git and MCP. Click the example to play it.",
+    "Wähle, wie sich die Karten des Workspace-Kartendecks beim Wechsel zwischen Chat, Git und MCP bewegen. Klicke auf das Beispiel, um es abzuspielen.",
+    "Choisissez comment les cartes du jeu de cartes bougent quand vous passez de Chat à Git ou MCP. Cliquez sur l’exemple pour le lire.",
   ],
   "chat.hideComposerDivider": [
     "Hide the horizontal line above the input when no status cards are shown. Status cards and requests remain visible when needed.",

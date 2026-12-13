@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { AuthDiagnosticsReadScope, type EnvironmentId } from "@t3tools/contracts";
@@ -67,6 +68,7 @@ type TraceRow = {
 };
 
 function EnvironmentDiagnostics(props: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const focused = useIsFocused();
@@ -273,8 +275,8 @@ function EnvironmentDiagnostics(props: { readonly environmentId: EnvironmentId }
           <Text selectable className="text-sm text-foreground">
             {selected.details}
           </Text>
-          <InsightValue label="Trace ID" value={selected.traceId} />
-          <InsightValue label="Span ID" value={selected.spanId} />
+          <InsightValue label={gt`Trace ID`} value={selected.traceId} />
+          <InsightValue label={gt`Span ID`} value={selected.spanId} />
           <Text className="text-xs text-foreground-muted">{selected.at}</Text>
           <Button
             label={translator.message("mobile.insights.filterTrace")}

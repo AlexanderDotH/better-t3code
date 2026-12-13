@@ -1,5 +1,7 @@
 import {
   ModelSelection,
+  OrchestrationV2CompactionReferences,
+  type ProjectId,
   type RuntimeSessionId,
   type ThreadId,
   ThreadTokenUsageSnapshot,
@@ -50,10 +52,12 @@ export const ContextCompactionCheckpoint = Schema.Struct({
   mode: Schema.Literals(["summary", "selection"]),
   cwd: Schema.String,
   sourceRuntimeSessionId: Schema.NullOr(Schema.String),
+  projectReferences: Schema.optionalKey(OrchestrationV2CompactionReferences),
 });
 export type ContextCompactionCheckpoint = typeof ContextCompactionCheckpoint.Type;
 
 export interface ContextCompactionSource {
+  readonly projectId?: ProjectId;
   readonly threadId: ThreadId;
   readonly provider: string | null;
   readonly runtimeSessionId: RuntimeSessionId | null;

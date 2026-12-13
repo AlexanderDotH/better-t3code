@@ -1,10 +1,12 @@
+import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
 import {
   MAX_USAGE_PACE_SAMPLES,
   type ProviderUsageLimitsUpdate,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
 } from "@t3tools/contracts";
-import { supportsDailyUsagePace } from "@t3tools/shared/usageLimits";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 
 const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   session: 0,
@@ -89,6 +91,7 @@ export function applyUsageLimitsUpdate(input: {
       ? { credentialFingerprint: previous.credentialFingerprint }
       : {}),
     ...(previous?.resetCredits !== undefined ? { resetCredits: previous.resetCredits } : {}),
+    ...(previous?.zeroSpendCap ? { zeroSpendCap: true } : {}),
     ...(unavailable !== undefined ? { unavailable } : {}),
   };
 }
@@ -99,8 +102,35 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.kind === b.kind &&
     a.label === b.label &&
     a.usedPercent === b.usedPercent &&
+    (a.modelIds === b.modelIds ||
+      (a.modelIds !== undefined &&
+        b.modelIds !== undefined &&
+        a.modelIds.length === b.modelIds.length &&
+        a.modelIds.every((id, index) => id === b.modelIds?.[index]))) &&
+    (a.providerIds === b.providerIds ||
+      (a.providerIds !== undefined &&
+        b.providerIds !== undefined &&
+        a.providerIds.length === b.providerIds.length &&
+        a.providerIds.every((id, index) => id === b.providerIds?.[index]))) &&
     a.resetsAt === b.resetsAt &&
     a.windowDurationMins === b.windowDurationMins
+  );
+}
+
+// Providers derive a window's reset time anew for each response, so it wanders by up to a second.
+const RESET_DRIFT_MS = 60_000;
+
+/** Whether the window still counts down the quota the earlier reading belonged to. */
+function sameQuotaEpoch(
+  previous: ServerProviderUsageWindow,
+  window: ServerProviderUsageWindow,
+): boolean {
+  return (
+    previous.windowDurationMins === window.windowDurationMins &&
+    previous.usedPercent <= window.usedPercent &&
+    (previous.resetsAt === window.resetsAt ||
+      Math.abs(Date.parse(previous.resetsAt ?? "") - Date.parse(window.resetsAt ?? "")) <=
+        RESET_DRIFT_MS)
   );
 }
 
@@ -118,19 +148,12 @@ function withUsageHistory(
       ...window,
       usageHistorySource: "codex",
       usageHistory:
-        previous?.usageHistorySource === "codex" &&
-        previous.resetsAt === window.resetsAt &&
-        previous.windowDurationMins === window.windowDurationMins &&
-        previous.usedPercent <= window.usedPercent
+        previous?.usageHistorySource === "codex" && sameQuotaEpoch(previous, window)
           ? (previous.usageHistory ?? [])
           : [],
     };
   }
-  const sameWindow =
-    previous?.kind === window.kind &&
-    previous.resetsAt === window.resetsAt &&
-    previous.windowDurationMins === window.windowDurationMins &&
-    previous.usedPercent <= window.usedPercent;
+  const sameWindow = previous?.kind === window.kind && sameQuotaEpoch(previous, window);
   const previousHistory = sameWindow
     ? (previous.usageHistory ??
       (previousCheckedAt ? [{ at: previousCheckedAt, usedPercent: previous.usedPercent }] : []))
@@ -162,7 +185,7 @@ function withUsageHistory(
     usageHistory: compactUsageHistory(
       usageHistory
         .slice(Math.max(0, resetIndex))
-        .filter((sample) => Date.parse(sample.at) >= windowStart),
+        .filter((sample) => Date.parse(sample.at) >= windowStart - RESET_DRIFT_MS),
       checkedAt,
     ),
   };
@@ -217,20 +240,42 @@ export function resolveUsageLimitsAfterProbe(input: {
     probed &&
     !published.unavailable &&
     !probed.unavailable &&
+    !probed.needsUsageAccess &&
     Date.parse(published.checkedAt) > Date.parse(probed.checkedAt)
   ) {
     return { ...probed, checkedAt: published.checkedAt, windows: published.windows };
   }
   if (!probed || probed.unavailable) return probed;
+  return carryUsageHistory(published, probed);
+}
+
+/** Continues each window's pace history when a full report replaces the published limits. */
+export function carryUsageHistory(
+  previous: ServerProviderUsageLimits | undefined,
+  next: ServerProviderUsageLimits,
+): ServerProviderUsageLimits {
   return {
-    ...probed,
-    windows: probed.windows.map((window) =>
+    ...next,
+    windows: next.windows.map((window) =>
       withUsageHistory(
         window,
-        probed.checkedAt,
-        published?.windows.find((previous) => previous.id === window.id),
-        published?.checkedAt,
+        next.checkedAt,
+        previous?.windows.find((candidate) => candidate.id === window.id),
+        previous?.checkedAt,
       ),
     ),
   };
 }
+
+/** What a provider reports when its limits need the user's usage access first. */
+const needsUsageAccessLimits: Effect.Effect<ServerProviderUsageLimits> = Effect.map(
+  DateTime.now,
+  (now) => ({ checkedAt: DateTime.formatIso(now), windows: [], needsUsageAccess: true }),
+);
+
+/** Runs a limits read that opens the provider's own sign-in files only once the user allows usage access. */
+export const withUsageAccess = <E, R>(
+  usageAccess: Effect.Effect<boolean>,
+  read: Effect.Effect<ServerProviderUsageLimits, E, R>,
+): Effect.Effect<ServerProviderUsageLimits, E, R> =>
+  Effect.flatMap(usageAccess, (allowed) => (allowed ? read : needsUsageAccessLimits));

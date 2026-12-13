@@ -19,6 +19,20 @@ export function resolveGitDeckCardIds(
   return gitAvailable ? ["chat", "git", "mcp"] : ["chat", "mcp"];
 }
 
+/**
+ * The first status read of a checkout can take seconds. Until it answers, the checkout counts as a
+ * repository unless this session already saw otherwise, so the Git card and the strip in its peek
+ * are there from the first frame instead of appearing late.
+ */
+export function resolveGitDeckIsRepository(input: {
+  readonly status: { readonly isRepo: boolean } | null;
+  readonly statusPending: boolean;
+  readonly remembered: boolean | undefined;
+}): boolean | null {
+  if (input.status !== null) return input.status.isRepo;
+  return input.statusPending ? (input.remembered ?? true) : null;
+}
+
 export interface GitWorkbenchDataVisibilityInput {
   readonly activeCard: ChatWorkspaceCardId;
   readonly expandedCard: ChatWorkspaceCardId | null;

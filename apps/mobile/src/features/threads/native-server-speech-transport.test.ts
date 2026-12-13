@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import { SpeechStreamingSessionId } from "@t3tools/contracts";
+import { SpeechStreamingSessionId, type SpeechStreamingAudioInput } from "@t3tools/contracts";
 
 import { createNativeServerSpeechSession } from "./native-server-speech-transport";
 
@@ -32,6 +32,41 @@ describe("native server speech transport", () => {
       audio: expect.any(Uint8Array),
     });
     expect(onTranscript).toHaveBeenCalledWith("hello from server");
+  });
+
+  it("sends the last microphone samples to the server before finishing", async () => {
+    const audio = new Int16Array(900);
+    audio.fill(-16_384);
+    const pushAudio = vi.fn(async (_input: SpeechStreamingAudioInput) => ({
+      transcript: "complete dictation",
+    }));
+    const finishSession = vi.fn(async () => ({ transcript: "complete dictation" }));
+    const session = createNativeServerSpeechSession({
+      startSession: async () => ({ sessionId: SpeechStreamingSessionId.make("session-1") }),
+      pushAudio,
+      finishSession,
+      cancelSession: async () => undefined,
+      onTranscript: vi.fn(),
+      onAudioLevel: vi.fn(),
+      onError: vi.fn(),
+    });
+    await session.connect();
+    session.pushAudio({
+      data: audio.buffer,
+      sampleRate: 16_000,
+      channels: 1,
+      timestamp: 0,
+    });
+    await session.stop();
+    expect(pushAudio).toHaveBeenCalledOnce();
+    const [sent] = pushAudio.mock.calls[0]!;
+    const samples = new DataView(sent.audio.buffer, sent.audio.byteOffset, sent.audio.byteLength);
+    expect(samples.byteLength).toBe(3_200);
+    expect(samples.getInt16(1_798, true)).toBe(-16_384);
+    expect(samples.getInt16(1_800, true)).toBe(0);
+    expect(pushAudio.mock.invocationCallOrder[0]).toBeLessThan(
+      finishSession.mock.invocationCallOrder[0]!,
+    );
   });
 
   it("can cancel while the server is interpreting the finished recording", async () => {

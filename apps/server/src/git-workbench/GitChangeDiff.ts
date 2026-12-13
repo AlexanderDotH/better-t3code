@@ -1,6 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Git state tokens require synchronous SHA-256 fingerprints.
 import * as NodeCrypto from "node:crypto";
 
+import * as Schema from "effect/Schema";
+
 export interface GitChangeStats {
   readonly insertions: number;
   readonly deletions: number;
@@ -56,12 +58,10 @@ export type GitChangeSelection =
   | { readonly kind: "hunks"; readonly ids: ReadonlyArray<string> }
   | { readonly kind: "lines"; readonly ids: ReadonlyArray<string> };
 
-export class GitChangeSelectionInvalidError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "GitChangeSelectionInvalidError";
-  }
-}
+export class GitChangeSelectionInvalidError extends Schema.TaggedError<GitChangeSelectionInvalidError>()(
+  "GitChangeSelectionInvalidError",
+  { message: Schema.String },
+) {}
 
 const sha256 = (value: string): string =>
   NodeCrypto.createHash("sha256").update(value).digest("hex");
@@ -253,12 +253,14 @@ export function parseUnifiedChangePatch(input: {
 const ensureKnownIds = (requested: ReadonlyArray<string>, available: ReadonlySet<string>): void => {
   const missing = requested.find((id) => !available.has(id));
   if (missing) {
-    throw new GitChangeSelectionInvalidError(
-      `The selected change no longer exists (${missing.slice(0, 12)}).`,
-    );
+    throw new GitChangeSelectionInvalidError({
+      message: `The selected change no longer exists (${missing.slice(0, 12)}).`,
+    });
   }
   if (requested.length === 0) {
-    throw new GitChangeSelectionInvalidError("At least one change must be selected.");
+    throw new GitChangeSelectionInvalidError({
+      message: "At least one change must be selected.",
+    });
   }
 };
 

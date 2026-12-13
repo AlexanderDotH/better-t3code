@@ -30,7 +30,6 @@ describe("buildBetterT3SettingsPreviewModel", () => {
     const model = buildBetterT3SettingsPreviewModel({
       features: [
         feature("agent.planMode", true),
-        feature("agent.deepThinking", true),
         feature("agent.promptImprovement", true),
         feature("agent.expandedComposerControls", true),
         feature("agent.reasoningVisibility", true),
@@ -50,7 +49,6 @@ describe("buildBetterT3SettingsPreviewModel", () => {
 
     expect(model.agent).toMatchObject({
       planMode: true,
-      deepThinking: true,
       promptImprovement: true,
       reasoningVisibility: true,
       generalSubagents: true,

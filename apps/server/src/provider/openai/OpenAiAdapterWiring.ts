@@ -7,7 +7,7 @@ import * as Stream from "effect/Stream";
 
 import { ProviderAdapterRequestError, ProviderAdapterValidationError } from "../Errors.ts";
 import { DEEP_PLAN_PROVIDER_SUPPORT } from "../DeepPlanSupport.ts";
-import { deepPlanContextForThread } from "../DeepPlanToolContext.ts";
+import { deepPlanContextForSession } from "../DeepPlanToolContext.ts";
 import { makeNativeProviderAdapter } from "../nativeHarness/NativeProviderAdapter.ts";
 import {
   NATIVE_HARNESS_MAX_TOOL_DEFINITIONS,
@@ -120,6 +120,7 @@ export const makeOpenAiAdapter = Effect.fn("makeOpenAiAdapter")(function* (
     prepareTurn: Effect.fn("OpenAiAdapterWiring.prepareTurn")(function* ({
       input,
       session,
+      mcpSession,
       readAttachment,
     }) {
       const catalog = yield* listModels("models/list");
@@ -196,7 +197,7 @@ export const makeOpenAiAdapter = Effect.fn("makeOpenAiAdapter")(function* (
         })),
         protocol: {
           instructions: buildOpenAiSystemInstructions({
-            deepPlan: session.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
+            deepPlan: session.fetchWorker ? undefined : deepPlanContextForSession(mcpSession),
             cwd: session.cwd,
             sandboxMode: session.sandboxMode,
             interactionMode: input.interactionMode,

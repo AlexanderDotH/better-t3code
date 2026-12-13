@@ -30,6 +30,8 @@ export function findWorkspaceDeckCompactSurface(
 ): HTMLElement {
   const markedSurface = intrinsic.querySelector<HTMLElement>(COMPACT_SURFACE_SELECTOR);
   if (markedSurface) return markedSurface;
+  // A card without marked content is its own surface; walking up from it would leave the deck.
+  if (compactContent === intrinsic) return intrinsic;
   let surface = compactContent;
   for (let parent = compactContent.parentElement; parent && parent !== intrinsic;) {
     if (window.getComputedStyle(parent).display !== "contents") surface = parent;
@@ -54,7 +56,7 @@ function cssPixelValue(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function readNaturalCompactBlockSize(intrinsic: HTMLElement): number {
+export function readNaturalCompactBlockSize(intrinsic: HTMLElement): number {
   const compactContent = findWorkspaceDeckCompactContent(intrinsic);
   if (!compactContent || compactContent.hidden) {
     return Math.ceil(Math.max(intrinsic.scrollHeight, intrinsic.offsetHeight));

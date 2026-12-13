@@ -36,7 +36,7 @@ const isCapabilityUnavailable = Schema.is(McpCapabilityUnavailableError);
 
 const callAll = Effect.all([
   search({ query: "github" }).pipe(Effect.flip),
-  use({ action: "fill", itemId: "item-1" }).pipe(Effect.flip),
+  use({ action: "fill", items: [{ itemId: "item-1" }] }).pipe(Effect.flip),
   change({ action: "refresh", reason: "The user added a login." }).pipe(Effect.flip),
 ]);
 
@@ -50,10 +50,9 @@ it.effect("each tool calls the 1Password service once with the calling thread's 
     agentUse: (scope, input) => {
       calls.push(["agentUse", scope, input]);
       return Effect.succeed({
-        action: "otp",
-        code: "123456",
-        expiresInSeconds: 20,
-        itemTitle: "X",
+        results: [
+          { action: "otp", itemId: "item-1", code: "123456", expiresInSeconds: 20, itemTitle: "X" },
+        ],
       });
     },
     agentChange: (scope, input) => {
@@ -63,13 +62,15 @@ it.effect("each tool calls the 1Password service once with the calling thread's 
   });
   return Effect.gen(function* () {
     expect(yield* search({ query: "github" })).toEqual({ items: [], total: 0 });
-    expect(yield* use({ action: "otp", itemId: "item-1" })).toMatchObject({ code: "123456" });
+    expect(yield* use({ action: "otp", items: [{ itemId: "item-1" }] })).toMatchObject({
+      results: [{ code: "123456" }],
+    });
     expect(yield* change({ action: "refresh", reason: "The user added a login." })).toEqual({
       status: "declined",
     });
     expect(calls).toEqual([
       ["agentSearch", invocation, { query: "github" }],
-      ["agentUse", invocation, { action: "otp", itemId: "item-1" }],
+      ["agentUse", invocation, { action: "otp", items: [{ itemId: "item-1" }] }],
       ["agentChange", invocation, { action: "refresh", reason: "The user added a login." }],
     ]);
   }).pipe(
@@ -126,12 +127,16 @@ it.effect("refuses a credential without the vault capability before reaching 1Pa
 });
 
 const propertyPaths = (schema: unknown, prefix = ""): ReadonlyArray<string> =>
-  Predicate.isObject(schema) && Predicate.isObject(schema.properties)
-    ? Object.entries(schema.properties).flatMap(([name, property]) => [
-        `${prefix}${name}`,
-        ...propertyPaths(property, `${prefix}${name}.`),
-      ])
-    : [];
+  !Predicate.isObject(schema)
+    ? []
+    : Predicate.isObject(schema.items)
+      ? propertyPaths(schema.items, `${prefix.slice(0, -1)}[].`)
+      : Predicate.isObject(schema.properties)
+        ? Object.entries(schema.properties).flatMap(([name, property]) => [
+            `${prefix}${name}`,
+            ...propertyPaths(property, `${prefix}${name}.`),
+          ])
+        : [];
 
 // Arguments are persisted and shown to other agents, so none may hold a value from 1Password.
 it("advertises no parameter that could carry a secret value", () => {
@@ -143,7 +148,7 @@ it("advertises no parameter that could carry a secret value", () => {
   );
   expect(advertised).toEqual({
     t3_vault_search: ["limit", "query", "vault"],
-    t3_vault_use: ["action", "fieldId", "itemId", "locator", "tabId"],
+    t3_vault_use: ["action", "items", "items[].fieldId", "items[].itemId", "locator", "tabId"],
     t3_vault_change: [
       "action",
       "category",

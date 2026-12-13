@@ -47,6 +47,19 @@ describe("voice microphone selection", () => {
     expect(recording.stop).not.toHaveBeenCalled();
   });
 
+  it("honours a selected headset or system default even with a built-in microphone", async () => {
+    const getUserMedia = vi.fn(async (_constraints: MediaStreamConstraints) => stream());
+    const mediaDevices = { enumerateDevices: async () => [headset, builtIn], getUserMedia };
+    await requestVoiceMicrophone(mediaDevices, undefined, [
+      { kind: "device", deviceId: headset.deviceId, label: headset.label },
+      { kind: "default" },
+    ]);
+    await requestVoiceMicrophone(mediaDevices, undefined, [{ kind: "default" }]);
+    expect(getUserMedia.mock.calls).toHaveLength(2);
+    expect(getUserMedia.mock.calls[0]?.[0].audio).toMatchObject({ deviceId: { exact: "headset" } });
+    expect(getUserMedia.mock.calls[1]?.[0].audio).not.toHaveProperty("deviceId");
+  });
+
   it("releases the permission stream before opening the built-in microphone when names become available", async () => {
     const permissionStream = stream();
     const recording = stream();

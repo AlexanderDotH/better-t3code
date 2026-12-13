@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import { setLocale } from "gt-i18n";
 import { describe, afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { MacPermissionHelper, macAppBundlePath } from "./MacPermissionHelper.ts";
 import type { SettingsWindow } from "./MacSettingsWindow.ts";
@@ -107,9 +108,10 @@ beforeEach(() => {
   windows.length = 0;
   helper = new MacPermissionHelper();
 });
-afterEach(() => {
+afterEach(async () => {
   helper.close();
   setDesktopInterfaceLanguage("en");
+  await setLocale("en");
   vi.useRealTimers();
 });
 const iconPaths = ["/bundle/prod-resources/icon.png"];
@@ -138,16 +140,17 @@ describe("macAppBundlePath", () => {
 });
 it("renders the selected desktop language in the native permission helper", async () => {
   setDesktopInterfaceLanguage("fr");
+  await setLocale("fr");
   await open();
 
-  expect(windows[0]!.options.title).toBe("Configurer Accessibilité");
+  expect(windows[0]!.options.title).toBe("Configurer l’accessibilité");
   const html = decodeURIComponent(mocks.loadURL.mock.calls[0]![0].split(",").slice(1).join(","));
   expect(html).toContain('<html lang="fr">');
-  expect(html).toContain("<title>Configurer Accessibilité</title>");
-  expect(html).toContain('aria-label="Fermer l’aide aux autorisations"');
-  expect(html).toContain("↑ Glissez T3 Code dans la liste ci-dessus");
+  expect(html).toContain("<title>Configurer l’accessibilité</title>");
+  expect(html).toContain('aria-label="Fermer l’assistant d’autorisations"');
+  expect(html).toContain("↑ Faites glisser T3 Code dans la liste ci-dessus");
   expect(html).toContain(
-    "Glissez T3 Code dans Réglages Système, ou cliquez pour l’afficher dans le Finder",
+    "Faites glisser T3 Code vers Réglages Système, ou cliquez pour l’afficher dans le Finder",
   );
 });
 it("drags the running app bundle only for the helper's own renderer", async () => {

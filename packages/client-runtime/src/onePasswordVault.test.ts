@@ -1,4 +1,4 @@
-import type { OnePasswordItemSummary } from "@t3tools/contracts";
+import type { OnePasswordItem } from "@t3tools/contracts";
 import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -52,7 +52,7 @@ describe("vaultItemWebsiteUrl", () => {
   });
 });
 
-const item = (overrides: Partial<OnePasswordItemSummary>): OnePasswordItemSummary => ({
+const item = (overrides: Partial<OnePasswordItem>): OnePasswordItem => ({
   id: "item-1",
   title: "Example",
   vaultId: "vault-1",

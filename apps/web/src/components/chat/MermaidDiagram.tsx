@@ -1,5 +1,6 @@
 import DOMPurify from "dompurify";
 import type { DiagramType, MathResolver } from "pele/lazy";
+import { T, useGT, Var } from "gt-react";
 import { use, useState } from "react";
 
 import { serializeCodeBlockToMarkdown } from "../../markdown-clipboard";
@@ -158,29 +159,33 @@ let purifier: ReturnType<typeof DOMPurify> | null = null;
 // could navigate, run script, or fetch remote content.
 function sanitizeDiagramSvg(svg: string): Node {
   purifier ??= DOMPurify(window);
-  return purifier.sanitize(svg, {
-    FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
-    FORBID_TAGS: ["a", "image", "foreignObject", "style"],
-    USE_PROFILES: { svg: true, svgFilters: true },
-    RETURN_DOM_FRAGMENT: true,
-  });
+  return (
+    purifier.sanitize(svg, {
+      FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+      FORBID_TAGS: ["a", "image", "foreignObject", "style"],
+      USE_PROFILES: { svg: true, svgFilters: true },
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment()
+  );
 }
 
 // Pele puts MathML labels in a <foreignObject> with an HTML <div> around them.
 function sanitizeMathDiagramSvg(svg: string): Node {
   purifier ??= DOMPurify(window);
-  return purifier.sanitize(svg, {
-    // DOMPurify still only accepts <math> under an HTML parent and checks every
-    // MathML child's namespace.
-    ADD_TAGS: ["foreignObject", ...KATEX_MATHML_TAGS],
-    ADD_ATTR: (attribute, tagName) =>
-      KATEX_MATHML_TAGS.has(tagName) && KATEX_MATHML_ATTRIBUTES.has(attribute),
-    HTML_INTEGRATION_POINTS: { foreignobject: true },
-    FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
-    FORBID_TAGS: ["a", "img", "image", "script", "style"],
-    USE_PROFILES: { svg: true, svgFilters: true, html: true },
-    RETURN_DOM_FRAGMENT: true,
-  });
+  return (
+    purifier.sanitize(svg, {
+      // DOMPurify still only accepts <math> under an HTML parent and checks every
+      // MathML child's namespace.
+      ADD_TAGS: ["foreignObject", ...KATEX_MATHML_TAGS],
+      ADD_ATTR: (attribute, tagName) =>
+        KATEX_MATHML_TAGS.has(tagName) && KATEX_MATHML_ATTRIBUTES.has(attribute),
+      HTML_INTEGRATION_POINTS: { foreignobject: true },
+      FORBID_ATTR: ["href", "xlink:href", "src", "srcset"],
+      FORBID_TAGS: ["a", "img", "image", "script", "style"],
+      USE_PROFILES: { svg: true, svgFilters: true, html: true },
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment()
+  );
 }
 
 // Pele colors diagrams through these, which a standalone image cannot inherit.
@@ -226,6 +231,7 @@ export function MermaidDiagram({
   source: string;
   onExpand: (imageUrl: string) => void;
 }) {
+  const gt = useGT();
   const [, setAttempt] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
   const trimmedSource = source.trim();
@@ -247,7 +253,7 @@ export function MermaidDiagram({
       onRender: () => setRenderError(null),
       onError: (error) =>
         setRenderError(
-          error instanceof Error ? error.message : "The diagram could not be rendered.",
+          error instanceof Error ? error.message : gt`The diagram could not be rendered.`,
         ),
     });
     return () => mounted.destroy();
@@ -256,7 +262,7 @@ export function MermaidDiagram({
   if (load.status === "failed") {
     return (
       <DiagramError
-        message="The diagram renderer failed to load."
+        message={gt`The diagram renderer failed to load.`}
         source={source}
         onRetry={() => {
           if (core.status === "failed") coreLoad = null;
@@ -276,7 +282,7 @@ export function MermaidDiagram({
       {renderError ? <DiagramError message={renderError} source={source} /> : null}
       <button
         type="button"
-        aria-label="Expand diagram"
+        aria-label={gt`Expand diagram`}
         hidden={renderError !== null}
         className="block w-full cursor-zoom-in rounded-md focus-visible:outline-2 focus-visible:outline-ring"
         onClick={(event) => {
@@ -302,10 +308,14 @@ function DiagramError({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="m-0 text-xs text-destructive">Unable to render diagram: {message}</p>
+        <p className="m-0 text-xs text-destructive">
+          <T>
+            Unable to render diagram: <Var>{message}</Var>
+          </T>
+        </p>
         {onRetry ? (
           <Button type="button" variant="ghost" size="xs" onClick={onRetry}>
-            Retry
+            <T>Retry</T>
           </Button>
         ) : null}
       </div>

@@ -1,10 +1,22 @@
-import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
+import {
+  extractVoiceFileContext,
+  reconcileVoiceFileReferences,
+} from "@t3tools/shared/voiceFileContext";
 import type { VoiceFileReference } from "@t3tools/contracts";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
+  EnvironmentContextRecord,
+  type OrchestrationMessageContext,
+  ThreadContextRecord,
+} from "@t3tools/contracts";
+import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,
+  replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
+import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
+import { Schema } from "effect";
+import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
 
 const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
@@ -12,14 +24,35 @@ const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b[^>]*>[\s\S]*?<\/review_c
 const TRAILING_LEGACY_CONTEXT =
   /\n*<(terminal_context|element_context|preview_annotation)>\n([\s\S]*?)\n<\/\1>\s*$/;
 
+const isThreadContextRecord = Schema.is(ThreadContextRecord);
+const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
+
 type ComposerPromptHistoryMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly id: string;
+  readonly context?: OrchestrationMessageContext | undefined;
 };
+
+/** Thread and machine mentions; the draft holds these records, so recall can restore their chips. */
+export interface ComposerPromptHistoryMentions {
+  readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+  readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
+}
+
+const NO_MENTIONS: ComposerPromptHistoryMentions = { threadContexts: [], environmentContexts: [] };
 
 interface ComposerPromptHistoryEntry {
   readonly voiceFileReferences?: ReadonlyArray<VoiceFileReference>;
   readonly id: string;
   readonly prompt: string;
+  readonly mentions: ComposerPromptHistoryMentions;
+}
+
+export interface ComposerPromptHistory {
+  readonly entries: ReadonlyArray<ComposerPromptHistoryEntry>;
+  readonly earlier: {
+    readonly cursor: string;
+    readonly load: () => Promise<void>;
+  } | null;
 }
 
 export interface ComposerPromptHistoryPosition {
@@ -40,6 +73,7 @@ interface ComposerPromptHistoryStep {
   readonly voiceFileReferences?: ReadonlyArray<VoiceFileReference>;
   readonly position: ComposerPromptHistoryPosition | null;
   readonly prompt: string;
+  readonly mentions: ComposerPromptHistoryMentions;
 }
 
 function stripTrailingReviewComments(prompt: string): string {
@@ -74,8 +108,11 @@ function stripInlineTerminalLabels(prompt: string, headers: ReadonlyArray<string
   return result;
 }
 
-export function recallableComposerPrompt(messageText: string): string {
-  let prompt = extractVoiceFileContext(messageText).text.trim();
+export function recallableComposerPrompt(
+  messageText: string,
+  keptContextIds: ReadonlySet<string> = new Set(),
+): string {
+  let prompt = messageText.trim();
   if (prompt.startsWith(CLAUDE_ULTRATHINK_PREFIX)) {
     prompt = prompt.slice(CLAUDE_ULTRATHINK_PREFIX.length);
   }
@@ -103,8 +140,9 @@ export function recallableComposerPrompt(messageText: string): string {
     break;
   }
 
-  // Recall strips chips because their backing records are absent.
+  // Chips without a record the draft can hold would render as unavailable.
   for (const reference of collectComposerContextReferences(prompt).toReversed()) {
+    if (keptContextIds.has(reference.contextId)) continue;
     let { start, end } = reference;
     if (prompt[end] === " ") end += 1;
     else if (prompt[start - 1] === " ") start -= 1;
@@ -121,6 +159,46 @@ export function recallableComposerPrompt(messageText: string): string {
   return trimmed;
 }
 
+/**
+ * A sent message's text as the composer can hold it, with the mention records its chips need.
+ * `attachmentChips` maps the context ids of attachments put back in the draft to their new chips.
+ */
+export function recallComposerMessage(
+  message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
+  attachmentChips: ReadonlyMap<string, string> = new Map(),
+): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions" | "voiceFileReferences"> {
+  const voice = extractVoiceFileContext(message.text);
+  const records = message.context?.records ?? [];
+  const threadRecords = records.filter(isThreadContextRecord);
+  const environmentRecords = records.filter(isEnvironmentContextRecord);
+  const prompt = restoreTrailingTokenSpace(
+    replaceComposerContextReferences(
+      recallableComposerPrompt(
+        voice.text,
+        new Set([
+          ...[...threadRecords, ...environmentRecords].map((record) => record.contextId),
+          ...attachmentChips.keys(),
+        ]),
+      ),
+      (occurrence) => attachmentChips.get(occurrence.contextId) ?? occurrence.source,
+    ),
+    collectComposerPromptInlineTokens,
+  );
+  // A record whose chip is gone from the text would put the chip back when written to the draft.
+  const referenced = new Set<string>(
+    collectComposerContextReferences(prompt).map((reference) => reference.contextId),
+  );
+  const voiceFileReferences = reconcileVoiceFileReferences(prompt, voice.references);
+  return {
+    prompt,
+    ...(voiceFileReferences.length > 0 ? { voiceFileReferences } : {}),
+    mentions: {
+      threadContexts: threadRecords.filter((record) => referenced.has(record.contextId)),
+      environmentContexts: environmentRecords.filter((record) => referenced.has(record.contextId)),
+    },
+  };
+}
+
 export function buildComposerPromptHistoryEntries(
   messages: ReadonlyArray<ComposerPromptHistoryMessage>,
 ): ComposerPromptHistoryEntry[] {
@@ -129,14 +207,10 @@ export function buildComposerPromptHistoryEntries(
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
-    const prompt = recallableComposerPrompt(message.text);
+    const recalled = recallComposerMessage(message);
+    const { prompt } = recalled;
     if (prompt.length === 0) continue;
-    const references = extractVoiceFileContext(message.text).references;
-    const entry = {
-      id: message.id,
-      prompt,
-      ...(references.length > 0 ? { voiceFileReferences: references } : {}),
-    };
+    const entry = { id: message.id, ...recalled };
     const previous = entries[entries.length - 1];
     if (previous && previous.prompt === prompt) {
       entries[entries.length - 1] = entry;
@@ -145,6 +219,15 @@ export function buildComposerPromptHistoryEntries(
     entries.push(entry);
   }
   return entries;
+}
+
+function recall(entry: ComposerPromptHistoryEntry): ComposerPromptHistoryStep {
+  return {
+    position: { entryId: entry.id, recalled: entry.prompt },
+    prompt: entry.prompt,
+    mentions: entry.mentions,
+    ...(entry.voiceFileReferences ? { voiceFileReferences: entry.voiceFileReferences } : {}),
+  };
 }
 
 export function stepComposerPromptHistory(input: {
@@ -161,19 +244,11 @@ export function stepComposerPromptHistory(input: {
     if (activeIndex < 0 && currentPrompt.length > 0) return null;
     const entry = entries[activeIndex < 0 ? entries.length - 1 : activeIndex - 1];
     if (!entry) return null;
-    return {
-      position: { entryId: entry.id, recalled: entry.prompt },
-      prompt: entry.prompt,
-      ...(entry.voiceFileReferences ? { voiceFileReferences: entry.voiceFileReferences } : {}),
-    };
+    return recall(entry);
   }
 
   if (activeIndex < 0) return null;
   const entry = entries[activeIndex + 1];
-  if (!entry) return { position: null, prompt: "" };
-  return {
-    position: { entryId: entry.id, recalled: entry.prompt },
-    prompt: entry.prompt,
-    ...(entry.voiceFileReferences ? { voiceFileReferences: entry.voiceFileReferences } : {}),
-  };
+  if (!entry) return { position: null, prompt: "", mentions: NO_MENTIONS };
+  return recall(entry);
 }

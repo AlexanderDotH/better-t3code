@@ -1,25 +1,30 @@
+import { useGT } from "gt-react-native";
 import { Pressable, ScrollView } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { ListFilterMenu } from "../workspace/ListFilterMenu";
-import type { HomeHeaderProps } from "./HomeHeader.types";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { Chip } from "../../components/ui/Chip";
+import { ListFilterMenu } from "../layout/workspace/ListFilterMenu";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  HomeListFilterMenuEnvironment,
+  HomeListFilterMenuProject,
+} from "./home-list-filter-menu";
 
-export function ThreadListFilters(
-  props: Pick<
-    HomeHeaderProps,
-    | "environments"
-    | "projects"
-    | "selectedEnvironmentId"
-    | "selectedProjectKey"
-    | "selectedProjectKeys"
-    | "onEnvironmentChange"
-    | "onProjectChange"
-  > & {
-    /** List padding the scroller bleeds through so pills start where row content does. */
-    readonly gutter: number;
-  },
-) {
-  const translator = useMobileInterfaceTranslator();
+export function ThreadListFilters(props: {
+  readonly environments: ReadonlyArray<HomeListFilterMenuEnvironment>;
+  readonly projects: ReadonlyArray<HomeListFilterMenuProject>;
+  readonly selectedEnvironmentId: EnvironmentId | null;
+  readonly selectedProjectKey: string | null;
+  readonly selectedProjectKeys?: ReadonlyArray<string> | undefined;
+  readonly onEnvironmentChange: (environmentId: EnvironmentId | null) => void;
+  readonly onProjectChange: (projectKey: string | null) => void;
+  readonly selectionActive?: boolean;
+  readonly onToggleSelectionMode?: () => void;
+  /** List padding the scroller bleeds through so pills start where row content does. */
+  readonly gutter: number;
+}) {
+  const gt = useGT();
+  const { themeAppearance } = useAppearancePreferences();
   const selectedEnvironment = props.environments.find(
     (environment) => environment.environmentId === props.selectedEnvironmentId,
   );
@@ -32,19 +37,17 @@ export function ThreadListFilters(
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
-      style={{ marginHorizontal: -props.gutter }}
+      style={{ marginHorizontal: -props.gutter, overflow: "visible" }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
       <ListFilterMenu
-        label={
-          selectedEnvironment?.label ?? translator.message("mobile.navigation.allEnvironments")
-        }
-        accessibilityLabel={translator.message("mobile.ui.filterThreadsByEnvironment")}
+        label={selectedEnvironment?.label ?? gt`All environments`}
+        accessibilityLabel={gt`Filter threads by environment`}
         active={selectedEnvironment !== undefined}
         actions={[
           {
             id: "all",
-            title: translator.message("mobile.navigation.allEnvironments"),
+            title: gt`All environments`,
             state: props.selectedEnvironmentId === null ? "on" : "off",
           },
           ...props.environments.map((environment) => ({
@@ -68,18 +71,15 @@ export function ThreadListFilters(
       />
       <ListFilterMenu
         label={
-          selectedProjectKeys.length > 1
-            ? translator.message("mobile.home.projectsSelected", {
-                count: selectedProjectKeys.length,
-              })
-            : (selectedProject?.label ?? translator.message("mobile.navigation.allProjects"))
+          selectedProject?.label ??
+          (selectedProjectKeys.length > 1 ? gt`Selected projects` : gt`All projects`)
         }
-        accessibilityLabel={translator.message("sidebar.project.filter")}
+        accessibilityLabel={gt`Filter threads by project`}
         active={selectedProjectKeys.length > 0}
         actions={[
           {
             id: "all",
-            title: translator.message("mobile.navigation.allProjects"),
+            title: gt`All projects`,
             state: selectedProjectKeys.length === 0 ? "on" : "off",
           },
           ...props.projects.map((project) => ({
@@ -101,7 +101,7 @@ export function ThreadListFilters(
       {props.selectedEnvironmentId !== null || selectedProjectKeys.length > 0 ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={translator.message("mobile.ui.resetThreadFilters")}
+          accessibilityLabel={gt`Reset thread filters`}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
@@ -110,6 +110,17 @@ export function ThreadListFilters(
         >
           <SymbolView name="xmark.circle.fill" size={18} tintColorClassName="accent-icon-muted" />
         </Pressable>
+      ) : null}
+      {props.onToggleSelectionMode ? (
+        <Chip
+          label={gt({ context: "verb, enters multi-select mode for threads" })`Select`}
+          accessibilityLabel={props.selectionActive ? gt`Cancel selection` : gt`Select threads`}
+          icon="checkmark.circle"
+          selected={props.selectionActive}
+          glass
+          colorScheme={themeAppearance}
+          onPress={props.onToggleSelectionMode}
+        />
       ) : null}
     </ScrollView>
   );

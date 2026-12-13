@@ -1,25 +1,27 @@
+import { Select, T, useGT, Var, plural, part } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function DevicePreviewButton(props: {
   readonly count: number;
   readonly onPress: () => void;
   readonly compact?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const compact = props.compact ?? true;
+  const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={
-        props.count === 1
-          ? translator.message("mobile.ui.viewDevice")
-          : `View ${props.count} devices`
-      }
-      accessibilityHint={translator.message("mobile.ui.watchAndControlDevicesOpenInThis")}
+      accessibilityLabel={gt`${plural(
+        { count: props.count },
+        {
+          "=1": "View device",
+          other: part`View ${{ count: props.count }} devices`,
+        },
+      )}`}
+      accessibilityHint={gt`Watch and control devices open in this thread`}
       onPress={props.onPress}
       className={
         compact
@@ -35,9 +37,11 @@ export function DevicePreviewButton(props: {
       />
       {!compact ? (
         <AppText className="font-t3-medium text-xs text-foreground">
-          {props.count === 1
-            ? translator.message("mobile.ui.oneDeviceOpen")
-            : `${props.count} devices open`}
+          <T>
+            <Select value={props.count === 1 ? "singular" : "other"} singular="One device open">
+              <Var>{props.count}</Var> devices open
+            </Select>
+          </T>
         </AppText>
       ) : props.count > 1 ? (
         <View className="absolute right-1.5 top-1.5 min-w-4 items-center rounded-full bg-primary px-1">

@@ -1,10 +1,15 @@
+// A typed straight apostrophe or double quote finds a curly one: iOS keyboards type "’" and "“”".
+const foldCharacters = (text: string) =>
+  text.replace(/ς/g, "σ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+
 function foldThreadSearchCase(text: string): string {
-  const lowered = text.toLowerCase().replace(/ς/g, "σ");
+  const lowered = foldCharacters(text.toLowerCase());
   if (lowered.length === text.length) return lowered;
 
   let folded = "";
   for (const character of text) {
-    const loweredCharacter = character.toLowerCase().replace(/ς/g, "σ");
+    // Lowercasing İ adds a combining dot. Drop that expansion to preserve source offsets.
+    const loweredCharacter = foldCharacters(character.toLowerCase()).replace("i\u0307", "i");
     folded += loweredCharacter.length === character.length ? loweredCharacter : character;
   }
   return folded;

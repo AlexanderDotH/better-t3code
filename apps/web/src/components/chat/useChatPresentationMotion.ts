@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate } from "motion/mini";
 import { spring } from "motion";
 import { createChatMessageArrival } from "./chatMessageArrival";
+import { deferUntilSentMessageLands } from "./sentMessageFlight";
 import type { ChatVisualMode } from "@t3tools/contracts";
 import type { TimelineEntry } from "../../session-logic";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
@@ -16,7 +17,7 @@ const useCommitEffect = typeof window === "undefined" ? useEffect : useLayoutEff
 const MESSAGE_MOUNT_GRACE_MS = 600;
 const EMPTY_CONTENTS: readonly ChatPresentationContent[] = [];
 
-function startPresentationAnimation(
+export function startPresentationAnimation(
   element: HTMLElement,
   keyframes: Parameters<typeof animate>[1],
   options: { duration: number; delay?: number },
@@ -185,6 +186,7 @@ export function useChatPresentationMotion({
     new Map<string, { content: ChatPresentationContent; expiresAt: number }>(),
   );
   const arrivalRef = useRef<ReturnType<typeof createChatMessageArrival> | null>(null);
+  const flightReleasesRef = useRef(new Set<() => void>());
   const textMotionRef = useRef(textMotion);
   const [projectContents] = useState(createContentsProjection);
   const contents =
@@ -324,19 +326,34 @@ export function useChatPresentationMotion({
         )
           continue;
         animatedElements.add(element);
+        const surface = isMessage
+          ? element.querySelector<HTMLElement>("[data-presentation-surface]")
+          : null;
+        const playArrival = () => {
+          if (!surface?.isConnected) return;
+          if (arrivalRef.current === null) arrivalRef.current = createChatMessageArrival(viewport);
+          arrivalRef.current.play(surface);
+        };
+        const flightReleases = flightReleasesRef.current;
+        const releaseFlight =
+          content.kind === "user"
+            ? deferUntilSentMessageLands(id, (landed) => {
+                if (releaseFlight) flightReleases.delete(releaseFlight);
+                if (landed) playArrival();
+              })
+            : null;
+        if (releaseFlight) {
+          flightReleases.add(releaseFlight);
+          continue;
+        }
         const animation = chatPresentationAnimation(content.kind, resultIndex, textMotion);
         if (content.kind === "result") resultIndex += 1;
         animateElement(element, animation.keyframes, animation.options);
-        if (isMessage) {
-          const surface = element.querySelector<HTMLElement>("[data-presentation-surface]");
-          if (surface) {
-            if (content.kind === "assistant" && textMotion) {
-              animateElement(surface, { opacity: [0, 1] }, animation.options);
-            }
-            if (arrivalRef.current === null)
-              arrivalRef.current = createChatMessageArrival(viewport);
-            arrivalRef.current.play(surface);
+        if (surface) {
+          if (content.kind === "assistant" && textMotion) {
+            animateElement(surface, { opacity: [0, 1] }, animation.options);
           }
+          playArrival();
         }
       }
     };
@@ -375,8 +392,11 @@ export function useChatPresentationMotion({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Own and release the viewport animation resources and visibility listeners.
   useEffect(() => {
     const animations = animationsRef.current;
+    const flightReleases = flightReleasesRef.current;
     const cancel = () => {
       pendingRef.current.clear();
+      for (const release of flightReleases) release();
+      flightReleases.clear();
       for (const animation of animations.values()) animation.cancel();
       animations.clear();
       arrivalRef.current?.stop();

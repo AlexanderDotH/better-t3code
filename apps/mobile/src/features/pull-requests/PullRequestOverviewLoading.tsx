@@ -1,6 +1,7 @@
 import { Chip } from "../../components/ui/Chip";
 import { PullRequestSectionHeading } from "./PullRequestSectionHeading";
-import type { PullRequestListEntry } from "@t3tools/contracts";
+import type { PullRequestListEntry, PullRequestSummary } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 import { PullRequestCardGroup, PullRequestCardRow } from "./PullRequestControls";
 import { PullRequestStackCard } from "./PullRequestStackCard";
@@ -8,25 +9,31 @@ import type { PullRequestParams } from "./usePullRequestDiff";
 import type { PullRequestStackState } from "./usePullRequestStack";
 import { pullRequestListReviewStatus } from "./pullRequestList";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function PullRequestOverviewLoading({
   summary,
   params,
   stack,
 }: {
-  readonly summary: PullRequestListEntry;
+  readonly summary: PullRequestListEntry | PullRequestSummary;
   readonly params: PullRequestParams;
   readonly stack: PullRequestStackState;
 }) {
-  const translator = useMobileInterfaceTranslator();
-  const review = pullRequestListReviewStatus(summary);
+  const gt = useGT();
+  const m = useMessages();
+  const review = pullRequestListReviewStatus(
+    {
+      reviewDecision: summary.reviewDecision ?? undefined,
+      viewerReviewRequested: "viewerReviewRequested" in summary && summary.viewerReviewRequested,
+    },
+    m,
+  );
   const conflicting = summary.mergeability === "conflicting";
   const clean = summary.mergeability === "mergeable";
   return (
     <View
       className="gap-5"
-      accessibilityLabel={translator.message("mobile.ui.loadingPullRequestDetails")}
+      accessibilityLabel={gt`Loading pull request details`}
       accessibilityState={{ busy: true }}
     >
       <PullRequestStackCard params={params} state={stack} />
@@ -35,12 +42,12 @@ export function PullRequestOverviewLoading({
           compact
           title={
             summary.checksState === "passing"
-              ? translator.message("mobile.ui.checksCompleted")
+              ? gt`Checks completed`
               : summary.checksState === "failing"
-                ? translator.message("mobile.ui.checksFailing")
+                ? gt`Checks failing`
                 : summary.checksState === "pending"
-                  ? translator.message("mobile.ui.checksRunning")
-                  : translator.message("pullRequest.filter.checks")
+                  ? gt`Checks running`
+                  : gt({ context: "CI checks row" })`Checks`
           }
           icon={
             summary.checksState === "passing"
@@ -61,7 +68,7 @@ export function PullRequestOverviewLoading({
         </PullRequestCardRow>
         <PullRequestCardRow
           compact
-          title={review?.accessibleLabel ?? translator.message("mobile.ui.reviews")}
+          title={review?.accessibleLabel ?? gt`Reviews`}
           icon={review?.icon ?? "bubble.left"}
           tint={review?.tint}
         >
@@ -71,10 +78,10 @@ export function PullRequestOverviewLoading({
           compact
           title={
             conflicting
-              ? `Conflicts with ${summary.baseBranch}`
+              ? gt`Conflicts with ${{ branch: summary.baseBranch }}`
               : clean
-                ? `No conflicts with ${summary.baseBranch}`
-                : translator.message("mobile.git.branch")
+                ? gt`No conflicts with ${{ branch: summary.baseBranch }}`
+                : gt({ context: "git branch" })`Branch`
           }
           icon={
             conflicting ? PullRequestGlyph.conflicting : clean ? "checkmark.circle" : "arrow.branch"
@@ -91,7 +98,7 @@ export function PullRequestOverviewLoading({
           <View className="h-11 rounded-xl bg-subtle-strong" />
         </View>
       </PullRequestCardGroup>
-      {summary.labels.length ? (
+      {"labels" in summary && summary.labels.length ? (
         <View className="flex-row flex-wrap gap-2">
           {summary.labels.map((label) => (
             <Chip key={label.name} label={label.name} size="small" />
@@ -100,7 +107,7 @@ export function PullRequestOverviewLoading({
       ) : null}
       <View className="gap-3">
         <PullRequestSectionHeading>
-          {translator.message("pullRequest.description")}
+          <T>Description</T>
         </PullRequestSectionHeading>
         <View className="gap-3 py-1">
           <View className="h-4 w-full rounded bg-subtle-strong" />

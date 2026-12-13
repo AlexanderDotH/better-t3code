@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
@@ -28,6 +29,7 @@ const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterD
  * lets the user push the reference out.
  */
 export function AutoSettleSettingsRows() {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { environments } = useEnvironments();
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
@@ -92,7 +94,9 @@ export function AutoSettleSettingsRows() {
       <SettingsSwitchRow
         icon="clock"
         label={translator.message("settings.application.title.autoSettleInactive")}
-        subtitle={afterDays === null ? undefined : `After ${afterDays} days without activity`}
+        subtitle={
+          afterDays === null ? undefined : gt`After ${{ days: afterDays }} days without activity`
+        }
         value={afterDays !== null}
         onValueChange={(value) =>
           writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })

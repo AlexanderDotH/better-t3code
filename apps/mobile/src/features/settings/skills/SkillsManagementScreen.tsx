@@ -30,7 +30,7 @@ export function SkillsSettingsEntry(props: { readonly environmentId: Environment
     <SettingsSection title={translator.message("mobile.settings.agents.skills")}>
       <ListRow
         label={translator.message("mobile.mcp.manageSkills")}
-        icon="sparkles"
+        icon="wrench.and.screwdriver"
         onPress={() => setOpen(true)}
       />
       {open ? (

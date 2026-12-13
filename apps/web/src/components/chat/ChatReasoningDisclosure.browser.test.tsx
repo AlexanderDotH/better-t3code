@@ -4,8 +4,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { ChatReasoningDisclosure } from "./ChatReasoningDisclosure";
 import type { WorkingReasoningTrace } from "./WorkingReasoningDialog";
 
-vi.mock("../ChatMarkdown", () => ({ default: ({ text }: { text: string }) => <p>{text}</p> }));
-
 it("opens individual reasoning titles in the chat and switches from Thinking to Thought", async () => {
   using _setup = setup();
 
@@ -21,8 +19,7 @@ it("opens individual reasoning titles in the chat and switches from Thinking to 
       disconnect() {}
     },
   );
-  // Only the mocked Markdown body would use the router.
-  await using screen = await renderScreen(null, { router: false });
+  await using screen = await renderScreen(null);
   const host = screen.container;
   const trace: WorkingReasoningTrace = {
     id: "thought",

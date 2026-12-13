@@ -89,13 +89,13 @@ export function MessageImageCard({
         onPress={() => setExpanded((value) => !value)}
         className="min-h-11 flex-row items-center justify-between gap-2 px-2 py-3"
       >
-        <Text className="min-w-0 flex-1 text-xs text-user-bubble-foreground">
+        <Text className="min-w-0 flex-1 text-xs text-foreground-secondary">
           {translate("chat.attachments.captureAccessibility")}
         </Text>
         <SymbolView
           name={expanded ? "chevron.down" : "chevron.right"}
           size={12}
-          tintColorClassName="accent-user-bubble-foreground"
+          tintColorClassName="accent-foreground-muted"
         />
       </Pressable>
       {expanded ? (

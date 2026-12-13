@@ -79,7 +79,6 @@ export function AndroidScreenHeader(props: {
         />
       ) : null}
       <NativeAppBar
-        singleLine={props.compact}
         navigationIcon={
           props.onBack || props.leading ? (
             <View collapsable={false} className="flex-row items-center">

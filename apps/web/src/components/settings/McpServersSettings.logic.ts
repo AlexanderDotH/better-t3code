@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import type {
   McpMutationResult,
   McpProviderCapability,
@@ -22,8 +24,8 @@ export function mcpMutationToastPresentation(
   if (result.liveApplyResults.length === 0) {
     return {
       type: "info",
-      title: `${successTitle}, applies to the next session`,
-      description: "No matching live runtime required an update.",
+      title: m(msg`${{ successTitle }}, applies to the next session`),
+      description: m(msg("No matching live runtime required an update.")),
     };
   }
 
@@ -51,12 +53,12 @@ export function mcpMutationToastPresentation(
   return {
     type: hasFailed || hasPending || hasUnsupported ? "info" : "success",
     title: hasFailed
-      ? `${successTitle}, some live updates failed`
+      ? m(msg`${{ successTitle }}, some live updates failed`)
       : hasPending
-        ? `${successTitle}, some changes apply next session`
+        ? m(msg`${{ successTitle }}, some changes apply next session`)
         : hasUnsupported
-          ? `${successTitle}, live update unsupported`
-          : `${successTitle}, updated live`,
+          ? m(msg`${{ successTitle }}, live update unsupported`)
+          : m(msg`${{ successTitle }}, updated live`),
     description: `${descriptions.join(" · ")}.`,
   };
 }
@@ -131,27 +133,29 @@ function shortInstanceLabel(instanceId: string): string {
 
 function providerStatus(
   provider: ProviderTabSource,
+  resolve: MessageResolver,
 ): Pick<McpProviderTab, "statusLabel" | "statusTone"> {
   if (!provider.installed || provider.availability === "unavailable") {
-    return { statusLabel: "Unavailable", statusTone: "neutral" };
+    return { statusLabel: resolve(msg("Unavailable")), statusTone: "neutral" };
   }
   if (!provider.enabled || provider.status === "disabled") {
-    return { statusLabel: "Disabled", statusTone: "neutral" };
+    return { statusLabel: resolve(msg("Disabled")), statusTone: "neutral" };
   }
   switch (provider.status) {
     case "error":
-      return { statusLabel: "Error", statusTone: "danger" };
+      return { statusLabel: resolve(msg("Error")), statusTone: "danger" };
     case "warning":
-      return { statusLabel: "Warning", statusTone: "warning" };
+      return { statusLabel: resolve(msg("Warning")), statusTone: "warning" };
     case "ready":
     default:
-      return { statusLabel: "Ready", statusTone: "success" };
+      return { statusLabel: resolve(msg("Ready")), statusTone: "success" };
   }
 }
 
 export function deriveMcpProviderTabs(
   providers: ReadonlyArray<ProviderTabSource>,
   settings?: ServerSettings,
+  resolve: MessageResolver = m,
 ): ReadonlyArray<McpProviderTab> {
   const enabledProviders = providers.filter((provider) =>
     settings ? isProviderInstanceEnabled(settings, provider.instanceId) : provider.enabled,
@@ -164,7 +168,7 @@ export function deriveMcpProviderTabs(
     const displayName = displayNames[index] ?? provider.driver;
     const instanceId = String(provider.instanceId);
     const driverLabel = DRIVER_LABELS[provider.driver] ?? provider.driver;
-    const status = providerStatus(provider);
+    const status = providerStatus(provider, resolve);
     const account = provider.auth?.email?.trim() || provider.auth?.label?.trim();
     return {
       instanceId,
@@ -228,18 +232,19 @@ export type McpRuntimeTone = "success" | "warning" | "danger" | "neutral";
 const RUNTIME_PRESENTATION: Readonly<
   Record<McpRuntimeState, { readonly label: string; readonly tone: McpRuntimeTone }>
 > = {
-  "not-started": { label: "Not started", tone: "neutral" },
-  starting: { label: "Starting", tone: "warning" },
-  connected: { label: "Connected", tone: "success" },
-  "auth-required": { label: "Authorization required", tone: "warning" },
-  "setup-required": { label: "Setup required", tone: "warning" },
-  failed: { label: "Failed", tone: "danger" },
-  disabled: { label: "Disabled", tone: "neutral" },
-  unsupported: { label: "Status not reported", tone: "neutral" },
-  unknown: { label: "Status unknown", tone: "neutral" },
-  stale: { label: "Status may be outdated", tone: "warning" },
+  "not-started": { label: msg("Not started"), tone: "neutral" },
+  starting: { label: msg("Starting"), tone: "warning" },
+  connected: { label: msg("Connected"), tone: "success" },
+  "auth-required": { label: msg("Authorization required"), tone: "warning" },
+  "setup-required": { label: msg("Setup required"), tone: "warning" },
+  failed: { label: msg("Failed"), tone: "danger" },
+  disabled: { label: msg("Disabled"), tone: "neutral" },
+  unsupported: { label: msg("Status not reported"), tone: "neutral" },
+  unknown: { label: msg("Status unknown"), tone: "neutral" },
+  stale: { label: msg("Status may be outdated"), tone: "warning" },
 };
 
-export function runtimeStatePresentation(state: McpRuntimeState) {
-  return RUNTIME_PRESENTATION[state];
+export function runtimeStatePresentation(state: McpRuntimeState, resolve: MessageResolver = m) {
+  const presentation = RUNTIME_PRESENTATION[state];
+  return { ...presentation, label: resolve(presentation.label) };
 }

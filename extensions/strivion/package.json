@@ -1,0 +1,144 @@
+{
+  "name": "@strivion/better-t3-extension",
+  "version": "1.1.1",
+  "description": "Follow a Jira story in a chat, review quality gates and run the project's Strivion checks.",
+  "keywords": [
+    "better-t3-extension"
+  ],
+  "author": "Strivion",
+  "files": [
+    "index.mjs",
+    "view.html"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "betterT3": {
+    "apiVersion": 1,
+    "title": "Strivion",
+    "preview": "Review G1 to G4, see why a check failed and send a suggested fix to your agent in the same chat.",
+    "entry": "index.mjs",
+    "permissions": [
+      "Read the workspace binding, story mirror, Git branch and quality gates",
+      "Run the Strivion CLI and project checks as the server user",
+      "Update project files and Git branches",
+      "Read and update Jira and publish documentation to Confluence",
+      "Share the linked story summary and gate status with the chat provider",
+      "Prepare a message with gate diagnostics for you to review before sending it in this chat"
+    ],
+    "contributes": [
+      "chat.header",
+      "chat.details",
+      "chat.composer",
+      "commands",
+      "views",
+      "events",
+      "context",
+      "tools",
+      "storage"
+    ],
+    "actions": [
+      {
+        "id": "details",
+        "title": "Refresh story and gate status",
+        "kind": "read",
+        "agent": true,
+        "description": "Refresh the linked story and gate details through the Strivion CLI. Gate status can synchronize existing Jira approvals. No arguments."
+      },
+      {
+        "id": "search",
+        "title": "Find a story",
+        "kind": "read",
+        "agent": true,
+        "requiresInput": true,
+        "description": "Find Jira stories in this project. Pass {key} for a single story or optional {text, status, epic} filters."
+      },
+      {
+        "id": "link",
+        "title": "Pin story",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "unlink",
+        "title": "Unlink story",
+        "kind": "local"
+      },
+      {
+        "id": "follow",
+        "title": "Follow branch",
+        "kind": "local"
+      },
+      {
+        "id": "jira",
+        "title": "Open in Jira",
+        "kind": "local"
+      },
+      {
+        "id": "handoff",
+        "title": "Prepare human approval",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "ask-agent",
+        "title": "Ask the agent about a gate",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "story-check",
+        "title": "Validate story",
+        "kind": "check",
+        "agent": true,
+        "description": "Validate the linked story mirror for G1 without approving it. No arguments."
+      },
+      {
+        "id": "check",
+        "title": "Run checks",
+        "kind": "check",
+        "agent": true,
+        "description": "Run project checks without passing a gate. Optional {only: 'lint,test'} names checks defined in the binding."
+      },
+      {
+        "id": "start",
+        "title": "Start story",
+        "kind": "write",
+        "agent": true,
+        "requiresInput": true,
+        "description": "Propose starting the linked story. Pass {profile: 'small'|'standard'|'high', base?: 'main', local?: boolean}. Choose base or local."
+      },
+      {
+        "id": "profile",
+        "title": "Change risk profile",
+        "kind": "write",
+        "agent": true,
+        "requiresInput": true,
+        "description": "Propose a profile change with {profile: 'small'|'standard'|'high', by, reason}."
+      },
+      {
+        "id": "g3",
+        "title": "Run G3",
+        "kind": "write",
+        "agent": true,
+        "description": "Propose running checks and recording G3 for the current commit. Optional {by}. Human G1, G2 and G4 approvals are never available here."
+      },
+      {
+        "id": "reopen",
+        "title": "Reopen gate",
+        "kind": "write",
+        "agent": true,
+        "requiresInput": true,
+        "description": "Propose reopening a gate and subsequent gates. Pass {gate: 'G1'|'G2'|'G3'|'G4', reason}."
+      },
+      {
+        "id": "done",
+        "title": "Finish story",
+        "kind": "write",
+        "agent": true,
+        "description": "Propose moving the linked story in Jira and synchronizing Confluence after G4. No arguments."
+      }
+    ]
+  }
+}

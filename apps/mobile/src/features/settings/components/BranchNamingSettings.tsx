@@ -1,3 +1,4 @@
+import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { BranchNamingMode, type ServerSettingsPatch } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { View } from "react-native";
@@ -5,35 +6,21 @@ import { View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../../components/ui/AppText";
 import { ListChoiceRow as SettingsChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./SettingsSection";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../../localization/currentInterfaceTranslator";
 
 const MODES = {
   static: {
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.staticPrefix");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.addYourPrefixToTheGeneratedBranch");
-    },
+    label: msg("Static prefix"),
+    description: msg("Add your prefix to the generated branch name."),
   },
   semantic: {
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.semanticPrefix");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.letTheModelChooseFeatFixRefactor");
-    },
+    label: msg("Semantic prefix"),
+    description: msg`Let the model choose ${{ examples: "feat/, fix/, refactor/" }}, or another prefix.`,
   },
   custom: {
-    get label() {
-      return currentInterfaceTranslator().message("settings.sourceControlWriting.custom");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.generateTheCompleteNameWithNoAdded");
-    },
+    label: msg("Custom instructions"),
+    description: msg("Generate the complete name with no added prefix or suffix."),
   },
-} satisfies Record<BranchNamingMode, { label: string; description: string }>;
+} satisfies Record<BranchNamingMode, { label: string; description: string | Msg }>;
 
 export function BranchNamingSettings(props: {
   mode: BranchNamingMode | null;
@@ -43,7 +30,8 @@ export function BranchNamingSettings(props: {
   disabled: Readonly<Record<"mode" | "prefix" | "instructions", boolean>>;
   onChange: (patch: ServerSettingsPatch) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
   // Save on exit too: Android Back hides the keyboard without ending editing.
   type Field = "branchNamePrefix" | "branchNameInstructions";
   const drafts = useRef<Partial<Record<Field, { text: string; over: string | null }>>>({});
@@ -73,11 +61,11 @@ export function BranchNamingSettings(props: {
   useEffect(() => () => saveDrafts(), []);
   return (
     <SettingsSection
-      title={translator.message("mobile.ui.worktreeBranchNaming")}
+      title={gt`Worktree branch naming`}
       trailing={
         props.mode === null ? (
           <Text className="text-xs text-foreground-muted">
-            {translator.message("git.operation.mixed")}
+            <T>Mixed</T>
           </Text>
         ) : null
       }
@@ -85,8 +73,8 @@ export function BranchNamingSettings(props: {
       {BranchNamingMode.literals.map((mode, index) => (
         <SettingsChoiceRow
           key={mode}
-          label={MODES[mode].label}
-          description={MODES[mode].description}
+          label={m(MODES[mode].label)}
+          description={m(MODES[mode].description)}
           selected={props.mode === mode}
           separated={index > 0}
           disabled={props.disabled.mode}
@@ -96,18 +84,14 @@ export function BranchNamingSettings(props: {
       {props.mode === "static" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            {translator.message("mobile.ui.useT3OrT3ForT3Add")}
+            {gt`Use ${{ short: "t3" }} or ${{ slash: "t3/" }} for ${{ example: "t3/add-search" }}. Leave empty for no prefix.`}
           </Text>
           <AppTextInput
             key={props.prefix}
-            accessibilityLabel={translator.message("mobile.ui.branchPrefix")}
+            accessibilityLabel={gt`Branch prefix`}
             onChangeText={(text) => edit("branchNamePrefix", text)}
             defaultValue={props.prefix ?? ""}
-            placeholder={
-              props.prefix === null
-                ? translator.message("git.operation.mixed")
-                : translator.message("mobile.ui.noPrefix")
-            }
+            placeholder={props.prefix === null ? gt`Mixed` : gt`No prefix`}
             editable={!props.disabled.prefix}
             autoCapitalize="none"
             autoCorrect={false}
@@ -119,17 +103,17 @@ export function BranchNamingSettings(props: {
       {props.mode === "custom" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
-            {translator.message("mobile.ui.appendInstructionsToTheNamingPrompt")}
+            <T>Append instructions to the naming prompt.</T>
           </Text>
           <AppTextInput
             key={props.instructions}
-            accessibilityLabel={translator.message("mobile.ui.branchNamingInstructions")}
+            accessibilityLabel={gt`Branch naming instructions`}
             onChangeText={(text) => edit("branchNameInstructions", text)}
             defaultValue={props.instructions ?? ""}
             placeholder={
               props.instructions === null
-                ? translator.message("mobile.ui.mixedEnterInstructionsForAllSelectedTargets")
-                : translator.message("mobile.ui.useJuliusFollowedByTheIssueId")
+                ? gt`Mixed. Enter instructions for all selected targets.`
+                : gt`Use ${{ prefix: "julius/" }} followed by the issue ID and a short description.`
             }
             editable={!props.disabled.instructions}
             multiline

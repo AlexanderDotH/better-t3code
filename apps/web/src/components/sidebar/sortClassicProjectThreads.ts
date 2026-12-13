@@ -1,7 +1,10 @@
 import type { SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import {
+  activeOrderKeyAt,
+  getThreadSortTimestamp,
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
+  toSortableTimestamp,
   type ThreadSortInput,
 } from "@t3tools/client-runtime/state/thread-sort";
 
@@ -26,6 +29,14 @@ export function sortClassicProjectThreads<T extends ClassicProjectThread>(
   }
   return [
     ...sortPinnedThreadsByOrderKey(pinned),
-    ...sortActiveThreadsByOrderKey(ordinary, sortOrder),
+    ...sortActiveThreadsByOrderKey(ordinary, (thread) => {
+      if (thread.activeOrderKey != null) return `1${thread.activeOrderKey}`;
+      const lastActivity = getThreadSortTimestamp(
+        { ...thread, updatedAt: thread.updatedAt ?? thread.createdAt },
+        sortOrder,
+      );
+      const unsettledAt = toSortableTimestamp(thread.unsettledAt ?? undefined) ?? 0;
+      return `0${activeOrderKeyAt(Math.max(lastActivity, unsettledAt))}`;
+    }),
   ];
 }

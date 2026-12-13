@@ -1,3 +1,4 @@
+import type { ProviderMcpInventoryServer } from "./ProviderMcpInventory.ts";
 import {
   type IsoDateTime,
   type McpRuntimeAction,
@@ -6,7 +7,6 @@ import {
   type McpRuntimeServer,
   McpRuntimeServerKey,
   type McpRuntimeTool,
-  type McpServerDefinition,
   type ProviderInstanceId,
   type RuntimeSessionId,
   type ThreadId,
@@ -44,9 +44,11 @@ function codexMcpProviderKey(value: string): McpRuntimeServerKey {
 }
 
 export function codexManagedMcpServers(
-  servers: ReadonlyArray<McpServerDefinition>,
-): ReadonlyMap<string, McpServerDefinition> {
-  return new Map(servers.map((server) => [managedMcpProviderKey(server.id), server]));
+  servers: ReadonlyArray<ProviderMcpInventoryServer>,
+): ReadonlyMap<string, ProviderMcpInventoryServer> {
+  return new Map(
+    servers.map((server) => [server.providerKey ?? managedMcpProviderKey(server.id), server]),
+  );
 }
 
 function readCodexToolAnnotation(annotations: unknown, key: string): boolean | undefined {
@@ -141,7 +143,7 @@ export function normalizeCodexMcpServer(input: {
   readonly threadId: ThreadId;
   readonly runtimeSessionId: RuntimeSessionId;
   readonly observedAt: IsoDateTime;
-  readonly managedMcpServers: ReadonlyMap<string, McpServerDefinition>;
+  readonly managedMcpServers: ReadonlyMap<string, ProviderMcpInventoryServer>;
   readonly builtInMcpExpected: boolean;
 }): McpRuntimeServer {
   const managedServer = input.managedMcpServers.get(input.status.name);
@@ -215,6 +217,14 @@ export function normalizeCodexMcpServer(input: {
   };
 }
 
+/** Codex names an expired sign-in, but a missing one only in text that says to run `codex mcp login`. */
+export const codexMcpStartupNeedsSignIn = (payload: {
+  readonly failureReason?: string | null;
+  readonly error?: string | null;
+}) =>
+  payload.failureReason === "reauthenticationRequired" ||
+  (payload.error ?? "").includes("mcp login");
+
 function applyCodexMcpStartupObservation(
   server: McpRuntimeServer,
   observation: CodexMcpStartupObservation | undefined,
@@ -239,7 +249,7 @@ function applyCodexMcpStartupObservation(
     };
   }
 
-  const authorizationRequired = observation.failureReason === "reauthenticationRequired";
+  const authorizationRequired = codexMcpStartupNeedsSignIn(observation);
   const issueMessage =
     observation.error ??
     (authorizationRequired
@@ -275,7 +285,7 @@ function normalizeExpectedCodexMcpServer(input: {
   readonly threadId: ThreadId;
   readonly runtimeSessionId: RuntimeSessionId;
   readonly observedAt: IsoDateTime;
-  readonly managedMcpServers: ReadonlyMap<string, McpServerDefinition>;
+  readonly managedMcpServers: ReadonlyMap<string, ProviderMcpInventoryServer>;
   readonly builtIn: boolean;
 }): McpRuntimeServer {
   const managedServer = input.managedMcpServers.get(input.providerKey);
@@ -308,7 +318,7 @@ export function normalizeCodexMcpSnapshot(input: {
   readonly threadId: ThreadId;
   readonly runtimeSessionId: RuntimeSessionId;
   readonly observedAt: IsoDateTime;
-  readonly managedMcpServers: ReadonlyMap<string, McpServerDefinition>;
+  readonly managedMcpServers: ReadonlyMap<string, ProviderMcpInventoryServer>;
   readonly startupStatuses: ReadonlyMap<string, CodexMcpStartupObservation>;
   readonly builtInMcpExpected: boolean;
 }): ReadonlyArray<McpRuntimeServer> {

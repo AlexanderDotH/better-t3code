@@ -70,7 +70,7 @@ it("keeps Cursor's native compression command verbatim", () => {
 });
 
 it.each([
-  { driver: "grok", harness: "Grok", model: "grok-build" },
+  { driver: "kiro", harness: "Kiro", model: "default" },
   { driver: "acpRegistry", harness: "acpRegistry", model: "default" },
   { driver: "fx", harness: "fx", model: "fixture-model" },
 ])(

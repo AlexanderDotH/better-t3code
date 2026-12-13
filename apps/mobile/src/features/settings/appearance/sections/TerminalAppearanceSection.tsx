@@ -1,3 +1,5 @@
+import { useGT } from "gt-react-native";
+import { useFormattingLocale } from "../../../../i18n/formattingLocale";
 import {
   MAX_TERMINAL_FONT_SIZE,
   MIN_TERMINAL_FONT_SIZE,
@@ -11,12 +13,16 @@ import {
   TerminalAppearancePreview,
 } from "../components/AppearancePreviews";
 import { FontSizeSliderRow } from "../components/FontSizeSliderRow";
-import { useMobileInterfaceTranslator } from "../../../../localization/useMobileInterfaceTranslator";
 import { FontFamilyChoiceRow } from "../components/FontFamilyChoiceRow";
 
 export function TerminalAppearanceSection() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const locale = useFormattingLocale();
   const { isReady, appearance, setTerminalFontSize } = useAppearancePreferences();
+  const fontSizeFormat = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
   const custom = appearance.isTerminalFontSizeCustom;
 
   const handleToggleCustom = (enabled: boolean) => {
@@ -24,14 +30,14 @@ export function TerminalAppearanceSection() {
   };
 
   return (
-    <SettingsSection card title={translator.message("mobile.appearance.terminal")}>
+    <SettingsSection title={gt({ context: "settings section for the terminal" })`Terminal`}>
       <TerminalAppearancePreview fontSize={appearance.terminalFontSize} />
       <AppearancePreviewSeparator />
       <FontFamilyChoiceRow preferenceKey="fontFamilyTerminal" />
       <SettingsSwitchRow
         disabled={!isReady}
         icon="terminal"
-        label={translator.message("mobile.appearance.customFontSize")}
+        label={gt`Custom font size`}
         onValueChange={handleToggleCustom}
         value={custom}
       />
@@ -39,13 +45,13 @@ export function TerminalAppearanceSection() {
         <FontSizeSliderRow
           disabled={!isReady}
           icon="textformat.size"
-          label={translator.message("mobile.appearance.fontSize")}
+          label={gt`Font size`}
           max={MAX_TERMINAL_FONT_SIZE}
           min={MIN_TERMINAL_FONT_SIZE}
           onChange={setTerminalFontSize}
           step={TERMINAL_FONT_SIZE_STEP}
           value={appearance.terminalFontSize}
-          valueLabel={`${appearance.terminalFontSize.toFixed(1)} pt`}
+          valueLabel={gt`${{ size: fontSizeFormat.format(appearance.terminalFontSize) }} pt`}
         />
       ) : null}
     </SettingsSection>

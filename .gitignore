@@ -38,12 +38,11 @@ apps/mobile/.android-cache/
 artifacts/app-store/screenshots/
 artifacts/mobile-e2e/
 artifacts/mobile-behavior/
+scripts/.e2e/
 .github/pr-assets/
 apps/web/public/visualizations/
 apps/mobile/assets/visualizations/
 native/**/target/
-native/project-indexer-dotnet/bin/
-native/project-indexer-dotnet/obj/
 node_modules/
 .alchemy/
 *.log
@@ -52,3 +51,5 @@ node_modules/
 
 # pnpm content-addressable store; never belongs in the repo.
 .pnpm-store/
+
+/packages/ssh/.ssh-launcher-test-*/

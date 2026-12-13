@@ -1,4 +1,9 @@
-import { Toolbar } from "../../components/ui/Toolbar";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import {
+  parsePullRequestAnchor,
+  pullRequestAnchorMatchesUrl,
+  resolvePullRequestReviewAnchor,
+} from "@t3tools/shared/pullRequestAnchor";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { useAtomRefresh } from "@effect/atom-react";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -7,18 +12,18 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
-import type { PullRequestThreadComment } from "@t3tools/contracts";
+import { pullRequestConversationThreads, type PullRequestThreadComment } from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Platform, ScrollView, View } from "react-native";
+import { ScrollView, View, type ScrollViewInstance } from "react-native";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { NativeScrollViewMarker as ScrollViewMarker } from "../../native/NativeScrollViewMarker";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/AppText";
-import { AndroidScreenHeader } from "../../components/ui/AndroidScreenHeader";
+import { AppBar } from "../../components/ui/AppBar";
 import { Button } from "../../components/ui/Button";
 import { GlassSurface } from "../../components/ui/GlassSurface";
-import { NativeStackScreenOptions } from "../../native/StackHeader";
-import { relativeTime } from "../../lib/time";
+import { compareTimestamps, relativeTime } from "../../lib/time";
 import { composerPullRequests } from "../../state/pull-requests";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
@@ -27,8 +32,10 @@ import { PullRequestAvatar } from "./PullRequestPresentation";
 import { PullRequestCommentFooter } from "./PullRequestReactions";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { usePullRequestPermissions } from "./usePullRequestPermissions";
-import { pullRequestReviewKey } from "./pullRequestReviewDrafts";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { pullRequestReviewKey } from "@t3tools/client-runtime/pull-request-review-drafts";
+import { PullRequestCompletionSuggestions } from "./PullRequestCompletionSuggestions";
+import { usePullRequestCompletions } from "./usePullRequestCompletions";
+import { m } from "../../i18n/messages";
 
 export function PullRequestDiscussionScreen({
   route,
@@ -42,9 +49,10 @@ export function PullRequestDiscussionScreen({
 }
 
 function Discussion({ params }: { params: PullRequestParams & { readonly discussionId: string } }) {
-  const translator = useMobileInterfaceTranslator();
   const target = pullRequestTarget(params);
   const navigation = useNavigation();
+  const gt = useGT();
+  const messages = useMessages();
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const bottomInset = keyboardVisible ? 8 : Math.max(insets.bottom, 12);
@@ -57,8 +65,20 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
     reportFailure: false,
   });
   const loadMore = useAtomCommand(composerPullRequests.threadComments, { reportFailure: false });
-  const thread = activity.data?.reviewThreads.find((thread) => thread.id === params.discussionId);
+  const thread =
+    activity.data &&
+    pullRequestConversationThreads(activity.data).find(
+      (thread) => thread.id === params.discussionId,
+    );
+  const filePath = thread?.path ?? null;
   const [body, setBody] = useState("");
+  const completions = usePullRequestCompletions({
+    environmentId: params.environmentId,
+    projectId: params.projectId,
+    value: body,
+    onChangeValue: setBody,
+    support: detail.data?.capabilities ?? null,
+  });
   const [extra, setExtra] = useState<readonly PullRequestThreadComment[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>();
   const [busy, setBusy] = useState(false);
@@ -88,8 +108,8 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
       const cause = squashAtomCommandFailure(result);
       setError(
         cause instanceof Error
-          ? cause.message
-          : translator.message("mobile.ui.theProviderCouldNotCompleteThisAction"),
+          ? (errorDisplayMessage(cause, m) ?? cause.message)
+          : gt`The provider could not complete this action.`,
       );
     }
   };
@@ -103,7 +123,7 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
       });
       if (AsyncResult.isFailure(response)) return response;
       setBody((current) => (current === submitted ? "" : current));
-      setNotice("Reply posted.");
+      setNotice(gt`Reply posted.`);
       refresh();
       return response;
     });
@@ -134,50 +154,55 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
     ...new Map(
       [...extra, ...(thread?.comments ?? [])].map((comment) => [comment.id, comment]),
     ).values(),
-  ].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  ].sort((left, right) => compareTimestamps(left.createdAt, right.createdAt));
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const pendingTop = useRef<number | null>(null);
+  const positionedComment = useRef<string | null>(null);
+  const location = parsePullRequestAnchor(params.navigationUrl);
+  const anchor =
+    location?.kind === "timeline"
+      ? resolvePullRequestReviewAnchor(location.anchor, [], [{ comments }])
+      : null;
   const canReply = permissions.canReply && Boolean(thread);
   const resolveLabel = thread?.isResolved
-    ? translator.message("mobile.ui.unresolve")
-    : translator.message("mobile.ui.resolve");
+    ? gt({ context: "review thread" })`Unresolve`
+    : gt({ context: "review thread" })`Resolve`;
   return (
     <PullRequestMarkdownRepository params={params} changeRequest={detail.data}>
-      <KeyboardAvoidingView automaticOffset behavior="height" className="flex-1 bg-screen">
-        <NativeStackScreenOptions
-          options={{
-            title: translator.message("mobile.ui.discussion"),
-            unstable_headerSubtitle: `#${params.number}`,
-          }}
+      <KeyboardAvoidingView
+        automaticOffset
+        behavior="height"
+        className="flex-1 bg-screen"
+        // Any touch, such as replying or loading replies, ends the wait to reposition the link.
+        onTouchStart={() => {
+          pendingTop.current = null;
+        }}
+      >
+        <AppBar
+          title={gt`Discussion`}
+          subtitle={`#${params.number}`}
+          onBack={() => navigation.goBack()}
+          actions={
+            permissions.canResolve && thread
+              ? [
+                  {
+                    accessibilityLabel: resolveLabel,
+                    icon: thread.isResolved ? "arrow.uturn.backward" : "checkmark",
+                    disabled: busy || activity.isPending,
+                    onPress: () => void toggleResolved(),
+                  },
+                ]
+              : []
+          }
         />
-        {Platform.OS === "android" ? (
-          <AndroidScreenHeader
-            title={translator.message("mobile.ui.discussion")}
-            subtitle={`#${params.number}`}
-            onBack={() => navigation.goBack()}
-            actions={
-              permissions.canResolve && thread
-                ? [
-                    {
-                      accessibilityLabel: resolveLabel,
-                      icon: thread.isResolved ? "arrow.uturn.backward" : "checkmark",
-                      disabled: busy || activity.isPending,
-                      onPress: () => void toggleResolved(),
-                    },
-                  ]
-                : []
-            }
-          />
-        ) : null}
-        {permissions.canResolve && thread ? (
-          <Toolbar placement="right">
-            <Toolbar.Button
-              label={resolveLabel}
-              disabled={busy || activity.isPending}
-              onPress={() => void toggleResolved()}
-            />
-          </Toolbar>
-        ) : null}
         <ScrollViewMarker style={{ flex: 1 }}>
           <ScrollView
+            ref={scrollRef}
+            onContentSizeChange={() => {
+              if (pendingTop.current === null) return;
+              scrollRef.current?.scrollTo({ y: pendingTop.current, animated: false });
+              pendingTop.current = null;
+            }}
             className="flex-1"
             contentInsetAdjustmentBehavior="automatic"
             keyboardShouldPersistTaps="handled"
@@ -189,35 +214,61 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
             {activity.isPending && !thread ? <AppActivityIndicator /> : null}
             {thread ? (
               <View className="gap-2 pb-4">
-                <Text selectable className="font-mono text-xs text-foreground-muted">
-                  {thread.path}
-                  {thread.line ? `:${thread.line}` : ""}
-                </Text>
+                {thread.path === null ? null : (
+                  <Text selectable className="font-mono text-xs text-foreground-muted">
+                    {thread.path}
+                    {thread.line ? `:${thread.line}` : ""}
+                  </Text>
+                )}
                 <Text className="text-xs text-foreground-muted">
                   {thread.isResolved
-                    ? translator.message("pullRequest.thread.resolved")
-                    : translator.message("projectIndexing.importResolution.unresolved")}
-                  {thread.isOutdated ? " · Outdated" : ""}
+                    ? gt({ context: "review thread state" })`Resolved`
+                    : gt({ context: "review thread state" })`Unresolved`}
+                  {thread.isOutdated
+                    ? ` · ${gt({ context: "review thread state" })`Outdated`}`
+                    : ""}
                 </Text>
-                <Button
-                  label={translator.message("mobile.ui.viewFileDiff")}
-                  onPress={() =>
-                    navigation.navigate("PullRequestFile", { ...params, path: thread.path })
-                  }
-                />
+                {filePath === null ? null : (
+                  <Button
+                    label={gt`View file diff`}
+                    onPress={() =>
+                      navigation.navigate("PullRequestFile", { ...params, path: filePath })
+                    }
+                  />
+                )}
               </View>
             ) : !activity.isPending ? (
-              <Text>{translator.message("mobile.ui.thisDiscussionIsNoLongerAvailable")}</Text>
+              <Text>
+                <T>This discussion is no longer available.</T>
+              </Text>
             ) : null}
             {comments.map((comment) => (
-              <View key={comment.id} className="gap-3 border-b border-border-subtle py-4">
+              <View
+                key={comment.id}
+                onLayout={(event) => {
+                  if (
+                    anchor === null ||
+                    !pullRequestAnchorMatchesUrl(anchor, comment.url) ||
+                    positionedComment.current === comment.id
+                  )
+                    return;
+                  positionedComment.current = comment.id;
+                  pendingTop.current = event.nativeEvent.layout.y;
+                  scrollRef.current?.scrollTo({ y: pendingTop.current, animated: false });
+                }}
+                className={
+                  anchor !== null && pullRequestAnchorMatchesUrl(anchor, comment.url)
+                    ? "-mx-3 gap-3 rounded-2xl border border-primary bg-primary/10 px-3 py-4"
+                    : "gap-3 border-b border-border-subtle py-4"
+                }
+              >
                 <View className="flex-row items-center gap-2">
                   <PullRequestAvatar actor={comment.author} size={28} />
                   <Text className="min-w-0 flex-1 text-sm font-t3-medium">
-                    {comment.author?.login ?? translator.message("mobile.ui.unknownAuthor")}
+                    {comment.author?.login ?? gt`Unknown author`}
                   </Text>
                   <Text className="text-2xs text-foreground-muted">
-                    {relativeTime(comment.createdAt)}
+                    {relativeTime(comment.createdAt, undefined, messages)}
                   </Text>
                 </View>
                 <PullRequestMarkdown markdown={comment.body} />
@@ -235,11 +286,7 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
             ))}
             {nextCursor ? (
               <Button
-                label={
-                  busy
-                    ? translator.message("common.loading")
-                    : translator.message("mobile.ui.loadMoreReplies")
-                }
+                label={busy ? gt`Loading…` : gt`Load more replies`}
                 disabled={busy}
                 onPress={() => void more()}
               />
@@ -253,17 +300,24 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
           </ScrollView>
         </ScrollViewMarker>
         {canReply ? (
-          <View className="absolute inset-x-4 bottom-0" style={{ paddingBottom: bottomInset }}>
+          <View
+            className="absolute inset-x-4 bottom-0 gap-2"
+            style={{ paddingBottom: bottomInset }}
+          >
+            <PullRequestCompletionSuggestions completions={completions} />
             <GlassSurface
               chrome="none"
               onLayout={(event) => setComposerHeight(event.nativeEvent.layout.height)}
               className="flex-row items-end gap-1 p-1"
             >
               <TextInput
-                accessibilityLabel={translator.message("mobile.ui.discussionReply")}
+                accessibilityLabel={gt`Discussion reply`}
+                selection={completions.selection}
+                onSelectionChange={completions.onSelectionChange}
+                onBlur={completions.onBlur}
                 multiline
                 maxLength={65536}
-                placeholder={translator.message("mobile.ui.reply")}
+                placeholder={gt`Reply…`}
                 placeholderTextColorClassName="accent-foreground-muted"
                 value={body}
                 onChangeText={setBody}
@@ -272,11 +326,7 @@ function Discussion({ params }: { params: PullRequestParams & { readonly discuss
               />
               <View>
                 <Button
-                  label={
-                    busy
-                      ? translator.message("mobile.ui.posting")
-                      : translator.message("chat.reply.action")
-                  }
+                  label={busy ? gt`Posting…` : gt({ context: "verb, button" })`Reply`}
                   tone="contrast"
                   disabled={busy || !body.trim()}
                   onPress={() => void post()}

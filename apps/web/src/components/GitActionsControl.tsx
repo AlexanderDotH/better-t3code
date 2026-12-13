@@ -1,19 +1,28 @@
-import { SourceControlProviderKind } from "@t3tools/contracts";
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
-import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
+import { msg, T, useGT, useMessages, Var, select } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
+import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { subscribeGitActionsControl, type GitCommitOutcome } from "./gitActionsControlBus";
 import { requestGitWorkbenchEntry } from "./git-workbench/gitWorkbenchEntryBus";
-import { useAtomValue } from "@effect/atom-react";
-import { type ScopedThreadRef } from "@t3tools/contracts";
+import { gitWorkbenchEnvironment } from "~/state/gitWorkbench";
+import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
+import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  SourceControlProviderKind,
+  type ProjectId,
+  type ScopedThreadRef,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
-  GitRunStackedActionInput,
-  GitActionProgressEvent,
-  GitRunStackedActionResult,
   GitStackedAction,
+  GitRunStackedActionInput,
   SourceControlCloneProtocol,
   SourceControlProviderDiscoveryItem,
   SourceControlPublishRepositoryResult,
@@ -22,15 +31,10 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import {
-  type MouseEvent,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { createPortal, flushSync } from "react-dom";
+import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { useDeadlinePassed } from "../hooks/useDeadline";
+import { useNowSecond } from "../hooks/useNowSecond";
+import { flushSync } from "react-dom";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -44,41 +48,32 @@ import {
   GlobeIcon,
 } from "lucide-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import {
-  AzureDevOpsIcon,
-  BitbucketIcon,
-  GitHubIcon,
-  GitLabIcon,
-  ForgejoIcon,
-} from "~/components/Icons";
 import { RadioGroup } from "~/components/ui/radio-group";
 import { Spinner } from "~/components/ui/spinner";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { cn } from "~/lib/utils";
 import {
-  buildGitActionProgressStages,
   buildMenuItems,
+  formatGitActionElapsed,
+  GIT_ACTION_SUCCESS_VISIBLE_MS,
+  hasUsableGitMenuContent,
+  type GitActionProgressPresentation,
   type GitActionIconName,
   type GitActionMenuItem,
   type GitQuickAction,
   type DefaultBranchConfirmableAction,
   requiresDefaultBranchConfirmation,
-  resolveDefaultBranchActionDialogCopy,
   resolveChangesTotals,
+  resolveDefaultBranchActionDialogCopy,
+  resolveFeatureBranchUnavailableReason,
+  resolveGitActionProgressPresentation,
+  resolveGitActionResultToastTiming,
   resolveLiveThreadBranchUpdate,
+  getMenuActionDisabledReason,
   resolveThreadBranchMetadataPatch,
   resolveQuickAction,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
-import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
-import {
-  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
-  THREAD_DETAILS_PANEL_ICON_CLASS,
-  THREAD_DETAILS_PANEL_LABEL_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
-  THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
-} from "./chat/threadDetailsPanelStyles";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
 import { Button } from "~/components/ui/button";
@@ -92,23 +87,14 @@ import {
   DialogPopup,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Group, GroupSeparator } from "~/components/ui/group";
 import { Input } from "~/components/ui/input";
-import {
-  Menu,
-  MenuItem,
-  MenuItemLabel,
-  MenuPopup,
-  MenuSub,
-  MenuSubTrigger,
-  MenuSubPopup,
-  MenuTrigger,
-} from "~/components/ui/menu";
+import { Menu, MenuItem, MenuItemLabel, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Textarea } from "~/components/ui/textarea";
-import { stackedThreadToast, toastManager, type ThreadToastData } from "~/components/ui/toast";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { useOpenInPreferredEditor } from "~/editorPreferences";
 import {
   useGitStackedAction,
@@ -116,48 +102,96 @@ import {
   useSourceControlPublishRepositoryAction,
   useVcsInitAction,
   useVcsPullAction,
-} from "~/state/sourceControlActions";
-import { useQuietThreadShell } from "~/state/entities";
+} from "../state/sourceControlActions";
+import { useQuietThreadProjection, useQuietThreadShell } from "~/state/entities";
+import { useProjectClone } from "~/state/projectClones";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useEnvironmentQuery } from "~/state/query";
+import { useFilesystemReadAccess } from "~/state/filesystem";
+import { reviewEnvironment } from "~/state/review";
+import {
+  branchChangesStatusRevision,
+  revisionedQuery,
+} from "@t3tools/client-runtime/state/revisionedQuery";
+import {
+  selectThreadBranchBaseRef,
+  useDiffPanelSessionStore,
+  useDiffPanelStore,
+} from "~/diffPanelStore";
+import { useClientSettings } from "~/hooks/useSettings";
 import { serverEnvironment } from "~/state/server";
 import { sourceControlEnvironment } from "~/state/sourceControl";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { vcsEnvironment } from "~/state/vcs";
-import { subscribeDocumentReturn } from "~/lib/documentActivity";
-import { gitWorkbenchEnvironment } from "~/state/gitWorkbench";
+import { vcsActionManager, vcsEnvironment, vcsStatusRevalidation } from "~/state/vcs";
 import { randomUUID } from "~/lib/utils";
-import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { joinDiffFilePath } from "~/diffFileActions";
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
-import { getSourceControlPresentation } from "~/sourceControlPresentation";
+import {
+  THREAD_DETAILS_PANEL_CHEVRON_CLASS,
+  THREAD_DETAILS_PANEL_ICON_CLASS,
+  THREAD_DETAILS_PANEL_LABEL_CLASS,
+  THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
+  THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS,
+} from "./chat/threadDetailsPanelStyles";
+import { getSourceControlPresentation, sourceControlIcon } from "~/sourceControlPresentation";
+import {
+  isSourceControlProviderOffered,
+  type OfferedSourceControlProviders,
+} from "@t3tools/client-runtime/operations/projects";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { formatDiffCount, formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
+import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
+import { RollingNumber } from "./RollingNumber";
 import { useOpenLink } from "~/browser/useOpenLink";
-import { useOpenPrLink } from "~/lib/openPullRequestLink";
-type TranslateMessage = InterfaceTranslator["message"];
-export interface GitActionsPanelHost {
-  readonly element: HTMLDivElement;
-  readonly threadRef: ScopedThreadRef;
-  readonly compact: boolean;
-  readonly showActions: boolean;
-  readonly showChanges: boolean;
+import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
+
+/** The folder a Git actions control acts on: a thread's own folder or a tracked repository. */
+export interface GitActionsTarget {
+  /** Tells the folder from the others shown beside it. */
+  readonly key: string;
+  readonly cwd: string;
+  readonly name: string;
 }
 
-interface GitActionsControlProps {
-  presentation?: "toolbar" | "menu" | "panel";
-  /** A null outlet hides controls while the workspace's command runner stays mounted. */
-  controlsHost?: HTMLElement | null;
-  gitCwd: string | null;
-  activeThreadRef: ScopedThreadRef | null;
-  draftId?: DraftId;
+/** Whoever records the folder's branch as its own: the thread whose folder this is. */
+export interface GitActionsBranchFollower {
+  /** Read when a new branch is about to be made, so a lost permission stops it. */
+  readonly canFollow: () => boolean;
+  readonly follow: (branch: string) => void;
+}
+
+interface GitActionsViewProps {
   compact?: boolean;
   showActions?: boolean;
   showChanges?: boolean;
-  onOpenChanges?: (() => void) | undefined;
-  /**
-   * Opens the thread's own change request beside it. Absent when the thread has no project to
-   * place it against, in which case it still opens in the browser.
-   */
-  onOpenPullRequest?: ((number: number) => void) | undefined;
+  onOpenChanges?: () => void;
+  workspaceMutationId?: string | null;
+  acceptWorkbenchRequests?: boolean;
 }
+
+interface GitActionsControlProps extends GitActionsViewProps {
+  target: GitActionsTarget | null;
+  /** Picks the environment and where toasts and links open. */
+  threadRef: ScopedThreadRef | null;
+  /** The work the actions belong to: its settings apply, and a created pull request links to it. */
+  owner?: { readonly threadId?: ThreadId; readonly projectId?: ProjectId };
+  /** Absent when no thread's branch follows this folder; a new branch then needs no thread. */
+  branchFollower?: GitActionsBranchFollower;
+  /** Hides the action and changes rows until there is something to commit, push, or review. */
+  quietUntilWork?: boolean;
+  /** The ref the Changes row compares against, when the viewer picked one. */
+  changesBaseRef?: string | null;
+}
+
+interface ThreadGitActionsControlProps extends GitActionsViewProps {
+  gitCwd: string | null;
+  name: string;
+  activeThreadRef: ScopedThreadRef | null;
+  draftId?: DraftId;
+}
+
 interface PendingDefaultBranchAction {
   action: DefaultBranchConfirmableAction;
   branchName: string;
@@ -165,39 +199,33 @@ interface PendingDefaultBranchAction {
   commitMessage?: string;
   onConfirmed?: () => void;
   filePaths?: string[];
-  commitSelection?: GitRunStackedActionInput["commitSelection"];
 }
-type PublishProviderKind = "github" | "gitlab" | "forgejo" | "bitbucket" | "azure-devops";
-type GitActionToastId = ReturnType<typeof toastManager.add>;
-interface ActiveGitActionProgress {
-  toastId: GitActionToastId;
-  toastData: ThreadToastData | undefined;
-  actionId: string;
-  title: string;
-  phaseStartedAtMs: number | null;
-  hookStartedAtMs: number | null;
-  hookName: string | null;
-  lastOutputLine: string | null;
-  currentPhaseLabel: string | null;
-}
+
 interface RunGitActionWithToastInput {
   action: GitStackedAction;
   commitMessage?: string;
   onConfirmed?: () => void;
   skipDefaultBranchPrompt?: boolean;
+  expectedBranch?: string;
   statusOverride?: VcsStatusResult | null;
   featureBranch?: boolean;
-  progressToastId?: GitActionToastId;
   filePaths?: string[];
-  commitSelection?: GitRunStackedActionInput["commitSelection"];
+  commitSelection?: NonNullable<GitRunStackedActionInput["commitSelection"]>;
 }
-const GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS = 250;
+
+interface InlineGitActionSuccess {
+  readonly title: string;
+  readonly description: string | null;
+  readonly expiresAtMs: number;
+}
+
+const inlineSuccessExpiresAt = () => Date.now() + GIT_ACTION_SUCCESS_VISIBLE_MS;
+
 type RefreshVcsStatus = (target: {
   readonly environmentId: ScopedThreadRef["environmentId"];
-  readonly input: {
-    readonly cwd: string;
-  };
+  readonly input: { readonly cwd: string; readonly omitResult?: boolean };
 }) => Promise<unknown>;
+
 function requestVcsStatusRefresh(
   refresh: RefreshVcsStatus,
   environmentId: ScopedThreadRef["environmentId"] | null,
@@ -206,192 +234,65 @@ function requestVcsStatusRefresh(
   if (environmentId === null || cwd === null) {
     return;
   }
-  void refresh({ environmentId, input: { cwd } });
+  void refresh({ environmentId, input: { cwd, omitResult: true } });
 }
 const RUNNING_SOURCE_CONTROL_ACTIONS = ["runStackedAction", "pull", "publishRepository"] as const;
-const PUBLISH_PROVIDER_OPTIONS = [
-  {
-    value: "forgejo",
-    label: "Forgejo / Gitea",
-    description: "Your signed-in server",
-    host: "your server",
-    pathPlaceholder: "owner/repo",
-    Icon: ForgejoIcon,
-  },
-  {
-    value: "github",
-    label: "GitHub",
-    description: "github.com",
-    host: "github.com",
-    pathPlaceholder: "owner/repo",
-    Icon: GitHubIcon,
-  },
-  {
-    value: "gitlab",
-    label: "GitLab",
-    description: "gitlab.com",
-    host: "gitlab.com",
-    pathPlaceholder: "group/project",
-    Icon: GitLabIcon,
-  },
-  {
-    value: "bitbucket",
-    label: "Bitbucket",
-    description: "bitbucket.org",
-    host: "bitbucket.org",
-    pathPlaceholder: "workspace/repository",
-    Icon: BitbucketIcon,
-  },
-  {
-    value: "azure-devops",
-    label: "Azure DevOps",
-    description: "dev.azure.com",
-    host: "dev.azure.com",
-    pathPlaceholder: "project/repository",
-    Icon: AzureDevOpsIcon,
-  },
-] as const satisfies ReadonlyArray<{
-  readonly value: PublishProviderKind;
-  readonly label: string;
-  readonly description: string;
-  readonly host: string;
-  readonly pathPlaceholder: string;
-  readonly Icon: typeof GitHubIcon;
-}>;
-function publishProviderOption(provider: PublishProviderKind) {
+
+const PUBLISH_PROVIDER_OPTIONS = sourceControlClients.definitions.map((definition) => ({
+  value: definition.kind,
+  label: definition.pickerLabel,
+  description: definition.publishDescription,
+  pathPlaceholder: definition.repositoryPathHint,
+  definition,
+  Icon: sourceControlIcon(definition),
+}));
+
+function publishProviderOption(provider: SourceControlProviderKind) {
   return (
     PUBLISH_PROVIDER_OPTIONS.find((option) => option.value === provider) ??
-    PUBLISH_PROVIDER_OPTIONS[0]
+    PUBLISH_PROVIDER_OPTIONS[0]!
   );
 }
-function isPublishProviderKind(provider: string): provider is PublishProviderKind {
-  return PUBLISH_PROVIDER_OPTIONS.some((option) => option.value === provider);
-}
+
 function getPublishProviderReadiness(
   input: {
-    provider: PublishProviderKind;
+    provider: SourceControlProviderKind;
     sourceControlProviders: ReadonlyArray<SourceControlProviderDiscoveryItem>;
   },
-  translate: TranslateMessage,
-): {
-  readonly ready: boolean;
-  readonly hint: string | null;
-} {
+  resolve: MessageResolver = m,
+): { readonly ready: boolean; readonly hint: string | null } {
   const discovered = input.sourceControlProviders.find(
     (provider) => provider.kind === input.provider,
   );
   if (!discovered) {
     return {
       ready: false,
-      hint: translate("git.actions.providerStatusUnavailable"),
+      hint: resolve(
+        msg("Provider status unavailable. Open Settings -> Source control & issues and rescan."),
+      ),
     };
   }
   if (discovered.status !== "available") {
-    return { ready: false, hint: discovered.installHint };
+    return { ready: false, hint: sourceControlInstallHintText(discovered.installHint, resolve) };
   }
   if (discovered.auth.status === "unauthenticated") {
     return {
       ready: false,
       hint:
         Option.getOrNull(discovered.auth.detail) ??
-        translate("git.actions.providerUnauthenticated", { provider: discovered.label }),
+        resolve(
+          msg`${{ provider: discovered.label }} is not authenticated. Open Settings -> Source control & issues for setup guidance.`,
+        ),
     };
   }
   return { ready: true, hint: null };
 }
-function formatElapsedDescription(
-  startedAtMs: number | null,
-  translate: TranslateMessage,
-): string | undefined {
-  if (startedAtMs === null) {
-    return undefined;
-  }
-  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
-  if (elapsedSeconds < 60) {
-    return translate("git.actions.elapsedSeconds", { seconds: elapsedSeconds });
-  }
-  const minutes = Math.floor(elapsedSeconds / 60);
-  const seconds = elapsedSeconds % 60;
-  return translate("git.actions.elapsedMinutes", { minutes, seconds });
-}
-function resolveProgressDescription(
-  progress: ActiveGitActionProgress,
-  translate: TranslateMessage,
-): string | undefined {
-  if (progress.lastOutputLine) {
-    return progress.lastOutputLine;
-  }
-  return formatElapsedDescription(progress.hookStartedAtMs ?? progress.phaseStartedAtMs, translate);
-}
-function getMenuActionDisabledReason({
-  item,
-  gitStatus,
-  isBusy,
-  hasPrimaryRemote,
-  translate,
-}: {
-  item: GitActionMenuItem;
-  gitStatus: VcsStatusResult | null;
-  isBusy: boolean;
-  hasPrimaryRemote: boolean;
-  translate: TranslateMessage;
-}): string | null {
-  if (!item.disabled) return null;
-  if (isBusy) return translate("git.actions.inProgress");
-  if (!gitStatus) return translate("git.actions.statusUnavailable");
-  const hasBranch = gitStatus.refName !== null;
-  const hasChanges = gitStatus.hasWorkingTreeChanges;
-  const hasOpenPr = gitStatus.pr?.state === "open";
-  const isAhead = gitStatus.aheadCount > 0;
-  const isBehind = gitStatus.behindCount > 0;
-  const terminology = getSourceControlPresentation(gitStatus.sourceControlProvider).terminology;
-  if (item.id === "commit") {
-    if (!hasChanges) {
-      return translate("git.actions.worktreeClean");
-    }
-    return translate("git.actions.commitUnavailable");
-  }
-  if (item.id === "push") {
-    if (!hasBranch) {
-      return translate("git.actions.detachedPush");
-    }
-    if (hasChanges) {
-      return translate("git.actions.commitBeforePush");
-    }
-    if (isBehind) {
-      return translate("git.actions.behindBeforePush");
-    }
-    if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
-      return translate("git.actions.addOriginPush");
-    }
-    if (!isAhead) {
-      return translate("git.actions.noCommitsPush");
-    }
-    return translate("git.actions.pushUnavailable");
-  }
-  if (hasOpenPr) {
-    return translate("git.actions.viewUnavailable", { changeRequest: terminology.singular });
-  }
-  if (!hasBranch) {
-    return translate("git.actions.detachedCreate", { changeRequest: terminology.singular });
-  }
-  if (hasChanges) {
-    return translate("git.actions.commitBeforeCreate", { changeRequest: terminology.singular });
-  }
-  if (!gitStatus.hasUpstream && !hasPrimaryRemote) {
-    return translate("git.actions.addOriginCreate", { changeRequest: terminology.singular });
-  }
-  if (!isAhead) {
-    return translate("git.actions.noCommitsCreate", { changeRequest: terminology.singular });
-  }
-  if (isBehind) {
-    return translate("git.actions.behindCreate", { changeRequest: terminology.singular });
-  }
-  return translate("git.actions.createUnavailable", { changeRequest: terminology.singular });
-}
-const COMMIT_DIALOG_TITLE = "Commit changes";
-const COMMIT_DIALOG_DESCRIPTION =
-  "Review and confirm your commit. Leave the message blank to auto-generate one.";
+
+const COMMIT_DIALOG_TITLE = msg("Commit changes");
+const COMMIT_DIALOG_DESCRIPTION = msg(
+  "Review and confirm your commit. Leave the message blank to auto-generate one.",
+);
+
 function GitActionItemIcon({
   icon,
   SourceControlIcon,
@@ -403,6 +304,7 @@ function GitActionItemIcon({
   if (icon === "push") return <CloudUploadIcon />;
   return <SourceControlIcon />;
 }
+
 function GitQuickActionIcon({
   quickAction,
   SourceControlIcon,
@@ -412,7 +314,7 @@ function GitQuickActionIcon({
   className?: string;
   SourceControlIcon: ReturnType<typeof getSourceControlPresentation>["Icon"];
 }) {
-  if (quickAction.kind === "open_pr") return <SourceControlIcon className={className} />;
+  const messages = useMessages();
   if (quickAction.kind === "open_publish") return <CloudUploadIcon className={className} />;
   if (quickAction.kind === "run_pull") return <CloudDownloadIcon className={className} />;
   if (quickAction.kind === "run_action") {
@@ -422,20 +324,148 @@ function GitQuickActionIcon({
     }
     return <SourceControlIcon className={className} />;
   }
-  if (quickAction.label === "Commit") return <GitCommitIcon className={className} />;
-  if (quickAction.label === "Push") return <CloudUploadIcon className={className} />;
+  // show_hint carries no action, so match the label resolveQuickAction gave it.
+  if (quickAction.label === messages(msg({ context: "verb, git action" })`Commit`)) {
+    return <GitCommitIcon className={className} />;
+  }
+  if (quickAction.label === messages(msg({ context: "verb, git action" })`Push`)) {
+    return <CloudUploadIcon className={className} />;
+  }
   return <InfoIcon className={className} />;
 }
+
+function GitActionElapsedTime({
+  startedAtMs,
+  className,
+}: {
+  startedAtMs: number | null;
+  className?: string;
+}) {
+  return startedAtMs === null ? null : (
+    <RunningGitActionElapsedTime startedAtMs={startedAtMs} className={className} />
+  );
+}
+
+function RunningGitActionElapsedTime({
+  startedAtMs,
+  className,
+}: {
+  startedAtMs: number;
+  className: string | undefined;
+}) {
+  const messages = useMessages();
+  const nowMs = useNowSecond();
+  const elapsed = formatGitActionElapsed(startedAtMs, nowMs, messages);
+  if (!elapsed) {
+    return null;
+  }
+
+  return (
+    <p aria-live="off" className={className}>
+      {elapsed}
+    </p>
+  );
+}
+
+function GitActionProgressButtonContent({
+  progress,
+  id,
+}: {
+  progress: GitActionProgressPresentation;
+  id: string;
+}) {
+  const hasOutput = progress.output !== null;
+
+  return (
+    <div
+      id={id}
+      aria-atomic="false"
+      aria-live="polite"
+      className={cn(
+        "grid min-w-0 flex-1 items-center",
+        "grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] gap-x-3",
+      )}
+      role="status"
+    >
+      <Spinner aria-hidden="true" className="row-start-1 -mx-0.5 shrink-0" />
+      <p className={cn("row-start-1 min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+        {progress.status}
+      </p>
+      <GitActionElapsedTime
+        startedAtMs={progress.startedAtMs}
+        className="col-start-3 row-start-1 text-2xs font-normal tabular-nums text-muted-foreground"
+      />
+      <div
+        className={cn(
+          "col-start-2 grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          hasOutput ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <SharedTooltipTrigger
+            render={
+              <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
+            }
+            label={progress.output}
+            side="bottom"
+            className="max-w-96 break-words"
+          >
+            {progress.output}
+          </SharedTooltipTrigger>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSuccess }) {
+  const hasDescription = success.description !== null;
+
+  return (
+    <div
+      aria-live="polite"
+      className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1.125rem] items-center gap-x-3"
+      role="status"
+    >
+      <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
+      <p className={cn("min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+        {success.title}
+      </p>
+      <div
+        className={cn(
+          "col-start-2 grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+          hasDescription ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <SharedTooltipTrigger
+            render={
+              <p className="truncate pt-0.5 text-left text-2xs font-normal text-muted-foreground" />
+            }
+            label={success.description}
+            side="bottom"
+            className="max-w-96 break-words"
+          >
+            {success.description}
+          </SharedTooltipTrigger>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface PublishRepositoryDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly environmentId: ScopedThreadRef["environmentId"] | null;
-  /** Thread the dialog was opened from, so the new repository can open beside it. */
   readonly threadRef: ScopedThreadRef | null;
   readonly gitCwd: string;
+  readonly offeredProviders: OfferedSourceControlProviders | undefined;
 }
+
 function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
-  const translate = useInterfaceTranslator().message;
+  const gt = useGT();
+  const messages = useMessages();
   const openLink = useOpenLink(props.threadRef);
   const navigate = useNavigate();
   const sourceControlDiscovery = useEnvironmentQuery(
@@ -447,13 +477,15 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
         }),
   );
   const [selectedPublishProvider, setSelectedPublishProvider] =
-    useState<PublishProviderKind | null>(null);
+    useState<SourceControlProviderKind | null>(null);
   const [publishRepositoryOverride, setPublishRepositoryOverride] = useState<string | null>(null);
   const [publishVisibility, setPublishVisibility] =
     useState<SourceControlRepositoryVisibility>("private");
   const [publishRemoteName, setPublishRemoteName] = useState("origin");
   const [publishProtocol, setPublishProtocol] = useState<SourceControlCloneProtocol>("ssh");
   const [publishWizardStep, setPublishWizardStep] = useState(0);
+  const repositoryInputRef = useRef<HTMLInputElement>(null);
+  const openingRef = useRef(0);
   const [publishAdvancedOpen, setPublishAdvancedOpen] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<SourceControlPublishRepositoryResult | null>(
@@ -464,124 +496,123 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     cwd: props.gitCwd,
   };
   const publishRepositoryAction = useSourceControlPublishRepositoryAction(sourceControlScope);
-  const publishAccountByProvider = (() => {
-    const accounts: Record<PublishProviderKind, string | null> = {
-      github: null,
-      gitlab: null,
-      forgejo: null,
-      bitbucket: null,
-      "azure-devops": null,
-    };
-    for (const provider of sourceControlDiscovery.data?.sourceControlProviders ?? []) {
-      if (isPublishProviderKind(provider.kind)) {
-        accounts[provider.kind as PublishProviderKind] = Option.getOrNull(provider.auth.account);
-      }
-    }
-    return accounts;
-  })();
-  const publishProviderReadiness = (() => {
-    const sourceControlProviders = sourceControlDiscovery.data?.sourceControlProviders ?? [];
-    return Object.fromEntries(
-      PUBLISH_PROVIDER_OPTIONS.map((option) => [
-        option.value,
-        getPublishProviderReadiness(
-          {
-            provider: option.value,
-            sourceControlProviders,
-          },
-          translate,
-        ),
-      ]),
-    ) as Record<
-      PublishProviderKind,
-      {
-        readonly ready: boolean;
-        readonly hint: string | null;
-      }
-    >;
-  })();
-  const hasReadyPublishProvider = PUBLISH_PROVIDER_OPTIONS.some(
-    (option) => publishProviderReadiness[option.value].ready,
+  const publishAccountByProvider = new Map<string, string | null>();
+  for (const provider of sourceControlDiscovery.data?.sourceControlProviders ?? []) {
+    publishAccountByProvider.set(provider.kind, Option.getOrNull(provider.auth.account));
+  }
+  const publishSourceControlProviders = sourceControlDiscovery.data?.sourceControlProviders ?? [];
+  const publishReadinessByProvider = new Map(
+    PUBLISH_PROVIDER_OPTIONS.map((option) => [
+      option.value,
+      getPublishProviderReadiness(
+        {
+          provider: option.value,
+          sourceControlProviders: publishSourceControlProviders,
+        },
+        messages,
+      ),
+    ]),
   );
-  const sortedPublishProviderOptions = PUBLISH_PROVIDER_OPTIONS.toSorted((left, right) => {
-    const leftReady = publishProviderReadiness[left.value].ready;
-    const rightReady = publishProviderReadiness[right.value].ready;
+  const publishProviderReadiness = (provider: SourceControlProviderKind) =>
+    publishReadinessByProvider.get(provider) ?? { ready: false, hint: null };
+  const offeredPublishProviderOptions = PUBLISH_PROVIDER_OPTIONS.filter((option) =>
+    isSourceControlProviderOffered(props.offeredProviders, option.value),
+  );
+  const hasReadyPublishProvider = offeredPublishProviderOptions.some(
+    (option) => publishProviderReadiness(option.value).ready,
+  );
+  const sortedPublishProviderOptions = offeredPublishProviderOptions.toSorted((left, right) => {
+    const leftReady = publishProviderReadiness(left.value).ready;
+    const rightReady = publishProviderReadiness(right.value).ready;
     if (leftReady !== rightReady) {
       return leftReady ? -1 : 1;
     }
     return left.label.localeCompare(right.label);
   });
   const firstReadyPublishProvider = sortedPublishProviderOptions.find(
-    (option) => publishProviderReadiness[option.value].ready,
+    (option) => publishProviderReadiness(option.value).ready,
   )?.value;
-  const publishProvider =
-    selectedPublishProvider !== null && publishProviderReadiness[selectedPublishProvider].ready
+  // The dialog stays mounted, so a host turned off after it was picked must not stay selected.
+  const offeredSelection =
+    selectedPublishProvider !== null &&
+    isSourceControlProviderOffered(props.offeredProviders, selectedPublishProvider)
       ? selectedPublishProvider
-      : (firstReadyPublishProvider ?? selectedPublishProvider ?? "github");
-  const selectedPublishProviderReadiness = publishProviderReadiness[publishProvider];
-  const publishRepositoryPrefill = publishAccountByProvider[publishProvider]
-    ? `${publishAccountByProvider[publishProvider]}/`
-    : "";
+      : null;
+  const publishProvider =
+    offeredSelection !== null && publishProviderReadiness(offeredSelection).ready
+      ? offeredSelection
+      : (firstReadyPublishProvider ?? offeredSelection ?? sourceControlClients.get(undefined).kind);
+  const selectedPublishProviderReadiness = publishProviderReadiness(publishProvider);
+  const publishAccount = publishAccountByProvider.get(publishProvider) ?? null;
+  const publishRepositoryPrefill = publishAccount ? `${publishAccount}/` : "";
   const publishRepository = publishRepositoryOverride ?? publishRepositoryPrefill;
   const currentPublishProvider = publishProviderOption(publishProvider);
-  const publishHost =
-    publishProvider === "forgejo"
-      ? (Option.getOrNull(
-          sourceControlDiscovery.data?.sourceControlProviders.find(
-            (provider) => provider.kind === "forgejo",
-          )?.auth.host ?? Option.none(),
-        ) ?? currentPublishProvider.host)
-      : currentPublishProvider.host;
+  const publishHost = currentPublishProvider.definition.publishHost(
+    Option.getOrNull(
+      sourceControlDiscovery.data?.sourceControlProviders.find(
+        (provider) => provider.kind === publishProvider,
+      )?.auth.host ?? Option.none(),
+    ),
+  );
   const publishPathPlaceholder = currentPublishProvider.pathPlaceholder;
   const publishProviderLabel = currentPublishProvider.label;
-  const publishWizardSteps = [
-    translate("git.actions.provider"),
-    translate("git.workbench.repositoryFallback"),
-    translate("pullRequest.detail.tab.summary"),
-  ] as const;
+  const publishedProvider = publishResult
+    ? publishProviderOption(publishResult.repository.provider)
+    : null;
+  const publishWizardSteps = [gt`Provider`, gt`Repository`, gt`Summary`] as const;
   const publishWizardStepSummaries = [
-    publishProviderLabel,
+    publishedProvider?.label ?? publishProviderLabel,
     publishResult?.repository.nameWithOwner ?? null,
     null,
   ] as const;
-  const canSubmitPublishRepository = (() => {
-    if (!selectedPublishProviderReadiness.ready) return false;
-    if (publishRepositoryAction.isPending || !publishRepositoryAction.isAllowed) return false;
-    const repositoryParts = publishRepository.trim().split("/");
-    const owner = repositoryParts[0]?.trim() ?? "";
-    const rest = repositoryParts.slice(1);
-    const name = rest.join("/").trim();
-    return owner.length > 0 && name.length > 0;
-  })();
+
+  const publishRepositoryParts = publishRepository.trim().split("/");
+  const publishRepositoryOwner = publishRepositoryParts[0]?.trim() ?? "";
+  const publishRepositoryName = publishRepositoryParts.slice(1).join("/").trim();
+  const canSubmitPublishRepository =
+    publishRepositoryAction.isAllowed &&
+    hasReadyPublishProvider &&
+    selectedPublishProviderReadiness.ready &&
+    !publishRepositoryAction.isPending &&
+    publishRepositoryOwner.length > 0 &&
+    publishRepositoryName.length > 0;
+
   const submitPublishRepository = () => {
     if (!canSubmitPublishRepository) {
       return;
     }
+
     setPublishError(null);
+    const opening = openingRef.current;
+
     void (async () => {
       const result = await publishRepositoryAction.run({
-        provider: SourceControlProviderKind.make(publishProvider),
+        provider: publishProvider,
         repository: publishRepository.trim(),
         visibility: publishVisibility,
         remoteName: publishRemoteName.trim() || "origin",
         protocol: publishProtocol,
       });
+      // A dismissed attempt must not leak its outcome into the next opening.
+      if (opening !== openingRef.current) return;
+
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
-          setPublishError(
-            error instanceof Error ? error.message : translate("git.common.errorOccurred"),
-          );
+          setPublishError(thrownErrorMessage(error, m) ?? gt`An error occurred.`);
         }
         return;
       }
+
       flushSync(() => {
         setPublishResult(result.value);
         setPublishWizardStep(2);
       });
     })();
   };
+
   const resetState = () => {
+    openingRef.current += 1;
     setPublishRemoteName("origin");
     setPublishRepositoryOverride(null);
     setPublishWizardStep(0);
@@ -589,22 +620,25 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     setPublishError(null);
     setPublishResult(null);
   };
+
   const handleOpenChange = (open: boolean) => {
     props.onOpenChange(open);
     if (!open) {
       resetState();
     }
   };
+
   const openSourceControlSettings = () => {
     handleOpenChange(false);
     void navigate({ to: "/settings/source-control" });
   };
+
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
       <WizardPopup>
         <WizardHeader
-          title={translate("git.actions.publish")}
-          description="Pick where to host it, then point us at a repo to push to."
+          title={gt`Publish repository`}
+          description={gt`Pick where to host it, then point us at a repo to push to.`}
         >
           <WizardSteps
             steps={publishWizardSteps}
@@ -620,22 +654,22 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
           />
         </WizardHeader>
 
-        <WizardPanel>
+        <WizardPanel step={publishWizardStep}>
           <div className={cn("space-y-2", publishWizardStep !== 0 && "hidden")}>
             <span id="publish-provider-cards-label" className="text-xs font-medium text-foreground">
-              {translate("git.actions.provider")}
+              <T>Provider</T>
             </span>
             <RadioGroup
               value={publishProvider}
               onValueChange={(value) => {
-                setSelectedPublishProvider(value as PublishProviderKind);
+                setSelectedPublishProvider(value as SourceControlProviderKind);
                 setPublishRepositoryOverride(null);
               }}
               aria-labelledby="publish-provider-cards-label"
               className="grid grid-cols-2"
             >
               {sortedPublishProviderOptions.map((option) => {
-                const readiness = publishProviderReadiness[option.value];
+                const readiness = publishProviderReadiness(option.value);
                 const isSelected = publishProvider === option.value && readiness.ready;
                 if (!readiness.ready) {
                   return (
@@ -647,30 +681,30 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                       <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                         {option.label}
                       </span>
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="warning-outline"
-                              size="micro"
-                              onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                openSourceControlSettings();
-                              }}
-                            >
-                              Setup Required
-                            </Button>
-                          }
-                        />
-                        <TooltipPopup side="top" align="end">
-                          {readiness.hint ??
-                            "Open Settings -> Source Control to configure this provider."}
-                        </TooltipPopup>
-                      </Tooltip>
+                      <SharedTooltipTrigger
+                        render={
+                          <Button
+                            variant="warning-outline"
+                            size="micro"
+                            onClick={(event) => {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              openSourceControlSettings();
+                            }}
+                          >
+                            <T>Setup Required</T>
+                          </Button>
+                        }
+                        label={
+                          readiness.hint ??
+                          gt`Open Settings -> Source control & issues to configure this provider.`
+                        }
+                        align="end"
+                      />
                     </div>
                   );
                 }
+
                 return (
                   <RadioPrimitive.Root
                     key={option.value}
@@ -679,7 +713,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                       "relative flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-3 text-left outline-none transition-[background-color,border-color,box-shadow]",
                       "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                       isSelected
-                        ? "border-primary bg-background shadow-sm ring-2 ring-primary/35 dark:border-transparent dark:bg-primary/10 dark:shadow-none dark:ring-1 dark:ring-primary/30"
+                        ? "border-primary bg-background shadow-sm ring-2 ring-inset ring-primary/35 dark:border-transparent dark:bg-primary/10 dark:shadow-none dark:ring-1 dark:ring-primary/30"
                         : "border-border bg-background hover:border-foreground/20 hover:bg-muted/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-accent",
                     )}
                   >
@@ -699,14 +733,15 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 htmlFor="publish-repository-path"
                 className="text-xs font-medium text-foreground"
               >
-                {translate("git.workbench.repositoryFallback")}
+                <T>Repository</T>
               </label>
-              <div className="flex items-stretch overflow-hidden rounded-md border border-input bg-background focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-ring">
+              <div className="flex items-stretch overflow-hidden rounded-md border border-input bg-background focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ring">
                 <span className="flex shrink-0 items-center gap-1.5 border-r border-input bg-muted/50 px-2.5 font-mono text-xs text-muted-foreground">
                   <currentPublishProvider.Icon className="size-3.5" />
                   {publishHost}/
                 </span>
                 <input
+                  ref={repositoryInputRef}
                   id="publish-repository-path"
                   name="publish-repository-path"
                   value={publishRepository}
@@ -714,10 +749,14 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                     setPublishRepositoryOverride(event.target.value);
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      submitPublishRepository();
+                    if (event.key !== "Enter") {
+                      return;
                     }
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                      return;
+                    }
+                    event.preventDefault();
+                    submitPublishRepository();
                   }}
                   placeholder={publishPathPlaceholder}
                   disabled={publishRepositoryAction.isPending}
@@ -731,7 +770,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 id="publish-visibility-cards-label"
                 className="text-xs font-medium text-foreground"
               >
-                {translate("git.actions.visibility")}
+                <T>Visibility</T>
               </span>
               <RadioGroup
                 value={publishVisibility}
@@ -745,14 +784,14 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 {[
                   {
                     value: "private" as const,
-                    label: translate("git.actions.private"),
-                    description: translate("git.actions.privateDescription"),
+                    label: gt`Private`,
+                    description: gt`Only invited people`,
                     Icon: LockIcon,
                   },
                   {
                     value: "public" as const,
-                    label: translate("git.actions.public"),
-                    description: translate("git.actions.publicDescription"),
+                    label: gt`Public`,
+                    description: gt`Anyone on the web`,
                     Icon: GlobeIcon,
                   },
                 ].map((option) => {
@@ -765,7 +804,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                         "relative flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-left outline-none transition-[background-color,border-color,box-shadow]",
                         "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                         isSelected
-                          ? "border-primary bg-background shadow-sm ring-2 ring-primary/35 dark:border-transparent dark:bg-primary/10 dark:shadow-none dark:ring-1 dark:ring-primary/30"
+                          ? "border-primary bg-background shadow-sm ring-2 ring-inset ring-primary/35 dark:border-transparent dark:bg-primary/10 dark:shadow-none dark:ring-1 dark:ring-primary/30"
                           : "border-border bg-background hover:border-foreground/20 hover:bg-muted/50 dark:border-transparent dark:bg-white/[0.035] dark:hover:bg-accent",
                       )}
                     >
@@ -797,13 +836,13 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                     publishAdvancedOpen ? "" : "-rotate-90",
                   )}
                 />
-                {translate("git.actions.advanced")}
+                <T context="publish dialog section of advanced options">Advanced</T>
               </button>
               {publishAdvancedOpen ? (
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <label className="space-y-1.5" htmlFor="publish-remote-name">
                     <span className="text-xs font-medium text-foreground">
-                      {translate("git.branches.remote")}
+                      <T context="git remote name">Remote</T>
                     </span>
                     <Input
                       id="publish-remote-name"
@@ -818,7 +857,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                       id="publish-protocol-label"
                       className="text-xs font-medium text-foreground"
                     >
-                      {translate("git.actions.protocol")}
+                      <T>Protocol</T>
                     </span>
                     <ToggleGroup
                       value={[publishProtocol]}
@@ -846,7 +885,9 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 className="flex items-center gap-2 rounded-md border border-input bg-muted/40 px-3 py-2 text-xs text-muted-foreground dark:border-transparent dark:bg-white/[0.035]"
               >
                 <Spinner size="sm" aria-hidden />
-                Publishing repository to {publishProviderLabel}...
+                <T>
+                  Publishing repository to <Var>{publishProviderLabel}</Var>...
+                </T>
               </div>
             ) : null}
             {publishError && !publishRepositoryAction.isPending ? (
@@ -854,14 +895,16 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                 role="alert"
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
               >
-                <p className="font-medium">{translate("git.actions.publishFailed")}</p>
+                <p className="font-medium">
+                  <T>Publish failed</T>
+                </p>
                 <p className="mt-0.5 text-destructive/90">{publishError}</p>
               </div>
             ) : null}
           </div>
 
           <div className={cn("space-y-4", publishWizardStep !== 2 && "hidden")}>
-            {publishResult ? (
+            {publishResult && publishedProvider ? (
               <>
                 <div className="flex flex-col items-center gap-2 py-1 text-center">
                   <span className="grid size-8 place-items-center rounded-full bg-success/15 text-success">
@@ -869,20 +912,17 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   </span>
                   <h3 className="text-sm font-semibold text-foreground">
                     {publishResult.status === "pushed"
-                      ? translate("git.actions.repositoryPublished")
-                      : translate("git.actions.repositoryCreated")}
+                      ? gt`Repository published`
+                      : gt`Repository created`}
                   </h3>
                   <p className="max-w-xs text-pretty text-xs text-muted-foreground">
                     {publishResult.status === "pushed"
-                      ? translate("git.actions.branchLive", {
-                          branch: publishResult.branch,
-                          provider: publishProviderLabel,
-                        })
-                      : translate("git.actions.remoteReady", { remote: publishResult.remoteName })}
+                      ? gt`${{ branch: publishResult.branch }} is now live on ${{ provider: publishedProvider.label }}.`
+                      : gt`Remote "${{ remote: publishResult.remoteName }}" is set up. Make a commit and push it to share your code.`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 rounded-lg border border-input bg-muted/40 px-3 py-2 dark:border-transparent dark:bg-white/[0.035]">
-                  <currentPublishProvider.Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <publishedProvider.Icon className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
                     {publishResult.repository.nameWithOwner}
                   </span>
@@ -895,12 +935,14 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                     void openLink(publishResult.repository.url).catch(() => undefined);
                   }}
                 >
-                  Open on {publishProviderLabel}
+                  <T>
+                    Open on <Var>{publishedProvider.label}</Var>
+                  </T>
                 </Button>
               </>
             ) : (
               <div className="rounded-md border border-input bg-background px-3 py-2 text-xs text-muted-foreground dark:border-transparent dark:bg-white/[0.035]">
-                {translate("git.actions.resultUnavailable")}
+                <T>Publish result unavailable.</T>
               </div>
             )}
           </div>
@@ -908,7 +950,9 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
 
         <WizardFooter>
           {publishWizardStep === 2 ? (
-            <Button onClick={() => handleOpenChange(false)}>{translate("git.common.done")}</Button>
+            <Button onClick={() => handleOpenChange(false)}>
+              <T context="button, closes the finished publish dialog">Done</T>
+            </Button>
           ) : (
             <>
               <Button
@@ -922,26 +966,27 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
                   setPublishWizardStep((step) => Math.max(0, step - 1));
                 }}
               >
-                {publishWizardStep === 0
-                  ? translate("git.common.cancel")
-                  : translate("git.actions.back")}
+                {publishWizardStep === 0 ? <T>Cancel</T> : <T>Back</T>}
               </Button>
               {publishWizardStep < 1 ? (
                 <Button
                   disabled={!hasReadyPublishProvider || !selectedPublishProviderReadiness.ready}
-                  onClick={() => setPublishWizardStep((step) => Math.min(1, step + 1))}
+                  onClick={() => {
+                    flushSync(() => setPublishWizardStep((step) => Math.min(1, step + 1)));
+                    repositoryInputRef.current?.focus();
+                  }}
                 >
-                  {translate("git.actions.next")}
+                  <T>Next</T>
                 </Button>
               ) : (
                 <Button disabled={!canSubmitPublishRepository} onClick={submitPublishRepository}>
                   {publishRepositoryAction.isPending ? (
                     <>
                       <Spinner size="sm" aria-hidden />
-                      Publishing...
+                      <T>Publishing...</T>
                     </>
                   ) : (
-                    translate("git.actions.publishAction")
+                    <T context="verb">Publish</T>
                   )}
                 </Button>
               )}
@@ -952,112 +997,65 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
     </Dialog>
   );
 }
-export default function GitActionsControl({
-  presentation = "toolbar",
-  controlsHost,
-  gitCwd,
-  activeThreadRef,
-  draftId,
+
+// Local state belongs to one checkout; a new key drops it when the target changes.
+export const GitActionsControl = memo(function GitActionsControl(props: GitActionsControlProps) {
+  const checkoutKey = JSON.stringify([
+    props.threadRef?.environmentId ?? null,
+    props.target?.key ?? null,
+    props.target?.cwd ?? null,
+  ]);
+  return <CheckoutGitActionsControl key={checkoutKey} {...props} />;
+});
+
+function CheckoutGitActionsControl({
+  target,
+  threadRef: activeThreadRef,
+  owner,
+  branchFollower,
+  quietUntilWork = false,
+  changesBaseRef = null,
   compact = false,
   showActions = true,
   showChanges = true,
   onOpenChanges,
-  onOpenPullRequest,
+  workspaceMutationId = null,
+  acceptWorkbenchRequests = false,
 }: GitActionsControlProps) {
-  const translate = useInterfaceTranslator().message;
+  const gt = useGT();
+  const messages = useMessages();
+  const progressLabelId = useId();
+  const gitCwd = target?.cwd ?? null;
   const panelAnchorRef = useRef<HTMLDivElement | null>(null);
-  const updateThreadMetadata = useAtomCommand(
-    threadEnvironment.updateMetadata,
-    "thread branch metadata update",
-  );
   const activeEnvironmentId = activeThreadRef?.environmentId ?? null;
+  const canWriteSourceControl = useEnvironmentScope(
+    activeEnvironmentId,
+    AuthSourceControlWriteScope,
+  );
+  const canOperateThread = useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
   const serverConfig = useAtomValue(serverEnvironment.configValueAtom(activeEnvironmentId));
-  const supportsStandardIndexCommit =
-    serverConfig?.environment.capabilities.gitWorkbenchVersion !== undefined;
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeEnvironmentId,
     serverConfig?.availableEditors ?? [],
   );
   const threadToastData = activeThreadRef ? { threadRef: activeThreadRef } : undefined;
-  const openPrLink = useOpenPrLink(activeThreadRef ?? undefined);
-  const openLink = useOpenLink(activeThreadRef);
-  const activeDraftThread = useComposerDraftStore((store) =>
-    draftId
-      ? store.getDraftSession(draftId)
-      : activeThreadRef
-        ? store.getDraftThreadByRef(activeThreadRef)
-        : null,
-  );
-  const activeServerThread = useQuietThreadShell(activeThreadRef);
-  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
+  const [featureCommitSelection, setFeatureCommitSelection] = useState<{
+    readonly createdBranch: string | null;
+  } | null>(null);
   const [isEditingFiles, setIsEditingFiles] = useState(false);
   const [isPublishDialogOpen, setIsPublishDialogOpen] = useState(false);
+  const [inlineSuccess, setInlineSuccess] = useState<InlineGitActionSuccess | null>(null);
   const [pendingDefaultBranchAction, setPendingDefaultBranchAction] =
     useState<PendingDefaultBranchAction | null>(null);
-  const activeGitActionProgressRef = useRef<ActiveGitActionProgress | null>(null);
   const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
-  const commitRequestsRef = useRef(new Set<string>());
-  const actionContext = JSON.stringify([activeEnvironmentId, gitCwd, activeThreadRef?.threadId]);
-  const latestActionContextRef = useRef<string | null>(actionContext);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- invalidates pending git callbacks when their thread or checkout unmounts
-  useLayoutEffect(() => {
-    latestActionContextRef.current = actionContext;
-    return () => {
-      latestActionContextRef.current = null;
-    };
-  }, [actionContext]);
-  const updateActiveProgressToast = () => {
-    const progress = activeGitActionProgressRef.current;
-    if (!progress) {
-      return;
-    }
-    toastManager.update(progress.toastId, {
-      type: "loading",
-      title: progress.title,
-      description: resolveProgressDescription(progress, translate),
-      timeout: 0,
-      data: progress.toastData,
-    });
-  };
-  const persistThreadBranchSync = (branch: string | null, manualSelection = false) => {
-    if (!activeThreadRef) {
-      return;
-    }
-    if (activeServerThread) {
-      if (activeServerThread.branch === branch) {
-        return;
-      }
-      void updateThreadMetadata({
-        environmentId: activeThreadRef.environmentId,
-        input: {
-          threadId: activeThreadRef.threadId,
-          ...resolveThreadBranchMetadataPatch(branch, activeServerThread.branch),
-        },
-      });
-      return;
-    }
-    if (!activeDraftThread || activeDraftThread.branch === branch) {
-      return;
-    }
-    setDraftThreadContext(draftId ?? activeThreadRef, {
-      branch,
-      worktreePath: activeDraftThread.worktreePath,
-      environmentSelection: manualSelection
-        ? "manual"
-        : (activeDraftThread.environmentSelection ??
-          (activeDraftThread.branch ? "manual" : "auto")),
-    });
-  };
-  const syncThreadBranchAfterGitAction = (result: GitRunStackedActionResult) => {
-    const branchUpdate = resolveThreadBranchUpdate(result);
-    if (!branchUpdate) {
-      return;
-    }
-    persistThreadBranchSync(branchUpdate.branch, true);
-  };
+  const vcsActionState = useAtomValue(vcsActionManager.stateAtom(sourceControlScope));
+  const inlineSuccessExpired = useDeadlinePassed(inlineSuccess?.expiresAtMs ?? null);
+  const visibleInlineSuccess = inlineSuccessExpired ? null : inlineSuccess;
+
   const gitStatusQuery = useEnvironmentQuery(
     activeEnvironmentId !== null && gitCwd !== null
       ? vcsEnvironment.status({
@@ -1069,171 +1067,213 @@ export default function GitActionsControl({
   const refreshVcsStatus = useAtomCommand(vcsEnvironment.refreshStatus, {
     reportFailure: false,
   });
-  const refreshWorkbench = useAtomCommand(gitWorkbenchEnvironment.refresh, {
-    reportFailure: false,
-  });
   const { data: gitStatus, error: gitStatusError } = gitStatusQuery;
   const sourceControlPresentation = getSourceControlPresentation(gitStatus?.sourceControlProvider);
   const changeRequestTerminology = sourceControlPresentation.terminology;
   const SourceControlIcon = sourceControlPresentation.Icon;
-  // Default to true while loading so we don't flash init controls.
   const isRepo = gitStatus?.isRepo ?? true;
   const hasPrimaryRemote = gitStatus?.hasPrimaryRemote ?? false;
   const gitStatusForActions = gitStatus;
-  const allFiles = gitStatusForActions?.workingTree.files ?? [];
+  const openLink = useOpenLink(activeThreadRef);
+  const openChangeRequest = useOpenChangeRequestLink(activeThreadRef ?? undefined);
+  const refreshWorkbench = useAtomCommand(gitWorkbenchEnvironment.refresh, {
+    reportFailure: false,
+  });
+  const workbenchCommitInFlight = useRef(false);
+  const requestScope = JSON.stringify([activeEnvironmentId, gitCwd, activeThreadRef?.threadId]);
+  const activeRequestScope = useRef<string | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pending workbench requests belong to this committed checkout and thread
+  useLayoutEffect(() => {
+    activeRequestScope.current = requestScope;
+    return () => {
+      activeRequestScope.current = null;
+    };
+  }, [requestScope]);
+  const ignoreWhitespaceSetting = useClientSettings((settings) => settings.diffIgnoreWhitespace);
+  const ignoreWhitespace =
+    useDiffPanelSessionStore((state) => state.ignoreWhitespace) ?? ignoreWhitespaceSetting;
+  const { canReadFiles } = useFilesystemReadAccess(activeEnvironmentId, messages);
+  // Same input and workspace revision as the Diff panel's branch query, so both read one
+  // cached result, under the same status detail.
+  const changesStatusRevision = branchChangesStatusRevision(gitStatusForActions) ?? null;
+  const changesPreview = useEnvironmentQuery(
+    showChanges &&
+      isRepo &&
+      canReadFiles &&
+      changesStatusRevision !== null &&
+      activeEnvironmentId !== null &&
+      gitCwd !== null
+      ? revisionedQuery(
+          reviewEnvironment.diffPreview({
+            environmentId: activeEnvironmentId,
+            input: {
+              cwd: gitCwd,
+              ...(changesBaseRef ? { baseRef: changesBaseRef } : {}),
+              ignoreWhitespace,
+              metadataOnly: true,
+              sourceKind: "branch-range",
+            },
+          }),
+          workspaceMutationId,
+          { detail: changesStatusRevision },
+        )
+      : null,
+  );
+  const resolvedChangesTotals = resolveChangesTotals(
+    gitStatusForActions,
+    changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
+  );
+  const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
+  const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
+  const changesBaseLabel = resolvedChangesTotals
+    ? resolvedChangesTotals.baseRef === null
+      ? gt`Uncommitted`
+      : gt`vs ${{ ref: resolvedChangesTotals.baseRef }}`
+    : null;
+
+  const commitFilesStatusQuery = useEnvironmentQuery(
+    isCommitDialogOpen && activeEnvironmentId !== null && gitCwd !== null
+      ? vcsEnvironment.status({
+          environmentId: activeEnvironmentId,
+          input: { cwd: gitCwd, omitWorkingTreeFiles: false },
+        })
+      : null,
+  );
+  const fullCommitFilesStatus = isCommitDialogOpen ? commitFilesStatusQuery.data : null;
+  // Retained full-file status can lag behind slim status across the idle TTL after a branch change.
+  const hasStaleBranchFullStatus =
+    fullCommitFilesStatus !== null &&
+    gitStatusForActions !== null &&
+    fullCommitFilesStatus.refName !== gitStatusForActions.refName;
+  const commitFilesStatus = hasStaleBranchFullStatus
+    ? gitStatusForActions
+    : (fullCommitFilesStatus ?? gitStatusForActions);
+  const commitDialogIsDefaultRef = commitFilesStatus?.isDefaultRef ?? false;
+  const hasFullCommitFiles =
+    commitFilesStatus !== null && commitFilesStatus.workingTree.filesOmitted !== true;
+  const isAwaitingBranchCommitFiles = hasStaleBranchFullStatus && !hasFullCommitFiles;
+  const [selectionBranch, setSelectionBranch] = useState(commitFilesStatus?.refName ?? null);
+  // Status can announce the checkout before the commit action reports its outcome.
+  if (
+    !isAwaitingBranchCommitFiles &&
+    commitFilesStatus &&
+    selectionBranch !== commitFilesStatus.refName &&
+    featureCommitSelection?.createdBranch !== null
+  ) {
+    setSelectionBranch(commitFilesStatus.refName);
+    setFeatureCommitSelection(null);
+    if (featureCommitSelection?.createdBranch !== commitFilesStatus.refName) {
+      setExcludedFiles(new Set());
+    }
+  }
+  const rawCommitFilesError = isCommitDialogOpen
+    ? (commitFilesStatusQuery.error ?? (!hasFullCommitFiles ? gitStatusError : null) ?? null)
+    : null;
+  const isCommitFilesLoading =
+    isCommitDialogOpen &&
+    ((Boolean(commitFilesStatusQuery.isPending) &&
+      (!hasFullCommitFiles || rawCommitFilesError !== null)) ||
+      (commitFilesStatus !== null && !hasFullCommitFiles && rawCommitFilesError === null));
+  const commitFilesError = isCommitFilesLoading ? null : rawCommitFilesError;
+  const hasCurrentCommitFiles = hasFullCommitFiles && rawCommitFilesError === null;
+  const allFiles = hasCurrentCommitFiles ? commitFilesStatus.workingTree.files : [];
+  // Changed-file paths are repository-relative, so they must resolve against
+  // the worktree root from the same status snapshot, not the project cwd.
+  const workingTreeRoot = commitFilesStatus?.workingTree.rootPath ?? null;
+  // A stash can temporarily hide excluded paths. Only current files affect the commit.
   const selectedFiles = allFiles.filter((f) => !excludedFiles.has(f.path));
-  const allSelected = excludedFiles.size === 0;
+  const allSelected = selectedFiles.length === allFiles.length;
   const noneSelected = selectedFiles.length === 0;
+  const selectedInsertions = selectedFiles.reduce((sum, f) => sum + f.insertions, 0);
+  const selectedDeletions = selectedFiles.reduce((sum, f) => sum + f.deletions, 0);
+
   const initAction = useVcsInitAction(sourceControlScope);
   const runImmediateGitAction = useGitStackedAction(sourceControlScope);
-  const canWriteSourceControl = runImmediateGitAction.isAllowed;
   const pullAction = useVcsPullAction(sourceControlScope);
   const isGitActionRunning = useSourceControlActionRunning(
     sourceControlScope,
     RUNNING_SOURCE_CONTROL_ACTIONS,
   );
-  const isSelectingWorktreeBase =
-    !activeServerThread &&
-    activeDraftThread?.envMode === "worktree" &&
-    activeDraftThread.worktreePath === null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconciles the external draft store with the live checkout ref
-  useEffect(() => {
-    if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread) {
-      return;
-    }
-    const branchUpdate = resolveLiveThreadBranchUpdate({
-      threadBranch: activeDraftThread?.branch ?? null,
-      gitStatus: gitStatusForActions,
-    });
-    if (!branchUpdate) {
-      return;
-    }
-    persistThreadBranchSync(branchUpdate.branch);
-  }, [
-    activeServerThread,
-    activeDraftThread?.branch,
-    gitStatusForActions,
-    isGitActionRunning,
-    isSelectingWorktreeBase,
-    persistThreadBranchSync,
-  ]);
-  const isDefaultRef = (() => {
-    return gitStatusForActions?.isDefaultRef ?? false;
-  })();
+  const isDefaultRef = gitStatusForActions?.isDefaultRef ?? false;
+
   const gitActionMenuItems = buildMenuItems(
     gitStatusForActions,
-    isGitActionRunning || !canWriteSourceControl,
+    isGitActionRunning,
     hasPrimaryRemote,
+    messages,
   );
   const quickAction = resolveQuickAction(
     gitStatusForActions,
-    isGitActionRunning || !canWriteSourceControl,
+    isGitActionRunning,
     isDefaultRef,
     hasPrimaryRemote,
+    messages,
   );
   const quickActionDisabledReason = !canWriteSourceControl
-    ? "This connection cannot change source control."
+    ? gt`This connection cannot change source control.`
     : quickAction.disabled
-      ? (quickAction.hint ?? translate("git.actions.currentUnavailable"))
+      ? (quickAction.hint ?? gt`This action is currently unavailable.`)
       : null;
-  const changesTotals = resolveChangesTotals(gitStatusForActions) ?? {
-    insertions: 0,
-    deletions: 0,
-  };
+  const gitActionProgress = resolveGitActionProgressPresentation(vcsActionState, messages);
   // A fresh draft or a thread with no turns hides commit, push, and diff rows until there is work.
   const quietEmptyDraft =
-    (draftId !== undefined || activeServerThread?.latestRun === null) &&
-    !isGitActionRunning &&
+    quietUntilWork &&
+    gitActionProgress === null &&
     !gitStatusError &&
     quickAction.disabled &&
     !changesTotals.insertions &&
     !changesTotals.deletions;
   const pendingDefaultBranchActionCopy = pendingDefaultBranchAction
-    ? resolveDefaultBranchActionDialogCopy({
-        action: pendingDefaultBranchAction.action,
-        branchName: pendingDefaultBranchAction.branchName,
-        includesCommit: pendingDefaultBranchAction.includesCommit,
-        terminology: changeRequestTerminology,
-      })
+    ? resolveDefaultBranchActionDialogCopy(
+        {
+          action: pendingDefaultBranchAction.action,
+          branchName: pendingDefaultBranchAction.branchName,
+          includesCommit: pendingDefaultBranchAction.includesCommit,
+          terminology: changeRequestTerminology,
+        },
+        messages,
+      )
     : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates the active git operation toast clock
-  useEffect(() => {
-    const interval = window.setInterval(() => {
-      if (!activeGitActionProgressRef.current) {
-        return;
-      }
-      updateActiveProgressToast();
-    }, 1000);
-    return () => {
-      window.clearInterval(interval);
-    };
-  }, [updateActiveProgressToast]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes checkout status when the window regains focus
-  useEffect(() => {
-    if (gitCwd === null) {
-      return;
-    }
-    let refreshTimeout: number | null = null;
-    const scheduleRefreshCurrentGitStatus = () => {
-      if (refreshTimeout !== null) {
-        window.clearTimeout(refreshTimeout);
-      }
-      refreshTimeout = window.setTimeout(() => {
-        refreshTimeout = null;
-        requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-      }, GIT_STATUS_WINDOW_REFRESH_DEBOUNCE_MS);
-    };
-    const stopWatchingDocumentReturn = subscribeDocumentReturn(scheduleRefreshCurrentGitStatus);
-    return () => {
-      if (refreshTimeout !== null) {
-        window.clearTimeout(refreshTimeout);
-      }
-      stopWatchingDocumentReturn();
-    };
-  }, [activeEnvironmentId, gitCwd, refreshVcsStatus]);
-  const openExistingPr = async () => {
-    const openPr = gitStatusForActions?.pr?.state === "open" ? gitStatusForActions.pr : null;
-    // Beside the thread where it was made, the way the browser opens beside it. Checked before
-    // the shell, which opening in the app does not need.
-    if (openPr && onOpenPullRequest) {
-      onOpenPullRequest(openPr.number);
-      return;
-    }
-    const prUrl = openPr?.url ?? null;
-    if (!prUrl) {
-      toastManager.add({
-        type: "error",
-        title: translate("git.actions.noOpenPullRequest"),
-        data: threadToastData,
-      });
-      return;
-    }
-    void openLink(prUrl).catch((err: unknown) => {
-      console.error(err);
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: translate("git.actions.openPullRequestFailed"),
-          description: err instanceof Error ? err.message : translate("git.common.errorOccurred"),
-          ...(threadToastData !== undefined ? { data: threadToastData } : {}),
-        }),
-      );
-    });
-  };
-  const runGitActionWithToast = useEffectEvent(async function runGitAction({
+  // Keep enabled until live status loads; the server rejects stale requests.
+  const featureBranchUnavailableReason = pendingDefaultBranchAction
+    ? resolveFeatureBranchUnavailableReason(
+        {
+          action: pendingDefaultBranchAction.action,
+          branchName: pendingDefaultBranchAction.branchName,
+          hasWorkingTreeChanges: gitStatus?.hasWorkingTreeChanges ?? true,
+        },
+        messages,
+      )
+    : null;
+
+  useAtomMount(
+    vcsStatusRevalidation(
+      activeEnvironmentId !== null && gitCwd !== null
+        ? { environmentId: activeEnvironmentId, cwd: gitCwd }
+        : null,
+    ),
+  );
+
+  async function runGitActionWithToast({
     action,
     commitMessage,
     onConfirmed,
     skipDefaultBranchPrompt = false,
+    expectedBranch,
     statusOverride,
     featureBranch = false,
-    progressToastId,
     filePaths,
     commitSelection,
   }: RunGitActionWithToastInput): Promise<GitCommitOutcome> {
+    if (
+      activeEnvironmentId === null ||
+      !readEnvironmentScope(activeEnvironmentId, AuthSourceControlWriteScope) ||
+      (featureBranch && branchFollower !== undefined && !branchFollower.canFollow())
+    )
+      return { status: "blocked", reason: "unavailable" };
     const actionStatus = statusOverride ?? gitStatusForActions;
     const actionBranch = actionStatus?.refName ?? null;
-    const actionIsDefaultBranch = featureBranch ? false : isDefaultRef;
+    const actionIsDefaultBranch = featureBranch ? false : (actionStatus?.isDefaultRef ?? false);
     const actionCanCommit =
       action === "commit" || action === "commit_push" || action === "commit_push_pr";
     const includesCommit =
@@ -1250,7 +1290,7 @@ export default function GitActionsControl({
         action !== "commit_push" &&
         action !== "commit_push_pr"
       ) {
-        return { status: "cancelled" };
+        return { status: "blocked", reason: "unavailable" };
       }
       setPendingDefaultBranchAction({
         action,
@@ -1259,198 +1299,93 @@ export default function GitActionsControl({
         ...(commitMessage ? { commitMessage } : {}),
         ...(onConfirmed ? { onConfirmed } : {}),
         ...(filePaths ? { filePaths } : {}),
-        ...(commitSelection ? { commitSelection } : {}),
       });
       return { status: "cancelled" };
     }
     onConfirmed?.();
-    const progressStages = buildGitActionProgressStages({
-      action,
-      hasCustomCommitMessage: !!commitMessage?.trim(),
-      hasWorkingTreeChanges: !!actionStatus?.hasWorkingTreeChanges,
-      featureBranch,
-      terminology: changeRequestTerminology,
-      shouldPushBeforePr:
-        action === "create_pr" &&
-        (!actionStatus?.hasUpstream || (actionStatus?.aheadCount ?? 0) > 0),
-    });
+    setInlineSuccess(null);
+
     const scopedToastData = threadToastData ? { ...threadToastData } : undefined;
     const actionId = randomUUID();
-    const resolvedProgressToastId =
-      progressToastId ??
-      toastManager.add({
-        type: "loading",
-        title: progressStages[0] ?? "Running git action...",
-        description: "Waiting for Git...",
-        timeout: 0,
-        data: scopedToastData,
-      });
-    activeGitActionProgressRef.current = {
-      toastId: resolvedProgressToastId,
-      toastData: scopedToastData,
-      actionId,
-      title: progressStages[0] ?? "Running git action...",
-      phaseStartedAtMs: null,
-      hookStartedAtMs: null,
-      hookName: null,
-      lastOutputLine: null,
-      currentPhaseLabel: progressStages[0] ?? "Running git action...",
-    };
-    if (progressToastId) {
-      toastManager.update(progressToastId, {
-        type: "loading",
-        title: progressStages[0] ?? "Running git action...",
-        description: "Waiting for Git...",
-        timeout: 0,
-        data: scopedToastData,
-      });
-    }
-    const applyProgressEvent = (event: GitActionProgressEvent) => {
-      const progress = activeGitActionProgressRef.current;
-      if (!progress) {
-        return;
-      }
-      if (gitCwd && event.cwd !== gitCwd) {
-        return;
-      }
-      if (progress.actionId !== event.actionId) {
-        return;
-      }
-      const now = Date.now();
-      switch (event.kind) {
-        case "action_started":
-          progress.phaseStartedAtMs = now;
-          progress.hookStartedAtMs = null;
-          progress.hookName = null;
-          progress.lastOutputLine = null;
-          break;
-        case "phase_started":
-          progress.title = event.label;
-          progress.currentPhaseLabel = event.label;
-          progress.phaseStartedAtMs = now;
-          progress.hookStartedAtMs = null;
-          progress.hookName = null;
-          progress.lastOutputLine = null;
-          break;
-        case "hook_started":
-          progress.title = `Running ${event.hookName}...`;
-          progress.hookName = event.hookName;
-          progress.hookStartedAtMs = now;
-          progress.lastOutputLine = null;
-          break;
-        case "hook_output":
-          progress.lastOutputLine = event.text;
-          break;
-        case "hook_finished":
-          progress.title = progress.currentPhaseLabel ?? "Committing...";
-          progress.hookName = null;
-          progress.hookStartedAtMs = null;
-          progress.lastOutputLine = null;
-          break;
-        case "action_finished":
-          // Let the resolved mutation update the toast so we keep the
-          // elapsed description visible until the final success state renders.
-          return;
-        case "action_failed":
-          // Let the settled mutation publish the error toast to avoid a
-          // transient intermediate state before the final failure message.
-          return;
-      }
-      updateActiveProgressToast();
-    };
+    const submittedSelection =
+      action === "commit" && featureBranch && filePaths ? { createdBranch: null } : null;
+    let createdBranch: string | undefined;
+    if (submittedSelection) setFeatureCommitSelection(submittedSelection);
+
     const result = await runImmediateGitAction.run({
       actionId,
       action,
       ...(commitMessage ? { commitMessage } : {}),
       ...(featureBranch ? { featureBranch } : {}),
+      ...(expectedBranch !== undefined ? { expectedBranch } : {}),
       ...(filePaths ? { filePaths } : {}),
       ...(commitSelection ? { commitSelection } : {}),
-      // A pull request the action opens is linked to the thread it ran beside. Drafts
-      // have no server thread yet, so there is nothing to link to.
-      ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
-      onProgress: applyProgressEvent,
+      ...(owner?.threadId ? { threadId: owner.threadId } : {}),
+      ...(owner?.projectId ? { projectId: owner.projectId } : {}),
+      onProgress: (event) => {
+        if (event.kind === "action_failed") createdBranch = event.createdBranch;
+      },
     });
-    activeGitActionProgressRef.current = null;
+
+    if (submittedSelection) {
+      setFeatureCommitSelection((current) =>
+        current === submittedSelection
+          ? createdBranch === undefined
+            ? null
+            : { createdBranch }
+          : current,
+      );
+    }
+
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) {
-        toastManager.close(resolvedProgressToastId);
         return { status: "cancelled" };
       }
+
       const error = squashAtomCommandFailure(result);
-      toastManager.update(
-        resolvedProgressToastId,
+      const message = thrownErrorMessage(error, m) ?? gt`An error occurred.`;
+      const errorToastTiming = resolveGitActionResultToastTiming("error");
+      toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: translate("git.actions.actionFailed"),
-          description:
-            error instanceof Error ? error.message : translate("git.common.errorOccurred"),
+          title: gt`Action failed`,
+          description: message,
+          timeout: errorToastTiming.timeout,
           ...(scopedToastData !== undefined ? { data: scopedToastData } : {}),
         }),
       );
-      return {
-        status: "failure",
-        message: error instanceof Error ? error.message : translate("git.common.errorOccurred"),
-      };
+      return { status: "failure", message };
     }
+
     const actionResult = result.value;
-    syncThreadBranchAfterGitAction(actionResult);
-    const closeResultToast = () => {
-      toastManager.close(resolvedProgressToastId);
-    };
-    const toastCta = actionResult.toast.cta;
-    let toastActionProps: {
-      children: string;
-      onClick: (event: MouseEvent<HTMLButtonElement>) => void;
-    } | null = null;
-    if (toastCta.kind === "run_action") {
-      toastActionProps = {
-        children: toastCta.label,
-        onClick: () => {
-          closeResultToast();
-          void runGitAction({
-            action: toastCta.action.kind,
-          });
-        },
-      };
-    } else if (toastCta.kind === "open_pr") {
-      toastActionProps = {
-        children: toastCta.label,
-        onClick: (event) => {
-          closeResultToast();
-          openPrLink(event, toastCta.url);
-        },
-      };
+    if (actionResult.commit.status === "created") {
+      setExcludedFiles((current) => (current === excludedFiles ? new Set() : current));
     }
-    const successToastData = {
-      ...scopedToastData,
-      dismissAfterVisibleMs: 10000,
-    };
-    if (toastActionProps) {
-      toastManager.update(
-        resolvedProgressToastId,
-        stackedThreadToast({
-          type: "success",
-          title: actionResult.toast.title,
-          description: actionResult.toast.description,
-          timeout: 0,
-          actionProps: toastActionProps,
-          data: successToastData,
-        }),
-      );
-    } else {
-      toastManager.update(resolvedProgressToastId, {
-        type: "success",
-        title: actionResult.toast.title,
-        description: actionResult.toast.description,
-        timeout: 0,
-        data: successToastData,
-      });
-    }
+    const branchUpdate = resolveThreadBranchUpdate(actionResult);
+    if (branchUpdate) branchFollower?.follow(branchUpdate.branch);
+    const createdPullRequest = actionResult.pr.status === "created";
+    setInlineSuccess({
+      title: createdPullRequest
+        ? gt`Created ${select(
+            { term: changeRequestTermKind(changeRequestTerminology) },
+            {
+              mr: "MR",
+              cr: "change request",
+              other: "PR",
+            },
+          )}`
+        : actionResult.toast.title,
+      description: createdPullRequest ? null : (actionResult.toast.description ?? null),
+      expiresAtMs: inlineSuccessExpiresAt(),
+    });
     return { status: "success", result: actionResult };
-  });
-  const continuePendingDefaultBranchAction = () => {
-    if (!pendingDefaultBranchAction) return;
-    const { action, commitMessage, onConfirmed, filePaths, commitSelection } =
+  }
+
+  const continuePendingDefaultBranchAction = (featureBranch: boolean) => {
+    if (!pendingDefaultBranchAction || !canWriteSourceControl) return;
+    if (featureBranch && (!canCreateFeatureBranch || featureBranchUnavailableReason !== null))
+      return;
+    const { action, branchName, commitMessage, onConfirmed, filePaths } =
       pendingDefaultBranchAction;
     setPendingDefaultBranchAction(null);
     void runGitActionWithToast({
@@ -1458,105 +1393,82 @@ export default function GitActionsControl({
       ...(commitMessage ? { commitMessage } : {}),
       ...(onConfirmed ? { onConfirmed } : {}),
       ...(filePaths ? { filePaths } : {}),
-      ...(commitSelection ? { commitSelection } : {}),
+      featureBranch,
       skipDefaultBranchPrompt: true,
+      expectedBranch: branchName,
     });
   };
-  const checkoutFeatureBranchAndContinuePendingAction = () => {
-    if (!pendingDefaultBranchAction) return;
-    const { action, commitMessage, onConfirmed, filePaths, commitSelection } =
-      pendingDefaultBranchAction;
-    setPendingDefaultBranchAction(null);
-    void runGitActionWithToast({
-      action,
-      ...(commitMessage ? { commitMessage } : {}),
-      ...(onConfirmed ? { onConfirmed } : {}),
-      ...(filePaths ? { filePaths } : {}),
-      ...(commitSelection ? { commitSelection } : {}),
-      featureBranch: true,
-      skipDefaultBranchPrompt: true,
-    });
-  };
-  const runDialogActionOnNewBranch = () => {
-    if (!isCommitDialogOpen) return;
+
+  const runDialogAction = async (featureBranch: boolean) => {
+    if (!isCommitDialogOpen || !hasCurrentCommitFiles || noneSelected) return;
     const commitMessage = dialogCommitMessage.trim();
+
     setIsCommitDialogOpen(false);
     setDialogCommitMessage("");
-    setExcludedFiles(new Set());
     setIsEditingFiles(false);
-    void runGitActionWithToast({
+
+    const committed = await runGitActionWithToast({
       action: "commit",
       ...(commitMessage ? { commitMessage } : {}),
-      ...(supportsStandardIndexCommit
-        ? {
-            commitSelection: allSelected
-              ? ({ mode: "all" } as const)
-              : ({ mode: "paths", paths: selectedFiles.map((file) => file.path) } as const),
-          }
-        : !allSelected
-          ? { filePaths: selectedFiles.map((file) => file.path) }
-          : {}),
-      featureBranch: true,
-      skipDefaultBranchPrompt: true,
+      ...(!allSelected ? { filePaths: selectedFiles.map((f) => f.path) } : {}),
+      ...(commitFilesStatus?.refName ? { expectedBranch: commitFilesStatus.refName } : {}),
+      statusOverride: commitFilesStatus,
+      featureBranch,
+      skipDefaultBranchPrompt: featureBranch,
     });
+    if (committed.status !== "success" && commitMessage) {
+      // Keep a typed message for the retry unless the user already started a new one.
+      setDialogCommitMessage((current) => current || commitMessage);
+    }
   };
-  const runPullWithToast = () => {
-    const toastId = toastManager.add({
-      type: "loading",
-      title: translate("git.actions.pulling"),
-      timeout: 0,
-      data: threadToastData,
-    });
-    void (async () => {
-      const result = await pullAction.run();
-      if (result._tag === "Failure") {
-        if (isAtomCommandInterrupted(result)) {
-          toastManager.close(toastId);
-          return;
-        }
-        const error = squashAtomCommandFailure(result);
-        toastManager.update(
-          toastId,
-          stackedThreadToast({
-            type: "error",
-            title: translate("git.actions.pullFailed"),
-            description:
-              error instanceof Error ? error.message : translate("git.common.errorOccurred"),
-            ...(threadToastData !== undefined ? { data: threadToastData } : {}),
-          }),
-        );
-        return;
-      }
-      const pullResult = result.value;
-      toastManager.update(toastId, {
-        type: "success",
-        title: translate(
-          pullResult.status === "pulled" ? "git.actions.pulled" : "git.actions.upToDate",
-        ),
-        description:
-          pullResult.status === "pulled"
-            ? translate("git.actions.updatedFrom", {
-                branch: pullResult.refName,
-                upstream: pullResult.upstreamRef ?? "upstream",
-              })
-            : translate("git.actions.synchronized", { branch: pullResult.refName }),
-        data: threadToastData,
-      });
-    })();
-  };
+
   const openWorkbenchCommit = () =>
     activeEnvironmentId !== null &&
     gitCwd !== null &&
+    canWriteSourceControl &&
     requestGitWorkbenchEntry({
       environmentId: activeEnvironmentId,
       cwd: gitCwd,
       focusCommit: true,
     });
+  const runPullWithToast = () => {
+    void (async () => {
+      setInlineSuccess(null);
+      const result = await pullAction.run();
+      if (result._tag === "Failure") {
+        if (isAtomCommandInterrupted(result)) {
+          return;
+        }
+        const error = squashAtomCommandFailure(result);
+        const errorToastTiming = resolveGitActionResultToastTiming("error");
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt`Pull failed`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+            timeout: errorToastTiming.timeout,
+            ...(threadToastData !== undefined ? { data: threadToastData } : {}),
+          }),
+        );
+        return;
+      }
+
+      const pullResult = result.value;
+      const title = pullResult.status === "pulled" ? gt`Pulled` : gt`Already up to date`;
+      const description =
+        pullResult.status === "pulled"
+          ? pullResult.upstreamRef
+            ? gt`Updated ${{ ref: pullResult.refName }} from ${{ upstream: pullResult.upstreamRef }}`
+            : gt`Updated ${{ ref: pullResult.refName }} from upstream`
+          : gt`${{ ref: pullResult.refName }} is already synchronized.`;
+      setInlineSuccess({
+        title,
+        description,
+        expiresAtMs: inlineSuccessExpiresAt(),
+      });
+    })();
+  };
   const runQuickAction = () => {
-    if (quickAction.kind === "open_pr") {
-      void openExistingPr();
-      return;
-    }
     if (quickAction.kind === "open_publish") {
       setIsPublishDialogOpen(true);
       return;
@@ -1575,26 +1487,17 @@ export default function GitActionsControl({
       return;
     }
     if (quickAction.action) {
-      const action = quickAction.action;
       const includesCommit =
-        action === "commit" || action === "commit_push" || action === "commit_push_pr";
-      if (includesCommit) {
-        if (!openWorkbenchCommit()) {
-          setExcludedFiles(new Set());
-          setIsEditingFiles(false);
-          setIsCommitDialogOpen(true);
-        }
-        return;
-      }
-      void runGitActionWithToast({ action });
+        quickAction.action === "commit" ||
+        (gitStatusForActions?.hasWorkingTreeChanges &&
+          (quickAction.action === "commit_push" || quickAction.action === "commit_push_pr"));
+      if (includesCommit && openWorkbenchCommit()) return;
+      void runGitActionWithToast({ action: quickAction.action });
     }
   };
+
   const openDialogForMenuItem = (item: GitActionMenuItem) => {
     if (item.disabled) return;
-    if (item.kind === "open_pr") {
-      void openExistingPr();
-      return;
-    }
     if (item.dialogAction === "push") {
       void runGitActionWithToast({ action: "push" });
       return;
@@ -1604,132 +1507,131 @@ export default function GitActionsControl({
       return;
     }
     if (openWorkbenchCommit()) return;
-    setExcludedFiles(new Set());
     setIsEditingFiles(false);
     setIsCommitDialogOpen(true);
   };
-  const runDialogAction = () => {
-    if (!isCommitDialogOpen) return;
-    const commitMessage = dialogCommitMessage.trim();
-    setIsCommitDialogOpen(false);
-    setDialogCommitMessage("");
-    setExcludedFiles(new Set());
-    setIsEditingFiles(false);
-    void runGitActionWithToast({
-      action: "commit",
-      ...(commitMessage ? { commitMessage } : {}),
-      ...(supportsStandardIndexCommit
-        ? {
-            commitSelection: allSelected
-              ? ({ mode: "all" } as const)
-              : ({ mode: "paths", paths: selectedFiles.map((file) => file.path) } as const),
-          }
-        : !allSelected
-          ? { filePaths: selectedFiles.map((file) => file.path) }
-          : {}),
-    });
-  };
-  const handleWorkbenchActionRequest = useEffectEvent(
+  const handleWorkbenchAction = useEffectEvent(
     (request: Parameters<Parameters<typeof subscribeGitActionsControl>[0]>[0]) => {
-      if (
-        activeEnvironmentId === null ||
-        gitCwd === null ||
-        request.environmentId !== activeEnvironmentId ||
-        request.cwd !== gitCwd
-      ) {
-        return;
-      }
+      if (request.environmentId !== activeEnvironmentId || request.cwd !== gitCwd) return;
       if (request.intent === "execute-commit") {
         if (!request.claim()) return;
-        const requestScope = JSON.stringify([request.environmentId, request.cwd]);
-        if (!supportsStandardIndexCommit) {
+        if (!canWriteSourceControl || !serverConfig?.environment.capabilities.gitWorkbenchVersion) {
           request.complete({ status: "blocked", reason: "unavailable" });
           return;
         }
-        if (isGitActionRunning || commitRequestsRef.current.has(requestScope)) {
+        if (isGitActionRunning || workbenchCommitInFlight.current) {
           request.complete({ status: "blocked", reason: "busy" });
           return;
         }
-        commitRequestsRef.current.add(requestScope);
-        const capturedContext = actionContext;
+        workbenchCommitInFlight.current = true;
         void (async (): Promise<GitCommitOutcome> => {
           const refreshed = await refreshWorkbench({
             environmentId: request.environmentId,
             input: { cwd: request.cwd },
           });
-          if (latestActionContextRef.current !== capturedContext) return { status: "cancelled" };
+          if (activeRequestScope.current !== requestScope) return { status: "cancelled" };
           if (refreshed._tag === "Failure") {
             if (isAtomCommandInterrupted(refreshed)) return { status: "cancelled" };
             const error = squashAtomCommandFailure(refreshed);
             return {
               status: "failure",
-              message:
-                error instanceof Error ? error.message : translate("git.common.errorOccurred"),
+              message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             };
           }
           const snapshot = refreshed.value;
-          if (!snapshot.isRepository || snapshot.truncated) {
+          if (!snapshot.isRepository || snapshot.truncated)
             return { status: "blocked", reason: "unavailable" };
-          }
-          if (snapshot.stateToken !== request.expectedStateToken) {
+          if (snapshot.stateToken !== request.expectedStateToken)
             return { status: "blocked", reason: "changed" };
-          }
           if (snapshot.operation.kind !== "none" || snapshot.totals.conflicted > 0) {
             return { status: "blocked", reason: "operation" };
           }
-          if (snapshot.totals.staged === 0) return { status: "blocked", reason: "empty" };
+          if (request.commitSelection.mode === "staged" && snapshot.totals.staged === 0) {
+            return { status: "blocked", reason: "empty" };
+          }
           return runGitActionWithToast({
             action: "commit",
             commitSelection: request.commitSelection,
-            ...(request.commitMessage !== undefined
-              ? { commitMessage: request.commitMessage }
+            ...(request.commitMessage === undefined
+              ? {}
+              : { commitMessage: request.commitMessage }),
+            ...(request.featureBranch === undefined
+              ? {}
+              : { featureBranch: request.featureBranch }),
+            ...(gitStatusForActions?.refName
+              ? { expectedBranch: gitStatusForActions.refName }
               : {}),
-            ...(request.featureBranch ? { featureBranch: true } : {}),
           });
         })()
           .catch((error: unknown): GitCommitOutcome => ({
             status: "failure",
-            message: error instanceof Error ? error.message : translate("git.common.errorOccurred"),
+            message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           }))
           .then((outcome) => {
-            commitRequestsRef.current.delete(requestScope);
+            workbenchCommitInFlight.current = false;
             request.complete(outcome);
           });
         return;
       }
       if (request.intent === "open-pull-request") {
-        void openExistingPr();
+        const pr = gitStatusForActions?.pr;
+        if (!pr || pr.state !== "open") {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt`No open pull request on this branch.`,
+              ...(threadToastData ? { data: threadToastData } : {}),
+            }),
+          );
+          return;
+        }
+        const opened = openChangeRequest(
+          { metaKey: false, ctrlKey: false, preventDefault() {}, stopPropagation() {} },
+          pr.url,
+          activeThreadRef ?? undefined,
+        );
+        if (!opened)
+          void openLink(pr.url).catch((error: unknown) => {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title: m(msg("Unable to open pull request link")),
+                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+                ...(threadToastData ? { data: threadToastData } : {}),
+              }),
+            );
+          });
         return;
       }
-      if (request.intent === "pull") {
-        runPullWithToast();
-        return;
+      if (!canWriteSourceControl || isGitActionRunning) return;
+      if (request.intent === "pull") runPullWithToast();
+      else if (request.intent === "quick") runQuickAction();
+      else if (request.intent === "commit-staged" || request.intent === "stage-all-and-commit") {
+        if (!openWorkbenchCommit()) {
+          setIsEditingFiles(false);
+          setIsCommitDialogOpen(true);
+        }
+      } else {
+        void runGitActionWithToast({ action: request.intent === "push" ? "push" : "create_pr" });
       }
-      if (request.intent === "quick") {
-        runQuickAction();
-        return;
-      }
-      if (request.intent === "commit-staged" || request.intent === "stage-all-and-commit") {
-        if (!openWorkbenchCommit()) setIsCommitDialogOpen(true);
-        return;
-      }
-      void runGitActionWithToast({
-        action: request.intent === "push" ? "push" : "create_pr",
-      });
     },
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for git workbench commands while this checkout owns the control
-  useEffect(() => subscribeGitActionsControl(handleWorkbenchActionRequest), []);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the active Workbench checkout listens for requests
+  useEffect(
+    () => (acceptWorkbenchRequests ? subscribeGitActionsControl(handleWorkbenchAction) : undefined),
+    [acceptWorkbenchRequests],
+  );
+
   const openChangedFileInEditor = (filePath: string) => {
-    if (!gitCwd) {
+    if (workingTreeRoot === null) {
       toastManager.add({
         type: "error",
-        title: "Editor opening is unavailable.",
+        title: gt`Editor opening is unavailable.`,
         data: threadToastData,
       });
       return;
     }
-    const target = resolvePathLinkTarget(filePath, gitCwd);
+    const target = joinDiffFilePath(workingTreeRoot, filePath);
     void (async () => {
       const result = await openInPreferredEditor(target);
       if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
@@ -1739,15 +1641,34 @@ export default function GitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: translate("git.actions.openFileFailed"),
-          description:
-            error instanceof Error ? error.message : translate("git.common.errorOccurred"),
+          title: gt`Unable to open file`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );
     })();
   };
-  const canPublishRepository = isRepo && gitStatusForActions !== null && !hasPrimaryRemote;
+
+  const canPublishRepository =
+    canWriteSourceControl && isRepo && gitStatusForActions !== null && !hasPrimaryRemote;
+  const isDetachedHead = gitStatusForActions?.refName === null;
+  const isCleanAndBehind =
+    gitStatusForActions !== null &&
+    gitStatusForActions.refName !== null &&
+    !gitStatusForActions.hasWorkingTreeChanges &&
+    gitStatusForActions.behindCount > 0 &&
+    gitStatusForActions.aheadCount === 0;
+  const hasGitMenuContent = hasUsableGitMenuContent({
+    menuItems: gitActionMenuItems,
+    canWriteSourceControl,
+    canPublishRepository,
+    hasNotice: isDetachedHead || isCleanAndBehind || Boolean(gitStatusError),
+  });
+
+  // A disabled menu cannot refresh on open, and terminal edits or commits publish no status.
+  const refreshStatusForEmptyMenu = () =>
+    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+
   const initializeGit = () => {
     void (async () => {
       const result = await initAction.run();
@@ -1758,9 +1679,8 @@ export default function GitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: translate("git.actions.initializeFailed"),
-          description:
-            error instanceof Error ? error.message : translate("git.common.errorOccurred"),
+          title: gt`Git initialization failed`,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           ...(threadToastData !== undefined ? { data: threadToastData } : {}),
         }),
       );
@@ -1769,44 +1689,24 @@ export default function GitActionsControl({
   const gitItems = (
     <>
       {gitActionMenuItems.map((item) => {
-        const disabledReason = getMenuActionDisabledReason({
-          translate,
-          item,
-          gitStatus: gitStatusForActions,
-          isBusy: isGitActionRunning,
-          hasPrimaryRemote,
-        });
-        if (item.disabled && disabledReason && presentation === "menu") {
-          return (
-            <div key={`${item.id}-${item.label}`}>
-              <MenuItem density={presentation === "menu" ? "touch" : "default"} disabled>
-                <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
-                <MenuItemLabel>{item.label}</MenuItemLabel>
-              </MenuItem>
-              <p className="max-w-64 px-2 pb-2 text-xs text-muted-foreground">{disabledReason}</p>
-            </div>
-          );
-        }
+        const disabledReason = getMenuActionDisabledReason(
+          {
+            item,
+            gitStatus: gitStatusForActions,
+            isBusy: isGitActionRunning,
+            hasPrimaryRemote,
+          },
+          messages,
+        );
         if (item.disabled && disabledReason) {
           return (
             <Popover key={`${item.id}-${item.label}`}>
               <PopoverTrigger
                 openOnHover
                 nativeButton={false}
-                render={
-                  <span
-                    className={cn(
-                      "block cursor-not-allowed",
-                      presentation === "panel" ? "w-full" : "w-max",
-                    )}
-                  />
-                }
+                render={<span className="block w-full cursor-not-allowed" />}
               >
-                <MenuItem
-                  density={presentation === "menu" ? "touch" : "default"}
-                  className="w-full"
-                  disabled
-                >
+                <MenuItem className="w-full" disabled>
                   <GitActionItemIcon icon={item.icon} SourceControlIcon={SourceControlIcon} />
                   <MenuItemLabel>{item.label}</MenuItemLabel>
                 </MenuItem>
@@ -1817,11 +1717,11 @@ export default function GitActionsControl({
             </Popover>
           );
         }
+
         return (
           <MenuItem
-            density={presentation === "menu" ? "touch" : "default"}
             key={`${item.id}-${item.label}`}
-            disabled={item.disabled}
+            disabled={!canWriteSourceControl || item.disabled}
             onClick={() => {
               openDialogForMenuItem(item);
             }}
@@ -1833,237 +1733,110 @@ export default function GitActionsControl({
       })}
       {canPublishRepository ? (
         <MenuItem
-          density={presentation === "menu" ? "touch" : "default"}
           disabled={isGitActionRunning}
           onClick={() => {
             setIsPublishDialogOpen(true);
           }}
         >
           <CloudUploadIcon />
-          <MenuItemLabel>Publish repository...</MenuItemLabel>
+          <MenuItemLabel>
+            <T>Publish repository...</T>
+          </MenuItemLabel>
         </MenuItem>
       ) : null}
-      {gitStatusForActions?.refName === null && (
+      {isDetachedHead && (
         <p className="px-2 py-1.5 text-xs text-warning">
-          {translate("git.actions.detachedWarning")}
+          {gt`Detached HEAD: create and check out a branch to enable push and ${select(
+            { term: changeRequestTermKind(changeRequestTerminology) },
+            {
+              mr: "merge request",
+              cr: "change request",
+              other: "pull request",
+            },
+          )} actions.`}
         </p>
       )}
-      {gitStatusForActions &&
-        gitStatusForActions.refName !== null &&
-        !gitStatusForActions.hasWorkingTreeChanges &&
-        gitStatusForActions.behindCount > 0 &&
-        gitStatusForActions.aheadCount === 0 && (
-          <p className="px-2 py-1.5 text-xs text-warning">Behind upstream. Pull/rebase first.</p>
-        )}
+      {isCleanAndBehind && (
+        <p className="px-2 py-1.5 text-xs text-warning">
+          <T>Behind upstream. Pull/rebase first.</T>
+        </p>
+      )}
       {gitStatusError && <p className="px-2 py-1.5 text-xs text-destructive">{gitStatusError}</p>}
     </>
   );
+
   if (!gitCwd) return null;
-  const controls = (
+
+  return (
     <>
-      {presentation === "panel" ? (
-        <>
-          {!showActions ? null : !isRepo ? (
-            <ThreadDetailsControl
-              size="xs"
-              variant="ghost"
-              part="row"
-              panel
-              disabled={initAction.isPending || !initAction.isAllowed}
-              onClick={initializeGit}
-            >
-              <GitBranchPlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-              <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {initAction.isPending ? "Initializing..." : translate("git.actions.initialize")}
-              </span>
-            </ThreadDetailsControl>
-          ) : quietEmptyDraft || compact ? null : (
-            <div
-              role="group"
-              aria-label={translate("git.actions.label")}
-              ref={panelAnchorRef}
-              className={cn("shrink-0", THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS)}
-            >
-              {quickActionDisabledReason ? (
-                <Popover>
-                  <PopoverTrigger
-                    openOnHover
-                    render={
-                      <ThreadDetailsControl
-                        aria-disabled="true"
-                        part="primary"
-                        panel
-                        size="xs"
-                        variant="ghost"
-                      />
-                    }
-                  >
-                    <GitQuickActionIcon
-                      quickAction={quickAction}
-                      SourceControlIcon={SourceControlIcon}
-                      className={THREAD_DETAILS_PANEL_ICON_CLASS}
-                    />
-                    <span className={cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                      {quickAction.label}
-                    </span>
-                  </PopoverTrigger>
-                  <PopoverPopup tooltipStyle side="bottom" align="start">
-                    {quickActionDisabledReason}
-                  </PopoverPopup>
-                </Popover>
-              ) : (
-                <ThreadDetailsControl
-                  variant="ghost"
-                  size="xs"
-                  part="primary"
-                  panel
-                  disabled={isGitActionRunning || quickAction.disabled}
-                  onClick={runQuickAction}
-                >
-                  <GitQuickActionIcon
-                    quickAction={quickAction}
-                    SourceControlIcon={SourceControlIcon}
-                    className={THREAD_DETAILS_PANEL_ICON_CLASS}
-                  />
-                  <span className={cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                    {quickAction.label}
-                  </span>
-                </ThreadDetailsControl>
-              )}
-              <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
-              <Menu
-                onOpenChange={(open) => {
-                  if (open) requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-                }}
-              >
-                <MenuTrigger
-                  render={
-                    <ThreadDetailsControl
-                      aria-label={translate("git.actions.options")}
-                      size="sm"
-                      variant="ghost"
-                      part="secondary"
-                      panel
-                    />
-                  }
-                  disabled={isGitActionRunning}
-                >
-                  <ChevronDownIcon
-                    aria-hidden="true"
-                    className={THREAD_DETAILS_PANEL_CHEVRON_CLASS}
-                  />
-                </MenuTrigger>
-                <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
-                  {gitItems}
-                </MenuPopup>
-              </Menu>
-            </div>
-          )}
-          {showChanges && isRepo && !quietEmptyDraft ? (
-            <ThreadDetailsControl
-              type="button"
-              variant="ghost"
-              size="sm"
-              part="row"
-              disabled={!onOpenChanges}
-              onClick={onOpenChanges}
-            >
-              <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-              <span className={cn("flex-1 text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-                {translate("git.workbench.tab.changes")}
-              </span>
-              <span className="flex items-center gap-1.5 font-mono text-xs tabular-nums">
-                <span
-                  className={
-                    changesTotals.insertions
-                      ? "text-diff-addition-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  +{formatDiffCount(changesTotals.insertions)}
-                </span>
-                <span
-                  className={
-                    changesTotals.deletions
-                      ? "text-diff-deletion-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  -{formatDiffCount(changesTotals.deletions)}
-                </span>
-              </span>
-            </ThreadDetailsControl>
-          ) : null}
-        </>
-      ) : presentation === "menu" ? (
-        !isRepo ? (
-          <MenuItem
-            density={presentation === "menu" ? "touch" : "default"}
-            disabled={initAction.isPending || !initAction.isAllowed}
-            onClick={initializeGit}
-          >
-            <GitBranchPlusIcon className="size-4" />
-            <MenuItemLabel>
-              {initAction.isPending ? "Initializing..." : translate("git.actions.initialize")}
-            </MenuItemLabel>
-          </MenuItem>
-        ) : (
-          <>
-            <MenuItem
-              density={presentation === "menu" ? "touch" : "default"}
-              disabled={isGitActionRunning || quickAction.disabled || !!quickActionDisabledReason}
-              onClick={runQuickAction}
-            >
-              <GitQuickActionIcon
-                className="size-4"
-                quickAction={quickAction}
-                SourceControlIcon={SourceControlIcon}
-              />
-              <MenuItemLabel>{quickAction.label}</MenuItemLabel>
-            </MenuItem>
-            {quickActionDisabledReason && (
-              <p className="max-w-64 px-2 py-1.5 text-xs text-warning">
-                {quickActionDisabledReason}
-              </p>
-            )}
-            <MenuSub
-              onOpenChange={(open) => {
-                if (open) requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-              }}
-            >
-              <MenuSubTrigger density="touch" disabled={isGitActionRunning}>
-                <SourceControlIcon className="size-4" />
-                <MenuItemLabel>{translate("git.actions.label")}</MenuItemLabel>
-              </MenuSubTrigger>
-              <MenuSubPopup>{gitItems}</MenuSubPopup>
-            </MenuSub>
-          </>
-        )
-      ) : !isRepo ? (
-        <Button
-          variant="outline"
+      {!showActions ? null : !isRepo ? (
+        <ThreadDetailsControl
           size="xs"
-          disabled={initAction.isPending || !initAction.isAllowed}
+          variant="ghost"
+          part="row"
+          panel
+          disabled={!canWriteSourceControl || initAction.isPending}
           onClick={initializeGit}
         >
           <GitBranchPlusIcon className="size-3.5" aria-hidden />
-          <span className="ml-0.5">
-            {initAction.isPending ? "Initializing..." : translate("git.actions.initialize")}
+          <span className={cn("ml-0.5", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+            {initAction.isPending ? <T>Initializing...</T> : <T>Initialize Git</T>}
           </span>
-        </Button>
-      ) : (
-        <Group aria-label={translate("git.actions.label")} className="shrink-0">
-          {quickActionDisabledReason ? (
+        </ThreadDetailsControl>
+      ) : quietEmptyDraft || (compact && !gitActionProgress && !visibleInlineSuccess) ? null : (
+        <div
+          role="group"
+          aria-label={target ? gt`Git actions for ${{ name: target.name }}` : gt`Git actions`}
+          ref={panelAnchorRef}
+          onPointerEnter={hasGitMenuContent ? undefined : refreshStatusForEmptyMenu}
+          onFocus={hasGitMenuContent ? undefined : refreshStatusForEmptyMenu}
+          className={cn(
+            "shrink-0",
+            THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS,
+            gitActionProgress && "bg-black/[0.035] dark:bg-white/[0.055]",
+          )}
+        >
+          {gitActionProgress ? (
+            <ThreadDetailsControl
+              aria-labelledby={progressLabelId}
+              part="primary"
+              panel
+              multiline
+              disabled
+              size="xs"
+              variant="ghost"
+            >
+              <GitActionProgressButtonContent id={progressLabelId} progress={gitActionProgress} />
+            </ThreadDetailsControl>
+          ) : visibleInlineSuccess ? (
+            <ThreadDetailsControl part="primary" multiline disabled size="xs" variant="ghost">
+              <GitActionSuccessButtonContent success={visibleInlineSuccess} />
+            </ThreadDetailsControl>
+          ) : quickActionDisabledReason ? (
             <Popover>
               <PopoverTrigger
                 openOnHover
-                render={<Button aria-disabled="true" size="xs" variant="outline" />}
+                render={
+                  <ThreadDetailsControl
+                    aria-disabled="true"
+                    part="primary"
+                    panel
+                    size="xs"
+                    variant="ghost"
+                  />
+                }
               >
                 <GitQuickActionIcon
                   quickAction={quickAction}
                   SourceControlIcon={SourceControlIcon}
+                  className={THREAD_DETAILS_PANEL_ICON_CLASS}
                 />
-                <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
+                <span
+                  className={cn(
+                    "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
+                    cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+                  )}
+                >
                   {quickAction.label}
                 </span>
               </PopoverTrigger>
@@ -2072,51 +1845,150 @@ export default function GitActionsControl({
               </PopoverPopup>
             </Popover>
           ) : (
-            <Button
-              variant="outline"
-              size="xs"
-              disabled={isGitActionRunning || quickAction.disabled}
-              onClick={runQuickAction}
-            >
-              <GitQuickActionIcon quickAction={quickAction} SourceControlIcon={SourceControlIcon} />
-              <span className="sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5">
-                {quickAction.label}
-              </span>
-            </Button>
-          )}
-          <GroupSeparator className="hidden @3xl/header-actions:block" />
-          <Menu
-            onOpenChange={(open) => {
-              if (open) {
-                requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
-              }
-            }}
-          >
-            <MenuTrigger
+            <SharedTooltipTrigger
               render={
-                <Button
-                  aria-label={translate("git.actions.options")}
-                  size="icon-xs"
-                  variant="outline"
+                <ThreadDetailsControl
+                  data-toolbar-control=""
+                  variant="ghost"
+                  size="xs"
+                  part="primary"
+                  panel
+                  disabled={!canWriteSourceControl || isGitActionRunning || quickAction.disabled}
+                  onClick={runQuickAction}
                 />
               }
-              disabled={isGitActionRunning}
+              label={quickAction.label}
             >
-              <ChevronDownIcon aria-hidden="true" className="size-4" />
-            </MenuTrigger>
-            <MenuPopup align="end">{gitItems}</MenuPopup>
-          </Menu>
-        </Group>
+              <GitQuickActionIcon
+                quickAction={quickAction}
+                SourceControlIcon={SourceControlIcon}
+                className={THREAD_DETAILS_PANEL_ICON_CLASS}
+              />
+              <span
+                className={cn(
+                  "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
+                  cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+                )}
+              >
+                {quickAction.label}
+              </span>
+            </SharedTooltipTrigger>
+          )}
+          {!gitActionProgress ? (
+            <>
+              <span aria-hidden="true" className={THREAD_DETAILS_PANEL_SPLIT_SEPARATOR_CLASS} />
+              <Menu
+                onOpenChange={(open) => {
+                  if (open) {
+                    requestVcsStatusRefresh(refreshVcsStatus, activeEnvironmentId, gitCwd);
+                  }
+                }}
+              >
+                <SharedTooltipTrigger
+                  render={
+                    <MenuTrigger
+                      render={
+                        <ThreadDetailsControl
+                          aria-label={gt`Git action options`}
+                          data-toolbar-control=""
+                          size="sm"
+                          variant="ghost"
+                          part="secondary"
+                          panel
+                        />
+                      }
+                      disabled={isGitActionRunning || !hasGitMenuContent}
+                    />
+                  }
+                  label={
+                    <>
+                      <T>Git action options</T>
+                    </>
+                  }
+                >
+                  <ChevronDownIcon
+                    aria-hidden="true"
+                    className={THREAD_DETAILS_PANEL_CHEVRON_CLASS}
+                  />
+                </SharedTooltipTrigger>
+                <MenuPopup align="end" anchor={panelAnchorRef} className="w-(--anchor-width)">
+                  {gitItems}
+                </MenuPopup>
+              </Menu>
+            </>
+          ) : null}
+        </div>
       )}
-    </>
-  );
-  return (
-    <>
-      {controlsHost === undefined
-        ? controls
-        : controlsHost
-          ? createPortal(controls, controlsHost)
-          : null}
+
+      {showChanges && isRepo && !quietEmptyDraft ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <ThreadDetailsControl
+                type="button"
+                variant="ghost"
+                size="sm"
+                part="row"
+                disabled={!onOpenChanges}
+                onClick={onOpenChanges}
+              />
+            }
+          >
+            <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
+            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+              <span className="shrink-0">
+                <T>Changes</T>
+              </span>
+              {changesBaseLabel ? (
+                <SharedTooltipTrigger
+                  render={
+                    <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
+                  }
+                  label={changesBaseLabel}
+                  className="max-w-96 break-words"
+                >
+                  {changesBaseLabel}
+                </SharedTooltipTrigger>
+              ) : null}
+              <span
+                role="group"
+                aria-label={gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`}
+                className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
+              >
+                <span
+                  aria-hidden="true"
+                  className={
+                    changesTotals.insertions
+                      ? "text-diff-addition-foreground"
+                      : "text-muted-foreground"
+                  }
+                >
+                  +<RollingNumber text={formatShortDiffCount(changesTotals.insertions)} />
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={
+                    changesTotals.deletions
+                      ? "text-diff-deletion-foreground"
+                      : "text-muted-foreground"
+                  }
+                >
+                  -<RollingNumber text={formatShortDiffCount(changesTotals.deletions)} />
+                </span>
+              </span>
+            </span>
+          </TooltipTrigger>
+          {changesBreakdown && (changesTotals.insertions > 0 || changesTotals.deletions > 0) ? (
+            // Base UI fixes the popup width on open; remeasure when the breakdown changes.
+            <TooltipPopup key={JSON.stringify(changesBreakdown)} side="bottom">
+              <ChangeBreakdownGrid
+                breakdown={changesBreakdown}
+                total={{ additions: changesTotals.insertions, deletions: changesTotals.deletions }}
+              />
+            </TooltipPopup>
+          ) : null}
+        </Tooltip>
+      ) : null}
 
       <Dialog
         open={isCommitDialogOpen}
@@ -2131,18 +2003,28 @@ export default function GitActionsControl({
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{COMMIT_DIALOG_TITLE}</DialogTitle>
-            <DialogDescription>{COMMIT_DIALOG_DESCRIPTION}</DialogDescription>
+            <DialogTitle>{messages(COMMIT_DIALOG_TITLE)}</DialogTitle>
+            <DialogDescription>{messages(COMMIT_DIALOG_DESCRIPTION)}</DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-3 rounded-xl bg-zinc-25 p-3 text-sm ring-1 ring-black/5 dark:bg-white/[0.035] dark:ring-white/5">
               <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1">
-                <span className="text-muted-foreground">{translate("git.common.branch")}</span>
+                <span className="text-muted-foreground">
+                  <T context="the folder Git actions run in">Folder</T>
+                </span>
+                <span className="min-w-0 truncate font-medium">{target?.name}</span>
+                <span className="text-muted-foreground">
+                  <T context="git branch">Branch</T>
+                </span>
                 <span className="flex items-center justify-between gap-2">
                   <span className="font-medium">
-                    {gitStatusForActions?.refName ?? "(detached HEAD)"}
+                    {commitFilesStatus?.refName ?? gt`(detached HEAD)`}
                   </span>
-                  {isDefaultRef && <span className="text-right text-warning">Default branch</span>}
+                  {commitDialogIsDefaultRef && (
+                    <span className="text-right text-warning">
+                      <T>Default branch</T>
+                    </span>
+                  )}
                 </span>
               </div>
               <div className="space-y-1">
@@ -2150,6 +2032,7 @@ export default function GitActionsControl({
                   <div className="flex items-center gap-2">
                     {isEditingFiles && allFiles.length > 0 && (
                       <Checkbox
+                        aria-label={gt`Include all files`}
                         checked={allSelected}
                         indeterminate={!allSelected && !noneSelected}
                         onCheckedChange={() => {
@@ -2159,10 +2042,12 @@ export default function GitActionsControl({
                         }}
                       />
                     )}
-                    <span className="text-muted-foreground">{translate("git.common.files")}</span>
+                    <span className="text-muted-foreground">
+                      <T>Files</T>
+                    </span>
                     {!allSelected && !isEditingFiles && (
                       <span className="text-muted-foreground">
-                        ({selectedFiles.length} of {allFiles.length})
+                        {gt`(${{ selected: selectedFiles.length }} of ${{ total: allFiles.length }})`}
                       </span>
                     )}
                   </div>
@@ -2172,12 +2057,39 @@ export default function GitActionsControl({
                       size="xs"
                       onClick={() => setIsEditingFiles((prev) => !prev)}
                     >
-                      {isEditingFiles ? translate("git.common.done") : translate("git.common.edit")}
+                      {isEditingFiles ? (
+                        <T context="button, finish editing the file list">Done</T>
+                      ) : (
+                        <T context="verb">Edit</T>
+                      )}
                     </Button>
                   )}
                 </div>
-                {!gitStatusForActions || allFiles.length === 0 ? (
-                  <p className="font-medium">none</p>
+                {isCommitFilesLoading ? (
+                  <div className="flex items-center py-2">
+                    <Spinner size="sm" />
+                  </div>
+                ) : commitFilesError !== null ? (
+                  <div
+                    role="alert"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                  >
+                    <span className="min-w-0 break-words">{commitFilesError}</span>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => {
+                        commitFilesStatusQuery.refresh();
+                        if (gitStatusError !== null) gitStatusQuery.refresh();
+                      }}
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  </div>
+                ) : !hasCurrentCommitFiles || allFiles.length === 0 ? (
+                  <p className="font-medium">
+                    <T context="no files">none</T>
+                  </p>
                 ) : (
                   <div className="space-y-2">
                     <div className="h-44 rounded-lg bg-card ring-1 ring-black/5 dark:bg-white/[0.025] dark:ring-white/5">
@@ -2192,6 +2104,7 @@ export default function GitActionsControl({
                               >
                                 {isEditingFiles && (
                                   <Checkbox
+                                    aria-label={gt`Include ${{ path: file.path }}`}
                                     checked={!excludedFiles.has(file.path)}
                                     onCheckedChange={() => {
                                       setExcludedFiles((prev) => {
@@ -2208,7 +2121,9 @@ export default function GitActionsControl({
                                 )}
                                 <button
                                   type="button"
-                                  className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+                                  className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left enabled:cursor-pointer"
+                                  disabled={!canOperateThread || workingTreeRoot === null}
+                                  aria-label={gt`Open ${{ path: file.path }} in editor`}
                                   onClick={() => openChangedFileInEditor(file.path)}
                                 >
                                   <StartTruncatedPath
@@ -2218,16 +2133,16 @@ export default function GitActionsControl({
                                   <span className="shrink-0">
                                     {isExcluded ? (
                                       <span className="text-muted-foreground">
-                                        {translate("git.common.excluded")}
+                                        <T>Excluded</T>
                                       </span>
                                     ) : (
                                       <>
                                         <span className="text-diff-addition">
-                                          +{file.insertions}
+                                          +{formatDiffCount(file.insertions)}
                                         </span>
                                         <span className="text-muted-foreground"> / </span>
                                         <span className="text-diff-deletion">
-                                          -{file.deletions}
+                                          -{formatDiffCount(file.deletions)}
                                         </span>
                                       </>
                                     )}
@@ -2239,13 +2154,20 @@ export default function GitActionsControl({
                         </div>
                       </ScrollArea>
                     </div>
-                    <div className="flex justify-end font-mono">
-                      <span className="text-diff-addition">
-                        +{selectedFiles.reduce((sum, f) => sum + f.insertions, 0)}
+                    <div
+                      role="group"
+                      aria-label={gt`${{ additions: selectedInsertions }} additions, ${{ deletions: selectedDeletions }} deletions`}
+                      className="flex justify-end font-mono"
+                    >
+                      <span aria-hidden="true" className="text-diff-addition">
+                        +<RollingNumber text={formatDiffCount(selectedInsertions)} />
                       </span>
-                      <span className="text-muted-foreground"> / </span>
-                      <span className="text-diff-deletion">
-                        -{selectedFiles.reduce((sum, f) => sum + f.deletions, 0)}
+                      <span aria-hidden="true" className="text-muted-foreground">
+                        {" "}
+                        /{" "}
+                      </span>
+                      <span aria-hidden="true" className="text-diff-deletion">
+                        -<RollingNumber text={formatDiffCount(selectedDeletions)} />
                       </span>
                     </div>
                   </div>
@@ -2254,12 +2176,12 @@ export default function GitActionsControl({
             </div>
             <div className="space-y-1">
               <p className="text-sm font-medium">
-                {translate("git.actions.commitMessageOptional")}
+                <T>Commit message (optional)</T>
               </p>
               <Textarea
                 value={dialogCommitMessage}
                 onChange={(event) => setDialogCommitMessage(event.target.value)}
-                placeholder="Leave empty to auto-generate"
+                placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
             </div>
@@ -2275,80 +2197,229 @@ export default function GitActionsControl({
                 setIsEditingFiles(false);
               }}
             >
-              {translate("git.common.cancel")}
+              <T>Cancel</T>
             </Button>
             <Button
               variant="outline"
               size="sm"
-              disabled={noneSelected || !canWriteSourceControl}
-              onClick={runDialogActionOnNewBranch}
+              disabled={!canCreateFeatureBranch || noneSelected}
+              onClick={() => void runDialogAction(true)}
             >
-              {translate("git.actions.commitNewBranch")}
+              <T>Commit on new branch</T>
             </Button>
             <Button
               size="sm"
-              disabled={noneSelected || !canWriteSourceControl}
-              onClick={runDialogAction}
+              disabled={!canWriteSourceControl || noneSelected}
+              onClick={() => void runDialogAction(false)}
             >
-              {translate("git.common.commit")}
+              <T context="verb">Commit</T>
             </Button>
           </DialogFooter>
         </DialogPopup>
       </Dialog>
 
-      {/* Closing Details must not dismiss an active publish wizard. */}
-      {showActions || isPublishDialogOpen ? (
+      {/* Its discovery query should stop when the Git actions row that opens it is hidden. */}
+      {showActions ? (
         <PublishRepositoryDialog
           open={isPublishDialogOpen}
           onOpenChange={setIsPublishDialogOpen}
           environmentId={activeEnvironmentId}
           threadRef={activeThreadRef}
           gitCwd={gitCwd}
+          offeredProviders={serverConfig?.settings.offeredSourceControlProviders}
         />
       ) : null}
 
       <Dialog
         open={pendingDefaultBranchAction !== null}
         onOpenChange={(open) => {
-          if (!open) {
-            setPendingDefaultBranchAction(null);
-          }
+          if (!open) setPendingDefaultBranchAction(null);
         }}
       >
         <DialogPopup className="max-w-xl">
           <DialogHeader>
             <DialogTitle>
-              {pendingDefaultBranchActionCopy?.title ?? "Run action on default branch?"}
+              {pendingDefaultBranchActionCopy?.title ?? gt`Run action on default branch?`}
             </DialogTitle>
             <DialogDescription>{pendingDefaultBranchActionCopy?.description}</DialogDescription>
+            {featureBranchUnavailableReason && (
+              <p className="text-xs text-muted-foreground">{featureBranchUnavailableReason}</p>
+            )}
           </DialogHeader>
-          <DialogFooter variant="bare" className="sm:flex-wrap sm:items-center">
+          <DialogFooter variant="bare" className="sm:items-center">
             <Button
               className="w-full sm:mr-auto sm:w-auto"
               variant="outline"
               size="sm"
               onClick={() => setPendingDefaultBranchAction(null)}
             >
-              {translate("git.common.abort")}
+              <T>Abort</T>
             </Button>
             <Button
               className="w-full max-w-full sm:w-auto"
               variant="outline"
               size="sm-multiline"
-              onClick={continuePendingDefaultBranchAction}
+              onClick={() => continuePendingDefaultBranchAction(false)}
+              disabled={!canWriteSourceControl}
             >
-              {pendingDefaultBranchActionCopy?.continueLabel ?? translate("git.common.continue")}
+              {pendingDefaultBranchActionCopy?.continueLabel ?? gt`Continue`}
             </Button>
             <Button
               className="w-full max-w-full sm:w-auto"
               size="sm-multiline"
-              onClick={checkoutFeatureBranchAndContinuePendingAction}
+              onClick={() => continuePendingDefaultBranchAction(true)}
+              disabled={!canCreateFeatureBranch || featureBranchUnavailableReason !== null}
             >
-              Check out feature branch & continue
+              <T>Check out feature branch & continue</T>
             </Button>
           </DialogFooter>
         </DialogPopup>
       </Dialog>
     </>
+  );
+}
+
+/** Git actions for a thread's own folder, whose branch the thread or its draft records. */
+export default function ThreadGitActionsControl({
+  gitCwd,
+  name,
+  activeThreadRef,
+  draftId,
+  ...view
+}: ThreadGitActionsControlProps) {
+  const updateThreadMetadata = useAtomCommand(
+    threadEnvironment.updateMetadata,
+    "thread branch metadata update",
+  );
+  const activeEnvironmentId = activeThreadRef?.environmentId ?? null;
+  // Subscribed so a granted or revoked scope re-renders the control that reads it on demand.
+  useEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope);
+  const activeServerThreadShell = useQuietThreadShell(activeThreadRef);
+  const activeDraftThread = useComposerDraftStore((store) =>
+    draftId
+      ? store.getDraftSession(draftId)
+      : activeThreadRef
+        ? store.getDraftThreadByRef(activeThreadRef)
+        : null,
+  );
+  const activeServerThreadProjection = useQuietThreadProjection(
+    activeDraftThread !== null && activeServerThreadShell === null ? null : activeThreadRef,
+  );
+  const activeServerThread =
+    activeServerThreadShell ?? activeServerThreadProjection?.projection.thread ?? null;
+  const isLocalDraftThread = activeDraftThread !== null && activeServerThread === null;
+  const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
+  const changesBaseRef = useDiffPanelStore((state) =>
+    selectThreadBranchBaseRef(state, activeThreadRef),
+  );
+  const sourceControlScope = { environmentId: activeEnvironmentId, cwd: gitCwd };
+  // The same subscription the control below holds, so this adds no read of its own.
+  const { data: gitStatus } = useEnvironmentQuery(
+    activeEnvironmentId !== null && gitCwd !== null
+      ? vcsEnvironment.status({ environmentId: activeEnvironmentId, input: { cwd: gitCwd } })
+      : null,
+  );
+  const isGitActionRunning = useSourceControlActionRunning(
+    sourceControlScope,
+    RUNNING_SOURCE_CONTROL_ACTIONS,
+  );
+
+  const persistThreadBranchSync = (branch: string | null, manualSelection = false) => {
+    if (!activeThreadRef) {
+      return;
+    }
+
+    if (activeServerThread) {
+      if (
+        !readEnvironmentScope(activeThreadRef.environmentId, AuthOrchestrationOperateScope) ||
+        activeServerThread.branch === branch
+      ) {
+        return;
+      }
+
+      void updateThreadMetadata({
+        environmentId: activeThreadRef.environmentId,
+        input: {
+          threadId: activeThreadRef.threadId,
+          ...resolveThreadBranchMetadataPatch(branch, activeServerThread.branch),
+        },
+      });
+
+      return;
+    }
+
+    if (!activeDraftThread || activeDraftThread.branch === branch) {
+      return;
+    }
+
+    setDraftThreadContext(draftId ?? activeThreadRef, {
+      branch,
+      worktreePath: activeDraftThread.worktreePath,
+      environmentSelection: manualSelection
+        ? "manual"
+        : (activeDraftThread.environmentSelection ??
+          (activeDraftThread.branch ? "manual" : "auto")),
+    });
+  };
+  const persistLiveThreadBranch = useEffectEvent((branch: string | null) => {
+    persistThreadBranchSync(branch);
+  });
+
+  const isSelectingWorktreeBase =
+    !activeServerThread &&
+    activeDraftThread?.envMode === "worktree" &&
+    activeDraftThread.worktreePath === null;
+
+  // Until a clone finishes, the status names an unborn HEAD that the repository may never have.
+  const activeProjectClone = useProjectClone(
+    activeDraftThread
+      ? scopeProjectRef(activeDraftThread.environmentId, activeDraftThread.projectId)
+      : null,
+  );
+  const isProjectCloning = activeProjectClone !== null && activeProjectClone.phase !== "done";
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persists the draft thread branch when the live git status subscription reports a different branch
+  useEffect(() => {
+    if (isGitActionRunning || isSelectingWorktreeBase || activeServerThread || isProjectCloning) {
+      return;
+    }
+
+    const branchUpdate = resolveLiveThreadBranchUpdate({
+      threadBranch: activeDraftThread?.branch ?? null,
+      gitStatus,
+    });
+    if (!branchUpdate) {
+      return;
+    }
+
+    persistLiveThreadBranch(branchUpdate.branch);
+  }, [
+    activeServerThread,
+    activeDraftThread?.branch,
+    gitStatus,
+    isGitActionRunning,
+    isProjectCloning,
+    isSelectingWorktreeBase,
+  ]);
+
+  return (
+    <GitActionsControl
+      {...view}
+      target={gitCwd === null ? null : { key: gitCwd, cwd: gitCwd, name }}
+      threadRef={activeThreadRef}
+      owner={{
+        ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
+        ...(activeDraftThread ? { projectId: activeDraftThread.projectId } : {}),
+      }}
+      branchFollower={{
+        canFollow: () =>
+          isLocalDraftThread ||
+          (activeEnvironmentId !== null &&
+            readEnvironmentScope(activeEnvironmentId, AuthOrchestrationOperateScope)),
+        follow: (branch) => persistThreadBranchSync(branch, true),
+      }}
+      quietUntilWork={draftId !== undefined || activeServerThreadShell?.latestRun === null}
+      changesBaseRef={changesBaseRef}
+    />
   );
 }

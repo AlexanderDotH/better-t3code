@@ -1,6 +1,10 @@
 import type { ServerConfig } from "@t3tools/contracts";
+import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import * as Option from "effect/Option";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
+import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
 import type {
   ConnectionAttemptError,
@@ -54,7 +58,14 @@ export interface EnvironmentConnectionPresentation {
   readonly failure: EnvironmentConnectionFailure | null;
   readonly retry: EnvironmentConnectionRetry;
   readonly error: string | null;
+  /** `error` as marked text, when the failure carries it. Read both through `connectionErrorText`. */
+  readonly i18nError?: MarkedText;
   readonly traceId: string | null;
+  /**
+   * Set while reconnecting because the host has not approved this device yet. `error` then
+   * says where to approve it and shows the code, and is not a failure.
+   */
+  readonly awaitingApproval?: true;
 }
 
 /**
@@ -68,6 +79,18 @@ export interface EnvironmentPresentation {
   readonly entry: ConnectionCatalogEntry;
   readonly connection: EnvironmentConnectionPresentation;
   readonly serverConfig: EnvironmentServerConfig | null;
+  /** See `SupervisorConnectionState.refusedRouteIds`. */
+  readonly refusedRouteIds: ReadonlyArray<string>;
+}
+
+function failureError(
+  failure: SupervisorConnectionState["lastFailure"],
+): Pick<EnvironmentConnectionPresentation, "error" | "i18nError" | "traceId"> {
+  return {
+    error: failure?.message ?? null,
+    ...(failure?.i18nMessage !== undefined ? { i18nError: failure.i18nMessage } : {}),
+    traceId: failure?.traceId ?? null,
+  };
 }
 
 function presentConnectionFailure(
@@ -108,97 +131,148 @@ function presentConnectionRetry(state: SupervisorConnectionState): EnvironmentCo
 export function presentConnectionState(
   state: SupervisorConnectionState,
 ): EnvironmentConnectionPresentation {
-  const failure = presentConnectionFailure(state.lastFailure);
   const shared = {
     network: state.network,
     stage: state.stage,
     attempt: state.attempt,
-    failure,
+    failure: presentConnectionFailure(state.lastFailure),
     retry: presentConnectionRetry(state),
-    error: failure?.detail ?? null,
-    traceId: failure?.traceId ?? null,
   };
+  if (
+    (state.phase === "connecting" || state.phase === "backoff") &&
+    state.lastFailure?.reason === "approval-pending"
+  ) {
+    return {
+      ...shared,
+      phase: "reconnecting",
+      ...failureError(state.lastFailure),
+      awaitingApproval: true,
+    };
+  }
   switch (state.phase) {
     case "available":
-      return { phase: "available", ...shared, error: null, traceId: null };
+      return { ...shared, phase: "available", error: null, traceId: null };
     case "offline":
-      return { phase: "offline", ...shared, error: null, traceId: null };
+      return { ...shared, phase: "offline", error: null, traceId: null };
     case "connecting":
       return {
-        phase: state.attempt <= 1 && state.lastFailure === null ? "connecting" : "reconnecting",
         ...shared,
+        phase: state.attempt <= 1 && state.lastFailure === null ? "connecting" : "reconnecting",
+        ...failureError(state.lastFailure),
       };
     case "connected":
-      return { phase: "connected", ...shared, error: null, traceId: null };
+      return { ...shared, phase: "connected", error: null, traceId: null };
     case "backoff":
       return {
-        phase: "reconnecting",
         ...shared,
+        phase: "reconnecting",
+        ...failureError(state.lastFailure),
       };
     case "blocked":
       return {
-        phase: state.lastFailure?.reason === "unsupported" ? "unsupported" : "error",
         ...shared,
+        phase: state.lastFailure?.reason === "unsupported" ? "unsupported" : "error",
+        ...failureError(state.lastFailure),
       };
   }
 }
 
-type EnvironmentConnectionStatus = Pick<EnvironmentConnectionPresentation, "phase" | "error"> &
-  Partial<Pick<EnvironmentConnectionPresentation, "traceId">>;
+/** The connection's error in the active language, or null when it has none. */
+export function connectionErrorText(
+  connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
+  resolve: M = mFallback,
+): string | null {
+  if (connection.error === null) return null;
+  return connection.i18nError !== undefined
+    ? resolveMarkedText(connection.i18nError, resolve)
+    : connection.error;
+}
 
-export function connectionStatusText(connection: EnvironmentConnectionStatus): string {
+type EnvironmentConnectionStatus = Pick<EnvironmentConnectionPresentation, "phase" | "error"> &
+  Partial<Pick<EnvironmentConnectionPresentation, "i18nError" | "awaitingApproval" | "traceId">>;
+
+export function connectionStatusText(
+  connection: EnvironmentConnectionStatus,
+  resolve: M = mFallback,
+): string {
+  const error = connectionErrorText(connection, resolve);
   switch (connection.phase) {
     case "available":
-      return "Available";
+      return resolve(msg({ context: "connection status" })`Available`);
     case "offline":
-      return "Offline";
+      return resolve(msg({ context: "connection status" })`Offline`);
     case "connecting":
-      return "Connecting...";
+      return resolve(msg("Connecting..."));
     case "reconnecting":
-      return connection.error
-        ? `Failed to connect. Reconnecting... Reason: ${connection.error}`
-        : "Reconnecting...";
+      if (connection.awaitingApproval) {
+        return error ?? resolve(msg("Waiting for approval on the host"));
+      }
+      return error
+        ? resolve(msg`Failed to connect. Reconnecting... Reason: ${{ error }}`)
+        : resolve(msg("Reconnecting..."));
     case "connected":
-      return "Connected";
+      return resolve(msg({ context: "connection status" })`Connected`);
     case "unsupported":
-      return "Client not supported";
+      return resolve(msg("Client not supported"));
     case "error":
-      return connection.error
-        ? `Connection failed. Reason: ${connection.error}`
-        : "Connection failed";
+      return error
+        ? resolve(msg`Connection failed. Reason: ${{ error }}`)
+        : resolve(msg("Connection failed"));
   }
 }
 
-export function connectionStatusTitle(connection: EnvironmentConnectionStatus): string {
-  if (connection.phase === "reconnecting" && connection.error) {
-    return "Failed to connect. Reconnecting...";
+export function connectionStatusTitle(
+  connection: EnvironmentConnectionStatus,
+  resolve: M = mFallback,
+): string {
+  if (connection.awaitingApproval) {
+    return resolve(msg("Waiting for approval"));
   }
-  return connectionStatusText({ ...connection, error: null });
+  if (connection.phase === "reconnecting" && connection.error) {
+    return resolve(msg("Failed to connect. Reconnecting..."));
+  }
+  return connectionStatusText({ ...connection, error: null }, resolve);
 }
 
 /**
- * SSH connections ride a local forward that disappears with the client, so they have no stable
- * address.
+ * The T3 Connect address wins whenever it is known: it works for agents anywhere, while the
+ * connected route is often a LAN or loopback address. SSH routes ride a local forward that
+ * disappears with the client, so they have no stable address.
  */
 export function environmentMcpUrl(input: {
   readonly entry: ConnectionCatalogEntry;
   readonly relayHttpBaseUrl?: string | undefined;
   readonly connectedTarget?: ConnectionTarget | null | undefined;
 }): string | null {
+  const relayMcpUrl = input.relayHttpBaseUrl ? mcpUrlFromBase(input.relayHttpBaseUrl) : null;
+  if (relayMcpUrl !== null) return relayMcpUrl;
   const connectedRouteId = input.connectedTarget ? connectionRouteId(input.connectedTarget) : null;
   const routes = connectionRoutes(input.entry);
   const connectedRoute = routes.find(
     (route) => connectionRouteId(route.target) === connectedRouteId,
   );
   for (const route of connectedRoute ? [connectedRoute, ...routes] : routes) {
-    const httpBaseUrl =
-      route.target._tag === "RelayConnectionTarget"
-        ? (input.relayHttpBaseUrl ?? null)
-        : routeHttpBaseUrl(route);
+    const httpBaseUrl = routeHttpBaseUrl(route);
     const mcpUrl = httpBaseUrl === null ? null : mcpUrlFromBase(httpBaseUrl);
     if (mcpUrl !== null) return mcpUrl;
   }
   return null;
+}
+
+/**
+ * The MCP address for the environment this app runs. Agents only sign in over https or
+ * loopback, so a plain-http LAN address is not offered.
+ */
+export function localEnvironmentMcpUrl(input: {
+  readonly entry: ConnectionCatalogEntry;
+}): string | null {
+  const mcpUrl = environmentMcpUrl({ entry: input.entry });
+  return mcpUrl !== null && isAgentSignInMcpUrl(mcpUrl) ? mcpUrl : null;
+}
+
+function isAgentSignInMcpUrl(mcpUrl: string): boolean {
+  const url = new URL(mcpUrl);
+  return url.protocol === "https:" || isLocalLoopbackHost(url.hostname);
 }
 
 function mcpUrlFromBase(httpBaseUrl: string): string | null {

@@ -19,7 +19,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { serverEnvironment } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Button } from "../ui/button";
-import type { OnePasswordReveal } from "./OnePasswordItemDetail";
+import type { OnePasswordReadItem, OnePasswordReveal } from "./OnePasswordItemDetail";
 import {
   OnePasswordVaultBrowserView,
   OnePasswordVaultNotice,
@@ -185,6 +185,14 @@ function LoadedVaultBrowser(props: {
     if (!answered || loaded.length < results.length || items.length >= total) return;
     setPagination({ searchKey, pages: pages + 1 });
   };
+  // The detail pane says itself when an item could not be read.
+  const readItemCommand = useAtomCommand(onePasswordVaultEnvironment.readItem, {
+    reportFailure: false,
+  });
+  const readItem: OnePasswordReadItem = async (itemId) => {
+    const result = await readItemCommand({ environmentId, input: { itemId } });
+    return result._tag === "Success" ? result.value : null;
+  };
   // A decode defect can quote the revealed value, so no reveal outcome is ever logged.
   const revealField = useAtomCommand(onePasswordVaultEnvironment.reveal, {
     reportFailure: false,
@@ -216,6 +224,7 @@ function LoadedVaultBrowser(props: {
             ? null
             : view.detail
       }
+      readItem={readItem}
       reveal={reveal}
     />
   );

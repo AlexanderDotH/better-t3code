@@ -22,7 +22,7 @@ import {
 } from "@t3tools/contracts";
 import { Platform } from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -73,7 +73,7 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectStoreV2;
   const repository = yield* ProjectionProjectAgentCoordinationRepository;
   const settings = yield* ServerSettingsService;
-  const crypto = yield* Crypto.Crypto;
+  const crypto = yield* SecureRandom.SecureRandom;
   const platform = yield* Platform;
   const sql = yield* SqlClient.SqlClient;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
@@ -321,7 +321,7 @@ const make = Effect.gen(function* () {
         return yield* new ProjectAgentCoordinationUnavailableError({
           reason: "target_unavailable",
         });
-      const messageId = ProjectAgentMessageId.make(yield* crypto.randomUUIDv4().pipe(Effect.orDie));
+      const messageId = ProjectAgentMessageId.make(yield* crypto.uuidV4().pipe(Effect.orDie));
       const createdAt = yield* nowIso;
       const recipientThreadIds = recipients.map((thread) => thread.id);
       const commandId = CommandId.make(`project-agent-message:${messageId}`);

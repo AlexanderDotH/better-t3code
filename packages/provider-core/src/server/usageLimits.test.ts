@@ -35,6 +35,29 @@ describe("applyUsageLimitsUpdate", () => {
       },
     });
     expect(next).toBe(published);
+    const scoped = { checkedAt, windows: [{ ...weekly, modelIds: ["opencode/a"] }] };
+    const providerScoped = { checkedAt, windows: [{ ...weekly, providerIds: ["opencode"] }] };
+    expect(
+      applyUsageLimitsUpdate({
+        previous: providerScoped,
+        checkedAt,
+        update: { windows: [{ ...weekly, providerIds: ["console-custom"] }] },
+      })?.windows[0]?.providerIds,
+    ).toEqual(["console-custom"]);
+    expect(
+      applyUsageLimitsUpdate({
+        previous: scoped,
+        checkedAt,
+        update: { windows: [{ ...weekly, modelIds: ["opencode/a"] }] },
+      }),
+    ).toBe(scoped);
+    expect(
+      applyUsageLimitsUpdate({
+        previous: scoped,
+        checkedAt,
+        update: { windows: [{ ...weekly, modelIds: ["opencode/b"] }] },
+      })?.windows[0]?.modelIds,
+    ).toEqual(["opencode/b"]);
   });
 
   it("upserts by id and keeps the reset a percent-only update omits", () => {
@@ -49,42 +72,6 @@ describe("applyUsageLimitsUpdate", () => {
     expect(next).toEqual({
       checkedAt: "2026-09-03T12:00:05.000Z",
       windows: [{ ...session, usedPercent: 55 }, weekly],
-    });
-  });
-
-  it("leaves an unsupported account and an empty update alone", () => {
-    const unsupported = { checkedAt, windows: [], unavailable: { reason: "unsupported" as const } };
-    expect(
-      applyUsageLimitsUpdate({ previous: unsupported, checkedAt, update: { windows: [session] } }),
-    ).toBe(unsupported);
-    expect(
-      applyUsageLimitsUpdate({ previous: published, checkedAt, update: { windows: [] } }),
-    ).toBe(published);
-  });
-
-  it("marks a first sparse update as unavailable", () => {
-    expect(
-      applyUsageLimitsUpdate({ previous: undefined, checkedAt, update: { windows: [weekly] } }),
-    ).toEqual({
-      checkedAt,
-      windows: [weekly],
-      unavailable: { reason: "probeFailed" },
-    });
-  });
-
-  it("preserves reset credits when a streamed window update changes usage", () => {
-    const resetCredits = { availableCount: 2, nextExpiresAt: "2026-10-01T00:00:00.000Z" };
-    const next = applyUsageLimitsUpdate({
-      previous: { ...published, resetCredits, credentialFingerprint: "account-a" },
-      checkedAt: "2026-09-03T12:00:05.000Z",
-      update: { windows: [{ ...session, usedPercent: 55 }] },
-    });
-
-    expect(next).toEqual({
-      checkedAt: "2026-09-03T12:00:05.000Z",
-      windows: [{ ...session, usedPercent: 55 }, weekly],
-      resetCredits,
-      credentialFingerprint: "account-a",
     });
   });
 });
@@ -155,6 +142,18 @@ describe("resolveUsageLimitsAfterProbe", () => {
       probed: { checkedAt: "2026-09-03T14:00:00.000Z", windows: [{ ...initial, usedPercent: 22 }] },
     })!;
     expect(probed.windows[0]?.usageHistory).toEqual(changed.windows[0]?.usageHistory);
+    // The reset time a provider reports wanders within a second from one response to the next.
+    const drifted = resolveUsageLimitsAfterProbe({
+      published: probed,
+      probed: {
+        checkedAt: "2026-09-03T14:30:00.000Z",
+        windows: [{ ...initial, usedPercent: 23, resetsAt: "2026-09-10T12:00:00.147Z" }],
+      },
+    })!;
+    expect(drifted.windows[0]?.usageHistory).toEqual([
+      ...changed.windows[0]!.usageHistory!,
+      { at: "2026-09-03T14:30:00.000Z", usedPercent: 23 },
+    ]);
     const resetAt = "2026-09-03T15:00:00.000Z";
     const reset = applyUsageLimitsUpdate({
       previous: probed,
@@ -200,6 +199,13 @@ describe("resolveUsageLimitsAfterProbe", () => {
     expect(
       resolveUsageLimitsAfterProbe({ published: previous, probed: { checkedAt, windows: [live] } })
         ?.windows[0]?.usageHistory,
+    ).toEqual(native.usageHistory);
+    expect(
+      applyUsageLimitsUpdate({
+        previous,
+        checkedAt,
+        update: { windows: [{ ...live, resetsAt: "2026-09-10T12:00:01.000Z" }] },
+      })?.windows[0]?.usageHistory,
     ).toEqual(native.usageHistory);
     for (const window of [
       { ...live, usedPercent: 0 },

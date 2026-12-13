@@ -1,4 +1,5 @@
-import type { McpServerDefinition, ProviderInstanceId } from "@t3tools/contracts";
+import type { ProviderMcpInventoryServer } from "./ProviderMcpInventory.ts";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
@@ -21,13 +22,13 @@ export interface ClaudeMcpRuntimeBinding {
   readonly cwd: string;
   readonly model: string;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
-  readonly configuredServers: ReadonlyArray<McpServerDefinition>;
+  readonly configuredServers: ReadonlyArray<ProviderMcpInventoryServer>;
   readonly builtInExpected: boolean;
   readonly isRunning: Effect.Effect<boolean>;
   readonly resolveServers: Effect.Effect<
     {
       readonly servers: NonNullable<Options["mcpServers"]>;
-      readonly definitions: ReadonlyArray<McpServerDefinition>;
+      readonly definitions: ReadonlyArray<ProviderMcpInventoryServer>;
     },
     ProviderAdapterProtocolError
   >;
@@ -78,7 +79,10 @@ export function makeClaudeMcpRuntimeV2(
     runtimeSessionId: context.target.runtimeSessionId,
     observedAt,
     managedServerIds: new Map(
-      context.configuredServers.map((server) => [managedMcpProviderKey(server.id), server.id]),
+      context.configuredServers.map((server) => [
+        server.providerKey ?? managedMcpProviderKey(server.id),
+        server.id,
+      ]),
     ),
     builtInProviderKeys: context.builtInExpected ? new Set(["t3-code"]) : new Set<string>(),
   });

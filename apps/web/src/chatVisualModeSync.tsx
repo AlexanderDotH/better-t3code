@@ -15,10 +15,12 @@ import {
   type ChatVisualModeSyncWrite,
 } from "@t3tools/client-runtime/chat-visual-mode-sync";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { toastManager } from "./components/ui/toast";
 import { useLocalStorage } from "./hooks/useLocalStorage";
+import { m } from "./i18n/messages";
 import {
   persistClientSettingsUpdate,
   useClientSettings,
@@ -392,8 +394,8 @@ export function ChatVisualModeSyncCoordinator() {
       toastManager.add({
         type: "error",
         title: settlement.hasPartialFailure
-          ? "Some servers didn’t sync"
-          : "Chat visuals didn’t sync",
+          ? m(msg("Some servers didn’t sync"))
+          : m(msg("Chat visuals didn’t sync")),
         description:
           chatVisualModeSyncStatusText({
             failedEnvironmentLabels,

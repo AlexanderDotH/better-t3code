@@ -65,8 +65,8 @@ describe("OpenAI adapter boundary", () => {
           type: "function_call",
           id: "function-2",
           call_id: "call-2",
-          name: "knowledge_graph_query",
-          arguments: '{"query":"provider"}',
+          name: "project_knowledge",
+          arguments: '{"action":"find","query":"provider"}',
         },
       ],
       toolCalls: [
@@ -79,8 +79,8 @@ describe("OpenAI adapter boundary", () => {
         {
           sourceId: "function-2",
           callId: "call-2",
-          name: "knowledge_graph_query",
-          arguments: '{"query":"provider"}',
+          name: "project_knowledge",
+          arguments: '{"action":"find","query":"provider"}',
         },
       ],
       usage: {
@@ -106,8 +106,8 @@ describe("OpenAI adapter boundary", () => {
         },
         {
           sourceId: "function-2",
-          name: "knowledge_graph_query",
-          args: { query: "provider" },
+          name: "project_knowledge",
+          args: { action: "find", query: "provider" },
           metadata: { callId: "call-2" },
         },
       ],

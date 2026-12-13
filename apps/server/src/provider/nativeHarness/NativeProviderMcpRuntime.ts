@@ -1,20 +1,20 @@
+import { providerMcpInventory } from "../ProviderMcpInventory.ts";
 import {
   McpRuntimeServerKey,
-  McpServerName,
+  LegacyMcpServerName as McpServerName,
   type ProviderDriverKind,
   type ProviderInstanceId,
   type RuntimeSessionId,
   type ThreadId,
 } from "@t3tools/contracts";
 import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
-import type { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type {
   ProviderMcpRuntimeAdapter,
   ProviderMcpRuntimeTarget,
 } from "../../mcp/McpRuntimeAdapters.ts";
-import { readMcpProviderSession } from "../../mcp/McpProviderSession.ts";
 import type { NativeProviderMcpSessionConfig } from "./NativeProviderTypes.ts";
 
 export interface NativeProviderMcpRuntimeSession {
@@ -26,7 +26,9 @@ export interface NativeProviderMcpRuntimeSession {
 export function makeNativeProviderMcpRuntime(input: {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
-  readonly host: ProviderHost["Service"];
+  readonly readSession?:
+    | ((threadId: ThreadId) => Effect.Effect<McpProviderSessionConfig | undefined>)
+    | undefined;
   readonly configuration: NativeProviderMcpSessionConfig;
   readonly findSession: (threadId: ThreadId) => NativeProviderMcpRuntimeSession | undefined;
   readonly releaseThread: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
@@ -51,40 +53,24 @@ export function makeNativeProviderMcpRuntime(input: {
     Effect.fn("NativeProviderMcpRuntime.getSnapshot")(function* (target) {
       const session = yield* requireSession(target);
       const observedAt = DateTime.formatIso(yield* DateTime.now);
-      const configured = input.host.resolveMcpServers
-        ? yield* input.host
-            .resolveMcpServers({
-              cwd: session.cwd,
-              threadId: target.threadId,
-              providerInstanceId: input.instanceId,
-            })
-            .pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapterProtocolError({
-                    driver: input.driver,
-                    detail: "Could not resolve configured MCP servers",
-                    cause,
-                  }),
-              ),
-            )
-        : input.configuration.resolveServers
-          ? yield* input.configuration.resolveServers({ cwd: session.cwd }).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapterProtocolError({
-                    driver: input.driver,
-                    detail: "Could not resolve configured MCP servers",
-                    cause,
-                  }),
-              ),
-            )
-          : [];
+      const config = yield* input.readSession?.(target.threadId) ?? Effect.undefined;
+      const configured =
+        config?.tools !== undefined
+          ? providerMcpInventory(config)
+          : input.configuration.resolveServers
+            ? yield* input.configuration.resolveServers({ cwd: session.cwd }).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ProviderAdapterProtocolError({
+                      driver: input.driver,
+                      detail: "Could not resolve configured MCP servers",
+                      cause,
+                    }),
+                ),
+              )
+            : [];
       yield* requireSession(target);
-      const internal =
-        input.configuration.includeT3BuiltIn === false
-          ? undefined
-          : readMcpProviderSession(target.threadId);
+      const internal = input.configuration.includeT3BuiltIn === false ? undefined : config;
       return [
         ...(internal
           ? [

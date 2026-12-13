@@ -1,3 +1,4 @@
+import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type {
   CanonicalItemType,
   CanonicalRequestType,
@@ -100,7 +101,7 @@ export interface NativeProviderToolHarness<ToolCall extends NativeProviderToolCa
   readonly requiresApproval: (
     toolName: string,
     runtimeMode: ProviderSession["runtimeMode"],
-    threadId?: ThreadId,
+    session?: McpProviderSessionConfig,
   ) => boolean;
   readonly requestType: (toolName: string) => CanonicalRequestType;
   readonly approvalDetail: (toolName: string, args: Readonly<Record<string, unknown>>) => string;
@@ -111,6 +112,7 @@ export interface NativeProviderToolHarness<ToolCall extends NativeProviderToolCa
     readonly cwd: string;
     readonly environment: NodeJS.ProcessEnv;
     readonly fetchWorker: boolean;
+    readonly interactionMode?: ProviderInteractionMode | undefined;
   }) => Effect.Effect<NativeProviderToolResult, ProviderAdapterRequestError>;
   readonly eventData?: ((call: ToolCall) => Readonly<Record<string, unknown>>) | undefined;
   readonly releaseThread?: ((threadId: ThreadId) => Effect.Effect<void>) | undefined;
@@ -221,6 +223,7 @@ export interface NativeProviderAdapterDefinition<
   }) => Effect.Effect<NativeProviderStartResult<SessionState>, ProviderAdapterError>;
   readonly prepareTurn: (input: {
     readonly input: ProviderSendTurnInput;
+    readonly mcpSession?: McpProviderSessionConfig | undefined;
     readonly session: NativeProviderSessionView<HistoryItem, SessionState>;
     readonly readAttachment: (
       attachment: NativeProviderAttachment,

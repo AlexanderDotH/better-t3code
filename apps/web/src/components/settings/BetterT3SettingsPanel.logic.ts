@@ -172,6 +172,25 @@ export function buildBetterT3SwitchStates(input: {
   });
 }
 
+/** The switch to turn on so a blocked control becomes usable, or null when no switch would. */
+export function findBetterT3BlockingSwitch(
+  feature: BetterT3FeatureControlStateV1,
+  features: ReadonlyArray<BetterT3FeatureControlStateV1>,
+): BetterT3FeatureControlStateV1 | null {
+  if (feature.availability.state !== "blocked") return null;
+  for (const dependency of feature.descriptor.dependencies) {
+    const parent = features.find((candidate) => candidate.descriptor.id === dependency.featureId);
+    if (!parent) return null;
+    if (parent.availability.state === "blocked")
+      return findBetterT3BlockingSwitch(parent, features);
+    if (parent.availability.state !== "available") return null;
+    if (dependency.condition === "enabled" && parent.value !== true) {
+      return parent.descriptor.controlKind === "switch" ? parent : null;
+    }
+  }
+  return null;
+}
+
 function settingsForDescriptor(
   input: BetterT3ControlStateInput,
   descriptor: BetterT3FeatureDescriptor,
@@ -257,17 +276,15 @@ function deviceCompatibilityPatch(
       return { showReasoning: enabled };
     case "chat.classicSidebar":
       return { legacySidebarEnabled: enabled };
+    case "chat.microAnimations":
+      return { microAnimations: enabled };
+    case "chat.largeTransitions":
+      return { largeTransitions: enabled };
+    case "chat.smoothScrollbar":
+      return { smoothScrollbar: enabled };
     default:
       return {};
   }
-}
-
-function environmentCompatibilityPatch(
-  featureId: BetterT3SwitchFeatureId,
-  enabled: boolean,
-): ServerSettingsPatch {
-  if (featureId !== "agent.deepThinking") return {};
-  return { agentEnhancement: { deepThinking: { enabled } } };
 }
 
 export function buildBetterT3SwitchSettingsPatch(
@@ -281,10 +298,7 @@ export function buildBetterT3SwitchSettingsPatch(
       ...deviceCompatibilityPatch(featureId, enabled),
     };
   }
-  return {
-    betterT3Environment: { version: 1, flags: { [featureId]: enabled } },
-    ...environmentCompatibilityPatch(featureId, enabled),
-  };
+  return { betterT3Environment: { version: 1, flags: { [featureId]: enabled } } };
 }
 
 export function buildReasoningDisplaySettingsPatch(

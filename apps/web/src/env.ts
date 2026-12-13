@@ -2,6 +2,3 @@
 export const isElectron = typeof window !== "undefined" && window.desktopBridge !== undefined;
 
 export const isMacElectron = isElectron && window.desktopBridge?.getClientPlatform?.() === "darwin";
-export const isSecretsFeatureEnabled = ["1", "true"].includes(
-  import.meta.env.T3CODE_FEATURE_SECRETS?.trim().toLowerCase() ?? "",
-);

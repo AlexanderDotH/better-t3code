@@ -11,6 +11,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useState } from "react";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { getClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
@@ -51,7 +53,7 @@ export function useRetryUserMessage(input: {
     if (!available || target?.messageId !== messageId || sendLock.current) return;
     const context = input.composerRef.current?.getSendContext();
     if (!context?.providerAvailable) {
-      input.setThreadError(input.threadId, "Choose an available provider before retrying.");
+      input.setThreadError(input.threadId, m(msg("Choose an available provider before retrying.")));
       return;
     }
     const { environmentId, threadId, routeThreadKey } = input;
@@ -87,7 +89,7 @@ export function useRetryUserMessage(input: {
       const error = squashAtomCommandFailure(result);
       input.setThreadError(
         threadId,
-        error instanceof Error ? error.message : "Could not retry response.",
+        error instanceof Error ? error.message : m(msg("Could not retry response.")),
       );
     } else if (input.currentRouteThreadKeyRef.current === routeThreadKey) {
       input.scrollToEnd(true);

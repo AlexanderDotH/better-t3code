@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../../i18n/messages";
 import type {
   ProviderAuthConnectEvent,
   ProviderAuthFlow,
@@ -45,30 +47,41 @@ function subscriptionActionLabel(
   action: ProviderSubscriptionAction,
   credential: ServerProviderAuthCredential | null,
   authenticated: boolean,
+  resolve: MessageResolver,
 ): string {
-  if (action === "connect") return "Connect";
-  if (action === "reconnect") return "Reconnect";
+  if (action === "connect") return resolve(msg("Connect"));
+  if (action === "reconnect") return resolve(msg("Reconnect"));
   if (action === "set-credential") {
-    return `${authenticated ? "Replace" : "Add"} ${credential?.label ?? "credential"}`;
+    return authenticated
+      ? resolve(msg`Replace ${{ label: credential?.label ?? "credential" }}`)
+      : resolve(msg`Add ${{ label: credential?.label ?? "credential" }}`);
   }
-  return "Disconnect";
+  return resolve(msg("Disconnect"));
 }
 
-function rateLimitLabel(snapshot: ProviderSubscriptionSnapshot): string | null {
+function rateLimitLabel(
+  snapshot: ProviderSubscriptionSnapshot,
+  resolve: MessageResolver,
+): string | null {
   const rateLimit = snapshot.rateLimit;
   if (rateLimit?.status === "limited" || rateLimit?.status === "exhausted") {
     if (rateLimit.message) return rateLimit.message;
     if (rateLimit.retryAfterSeconds !== undefined) {
       const minutes = Math.ceil(rateLimit.retryAfterSeconds / 60);
-      return `Rate limited · Retry in ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+      return minutes === 1
+        ? resolve(msg`Rate limited · Retry in ${{ minutes }} minute`)
+        : resolve(msg`Rate limited · Retry in ${{ minutes }} minutes`);
     }
-    return rateLimit.status === "exhausted" ? "Rate limit exhausted" : "Rate limited";
+    return rateLimit.status === "exhausted"
+      ? resolve(msg("Rate limit exhausted"))
+      : resolve(msg("Rate limited"));
   }
   return null;
 }
 
 export function deriveProviderSubscriptionPresentation(
   snapshot: ProviderSubscriptionSnapshot,
+  resolve: MessageResolver = m,
 ): ProviderSubscriptionPresentation | null {
   const capabilities = snapshot.auth.capabilities;
   const credential = capabilities?.credential ?? null;
@@ -90,10 +103,10 @@ export function deriveProviderSubscriptionPresentation(
         : reconnect
           ? "reconnect"
           : "connect";
-  const rateLimit = rateLimitLabel(snapshot);
+  const rateLimit = rateLimitLabel(snapshot, resolve);
   return {
     action,
-    actionLabel: subscriptionActionLabel(action, credential, hasCredential),
+    actionLabel: subscriptionActionLabel(action, credential, hasCredential, resolve),
     providerName: snapshot.providerName,
     flows: capabilities?.flows ?? [],
     credential,

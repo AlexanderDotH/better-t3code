@@ -96,6 +96,12 @@ const decodeRecordedTranscript = Schema.decodeUnknownEffect(
   }),
 );
 
+const BASIC_SPEECH_CONTEXT = {
+  source: "basic" as const,
+  prompt: "Software-development dictation.",
+  keyterms: [],
+};
+
 export class AssemblyAiDictation extends Context.Service<
   AssemblyAiDictation,
   {
@@ -109,7 +115,7 @@ export class AssemblyAiDictation extends Context.Service<
       readonly config: AssemblyAiStreamingTokenResult;
     }) => Effect.Effect<string, SpeechDictationError>;
     readonly resolveWorkspace: (
-      input: SpeechStreamingStartInput,
+      input: Pick<SpeechProcessDictationInput, "projectId" | "threadId">,
     ) => Effect.Effect<string, SpeechDictationError>;
     readonly createStreamingConfiguration: (
       input: SpeechStreamingStartInput,
@@ -256,7 +262,7 @@ const make = Effect.gen(function* () {
   );
 
   const resolveWorkspace = Effect.fn("AssemblyAiDictation.resolveWorkspace")(function* (
-    input: SpeechStreamingStartInput,
+    input: Pick<SpeechProcessDictationInput, "projectId" | "threadId">,
   ) {
     const project = yield* projects
       .getShell(input.projectId)
@@ -286,23 +292,27 @@ const make = Effect.gen(function* () {
 
   const createStreamingConfiguration: AssemblyAiDictation["Service"]["createStreamingConfiguration"] =
     Effect.fn("AssemblyAiDictation.createStreamingConfiguration")(function* (input) {
-      const workspaceRoot = yield* resolveWorkspace(input);
       const currentSettings = yield* settings.getSettings.pipe(
         Effect.mapError(
           () => new SpeechDictationError({ reason: "Voice settings could not be loaded." }),
         ),
       );
-      const options = resolveAssemblyAiVoiceSettings(
-        currentSettings.speechTranscription.assemblyAi,
-        input.projectId,
-      );
+      const assemblyAi = currentSettings.speechTranscription.assemblyAi;
+      const { projectId } = input;
+      if (projectId === undefined)
+        return yield* streamingToken.create(BASIC_SPEECH_CONTEXT, {
+          ...assemblyAi.voice,
+          projectVocabulary: false,
+        });
+      const workspaceRoot = yield* resolveWorkspace({ ...input, projectId });
+      const options = resolveAssemblyAiVoiceSettings(assemblyAi, projectId);
       if (options.projectVocabulary || options.automaticFileReferences)
         yield* vocabulary.refreshInBackground({ workspaceRoot });
       const context = options.projectVocabulary
-        ? yield* profiles.contextForProject(input.projectId)
-        : { source: "basic" as const, prompt: "Software-development dictation.", keyterms: [] };
+        ? yield* profiles.contextForProject(projectId)
+        : BASIC_SPEECH_CONTEXT;
       const snapshot = yield* vocabulary.snapshot({ workspaceRoot });
-      const learned = options.projectVocabulary ? yield* readLearnedTerms(input.projectId) : [];
+      const learned = options.projectVocabulary ? yield* readLearnedTerms(projectId) : [];
       return yield* streamingToken.create(
         {
           ...context,

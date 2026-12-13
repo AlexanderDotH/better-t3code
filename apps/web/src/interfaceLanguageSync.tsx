@@ -14,12 +14,11 @@ import {
   type InterfaceLocaleSyncWrite,
 } from "@t3tools/client-runtime/interface-language-sync";
 import {
-  resolveInterfaceLocale,
   translateInterfaceMessage,
   type ResolvedInterfaceLanguage,
   type ResolvedInterfaceLocale,
 } from "@t3tools/shared/interfaceLanguage";
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   useClientSettings,
@@ -27,7 +26,7 @@ import {
   updateClientSettings,
 } from "./hooks/useSettings";
 import { randomUUID } from "./lib/utils";
-import { setInterfaceLocaleRuntime } from "./interfaceLanguageRuntime";
+import { useInterfaceLocaleRuntime } from "./interfaceLanguageRuntime";
 import { useEnvironments } from "./state/environments";
 import { serverEnvironment } from "./state/server";
 import { useAtomCommand } from "./state/use-atom-command";
@@ -54,7 +53,7 @@ export function createInterfaceLanguageSyncRecord(
   return { version: 1, preference, updatedAt, updateId: clock.updateId() };
 }
 
-export const INTERFACE_LANGUAGE_PREFERENCES = [
+const INTERFACE_LANGUAGE_PREFERENCES = [
   "system",
   "en",
   "de",
@@ -102,29 +101,6 @@ export function collectSystemInterfaceLocales(
   return locales;
 }
 
-function readSystemInterfaceLocales(): readonly string[] {
-  if (typeof window === "undefined") return [];
-  return collectSystemInterfaceLocales(
-    window.desktopBridge?.getSystemLocale?.(),
-    navigator.languages.length > 0 ? navigator.languages : [navigator.language],
-  );
-}
-
-function systemLocaleSnapshot(): string {
-  return JSON.stringify(readSystemInterfaceLocales());
-}
-
-function subscribeSystemLocales(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => undefined;
-  window.addEventListener("languagechange", onChange);
-  return () => window.removeEventListener("languagechange", onChange);
-}
-
-function useSystemInterfaceLocales(): readonly string[] {
-  const snapshot = useSyncExternalStore(subscribeSystemLocales, systemLocaleSnapshot, () => "[]");
-  return JSON.parse(snapshot) as readonly string[];
-}
-
 export interface InterfaceLanguageState extends ResolvedInterfaceLocale {
   readonly preference: InterfaceLocalePreferenceV1;
 }
@@ -132,10 +108,9 @@ export interface InterfaceLanguageState extends ResolvedInterfaceLocale {
 export function useInterfaceLanguage(): InterfaceLanguageState {
   const localeRecord = useClientSettings((settings) => settings.interfaceLocaleLocalRecordV1);
   const legacyRecord = useClientSettings((settings) => settings.interfaceLanguageLocalRecord);
-  const systemLocales = useSystemInterfaceLocales();
   const record = resolveInterfaceLocaleSyncRecord({ localeRecord, legacyRecord });
   const preference = record?.preference ?? DEFAULT_INTERFACE_LOCALE_PREFERENCE_V1;
-  return { preference, ...resolveInterfaceLocale(preference, systemLocales) };
+  return { preference, ...useInterfaceLocaleRuntime() };
 }
 
 export function useSetInterfaceLanguagePreference(): (
@@ -287,7 +262,6 @@ export function InterfaceLanguageSyncCoordinator() {
   const localLocaleRecord = useClientSettings((settings) => settings.interfaceLocaleLocalRecordV1);
   const localLegacyRecord = useClientSettings((settings) => settings.interfaceLanguageLocalRecord);
   const settingsHydrated = useClientSettingsHydrated();
-  const interfaceLocale = useInterfaceLanguage();
   const { environments, isReady } = useEnvironments();
   const persistServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     label: "interface language settings sync",
@@ -346,12 +320,6 @@ export function InterfaceLanguageSyncCoordinator() {
       latestObservedUpdatedAt = Math.max(latestObservedUpdatedAt, plan.winner.updatedAt);
     }
   }, [plan.winner]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the document language and the external translation runtime in step with the selected locale
-  useLayoutEffect(() => {
-    setInterfaceLocaleRuntime(interfaceLocale);
-    document.documentElement.lang = interfaceLocale.locale;
-  }, [interfaceLocale]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clear failed RPC attempts when a server disconnects or its pending setting changes, so reconnect can retry
   useEffect(() => {

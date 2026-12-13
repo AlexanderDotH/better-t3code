@@ -223,6 +223,7 @@ export function installVisualizationRuntime(
           container.setAttribute("role", "group");
           container.setAttribute(
             "aria-label",
+            // oxlint-disable-next-line t3code/no-untranslated-copy -- sandboxed renderer document, which has no translation catalog
             `${description}. Use arrow keys to pan, plus or minus to zoom, and zero to fit.`,
           );
           if (svg) {
@@ -267,6 +268,7 @@ export function installVisualizationRuntime(
           channel: VISUALIZATION_CHANNEL,
           type: "error",
           requestId: request.requestId,
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- sandboxed renderer document, which has no translation catalog
           error: error instanceof Error ? error.message : "The diagram could not be rendered.",
         });
       }

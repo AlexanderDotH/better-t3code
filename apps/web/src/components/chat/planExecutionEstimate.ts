@@ -7,7 +7,7 @@ import {
   isAutoReasoningEnabled,
 } from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../../providerModels";
-import { withImplicitFastModeDefault } from "./composerProviderState";
+import { withImplicitFastModeDefault } from "@t3tools/shared/model";
 
 export function estimatePlanExecution(input: {
   planMarkdown: string;

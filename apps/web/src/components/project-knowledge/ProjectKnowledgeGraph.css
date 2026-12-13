@@ -1,0 +1,105 @@
+[data-knowledge-board] {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 10%, transparent) 0.8px,
+    transparent 1px
+  );
+  background-size: 15px 15px;
+  background-position: center;
+}
+
+[data-knowledge-board] path[data-edge] {
+  stroke: color-mix(in srgb, var(--foreground) 15%, transparent);
+  stroke-width: 1;
+}
+
+[data-knowledge-board] path[data-edge="import"] {
+  stroke: color-mix(in srgb, var(--chart-4, var(--primary)) 48%, transparent);
+}
+
+[data-knowledge-board] path[data-active="true"] {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+
+[data-knowledge-node] {
+  --node-color: var(--primary);
+  position: absolute;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  height: 26px;
+  right: 66%;
+  width: max-content;
+  max-width: 32%;
+  padding: 0 10px 0 7px;
+  transform: translateY(-50%);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--node-color) 7%, var(--background));
+  border: 1px solid color-mix(in srgb, var(--node-color) 23%, transparent);
+}
+
+[data-knowledge-node][data-kind="file"] {
+  --node-color: var(--diff-addition, var(--primary));
+  left: 53%;
+  width: 41.5%;
+  max-width: none;
+  padding-inline: 8px;
+  height: 36px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+[data-knowledge-board][data-expanded="true"] [data-knowledge-node][data-kind="file"] {
+  height: 40px;
+  font-size: 12px;
+}
+[data-knowledge-node] svg {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  color: var(--node-color);
+}
+
+[data-knowledge-node]::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 100%;
+  background: var(--node-color);
+}
+
+[data-knowledge-node][data-kind="file"]::after {
+  left: -3px;
+}
+[data-knowledge-node][data-level="rest"] {
+  color: var(--muted-foreground);
+}
+[data-knowledge-node]:is(:hover, :focus-visible, [data-level="active"], [data-level="linked"]) {
+  border-color: var(--node-color);
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--node-color) 13%, var(--background));
+}
+
+[data-knowledge-node]:is(:focus-visible, [data-level="active"]) {
+  outline: 3px solid color-mix(in srgb, var(--node-color) 20%, transparent);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-knowledge-node] {
+    transition:
+      background-color 140ms,
+      border-color 140ms;
+  }
+  [data-knowledge-board] path[data-edge] {
+    transition: stroke 140ms;
+  }
+}

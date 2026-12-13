@@ -18,6 +18,8 @@ export {
 } from "@t3tools/client-runtime/assembly-ai";
 
 import assemblyAiAudioWorkletUrl from "./assemblyAiAudioWorklet.ts?worker&url";
+import { getClientSettings } from "../hooks/useSettings";
+import { assemblyAiMicrophoneOrder } from "../speech/microphoneOrder";
 import { requestVoiceMicrophone } from "./voiceMicrophone";
 
 const AUDIO_CHUNK_DURATION_MS = 50;
@@ -276,7 +278,11 @@ function defaultBrowserDependencies(): AssemblyAiBrowserDependencies {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error("Microphone access is not available in this browser.");
       }
-      return requestVoiceMicrophone(navigator.mediaDevices, signal);
+      return requestVoiceMicrophone(
+        navigator.mediaDevices,
+        signal,
+        assemblyAiMicrophoneOrder(getClientSettings()),
+      );
     },
     createToken: () =>
       Promise.reject(new Error("Project context is required to start voice input.")),

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   resolveGitDeckCardIds,
+  resolveGitDeckIsRepository,
   resolveScopedWorkspaceDeckActiveCard,
   shouldLoadGitRepositoryInsights,
   shouldLoadGitWorkbenchData,
@@ -56,6 +57,22 @@ describe("workspace deck controller policy", () => {
         workbenchSupported: true,
       }),
     ).toEqual(["chat", "mcp"]);
+  });
+
+  it("takes a checkout for a repository while its first status read is pending", () => {
+    const pending = { status: null, statusPending: true } as const;
+    expect(resolveGitDeckIsRepository({ ...pending, remembered: undefined })).toBe(true);
+    expect(resolveGitDeckIsRepository({ ...pending, remembered: false })).toBe(false);
+    expect(
+      resolveGitDeckIsRepository({ status: null, statusPending: false, remembered: true }),
+    ).toBeNull();
+    expect(
+      resolveGitDeckIsRepository({
+        status: { isRepo: false },
+        statusPending: true,
+        remembered: true,
+      }),
+    ).toBe(false);
   });
 
   it("loads detailed Git data only while the available Git card is active or expanded", () => {

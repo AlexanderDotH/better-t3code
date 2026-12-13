@@ -3,17 +3,19 @@ import * as NodeCrypto from "node:crypto";
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import type { GitUndoSnapshotReason } from "@t3tools/contracts";
 
 import { GitWorkbenchUndoDriver } from "./GitWorkbenchUndoDriver.ts";
+import { GitWorkbenchUndoError } from "./GitWorkbenchUndoError.ts";
 import {
   GitWorkbenchUndoStorage,
   GitWorkbenchUndoStorageError,
 } from "./GitWorkbenchUndoStorage.ts";
+
+export { GitWorkbenchUndoError } from "./GitWorkbenchUndoError.ts";
 
 export type GitWorkbenchUndoReason = GitUndoSnapshotReason;
 
@@ -31,13 +33,6 @@ export interface GitWorkbenchUndoSnapshot {
   readonly refNamespace: string;
   readonly capturedStateToken: string | null;
 }
-
-export class GitWorkbenchUndoError extends Data.TaggedError("GitWorkbenchUndoError")<{
-  readonly operation: "capture" | "delete" | "list" | "restore";
-  readonly cwd: string;
-  readonly detail: string;
-  readonly cause?: unknown;
-}> {}
 
 export class GitWorkbenchUndoStateReader extends Context.Service<
   GitWorkbenchUndoStateReader,

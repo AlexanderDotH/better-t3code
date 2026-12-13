@@ -1,10 +1,26 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
+import { initializeGTSPA } from "gt-react/testing";
+import {
+  EnvironmentId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { NotificationSuppressionProvider } from "../ui/notificationSuppression";
 
+vi.mock("@tanstack/react-router", () => ({ useNavigate: () => () => {} }));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  useEnvironments: () => ({ environments: [] }),
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => () => Promise.resolve() }));
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => false,
+}));
+
 import {
-  getProviderStatusBannerKey,
   getProviderStatusMessage,
   ProviderStatusBanner,
   shouldShowProviderStatusBanner,
@@ -38,7 +54,7 @@ describe("ProviderStatusBanner", () => {
       message: "Antigravity is installed. Google account access is not checked yet.",
     };
 
-    expect(shouldShowProviderStatusBanner(status, null)).toBe(false);
+    expect(shouldShowProviderStatusBanner(status, false)).toBe(false);
     expect(
       shouldShowProviderStatusBanner(
         {
@@ -46,7 +62,7 @@ describe("ProviderStatusBanner", () => {
           auth: { status: "unauthenticated" },
           message: "Sign in with Google to use Antigravity.",
         },
-        null,
+        false,
       ),
     ).toBe(true);
   });
@@ -58,29 +74,38 @@ describe("ProviderStatusBanner", () => {
       auth: { status: "unknown" },
     };
 
-    expect(shouldShowProviderStatusBanner({ ...status, installed: false }, null)).toBe(true);
-    expect(shouldShowProviderStatusBanner({ ...status, status: "error" }, null)).toBe(true);
+    expect(shouldShowProviderStatusBanner({ ...status, installed: false }, false)).toBe(true);
+    expect(shouldShowProviderStatusBanner({ ...status, status: "error" }, false)).toBe(true);
     expect(
-      shouldShowProviderStatusBanner({ ...status, driver: ProviderDriverKind.make("codex") }, null),
+      shouldShowProviderStatusBanner(
+        { ...status, driver: ProviderDriverKind.make("codex") },
+        false,
+      ),
     ).toBe(true);
   });
 
   it("stays hidden after its current warning is dismissed", () => {
     const status = warningProvider();
 
-    expect(shouldShowProviderStatusBanner(status, null)).toBe(true);
-    expect(shouldShowProviderStatusBanner(status, getProviderStatusBannerKey(status))).toBe(false);
+    expect(shouldShowProviderStatusBanner(status, false)).toBe(true);
+    expect(shouldShowProviderStatusBanner(status, true)).toBe(false);
   });
 
   it("hides Codex warnings and provider errors while suppression is enabled", () => {
     const warning = warningProvider();
-    expect(shouldShowProviderStatusBanner(warning, null, true)).toBe(false);
-    expect(shouldShowProviderStatusBanner({ ...warning, status: "error" }, null, true)).toBe(false);
-    expect(shouldShowProviderStatusBanner(warning, null, false)).toBe(true);
+    expect(shouldShowProviderStatusBanner(warning, false, true)).toBe(false);
+    expect(shouldShowProviderStatusBanner({ ...warning, status: "error" }, false, true)).toBe(
+      false,
+    );
+    expect(shouldShowProviderStatusBanner(warning, false, false)).toBe(true);
 
     const markup = renderToStaticMarkup(
       <NotificationSuppressionProvider enabled>
-        <ProviderStatusBanner status={warning} onDismiss={() => {}} />
+        <ProviderStatusBanner
+          environmentId={EnvironmentId.make("local")}
+          status={warning}
+          onDismiss={() => {}}
+        />
       </NotificationSuppressionProvider>,
     );
     expect(markup).toBe("");
@@ -88,7 +113,11 @@ describe("ProviderStatusBanner", () => {
 
   it("renders an accessible dismiss control for provider warnings", () => {
     const markup = renderToStaticMarkup(
-      <ProviderStatusBanner status={warningProvider()} onDismiss={() => {}} />,
+      <ProviderStatusBanner
+        environmentId={EnvironmentId.make("local")}
+        status={warningProvider()}
+        onDismiss={() => {}}
+      />,
     );
 
     expect(markup).toContain('role="alert"');
@@ -98,6 +127,7 @@ describe("ProviderStatusBanner", () => {
   it("labels error dismiss controls with the correct severity", () => {
     const markup = renderToStaticMarkup(
       <ProviderStatusBanner
+        environmentId={EnvironmentId.make("local")}
         status={{ ...warningProvider(), status: "error" }}
         onDismiss={() => {}}
       />,
@@ -158,3 +188,5 @@ describe("getProviderStatusMessage", () => {
     ).toBe("Sign in via the CLI to authenticate again.");
   });
 });
+
+await initializeGTSPA({ defaultLocale: "en" });

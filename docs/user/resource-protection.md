@@ -8,9 +8,10 @@ The Diagnostics link shows that environment's memory budget and waiting work.
 has not started executing. Turning the setting off releases the memory gate; turning it back on
 applies it to new starts.
 
-**Provider-process suspension** is separate. On supported Windows hosts it can temporarily pause a provider
-process tree during sustained critical pressure, then resume it when memory recovers. Turning it
-off stops new suspensions and requests a resume for work already paused.
+**Provider-process suspension** is separate. On macOS, Linux and Windows hosts with a compatible
+resource monitor it can temporarily pause a provider process tree during sustained critical
+pressure, then resume it when memory recovers. Turning it off stops new suspensions and requests
+a resume for work already paused.
 
 If work is waiting, check Diagnostics for memory pressure or a failed monitor. Close unnecessary
 work on the environment, or retry the monitor after resolving its reported problem. Reducing

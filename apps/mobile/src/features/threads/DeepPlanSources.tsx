@@ -9,7 +9,6 @@ import {
 } from "@t3tools/contracts";
 import { useMemo, useState } from "react";
 import {
-  FlatList,
   Modal,
   Platform,
   Pressable,
@@ -19,8 +18,10 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { LegendList } from "@legendapp/list/react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -143,8 +144,11 @@ export function DeepPlanSourceSheet(props: {
               {translator.message("chat.deepPlan.sourceLimit", { count: DEEP_PLAN_MAX_CHATS })}
             </Text>
           ) : null}
-          <FlatList
+          <LegendList
+            renderScrollComponent={NativeScrollView}
+            estimatedItemSize={56}
             data={sources}
+            extraData={{ selected: props.selected, includeProjectChats }}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             keyExtractor={(source) => deepPlanSourceRefKey(source.origin)}

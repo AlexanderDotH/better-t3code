@@ -36,7 +36,6 @@ const ReplyGesture = memo(function ReplyGesture(props: MessageReplyGestureProps)
     void Haptics.selectionAsync().catch(() => undefined);
     props.onReply(props.message);
   };
-  // oxlint-disable-next-line react/capitalized-calls -- Gesture.Pan creates a native gesture handler.
   const gesture = Gesture.Pan()
     .manualActivation(true)
     .maxPointers(1)
@@ -48,7 +47,6 @@ const ReplyGesture = memo(function ReplyGesture(props: MessageReplyGestureProps)
       }
       originX.set(touch.absoluteX);
       originY.set(touch.absoluteY);
-      // oxlint-disable-next-line react/purity -- Touch handlers sample their event time on the UI thread.
       startedAt.set(Date.now());
       activated.set(false);
     })
@@ -63,7 +61,6 @@ const ReplyGesture = memo(function ReplyGesture(props: MessageReplyGestureProps)
         role,
         translationX: touch.absoluteX - originX.get(),
         translationY: touch.absoluteY - originY.get(),
-        // oxlint-disable-next-line react/purity -- This native touch callback runs after render.
         elapsedMs: Date.now() - startedAt.get(),
         touchCount: event.numberOfTouches,
       });

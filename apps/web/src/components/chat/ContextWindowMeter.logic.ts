@@ -1,64 +1,8 @@
-import type { ModelSelection, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
-import {
-  CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-  isClaudeResumeCompactionQuestion,
-} from "@t3tools/shared/claudeCompaction";
-import {
-  resolveSelectableProviderInstanceEntry,
-  type ProviderInstanceEntry,
-} from "../../providerInstances";
 import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
-
-export { shouldOfferResumeCompaction } from "@t3tools/client-runtime/context-window";
-
-export function providerSupportsManualCompaction(
-  provider: ProviderInstanceEntry | null | undefined,
-): boolean {
-  return provider?.snapshot.slashCommands.some((command) => command.name === "compact") ?? false;
-}
-
-export function hasAvailableCompactionProvider(input: {
-  readonly providers: ReadonlyArray<ProviderInstanceEntry>;
-  readonly driverKind: ProviderDriverKind;
-  readonly instanceId: ProviderInstanceId | null;
-  readonly lockedInstanceId: ProviderInstanceId | null;
-}): boolean {
-  const driverProviders = input.providers.filter(
-    (provider) => provider.driverKind === input.driverKind,
-  );
-  const lockedContinuationGroupKey = input.lockedInstanceId
-    ? driverProviders.find((provider) => provider.instanceId === input.lockedInstanceId)
-        ?.continuationGroupKey
-    : undefined;
-  const compatibleProviders = lockedContinuationGroupKey
-    ? driverProviders.filter(
-        (provider) => provider.continuationGroupKey === lockedContinuationGroupKey,
-      )
-    : driverProviders;
-
-  return providerSupportsManualCompaction(
-    resolveSelectableProviderInstanceEntry(compatibleProviders, input.instanceId ?? undefined),
-  );
-}
-
-export function hasDismissedResumeCompaction(
-  activities: ReadonlyArray<{ readonly kind: string; readonly payload: unknown }>,
-): boolean {
-  return activities.some((activity) => {
-    if (activity.kind !== "user-input.resolved") return false;
-    const payload = activity.payload;
-    if (!payload || typeof payload !== "object") return false;
-    const answers = (payload as { readonly answers?: unknown }).answers;
-    if (!answers || typeof answers !== "object" || Array.isArray(answers)) return false;
-
-    return Object.entries(answers).some(
-      ([question, answer]) =>
-        isClaudeResumeCompactionQuestion(question) &&
-        answer === CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
-    );
-  });
-}
+import { formatContextWindowCompactionMessage as formatThresholdCompactionMessage } from "./compaction.logic";
+import type { MessageResolver } from "~/i18n/messages";
 
 export function resolveContextWindowModelDisplayName(
   selection: ModelSelection | null | undefined,
@@ -78,10 +22,11 @@ export function resolveContextWindowModelDisplayName(
 export function formatContextWindowCompactionMessage(
   translator: InterfaceTranslator,
   modelDisplayName: string | null | undefined,
-  autoCompactThreshold?: number | null,
+  autoCompactThreshold: number | null | undefined,
+  resolve: MessageResolver,
 ): string {
   if (typeof autoCompactThreshold === "number" && autoCompactThreshold > 0) {
-    return `Compacts automatically at about ${autoCompactThreshold.toLocaleString("en-US")} tokens.`;
+    return formatThresholdCompactionMessage(autoCompactThreshold, resolve);
   }
   return modelDisplayName
     ? translator.message("chat.contextMeter.autoCompactModel", { model: modelDisplayName })

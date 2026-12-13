@@ -7,11 +7,10 @@ import {
 import { PREVIEW_VIEWPORT_PRESETS, resolvePreviewViewport } from "@t3tools/shared/previewViewport";
 import { Link2, Unlink2, X } from "lucide-react";
 import { useState } from "react";
+import { msg, T, useGT, useMessages } from "gt-react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import {
   Select,
   SelectGroup,
@@ -26,8 +25,16 @@ import { cn } from "~/lib/utils";
 import { BROWSER_DEVICE_TOOLBAR_HEIGHT, resizeFreeformViewport } from "./browserViewportLayout";
 import { commitViewportAndAspectRatio } from "./browserDeviceToolbarState";
 import { ScreenRotationIcon } from "./ScreenRotationIcon";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 const RESPONSIVE_VALUE = "responsive";
+const SELECT_ITEMS = [
+  {
+    value: RESPONSIVE_VALUE,
+    label: msg({ context: "browser viewport preset that follows the panel size" })`Responsive`,
+  },
+  ...PREVIEW_VIEWPORT_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
+];
 
 interface Props {
   readonly setting: Exclude<PreviewViewportSetting, { readonly _tag: "fill" }>;
@@ -44,7 +51,8 @@ export function BrowserDeviceToolbar({
   onAspectRatioChange,
   onChange,
 }: Props) {
-  const translate = useInterfaceTranslator().message;
+  const gt = useGT();
+  const m = useMessages();
   const [pending, setPending] = useState(false);
   const [customSize, setCustomSize] = useState<{
     readonly width: string;
@@ -60,10 +68,6 @@ export function BrowserDeviceToolbar({
     PREVIEW_VIEWPORT_PRESETS.some((preset) => preset.id === setting.presetId)
       ? setting.presetId
       : RESPONSIVE_VALUE;
-  const selectItems = [
-    { value: RESPONSIVE_VALUE, label: translate("browser.device.responsive") },
-    ...PREVIEW_VIEWPORT_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
-  ];
   const typedWidth = Number(presentedSize.width);
   const typedHeight = Number(presentedSize.height);
   const { width: customWidth, height: customHeight } =
@@ -173,7 +177,7 @@ export function BrowserDeviceToolbar({
       className="sticky left-0 top-0 z-50 flex items-center gap-0.5 overflow-x-auto border-b border-border/70 bg-background/95 px-1.5 shadow-xs backdrop-blur-md [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       style={{ width, height: BROWSER_DEVICE_TOOLBAR_HEIGHT }}
       role="toolbar"
-      aria-label={translate("browser.device.toolbar")}
+      aria-label={gt`Browser device toolbar`}
       data-browser-device-toolbar
       onBlur={(event) => {
         const nextTarget = event.relatedTarget;
@@ -192,28 +196,30 @@ export function BrowserDeviceToolbar({
     >
       {width >= 560 ? (
         <span className="mr-0.5 shrink-0 text-2xs font-medium text-muted-foreground">
-          {translate("browser.device.dimensions")}
+          <T>Dimensions</T>
         </span>
       ) : null}
       <Select
         modal={false}
         value={selectedValue}
         onValueChange={selectViewport}
-        items={selectItems}
+        items={SELECT_ITEMS.map((item) => ({ ...item, label: m(item.label) }))}
         disabled={pending}
       >
         <SelectTrigger
           variant="ghost"
           size="xs"
           className={cn("shrink-0 justify-between", width >= 440 ? "w-36" : "w-24")}
-          aria-label={translate("browser.device.preset")}
+          aria-label={gt`Browser device preset`}
         >
           <SelectValue />
         </SelectTrigger>
-        <SelectPopup align="start" alignItemWithTrigger={false} className="min-w-64">
-          <SelectItem value={RESPONSIVE_VALUE}>{translate("browser.device.responsive")}</SelectItem>
+        <SelectPopup align="start" alignItemWithTrigger={false}>
+          <SelectItem value={RESPONSIVE_VALUE}>{m(SELECT_ITEMS[0]!.label)}</SelectItem>
           <SelectGroup>
-            <SelectGroupLabel>{translate("browser.device.standard")}</SelectGroupLabel>
+            <SelectGroupLabel>
+              <T context="group of standard device sizes">Standard</T>
+            </SelectGroupLabel>
             {PREVIEW_VIEWPORT_PRESETS.map((preset) => (
               <SelectItem key={preset.id} value={preset.id}>
                 <span className="flex w-full items-center justify-between gap-5">
@@ -230,7 +236,7 @@ export function BrowserDeviceToolbar({
 
       <form
         className="m-0 flex min-w-0 shrink-0 items-center gap-0.5 border-0 p-0"
-        aria-label={translate("browser.device.viewportDimensions")}
+        aria-label={gt`Viewport dimensions`}
         onSubmit={(event) => {
           event.preventDefault();
           applyCustomSize();
@@ -246,17 +252,8 @@ export function BrowserDeviceToolbar({
           max={PREVIEW_VIEWPORT_MAX_DIMENSION}
           value={presentedSize.width}
           disabled={pending}
-          onFocus={() =>
-            setCustomSize(
-              (current) =>
-                current ?? {
-                  width: String(setting.width),
-                  height: String(setting.height),
-                },
-            )
-          }
           onChange={(event) => updateCustomDimension("width", event.target.value)}
-          aria-label={translate("browser.device.viewportWidth")}
+          aria-label={gt`Viewport width`}
           aria-invalid={!customValid}
           className={width >= 360 ? "w-14" : "w-13"}
         />
@@ -271,58 +268,43 @@ export function BrowserDeviceToolbar({
           max={PREVIEW_VIEWPORT_MAX_DIMENSION}
           value={presentedSize.height}
           disabled={pending}
-          onFocus={() =>
-            setCustomSize(
-              (current) =>
-                current ?? {
-                  width: String(setting.width),
-                  height: String(setting.height),
-                },
-            )
-          }
           onChange={(event) => updateCustomDimension("height", event.target.value)}
-          aria-label={translate("browser.device.viewportHeight")}
+          aria-label={gt`Viewport height`}
           aria-invalid={!customValid}
           className={width >= 360 ? "w-14" : "w-13"}
         />
       </form>
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant={aspectRatio === null ? "ghost" : "secondary"}
-              size="icon-xs"
-              type="button"
-              aria-label={
-                aspectRatio === null
-                  ? translate("browser.device.lockViewportAspectRatio")
-                  : translate("browser.device.unlockViewportAspectRatio")
-              }
-              aria-pressed={aspectRatio !== null}
-              disabled={pending || !customValid}
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={toggleAspectRatio}
-            />
-          }
-        >
-          {aspectRatio === null ? (
-            <Unlink2 className={cn(aspectRatio !== null && "text-foreground")} />
-          ) : (
-            <Link2 className={cn(aspectRatio !== null && "text-foreground")} />
-          )}
-        </TooltipTrigger>
-        <TooltipPopup side="top">
-          {aspectRatio === null
-            ? translate("browser.device.lockAspectRatio")
-            : translate("browser.device.unlockAspectRatio")}
-        </TooltipPopup>
-      </Tooltip>
+      <SharedTooltipTrigger
+        render={
+          <Button
+            variant={aspectRatio === null ? "ghost" : "secondary"}
+            size="icon-xs"
+            type="button"
+            aria-label={
+              aspectRatio === null
+                ? gt`Lock viewport aspect ratio`
+                : gt`Unlock viewport aspect ratio`
+            }
+            aria-pressed={aspectRatio !== null}
+            disabled={pending || !customValid}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={toggleAspectRatio}
+          />
+        }
+        label={aspectRatio === null ? <T>Lock aspect ratio</T> : <T>Unlock aspect ratio</T>}
+      >
+        {aspectRatio === null ? (
+          <Unlink2 className={cn(aspectRatio !== null && "text-foreground")} />
+        ) : (
+          <Link2 className={cn(aspectRatio !== null && "text-foreground")} />
+        )}
+      </SharedTooltipTrigger>
       <Button
         variant="ghost"
         size="icon-xs"
         type="button"
-        aria-label={translate("browser.device.rotate")}
+        aria-label={gt`Rotate viewport`}
         disabled={pending}
         onClick={rotate}
       >
@@ -333,7 +315,7 @@ export function BrowserDeviceToolbar({
           variant="ghost"
           size="icon-xs"
           type="button"
-          aria-label={translate("browser.device.closeToolbar")}
+          aria-label={gt`Close device toolbar`}
           disabled={pending}
           onClick={() => {
             apply({ _tag: "fill" }, null);

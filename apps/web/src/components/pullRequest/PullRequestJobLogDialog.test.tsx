@@ -1,8 +1,11 @@
 import { EnvironmentId, ProjectId, type PullRequestCheckLog } from "@t3tools/contracts";
 import { type ReactNode } from "react";
+import { initializeGTSPA } from "gt-react/testing";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { PullRequestJobLogDialog } from "./PullRequestJobLogDialog";
+
+await initializeGTSPA({ defaultLocale: "en" });
 
 const state = vi.hoisted(() => ({
   query: {

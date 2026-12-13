@@ -1,11 +1,17 @@
+import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
+import { useGT, useMessages, plural, part } from "gt-react-native";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
-import { summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  fetchAgentAlert,
+  isFetchAgent,
+  summarizeSubagentStatuses,
+} from "@t3tools/client-runtime/state/subagent-display";
 import { isActiveSubagentStatus } from "@t3tools/client-runtime/state/subagentRuntime";
 import type {
   EnvironmentId,
@@ -19,19 +25,19 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { ProviderIcon, ProviderInstanceIcon } from "../../components/ProviderIcon";
 import { cn } from "../../lib/cn";
-import type { ThreadFeedActivity } from "../../lib/threadActivity";
+import type { ThreadFeedActivity } from "@t3tools/client-runtime/work-log/thread-feed";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadDetails } from "../../state/threads";
 import { subagentCardElapsed } from "./subagent-card-presentation";
-import { useEnvironments } from "../../state/environments";
 import { useServerConfigs } from "../../state/entities";
 import { SubagentRow } from "./SubagentRow";
 import { useVisibleSecondClock } from "./use-visible-second-clock";
-import { subagentThreadTarget } from "./threadAgentsPresentation";
+import { subagentThreadTarget } from "@t3tools/client-runtime/state/thread-subagents";
+import { useLinkedThreadReach } from "../../state/linkedThread";
 import { WorkLogBlock } from "./work-log-layout";
 
 import { useOpenThreadInspector } from "./thread-inspector-navigation";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 type SubagentItem = Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
 type AgentTiming = Pick<OrchestrationV2Subagent, "status" | "startedAt" | "completedAt">;
@@ -39,7 +45,8 @@ type AgentTiming = Pick<OrchestrationV2Subagent, "status" | "startedAt" | "compl
 function SubagentElapsed({ agents }: { readonly agents: ReadonlyArray<AgentTiming> }) {
   const live = agents.some((agent) => isActiveSubagentStatus(agent.status));
   const nowMs = useVisibleSecondClock(live);
-  const elapsed = subagentCardElapsed(agents, nowMs);
+  const messages = useMessages();
+  const elapsed = subagentCardElapsed(agents, nowMs, messages);
   return elapsed ? (
     <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
   ) : null;
@@ -91,7 +98,7 @@ function SubagentAvatar(props: {
           showBadge
         />
       ) : driver === undefined ? (
-        <SymbolView name="sparkles" size={13} tintColorClassName="accent-icon-muted" />
+        <SymbolView name="robot" size={13} tintColorClassName="accent-icon-muted" />
       ) : (
         <ProviderIcon provider={driver} iconUrl={provider?.iconUrl} size={15} />
       )}
@@ -107,10 +114,12 @@ export function ThreadSubagentGroup(props: {
   readonly iconSubtleColor: ColorValue;
   readonly onToggleRow: (rowId: string, anchorKey: string) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
+  const messages = useMessages();
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
   const navigation = useNavigation();
   const openInspector = useOpenThreadInspector();
+  const openLinkedRead = useOpenLinkedThreadRead();
   const members = props.activities.flatMap(({ projectedItem }) =>
     projectedItem.item.type === "subagent" ? [projectedItem.item] : [],
   );
@@ -118,7 +127,6 @@ export function ThreadSubagentGroup(props: {
     environmentThreadDetails.threadAtom(scopeThreadRef(props.environmentId, members[0]!.threadId)),
     (thread) => thread?.projection.subagents,
   );
-  const { presentationById } = useEnvironments();
   const agents = members.map((item) => {
     const live = liveAgents?.find((agent) => agent.id === item.subagentId);
     return {
@@ -130,11 +138,22 @@ export function ThreadSubagentGroup(props: {
       result: live?.result ?? item.result,
       progress: live?.progress ?? item.progress,
       model: live?.model ?? null,
+      modelSelection: live?.modelSelection,
     };
   });
+  const reach = useLinkedThreadReach(props.environmentId, agents);
   const grouped = agents.length > 1;
-  const label = `${agents.length} subagents`;
-  const summary = summarizeSubagentStatuses(agents.map((agent) => agent.status));
+  const label = gt`${plural(
+    { count: agents.length },
+    {
+      one: part`${{ count: agents.length }} subagent`,
+      other: part`${{ count: agents.length }} subagents`,
+    },
+  )}`;
+  const summary = summarizeSubagentStatuses(
+    agents.map((agent) => agent.status),
+    messages,
+  );
   const expanded = props.expandedRows[props.anchorKey] ?? false;
   const serverConfigs = useServerConfigs();
   // A task in a linked environment runs a provider instance of that environment.
@@ -145,7 +164,7 @@ export function ThreadSubagentGroup(props: {
       {grouped ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${label}, ${summary}`}
+          accessibilityLabel={gt`${{ label }}, ${{ summary }}`}
           accessibilityState={{ expanded }}
           onPress={() => props.onToggleRow(props.anchorKey, props.anchorKey)}
           className="min-h-14 flex-row items-center gap-3 rounded-lg py-2 active:bg-subtle"
@@ -191,24 +210,43 @@ export function ThreadSubagentGroup(props: {
         <View className="mb-1 gap-px rounded-xl border border-border bg-card/30 p-1">
           {agents.map((agent) => {
             // A task in a linked environment opens there, if this app is connected to it.
-            const target = subagentThreadTarget(agent, props.environmentId, (id) =>
-              presentationById.has(id),
+            const fetch = isFetchAgent(agent);
+            const target = subagentThreadTarget(
+              agent,
+              props.environmentId,
+              reach.ownConnection,
+              reach.isLinked,
             );
             return (
               <Pressable
                 key={agent.item.id}
                 accessible
-                accessibilityRole={target === null ? undefined : "link"}
+                accessibilityRole={fetch ? "button" : target === null ? undefined : "link"}
                 accessibilityHint={
-                  target !== null
-                    ? translator.message("mobile.ui.opensThisAgentsThread")
-                    : agent.remoteChild !== undefined
-                      ? `Runs on ${agent.remoteChild.label}`
-                      : translator.message("mobile.ui.providerManagedAgent")
+                  fetch
+                    ? undefined
+                    : target === null
+                      ? gt`Provider-managed agent`
+                      : target.linked === undefined
+                        ? gt`Opens this agent's thread`
+                        : gt`Opens a read-only view of this agent's thread on ${{ label: target.linked.label }}`
                 }
-                disabled={target === null}
+                disabled={!fetch && target === null}
                 onPress={() => {
+                  if (fetch) {
+                    Dialog.alert(agent.title ?? gt`Subagent`, fetchAgentAlert(agent, messages));
+                    return;
+                  }
                   if (target === null) return;
+                  if (target.linked !== undefined) {
+                    openLinkedRead(target, target.linked, agent.title, {
+                      source: {
+                        environmentId: props.environmentId,
+                        threadId: members[0]!.threadId,
+                      },
+                    });
+                    return;
+                  }
                   if (
                     openInspector(
                       { environmentId: props.environmentId, threadId: members[0]!.threadId },

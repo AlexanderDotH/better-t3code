@@ -9,7 +9,6 @@ import { expect, it, vi } from "vite-plus/test";
 const harness = vi.hoisted(() => ({
   root: "",
   cwd: "",
-  discoveryReads: 0,
 }));
 
 vi.mock("./use-thread-selection", () => ({
@@ -26,10 +25,7 @@ vi.mock("./use-vcs-action-state", () => ({
 }));
 vi.mock("./sourceControl", () => ({
   sourceControlEnvironment: {
-    discovery: () => {
-      harness.discoveryReads += 1;
-      return null;
-    },
+    discovery: () => null,
   },
 }));
 vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: null }) }));
@@ -60,6 +56,7 @@ vi.mock("./queries", () => ({
 }));
 
 import { useSelectedThreadGitState } from "./use-selected-thread-git-state";
+import type { GitRepositoryTarget } from "./thread-git-target";
 
 it("marks the selected checkout's branch current when switching threads in one project", () => {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mobile-branches-"));
@@ -72,8 +69,8 @@ it("marks the selected checkout's branch current when switching threads in one p
   const root = createRoot(document.createElement("div"));
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   let currentBranches: string[] = [];
-  function Consumer({ enabled = true }: { enabled?: boolean }) {
-    const { selectedThreadBranches } = useSelectedThreadGitState(enabled);
+  function Consumer({ repository }: { repository?: GitRepositoryTarget }) {
+    const { selectedThreadBranches } = useSelectedThreadGitState(repository);
     useLayoutEffect(() => {
       currentBranches = selectedThreadBranches
         .filter((branch) => branch.current)
@@ -96,7 +93,6 @@ it("marks the selected checkout's branch current when switching threads in one p
     );
     const worktree = NodePath.join(directory, "linked");
     git("worktree", "add", "-b", "feature/mobile", worktree);
-    harness.discoveryReads = 0;
     harness.root = directory;
     harness.cwd = directory;
     act(() => root.render(<Consumer />));
@@ -110,11 +106,12 @@ it("marks the selected checkout's branch current when switching threads in one p
     act(() => root.render(<Consumer />));
     expect(currentBranches).toEqual(["main"]);
 
-    const discoveryReads = harness.discoveryReads;
-    act(() => root.render(<Consumer enabled={false} />));
-    expect(currentBranches).toEqual([]);
-    expect(harness.discoveryReads).toBe(discoveryReads);
-    act(() => root.render(<Consumer enabled />));
+    // The thread remains in the root checkout when a sheet selects another tracked repository.
+    act(() =>
+      root.render(<Consumer repository={{ key: worktree, cwd: worktree, name: "linked" }} />),
+    );
+    expect(currentBranches).toEqual(["feature/mobile"]);
+    act(() => root.render(<Consumer />));
     expect(currentBranches).toEqual(["main"]);
   } finally {
     act(() => root.unmount());

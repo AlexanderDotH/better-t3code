@@ -1,10 +1,20 @@
-import type { ModelCapabilities, ServerProviderModel } from "@t3tools/contracts";
-import { createCodexContextWindowDescriptor } from "@t3tools/shared/model";
+import {
+  CODEX_REASONING_EFFORT_OPTION_ID,
+  type ModelCapabilities,
+  type ServerProviderModel,
+} from "@t3tools/contracts";
+import {
+  CODEX_PERSISTENT_EFFORT,
+  createCodexContextWindowDescriptor,
+  createCodexPersistentDescriptors,
+} from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+
+import { codexPersistentTurnBudgets } from "./CodexPersistentMode.ts";
 
 const decodeCatalog = Schema.decodeUnknownOption(
   Schema.fromJsonString(
@@ -53,33 +63,46 @@ export function codexModelContextWindows(
   return result;
 }
 
-export const enrichCodexModelsWithContextWindow = Effect.fn("enrichCodexModelsWithContextWindow")(
-  function* (models: ReadonlyArray<ServerProviderModel>, codexHome: string) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const text = Option.getOrUndefined(
-      yield* fileSystem
-        .readFileString(path.join(codexHome, "models_cache.json"))
-        .pipe(Effect.option),
-    );
-    if (text === undefined) return models;
-    const metadata = codexModelContextWindows(text);
-    return models.map((model) => {
-      const contextWindow = metadata.get(model.slug);
-      if (contextWindow === undefined) return model;
-      return {
-        ...model,
-        capabilities: {
-          ...model.capabilities,
-          contextWindow,
-          optionDescriptors: [
-            ...(model.capabilities?.optionDescriptors ?? []).filter(
-              (descriptor) => descriptor.id !== "contextWindow",
-            ),
-            createCodexContextWindowDescriptor(contextWindow),
-          ],
-        },
-      };
-    });
-  },
-);
+/** Adds the options that only Codex's own catalog file describes; `model/list` omits them. */
+export const enrichCodexModelsFromCatalog = Effect.fn("enrichCodexModelsFromCatalog")(function* (
+  models: ReadonlyArray<ServerProviderModel>,
+  codexHome: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const text = Option.getOrUndefined(
+    yield* fileSystem.readFileString(path.join(codexHome, "models_cache.json")).pipe(Effect.option),
+  );
+  if (text === undefined) return models;
+  const contextWindows = codexModelContextWindows(text);
+  const persistentBudgets = codexPersistentTurnBudgets(text);
+  return models.map((model) => {
+    const descriptors = model.capabilities?.optionDescriptors ?? [];
+    const contextWindow = contextWindows.get(model.slug);
+    const persistentBudget = descriptors.some(
+      (descriptor) =>
+        descriptor.type === "select" &&
+        descriptor.id === CODEX_REASONING_EFFORT_OPTION_ID &&
+        descriptor.options.some((option) => option.id === CODEX_PERSISTENT_EFFORT),
+    )
+      ? persistentBudgets.get(model.slug)
+      : undefined;
+    if (contextWindow === undefined && persistentBudget === undefined) return model;
+    return {
+      ...model,
+      capabilities: {
+        ...model.capabilities,
+        ...(contextWindow === undefined ? {} : { contextWindow }),
+        optionDescriptors: [
+          ...descriptors,
+          ...(persistentBudget === undefined
+            ? []
+            : createCodexPersistentDescriptors(persistentBudget)),
+          ...(contextWindow === undefined
+            ? []
+            : [createCodexContextWindowDescriptor(contextWindow)]),
+        ],
+      },
+    };
+  });
+});

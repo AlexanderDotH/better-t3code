@@ -1,3 +1,4 @@
+import { getTranslationsSnapshot, GTProvider } from "gt-react";
 import type { ComponentProps, FormEvent } from "react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -120,38 +121,42 @@ it.each([false, true])(
     onTestFinished(() => {
       setInterfaceLocaleRuntime({ language: "en", locale: "en-US" });
     });
-    await using screen = await render(
-      <TooltipProvider>
-        <ComposerPlanFollowUpBanner
-          planTitle="Keep this title"
-          deepPlan={deepPlan}
-          estimate={{
-            model: "Test model",
-            reasoning: "High",
-            speed: null,
-            fast: false,
-            hasSpeedOption: false,
-            workUnits: 1,
-            minMinutes: deepPlan ? 94 : 2,
-            maxMinutes: deepPlan ? 282 : 5,
-          }}
-        />
-        {element({
-          compact: false,
-          pendingAction: {
-            questionIndex: 1,
-            isLastQuestion: true,
-            canAdvance: true,
-            isResponding: false,
-            isComplete: true,
-          },
-          isRunning: true,
-          canInterrupt: true,
-          showPlanFollowUpPrompt: false,
-          showPlanImplementationActions: false,
-        })}
-      </TooltipProvider>,
+    const planInLocale = (locale: string) => (
+      <GTProvider locale={locale}>
+        <TooltipProvider>
+          <ComposerPlanFollowUpBanner
+            planTitle="Keep this title"
+            deepPlan={deepPlan}
+            estimate={{
+              model: "Test model",
+              reasoning: "High",
+              speed: null,
+              fast: false,
+              hasSpeedOption: false,
+              workUnits: 1,
+              minMinutes: deepPlan ? 94 : 2,
+              maxMinutes: deepPlan ? 282 : 5,
+            }}
+          />
+          {element({
+            compact: false,
+            pendingAction: {
+              questionIndex: 1,
+              isLastQuestion: true,
+              canAdvance: true,
+              isResponding: false,
+              isComplete: true,
+            },
+            isRunning: true,
+            canInterrupt: true,
+            showPlanFollowUpPrompt: false,
+            showPlanImplementationActions: false,
+          })}
+        </TooltipProvider>
+      </GTProvider>
     );
+    await getTranslationsSnapshot("en");
+    await using screen = await render(planInLocale("en"), { locale: false });
     await expect
       .element(screen.getByRole("button", { name: "Submit answers", exact: true }))
       .toBeVisible();
@@ -159,9 +164,11 @@ it.each([false, true])(
       .element(screen.getByText(deepPlan ? "Deep Plan ready" : "Plan ready", { exact: true }))
       .toBeVisible();
     const submitButton = screen.container.querySelector('button[type="submit"]');
+    await getTranslationsSnapshot("de");
     await act(() => {
       setInterfaceLocaleRuntime({ language: "de", locale: "de-DE" });
     });
+    await screen.rerender(planInLocale("de"));
     await expect
       .element(screen.getByRole("button", { name: "Antworten senden", exact: true }))
       .toBeVisible();
@@ -179,9 +186,11 @@ it.each([false, true])(
       .element(screen.getByRole("button", { name: "Generierung stoppen", exact: true }))
       .toBeVisible();
     expect(screen.container.querySelector('button[type="submit"]')).toBe(submitButton);
+    await getTranslationsSnapshot("fr");
     await act(() => {
       setInterfaceLocaleRuntime({ language: "fr", locale: "fr-FR" });
     });
+    await screen.rerender(planInLocale("fr"));
     await expect
       .element(screen.getByRole("button", { name: "Envoyer les réponses", exact: true }))
       .toBeVisible();

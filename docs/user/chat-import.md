@@ -4,7 +4,7 @@ Open **Settings → Import Chats** to discover supported chat sources on the sel
 Choose the sources to import. Importing copies their conversations into T3 Code; it does not move
 or delete the originals. Refresh the source list after adding another provider or profile.
 
-For ongoing provider history, open **Settings → Projects → Harness chat sync**. Choose an
+For ongoing provider history, open **Settings → Better T3 → Workspace → Chat portability**. Choose an
 environment and source, search its conversations, and select which ones to sync. Include archived
 conversations when needed. If a conversation refers to a project that T3 Code does not recognize,
 choose its destination project before continuing. Existing linked conversations can be synced again.

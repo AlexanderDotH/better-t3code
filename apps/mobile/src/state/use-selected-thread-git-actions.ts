@@ -1,10 +1,12 @@
 import { useAtomMount } from "@effect/atom-react";
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 
 import { EnvironmentProject, EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import {
   createVcsStatusRevalidationAtomFamily,
   type GitActionRequestInput,
+  type RunVcsStackedActionInput,
   type VcsActionOperation,
   type VcsRef,
 } from "@t3tools/client-runtime/state/vcs";
@@ -14,16 +16,15 @@ import {
   EnvironmentAuthorizationError,
   type GitRunStackedActionResult,
 } from "@t3tools/contracts";
-import {
-  dedupeRemoteBranchesWithLocalMatches,
-  sanitizeFeatureBranchName,
-} from "@t3tools/shared/git";
+import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
+import { msg } from "gt-react-native";
+import { m } from "../i18n/messages";
 import { AsyncResult } from "effect/reactivity";
 
-import { useBranches } from "../state/queries";
-import { threadEnvironment } from "../state/threads";
-import { vcsActionManager, vcsEnvironment } from "../state/vcs";
+import { useBranches } from "./queries";
+import { threadEnvironment } from "./threads";
+import { vcsActionManager, vcsEnvironment } from "./vcs";
 import { uuidv4 } from "../lib/uuid";
 import { appAtomRegistry } from "./atom-registry";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
@@ -32,20 +33,25 @@ import {
   setPendingConnectionError,
 } from "./use-remote-environment-registry";
 import { useAtomCommand } from "./use-atom-command";
-import { showGitActionResult } from "./use-vcs-action-state";
+import type { GitRepositoryTarget } from "./thread-git-target";
+import {
+  noteRepositoryGitAction,
+  showGitActionResult,
+  type GitActionResultNotification,
+} from "./use-vcs-action-state";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 function refreshFailureMessage(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
-  return error instanceof Error ? error.message : "Failed to refresh git status.";
+  return errorDisplayMessage(error, m) ?? m(msg("Failed to refresh git status."));
 }
 
 // Selecting a thread or reconnecting its environment refreshes the checkout's
 // status once, shared by every sheet that shows it.
 const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
   refreshStatus: vcsEnvironment.refreshStatus,
+  makeInput: (cwd) => ({ cwd, omitResult: true }),
   connected: environmentConnectedAtom,
   onRefreshed: (result) =>
     setPendingConnectionError(
@@ -53,8 +59,11 @@ const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
     ),
 });
 
-export function useSelectedThreadGitActions(enabled = true) {
-  const translator = useMobileInterfaceTranslator();
+/**
+ * Git actions for the selected thread's own folder, or for `repository` when given. A repository
+ * keeps the thread as the owner of the work but never writes its branch back onto the thread.
+ */
+export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -65,6 +74,12 @@ export function useSelectedThreadGitActions(enabled = true) {
   const createWorktree = useAtomCommand(vcsEnvironment.createWorktree, { reportFailure: false });
   const pull = useAtomCommand(vcsEnvironment.pull, { reportFailure: false });
   const { selectedThread, selectedThreadProject } = useThreadSelection();
+  const threadRef = selectedThread
+    ? { environmentId: selectedThread.environmentId, threadId: selectedThread.id }
+    : null;
+  const reportGitActionResult = (result: GitActionResultNotification) => {
+    if (threadRef !== null) showGitActionResult({ ...result, threadRef });
+  };
   const canWriteSourceControl = useEnvironmentScope(
     selectedThread?.environmentId ?? null,
     AuthSourceControlWriteScope,
@@ -73,8 +88,15 @@ export function useSelectedThreadGitActions(enabled = true) {
     selectedThread?.environmentId ?? null,
     AuthOrchestrationOperateScope,
   );
-  const canChangeThreadBranch = enabled && canWriteSourceControl && canOperateThread;
-  const { selectedThreadCwd, selectedThreadWorktreePath } = useSelectedThreadWorktree();
+  const canChangeThreadBranch = canWriteSourceControl && canOperateThread;
+  // Only the thread's own folder has a branch the thread records, which takes operating the thread.
+  const followsThreadBranch = repository === undefined;
+  const canCreateFeatureBranch = followsThreadBranch
+    ? canChangeThreadBranch
+    : canWriteSourceControl;
+  const threadWorktree = useSelectedThreadWorktree();
+  const { selectedThreadWorktreePath } = threadWorktree;
+  const selectedThreadCwd = repository?.cwd ?? threadWorktree.selectedThreadCwd;
   const runStackedAction = useAtomCommand(
     vcsActionManager.runStackedAction({
       environmentId: selectedThread?.environmentId ?? null,
@@ -83,10 +105,10 @@ export function useSelectedThreadGitActions(enabled = true) {
     { reportFailure: false },
   );
 
-  const selectedThreadGitRootCwd = selectedThreadProject?.workspaceRoot ?? null;
+  const selectedThreadGitRootCwd = repository?.cwd ?? selectedThreadProject?.workspaceRoot ?? null;
   const branchTarget = {
     environmentId: selectedThread?.environmentId ?? null,
-    cwd: enabled ? selectedThreadGitRootCwd : null,
+    cwd: selectedThreadGitRootCwd,
     query: null,
   };
   const branchState = useBranches(branchTarget);
@@ -102,7 +124,7 @@ export function useSelectedThreadGitActions(enabled = true) {
         Cause.fail(
           new EnvironmentAuthorizationError({
             requiredScope: AuthOrchestrationOperateScope,
-            message: translator.message("mobile.ui.thisConnectionCannotUpdateTheThreadsBranch"),
+            message: m(msg("This connection cannot update the thread's branch.")),
           }),
         ),
       );
@@ -121,7 +143,7 @@ export function useSelectedThreadGitActions(enabled = true) {
     readonly quiet?: boolean;
     readonly cwd?: string | null;
   }) => {
-    if (!enabled || !selectedThread || !selectedThreadProject) {
+    if (!selectedThread || !selectedThreadProject) {
       return null;
     }
 
@@ -134,7 +156,7 @@ export function useSelectedThreadGitActions(enabled = true) {
     const execute = () =>
       refreshStatus({
         environmentId: selectedThread.environmentId,
-        input: { cwd },
+        input: { cwd, omitResult: true },
       });
     const result = options?.quiet
       ? await execute()
@@ -143,7 +165,7 @@ export function useSelectedThreadGitActions(enabled = true) {
           target,
           {
             operation: "refresh_status",
-            label: translator.message("mobile.ui.refreshingSourceControlStatus"),
+            label: m(msg("Refreshing source control status")),
           },
           execute,
         );
@@ -157,7 +179,7 @@ export function useSelectedThreadGitActions(enabled = true) {
 
   useAtomMount(
     selectedThreadStatusRevalidation(
-      enabled && selectedThread && selectedThreadProject && selectedThreadCwd
+      selectedThread && selectedThreadProject && selectedThreadCwd
         ? { environmentId: selectedThread.environmentId, cwd: selectedThreadCwd }
         : null,
     ),
@@ -174,12 +196,12 @@ export function useSelectedThreadGitActions(enabled = true) {
     options?: { readonly managedExternally?: boolean; readonly changesThreadBranch?: boolean },
   ): Promise<T | null> => {
     if (
-      !enabled ||
       !selectedThread ||
       !selectedThreadProject ||
       !selectedThreadCwd ||
       !readEnvironmentScope(selectedThread.environmentId, AuthSourceControlWriteScope) ||
       (options?.changesThreadBranch === true &&
+        followsThreadBranch &&
         !readEnvironmentScope(selectedThread.environmentId, AuthOrchestrationOperateScope))
     ) {
       return null;
@@ -190,6 +212,12 @@ export function useSelectedThreadGitActions(enabled = true) {
       cwd: selectedThreadCwd,
     };
     setPendingConnectionError(null);
+    if (repository !== undefined) {
+      noteRepositoryGitAction({
+        threadRef: { environmentId: selectedThread.environmentId, threadId: selectedThread.id },
+        cwd: selectedThreadCwd,
+      });
+    }
     const run = () =>
       execute({
         thread: selectedThread,
@@ -202,11 +230,11 @@ export function useSelectedThreadGitActions(enabled = true) {
         : await vcsActionManager.track(appAtomRegistry, target, { operation, label }, run);
     if (AsyncResult.isFailure(result)) {
       const error = Cause.squash(result.cause);
-      const message = error instanceof Error ? error.message : "Git action failed.";
+      const message = errorDisplayMessage(error, m) ?? m(msg("Git action failed."));
       setPendingConnectionError(message);
-      showGitActionResult({
+      reportGitActionResult({
         type: "error",
-        title: translator.message("mobile.ui.gitActionFailed"),
+        title: m(msg("Git action failed")),
         description: message,
       });
       return null;
@@ -215,26 +243,32 @@ export function useSelectedThreadGitActions(enabled = true) {
   };
 
   const refreshSelectedThreadBranches = async (): Promise<ReadonlyArray<VcsRef> | null> => {
-    if (branchTarget.environmentId === null || branchTarget.cwd === null) return null;
-    const result = await readRefs({
-      environmentId: branchTarget.environmentId,
-      input: { cwd: branchTarget.cwd, limit: 100, refresh: true },
-    });
-    if (AsyncResult.isFailure(result)) {
-      const error = Cause.squash(result.cause);
-      const message = error instanceof Error ? error.message : "Failed to refresh branches.";
-      setPendingConnectionError(message);
-      showGitActionResult({
-        type: "error",
-        title: translator.message("mobile.ui.gitActionFailed"),
-        description: message,
+    const { environmentId, cwd } = branchTarget;
+    if (environmentId === null || cwd === null) return null;
+    // Auto feature branch names must avoid every local ref, not just the first page.
+    const refs: VcsRef[] = [];
+    let cursor: number | null = 0;
+    while (cursor !== null) {
+      const page = await readRefs({
+        environmentId,
+        input: { cwd, refKind: "local", limit: 100, cursor, refresh: cursor === 0 },
       });
-      return null;
+      if (AsyncResult.isFailure(page)) {
+        const error = Cause.squash(page.cause);
+        const message = errorDisplayMessage(error, m) ?? m(msg("Failed to refresh branches."));
+        setPendingConnectionError(message);
+        reportGitActionResult({
+          type: "error",
+          title: m(msg("Git action failed")),
+          description: message,
+        });
+        return null;
+      }
+      refs.push(...page.value.refs);
+      cursor = page.value.nextCursor;
     }
     setPendingConnectionError(null);
-    return dedupeRemoteBranchesWithLocalMatches(result.value.refs).filter(
-      (branch) => !branch.isRemote,
-    );
+    return refs;
   };
 
   const syncSelectedThreadBranchState = async (input: {
@@ -246,9 +280,10 @@ export function useSelectedThreadGitActions(enabled = true) {
     };
   }): Promise<AtomCommandResult<void, unknown>> => {
     // Git already changed; refresh even if metadata updates fail so the sheet shows the current branch.
-    const updateResult = input.nextThreadState
-      ? await updateThreadGitContext(input.thread, input.nextThreadState)
-      : AsyncResult.success(undefined);
+    const updateResult =
+      input.nextThreadState && followsThreadBranch
+        ? await updateThreadGitContext(input.thread, input.nextThreadState)
+        : AsyncResult.success(undefined);
     branchState.refresh();
     await refreshSelectedThreadGitStatus({ quiet: true, cwd: input.cwd });
     return AsyncResult.isFailure(updateResult)
@@ -259,7 +294,7 @@ export function useSelectedThreadGitActions(enabled = true) {
   const onCheckoutSelectedThreadBranch = async (branch: string) => {
     return runSelectedThreadGitMutation(
       "switch_ref",
-      "Switching branch",
+      m(msg("Switching branch")),
       async ({ thread, cwd }) => {
         const result = await switchRef({
           environmentId: thread.environmentId,
@@ -285,7 +320,7 @@ export function useSelectedThreadGitActions(enabled = true) {
   const onCreateSelectedThreadBranch = async (branch: string) => {
     return runSelectedThreadGitMutation(
       "create_ref",
-      "Creating branch",
+      m(msg("Creating branch")),
       async ({ thread, cwd }) => {
         const result = await createRef({
           environmentId: thread.environmentId,
@@ -312,9 +347,11 @@ export function useSelectedThreadGitActions(enabled = true) {
     readonly baseBranch: string;
     readonly newBranch: string;
   }) => {
+    // A worktree moves the thread, which a repository beside it never does.
+    if (!followsThreadBranch) return null;
     return runSelectedThreadGitMutation(
       "create_worktree",
-      "Creating worktree",
+      m(msg("Creating worktree")),
       async ({ thread, project }) => {
         const result = await createWorktree({
           environmentId: thread.environmentId,
@@ -345,7 +382,7 @@ export function useSelectedThreadGitActions(enabled = true) {
   const onPullSelectedThreadBranch = async () => {
     await runSelectedThreadGitMutation(
       "pull",
-      "Pulling latest changes",
+      m(msg("Pulling latest changes")),
       async ({ thread, cwd }) => {
         const result = await pull({
           environmentId: thread.environmentId,
@@ -355,12 +392,12 @@ export function useSelectedThreadGitActions(enabled = true) {
           return result;
         }
         await refreshSelectedThreadGitStatus({ quiet: true, cwd });
-        showGitActionResult({
+        reportGitActionResult({
           type: "success",
           title:
             result.value.status === "skipped_up_to_date"
-              ? translator.message("git.actions.upToDate")
-              : `Pulled latest on ${result.value.refName}`,
+              ? m(msg("Already up to date"))
+              : m(msg`Pulled latest on ${{ branch: result.value.refName }}`),
         });
         return result;
       },
@@ -368,20 +405,22 @@ export function useSelectedThreadGitActions(enabled = true) {
   };
 
   const onRunSelectedThreadGitAction = async (
-    input: GitActionRequestInput,
+    input: GitActionRequestInput & Pick<RunVcsStackedActionInput, "onProgress">,
   ): Promise<GitRunStackedActionResult | null> => {
     const actionId = uuidv4();
     return await runSelectedThreadGitMutation(
       "run_change_request",
-      "Running source control action",
+      m(msg("Running source control action")),
       async ({ thread, cwd }) => {
         const result = await runStackedAction({
           actionId,
           action: input.action,
           ...(input.commitMessage ? { commitMessage: input.commitMessage } : {}),
           ...(input.featureBranch ? { featureBranch: input.featureBranch } : {}),
+          ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
           threadId: thread.id,
+          ...(input.onProgress ? { onProgress: input.onProgress } : {}),
         });
         if (AsyncResult.isFailure(result)) {
           return result;
@@ -402,7 +441,7 @@ export function useSelectedThreadGitActions(enabled = true) {
         } else {
           await refreshSelectedThreadGitStatus({ quiet: true, cwd });
         }
-        showGitActionResult({
+        reportGitActionResult({
           type: "success",
           title: result.value.toast.title,
           description: result.value.toast.description,
@@ -417,6 +456,7 @@ export function useSelectedThreadGitActions(enabled = true) {
   return {
     canWriteSourceControl,
     canChangeThreadBranch,
+    canCreateFeatureBranch,
     refreshSelectedThreadGitStatus,
     refreshSelectedThreadBranches,
     onCheckoutSelectedThreadBranch,

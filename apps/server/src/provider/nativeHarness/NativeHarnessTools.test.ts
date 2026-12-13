@@ -52,8 +52,7 @@ describe("NativeHarnessTools", () => {
     Effect.gen(function* () {
       const extension = {
         declarations: [extensionTool("external_action")],
-        // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional protocol results distinguish undefined from void.
-        execute: () => Effect.succeed(undefined),
+        execute: () => Effect.undefined,
       };
       const catalog = yield* buildNativeHarnessToolCatalog({
         interactionMode: "chat",
@@ -388,8 +387,7 @@ describe("NativeHarnessTools", () => {
           extensions: [
             {
               declarations: [extensionTool(NATIVE_HARNESS_WORKSPACE_CONTEXT_TOOL)],
-              // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional protocol results distinguish undefined from void.
-              execute: () => Effect.succeed(undefined),
+              execute: () => Effect.undefined,
             },
           ],
         }),
@@ -409,8 +407,7 @@ describe("NativeHarnessTools", () => {
                 { length: NATIVE_HARNESS_MAX_TOOL_DEFINITIONS },
                 (_, index) => extensionTool(`external_${index}`),
               ),
-              // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional protocol results distinguish undefined from void.
-              execute: () => Effect.succeed(undefined),
+              execute: () => Effect.undefined,
             },
           ],
         }),

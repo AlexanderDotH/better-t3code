@@ -1,5 +1,10 @@
-import type { EnvironmentConnectionPresentation } from "@t3tools/client-runtime/connection";
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
+import {
+  connectionStatusText,
+  type EnvironmentConnectionPresentation,
+} from "@t3tools/client-runtime/connection";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 export interface SavedCloudEnvironmentConnectionPresentation {
   readonly buttonLabel: string;
@@ -7,59 +12,57 @@ export interface SavedCloudEnvironmentConnectionPresentation {
   readonly tone: "connected" | "connecting" | "error" | "idle";
 }
 
+/** Components pass `useMessages()` so the label follows a language switch. */
 export function presentSavedCloudEnvironmentConnection(
-  connection: Pick<EnvironmentConnectionPresentation, "phase" | "error">,
-  translator: InterfaceTranslator,
+  connection: Pick<
+    EnvironmentConnectionPresentation,
+    "phase" | "error" | "i18nError" | "traceId" | "awaitingApproval"
+  >,
+  resolve: MessageResolver = m,
 ): SavedCloudEnvironmentConnectionPresentation {
   switch (connection.phase) {
     case "connected":
       return {
-        buttonLabel: translator.message("cloud.connection.connected"),
-        statusText: translator.message("cloud.connection.connected"),
+        buttonLabel: resolve(msg("Connected")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "connected",
       };
     case "connecting":
       return {
-        buttonLabel: translator.message("cloud.connection.connecting"),
-        statusText: translator.message("cloud.connection.connecting"),
+        buttonLabel: resolve(msg("Connecting…")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "connecting",
       };
     case "reconnecting":
       return {
-        buttonLabel: translator.message("cloud.connection.reconnecting"),
-        statusText:
-          connection.error === null
-            ? translator.message("cloud.connection.reconnecting")
-            : translator.message("cloud.connection.reconnectingReason", {
-                error: connection.error,
-              }),
+        buttonLabel: connection.awaitingApproval
+          ? resolve(msg("Waiting for approval…"))
+          : resolve(msg("Reconnecting…")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "connecting",
       };
     case "unsupported":
       return {
-        buttonLabel: translator.message("cloud.connection.unsupported"),
-        statusText: connection.error ?? translator.message("cloud.connection.unsupported"),
+        buttonLabel: resolve(msg("Client not supported")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "idle",
       };
     case "error":
       return {
-        buttonLabel: translator.message("cloud.connection.failed"),
-        statusText:
-          connection.error === null
-            ? translator.message("cloud.connection.failed")
-            : translator.message("cloud.connection.failedReason", { error: connection.error }),
+        buttonLabel: resolve(msg("Connection failed")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "error",
       };
     case "offline":
       return {
-        buttonLabel: translator.message("cloud.connection.offline"),
-        statusText: translator.message("cloud.connection.offline"),
+        buttonLabel: resolve(msg("Offline")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "idle",
       };
     case "available":
       return {
-        buttonLabel: translator.message("cloud.connection.notConnected"),
-        statusText: translator.message("cloud.connection.available"),
+        buttonLabel: resolve(msg("Not connected")),
+        statusText: connectionStatusText(connection, resolve),
         tone: "idle",
       };
   }

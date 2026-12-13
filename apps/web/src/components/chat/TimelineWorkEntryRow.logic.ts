@@ -1,11 +1,13 @@
-import type { PluggableList } from "unified";
-import type { Root, RootContent } from "mdast";
+import { msg } from "gt-react";
+import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import {
   resolveWorkEntryToolPresentation,
   toolGroupAction,
 } from "@t3tools/client-runtime/work-log/presentation";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { isJavaScriptReplTool } from "@t3tools/shared/toolActivity";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { type TimelineWorkEntry, type TimelineRow } from "./timelineRowContext";
 import { type WorkEntryIconName } from "./TimelineToolActivityIcon";
 
@@ -34,6 +36,7 @@ export function toolGroupSummaryIconName(
       return "device";
     case "search":
       return "globe";
+    case "file-search":
     case "code-search":
       return "search";
     case "other":
@@ -50,6 +53,11 @@ export function toolGroupSummaryIconName(
     case "mixed":
       return "hammer";
   }
+}
+
+/** Names the MCP server unless the label already does. */
+export function mcpCallTag(serverName: string | undefined, label: string): string {
+  return serverName && !label.toLowerCase().includes(serverName.toLowerCase()) ? serverName : "MCP";
 }
 
 export function workToneIcon(tone: TimelineWorkEntry["tone"]): {
@@ -95,6 +103,7 @@ export function buildToolCallExpandedBody(
   workspaceRoot: string | undefined,
   visibleLabel: string,
   viewedImagePath: string | null,
+  resolve: MessageResolver = m,
 ): string | null {
   const blocks: string[] = [];
   const seen = new Set<string>([visibleLabel.trim()]);
@@ -113,7 +122,12 @@ export function buildToolCallExpandedBody(
             "input" in workEntry.toolData
           ? workEntry.toolData.input
           : undefined;
-    if (input !== undefined) addBlock(`Tool input\n${JSON.stringify(input, null, 2)}`);
+    if (input !== undefined) {
+      addBlock(
+        resolve(msg`Tool input
+${{ input: JSON.stringify(input, null, 2) }}`),
+      );
+    }
   }
   const command = workEntry.command?.trim();
   const raw = workEntryRawCommand(workEntry);
@@ -146,9 +160,13 @@ export function buildToolCallExpandedBody(
   return blocks.length > 0 ? blocks.join("\n\n") : null;
 }
 
-export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
+/** Without `statusIcons`, a row whose status a dot shows gets the icon for its kind instead. */
+export function workEntryIconName(
+  workEntry: TimelineWorkEntry,
+  { statusIcons = true }: { statusIcons?: boolean } = {},
+): WorkEntryIconName {
   if (workEntry.structuredPayload?.type === "notification") {
-    if (workEntry.structuredPayload.outcome === "failed") return "circle-alert";
+    if (statusIcons && workEntry.structuredPayload.outcome === "failed") return "circle-alert";
     const source = workEntry.structuredPayload.source;
     switch (source.kind) {
       case "subagent":
@@ -167,6 +185,13 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
         return "zap";
     }
   }
+  if (workEntry.itemType === "system_notice") {
+    return !statusIcons ||
+      (workEntry.structuredPayload?.type === "system_notice" &&
+        workEntry.structuredPayload.level === "info")
+      ? "zap"
+      : "circle-alert";
+  }
   if (workEntry.itemType === "user_input_request" || workEntry.itemType === "approval_request") {
     return "message-circle";
   }
@@ -177,7 +202,7 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
     isJavaScriptReplTool(workEntry.structuredPayload.toolName)
   )
     return "code";
-  const toolPresentation = resolveWorkEntryToolPresentation(workEntry);
+  const toolPresentation = resolveWorkEntryToolPresentation(workEntry, undefined, m);
   if (toolPresentation) return toolPresentation.icon;
   const action = toolGroupAction(workEntry);
   if (action !== "other") return toolGroupSummaryIconName(action);
@@ -189,55 +214,33 @@ export function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconNa
       return "bot";
   }
 
-  return workToneIcon(workEntry.tone).iconName;
+  const toneIcon = workToneIcon(workEntry.tone).iconName;
+  return statusIcons || (toneIcon !== "check" && toneIcon !== "circle-alert") ? toneIcon : "zap";
 }
+
+// Look past the visible label so long destinations and inline delimiters can close.
+// This is bounded lookahead, not document-wide Markdown parity: a closing delimiter
+// or reference definition beyond this prefix remains unresolved by the parser.
+const THOUGHT_PREVIEW_SOURCE_MAX_LENGTH = 8_192;
+const THOUGHT_PREVIEW_MAX_LENGTH = 2_048;
+
+export function sliceThoughtPreviewSource(text: string): string {
+  return text.slice(
+    0,
+    splitsSurrogatePair(text, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH)
+      ? THOUGHT_PREVIEW_SOURCE_MAX_LENGTH - 1
+      : THOUGHT_PREVIEW_SOURCE_MAX_LENGTH,
+  );
+}
+
+const thoughtPreviews = new Map<string, MarkdownExtensions>();
 
 /** Compact reasoning keeps formulas while flattening other Markdown into label text. */
-export function remarkThoughtPreview(fallback: string) {
-  return (tree: Root) => {
-    const children: RootContent[] = [];
-    const append = (value: string) => {
-      const last = children.at(-1);
-      const text = value.replace(/\s+/g, " ");
-      if (last?.type === "text") last.value = (last.value + text).replace(/\s+/g, " ");
-      else children.push({ type: "text", value: text });
-    };
-    const visit = (node: Root | RootContent) => {
-      if (node.type === "html" || node.type === "definition") return;
-      if (node.type === "math" || node.type === "inlineMath") {
-        children.push({
-          type: "inlineMath",
-          value: node.value,
-          position: node.position,
-          data: {
-            hName: "code",
-            hProperties: { className: ["language-math", "math-inline"] },
-            hChildren: [{ type: "text", value: node.value }],
-          },
-        });
-      } else if ("alt" in node) append(node.alt ?? "");
-      else if ("value" in node) append(node.value);
-      else if ("children" in node) {
-        node.children.forEach((child, index) => {
-          if (
-            index &&
-            ["root", "blockquote", "list", "listItem", "table", "tableRow"].includes(node.type)
-          )
-            append(" ");
-          visit(child);
-        });
-      } else if (node.type === "break") append(" ");
-    };
-    visit(tree);
-    const first = children[0];
-    const last = children.at(-1);
-    if (first?.type === "text") first.value = first.value.trimStart();
-    if (last?.type === "text") last.value = last.value.trimEnd();
-    tree.children = children.some((child) => child.type !== "text" || child.value)
-      ? children
-      : [{ type: "text", value: fallback }];
-  };
+export function thoughtPreviewMarkdown(fallback: string): MarkdownExtensions {
+  let extensions = thoughtPreviews.get(fallback);
+  if (!extensions) {
+    extensions = { preview: { fallback, maxLength: THOUGHT_PREVIEW_MAX_LENGTH } };
+    thoughtPreviews.set(fallback, extensions);
+  }
+  return extensions;
 }
-
-export const THOUGHT_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, "Thought"]];
-export const THINKING_PREVIEW_PLUGINS: PluggableList = [[remarkThoughtPreview, "Thinking"]];

@@ -4,6 +4,7 @@ import {
   type EnvironmentId,
   type ProjectId,
   type ProjectSettingsOverrides,
+  type ProviderInstanceConfig,
   type ProviderInstanceId,
   sessionGrantsScope,
   type ServerSettings,
@@ -13,6 +14,7 @@ import {
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly pinned?: boolean;
 }
 
 export function isProviderSettingsEnvironmentAvailable(input: {
@@ -22,13 +24,20 @@ export function isProviderSettingsEnvironmentAvailable(input: {
   return input.connectionPhase === "connected" && input.hasServerConfig;
 }
 
-export type ProviderAuthFlow = "browser" | "device-code";
-
-export function resolveProviderAuthFlow(input: {
-  readonly surface: "web" | "desktop" | "mobile";
-  readonly local: boolean;
-}): ProviderAuthFlow {
-  return input.surface !== "mobile" && input.local ? "browser" : "device-code";
+export function compareProviderEnvironmentBaseOrder(
+  left: ProviderEnvironmentOptionLike,
+  right: ProviderEnvironmentOptionLike,
+  primaryEnvironmentId: EnvironmentId | null,
+): number {
+  const leftIsPrimary = left.environmentId === primaryEnvironmentId;
+  const rightIsPrimary = right.environmentId === primaryEnvironmentId;
+  if (leftIsPrimary !== rightIsPrimary) {
+    return leftIsPrimary ? -1 : 1;
+  }
+  return (
+    left.label.localeCompare(right.label) ||
+    String(left.environmentId).localeCompare(String(right.environmentId))
+  );
 }
 
 export function buildProviderEnvironmentOptions<T extends ProviderEnvironmentOptionLike>(
@@ -40,15 +49,12 @@ export function buildProviderEnvironmentOptions<T extends ProviderEnvironmentOpt
   return environments
     .filter((environment) => !allowed || allowed.has(environment.environmentId))
     .toSorted((left, right) => {
-      const leftIsPrimary = left.environmentId === primaryEnvironmentId;
-      const rightIsPrimary = right.environmentId === primaryEnvironmentId;
-      if (leftIsPrimary !== rightIsPrimary) {
-        return leftIsPrimary ? -1 : 1;
+      const leftPinned = left.pinned === true;
+      const rightPinned = right.pinned === true;
+      if (leftPinned !== rightPinned) {
+        return leftPinned ? -1 : 1;
       }
-      return (
-        left.label.localeCompare(right.label) ||
-        String(left.environmentId).localeCompare(String(right.environmentId))
-      );
+      return compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId);
     });
 }
 
@@ -69,7 +75,11 @@ export function resolveSelectedProviderEnvironmentId(
   ) {
     return primaryEnvironmentId;
   }
-  return environments[0]?.environmentId ?? null;
+  return (
+    environments.toSorted((left, right) =>
+      compareProviderEnvironmentBaseOrder(left, right, primaryEnvironmentId),
+    )[0]?.environmentId ?? null
+  );
 }
 
 export type ProviderEnvironmentAccess =
@@ -92,6 +102,20 @@ export function resolveRemoteOperateAccess(input: {
 }
 
 /** Send providerInstances even when empty; omission preserves the stored map for older clients. */
+
+/** Older servers save an instance without the fields their schema lacks (e.g. `usageAccess`). */
+export function providerInstanceFieldsDropped(
+  sent: ProviderInstanceConfig,
+  saved: ProviderInstanceConfig | undefined,
+): boolean {
+  if (saved === undefined) return false;
+  return Object.entries(sent).some(
+    ([key, value]) =>
+      key !== "config" &&
+      value !== undefined &&
+      saved[key as keyof ProviderInstanceConfig] === undefined,
+  );
+}
 
 export function buildProviderInstanceOverridePatch(
   settings: Pick<ServerSettings, "projectSettingsOverrides">,
@@ -138,4 +162,13 @@ export function classifyProviderEnvironmentAccess(input: {
     return { kind: "read-only" };
   }
   return { kind: "editable" };
+}
+
+export type ProviderAuthFlow = "browser" | "device-code";
+
+export function resolveProviderAuthFlow(input: {
+  readonly surface: "web" | "desktop" | "mobile";
+  readonly local: boolean;
+}): ProviderAuthFlow {
+  return input.surface !== "mobile" && input.local ? "browser" : "device-code";
 }

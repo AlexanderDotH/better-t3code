@@ -32,10 +32,12 @@ import {
   type ProjectMemoryStorage,
   type ThreadId as ThreadIdType,
 } from "@t3tools/contracts";
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -295,8 +297,12 @@ export const make = Effect.fn("make")(function* (options: ProjectMemoryStoreOpti
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const locks = new Map<string, Semaphore.Semaphore>();
+  const codexHomeEnv = yield* Config.option(Config.String("CODEX_HOME")).pipe(
+    Effect.orElseSucceed(() => Option.none<string>()),
+  );
   const codexHome =
-    options.codexHome ?? (process.env.CODEX_HOME?.trim() || path.join(NodeOS.homedir(), ".codex"));
+    options.codexHome ??
+    (Option.getOrUndefined(codexHomeEnv)?.trim() || path.join(NodeOS.homedir(), ".codex"));
 
   const atomicWrite = (input: { readonly filePath: string; readonly contents: string }) =>
     writeFileStringAtomically(input).pipe(
@@ -502,7 +508,7 @@ export const make = Effect.fn("make")(function* (options: ProjectMemoryStoreOpti
         .realPath(group.appliesTo)
         .pipe(Effect.orElseSucceed(() => undefined));
       if (appliesTo !== resolved.workspaceRoot) continue;
-      const sourceThreadId = ThreadId.make(group.sourceThreadId ?? `${fallbackThreadId}`);
+      const sourceThreadId = ThreadId.make(group.sourceThreadId ?? fallbackThreadId);
       for (const candidate of group.sections) {
         const content = sanitizeProjectMemoryContent(candidate.content);
         if (content.length === 0) continue;
@@ -724,6 +730,9 @@ export const make = Effect.fn("make")(function* (options: ProjectMemoryStoreOpti
             verified: request.verified,
             sourceThreadId: scope.threadId,
             ...(checkpointRef === undefined ? {} : { checkpointRef }),
+            ...(request.paths === undefined || request.paths.length === 0
+              ? {}
+              : { paths: request.paths }),
           };
           const updated = upsertProjectMemoryEntry(initialized.entries, entry);
           yield* writeEntries(resolved, updated.entries, "save");

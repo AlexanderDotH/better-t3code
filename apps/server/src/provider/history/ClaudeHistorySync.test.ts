@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type {
   GetSessionMessagesOptions,
   ListSessionsOptions,
@@ -200,12 +201,13 @@ describe("ClaudeHistorySync", () => {
 
   it.effect("reads two configured Claude homes concurrently without mutating process.env", () =>
     Effect.gen(function* () {
+      const hostEnvironment = yield* HostProcess.Environment;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "t3code-claude-history-",
       });
-      const before = process.env.CLAUDE_CONFIG_DIR;
+      const before = hostEnvironment.CLAUDE_CONFIG_DIR;
       const firstHome = path.join(root, "first");
       const secondHome = path.join(root, "second");
       yield* writeClaudeSession(firstHome, {
@@ -243,7 +245,7 @@ describe("ClaudeHistorySync", () => {
       expect(secondResult.items.map((item) => item.sessionId)).toEqual([
         "22222222-2222-4222-8222-222222222222",
       ]);
-      expect(process.env.CLAUDE_CONFIG_DIR).toBe(before);
+      expect(hostEnvironment.CLAUDE_CONFIG_DIR).toBe(before);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

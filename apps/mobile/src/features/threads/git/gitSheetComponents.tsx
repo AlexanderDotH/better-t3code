@@ -1,9 +1,11 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
+import { changeRequestTermKind } from "../../../lib/changeRequestTerm";
 import { SymbolView } from "../../../components/ui/AppSymbol";
+import { msg, plural, part, select } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 import { Button } from "../../../components/ui/Button";
+import type { MessageResolver } from "../../../i18n/messages";
 
 export function SheetActionButton(props: {
   readonly icon: ComponentProps<typeof SymbolView>["name"];
@@ -31,41 +33,83 @@ export function statusSummary(
   gitStatus: {
     readonly isRepo?: boolean;
     readonly hasWorkingTreeChanges?: boolean;
-    readonly workingTree?: { readonly files: readonly { readonly path: string }[] };
+    readonly workingTree?: {
+      readonly files: readonly { readonly path: string }[];
+      readonly fileCount?: number | undefined;
+    };
     readonly aheadCount?: number;
     readonly behindCount?: number;
     readonly pr?: { readonly state?: string; readonly number?: number } | null;
     readonly sourceControlProvider?: { readonly kind: string } | null;
   } | null,
-  translator: InterfaceTranslator,
+  resolve: MessageResolver,
 ): string {
   if (!gitStatus) {
-    return translator.message("mobile.git.checkingStatus");
+    return resolve(msg("Loading branch status\u2026"));
   }
 
   if (!gitStatus.isRepo) {
-    return translator.message("mobile.git.notRepository");
+    return resolve(msg("Not a git repository"));
   }
 
   const parts: string[] = [];
   if (gitStatus.hasWorkingTreeChanges) {
-    const fileCount = gitStatus.workingTree?.files.length ?? 0;
-    parts.push(translator.message("git.overview.filesChanged", { count: fileCount }));
+    const fileCount = gitStatus.workingTree?.fileCount ?? gitStatus.workingTree?.files.length ?? 0;
+    parts.push(
+      resolve(
+        msg`${plural(
+          { count: fileCount },
+          {
+            one: part`${{ count: fileCount }} file changed`,
+            other: part`${{ count: fileCount }} files changed`,
+          },
+        )}`,
+      ),
+    );
   } else {
-    parts.push(translator.message("mobile.git.cleanShort"));
+    parts.push(resolve(msg({ context: "git working tree has no changes" })`Clean`));
   }
   if ((gitStatus.aheadCount ?? 0) > 0) {
-    parts.push(translator.message("mobile.git.aheadCount", { count: gitStatus.aheadCount ?? 0 }));
+    parts.push(
+      resolve(
+        msg`${plural(
+          { count: gitStatus.aheadCount ?? 0 },
+          {
+            one: part`${{ count: gitStatus.aheadCount ?? 0 }} ahead`,
+            other: part`${{ count: gitStatus.aheadCount ?? 0 }} ahead`,
+          },
+        )}`,
+      ),
+    );
   }
   if ((gitStatus.behindCount ?? 0) > 0) {
-    parts.push(translator.message("mobile.git.behindCount", { count: gitStatus.behindCount ?? 0 }));
+    parts.push(
+      resolve(
+        msg`${plural(
+          { count: gitStatus.behindCount ?? 0 },
+          {
+            one: part`${{ count: gitStatus.behindCount ?? 0 }} behind`,
+            other: part`${{ count: gitStatus.behindCount ?? 0 }} behind`,
+          },
+        )}`,
+      ),
+    );
   }
   if (gitStatus.pr?.state === "open") {
-    const { shortLabel } = sourceControlClients.get(
-      gitStatus.sourceControlProvider?.kind,
-    ).changeRequest;
+    const term = changeRequestTermKind(
+      sourceControlClients.get(gitStatus.sourceControlProvider?.kind).changeRequest,
+    );
     parts.push(
-      `${shortLabel} #${gitStatus.pr.number} ${translator.message("pullRequest.state.open")}`,
+      resolve(
+        msg`${select(
+          { term },
+          {
+            mr: part`MR #${{ number: gitStatus.pr.number }} open`,
+            cr: part`change request #${{ number: gitStatus.pr.number }} open`,
+            other: part`PR #${{ number: gitStatus.pr.number }} open`,
+          },
+        )}`,
+      ),
     );
   }
 

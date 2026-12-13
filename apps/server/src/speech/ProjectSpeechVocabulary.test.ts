@@ -159,6 +159,18 @@ it("prioritizes spoken code names and caps both cleanup context limits without s
     })),
   );
   expect(speechVocabularyKeyterms(entries)).not.toContain("type");
+  entries.push(
+    ...["Entry", "start"].flatMap((name) =>
+      Array.from({ length: 20 }, (_, index) => ({
+        kind: "class" as const,
+        name,
+        path: `src/plain/${index}.ts`,
+        line: 1,
+      })),
+    ),
+  );
+  expect(speechVocabularyKeyterms(entries)).not.toContain("Entry");
+  expect(speechVocabularyKeyterms(entries)).not.toContain("start");
 });
 
 it.layer(TestLayer)("incremental speech vocabulary", (it) => {

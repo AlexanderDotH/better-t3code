@@ -1,3 +1,4 @@
+import type { OrchestrationV2ProviderCapabilities } from "@t3tools/contracts";
 import type {
   ProviderAdapterCapabilities,
   ProviderDeepPlanSupport,
@@ -47,4 +48,12 @@ export function providerDeepPlanSupport(
         supported: false,
         reason: "This provider cannot attach the run-bound Deep Plan MCP toolkit.",
       };
+}
+
+export function supportsAgentPlanMode(capabilities: OrchestrationV2ProviderCapabilities): boolean {
+  return (
+    capabilities.deepPlan?.supported === true &&
+    capabilities.tools.supportsMcpTools &&
+    capabilities.turns.supportsQueuedMessages
+  );
 }

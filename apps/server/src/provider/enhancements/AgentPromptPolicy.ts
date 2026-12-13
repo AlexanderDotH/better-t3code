@@ -1,16 +1,20 @@
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts";
-
-import { buildCavemanPromptAppendix, type CavemanPromptMode } from "./CavemanPromptStyle.ts";
-import {
-  buildDeepThinkingRequestAppendix,
-  type DeepThinkingRequestPolicyOptions,
-} from "./DeepThinkingPrompts.ts";
+import { AGENT_UI_PROMPT_SECTION, agentUiPromptPointer } from "@t3tools/shared/agentUiLibrary";
 
 export interface AgentPromptEnhancementPolicy {
-  readonly cavemanMode: CavemanPromptMode;
-  readonly deepThinking: DeepThinkingRequestPolicyOptions & { readonly enabled: boolean };
-  readonly visualizationsEnabled?: boolean;
+  readonly visualizationsEnabled: boolean;
+  readonly agentUiEnabled?: boolean | undefined;
+  /**
+   * How this session reaches the T3 `agent_ui` tool. Without it the full Agent UI reference
+   * rides on every turn instead of a pointer to the tool.
+   */
+  readonly agentUiTool?: "claude-tool-search" | "t3-mcp" | undefined;
 }
+
+const AGENT_UI_TOOL_REACH = {
+  "claude-tool-search": " (load it with ToolSearch `select:mcp__t3-code__agent_ui`)",
+  "t3-mcp": " (not listed? `tool_search` it, then call it or use `tool_call`)",
+} as const;
 
 export type AgentPromptEnhancementOutcome = "not-requested" | "included" | "omitted";
 
@@ -28,17 +32,20 @@ For vega and vega-lite JSON, include usermeta.t3 with purpose ("learning" or "an
 Prepare large datasets before charting: each block must fit 64 KiB and at most 5,000 inline data rows. The renderer cannot fetch URLs, files, external PlantUML includes, symbol libraries, or map services, and cannot execute arbitrary JavaScript. Use self-contained diagrams and data.`;
 
 function buildAgentPromptEnhancementPolicy(policy: AgentPromptEnhancementPolicy): string {
-  const blocks = [
-    ...(policy.deepThinking.enabled ? [buildDeepThinkingRequestAppendix(policy.deepThinking)] : []),
-    ...(policy.cavemanMode === "off" ? [] : [buildCavemanPromptAppendix(policy.cavemanMode)]),
+  const sections = [
     ...(policy.visualizationsEnabled ? [visualizationPromptAppendix] : []),
+    ...(policy.agentUiEnabled !== true
+      ? []
+      : policy.agentUiTool === undefined
+        ? [AGENT_UI_PROMPT_SECTION]
+        : [agentUiPromptPointer(AGENT_UI_TOOL_REACH[policy.agentUiTool])]),
   ];
-  if (blocks.length === 0) return "";
+  if (sections.length === 0) return "";
 
   return `<better_t3_agent_enhancements>
 This optional T3 response policy does not grant tools or relax approvals. It does not change the sandbox, runtime mode, available tools, required approvals, schemas, requested output formats, or any system, developer, safety, and user instructions.
 
-${blocks.join("\n\n")}
+${sections.join("\n\n")}
 </better_t3_agent_enhancements>`;
 }
 

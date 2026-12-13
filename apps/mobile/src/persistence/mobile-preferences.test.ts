@@ -36,9 +36,9 @@ function makeMemoryPreferenceDependencies() {
     Option.none();
   const secureValues = new Map<string, string>();
   const database = MobileDatabase.of({
-    loadCache: () => Effect.succeed(Option.none()),
+    loadCache: () => Effect.succeedNone,
     listCache: () => Effect.succeed([]),
-    loadEnvironmentCacheUpdatedAt: () => Effect.succeed(Option.none()),
+    loadEnvironmentCacheUpdatedAt: () => Effect.succeedNone,
     saveCache: () => Effect.void,
     removeCache: () => Effect.void,
     clearCacheKind: () => Effect.void,
@@ -66,6 +66,30 @@ function makeMemoryPreferenceDependencies() {
 }
 
 describe("sanitizeMobilePreferences", () => {
+  it("initializes the upstream language from the persisted fork choice without overriding a new selection", () => {
+    const stored = sanitizeMobilePreferences({
+      interfaceLocaleSyncRecordV1: {
+        version: 1,
+        preference: "fr",
+        updatedAt: 1,
+        updateId: "device:locale",
+      },
+      planModeEnabled: true,
+      pullRequestHideViewedFiles: true,
+    });
+    expect(finalizeMobilePreferencesMigration(stored, "existing-install-migration")).toMatchObject({
+      language: "fr",
+      pullRequestHideViewedFiles: true,
+      betterT3Device: { flags: { "agent.planMode": true } },
+    });
+    expect(
+      finalizeMobilePreferencesMigration(
+        { ...stored, language: "ja" },
+        "existing-install-migration",
+      ).language,
+    ).toBe("ja");
+  });
+
   it.each([
     [undefined, false],
     [true, true],
@@ -609,14 +633,18 @@ describe("sanitizeMobilePreferences", () => {
     ).toEqual({ sidebarAutoSettleAfterDays: 90 });
   });
 
-  it("resolves Better T3 settling values before the legacy merge mirror", () => {
+  it("keeps explicit Better T3 settling values and uses the upstream default when unset", () => {
     expect(resolveMobileSidebarSettlingPreferences(undefined)).toEqual({
-      afterDays: 3,
+      afterDays: 7,
       onMerge: true,
     });
     expect(resolveMobileSidebarSettlingPreferences({ autoSettleOnMerge: false })).toEqual({
-      afterDays: 3,
+      afterDays: 7,
       onMerge: false,
+    });
+    expect(resolveMobileSidebarSettlingPreferences({ sidebarAutoSettleAfterDays: 3 })).toEqual({
+      afterDays: 3,
+      onMerge: true,
     });
     expect(
       resolveMobileSidebarSettlingPreferences({

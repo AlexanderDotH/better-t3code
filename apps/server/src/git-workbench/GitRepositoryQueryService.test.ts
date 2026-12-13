@@ -1,4 +1,5 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
@@ -19,7 +20,7 @@ const GitLayer = GitVcsDriver.layer.pipe(
       prefix: "t3-git-repository-query-test-",
     }),
   ),
-  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const TestLayer = GitRepositoryQueryService.layer.pipe(Layer.provideMerge(GitLayer));
 const TEST_NOW = DateTime.makeUnsafe("2026-09-08T12:00:00.000Z");

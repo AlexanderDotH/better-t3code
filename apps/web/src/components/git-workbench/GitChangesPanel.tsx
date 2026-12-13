@@ -1,3 +1,4 @@
+import { useGT } from "gt-react";
 import { useState } from "react";
 import {
   ArrowLeft,
@@ -500,6 +501,7 @@ function GitSelectableDiff({
   selectedLines: ReadonlySet<string>;
 }) {
   const translate = useInterfaceTranslator().message;
+  const gt = useGT();
   if (change.binary)
     return <p className="p-3 text-muted-foreground">{translate("git.changes.binaryWhole")}</p>;
   const diff = change.diff;
@@ -514,7 +516,7 @@ function GitSelectableDiff({
       <section aria-label={hunk.header} key={hunk.id}>
         <div className="sticky top-0 flex items-center gap-2 bg-info/8 px-2 py-1 text-info-foreground">
           <Checkbox
-            aria-label={`Select hunk ${hunk.header}`}
+            aria-label={gt`Select hunk ${{ header: hunk.header }}`}
             checked={hunkSelected}
             disabled={disabled}
             onCheckedChange={(next) => {
@@ -537,9 +539,20 @@ function GitSelectableDiff({
           <span>{hunk.header}</span>
         </div>
         {hunk.lines.map((line) => {
+          const lineNumber = line.newLine ?? line.oldLine;
           const selectionControl = line.selectable ? (
             <Checkbox
-              aria-label={`Select ${line.kind} line ${line.newLine ?? line.oldLine ?? "metadata"}`}
+              aria-label={
+                lineNumber === null
+                  ? gt`Select metadata line`
+                  : line.kind === "addition"
+                    ? gt`Select addition line ${{ line: lineNumber }}`
+                    : line.kind === "deletion"
+                      ? gt`Select deletion line ${{ line: lineNumber }}`
+                      : line.kind === "context"
+                        ? gt`Select context line ${{ line: lineNumber }}`
+                        : gt`Select metadata line ${{ line: lineNumber }}`
+              }
               checked={hunkSelected || selectedLines.has(line.id)}
               disabled={disabled}
               onCheckedChange={(next) => {

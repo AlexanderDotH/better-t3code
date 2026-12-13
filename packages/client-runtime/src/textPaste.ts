@@ -19,8 +19,10 @@ export function isPasteAsTextShortcut(
   return (
     isVKey(event) &&
     event.shiftKey &&
-    !event.altKey &&
-    (macPlatform ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+    // ⌥⇧⌘V is macOS's Paste and Match Style, and stays plain paste where dictation takes ⇧⌘V.
+    (macPlatform
+      ? event.metaKey && !event.ctrlKey
+      : event.ctrlKey && !event.metaKey && !event.altKey)
   );
 }
 

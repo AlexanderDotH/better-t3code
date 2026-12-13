@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream";
 
 import { ProviderAdapterRequestError, ProviderAdapterValidationError } from "../Errors.ts";
 import { DEEP_PLAN_PROVIDER_SUPPORT } from "../DeepPlanSupport.ts";
-import { deepPlanContextForThread } from "../DeepPlanToolContext.ts";
+import { deepPlanContextForSession } from "../DeepPlanToolContext.ts";
 import type { DeepPlanInstructionContext } from "../DeepPlanInstructions.ts";
 import {
   makeNativeProviderAdapter,
@@ -438,7 +438,11 @@ export const makeOpenRouterAdapter = Effect.fn("makeOpenRouterAdapter")(function
         },
       };
     }),
-    prepareTurn: Effect.fn("OpenRouterAdapter.prepareTurn")(function* ({ input, session }) {
+    prepareTurn: Effect.fn("OpenRouterAdapter.prepareTurn")(function* ({
+      input,
+      session,
+      mcpSession,
+    }) {
       const catalog = yield* listModels("models/list");
       const requestedModel =
         input.modelSelection?.instanceId === instanceId
@@ -500,7 +504,7 @@ export const makeOpenRouterAdapter = Effect.fn("makeOpenRouterAdapter")(function
         })),
         protocol: {
           instructions: buildOpenRouterSystemInstructions({
-            deepPlan: session.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
+            deepPlan: session.fetchWorker ? undefined : deepPlanContextForSession(mcpSession),
             cwd: session.cwd,
             sandboxMode: session.sandboxMode,
             interactionMode: input.interactionMode,

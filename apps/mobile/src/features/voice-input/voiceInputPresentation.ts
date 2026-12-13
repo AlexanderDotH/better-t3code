@@ -1,8 +1,12 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
+import { msg } from "gt-react-native";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export type VoiceComposerPresentation = {
   readonly leadingAction: "cancel" | null;
   readonly trailingAction: "mic" | "confirm";
+  readonly showsSend: boolean;
   readonly statusKind: "active" | "error" | null;
   readonly statusLabel: string | null;
   readonly confirmationEnabled: boolean;
@@ -11,12 +15,14 @@ export type VoiceComposerPresentation = {
 export function resolveVoiceComposerPresentation(
   state: VoiceInputState,
   elapsedSeconds: number,
+  resolve: MessageResolver = m,
 ): VoiceComposerPresentation {
   switch (state.phase) {
     case "idle":
       return {
         leadingAction: null,
         trailingAction: "mic",
+        showsSend: true,
         statusKind: null,
         statusLabel: null,
         confirmationEnabled: false,
@@ -25,6 +31,7 @@ export function resolveVoiceComposerPresentation(
       return {
         leadingAction: null,
         trailingAction: "mic",
+        showsSend: true,
         statusKind: "error",
         statusLabel: state.error,
         confirmationEnabled: false,
@@ -33,8 +40,9 @@ export function resolveVoiceComposerPresentation(
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",
+        showsSend: false,
         statusKind: "active",
-        statusLabel: "Preparing",
+        statusLabel: resolve(msg({ context: "voice input status" })`Preparing`),
         confirmationEnabled: false,
       };
     case "recording": {
@@ -42,17 +50,22 @@ export function resolveVoiceComposerPresentation(
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",
+        showsSend: false,
         statusKind: "active",
-        statusLabel: `Recording ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`,
+        statusLabel: resolve(
+          msg`Recording ${{ time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` }}`,
+        ),
         confirmationEnabled: true,
       };
     }
     case "transcribing":
+    case "post-processing":
       return {
         leadingAction: "cancel",
         trailingAction: "confirm",
+        showsSend: false,
         statusKind: "active",
-        statusLabel: "Transcribing",
+        statusLabel: resolve(msg({ context: "voice input status" })`Transcribing`),
         confirmationEnabled: false,
       };
   }

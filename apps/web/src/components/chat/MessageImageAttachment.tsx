@@ -1,21 +1,18 @@
+import { snapShotAccessibilityDetails } from "@t3tools/shared/snapShot";
 import { ChevronRightIcon, ImageIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import type { ChatImageAttachment } from "../../types";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import {
-  SnapShotAccessibilityData,
-  SnapShotAttachmentDetails,
-  snapShotAccessibilityDetails,
-} from "./SnapShotAttachmentDetails";
+import { SnapShotAccessibilityData, SnapShotAttachmentDetails } from "./SnapShotAttachmentDetails";
 
 export function MessageImageAttachment({
   image,
   onOpen,
 }: {
   readonly image: ChatImageAttachment;
-  readonly onOpen: () => void;
+  readonly onOpen: (sourceElement: HTMLElement) => void;
 }) {
   const translate = useInterfaceTranslator().message;
   const [accessibilityOpen, setAccessibilityOpen] = useState(false);
@@ -29,7 +26,7 @@ export function MessageImageAttachment({
       data-chat-media-preview
       aria-label={translate("chat.attachments.preview", { name: image.name })}
       disabled={!image.previewUrl}
-      onClick={onOpen}
+      onClick={(event) => onOpen(event.currentTarget)}
     >
       {image.previewUrl ? (
         <img src={image.previewUrl} alt={image.name} loading="lazy" decoding="async" />

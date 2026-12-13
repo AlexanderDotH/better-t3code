@@ -1,3 +1,5 @@
+import { resolveInterfaceLocaleSyncRecord } from "@t3tools/client-runtime/interface-language-sync";
+import { ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -5,20 +7,17 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import { SavedViewIdentity } from "@t3tools/client-runtime/saved-views";
+import { readSearchQueryHistory } from "@t3tools/client-runtime/search-query-history";
 import {
-  AppearanceContrast,
-  BrowserSearchEngine,
-  BrowserCustomSearchUrl,
-  DiffColorScheme,
-  EffortDisplay,
-  FontFamilyPreference,
-  TimestampFormat,
-  EnvironmentId,
-  PullRequestInvolvement,
-  PullRequestListFilters,
-  PullRequestListState,
-  ReplyPresentation,
-  type PullRequestMergeMethod,
+  PullRequestListControls,
+  PullRequestSavedView,
+} from "@t3tools/client-runtime/pull-request-list";
+import {
+  HostPressureDismissal,
+  type HostPressureDismissals,
+} from "@t3tools/client-runtime/host-pressure-dismissals";
+import {
   BetterT3SettingsV1,
   bootstrapBetterT3SettingsV1,
   ChatVisualModeSyncRecord,
@@ -32,15 +31,30 @@ import {
   ProjectThreadPreviewSyncRecord,
   type ProjectThreadPreviewSyncRecord as ProjectThreadPreviewSyncRecordType,
   type BetterT3SettingsV1 as BetterT3SettingsV1Type,
+  ReplyPresentation,
   DEFAULT_SERVER_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
+  AppearanceContrast,
+  BrowserSearchEngine,
+  BrowserCustomSearchUrl,
+  DiffColorScheme,
+  EffortDisplay,
+  FontFamilyPreference,
+  TimestampFormat,
+  EnvironmentId,
+  IssueInvolvement,
+  IssueListSort,
+  IssueListState,
+  ProviderInstanceId,
+  PullRequestMergeMethod,
   type SidebarProjectGroupingMode,
   type SidebarProjectSortOrder,
   type SidebarThreadSortOrder,
 } from "@t3tools/contracts";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ToolCallVisibility } from "@t3tools/contracts/settings";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
+import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
 import type { FollowUpBehavior } from "../lib/followUpBehavior";
 import { isMicrophoneKind, type MicrophoneEntry } from "../lib/microphonePriority";
@@ -51,6 +65,8 @@ import { MobileStorageDecodeError, MobileStorageEncodeError } from "./mobile-sto
 
 const PREFERENCES_KEY = "t3code.preferences";
 const PREFERENCES_FALLBACK_KEY = "t3code.preferences.fallback";
+const encodeJson = Schema.encodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
+
 const decodeProjectThreadPreviewSyncRecord = Schema.decodeUnknownOption(
   ProjectThreadPreviewSyncRecord,
 );
@@ -72,23 +88,23 @@ const MOBILE_BETTER_T3_BOOLEAN_MIRRORS = [
   ["legacyThreadListEnabled", "chat.classicSidebar"],
 ] as const satisfies ReadonlyArray<readonly [keyof Preferences, string]>;
 
-export const PullRequestListControls = Schema.Struct({
-  state: PullRequestListState,
-  involvement: PullRequestInvolvement,
-  filters: PullRequestListFilters,
-  projectId: Schema.optional(Schema.String),
-  projectEnvironmentId: Schema.optional(Schema.String),
-  sort: Schema.Literals([
-    "updated",
-    "created",
-    "oldest",
-    "ready",
-    "blocked",
-    "largest",
-    "smallest",
-  ]),
+export { PullRequestListControls, PullRequestSavedView };
+const isPullRequestSavedView = Schema.is(PullRequestSavedView);
+
+export const IssueSavedView = Schema.Struct({
+  ...SavedViewIdentity.fields,
+  query: Schema.String,
+  state: IssueListState,
+  involvement: IssueInvolvement,
+  sort: IssueListSort,
+  labels: Schema.Array(Schema.String),
+  assignee: Schema.NullOr(
+    Schema.Struct({ login: Schema.String, name: Schema.NullOr(Schema.String) }),
+  ),
 });
-export type PullRequestListControls = typeof PullRequestListControls.Type;
+export type IssueSavedView = typeof IssueSavedView.Type;
+const isIssueSavedView = Schema.is(IssueSavedView);
+const isHostPressureDismissal = Schema.is(HostPressureDismissal);
 
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
@@ -125,6 +141,17 @@ const WorkspaceSelections = Schema.Struct({
       key: Schema.optional(Schema.String),
     }),
   ),
+  issues: Schema.optional(
+    Schema.Struct({
+      environmentId: Schema.String,
+      projectId: Schema.String,
+      tracker: Schema.String,
+      host: Schema.optional(Schema.String),
+      scope: Schema.String,
+      issueKey: Schema.String,
+      key: Schema.optional(Schema.String),
+    }),
+  ),
   settings: Schema.optional(Schema.String),
   settingsKey: Schema.optional(Schema.String),
   /** A draft the threads tab showed after its last chat; only meaningful in its session. */
@@ -132,14 +159,14 @@ const WorkspaceSelections = Schema.Struct({
 });
 export type WorkspaceSelections = typeof WorkspaceSelections.Type;
 
+const PullRequestActivityVisibility = Schema.Struct({
+  bots: Schema.Boolean,
+  resolved: Schema.Boolean,
+});
+export type PullRequestActivityVisibility = typeof PullRequestActivityVisibility.Type;
+
 const isThreadListFilters = Schema.is(ThreadListFilters);
-const isTimestampFormat = Schema.is(TimestampFormat);
-const isAppearanceContrast = Schema.is(AppearanceContrast);
-const isFontFamilyPreference = Schema.is(FontFamilyPreference);
-const isEffortDisplay = Schema.is(EffortDisplay);
-const isDiffColorScheme = Schema.is(DiffColorScheme);
-const isBrowserSearchEngine = Schema.is(BrowserSearchEngine);
-const isBrowserCustomSearchUrl = Schema.is(BrowserCustomSearchUrl);
+const isPullRequestActivityVisibility = Schema.is(PullRequestActivityVisibility);
 const isWorkspaceSelections = Schema.is(WorkspaceSelections);
 const isPullRequestListPreferences = Schema.is(PullRequestListPreferences);
 const ThreadProject = Schema.Struct({
@@ -156,34 +183,9 @@ export interface Preferences {
   readonly usagePacingWorkdayHours?: 8 | 24;
   /** Device-local Better T3 registry values, including clean/existing migration provenance. */
   readonly betterT3Device?: BetterT3SettingsV1Type;
-  readonly navigationTabOrder?: readonly string[];
-  readonly hiddenNavigationTabs?: readonly string[];
-  readonly pullRequestHideTestFiles?: boolean;
-  readonly pullRequestMergeMethod?: PullRequestMergeMethod;
-  readonly liveActivitiesEnabled?: boolean;
-  readonly experimentalFetch?: boolean;
-  readonly experimentalParallelPlanImplementation?: boolean;
-  readonly improvePromptBeforeSend?: boolean;
-  readonly voiceInputOutputLanguage?: "native" | "english";
-  readonly themeId?: MobileThemeId;
-  readonly lightThemeId?: MobileThemeId;
-  readonly darkThemeId?: MobileThemeId;
-  readonly themeMode?: MobileThemeMode;
-  readonly androidNavigationStyle?: AndroidNavigationStyle;
-  readonly baseFontSize?: number;
-  readonly terminalFontSize?: number | null;
-  readonly markdownFontSize?: number;
-  readonly codeFontSize?: number | null;
-  readonly codeWordBreak?: boolean;
-  readonly mathRenderingEnabled?: boolean;
-  /** Unset means on: crash reports are sent unless the user turns them off. */
-  readonly crashReportsEnabled?: boolean;
-  readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
-  readonly collapsedProjectGroups?: readonly string[];
   /** Project groups showing their settled chats in a grouped thread list. */
   readonly openSettledProjectGroups?: readonly string[];
   readonly boringThreadListEnabled?: boolean;
-  readonly composerEnterBehavior?: ComposerEnterBehavior;
   readonly olderProjectsExpanded?: boolean;
   readonly deepPlanChecklistExpandedByThread?: Readonly<Record<string, boolean>>;
   /** Offline mirror of the newest synchronized per-project Classic preview limit. */
@@ -197,9 +199,6 @@ export interface Preferences {
   readonly interfaceLocaleSyncRecordV1?: InterfaceLocaleSyncRecordV1Type;
   /** Records that Mobile transitioned from its former fixed six-row preview to default three. */
   readonly projectThreadPreviewMigrationVersion?: 1;
-  /** @deprecated Kept temporarily so older OTA bundles retain the selected mode. */
-  readonly projectGroupingEnabled?: boolean;
-  readonly projectGroupingMode?: SidebarProjectGroupingMode;
   readonly sidebarProjectGroupingOverrides?: Record<string, SidebarProjectGroupingMode>;
   /** Scoped project keys (`environmentId:projectId`) left out of this device's thread list. */
   readonly sidebarHiddenProjects?: ReadonlyArray<string>;
@@ -211,29 +210,8 @@ export interface Preferences {
   readonly autoSettleOnMerge?: boolean;
   /** Unset keeps the default list; old opt-out keys do not override it. */
   readonly legacyThreadListEnabled?: boolean;
-  /** Device-local counterpart of desktop's `planModeEnabled` legacy flag. */
-  readonly dismissedDatabaseStorageNotices?: readonly string[];
-  readonly followUpBehavior?: FollowUpBehavior;
   readonly replyPresentation?: ReplyPresentation;
-  readonly microphones?: ReadonlyArray<MicrophoneEntry>;
   readonly planModeEnabled?: boolean;
-  readonly workingShelfEnabled?: boolean;
-  readonly useLastProjectForNewThreads?: boolean;
-  readonly lastThreadProject?: typeof ThreadProject.Type;
-  readonly modelFavorites?: ReadonlyArray<{
-    readonly provider: ProviderInstanceId;
-    readonly model: string;
-  }>;
-  readonly threadListSettledShelfExpanded?: boolean;
-  readonly threadListSnoozedShelfExpanded?: boolean;
-  /** Undefined preserves the default expanded Settled shelf. */
-  readonly threadListV2SettledShelfExpanded?: boolean;
-  /** Undefined preserves the default collapsed Snoozed shelf. */
-  readonly threadListV2SnoozedShelfExpanded?: boolean;
-  readonly threadListWorkingShelfExpanded?: boolean;
-  readonly threadListFilters?: ThreadListFilters;
-  readonly pullRequestListFilters?: PullRequestListPreferences;
-  readonly workspaceSelections?: WorkspaceSelections;
   /** Client preferences mirrored from web `ClientSettings`; unset uses `MOBILE_CLIENT_PREFERENCE_DEFAULTS`. */
   readonly confirmThreadUnpin?: boolean;
   readonly confirmThreadArchive?: boolean;
@@ -251,13 +229,88 @@ export interface Preferences {
   readonly diffIgnoreWhitespace?: boolean;
   readonly diffFilesCollapsed?: boolean;
   readonly diffColorScheme?: typeof DiffColorScheme.Type;
-  readonly browserSearchEngine?: typeof BrowserSearchEngine.Type;
+  readonly browserSearchEngine?: BrowserSearchEngine;
   readonly browserCustomSearchUrl?: string;
   readonly inAppNotificationsEnabled?: boolean;
   readonly androidBackgroundConnectionEnabled?: boolean;
   readonly boringThreadListMultilineRows?: boolean;
   readonly loadBalancingEnabled?: boolean;
   readonly loadBalancingWeights?: Readonly<Record<string, number>>;
+  readonly readAloud?: ReadAloudSettings;
+  readonly navigationTabOrder?: readonly string[];
+  readonly hiddenNavigationTabs?: readonly string[];
+  /** Whether pull requests or issues last held the tab bar slot they share. */
+  readonly sharedSlotTab?: "pullRequests" | "issues";
+  readonly pullRequestHideTestFiles?: boolean;
+  readonly pullRequestHideViewedFiles?: boolean;
+  /** Which hidden-by-default PR activity is shown: bot comments and resolved or dismissed ones. */
+  readonly pullRequestActivityVisibility?: PullRequestActivityVisibility;
+  readonly pullRequestMergeMethod?: PullRequestMergeMethod;
+  readonly liveActivitiesEnabled?: boolean;
+  readonly experimentalFetch?: boolean;
+  readonly experimentalParallelPlanImplementation?: boolean;
+  readonly improvePromptBeforeSend?: boolean;
+  readonly voiceInputOutputLanguage?: "native" | "english";
+  readonly themeId?: MobileThemeId;
+  readonly lightThemeId?: MobileThemeId;
+  readonly darkThemeId?: MobileThemeId;
+  readonly themeMode?: MobileThemeMode;
+  readonly androidNavigationStyle?: AndroidNavigationStyle;
+  readonly baseFontSize?: number;
+  readonly fontId?: MobileFontId;
+  readonly monoFontId?: MobileMonoFontId;
+  readonly terminalFontSize?: number | null;
+  readonly markdownFontSize?: number;
+  readonly codeFontSize?: number | null;
+  readonly codeWordBreak?: boolean;
+  readonly mathRenderingEnabled?: boolean;
+  /** Unset means on: crash reports are sent unless the user turns them off. */
+  readonly crashReportsEnabled?: boolean;
+  /** Unset means on: connection traces are sent unless the user turns them off. */
+  readonly connectionTracesEnabled?: boolean;
+  readonly connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
+  readonly collapsedProjectGroups?: readonly string[];
+  readonly dismissedDatabaseStorageNotices?: readonly string[];
+  /** Per host, when the newest T3 Connect device this phone has announced first signed in. */
+  readonly connectDevicesSeenThrough?: Readonly<Record<string, number>>;
+  readonly hostPressureDismissals?: HostPressureDismissals;
+  /** Hardware-keyboard Return behavior in the composer. */
+  readonly composerEnterBehavior?: ComposerEnterBehavior;
+  readonly followUpBehavior?: FollowUpBehavior;
+  /** Unset means off: haptic ticks stay silent until opted in. */
+  readonly streamingHapticsEnabled?: boolean;
+  /** The client `language` setting: a locale code or "system". Unset means English. */
+  readonly language?: string;
+  readonly microphones?: ReadonlyArray<MicrophoneEntry>;
+  readonly projectGroupingEnabled?: boolean;
+  readonly projectGroupingMode?: SidebarProjectGroupingMode;
+  readonly toolCallVisibility?: ToolCallVisibility;
+  /** Thread list card layout, stored like the web client's `sidebarRowLayout`. */
+  readonly threadRowLayout?: Readonly<Record<string, ReadonlyArray<string>>>;
+  readonly workingShelfEnabled?: boolean;
+  readonly boringSidebarEnabled?: boolean;
+  /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
+  readonly workflowQuestionKind?: string;
+  readonly useLastProjectForNewThreads?: boolean;
+  readonly lastThreadProject?: typeof ThreadProject.Type;
+  readonly modelFavorites?: ReadonlyArray<{
+    readonly provider: ProviderInstanceId;
+    readonly model: string;
+  }>;
+  readonly threadListSettledShelfExpanded?: boolean;
+  readonly threadListSnoozedShelfExpanded?: boolean;
+  /** Undefined preserves the default expanded Settled shelf. */
+  readonly threadListV2SettledShelfExpanded?: boolean;
+  /** Undefined preserves the default collapsed Snoozed shelf. */
+  readonly threadListV2SnoozedShelfExpanded?: boolean;
+  readonly threadListWorkingShelfExpanded?: boolean;
+  readonly threadListCollapsedProjectFolders?: readonly string[];
+  readonly threadListFilters?: ThreadListFilters;
+  readonly threadSearchHistory?: ReadonlyArray<string>;
+  readonly pullRequestListFilters?: PullRequestListPreferences;
+  readonly workspaceSelections?: WorkspaceSelections;
+  readonly pullRequestSavedViews?: ReadonlyArray<PullRequestSavedView>;
+  readonly issueSavedViews?: ReadonlyArray<IssueSavedView>;
 }
 
 /** Defaults for device-local client preferences. */
@@ -303,6 +356,8 @@ export class MobilePreferencesSaveError extends Schema.TaggedError<MobilePrefere
   }
 }
 
+const isMobilePreferencesSaveError = Schema.is(MobilePreferencesSaveError);
+
 interface PreferencesFallback {
   readonly payload: string;
   readonly updatedAt: number;
@@ -320,175 +375,54 @@ export class MobilePreferencesStore extends Context.Service<
       transform: (current: Preferences) => Partial<Preferences>,
     ) => Effect.Effect<Preferences, MobilePreferencesSaveError>;
   }
->()("@t3tools/mobile/persistence/MobilePreferencesStore") {}
+>()("@t3tools/mobile/persistence/mobile-preferences/MobilePreferencesStore") {}
+
+const isTimestampFormat = Schema.is(TimestampFormat);
+const isAppearanceContrast = Schema.is(AppearanceContrast);
+const isFontFamilyPreference = Schema.is(FontFamilyPreference);
+const isEffortDisplay = Schema.is(EffortDisplay);
+const isDiffColorScheme = Schema.is(DiffColorScheme);
+const isBrowserSearchEngine = Schema.is(BrowserSearchEngine);
+const isBrowserCustomSearchUrl = Schema.is(BrowserCustomSearchUrl);
+const isReadAloudSettings = Schema.is(ReadAloudSettings);
+const isToolCallVisibility = Schema.is(ToolCallVisibility);
+const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 export function sanitizeMobilePreferences(
   parsed: Omit<Preferences, "modelFavorites"> & {
     readonly modelFavorites?: ReadonlyArray<unknown>;
   },
 ): Preferences {
-  const preferences: {
-    composerUsageLimitsVisible?: boolean;
-    contextWindowMeterEnabled?: boolean;
-    responseMetricsEnabled?: boolean;
-    usagePacingEnabled?: boolean;
-    usagePacingWorkdayHours?: 8 | 24;
-    betterT3Device?: BetterT3SettingsV1Type;
-    navigationTabOrder?: readonly string[];
-    hiddenNavigationTabs?: readonly string[];
-    pullRequestHideTestFiles?: boolean;
-    pullRequestMergeMethod?: PullRequestMergeMethod;
-    liveActivitiesEnabled?: boolean;
-    experimentalFetch?: boolean;
-    experimentalParallelPlanImplementation?: boolean;
-    improvePromptBeforeSend?: boolean;
-    voiceInputOutputLanguage?: "native" | "english";
-    themeId?: MobileThemeId;
-    lightThemeId?: MobileThemeId;
-    darkThemeId?: MobileThemeId;
-    themeMode?: MobileThemeMode;
-    androidNavigationStyle?: AndroidNavigationStyle;
-    baseFontSize?: number;
-    terminalFontSize?: number | null;
-    markdownFontSize?: number;
-    codeFontSize?: number | null;
-    codeWordBreak?: boolean;
-    mathRenderingEnabled?: boolean;
-    crashReportsEnabled?: boolean;
-    connectOnboardingOptOutAccounts?: ReadonlyArray<string>;
-    collapsedProjectGroups?: readonly string[];
-    openSettledProjectGroups?: readonly string[];
-    boringThreadListEnabled?: boolean;
-    olderProjectsExpanded?: boolean;
-    deepPlanChecklistExpandedByThread?: Readonly<Record<string, boolean>>;
-    projectThreadPreviewSyncRecord?: ProjectThreadPreviewSyncRecordType;
-    chatVisualModeSyncRecord?: ChatVisualModeSyncRecordType;
-    chatVisualModeSyncRecordV2?: ChatVisualModeSyncRecordV2Type;
-    interfaceLanguageSyncRecord?: InterfaceLanguageSyncRecordType;
-    interfaceLocaleSyncRecordV1?: InterfaceLocaleSyncRecordV1Type;
-    projectThreadPreviewMigrationVersion?: 1;
-    dismissedDatabaseStorageNotices?: readonly string[];
-    composerEnterBehavior?: ComposerEnterBehavior;
-    followUpBehavior?: FollowUpBehavior;
-    replyPresentation?: ReplyPresentation;
-    microphones?: ReadonlyArray<MicrophoneEntry>;
-    projectGroupingEnabled?: boolean;
-    projectGroupingMode?: SidebarProjectGroupingMode;
-    sidebarProjectGroupingOverrides?: Record<string, SidebarProjectGroupingMode>;
-    sidebarHiddenProjects?: ReadonlyArray<string>;
-    sidebarProjectOrder?: ReadonlyArray<string>;
-    legacyThreadListEnabled?: boolean;
-    planModeEnabled?: boolean;
-    workingShelfEnabled?: boolean;
-    confirmThreadUnpin?: boolean;
-    confirmThreadArchive?: boolean;
-    confirmThreadDelete?: boolean;
-    timestampFormat?: TimestampFormat;
-    appearanceContrast?: AppearanceContrast;
-    fontFamilySans?: FontFamilyPreference;
-    fontFamilyComposer?: FontFamilyPreference;
-    fontFamilyCode?: FontFamilyPreference;
-    fontFamilyTerminal?: FontFamilyPreference;
-    effortDisplay?: EffortDisplay;
-    composerRichTextEnabled?: boolean;
-    showSkillsInSlashMenu?: boolean;
-    pullRequestLinksOpenInApp?: boolean;
-    diffIgnoreWhitespace?: boolean;
-    diffFilesCollapsed?: boolean;
-    diffColorScheme?: typeof DiffColorScheme.Type;
-    browserSearchEngine?: typeof BrowserSearchEngine.Type;
-    browserCustomSearchUrl?: string;
-    inAppNotificationsEnabled?: boolean;
-    androidBackgroundConnectionEnabled?: boolean;
-    boringThreadListMultilineRows?: boolean;
-    loadBalancingEnabled?: boolean;
-    loadBalancingWeights?: Readonly<Record<string, number>>;
-    useLastProjectForNewThreads?: boolean;
-    lastThreadProject?: typeof ThreadProject.Type;
-    modelFavorites?: Preferences["modelFavorites"];
-    threadListSettledShelfExpanded?: boolean;
-    threadListSnoozedShelfExpanded?: boolean;
-    sidebarProjectSortOrder?: SidebarProjectSortOrder;
-    sidebarThreadSortOrder?: SidebarThreadSortOrder;
-    sidebarAutoSettleAfterDays?: number | null;
-    sidebarAutoSettleOnMerge?: boolean;
-    autoSettleOnMerge?: boolean;
-    threadListV2SettledShelfExpanded?: boolean;
-    threadListV2SnoozedShelfExpanded?: boolean;
-    threadListWorkingShelfExpanded?: boolean;
-    threadListFilters?: ThreadListFilters;
-    pullRequestListFilters?: PullRequestListPreferences;
-    workspaceSelections?: WorkspaceSelections;
-  } = {};
+  const preferences: { -readonly [Key in keyof Preferences]: Preferences[Key] } = {};
 
-  const checklistExpansion = decodeChecklistExpansion(parsed.deepPlanChecklistExpandedByThread);
-  if (Option.isSome(checklistExpansion)) {
-    preferences.deepPlanChecklistExpandedByThread = checklistExpansion.value;
-  }
-
-  if (typeof parsed.composerUsageLimitsVisible === "boolean") {
-    preferences.composerUsageLimitsVisible = parsed.composerUsageLimitsVisible;
-  }
-  if (typeof parsed.responseMetricsEnabled === "boolean") {
-    preferences.responseMetricsEnabled = parsed.responseMetricsEnabled;
-  }
-  if (typeof parsed.contextWindowMeterEnabled === "boolean") {
-    preferences.contextWindowMeterEnabled = parsed.contextWindowMeterEnabled;
-  }
-  if (typeof parsed.usagePacingEnabled === "boolean") {
-    preferences.usagePacingEnabled = parsed.usagePacingEnabled;
-  }
-  if (parsed.usagePacingWorkdayHours === 8 || parsed.usagePacingWorkdayHours === 24) {
-    preferences.usagePacingWorkdayHours = parsed.usagePacingWorkdayHours;
-  }
-
-  const betterT3Device = decodeBetterT3SettingsV1(parsed.betterT3Device);
-  if (Option.isSome(betterT3Device)) {
-    preferences.betterT3Device = betterT3Device.value;
-  }
-
+  if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
     preferences.hiddenNavigationTabs = parsed.hiddenNavigationTabs.filter(
       (tab): tab is string => typeof tab === "string",
     );
   }
-
   if (Array.isArray(parsed.navigationTabOrder)) {
     preferences.navigationTabOrder = parsed.navigationTabOrder.filter(
       (tab): tab is string => typeof tab === "string",
     );
   }
-
+  if (parsed.sharedSlotTab === "pullRequests" || parsed.sharedSlotTab === "issues") {
+    preferences.sharedSlotTab = parsed.sharedSlotTab;
+  }
   if (typeof parsed.pullRequestHideTestFiles === "boolean") {
     preferences.pullRequestHideTestFiles = parsed.pullRequestHideTestFiles;
   }
-
-  if (
-    parsed.pullRequestMergeMethod === "squash" ||
-    parsed.pullRequestMergeMethod === "merge" ||
-    parsed.pullRequestMergeMethod === "rebase"
-  ) {
+  if (typeof parsed.pullRequestHideViewedFiles === "boolean") {
+    preferences.pullRequestHideViewedFiles = parsed.pullRequestHideViewedFiles;
+  }
+  if (isPullRequestActivityVisibility(parsed.pullRequestActivityVisibility)) {
+    preferences.pullRequestActivityVisibility = parsed.pullRequestActivityVisibility;
+  }
+  if (isPullRequestMergeMethod(parsed.pullRequestMergeMethod)) {
     preferences.pullRequestMergeMethod = parsed.pullRequestMergeMethod;
   }
-
   if (typeof parsed.liveActivitiesEnabled === "boolean") {
     preferences.liveActivitiesEnabled = parsed.liveActivitiesEnabled;
-  }
-  if (typeof parsed.experimentalFetch === "boolean") {
-    preferences.experimentalFetch = parsed.experimentalFetch;
-  }
-  if (typeof parsed.experimentalParallelPlanImplementation === "boolean") {
-    preferences.experimentalParallelPlanImplementation =
-      parsed.experimentalParallelPlanImplementation;
-  }
-  if (typeof parsed.improvePromptBeforeSend === "boolean") {
-    preferences.improvePromptBeforeSend = parsed.improvePromptBeforeSend;
-  }
-  if (
-    parsed.voiceInputOutputLanguage === "native" ||
-    parsed.voiceInputOutputLanguage === "english"
-  ) {
-    preferences.voiceInputOutputLanguage = parsed.voiceInputOutputLanguage;
   }
   if (
     typeof parsed.themeId === "string" &&
@@ -519,6 +453,10 @@ export function sanitizeMobilePreferences(
     preferences.androidNavigationStyle = parsed.androidNavigationStyle;
   }
   if (typeof parsed.baseFontSize === "number") preferences.baseFontSize = parsed.baseFontSize;
+  if (parsed.fontId === "system" || parsed.fontId === "dm-sans") preferences.fontId = parsed.fontId;
+  if (parsed.monoFontId === "system" || parsed.monoFontId === "meslo") {
+    preferences.monoFontId = parsed.monoFontId;
+  }
   if (typeof parsed.terminalFontSize === "number" || parsed.terminalFontSize === null) {
     preferences.terminalFontSize = parsed.terminalFontSize;
   }
@@ -534,6 +472,9 @@ export function sanitizeMobilePreferences(
   if (typeof parsed.crashReportsEnabled === "boolean") {
     preferences.crashReportsEnabled = parsed.crashReportsEnabled;
   }
+  if (typeof parsed.connectionTracesEnabled === "boolean") {
+    preferences.connectionTracesEnabled = parsed.connectionTracesEnabled;
+  }
   if (Array.isArray(parsed.connectOnboardingOptOutAccounts)) {
     preferences.connectOnboardingOptOutAccounts = parsed.connectOnboardingOptOutAccounts.filter(
       (account): account is string => typeof account === "string",
@@ -543,6 +484,154 @@ export function sanitizeMobilePreferences(
     preferences.collapsedProjectGroups = parsed.collapsedProjectGroups.filter(
       (key): key is string => typeof key === "string",
     );
+  }
+  if (Array.isArray(parsed.dismissedDatabaseStorageNotices)) {
+    preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
+      (value): value is string => typeof value === "string",
+    );
+  }
+  if (
+    typeof parsed.connectDevicesSeenThrough === "object" &&
+    parsed.connectDevicesSeenThrough !== null
+  ) {
+    preferences.connectDevicesSeenThrough = Object.fromEntries(
+      Object.entries(parsed.connectDevicesSeenThrough).filter(
+        (entry): entry is [string, number] => typeof entry[1] === "number",
+      ),
+    );
+  }
+  if (Array.isArray(parsed.hostPressureDismissals)) {
+    preferences.hostPressureDismissals =
+      parsed.hostPressureDismissals.filter(isHostPressureDismissal);
+  }
+  if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
+    preferences.composerEnterBehavior = parsed.composerEnterBehavior;
+  }
+  if (parsed.followUpBehavior === "queue" || parsed.followUpBehavior === "steer") {
+    preferences.followUpBehavior = parsed.followUpBehavior;
+  }
+  if (typeof parsed.streamingHapticsEnabled === "boolean") {
+    preferences.streamingHapticsEnabled = parsed.streamingHapticsEnabled;
+  }
+  if (typeof parsed.language === "string") preferences.language = parsed.language;
+  if (Array.isArray(parsed.microphones)) {
+    preferences.microphones = parsed.microphones.flatMap((entry): MicrophoneEntry[] => {
+      if (typeof entry !== "object" || entry === null || !isMicrophoneKind(entry.kind)) return [];
+      if (!("uid" in entry)) return [{ kind: entry.kind }];
+      return typeof entry.uid === "string" && typeof entry.name === "string"
+        ? [{ kind: entry.kind, uid: entry.uid, name: entry.name }]
+        : [];
+    });
+  }
+  if (typeof parsed.projectGroupingEnabled === "boolean") {
+    preferences.projectGroupingEnabled = parsed.projectGroupingEnabled;
+  }
+  if (
+    parsed.projectGroupingMode === "repository" ||
+    parsed.projectGroupingMode === "repository_path" ||
+    parsed.projectGroupingMode === "separate"
+  ) {
+    preferences.projectGroupingMode = parsed.projectGroupingMode;
+  }
+  if (isToolCallVisibility(parsed.toolCallVisibility)) {
+    preferences.toolCallVisibility = parsed.toolCallVisibility;
+  }
+  if (typeof parsed.threadRowLayout === "object" && parsed.threadRowLayout !== null) {
+    preferences.threadRowLayout = Object.fromEntries(
+      Object.entries(parsed.threadRowLayout).flatMap(([line, ids]) =>
+        Array.isArray(ids) ? [[line, ids.filter((id) => typeof id === "string")]] : [],
+      ),
+    );
+  }
+  if (typeof parsed.workingShelfEnabled === "boolean") {
+    preferences.workingShelfEnabled = parsed.workingShelfEnabled;
+  }
+  if (typeof parsed.boringSidebarEnabled === "boolean") {
+    preferences.boringSidebarEnabled = parsed.boringSidebarEnabled;
+  }
+  if (typeof parsed.workflowQuestionKind === "string") {
+    preferences.workflowQuestionKind = parsed.workflowQuestionKind;
+  }
+  if (typeof parsed.useLastProjectForNewThreads === "boolean") {
+    preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
+  }
+  if (isThreadProject(parsed.lastThreadProject)) {
+    preferences.lastThreadProject = parsed.lastThreadProject;
+  }
+  if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
+    preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;
+  }
+  if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
+    preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
+  }
+  if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
+    preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
+  }
+  if (Array.isArray(parsed.threadListCollapsedProjectFolders)) {
+    preferences.threadListCollapsedProjectFolders = [
+      ...new Set(
+        parsed.threadListCollapsedProjectFolders.filter(
+          (key): key is string => typeof key === "string" && key.length > 0,
+        ),
+      ),
+    ];
+  }
+  if (isThreadListFilters(parsed.threadListFilters)) {
+    preferences.threadListFilters = parsed.threadListFilters;
+  }
+  if (Array.isArray(parsed.threadSearchHistory)) {
+    preferences.threadSearchHistory = readSearchQueryHistory(parsed.threadSearchHistory);
+  }
+  if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
+    preferences.pullRequestListFilters = parsed.pullRequestListFilters;
+  }
+  if (isWorkspaceSelections(parsed.workspaceSelections)) {
+    preferences.workspaceSelections = parsed.workspaceSelections;
+  }
+  if (Array.isArray(parsed.pullRequestSavedViews)) {
+    preferences.pullRequestSavedViews = parsed.pullRequestSavedViews.filter(isPullRequestSavedView);
+  }
+  if (Array.isArray(parsed.issueSavedViews)) {
+    preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
+  }
+  const checklistExpansion = decodeChecklistExpansion(parsed.deepPlanChecklistExpandedByThread);
+  if (Option.isSome(checklistExpansion)) {
+    preferences.deepPlanChecklistExpandedByThread = checklistExpansion.value;
+  }
+  if (typeof parsed.composerUsageLimitsVisible === "boolean") {
+    preferences.composerUsageLimitsVisible = parsed.composerUsageLimitsVisible;
+  }
+  if (typeof parsed.responseMetricsEnabled === "boolean") {
+    preferences.responseMetricsEnabled = parsed.responseMetricsEnabled;
+  }
+  if (typeof parsed.contextWindowMeterEnabled === "boolean") {
+    preferences.contextWindowMeterEnabled = parsed.contextWindowMeterEnabled;
+  }
+  if (typeof parsed.usagePacingEnabled === "boolean") {
+    preferences.usagePacingEnabled = parsed.usagePacingEnabled;
+  }
+  if (parsed.usagePacingWorkdayHours === 8 || parsed.usagePacingWorkdayHours === 24) {
+    preferences.usagePacingWorkdayHours = parsed.usagePacingWorkdayHours;
+  }
+  const betterT3Device = decodeBetterT3SettingsV1(parsed.betterT3Device);
+  if (Option.isSome(betterT3Device)) {
+    preferences.betterT3Device = betterT3Device.value;
+  }
+  if (typeof parsed.experimentalFetch === "boolean") {
+    preferences.experimentalFetch = parsed.experimentalFetch;
+  }
+  if (typeof parsed.experimentalParallelPlanImplementation === "boolean") {
+    preferences.experimentalParallelPlanImplementation =
+      parsed.experimentalParallelPlanImplementation;
+  }
+  if (typeof parsed.improvePromptBeforeSend === "boolean") {
+    preferences.improvePromptBeforeSend = parsed.improvePromptBeforeSend;
+  }
+  if (
+    parsed.voiceInputOutputLanguage === "native" ||
+    parsed.voiceInputOutputLanguage === "english"
+  ) {
+    preferences.voiceInputOutputLanguage = parsed.voiceInputOutputLanguage;
   }
   if (Array.isArray(parsed.openSettledProjectGroups)) {
     preferences.openSettledProjectGroups = parsed.openSettledProjectGroups.filter(
@@ -586,39 +675,9 @@ export function sanitizeMobilePreferences(
   if (parsed.projectThreadPreviewMigrationVersion === 1) {
     preferences.projectThreadPreviewMigrationVersion = 1;
   }
-  if (Array.isArray(parsed.dismissedDatabaseStorageNotices)) {
-    preferences.dismissedDatabaseStorageNotices = parsed.dismissedDatabaseStorageNotices.filter(
-      (value): value is string => typeof value === "string",
-    );
-  }
-  if (parsed.composerEnterBehavior === "send" || parsed.composerEnterBehavior === "newline") {
-    preferences.composerEnterBehavior = parsed.composerEnterBehavior;
-  }
-  if (parsed.followUpBehavior === "queue" || parsed.followUpBehavior === "steer") {
-    preferences.followUpBehavior = parsed.followUpBehavior;
-  }
   const replyPresentation = decodeReplyPresentation(parsed.replyPresentation);
   if (Option.isSome(replyPresentation)) {
     preferences.replyPresentation = replyPresentation.value;
-  }
-  if (Array.isArray(parsed.microphones)) {
-    preferences.microphones = parsed.microphones.flatMap((entry): MicrophoneEntry[] => {
-      if (typeof entry !== "object" || entry === null || !isMicrophoneKind(entry.kind)) return [];
-      if (!("uid" in entry)) return [{ kind: entry.kind }];
-      return typeof entry.uid === "string" && typeof entry.name === "string"
-        ? [{ kind: entry.kind, uid: entry.uid, name: entry.name }]
-        : [];
-    });
-  }
-  if (typeof parsed.projectGroupingEnabled === "boolean") {
-    preferences.projectGroupingEnabled = parsed.projectGroupingEnabled;
-  }
-  if (
-    parsed.projectGroupingMode === "repository" ||
-    parsed.projectGroupingMode === "repository_path" ||
-    parsed.projectGroupingMode === "separate"
-  ) {
-    preferences.projectGroupingMode = parsed.projectGroupingMode;
   }
   if (
     typeof parsed.sidebarProjectGroupingOverrides === "object" &&
@@ -678,9 +737,6 @@ export function sanitizeMobilePreferences(
   if (typeof parsed.planModeEnabled === "boolean") {
     preferences.planModeEnabled = parsed.planModeEnabled;
   }
-  if (typeof parsed.workingShelfEnabled === "boolean") {
-    preferences.workingShelfEnabled = parsed.workingShelfEnabled;
-  }
   for (const key of [
     "confirmThreadUnpin",
     "confirmThreadArchive",
@@ -733,28 +789,11 @@ export function sanitizeMobilePreferences(
     preferences.browserSearchEngine = parsed.browserSearchEngine;
   if (isBrowserCustomSearchUrl(parsed.browserCustomSearchUrl))
     preferences.browserCustomSearchUrl = parsed.browserCustomSearchUrl;
-  if (typeof parsed.useLastProjectForNewThreads === "boolean") {
-    preferences.useLastProjectForNewThreads = parsed.useLastProjectForNewThreads;
+  if (typeof parsed.threadListV2SettledShelfExpanded === "boolean") {
+    preferences.threadListV2SettledShelfExpanded = parsed.threadListV2SettledShelfExpanded;
   }
-  if (isThreadProject(parsed.lastThreadProject)) {
-    preferences.lastThreadProject = parsed.lastThreadProject;
-  }
-  if (Array.isArray(parsed.modelFavorites)) {
-    preferences.modelFavorites = parsed.modelFavorites.filter(
-      (favorite) =>
-        typeof favorite === "object" &&
-        favorite !== null &&
-        typeof favorite.provider === "string" &&
-        favorite.provider.length > 0 &&
-        typeof favorite.model === "string" &&
-        favorite.model.trim().length > 0,
-    );
-  }
-  if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
-    preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;
-  }
-  if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
-    preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;
+  if (typeof parsed.threadListV2SnoozedShelfExpanded === "boolean") {
+    preferences.threadListV2SnoozedShelfExpanded = parsed.threadListV2SnoozedShelfExpanded;
   }
   if (Array.isArray(parsed.modelFavorites)) {
     const seen = new Set<string>();
@@ -779,24 +818,6 @@ export function sanitizeMobilePreferences(
     }
     if (modelFavorites.length > 0) preferences.modelFavorites = modelFavorites;
   }
-  if (typeof parsed.threadListV2SettledShelfExpanded === "boolean") {
-    preferences.threadListV2SettledShelfExpanded = parsed.threadListV2SettledShelfExpanded;
-  }
-  if (typeof parsed.threadListV2SnoozedShelfExpanded === "boolean") {
-    preferences.threadListV2SnoozedShelfExpanded = parsed.threadListV2SnoozedShelfExpanded;
-  }
-  if (typeof parsed.threadListWorkingShelfExpanded === "boolean") {
-    preferences.threadListWorkingShelfExpanded = parsed.threadListWorkingShelfExpanded;
-  }
-  if (isThreadListFilters(parsed.threadListFilters)) {
-    preferences.threadListFilters = parsed.threadListFilters;
-  }
-  if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
-    preferences.pullRequestListFilters = parsed.pullRequestListFilters;
-  }
-  if (isWorkspaceSelections(parsed.workspaceSelections)) {
-    preferences.workspaceSelections = parsed.workspaceSelections;
-  }
   return preferences;
 }
 
@@ -818,8 +839,15 @@ export function finalizeMobilePreferencesMigration(
   preferences: Preferences,
   initialization: BetterT3SettingsV1Type["initialization"],
 ): Preferences & { readonly betterT3Device: BetterT3SettingsV1Type } {
+  const language =
+    preferences.language ??
+    resolveInterfaceLocaleSyncRecord({
+      localeRecord: preferences.interfaceLocaleSyncRecordV1 ?? null,
+      legacyRecord: preferences.interfaceLanguageSyncRecord ?? null,
+    })?.preference;
   return {
     ...preferences,
+    ...(language !== undefined ? { language } : {}),
     betterT3Device: bootstrapBetterT3SettingsV1({
       version: 1,
       initialization,
@@ -874,6 +902,17 @@ export function mergeMobilePreferencesPatch(
 ): MigratedMobilePreferences {
   const { betterT3Device: betterT3DevicePatch, ...rest } = patch;
   const explicitFlags = betterT3DevicePatch?.flags ?? {};
+  const synchronizedLanguage =
+    patch.interfaceLocaleSyncRecordV1?.preference ?? patch.interfaceLanguageSyncRecord?.preference;
+  const language =
+    patch.language ??
+    (current.language === undefined ||
+    current.language === "system" ||
+    current.language === "en" ||
+    current.language === "de" ||
+    current.language === "fr"
+      ? synchronizedLanguage
+      : current.language);
   const flags = {
     ...current.betterT3Device.flags,
     ...explicitFlags,
@@ -910,6 +949,7 @@ export function mergeMobilePreferencesPatch(
     ...current,
     ...rest,
     ...explicitFlagCompatibilityPatch,
+    ...(language !== undefined ? { language } : {}),
     betterT3Device: {
       ...current.betterT3Device,
       ...betterT3DevicePatch,
@@ -973,10 +1013,9 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     key: string,
     value: unknown,
   ) {
-    return yield* Effect.try({
-      try: () => JSON.stringify(value),
-      catch: (cause) => new MobileStorageEncodeError({ key, cause }),
-    });
+    return yield* encodeJson(value).pipe(
+      Effect.mapError((cause) => new MobileStorageEncodeError({ key, cause })),
+    );
   });
 
   const nextUpdatedAt = Ref.modify(lastUpdatedAt, (last) => {
@@ -1092,34 +1131,33 @@ export const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     .withPermits(1)(loadUnlocked)
     .pipe(Effect.mapError((cause) => new MobilePreferencesLoadError({ cause })));
 
-  const update = Effect.fn("MobilePreferencesStore.update")((transform) =>
-    lock
-      .withPermits(1)(
-        Effect.gen(function* () {
-          const current = yield* loadUnlocked;
-          const patch = yield* Effect.try({
-            try: () => transform(current),
-            catch: (cause) => new MobilePreferencesSaveError({ cause }),
-          });
-          const next = mergeMobilePreferencesPatch(current, patch);
-          const payload = yield* encode(PREFERENCES_KEY, next);
-          yield* saveJson(payload);
-          return next;
-        }),
-      )
-      .pipe(
-        Effect.mapError((cause) =>
-          cause instanceof MobilePreferencesSaveError
-            ? cause
-            : new MobilePreferencesSaveError({ cause }),
+  const update = Effect.fn("MobilePreferencesStore.update")(
+    (transform: (current: Preferences) => Partial<Preferences>) =>
+      lock
+        .withPermits(1)(
+          Effect.gen(function* () {
+            const current = yield* loadUnlocked;
+            const patch = yield* Effect.try({
+              try: () => transform(current),
+              catch: (cause) => new MobilePreferencesSaveError({ cause }),
+            });
+            const next = mergeMobilePreferencesPatch(current, patch);
+            const payload = yield* encode(PREFERENCES_KEY, next);
+            yield* saveJson(payload);
+            return next;
+          }),
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            isMobilePreferencesSaveError(cause) ? cause : new MobilePreferencesSaveError({ cause }),
+          ),
         ),
-      ),
   );
 
   return MobilePreferencesStore.of({
     load,
     update,
-    savePatch: (patch) => update(() => patch),
+    savePatch: Effect.fn("MobilePreferencesStore.savePatch")((patch) => update(() => patch)),
   });
 });
 

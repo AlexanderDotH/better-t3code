@@ -40,6 +40,7 @@ export const VoiceDictationControl = memo(function VoiceDictationControl({
   onRestoreOriginal,
   size = "sm",
   shortcutLabel,
+  finishLabel,
 }: {
   readonly state: AssemblyAiDictationState;
   readonly audioWaveform: ReadonlyArray<number>;
@@ -49,6 +50,7 @@ export const VoiceDictationControl = memo(function VoiceDictationControl({
   readonly onCancel: () => void;
   readonly onRestoreOriginal?: (() => void) | undefined;
   readonly size?: ComposerControlSize;
+  readonly finishLabel?: string | undefined;
   readonly shortcutLabel?: string | null | undefined;
 }) {
   const translate = useInterfaceTranslator().message;
@@ -105,7 +107,7 @@ export const VoiceDictationControl = memo(function VoiceDictationControl({
       ? translate("chat.composer.voiceCancelConnection")
       : processing
         ? processingLabel
-        : translate("chat.composer.voiceStop");
+        : (finishLabel ?? translate("chat.composer.voiceStop"));
   const buttonTooltip =
     state === "starting"
       ? translate("chat.composer.voiceConnectingTooltip")
@@ -165,6 +167,7 @@ export const VoiceDictationControl = memo(function VoiceDictationControl({
                 canSpeak &&
                   "bg-voice-recording text-white shadow-voice-recording hover:bg-voice-recording-hover hover:text-white dark:text-white",
               )}
+              onPointerDown={(event) => event.preventDefault()}
               disabled={processing}
               data-composer-shortcut="composer.voiceInput"
               onClick={() => (state === "starting" ? onCancel() : void onStop())}
@@ -192,6 +195,7 @@ export const VoiceDictationControl = memo(function VoiceDictationControl({
             render={
               <ComposerControl
                 size={size}
+                onPointerDown={(event) => event.preventDefault()}
                 onClick={onCancel}
                 aria-label={translate("chat.composer.voiceCancel")}
               />

@@ -1,5 +1,6 @@
 import {
   OnePasswordVaultAccountSetting,
+  type OnePasswordItem,
   type OnePasswordItemField,
   type OnePasswordItemSummary,
   type OnePasswordVaultSearchResult,
@@ -62,10 +63,16 @@ export function parseOnePasswordAccountDraft(draft: string): OnePasswordVaultAcc
   return Option.getOrNull(decodeAccount(draft.trim()));
 }
 
+/** The item with its fields when the server has read it already; the item list names no fields. */
+export function onePasswordReadItem(item: OnePasswordItemSummary): OnePasswordItem | null {
+  const { fields, hasPassword, hasOtp } = item;
+  return fields === undefined || hasPassword === undefined || hasOtp === undefined
+    ? null
+    : { ...item, fields, hasPassword, hasOtp };
+}
+
 /** The field `op` marks as the password, else the first concealed one. */
-export function onePasswordPasswordField(
-  item: OnePasswordItemSummary,
-): OnePasswordItemField | null {
+export function onePasswordPasswordField(item: OnePasswordItem): OnePasswordItemField | null {
   if (!item.hasPassword) return null;
   return (
     item.fields.find((field) => field.purpose === "PASSWORD") ??
@@ -74,7 +81,7 @@ export function onePasswordPasswordField(
   );
 }
 
-export function onePasswordOtpField(item: OnePasswordItemSummary): OnePasswordItemField | null {
+export function onePasswordOtpField(item: OnePasswordItem): OnePasswordItemField | null {
   if (!item.hasOtp) return null;
   return item.fields.find((field) => field.type === "OTP") ?? null;
 }
@@ -127,9 +134,7 @@ export interface OnePasswordItemDetailFields {
   }>;
 }
 
-export function onePasswordItemDetailFields(
-  item: OnePasswordItemSummary,
-): OnePasswordItemDetailFields {
+export function onePasswordItemDetailFields(item: OnePasswordItem): OnePasswordItemDetailFields {
   const password = onePasswordPasswordField(item);
   const otp = onePasswordOtpField(item);
   // The server reads `username` from this field and keeps no revealable value for it.

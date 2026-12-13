@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
-import { render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
+import { ANCHORED_COPY_TOAST_TIMEOUT_MS } from "../ui/anchoredCopyToast";
 import { AnchoredToastProvider } from "../ui/toast";
 import { MessageCopyButton } from "./MessageCopyButton";
 
@@ -24,10 +25,13 @@ it("explains a denied clipboard write and lets the same message be copied again"
   await expect.element(copy).toBeEnabled();
   expect(write).toHaveBeenCalledExactlyOnceWith("A message to copy");
   await page.getByRole("button", { name: "Dismiss notification" }).click();
+  using _timers = fakeTimers();
   await copy.click();
 
-  await expect.element(page.getByText("Copied!", { exact: true })).toBeVisible();
-  await expect.element(copy).toBeDisabled();
+  const copied = screen.getByRole("button", { name: "Copied" });
+  await expect.element(copied).toBeDisabled();
   expect(write).toHaveBeenCalledTimes(2);
   expect(write).toHaveBeenLastCalledWith("A message to copy");
+  await act(() => vi.advanceTimersByTime(ANCHORED_COPY_TOAST_TIMEOUT_MS));
+  await expect.element(copy).toBeEnabled();
 });

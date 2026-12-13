@@ -7,6 +7,13 @@ vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: harness.navigate }),
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
+vi.mock("../../state/entities", () => ({ useThreadShell: () => null }));
+vi.mock("../../state/pull-request-observations", () => ({
+  useReconciledThreadPullRequests: (_environment: unknown, refs: unknown) => refs,
+}));
+vi.mock("../../state/use-remote-environment-registry", () => ({
+  useRemoteEnvironmentRuntime: () => null,
+}));
 vi.mock("../../localization/useMobileInterfaceTranslator", async () => {
   const { createInterfaceTranslator } = await import("@t3tools/shared/interfaceLanguage");
   return {
@@ -21,13 +28,12 @@ vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn(), confirm: vi.fn() 
 vi.mock("../../components/ui/Toolbar", () => ({ Toolbar: () => null }));
 vi.mock("../../components/ui/nativeHeaderMenu.ios", () => ({ createNativeHeaderMenu: () => null }));
 
-import { useThreadGitRightHeaderItems, useThreadGitMenuDefinition } from "./ThreadGitControls";
+import { useThreadGitMenuDefinition } from "./ThreadGitControls";
 
-it("removes Git actions when disabled while keeping graph, files and terminal reachable", () => {
+it("does not offer Git operations for a disabled workspace", () => {
   harness.navigate.mockReset();
   harness.openPullRequest.mockReset();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  const openGraph = vi.fn();
   const openGit = vi.fn();
   const props = {
     environmentId: "environment",
@@ -46,16 +52,12 @@ it("removes Git actions when disabled while keeping graph, files and terminal re
     onPull: async () => {},
     onRunAction: async () => null,
     onOpenGitInspector: openGit,
-    knowledgeGraphControl: { accessibilityLabel: "Knowledge graph", onPress: openGraph },
   };
-  let items: ReturnType<typeof useThreadGitRightHeaderItems> = [];
   let menu: ReturnType<typeof useThreadGitMenuDefinition> = null;
   function Probe({ enabled }: { enabled: boolean }) {
     const controls = { ...props, gitEnabled: enabled };
-    const current = useThreadGitRightHeaderItems(controls);
     const currentMenu = useThreadGitMenuDefinition(controls);
     useLayoutEffect(() => {
-      items = current;
       menu = currentMenu;
     });
     return null;
@@ -66,16 +68,8 @@ it("removes Git actions when disabled while keeping graph, files and terminal re
   expect(menu).not.toBeNull();
   act(() => root.render(<Probe enabled={false} />));
   expect(menu).toBeNull();
-  expect(items.map((item) => item.accessibilityLabel)).toEqual([
-    "Knowledge graph",
-    "Open files",
-    "Open terminal",
-  ]);
-  act(() => (items[0]!.onPress as () => void)());
-  expect(openGraph).toHaveBeenCalledOnce();
   expect(openGit).not.toHaveBeenCalled();
   expect(harness.navigate).not.toHaveBeenCalled();
   act(() => root.render(<Probe enabled />));
-  expect(items.some((item) => item.accessibilityLabel === "Git actions")).toBe(true);
   expect(menu).not.toBeNull();
 });

@@ -1,6 +1,5 @@
 import type {
   BetterT3FeatureDescriptor,
-  KnowledgeGraphStatusV1,
   McpRuntimeServer,
   ServerProviderSkill,
   SkillDescriptor,
@@ -12,7 +11,6 @@ import {
   prepareBetterT3StatusModel,
   prepareCheckpointStatus,
   prepareCompatibilityStatus,
-  prepareKnowledgeGraphStatus,
   prepareLifecycleStatus,
   prepareMcpStatus,
   prepareRemoteReadinessStatus,
@@ -54,34 +52,6 @@ const runtimeServer = (
     authState,
     configDrift: "none",
   }) as McpRuntimeServer;
-
-const graphStatus = (state: KnowledgeGraphStatusV1["state"]): KnowledgeGraphStatusV1 =>
-  ({
-    version: 1,
-    scopeId: "scope:test",
-    state,
-    revision: 12,
-    indexedFileCount: 40,
-    nodeCount: 75,
-    edgeCount: 91,
-    evidenceCount: 120,
-    semanticQueueDepth: 4,
-    progress: {
-      version: 1,
-      phase: "semantic",
-      discoveredFileCount: 50,
-      processedFileCount: 40,
-      totalFileCount: 50,
-      queuedSemanticNodeCount: 4,
-    },
-    truncated: {
-      eligibleFiles: false,
-      nodes: false,
-      visibleNodes: true,
-      omittedFileCount: 0,
-      omittedNodeCount: 25,
-    },
-  }) as KnowledgeGraphStatusV1;
 
 describe("Better T3 prepared statuses", () => {
   it("keeps an incompatible connection visibly unsupported", () => {
@@ -128,7 +98,7 @@ describe("Better T3 prepared statuses", () => {
   it("evaluates compatibility from surface-specific capability requirements", () => {
     const registry = [
       capabilityDescriptor("integration.mcp", "mcpWorkspaceVersion"),
-      capabilityDescriptor("knowledge.progress", "knowledgeGraphVersion"),
+      capabilityDescriptor("knowledge.graph", "projectKnowledgeVersion"),
       capabilityDescriptor("chat.workspaceCardDeck", "gitWorkbenchVersion", ["web", "desktop"]),
     ];
 
@@ -149,8 +119,8 @@ describe("Better T3 prepared statuses", () => {
       state: "degraded",
       supportedFeatureCount: 1,
       totalFeatureCount: 2,
-      unsupportedFeatureIds: ["knowledge.progress"],
-      missingCapabilities: ["knowledgeGraphVersion"],
+      unsupportedFeatureIds: ["knowledge.graph"],
+      missingCapabilities: ["projectKnowledgeVersion"],
     });
   });
 
@@ -257,41 +227,6 @@ describe("Better T3 prepared statuses", () => {
     ).toBe("disabled");
   });
 
-  it("preserves real Knowledge Graph progress and never invents availability", () => {
-    expect(
-      prepareKnowledgeGraphStatus({ capability: "supported", project: null, status: null }).state,
-    ).toBe("project-required");
-    expect(
-      prepareKnowledgeGraphStatus({
-        capability: "supported",
-        project: { projectId: "project-1" },
-        status: null,
-      }).state,
-    ).toBe("unknown");
-    expect(
-      prepareKnowledgeGraphStatus({
-        capability: "supported",
-        project: { projectId: "project-1" },
-        status: graphStatus("semantic"),
-      }),
-    ).toMatchObject({
-      state: "ready",
-      graphState: "semantic",
-      revision: 12,
-      indexedFileCount: 40,
-      semanticQueueDepth: 4,
-      progress: { phase: "semantic", processedFileCount: 40, totalFileCount: 50 },
-      truncated: true,
-    });
-    expect(
-      prepareKnowledgeGraphStatus({
-        capability: "supported",
-        project: { projectId: "project-1" },
-        status: graphStatus("error"),
-      }).state,
-    ).toBe("degraded");
-  });
-
   it("marks analytics removal as a static build contract", () => {
     expect(BETTER_T3_ANALYTICS_BUILD_STATUS).toEqual({
       state: "ready",
@@ -310,14 +245,13 @@ describe("Better T3 prepared statuses", () => {
         mcpWorkspaceVersion: 1,
         environmentSettingsVersion: 1,
         projectSettingsVersion: 1,
-        knowledgeGraphVersion: 1,
+        projectKnowledgeVersion: 1,
       },
       lifecycleReceipt: "welcome",
-      registry: [capabilityDescriptor("knowledge.progress", "knowledgeGraphVersion")],
+      registry: [capabilityDescriptor("knowledge.graph", "projectKnowledgeVersion")],
       mcp: { configuredCount: 0, runtimeServers: [] },
       skills: { advertisedSkills: [], loadedSkills: [] },
       project: { projectId: "project-1", checkpointsEnabled: true },
-      knowledgeGraphStatus: graphStatus("ready"),
     });
 
     expect(model["integration.remoteReadiness"].state).toBe("ready");
@@ -326,6 +260,5 @@ describe("Better T3 prepared statuses", () => {
     expect(model["integration.skills"].loadedCount).toBe(0);
     expect(model["integration.compatibility"].unsupportedFeatureIds).toEqual([]);
     expect(model["workspace.checkpoints"].state).toBe("ready");
-    expect(model["knowledge.progress"].graphState).toBe("ready");
   });
 });

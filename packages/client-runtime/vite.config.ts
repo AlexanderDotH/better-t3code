@@ -1,7 +1,11 @@
 import "vite-plus/test/config";
 import { defineConfig } from "vite-plus";
 
-const setupFiles = ["../shared/src/testing/longTempDir.ts", "../shared/src/testing/providerEnv.ts"];
+const setupFiles = [
+  "../shared/src/testing/longTempDir.ts",
+  "../shared/src/testing/providerEnv.ts",
+  "../shared/src/testing/gitEnv.ts",
+];
 const rendererTests = [
   "src/visualizations/renderer/runtime.test.ts",
   "src/visualizations/visualization.acceptance.test.ts",

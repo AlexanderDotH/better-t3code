@@ -17,7 +17,7 @@ you may need to sign in again to websites opened inside the app. The first launc
 prompts, unsent drafts, layout, and theme from V1. Existing V2 drafts take precedence. Later changes
 to browser-local preferences stay in that profile.
 
-## What carries over
+## What migrates
 
 Threads retain their titles, projects, provider and model choices, permission and interaction
 modes, branch or worktree, archive and settlement state, snoozes, pins, and linked pull requests.
@@ -34,7 +34,7 @@ are kept for recovery but are not converted into active V2 timeline items. A sav
 does not make its old checkpoint restorable from V2. The conversation can be present even when
 those older activity details are absent.
 
-## Continue a migrated thread
+## Continuing a migrated thread
 
 The first new message starts a fresh provider session. Better T3 selects saved user and assistant
 messages within the [portable handoff budget](./portable-handoffs.md). Omitted text remains in the
@@ -49,7 +49,7 @@ V2 checkpoint review and restore apply to work captured after migration. Returni
 the original V1 history; it does not bring back messages or checkpoints created in V2, or undo
 workspace changes made since the upgrade.
 
-## Keep a recovery copy
+## Keeping a recovery copy
 
 Use **Copy transcript** to keep a readable copy of a connected, settled thread. The export includes
 the full saved conversation and is unredacted. See [Copy the full conversation](./thread-sidebar.md#copy-the-full-conversation).

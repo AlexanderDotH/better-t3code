@@ -1,6 +1,7 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Fixtures use synchronous host-path normalization outside Effect services.
 import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
@@ -113,7 +114,10 @@ function makeHarnessSyncTestLayer(input: {
     listUnavailable: Effect.succeed(input.unavailable ?? []),
     streamChanges: Stream.empty,
   });
-  const base = Layer.mergeAll(historyTestLayer(input.baseDir), registry);
+  const base = Layer.mergeAll(
+    historyTestLayer(input.baseDir).pipe(Layer.provide(NodeCrypto.layerDigest)),
+    registry,
+  );
   return Layer.effectDiscard(
     Effect.gen(function* () {
       const writer = yield* makeHistoryWriter();

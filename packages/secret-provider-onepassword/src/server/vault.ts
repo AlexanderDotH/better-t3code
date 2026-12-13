@@ -1,9 +1,11 @@
-// Reads and writes whole 1Password items for the server's vault cache. Item values pass through
-// here in plaintext; none may reach a log line, span, error or argv. CLI output never leaves
-// this module except as parsed items, and stderr only decides the failure reason.
+// Lists 1Password items, and reads and writes single items, for the server's vault cache. Item
+// values pass through here in plaintext; none may reach a log line, span, error or argv. CLI
+// output never leaves this module except as parsed items, and stderr only decides the failure
+// reason.
 import {
   OnePasswordAccount,
   OnePasswordCliFailureReason,
+  type OnePasswordItem,
   type OnePasswordItemField,
   type OnePasswordItemSummary,
   type VaultMcpPasswordRecipe,
@@ -23,6 +25,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const ONE_PASSWORD_BINARY = "op";
 const LOAD_TIMEOUT = Duration.minutes(3);
+const READ_TIMEOUT = Duration.minutes(2);
 const WRITE_TIMEOUT = Duration.minutes(2);
 const STDERR_LIMIT_BYTES = 64 * 1024;
 const ITEM_ID_PATTERN = /^[a-z0-9]{26}$/;
@@ -52,8 +55,11 @@ export class OnePasswordCliError extends Schema.TaggedError<OnePasswordCliError>
 type Stage = OnePasswordCliError["stage"];
 
 export interface ParsedOnePasswordItem {
-  readonly summary: OnePasswordItemSummary;
-  /** Plaintext values of every field in summary.fields except the one summary.username came from. Callers seal them immediately. */
+  readonly summary: OnePasswordItem;
+  /**
+   * Plaintext values of every field in summary.fields except the one summary.username came from,
+   * plus `<fieldId>?ssh-format=openssh` for SSH keys. Callers seal them immediately.
+   */
   readonly secrets: ReadonlyArray<{ readonly fieldId: string; readonly value: string }>;
 }
 
@@ -152,12 +158,42 @@ const parseUrls = (value: unknown): ReadonlyArray<string> => {
   return [...primary, ...others];
 };
 
+/** What `op item list` and `op item get` both report for an item, except the username. */
+const itemBase = (item: Readonly<Record<string, unknown>>, id: string) => {
+  const vault = asRecord(item.vault);
+  const updatedAt = nonEmptyString(item.updated_at);
+  return {
+    id,
+    title: asString(item.title) ?? "",
+    vaultId: asString(vault?.id) ?? "",
+    vaultName: asString(vault?.name) ?? "",
+    category: asString(item.category) ?? "",
+    urls: parseUrls(item.urls),
+    tags: Array.isArray(item.tags)
+      ? item.tags.filter((tag): tag is string => typeof tag === "string")
+      : [],
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+  };
+};
+
+/** One `op item list --format json` entry, which carries no field; `undefined` when it has no id. */
+function parseListedItem(json: unknown): OnePasswordItemSummary | undefined {
+  const item = asRecord(json);
+  const id = nonEmptyString(item?.id);
+  if (item === undefined || id === undefined) return undefined;
+  // `additional_information` is a login's username; other categories keep other text there.
+  const username =
+    asString(item.category)?.toUpperCase() === "LOGIN"
+      ? nonEmptyString(item.additional_information)
+      : undefined;
+  return { ...itemBase(item, id), ...(username === undefined ? {} : { username }) };
+}
+
 /** `op item get --format json` output for one item; `undefined` when it has no id. */
 function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
   const item = asRecord(json);
   const id = nonEmptyString(item?.id);
   if (item === undefined || id === undefined) return undefined;
-  const vault = asRecord(item.vault);
   const fields: Array<OnePasswordItemField> = [];
   const values: Array<{ readonly fieldId: string; readonly value: string }> = [];
   const seen = new Set<string>();
@@ -165,8 +201,8 @@ function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
   let hasPlainUsername = false;
   let hasPassword = false;
   let hasOtp = false;
-  // Only id, label, type, purpose, section and value are read: `totp` (the current code) and
-  // `password_details.history` (old passwords) never enter the result.
+  // Only id, label, type, purpose, section, value and an SSH key's OpenSSH form are read: `totp`
+  // (the current code) and `password_details.history` (old passwords) never enter the result.
   for (const entry of Array.isArray(item.fields) ? item.fields : []) {
     const field = asRecord(entry);
     const fieldId = nonEmptyString(field?.id);
@@ -185,6 +221,9 @@ function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
       ...(section === undefined ? {} : { section }),
     });
     values.push({ fieldId, value });
+    // Sealed for `?ssh-format=openssh` references, but never listed as a field.
+    const openssh = asString(asRecord(asRecord(field.ssh_formats)?.openssh)?.value);
+    if (openssh) values.push({ fieldId: `${fieldId}?ssh-format=openssh`, value: openssh });
     const upperType = type.toUpperCase();
     const upperPurpose = purpose?.toUpperCase();
     if (upperPurpose === "USERNAME") markedUsernameId ??= fieldId;
@@ -201,23 +240,13 @@ function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
   // plain `username` field. Nothing else is read as one, so every other value stays sealed.
   const usernameFieldId = markedUsernameId ?? (hasPlainUsername ? "username" : undefined);
   const username = values.find((entry) => entry.fieldId === usernameFieldId)?.value;
-  const updatedAt = nonEmptyString(item.updated_at);
   return {
     summary: {
-      id,
-      title: asString(item.title) ?? "",
-      vaultId: asString(vault?.id) ?? "",
-      vaultName: asString(vault?.name) ?? "",
-      category: asString(item.category) ?? "",
+      ...itemBase(item, id),
       ...(username === undefined ? {} : { username }),
-      urls: parseUrls(item.urls),
-      tags: Array.isArray(item.tags)
-        ? item.tags.filter((tag): tag is string => typeof tag === "string")
-        : [],
       fields,
       hasPassword,
       hasOtp,
-      ...(updatedAt === undefined ? {} : { updatedAt }),
     },
     secrets: values.filter((entry) => entry.fieldId !== usernameFieldId),
   };
@@ -349,48 +378,28 @@ const logFailure = (error: OnePasswordCliError) =>
     exitCode: error.exitCode,
   });
 
-interface LoadAllInput {
+interface ListItemsInput {
   readonly account?: OnePasswordAccount | undefined;
-  readonly onItem: (item: ParsedOnePasswordItem) => Effect.Effect<void>;
   readonly timeout?: Duration.Input;
 }
 
-/**
- * Every item in one `op` pipeline, so the user unlocks at most once. `op` ignores stdin piped
- * from Node, so the shell connects the two commands. The exit status is the last command's.
- */
-export const loadAll = Effect.fn("OnePasswordVaultCli.loadAll")(
-  function* (input: LoadAllInput) {
-    const account = (yield* accountArgs(input.account, "load")).map((arg) => ` ${arg}`).join("");
-    const line =
-      `${ONE_PASSWORD_BINARY} --cache=false item list --format=json${account} | ` +
-      `${ONE_PASSWORD_BINARY} --cache=false item get - --format=json --reveal${account}`;
+/** Every item's title, vault, category, websites and tags; `op item list` reads no value. */
+export const listItems = Effect.fn("OnePasswordVaultCli.listItems")(
+  function* (input: ListItemsInput) {
+    const account = yield* accountArgs(input.account, "load");
     const run = yield* runCli(
       "load",
-      ChildProcess.make(line, [], { shell: true, stdin: "ignore" }),
+      yield* opCommand(["item", "list", "--format=json", ...account]),
       input.timeout ?? LOAD_TIMEOUT,
     );
+    if (run.exitCode !== 0) return yield* cliFailure("load", run.exitCode, run.stderr);
     const documents = yield* Effect.try({
       try: () => splitJsonDocuments(run.stdout),
-      catch: () =>
-        run.exitCode === 0
-          ? new OnePasswordCliError({ reason: "parse_failed", stage: "load" })
-          : cliFailure("load", run.exitCode, run.stderr),
+      catch: () => new OnePasswordCliError({ reason: "parse_failed", stage: "load" }),
     });
-    const items = documents.flatMap((document) => parseItem(document) ?? []);
-    if (items.length === 0 && (run.exitCode !== 0 || run.stderr.trim().length > 0)) {
-      return yield* cliFailure("load", run.exitCode, run.stderr);
-    }
-    if (run.exitCode !== 0) {
-      yield* Effect.logWarning("1Password returned items but exited with an error", {
-        stage: "load",
-        exitCode: run.exitCode,
-        items: items.length,
-      });
-    }
-    yield* Effect.forEach(items, input.onItem, { discard: true });
+    const items = documents.flatMap((document) => parseListedItem(document) ?? []);
     yield* Effect.annotateCurrentSpan({ "one_password.item_count": items.length });
-    return { itemCount: items.length };
+    return items;
   },
   Effect.scoped,
   Effect.tapError(logFailure),
@@ -431,6 +440,22 @@ const getItem = Effect.fn("OnePasswordVaultCli.getItem")(function* (
   }
   return item;
 });
+
+interface ReadItemInput {
+  readonly account?: OnePasswordAccount | undefined;
+  readonly itemId: string;
+  readonly timeout?: Duration.Input;
+}
+
+/** One item with its values. `op` reveals nothing of the account's other items. */
+export const readItem = Effect.fn("OnePasswordVaultCli.readItem")(
+  function* (input: ReadItemInput) {
+    const account = yield* accountArgs(input.account, "get");
+    return yield* getItem(account, input.itemId, input.timeout ?? READ_TIMEOUT);
+  },
+  Effect.scoped,
+  Effect.tapError(logFailure),
+);
 
 /** Reads the item back when the write's own output lacks its fields or the expected password. */
 const writtenItem = Effect.fnUntraced(function* (

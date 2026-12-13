@@ -78,7 +78,7 @@ describe("message attachment previews", () => {
     await act(() =>
       container.querySelector<HTMLButtonElement>('[aria-label="Preview notes.txt"]')!.click(),
     );
-    expect(actions.onOpen).toHaveBeenCalledWith(textFile);
+    expect(actions.onOpen).toHaveBeenCalledWith(textFile, expect.any(HTMLElement));
     await act(() =>
       container.querySelector<HTMLButtonElement>('[aria-label="Download notes.txt"]')!.click(),
     );

@@ -1,3 +1,5 @@
+import { preferredMicrophoneId, type MicrophoneEntry } from "../speech/microphoneOrder";
+
 export interface VoiceMicrophoneStream {
   readonly getTracks: () => readonly { readonly stop: () => void }[];
 }
@@ -22,10 +24,12 @@ const VOICE_AUDIO_CONSTRAINTS = {
   noiseSuppression: true,
 } satisfies MediaTrackConstraints;
 
-function builtInMicrophone(devices: readonly VoiceMicrophoneDevice[], missingDeviceId?: string) {
+export function builtInMicrophone(
+  devices: readonly Pick<VoiceMicrophoneDevice, "deviceId" | "label">[],
+  missingDeviceId?: string,
+) {
   return devices.find(
     (device) =>
-      device.kind === "audioinput" &&
       device.deviceId !== "" &&
       device.deviceId !== missingDeviceId &&
       device.deviceId !== "default" &&
@@ -40,6 +44,7 @@ function builtInMicrophone(devices: readonly VoiceMicrophoneDevice[], missingDev
 export async function requestVoiceMicrophone<Stream extends VoiceMicrophoneStream>(
   mediaDevices: VoiceMicrophoneDevices<Stream>,
   signal?: AbortSignal,
+  order?: ReadonlyArray<MicrophoneEntry>,
 ): Promise<Stream> {
   let ownedStream: Stream | null = null;
   const release = () => {
@@ -52,7 +57,11 @@ export async function requestVoiceMicrophone<Stream extends VoiceMicrophoneStrea
   };
   const enumerate = async () => {
     try {
-      return (await mediaDevices.enumerateDevices?.()) ?? [];
+      return (
+        (await mediaDevices.enumerateDevices?.())?.filter(
+          (device) => device.kind === "audioinput",
+        ) ?? []
+      );
     } catch {
       return [];
     }
@@ -70,11 +79,12 @@ export async function requestVoiceMicrophone<Stream extends VoiceMicrophoneStrea
   try {
     checkAborted();
     const devices = await enumerate();
-    let selectedId =
-      builtInMicrophone(devices)?.deviceId ??
-      (devices.every((device) => device.label === "")
-        ? knownBuiltInMicrophones.get(mediaDevices)
-        : undefined);
+    let selectedId = order
+      ? preferredMicrophoneId(order, devices)
+      : (builtInMicrophone(devices)?.deviceId ??
+        (devices.every((device) => device.label === "")
+          ? knownBuiltInMicrophones.get(mediaDevices)
+          : undefined));
     checkAborted();
     let missingDeviceId: string | undefined;
     try {
@@ -86,14 +96,22 @@ export async function requestVoiceMicrophone<Stream extends VoiceMicrophoneStrea
         "name" in error &&
         (error.name === "NotFoundError" || error.name === "OverconstrainedError");
       if (!selectedId || !missingDevice) throw error;
-      knownBuiltInMicrophones.delete(mediaDevices);
       missingDeviceId = selectedId;
-      selectedId = builtInMicrophone(await enumerate(), missingDeviceId)?.deviceId;
+      const available = await enumerate();
+      if (order) {
+        selectedId = preferredMicrophoneId(
+          order.filter((entry) => entry.kind === "default" || entry.deviceId !== missingDeviceId),
+          available,
+        );
+      } else {
+        knownBuiltInMicrophones.delete(mediaDevices);
+        selectedId = builtInMicrophone(available, missingDeviceId)?.deviceId;
+      }
       checkAborted();
       await capture(selectedId);
     }
 
-    if (!selectedId) {
+    if (!order && !selectedId) {
       // Browsers may hide names until the first microphone permission grant.
       const revealed = builtInMicrophone(await enumerate(), missingDeviceId);
       checkAborted();
@@ -103,7 +121,7 @@ export async function requestVoiceMicrophone<Stream extends VoiceMicrophoneStrea
         selectedId = revealed.deviceId;
       }
     }
-    if (selectedId) knownBuiltInMicrophones.set(mediaDevices, selectedId);
+    if (!order && selectedId) knownBuiltInMicrophones.set(mediaDevices, selectedId);
     const stream = ownedStream;
     if (!stream) throw new DOMException("Voice input was cancelled.", "AbortError");
     ownedStream = null;

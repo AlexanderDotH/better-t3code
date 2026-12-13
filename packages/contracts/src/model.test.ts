@@ -32,13 +32,13 @@ describe("multi-provider model contracts", () => {
       [CODEX_DRIVER_KIND]: "gpt-6-astra",
       [CLAUDE_DRIVER_KIND]: "claude-opus-5-5",
       [CURSOR_DRIVER_KIND]: "auto",
-      [GROK_DRIVER_KIND]: "grok-build",
+      kiro: "default",
       [OPENCODE_DRIVER_KIND]: "opencode/big-pickle",
       [GEMINI_DRIVER_KIND]: "gemini-3.6-flash",
     });
   });
 
-  it("defines display names for supported provider drivers", () => {
+  it("keeps the retired Grok driver readable without confusing it with the active SDK", () => {
     expect(PROVIDER_DISPLAY_NAMES).toEqual({
       antigravity: "Antigravity",
       fx: "fx",
@@ -49,8 +49,9 @@ describe("multi-provider model contracts", () => {
       openaiCompatible: "OpenAI Compatible",
       [CODEX_DRIVER_KIND]: "Codex",
       [CLAUDE_DRIVER_KIND]: "Claude",
-      [CURSOR_DRIVER_KIND]: "Cursor",
-      [GROK_DRIVER_KIND]: "Grok",
+      [CURSOR_DRIVER_KIND]: "Grok Build",
+      [GROK_DRIVER_KIND]: "Grok Build (legacy ACP)",
+      kiro: "Kiro",
       [OPENCODE_DRIVER_KIND]: "OpenCode",
       [GEMINI_DRIVER_KIND]: "Gemini",
     });

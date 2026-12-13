@@ -5,10 +5,10 @@ import {
   MAX_PROJECT_THREAD_PREVIEW_COUNT,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_PROJECT_THREAD_PREVIEW_COUNT,
+  CardSwitchStyle,
   ReplyPresentation,
   type BetterT3FeatureControlStateV1,
   type BetterT3FeatureId,
-  type CavemanMode,
   type ChatVisualMode,
   type ClientSettingsPatch,
   type ContextWindowSelector,
@@ -31,6 +31,7 @@ import {
   resolveContextCompactionModel,
 } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
+import { T, useGT } from "gt-react";
 import { type ReactNode } from "react";
 import { ChatVisualModeSyncNotice } from "./ChatVisualModeSyncNotice";
 import { useChatVisualMode, useSetChatVisualMode } from "../../chatVisualModeSync";
@@ -44,6 +45,7 @@ import {
 } from "../../providerInstances";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { cardSwitchStyleCopy } from "./CardSwitchStyleExample";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
@@ -53,12 +55,11 @@ const WEB_BETTER_T3_PREPARED_CONTROL_IDS = [
   "agent.contextCompactionModel",
   "agent.fetchModel",
   "agent.autoReasoningModel",
-  "knowledge.projectIndexingDecisionModel",
   "agent.parallelPlanReviewer",
   "agent.deepPlanReviewModel",
-  "agent.cavemanMode",
   "chat.presentation",
   "chat.replyPresentation",
+  "chat.cardSwitchStyle",
   "chat.contextWindowSelector",
   "chat.previewCount",
   "chat.sorting",
@@ -67,10 +68,6 @@ const WEB_BETTER_T3_PREPARED_CONTROL_IDS = [
 ] as const satisfies ReadonlyArray<BetterT3FeatureId>;
 type WebBetterT3PreparedControlId = (typeof WEB_BETTER_T3_PREPARED_CONTROL_IDS)[number];
 type BetterT3ScalarControlUpdate =
-  | {
-      readonly id: "agent.cavemanMode";
-      readonly value: CavemanMode;
-    }
   | {
       readonly id: "chat.contextWindowSelector";
       readonly value: ContextWindowSelector;
@@ -101,8 +98,6 @@ export function buildBetterT3ScalarControlPatch(
   update: BetterT3ScalarControlUpdate,
 ): BetterT3SettingsPatch {
   switch (update.id) {
-    case "agent.cavemanMode":
-      return { agentEnhancement: { cavemanMode: update.value } };
     case "chat.contextWindowSelector":
       return { contextWindowSelector: update.value };
     case "chat.sorting.projects":
@@ -148,14 +143,6 @@ export function buildAutoReasoningModelSelectionPatch(
 ): ServerSettingsPatch {
   return {
     autoReasoningModelSelection: selection === null ? null : stripAutoReasoning(selection),
-  };
-}
-export function buildProjectIndexingDecisionModelSelectionPatch(
-  selection: ModelSelection | null,
-): ServerSettingsPatch {
-  return {
-    projectIndexingDecisionModelSelection:
-      selection === null ? null : stripAutoReasoning(selection),
   };
 }
 function firstSelectableModel(
@@ -281,11 +268,13 @@ function BetterT3ModelSelectionControl(props: {
             ? {
                 fallbackToFirstModel: false,
                 placeholder: props.translate("settings.betterT3.value.chooseModel"),
-                ...(unavailableModel
-                  ? {
-                      triggerLabel: `${displayedSelection.model} · ${props.translate("settings.betterT3.value.unavailable")}`,
-                    }
-                  : {}),
+                ...(displayedSelection === null
+                  ? { triggerLabel: props.translate("settings.betterT3.value.chooseModel") }
+                  : unavailableModel
+                    ? {
+                        triggerLabel: `${displayedSelection.model} · ${props.translate("settings.betterT3.value.unavailable")}`,
+                      }
+                    : {}),
               }
             : {})}
           onInstanceModelChange={(instanceId, model) =>
@@ -303,7 +292,7 @@ function BetterT3ModelSelectionControl(props: {
           to="/settings/providers"
           className="text-xs text-muted-foreground underline underline-offset-2"
         >
-          {props.translate("knowledgeGraph.configureProvider")}
+          <T>Set up a provider</T>
         </Link>
       )}
     </fieldset>
@@ -357,6 +346,27 @@ export function BetterT3ReplyPresentationControl({ translate }: { readonly trans
       ariaLabel={translate("betterT3.chat.replyPresentation.label")}
       disabled={false}
       onChange={(replyPresentation) => updateClientSettings({ replyPresentation })}
+    />
+  );
+}
+
+function BetterT3CardSwitchStyleControl(props: {
+  readonly value: CardSwitchStyle;
+  readonly disabled: boolean;
+  readonly translate: Translate;
+  readonly onChange: (value: CardSwitchStyle) => void;
+}) {
+  const gt = useGT();
+  return (
+    <BetterT3SelectControl<CardSwitchStyle>
+      value={props.value}
+      options={CardSwitchStyle.literals.map((value) => ({
+        value,
+        label: cardSwitchStyleCopy(gt, value).label,
+      }))}
+      ariaLabel={props.translate("betterT3.chat.cardSwitchStyle.label")}
+      disabled={props.disabled}
+      onChange={props.onChange}
     />
   );
 }
@@ -552,27 +562,6 @@ export function useBetterT3PreparedControls(input: {
         }
       />
     ),
-    "knowledge.projectIndexingDecisionModel": (
-      <BetterT3ModelSelectionControl
-        environmentId={input.environmentId}
-        featureId="knowledge.projectIndexingDecisionModel"
-        settings={input.settings}
-        providers={input.providers}
-        selection={input.settings.projectIndexingDecisionModelSelection ?? null}
-        fallbackSelection={input.settings.textGenerationModelSelection}
-        allowAutomatic
-        automaticLabel={input.translate("settings.betterT3.value.projectIndexDecisionOff")}
-        purpose="decision"
-        disabled={scalarControlDisabled("knowledge.projectIndexingDecisionModel")}
-        predicate={acceptsAnyProvider}
-        translate={input.translate}
-        onChange={(projectIndexingDecisionModelSelection) =>
-          input.updateSettings(
-            buildProjectIndexingDecisionModelSelectionPatch(projectIndexingDecisionModelSelection),
-          )
-        }
-      />
-    ),
     "agent.parallelPlanReviewer": (
       <BetterT3ModelSelectionControl
         environmentId={input.environmentId}
@@ -612,20 +601,6 @@ export function useBetterT3PreparedControls(input: {
         }
       />
     ),
-    "agent.cavemanMode": (
-      <BetterT3SelectControl<CavemanMode>
-        value={input.settings.agentEnhancement.cavemanMode}
-        options={(["off", "lite", "full", "ultra"] as const).map((value) => ({
-          value,
-          label: input.translate(`settings.betterT3.value.${value}`),
-        }))}
-        ariaLabel={input.translate("betterT3.agent.cavemanMode.label")}
-        disabled={scalarControlDisabled("agent.cavemanMode")}
-        onChange={(value) =>
-          input.updateSettings(buildBetterT3ScalarControlPatch({ id: "agent.cavemanMode", value }))
-        }
-      />
-    ),
     "chat.presentation": (
       <div className="space-y-2">
         <BetterT3SelectControl<ChatVisualMode>
@@ -642,6 +617,14 @@ export function useBetterT3PreparedControls(input: {
       </div>
     ),
     "chat.replyPresentation": <BetterT3ReplyPresentationControl translate={input.translate} />,
+    "chat.cardSwitchStyle": (
+      <BetterT3CardSwitchStyleControl
+        value={input.settings.cardSwitchStyle}
+        disabled={scalarControlDisabled("chat.cardSwitchStyle")}
+        translate={input.translate}
+        onChange={(cardSwitchStyle) => input.updateSettings({ cardSwitchStyle })}
+      />
+    ),
     "chat.contextWindowSelector": (
       <BetterT3SelectControl<ContextWindowSelector>
         value={input.settings.contextWindowSelector}

@@ -1,6 +1,6 @@
 import {
   McpRuntimeError,
-  McpServerName,
+  LegacyMcpServerName as McpServerName,
   type McpRuntimeResource,
   type McpRuntimeResourceTemplate,
   type McpRuntimeServer,

@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
+  ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -433,16 +434,23 @@ it.layer(layer)("NativeProviderAdapterV2", (it) => {
         modelSelection,
         runtimePolicy,
       });
+      const startedTurnId = yield* Deferred.make<ProviderTurnId>();
       const events = yield* runtime.events.pipe(
+        Stream.tap((event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.status === "running"
+            ? Deferred.succeed(startedTurnId, event.providerTurn.id)
+            : Effect.void,
+        ),
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkChild,
       );
       yield* runtime.startTurn(yield* turnInput(providerThread, 1));
       yield* Deferred.await(started);
-      const providerTurn = (yield* runtime.readThreadSnapshot({ providerThread }))
-        .providerTurns[0]!;
-      yield* runtime.interruptTurn({ providerThread, providerTurnId: providerTurn.id });
+      yield* runtime.interruptTurn({
+        providerThread,
+        providerTurnId: yield* Deferred.await(startedTurnId),
+      });
       const collected = yield* Fiber.join(events);
       assert.deepEqual(
         collected.filter((event) => event.type === "turn.terminal").map((event) => event.status),

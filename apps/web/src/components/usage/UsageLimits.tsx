@@ -1,27 +1,31 @@
 import {
+  AuthProvidersManageScope,
   type EnvironmentId,
   type ProviderConsumeResetCreditOutcome,
-  ProviderConsumeResetCreditInput,
   ServerProvider,
-  ServerProviderResetCredits,
   ServerProviderUsageWindow,
   UsageProviderKind,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
+import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
+import { resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import {
-  displayLimitWindows,
-  formatDuration,
-  formatResetCountdown,
-  formatUsageResetAt,
+  type LimitPace,
+  paceOf,
+  paceRemainingPercent,
   remainingPercent,
-  usageWindowLabel,
+  type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { type ReactNode, useState } from "react";
+import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { msg, T, useGT, useMessages } from "gt-react";
+import { Fragment, useState } from "react";
 
+import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import { environmentPresentations } from "../../state/presentation";
+import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useInterfaceLocaleRuntime } from "../../interfaceLanguageRuntime";
+import { formatUpcomingTimestamp } from "../../timestampFormat";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -32,251 +36,269 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
-import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { UsagePaceBar, UsagePaceTooltip, UsageWindowDetails } from "./UsagePaceDetails";
+import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { PROVIDER_PRESENTATION } from "./usageProviders";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-/** The series colour the cost chart uses for this driver, so the two views read as one. */
+const PACE: Record<LimitPace, { readonly label: string; readonly icon: typeof GaugeIcon }> = {
+  ahead: {
+    label: msg("Ahead of pace: spending faster than the window elapses"),
+    icon: TrendingUpIcon,
+  },
+  on: { label: msg("On pace with the window"), icon: GaugeIcon },
+  under: {
+    label: msg("Under pace: headroom left for the rest of the window"),
+    icon: TrendingDownIcon,
+  },
+};
+
 export function barColor(driver: ServerProvider["driver"]): string {
-  const kind: UsageProviderKind | undefined =
-    driver === "codex" ? "codex" : driver === "claudeAgent" ? "claude" : undefined;
-  return kind ? PROVIDER_PRESENTATION[kind].color : "var(--foreground)";
+  const presentation = Object.values(PROVIDER_PRESENTATION).find(
+    (entry) => entry.driverKind === driver,
+  );
+  return presentation?.color ?? "var(--foreground)";
 }
 
-/**
- * Remaining quota, with the exact reset time available on hover or focus.
- */
+export function PaceIcon({ pace }: { readonly pace: LimitPace }) {
+  const Icon = PACE[pace].icon;
+  const m = useMessages();
+  return (
+    <SharedTooltipTrigger
+      render={
+        <span
+          role="img"
+          aria-label={m(PACE[pace].label)}
+          className="inline-flex text-muted-foreground"
+        />
+      }
+      label={m(PACE[pace].label)}
+    >
+      <Icon className="size-3.5" aria-hidden />
+    </SharedTooltipTrigger>
+  );
+}
+
 function WindowBar({
   color,
   window,
   now,
-  compact = false,
-  focusable = true,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
-  readonly compact?: boolean;
-  readonly focusable?: boolean;
 }) {
-  const { locale } = useInterfaceLocaleRuntime();
+  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
+  const gt = useGT();
+  const m = useMessages();
   const remaining = remainingPercent(window);
-  const resetsIn = formatResetCountdown(window, now);
-  const resetsAt = formatUsageResetAt(window, locale);
-  const summary = `${usageWindowLabel(window)}: ${remaining}% left${resetsIn ? `, ${resetsIn}` : ""}`;
+  const timeLeft = paceRemainingPercent(window, now);
+  const resetsIn = formatResetsIn(window, now, m);
+  const resetsAt = window.resetsAt
+    ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
+    : null;
+  const label = window.label;
+  const summary =
+    timeLeft === null
+      ? resetsIn
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left`
+      : resetsIn
+        ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            role="group"
-            aria-label={summary}
-            tabIndex={focusable ? 0 : undefined}
-            className={`relative block cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${compact ? "h-4" : "h-6"}`}
-          />
-        }
-      >
-        <div className="absolute inset-x-0 inset-y-1.5 rounded-full bg-muted" />
-        <div className="usage-window-track">
-          {remaining > 0 ? (
-            <div
-              className="usage-window-fill"
-              style={{ width: `${remaining}%`, backgroundColor: color }}
-            />
-          ) : null}
-          <UsagePaceBar window={window} now={now} baseColor={color} />
-        </div>
-      </TooltipTrigger>
-      <TooltipPopup side="top">
-        <div className="flex max-w-80 flex-col gap-1.5">
-          <span className="text-foreground">{remaining}% left</span>
-          <UsagePaceTooltip window={window} now={now} />
-          {resetsAt ? (
-            <span className="text-muted-foreground">
-              Resets {resetsAt}
-              {resetsIn ? ` · ${resetsIn}` : ""}
+    <SharedTooltipTrigger
+      render={
+        <div
+          role="img"
+          aria-label={summary}
+          tabIndex={0}
+          className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        />
+      }
+      label={
+        <>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-foreground">
+              {timeLeft !== null
+                ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
+                : gt`${{ remaining }}% left`}
             </span>
-          ) : null}
-        </div>
-      </TooltipPopup>
-    </Tooltip>
+            {resetsAt ? (
+              <span className="text-muted-foreground">
+                {resetsIn
+                  ? gt`Resets ${{ resetsAt }} · ${{ resetsIn }}`
+                  : gt`Resets ${{ resetsAt }}`}
+              </span>
+            ) : null}
+          </div>
+          <UsagePaceTooltip window={window} now={now} />
+        </>
+      }
+    >
+      <div className="usage-window-track bg-muted">
+        <UsagePaceBar
+          window={window}
+          now={now}
+          baseColor={color}
+          fallback={
+            remaining > 0 ? (
+              <div
+                className="usage-window-fill"
+                style={{ width: `${remaining}%`, backgroundColor: color }}
+              />
+            ) : null
+          }
+        />
+      </div>
+    </SharedTooltipTrigger>
   );
 }
 
-export function CompactLimitWindow({
-  driver,
-  window,
-  now,
-}: {
-  readonly driver: ServerProvider["driver"];
-  readonly window: ServerProviderUsageWindow;
-  readonly now: number;
-}) {
-  return (
-    <span className="@container/compact-limit flex min-w-0 flex-1 items-center gap-2">
-      <span className="min-w-0 truncate text-muted-foreground">{usageWindowLabel(window)}</span>
-      <span className="shrink-0 font-medium tabular-nums">{remainingPercent(window)}% left</span>
-      <span className="hidden min-w-8 flex-1 @min-[25rem]/compact-limit:block">
-        <WindowBar color={barColor(driver)} window={window} now={now} compact focusable={false} />
-      </span>
-      <span className="ms-auto shrink-0">
-        <UsageWindowDetails window={window} now={now} focusable={false} />
-      </span>
-    </span>
-  );
-}
-
-/**
- * One account's windows as rows: label and percent, bar, pace and countdown.
- * Compact rows fit the composer panel with narrower columns.
- */
 export function LimitWindows({
   driver,
+  accentColor,
   windows,
   now,
   compact = false,
 }: {
   readonly driver: ServerProvider["driver"];
+  readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
   readonly compact?: boolean;
 }) {
-  const color = barColor(driver);
+  const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
+  const gt = useGT();
+  const m = useMessages();
+  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   return (
-    <div className="@container/limits">
-      <div
-        className={
-          compact
-            ? "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 @min-[30rem]/limits:grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto]"
-            : "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 @min-[30rem]/limits:grid-cols-[11rem_minmax(3rem,1fr)_auto]"
-        }
-      >
-        {displayLimitWindows({ driver, windows }).map((window) => (
-          <div key={window.id} className="col-span-full grid grid-cols-subgrid items-center">
-            <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{usageWindowLabel(window)}</span>
+    <div
+      className={
+        compact
+          ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
+          : pacingEnabled
+            ? "grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-x-4 gap-y-1"
+            : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
+      }
+    >
+      {windows.map((window) => {
+        const pace = paceOf(window, now);
+        const resetsIn = formatResetsIn(window, now, m);
+        return (
+          <Fragment key={window.id}>
+            <span className="flex min-w-0 items-center gap-2 text-xs">
+              <span className="truncate text-muted-foreground">{window.label}</span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {remainingPercent(window)}% left
+                {gt`${{ remaining: remainingPercent(window) }}% left`}
               </span>
             </span>
-            <div className="col-span-full col-start-1 row-start-2 @min-[30rem]/limits:col-span-1 @min-[30rem]/limits:col-start-2 @min-[30rem]/limits:row-start-1">
-              <WindowBar color={color} window={window} now={now} />
-            </div>
-            <span className="col-start-2 row-start-1 flex items-center justify-end text-xs @min-[30rem]/limits:col-start-3">
-              <UsageWindowDetails window={window} now={now} />
+            <WindowBar color={color} window={window} now={now} />
+            <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+              {pacingEnabled ? (
+                <UsageWindowDetails window={window} now={now} />
+              ) : (
+                <>
+                  {pace ? <PaceIcon pace={pace} /> : null}
+                  <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
+                </>
+              )}
             </span>
-          </div>
-        ))}
-      </div>
+          </Fragment>
+        );
+      })}
     </div>
   );
 }
 
 const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
-  reset: "Reset applied. Your windows have cleared.",
-  nothingToReset: "Nothing to reset right now.",
-  noCredit: "No reset credit left.",
-  alreadyRedeemed: "That credit was already redeemed.",
+  reset: msg("Reset applied. Your windows have cleared."),
+  nothingToReset: msg("Nothing to reset right now."),
+  noCredit: msg("No reset credit left."),
+  alreadyRedeemed: msg("That credit was already redeemed."),
 };
 
-/** Everything a redeem needs: where to send it and what to say afterwards. */
-export function useResetCredit(
-  environmentId: EnvironmentId,
-  input: ProviderConsumeResetCreditInput,
-) {
+export function useResetCredit(environmentId: EnvironmentId) {
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const consume = useAtomCommand(serverEnvironment.consumeResetCredit, { reportFailure: false });
+  const m = useMessages();
+  // Kept after close so the dialog's text survives its exit animation.
+  const [choice, setChoice] = useState<ResetCreditChoice | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
 
   const redeem = async () => {
     setConfirming(false);
+    if (!choice || !readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
     setBusy(true);
     setStatus(null);
-    const result = await consume({ environmentId, input });
+    const result = await consume({ environmentId, input: choice.input });
     setBusy(false);
     if (result._tag === "Success") {
-      setStatus(result.value.warning ?? OUTCOME_TEXT[result.value.outcome]);
+      setStatus(result.value.warning ?? m(OUTCOME_TEXT[result.value.outcome]));
       return;
     }
-    setStatus(
-      "error" in result.cause && result.cause.error instanceof Error
-        ? result.cause.error.message
-        : "Could not use the reset credit.",
-    );
+    setStatus(resetCreditFailureText(result, m));
   };
 
-  return { confirming, setConfirming, busy, status, redeem };
+  const confirm = (next: ResetCreditChoice) => {
+    if (!readEnvironmentScope(environmentId, AuthProvidersManageScope)) return;
+    setChoice(next);
+    setConfirming(true);
+  };
+
+  return { canManageProviders, choice, confirming, setConfirming, confirm, busy, status, redeem };
 }
 
-/**
- * The confirm for a redeem. Redeeming spends a credit the provider granted the
- * user, so it never fires on a bare click. Mount it outside any popover that
- * holds the button: dialogs stack under popovers, and closing the popover
- * would unmount a dialog rendered inside it.
- */
+/** Require confirmation because redemption spends credits. Mount outside popovers, which stack above
+ * dialogs and unmount on close. */
 export function ResetCreditDialog({
   open,
   onOpenChange,
+  choice,
   onConfirm,
+  disabled = false,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly choice: ResetCreditChoice | null;
   readonly onConfirm: () => void;
+  readonly disabled?: boolean;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Use a reset credit?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This redeems one credit on your account and clears the current rate-limit windows. It
-            cannot be undone.
-          </AlertDialogDescription>
+          <AlertDialogTitle>
+            <T>Use a reset credit?</T>
+          </AlertDialogTitle>
+          <AlertDialogDescription>{choice?.confirmDescription}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
-          <Button onClick={onConfirm}>Use credit</Button>
+          <AlertDialogClose render={<Button variant="outline" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button disabled={disabled} onClick={onConfirm}>
+            <T>Use credit</T>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
   );
 }
 
-/** `2 reset credits banked · next expires in 27d 23h`, or the short form for a popover. */
-export function resetCreditsSummary(
-  credits: ServerProviderResetCredits,
-  now: number,
-  compact = false,
-): string {
-  const expiresIn = credits.nextExpiresAt
-    ? formatDuration(Date.parse(credits.nextExpiresAt) - now)
-    : null;
-  if (credits.availableCount === 0) return "No reset credits banked";
-  if (compact)
-    return `${credits.availableCount} banked${expiresIn ? ` · expires in ${expiresIn}` : ""}`;
-  return `${credits.availableCount} ${credits.availableCount === 1 ? "reset credit" : "reset credits"} banked${
-    expiresIn ? ` · next expires in ${expiresIn}` : ""
-  }`;
-}
-
-/**
- * Subscription quota across every connected environment's providers and hubs,
- * pooled per provider. The page advances `now` on explicit refresh rather than
- * ticking: a live clock would repaint the page for no decision-changing gain.
- */
+/** Advance now only on explicit refresh to avoid page repaints from ticking. */
 export function UsageLimitsSection({
   selectedEnvironmentIds,
   hiddenProviders,
   now,
-  cursorPrompt,
 }: {
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly now: number;
-  readonly cursorPrompt?: ReactNode;
 }) {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const hiddenDrivers = new Set<ServerProvider["driver"]>(
@@ -308,5 +330,5 @@ export function UsageLimitsSection({
       ];
     }),
   );
-  return <UsageLimitsPooled presentations={selected} now={now} cursorPrompt={cursorPrompt} />;
+  return <UsageLimitsPooled presentations={selected} now={now} />;
 }

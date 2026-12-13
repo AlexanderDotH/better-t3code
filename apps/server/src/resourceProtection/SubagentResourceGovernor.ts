@@ -222,9 +222,7 @@ export const makeSubagentResourceGovernor = Effect.fnUntraced(function* (
     const suspended = state.suspendedProcessTree;
     if (!suspended) return { state, resumed: true } as const;
 
-    const resumed = yield* processTreeController
-      .resume(suspended)
-      .pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }));
+    const resumed = yield* processTreeController.resume(suspended).pipe(Effect.isSuccess);
     if (!resumed) {
       return {
         state: {
@@ -356,9 +354,7 @@ export const makeSubagentResourceGovernor = Effect.fnUntraced(function* (
                 healthySamples: 0,
               };
             } else if (suspension.failure.resumeRequired) {
-              const compensated = yield* processTreeController
-                .resume(lease)
-                .pipe(Effect.match({ onFailure: () => false, onSuccess: () => true }));
+              const compensated = yield* processTreeController.resume(lease).pipe(Effect.isSuccess);
               if (!compensated) {
                 next = {
                   ...next,

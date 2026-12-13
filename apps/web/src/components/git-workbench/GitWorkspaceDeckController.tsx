@@ -1,3 +1,4 @@
+import ThreadGitActionsControl, { GitActionsControl } from "../GitActionsControl";
 import type { GitWorkspaceDeckControllerProps } from "./GitWorkspaceDeckController.model";
 import { useGitWorkspaceDeckController } from "./GitWorkspaceDeckController.orchestration";
 import { GitWorkspaceDeckPresentation } from "./GitWorkspaceDeckController.presentation";
@@ -13,5 +14,41 @@ export {
 
 export function ChatWorkspaceDeckController(props: GitWorkspaceDeckControllerProps) {
   const presentation = useGitWorkspaceDeckController(props);
-  return <GitWorkspaceDeckPresentation {...presentation} />;
+  const checkout =
+    presentation.gitAvailable &&
+    props.threadCheckoutCwd !== undefined &&
+    props.cwd &&
+    props.threadId
+      ? {
+          cwd: props.cwd,
+          threadRef: { environmentId: props.environmentId, threadId: props.threadId },
+        }
+      : null;
+  return (
+    <>
+      {checkout === null ? null : checkout.cwd === props.threadCheckoutCwd ? (
+        <ThreadGitActionsControl
+          acceptWorkbenchRequests
+          showActions={false}
+          showChanges={false}
+          gitCwd={checkout.cwd}
+          name={checkout.cwd}
+          activeThreadRef={checkout.threadRef}
+        />
+      ) : (
+        <GitActionsControl
+          acceptWorkbenchRequests
+          showActions={false}
+          showChanges={false}
+          target={{ key: checkout.cwd, cwd: checkout.cwd, name: checkout.cwd }}
+          threadRef={checkout.threadRef}
+          owner={{
+            ...(props.isServerThread !== false ? { threadId: checkout.threadRef.threadId } : {}),
+            ...(props.projectId ? { projectId: props.projectId } : {}),
+          }}
+        />
+      )}
+      <GitWorkspaceDeckPresentation {...presentation} />
+    </>
+  );
 }

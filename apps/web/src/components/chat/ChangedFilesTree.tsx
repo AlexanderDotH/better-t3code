@@ -3,9 +3,16 @@ import { type OrchestrationV2CheckpointFileTotals, type RunId } from "@t3tools/c
 import { type MouseEvent, type ReactNode, memo, useLayoutEffect, useRef, useState } from "react";
 import { type TurnDiffFileChange } from "../../types";
 import { buildTurnDiffTree, type TurnDiffTreeNode } from "../../lib/turnDiffTree";
-import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
-import { ChevronsDownUp, ChevronsUpDown, Folder, FolderClosed } from "lucide";
+import {
+  ChevronRightIcon,
+  FileDiffIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  FolderIcon,
+  FolderClosedIcon,
+} from "lucide-react";
 import { cn } from "~/lib/utils";
+import { part, plural, T, useGT } from "gt-react";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { DiffStatLabel, hasNonZeroStat } from "./DiffStatLabel";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -17,8 +24,8 @@ import {
   summarizeChangedFileScopes,
 } from "./changedFilesPresentation";
 import { MiddleTruncate } from "../ui/middle-truncate";
-import { MorphIcon } from "~/components/MorphIcon";
 import { observeResize } from "~/lib/observeResize";
+import { flyToRightPanelTab } from "~/lib/rightPanelFlight";
 
 import { ChatDetailPanel } from "./ChatDetailPanel";
 import { summarizeTurnDiffStats } from "./changedFilesPresentation";
@@ -56,7 +63,10 @@ function CompactChangedFilesCard({
                 className="group inline-flex max-w-full cursor-pointer items-center gap-1.5 py-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                 data-presentation-file={file.path}
                 aria-label={file.path}
-                onClick={() => onOpenTurnDiff(runId, file.path)}
+                onClick={(event) => {
+                  onOpenTurnDiff(runId, file.path);
+                  flyToRightPanelTab(event.currentTarget);
+                }}
                 onContextMenu={
                   onFileContextMenu
                     ? (event) => {
@@ -209,9 +219,9 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                 }
               >
                 {allDirectoriesExpanded ? (
-                  <MorphIcon icon={ChevronsDownUp} className="size-3" />
+                  <ChevronsDownUpIcon className="size-3" />
                 ) : (
-                  <MorphIcon icon={ChevronsUpDown} className="size-3" />
+                  <ChevronsUpDownIcon className="size-3" />
                 )}
               </TooltipTrigger>
               <TooltipPopup side="top">
@@ -229,7 +239,10 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                   size="xs"
                   variant="outline"
                   aria-label={translate("chat.changedFiles.openDiff")}
-                  onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+                  onClick={(event) => {
+                    onOpenTurnDiff(runId, files[0]?.path);
+                    flyToRightPanelTab(event.currentTarget);
+                  }}
                 />
               }
             >
@@ -271,7 +284,10 @@ const ClassicChangedFilesCard = memo(function ClassicChangedFilesCard(props: {
                     <button
                       type="button"
                       className="inline-flex max-w-48 items-center gap-1 rounded-md border border-border/70 bg-background/45 px-1.5 py-1 font-mono text-3xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                      onClick={() => onOpenTurnDiff(runId, file.path)}
+                      onClick={(event) => {
+                        onOpenTurnDiff(runId, file.path);
+                        flyToRightPanelTab(event.currentTarget);
+                      }}
                       onContextMenu={
                         onFileContextMenu
                           ? (event) => {
@@ -353,6 +369,7 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
     onFileContextMenu,
   } = props;
   const syncTimelineLayout = useSyncLayout();
+  const gt = useGT();
   const hiddenFileCount = totals.count - files.length;
   const hasDirectories = files.some((file) => /[/\\]/.test(file.path));
 
@@ -375,7 +392,13 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
       >
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-foreground">
           <span>
-            {totals.count.toLocaleString()} changed file{totals.count === 1 ? "" : "s"}
+            {gt`${plural(
+              { count: totals.count },
+              {
+                one: part`${{ count: totals.count }} changed file`,
+                other: part`${{ count: totals.count }} changed files`,
+              },
+            )}`}
           </span>
           {hasNonZeroStat(totals) && (
             <DiffStatLabel
@@ -396,7 +419,7 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                     size="icon-xs"
                     variant="ghost-muted"
                     aria-label={
-                      allDirectoriesExpanded ? "Collapse all folders" : "Expand all folders"
+                      allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`
                     }
                     data-scroll-anchor-ignore
                     onClick={() => {
@@ -406,13 +429,14 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                   />
                 }
               >
-                <MorphIcon
-                  className="size-3"
-                  icon={allDirectoriesExpanded ? ChevronsDownUp : ChevronsUpDown}
-                />
+                {allDirectoriesExpanded ? (
+                  <ChevronsDownUpIcon className="size-3" />
+                ) : (
+                  <ChevronsUpDownIcon className="size-3" />
+                )}
               </TooltipTrigger>
               <TooltipPopup side="top">
-                {allDirectoriesExpanded ? "Collapse all folders" : "Expand all folders"}
+                {allDirectoriesExpanded ? gt`Collapse all folders` : gt`Expand all folders`}
               </TooltipPopup>
             </Tooltip>
           )}
@@ -423,15 +447,22 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                   type="button"
                   size="xs"
                   variant="ghost-muted"
-                  aria-label="Open diff"
-                  onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+                  aria-label={gt`Open diff`}
+                  onClick={(event) => {
+                    onOpenTurnDiff(runId, files[0]?.path);
+                    flyToRightPanelTab(event.currentTarget);
+                  }}
                 />
               }
             >
               <FileDiffIcon className="size-3" />
-              <span className="hidden @[24rem]/changed-files:inline">Open diff</span>
+              <span className="hidden @[24rem]/changed-files:inline">
+                <T>Open diff</T>
+              </span>
             </TooltipTrigger>
-            <TooltipPopup side="top">Open the full diff</TooltipPopup>
+            <TooltipPopup side="top">
+              <T>Open the full diff</T>
+            </TooltipPopup>
           </Tooltip>
         </div>
       </div>
@@ -450,10 +481,18 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
             type="button"
             size="xs"
             variant="ghost-muted"
-            onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+            onClick={(event) => {
+              onOpenTurnDiff(runId, files[0]?.path);
+              flyToRightPanelTab(event.currentTarget);
+            }}
           >
-            {hiddenFileCount.toLocaleString()} more file{hiddenFileCount === 1 ? "" : "s"} in the
-            full diff
+            {gt`${plural(
+              { count: hiddenFileCount },
+              {
+                one: part`${{ count: hiddenFileCount }} more file in the full diff`,
+                other: part`${{ count: hiddenFileCount }} more files in the full diff`,
+              },
+            )}`}
           </Button>
         </div>
       )}
@@ -525,10 +564,11 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
               isExpanded && "rotate-90",
             )}
           />
-          <MorphIcon
-            className="size-3.5 shrink-0 text-muted-foreground/75"
-            icon={isExpanded ? Folder : FolderClosed}
-          />
+          {isExpanded ? (
+            <FolderIcon className="size-3.5 shrink-0 text-muted-foreground/75" />
+          ) : (
+            <FolderClosedIcon className="size-3.5 shrink-0 text-muted-foreground/75" />
+          )}
           <span className="truncate font-mono text-2xs text-muted-foreground/90 group-hover:text-foreground/90">
             {node.name}
           </span>
@@ -547,7 +587,10 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
         type="button"
         className="group flex h-7 w-full cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
         style={{ paddingLeft: `${leftPadding}px` }}
-        onClick={() => onOpenTurnDiff(runId, node.path)}
+        onClick={(event) => {
+          onOpenTurnDiff(runId, node.path);
+          flyToRightPanelTab(event.currentTarget);
+        }}
         onContextMenu={
           onFileContextMenu
             ? (event) => {

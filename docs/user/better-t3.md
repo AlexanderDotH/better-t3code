@@ -12,12 +12,55 @@ cannot be changed here.
 Some features depend on another feature being enabled. Enable the indicated dependency first.
 Turning a feature off does not remove its saved conversations or project data.
 
+## Sidebar icons
+
+On web and desktop, open **Settings**, choose **Better T3**, then open **Sidebar**.
+Use **Sidebar icons** to show or hide Pull requests, Issues, Usage, Apps and Extensions on this device.
+Settings stays visible. Hiding an icon leaves its command palette entry and keyboard shortcuts available.
+
 ## Suppress Errors and Warnings
 
 On web and desktop, enable **Settings → Better T3 → General → Suppress Errors and Warnings**
 to hide error and warning messages, including provider status banners, slow-request notices, and
 reconnect-failure notices. Provider availability and connection state are unchanged. This device
 setting is off by default; turn it off to show future messages again.
+
+## Chat extensions
+
+Open **Extensions** next to **Apps** on web or desktop. On mobile, open **Extensions** in settings.
+Choose the environment that holds the project. Install from npm, a team catalog or a local package.
+In a saved chat, open **Chat extensions** in the header to activate or deactivate a package.
+
+Only enable packages you trust. They run with the server user's system access.
+Updates require another approval. New chats start with no active extensions.
+
+### Git stores
+
+In **Extensions**, open **Sources** to connect Git repositories over HTTPS or SSH.
+Git uses the credentials on the selected server. Leave the branch blank to follow the default branch.
+The store checks for changes hourly and keeps the last successful catalog if a repository goes offline.
+
+Use the source, category, tag and status filters to narrow the results. With Git sources,
+the search starts in private mode. Enable **Include npm** to send the search text to npm.
+Check the source before installation. Switching sources resets settings and disables the package in every chat.
+
+### Strivion
+
+Install Strivion from your Git store or a local archive. Install the CLI separately on the project server.
+Run `strivion doctor` in the worktree and check that `.dev-governance/binding.md` exists.
+
+The story follows the branch. Select the story in the chat header to search Jira, pin another story,
+unlink it or resume following the branch. The panel shows G1 through G4, required evidence and the
+next step. Local gate changes appear automatically. Refresh the story to synchronise Jira approvals.
+
+Running checks alone does not pass G3. Review the proposed command and the consequences for Jira
+and Confluence before approving a write. G1, G2 and G4 still require the named reviewer in a terminal
+or Jira. The agent receives a short story and gate summary with ordinary messages.
+
+## Agent UI
+
+**Settings → Better T3 → Chat → Agent UI** lets agents answer with small interactive UI such as
+forms, tables, and dashboards on web and desktop. It is on by default; see [Agent UI](./agent-ui.md).
 
 ## Diagrams and data visualization
 
@@ -46,25 +89,18 @@ guidance changes on the next turn. Turning it back on also renders diagrams in o
 
 ## Decision models
 
-Environments that support decision models show a dedicated model selector for Auto Reasoning and,
-when Project Index is available, under **Settings → Better T3 → Knowledge Automation**. These
-selectors include both ordinary text models and provider-native decision models. Native decision
+Environments that support decision models show a dedicated model selector for Auto Reasoning. This
+selector includes both ordinary text models and provider-native decision models. Native decision
 models do not appear in normal agent or text-generation model lists.
 
 Auto Reasoning considers the combined work in a turn, including investigation and verification.
 If automatic selection fails, it uses at least medium reasoning when the model supports it.
 Choose a reasoning level manually when you want a fixed effort.
 
-The Project Index decision is off by default. When enabled, T3 first retrieves local indexed
-context and then asks the selected model whether that candidate is useful for the current prompt.
-The prompt and retrieved candidate are sent to that model's provider. A failed decision keeps the
-context, so enabling the experiment cannot remove context merely because the provider is
-unavailable. The thread activity shows whether context was used, skipped, or retained by fallback.
-
 ## Thinking traces
 
 On web, desktop, or mobile, go to **Settings → Better T3 → Chat → Thinking trace display**.
-Choose **No thinking traces**, **In chat** to read full traces including completed turns,
+Choose **No thinking traces**, **In chat** to keep traces collapsed in the conversation until you open them,
 **In message** to keep traces inside the corresponding answer, or **In Working dialog** to
 read them in a separate window. On mobile, tap a thinking activity to open that window.
 The choice applies to this device and does not change the model's reasoning effort.
@@ -121,6 +157,9 @@ chat until they support the in-chat display. Your device keeps its saved choice.
 
 ## 1Password
 
+For secret references in provider settings or one-off agent requests, see
+[Secrets](./secrets.md). The Better T3 Vault is separate from those references.
+
 Open **Settings → Better T3 → Integrations → 1Password** to search your 1Password items and let
 agents use them without the values appearing in chat. The same settings are available on mobile.
 
@@ -132,10 +171,14 @@ manage providers on that environment.
    shorthand, sign-in address, or ID and choose **Save**.
 2. Choose **Load**. 1Password asks for approval on the server's computer.
 
-T3 Code reads every item once and keeps the values encrypted in memory. Nothing is written to
-disk, and the items are gone after the server restarts. `op` runs only when the server starts,
-when you choose **Load** or **Reload**, and after you approve an agent's change or refresh. Choose
-**Reload** to pick up edits made in 1Password. Turning off **Use 1Password** discards the items
+Loading reads only the list of items: titles, usernames, websites, and vaults, without any
+values. An item's values are read from 1Password the first time you open it or an agent uses it,
+and then stay encrypted in memory, so using it again does not ask 1Password again. Nothing is
+written to disk, and everything is gone after the server restarts. Starting T3 Code does not
+contact 1Password. `op` runs only when you choose **Load** or **Reload**, when an agent first
+searches or uses 1Password and the list is not loaded yet, when an item is read for the first
+time, and after you approve an agent's change or refresh. Choose **Reload** to pick up edits made in 1Password;
+it also discards the values read so far. Turning off **Use 1Password** discards the items
 immediately.
 
 Search by title, username, or website. On web and desktop the items appear as in the 1Password
@@ -143,16 +186,28 @@ app: vaults on the left, the items in the middle with a category filter and sort
 last change, and the selected item's fields on the right. Every field can be copied. Passwords
 and other hidden fields appear only when you show them and hide again after 30 seconds, one-time
 codes when they expire. Item icons load directly from each item's website. On mobile, search the
-items, filter by vault, and show or copy an item's username, password, and one-time code.
+items, filter by vault, and show or copy an item's username, password, and one-time code. An item
+not read yet shows a lock button that reads it first.
 
 The same browser opens beside a chat: add the **1Password** tab in the right panel, or choose
 **Open 1Password** in the command palette.
 
 Turn on **Let agents use 1Password** to let agents search items, read a value from a private file,
 fill a password into the preview browser on the item's own website, and get one-time codes.
-Passwords never appear in chat. When an agent wants to change an item or refresh the items, the
+Agents ask for one item or several at a time, and only the items they ask for are read from
+1Password. Before starting a task, an agent gathers every item the task needs in one request, so
+any 1Password approval comes at the start rather than in the middle of the work. Passwords never
+appear in chat. When an agent wants to change an item or refresh the items, the
 thread shows a card, and nothing happens until you approve it. 1Password may then ask for
 approval on the server's computer as well.
+
+Scripts an agent runs can reuse items already read in T3 instead of asking 1Password again. In
+threads with **Let agents use 1Password**, commands an agent runs get `T3_VAULT_URL` and
+`T3_VAULT_TOKEN`. A script posts `{"refs":["op://…"]}` to `$T3_VAULT_URL` with the header
+`Authorization: Bearer $T3_VAULT_TOKEN` and gets back `{"values":{…}}`, keyed by reference, with
+only the items already read in T3, for example after the agent prepared them. For any reference
+missing from the answer, the script should fall back to `op read`. This works with Claude, Codex,
+ACP agents, and Pi, but not with OpenCode or Cursor, whose scripts keep using `op`.
 
 ## Composer controls
 
@@ -164,5 +219,5 @@ context-window selector, plan bubble, and prompt improvement.
 Use [appearance and language](./appearance.md#language-and-chat-layout) for visual preferences,
 [resource protection](./resource-protection.md) when work waits for memory, and
 [delegated work](./general-subagents.md) to follow subagent tasks. Set up
-[dictation](./composer.md#dictate-and-refine-a-prompt) under **Better T3 → Voice**, including the
+[dictation](./voice-input.md#better-t3-assemblyai-dictation) under **Better T3 → Voice**, including the
 AssemblyAI key, translation model, and project speech context for the selected environment.

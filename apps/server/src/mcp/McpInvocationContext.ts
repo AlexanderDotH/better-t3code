@@ -1,4 +1,5 @@
 import {
+  type AgentFeedbackMode,
   type AuthMcpClientAccess,
   type EnvironmentId,
   McpCapabilityUnavailableError,
@@ -6,18 +7,23 @@ import {
   PreviewAutomationUnavailableError,
   type ProviderInstanceId,
   type ProviderInteractionMode,
+  type OrchestrationV2LinkedSender,
   type RuntimeMode,
   type ThreadId,
   type SubagentId,
   type RuntimeSessionId,
+  type RunAttemptId,
+  type RunId,
   WorkspaceContextUnavailableError,
   WorkspaceEditError,
   ProjectAgentCoordinationUnavailableError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { formatThreadLink } from "@t3tools/shared/threadLinks";
+import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
+import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -25,6 +31,8 @@ const ALL_MCP_CAPABILITIES = [
   "worktree",
   "device",
   "pull-requests",
+  "issues",
+  "background-wait",
   "workspace",
   "workspace-write",
   "coordination",
@@ -32,6 +40,7 @@ const ALL_MCP_CAPABILITIES = [
   "deep-plan-chat-read",
   "deep-plan-tools",
   "vault",
+  "vault-script",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
 
@@ -46,6 +55,7 @@ export interface McpMessageReplyContext {
 export type McpDeepPlanContext = import("@t3tools/contracts").DeepPlanExecutionContext;
 
 export interface McpThreadCaller {
+  readonly planModeEntry?: { readonly runId: RunId; readonly attemptId: RunAttemptId };
   readonly interactionMode?: ProviderInteractionMode;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
@@ -63,13 +73,17 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
+  readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**
    * Narrower modes the client asked for on this request (`T3-Mode-Limit`):
    * another environment passing on the limits of the agent it calls for.
    */
   readonly narrowedTo?: ClientModes | undefined;
-  /** The origin an outside client reached; its thread links open the web app there. */
-  readonly webOrigin?: string | undefined;
+  /** A linked environment's thread this request is made for (`T3-Sender-Thread`). */
+  readonly senderThread?: OrchestrationV2LinkedSender | undefined;
+  /** An outside client's thread links go through this hosted app, as Copy thread's do. */
+  readonly hostedAppUrl?: string | undefined;
 }
 
 /**
@@ -79,6 +93,26 @@ export interface McpClientCaller {
  * `clientModeCeiling`), so a client gains nothing by sending a broad one.
  */
 export const MODE_LIMIT_HEADER = "t3-mode-limit";
+
+/**
+ * `T3-Link-Expires-At: <ISO time>` answers a peer link's request with when its
+ * session now ends. Using a link renews it, so the linking side keeps this.
+ */
+export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
+
+/**
+ * `T3-Sender-Thread: <environmentId>/<threadId>/<title>`, each URI-encoded: the
+ * thread another environment makes a request for, so what it sends here can name
+ * it. Read only from a linked client.
+ */
+export const SENDER_THREAD_HEADER = "t3-sender-thread";
+
+/**
+ * `T3-Link-Label: <URI-encoded name>`: a linked environment's current name. The
+ * session keeps the name it had when it paired, so a rename reaches here this way.
+ * Read only from a linked client.
+ */
+export const LINK_LABEL_HEADER = "t3-link-label";
 
 export interface ClientModes {
   readonly runtimeMode: RuntimeMode;
@@ -93,8 +127,8 @@ const runtimeModeRank: Record<RuntimeMode, number> = {
 };
 const interactionModeRank: Record<ProviderInteractionMode, number> = {
   chat: 0,
-  plan: 0,
-  default: 1,
+  plan: 1,
+  default: 2,
 };
 
 /**
@@ -131,10 +165,12 @@ export const withRuntimeModeCeiling = (
   scope: McpInvocationScope,
   ceiling: RuntimeMode | undefined,
 ): McpInvocationScope => {
-  if (ceiling === undefined || scope.client === undefined) return scope;
+  if (ceiling === undefined) return scope;
+  if (scope.client === undefined) return { ...scope, runtimeModeCeiling: ceiling };
   const asked = scope.client.narrowedTo;
   return {
     ...scope,
+    runtimeModeCeiling: ceiling,
     client: {
       ...scope.client,
       narrowedTo: {
@@ -153,6 +189,7 @@ export interface McpInvocationScope {
   readonly environmentId: EnvironmentId;
   readonly ownerThreadId?: ThreadId;
   readonly workspaceContextThreadId?: ThreadId;
+  readonly workspaceOnly?: boolean;
   readonly projectMemoryEnabled?: boolean;
   readonly messageReply?: McpMessageReplyContext;
   readonly deepPlan?: McpDeepPlanContext;
@@ -165,26 +202,51 @@ export interface McpInvocationScope {
   readonly linkedEnvironments?: boolean;
   readonly generalSubagentsEnabled?: boolean;
   readonly projectCoordinationEnabled?: boolean;
+  /** The Better T3 `knowledge.graph` flag here; `/mcp` reads it per request. */
+  readonly projectKnowledgeEnabled?: boolean;
+  /** The Agent feedback mode here; `/mcp` reads it per request. Unset is off. */
+  readonly agentFeedback?: AgentFeedbackMode;
+  /** The broadest runtime mode an administrator lets a thread run in here. Unset is full access. */
+  readonly runtimeModeCeiling?: RuntimeMode | undefined;
+  /** True while Labs → Workflows is on here; `/mcp` reads it per request. Unset is off. */
+  readonly workflows?: boolean;
+  /** True while Labs → Thread groups is on here; `/mcp` reads it per request. Unset is off. */
+  readonly threadGroups?: boolean;
+  /**
+   * The origin this `/mcp` request reached, e.g. a T3 Connect tunnel. Hosted clients cannot
+   * see the URL they were configured with, so links they must fetch carry it. Unset in-process.
+   */
+  readonly origin?: string | undefined;
+  /** False when the calling thread's project is on no forge T3 reads; `/mcp` reads it per request. */
+  readonly forge?: boolean;
+  /** Set from `t3-tool-exposure` when an ACP client defers optional T3 MCP tools. */
+  readonly toolExposure?: McpToolExposureMode | undefined;
 }
 
 /**
  * T3 Code renders `t3-thread://` links as thread chips. Other MCP clients cannot open them, so
- * they get a web URL on the origin they reached instead.
+ * they get the hosted link Copy thread copies, which opens the thread in either app or a browser.
+ * A known `title` labels the chip for clients that cannot load this environment's threads.
  */
 export const threadLinkFor = (
   scope: Pick<McpInvocationScope, "environmentId" | "client">,
   threadId: ThreadId,
+  title?: string,
 ): string => {
-  const origin = scope.client?.webOrigin;
-  return origin === undefined
-    ? formatThreadLink({ environmentId: scope.environmentId, threadId })
-    : `${origin}/${encodeURIComponent(scope.environmentId)}/${encodeURIComponent(threadId)}`;
+  const hostedAppUrl = scope.client?.hostedAppUrl;
+  const ref = { environmentId: scope.environmentId, threadId };
+  return hostedAppUrl === undefined
+    ? formatThreadLink(ref, title)
+    : hostedThreadLink(ref, hostedAppUrl);
 };
 
 export class McpInvocationContext extends Context.Service<
   McpInvocationContext,
   McpInvocationScope
 >()("t3/mcp/McpInvocationContext") {}
+
+export const pendingUploadOwner = (scope: McpInvocationScope): string =>
+  scope.thread?.threadId ?? scope.requestNamespace;
 
 /**
  * `McpSchema.EnabledWhen` for tools a delegated child must not see or call.
@@ -196,11 +258,76 @@ export const hiddenFromSubagents = (): boolean => {
   return scope?.thread?.subagent !== true;
 };
 
+/**
+ * `McpSchema.EnabledWhen` for tools that act as the calling thread: a client
+ * from outside has none. Discovery only; `McpToolAccess` still refuses the
+ * call, and `toLayer` requires this on every thread-bound declaration.
+ */
+export const hiddenFromOutsideClients = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || scope.thread !== undefined;
+};
+
+/** `hiddenFromOutsideClients`, and hidden from a thread whose provider cannot hold for background work. */
+export const hiddenWithoutBackgroundWait = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope === undefined || (scope.thread !== undefined && scope.capabilities.has("background-wait"))
+  );
+};
+
+/** `McpSchema.EnabledWhen` for tools only a client outside a thread drives, such as the CLI. */
+export const hiddenFromThreads = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.thread === undefined;
+};
+
+/**
+ * `McpSchema.EnabledWhen` for tools one environment calls on another over a link, which no agent
+ * and no other outside client is offered. Discovery only: the handler refuses the call too.
+ */
+export const linkedCallersOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.client?.linked === true;
+};
+
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while the beta is off. */
 export const hiddenWhileLinksOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.linkedEnvironments !== false;
+};
+
+/** `McpSchema.EnabledWhen` for thread group tools. Discovery only: the handler refuses the call too. */
+export const hiddenWhileThreadGroupsOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.threadGroups === true;
+};
+
+/** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `t3 feedback`. */
+export const hiddenWhileFeedbackOff = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.agentFeedback !== undefined && scope.agentFeedback !== "off";
+};
+
+/** `McpSchema.EnabledWhen` for workflow event types: outside clients only, while Workflows is on. */
+export const hiddenUnlessWorkflowEvents = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope !== undefined && scope.thread === undefined && scope.workflows === true;
+};
+
+/** `McpSchema.EnabledWhen` for tools that act on the thread's forge, hidden where it has none. */
+export const hiddenWithoutForge = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.forge !== false;
 };
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"
@@ -286,6 +413,7 @@ export const requireWorkspaceWriteMcpCapability = Effect.fn("mcp.requireWorkspac
     if (
       !invocation.capabilities.has("workspace-write") ||
       invocation.thread === undefined ||
+      invocation.workspaceOnly === true ||
       invocation.deepPlan?.phase === "planning" ||
       invocation.deepPlan?.readOnly === true
     ) {
@@ -307,20 +435,55 @@ export const requireCoordinationMcpCapability = Effect.fn("mcp.requireCoordinati
   },
 );
 
-export const hasThreadCapability =
-  (capability: McpCapability, feature?: "agent.generalSubagents" | "agent.projectCoordination") =>
-  (): boolean => {
+const threadOnlyPredicates = new WeakSet<() => boolean>();
+
+export function threadOnlyPredicate(predicate: () => boolean): () => boolean {
+  const guarded = () => hiddenFromOutsideClients() && predicate();
+  threadOnlyPredicates.add(guarded);
+  return guarded;
+}
+
+export const isThreadOnlyPredicate = (predicate: unknown): boolean =>
+  typeof predicate === "function" && threadOnlyPredicates.has(predicate as () => boolean);
+
+export const hasThreadCapability = (
+  capability: McpCapability,
+  feature?: "agent.generalSubagents" | "agent.projectCoordination",
+) =>
+  threadOnlyPredicate((): boolean => {
     const fiber = Fiber.getCurrent();
     const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
     if (scope?.thread === undefined || !scope.capabilities.has(capability)) return false;
     if (feature === "agent.generalSubagents") return scope.generalSubagentsEnabled !== false;
     if (feature === "agent.projectCoordination") return scope.projectCoordinationEnabled !== false;
     return true;
-  };
+  });
 
 export const hasVaultCapability = hasThreadCapability("vault");
 
-export const hasProjectMemoryCapability = (): boolean => {
+export const hasPlanModeCaller = threadOnlyPredicate(() => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    (scope.thread.interactionMode === undefined || scope.thread.interactionMode === "default") &&
+    scope.thread.subagent !== true &&
+    scope.messageReply === undefined &&
+    scope.capabilities.has("orchestration")
+  );
+});
+
+export const hasProjectKnowledgeCapability = threadOnlyPredicate((): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope?.thread !== undefined &&
+    scope.capabilities.has("workspace") &&
+    scope.projectKnowledgeEnabled !== false
+  );
+});
+
+export const hasProjectMemoryCapability = threadOnlyPredicate((): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return (
@@ -328,4 +491,4 @@ export const hasProjectMemoryCapability = (): boolean => {
     scope.capabilities.has("workspace") &&
     scope.projectMemoryEnabled !== false
   );
-};
+});

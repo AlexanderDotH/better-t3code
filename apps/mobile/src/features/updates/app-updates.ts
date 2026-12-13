@@ -1,6 +1,8 @@
+import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import * as Updates from "expo-updates";
 // Metro namespace imports evaluate unrelated React Native getters, including unavailable native modules.
 import { AppState } from "react-native";
+import { msg } from "gt-react-native";
 
 import {
   type AtomCommandResult,
@@ -9,7 +11,8 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
+
+import { m } from "../../i18n/messages";
 
 export type AppUpdateCheckState =
   | "idle"
@@ -224,11 +227,7 @@ async function performAppUpdateCheck(
   setState("checking");
   const check = await settlePromise(() => client.checkForUpdateAsync());
   if (check._tag === "Failure") {
-    reportUpdateFailure(
-      check,
-      currentInterfaceTranslator().message("desktop.update.checkFailedMessage"),
-      options.onFailure,
-    );
+    reportUpdateFailure(check, m(msg("Could not check for updates.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -241,11 +240,7 @@ async function performAppUpdateCheck(
   setState("downloading");
   const fetched = await settlePromise(() => client.fetchUpdateAsync());
   if (fetched._tag === "Failure") {
-    reportUpdateFailure(
-      fetched,
-      currentInterfaceTranslator().message("mobile.ui.couldNotDownloadTheUpdate"),
-      options.onFailure,
-    );
+    reportUpdateFailure(fetched, m(msg("Could not download the update.")), options.onFailure);
     setState("idle");
     return;
   }
@@ -290,11 +285,7 @@ async function installAppUpdate(
   setState("restarting");
   const flushed = await settlePromise(() => environment.flushPendingWrites());
   if (flushed._tag === "Failure") {
-    reportUpdateFailure(
-      flushed,
-      currentInterfaceTranslator().message("mobile.ui.couldNotSavePendingState"),
-      undefined,
-    );
+    reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
     if (!userRequested) {
       deferral.installInProgress = false;
       return "flush-failed";
@@ -304,7 +295,7 @@ async function installAppUpdate(
   if (reloaded._tag === "Failure") {
     reportUpdateFailure(
       reloaded,
-      currentInterfaceTranslator().message("mobile.ui.downloadedButCouldNotRestartTheApp"),
+      m(msg("Downloaded, but could not restart the app.")),
       options.onFailure,
     );
     setState("idle");
@@ -374,11 +365,7 @@ async function applyDeferredAppUpdateInstall(
   const safe = await settlePromise(() => environment.isSafeToRestartInBackground());
   if (flushed._tag === "Failure" || safe._tag !== "Success" || !safe.value) {
     if (flushed._tag === "Failure") {
-      reportUpdateFailure(
-        flushed,
-        currentInterfaceTranslator().message("mobile.ui.couldNotSavePendingState"),
-        undefined,
-      );
+      reportUpdateFailure(flushed, m(msg("Could not save pending state.")), undefined);
     }
     deferral.installInProgress = false;
     // Wait for a fresh background transition after failure to avoid same-session retry loops.
@@ -387,11 +374,7 @@ async function applyDeferredAppUpdateInstall(
   }
   const reloaded = await settlePromise(() => client.reloadAsync());
   if (reloaded._tag === "Failure") {
-    reportUpdateFailure(
-      reloaded,
-      currentInterfaceTranslator().message("mobile.ui.downloadedButCouldNotRestartTheApp"),
-      undefined,
-    );
+    reportUpdateFailure(reloaded, m(msg("Downloaded, but could not restart the app.")), undefined);
     deferral.installInProgress = false;
     deferral.pendingInstall = false;
   }
@@ -401,18 +384,15 @@ async function defaultConfirmInstallNow(): Promise<boolean> {
   const Dialog = await import("../../components/ui/Dialog");
   return new Promise<boolean>((resolve) => {
     Dialog.alert(
-      currentInterfaceTranslator().message("mobile.settings.update.ready"),
-      currentInterfaceTranslator().message("mobile.ui.aNewVersionHasBeenDownloadedAnd"),
+      m(msg("Update ready")),
+      m(
+        msg(
+          "A new version has been downloaded and installs automatically the next time you leave the app. Install it now instead?",
+        ),
+      ),
       [
-        {
-          onPress: () => resolve(false),
-          style: "cancel",
-          text: currentInterfaceTranslator().message("mobile.ui.later"),
-        },
-        {
-          onPress: () => resolve(true),
-          text: currentInterfaceTranslator().message("mobile.ui.installNow"),
-        },
+        { onPress: () => resolve(false), style: "cancel", text: m(msg("Later")) },
+        { onPress: () => resolve(true), text: m(msg("Install Now")) },
       ],
       { cancelable: true, onDismiss: () => resolve(false) },
     );
@@ -489,7 +469,7 @@ function reportUpdateFailure(
   if (isAppUpdateUnavailableError(error)) return;
 
   reportAtomCommandResult(result, { label: "app update check" });
-  onFailure?.(error instanceof Error ? error.message : fallback);
+  onFailure?.(error instanceof Error ? (errorDisplayMessage(error, m) ?? error.message) : fallback);
 }
 
 function isAppUpdateUnavailableError(error: unknown): boolean {

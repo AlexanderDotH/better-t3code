@@ -13,11 +13,18 @@ import { render } from "../../../test/render";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { TooltipProvider } from "../ui/tooltip";
 import { usageLimitsBannerItem } from "../chat/ComposerUsageLimits";
+import { __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
 import { ThreadDetailsUsage } from "../chat/ThreadDetailsUsage";
 
 vi.mock("../../hooks/useNowMinute", () => ({
   useNowMinute: () => "2026-11-13T07:41",
 }));
+
+function disablePacingDisplay(): Disposable {
+  const previous = getClientSettings();
+  __setClientSettingsForTests({ ...previous, usagePacingEnabled: false });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(previous) };
+}
 
 const checkedAt = "2026-10-25T16:00:00.000Z";
 
@@ -111,6 +118,9 @@ it("uses the same weekly pace in pooled account rows and their popovers", async 
   await expect.element(row.getByText("Under pace")).toBeVisible();
   await row.click();
   await expect.element(page.getByText("Left", { exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("dialog").getByText("Under pace", { exact: true }))
+    .toBeVisible();
   await expect.element(page.getByText("Pace unavailable")).not.toBeInTheDocument();
 });
 
@@ -182,13 +192,78 @@ it("uses the shared weekly pace and reset display in the thread details sidebar"
   };
   await using screen = await render(
     <ThreadDetailsUsage
+      environmentId={EnvironmentId.make("desk")}
       providerInstanceId={provider.instanceId}
+      model={null}
       providers={[provider]}
       sources={[]}
     />,
   );
   await expect.element(screen.getByText("Under pace")).toBeVisible();
   await expect.element(screen.getByText("3d 12h")).toBeVisible();
+});
+
+it("uses upstream compact limits when Better T3's pacing display is disabled", async () => {
+  using _settings = disablePacingDisplay();
+  const { window, now } = weeklyQuota();
+  const provider: ServerProvider = {
+    ...managedChatGpt("claude", "Claude quota"),
+    driver: ProviderDriverKind.make("claudeAgent"),
+    usageLimits: { checkedAt, windows: [window] },
+  };
+  const presentations = new Map([
+    [
+      EnvironmentId.make("desk"),
+      { entry: { target: { label: "Desk" } }, serverConfig: { providers: [provider] } },
+    ],
+  ]);
+  const banner = usageLimitsBannerItem(
+    "limits",
+    {
+      createdAt: new Date(now).toISOString(),
+      accounts: [
+        {
+          id: "claude",
+          driver: provider.driver,
+          label: "Claude",
+          limits: provider.usageLimits!,
+        },
+      ],
+      notices: [],
+    },
+    EnvironmentId.make("desk"),
+    () => {},
+  );
+  await using screen = await render(
+    <TooltipProvider delay={0}>
+      <div role="group" aria-label="Composer limits">
+        {banner.children}
+      </div>
+      <div role="group" aria-label="Pooled limits">
+        <UsageLimitsPooled presentations={presentations} now={now} />
+      </div>
+      <ThreadDetailsUsage
+        environmentId={EnvironmentId.make("desk")}
+        providerInstanceId={provider.instanceId}
+        model={null}
+        providers={[provider]}
+        sources={[]}
+      />
+    </TooltipProvider>,
+  );
+
+  const composer = screen.getByRole("group", { name: "Composer limits" });
+  await expect.element(composer.getByRole("img", { name: /Under pace:/ })).toBeVisible();
+  await expect.element(composer.getByText("resets in 3d 12h")).toBeVisible();
+  const row = screen.getByRole("button", { name: /Segment 1/ });
+  await expect.element(row.getByText(/↻ 3d 12h/)).toBeVisible();
+  await expect.element(screen.getByText("Under pace", { exact: true })).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("region", { name: "Usage limits" }).getByRole("link"))
+    .toBeVisible();
+  await row.click();
+  await expect.element(page.getByText("Even pace", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("Under pace", { exact: true })).not.toBeInTheDocument();
 });
 
 describe("UsageLimitsPooled ChatGPT usage card", () => {

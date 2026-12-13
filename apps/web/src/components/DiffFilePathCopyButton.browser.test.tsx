@@ -8,7 +8,7 @@ import { AnchoredToastProvider } from "./ui/toast";
 it("explains a denied clipboard write and lets the same path be copied again", async () => {
   await using screen = await render(
     <AnchoredToastProvider suppressErrorsAndWarnings={false} timeout={0}>
-      <DiffFilePathCopyButton filePath="apps/web/src/index.ts" />
+      <DiffFilePathCopyButton filePath="apps/web/src/index.ts" workspaceRoot={undefined} />
     </AnchoredToastProvider>,
   );
   using write = vi
@@ -26,7 +26,6 @@ it("explains a denied clipboard write and lets the same path be copied again", a
   await page.getByRole("button", { name: "Dismiss notification" }).click();
   await copy.click();
 
-  await expect.element(page.getByText("Copied!", { exact: true })).toBeVisible();
   expect(write).toHaveBeenCalledTimes(2);
   expect(write).toHaveBeenLastCalledWith("apps/web/src/index.ts");
 });

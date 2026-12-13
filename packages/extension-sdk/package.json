@@ -1,0 +1,15 @@
+{
+  "name": "@better-t3/extension-sdk",
+  "version": "1.0.0",
+  "files": [
+    "index.d.ts",
+    "index.js"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  }
+}

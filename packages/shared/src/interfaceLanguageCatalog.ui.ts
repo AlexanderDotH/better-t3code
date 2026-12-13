@@ -363,11 +363,6 @@ export const uiInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Der Branch dieses Chats hat noch keinen Pull Request.",
     "La branche de cette discussion ne possède pas encore de demande de tirage.",
   ],
-  "ui.rightPanel.disabled.knowledgeGraph": [
-    "Update this environment and enable the project Knowledge Graph first.",
-    "Aktualisiere diese Umgebung und aktiviere zuerst den Projekt-Wissensgraph.",
-    "Mettez à jour cet environnement et activez d’abord le graphe de connaissances du projet.",
-  ],
   "ui.rightPanel.hint.browser": [
     "Only available in the desktop app.",
     "Nur in der Desktop-App verfügbar.",
@@ -387,11 +382,6 @@ export const uiInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "No pull request on this branch yet.",
     "Noch kein Pull Request auf diesem Branch.",
     "Aucune demande de tirage sur cette branche.",
-  ],
-  "ui.rightPanel.hint.knowledgeGraph": [
-    "Enable it in Better T3 settings for this environment.",
-    "Aktiviere ihn in den Better-T3-Einstellungen dieser Umgebung.",
-    "Activez-le dans les réglages Better T3 de cet environnement.",
   ],
   "ui.rightPanel.tab.mute": ["Mute tab", "Tab stummschalten", "Couper le son de l’onglet"],
   "ui.rightPanel.tab.unmute": [

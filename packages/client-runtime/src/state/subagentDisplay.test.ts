@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { subagentDetailPreview } from "./subagentDisplay.js";
+import { fetchAgentSummary, isFetchAgent, subagentDetailPreview } from "./subagentDisplay.js";
 
 describe("subagentDetailPreview", () => {
   it("prefers progress for live work and results for settled work", () => {
@@ -12,30 +12,50 @@ describe("subagentDetailPreview", () => {
     ).toBe("Last progress");
     expect(subagentDetailPreview({ status: "pending" })).toBeNull();
   });
+
+  it("cuts long previews without splitting a grapheme", () => {
+    const preview = (prefix: string, grapheme: string) =>
+      subagentDetailPreview({
+        status: "running",
+        progress: `${prefix}${grapheme}${"x".repeat(9)}`,
+      });
+    expect(preview("a".repeat(278), "🇺🇸")).toBe(`${"a".repeat(278)}…`);
+    expect(preview("a".repeat(276), "👩‍💻")).toBe(`${"a".repeat(276)}…`);
+    expect(preview("a".repeat(279), "e\u0301")).toBe(`${"a".repeat(279)}…`);
+  });
 });
 
-it.each([279, 280, 281])("preserves the preview boundary at %i characters", (length) => {
-  const result = "x".repeat(length);
-  expect(subagentDetailPreview({ status: "completed", result })).toBe(
-    length > 280 ? "x".repeat(280) + "…" : result,
-  );
-});
+describe("Fetch workers", () => {
+  it("recognizes compacted Fetch tasks without redirecting regular or Deep Plan agents", () => {
+    const task = { origin: "app_owned", title: "Fetch: Inspect", prompt: "" };
+    expect(isFetchAgent(task)).toBe(true);
+    expect(isFetchAgent(undefined, { commandExecutionPolicy: "deny" })).toBe(true);
+    expect(isFetchAgent({ ...task, prompt: "Review this file" })).toBe(false);
+    expect(isFetchAgent({ ...task, origin: "provider_native" })).toBe(false);
+    expect(
+      isFetchAgent({ ...task, title: "Deep Plan: Inspect", prompt: "T3 FETCH: READ-ONLY" }),
+    ).toBe(false);
+  });
 
-it("normalizes Unicode whitespace and ignores a large hidden suffix", () => {
-  const progress = " \u00a0Reading\tfiles\n" + "x".repeat(1_000_000);
-  expect(subagentDetailPreview({ status: "running", progress })).toBe(
-    "Reading files " + "x".repeat(266) + "…",
-  );
-  expect(
-    subagentDetailPreview({ status: "completed", result: "x".repeat(280) + " \n\u2028" }),
-  ).toBe("x".repeat(280));
-  expect(subagentDetailPreview({ status: "completed", result: "x".repeat(279) + " \n y" })).toBe(
-    "x".repeat(279) + "…",
-  );
-  expect(
-    subagentDetailPreview({ status: "running", progress: "\uFEFF\u2029", result: " Done " }),
-  ).toBe("Done");
-  expect(subagentDetailPreview({ status: "failed", result: "x".repeat(279) + "😀" })).toBe(
-    "x".repeat(279) + "\uD83D…",
-  );
+  it("shows only concise plain-text findings and avoids echoing the worker instructions", () => {
+    const result =
+      "## Findings\n**Confirmed**\n- [app.ts](/private/app.ts) handles input.\n- **Two**\n- Three\n- Four";
+    expect(fetchAgentSummary({ status: "completed", result })).toBe(
+      "app.ts handles input.\n\nTwo\n\nThree",
+    );
+    expect(
+      fetchAgentSummary({
+        status: "completed",
+        result: "## Findings **Confirmed** - Entry point is index.ts",
+      }),
+    ).toBe("Entry point is index.ts");
+    expect(fetchAgentSummary({ status: "running", progress: "T3 FETCH: READ-ONLY" })).toBeNull();
+    expect(
+      fetchAgentSummary({
+        status: "failed",
+        result: "Permission denied",
+        progress: "Reading files",
+      }),
+    ).toBe("Permission denied");
+  });
 });

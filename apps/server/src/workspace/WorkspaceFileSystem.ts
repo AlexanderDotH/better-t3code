@@ -28,20 +28,38 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isNetworkPath } from "@t3tools/shared/path";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
-import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
+import { toHostDrivePath } from "./hostDrivePath.ts";
 import { applyWorkspaceTextEdits } from "./WorkspaceTextEdit.ts";
 
 const PROJECT_READ_FILE_MAX_BYTES = 1024 * 1024;
+
+// NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
+const isGitMetadataName = (segment: string) => {
+  const name = (segment.split(":")[0] ?? "").replace(/[. ]+$/, "").toUpperCase();
+  return name === ".GIT" || name === "GIT~1";
+};
+
+// Windows' native realpath fails with UNKNOWN on some FUSE drives (rclone over WinFsp)
+// whose files open fine; Node's JS realpath walks the path with lstat and resolves them.
+const realpathWithFallback = (target: string) =>
+  NodeFSP.realpath(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") throw error;
+    return new Promise<string>((resolve, reject) =>
+      NodeFS.realpath(target, (cause, resolved) => (cause ? reject(cause) : resolve(resolved))),
+    );
+  });
 
 export class WorkspaceFileSystemOperationError extends Schema.TaggedError<WorkspaceFileSystemOperationError>()(
   "WorkspaceFileSystemOperationError",
@@ -142,9 +160,15 @@ function contentRevision(bytes: Uint8Array, byteLength: number): string {
 }
 
 async function readBoundedRevision(filePath: string): Promise<string> {
-  const handle = await NodeFSP.open(filePath, "r");
+  const handle = await NodeFSP.open(
+    filePath,
+    NodeFS.constants.O_RDONLY |
+      (NodeFS.constants.O_NOFOLLOW ?? 0) |
+      (NodeFS.constants.O_NONBLOCK ?? 0),
+  );
   try {
     const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error("The revision target is not a regular file.");
     const bytesToRead = Math.min(stat.size, PROJECT_READ_FILE_MAX_BYTES);
     const buffer = Buffer.alloc(bytesToRead);
     let offset = 0;
@@ -196,12 +220,7 @@ function nodeErrorCode(cause: unknown): string | undefined {
     : undefined;
 }
 
-/** Service tag for workspace file operations. */
-// NTFS reaches .git through trailing dots/spaces, stream suffixes and GIT~1; compare uppercased names.
-const isGitMetadataName = (segment: string) => {
-  const name = (segment.split(":")[0] ?? "").replace(/[. ]+$/, "").toUpperCase();
-  return name === ".GIT" || name === "GIT~1";
-};
+type WorkspaceReadFileInput = ProjectReadFileInput & { readonly workspaceOnly?: true };
 
 export class WorkspaceFileSystem extends Context.Service<
   WorkspaceFileSystem,
@@ -214,7 +233,7 @@ export class WorkspaceFileSystem extends Context.Service<
       input: FilesystemGetMetadataInput,
     ) => Effect.Effect<FilesystemGetMetadataResult>;
     readonly readFile: (
-      input: ProjectReadFileInput,
+      input: WorkspaceReadFileInput,
     ) => Effect.Effect<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
@@ -242,6 +261,27 @@ export class WorkspaceFileSystem extends Context.Service<
   }
 >()("t3/workspace/WorkspaceFileSystem") {}
 
+const UTF8_BOM = "\uFEFF";
+
+async function startsWithUtf8Bom(filePath: string): Promise<boolean> {
+  const handle = await NodeFSP.open(
+    filePath,
+    // O_NONBLOCK keeps a FIFO with no writer from hanging the save.
+    NodeFS.constants.O_RDONLY |
+      (NodeFS.constants.O_NOFOLLOW ?? 0) |
+      (NodeFS.constants.O_NONBLOCK ?? 0),
+  ).catch(() => null);
+  if (!handle) return false;
+  try {
+    const { bytesRead, buffer } = await handle.read(Buffer.alloc(3), 0, 3, 0);
+    return bytesRead === 3 && buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf;
+  } catch {
+    return false;
+  } finally {
+    await handle.close();
+  }
+}
+
 export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
   renameFile: typeof NodeFSP.rename,
 ) {
@@ -251,6 +291,12 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const toHostPath = (requestedPath: string) =>
+    toHostDrivePath(requestedPath).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
 
   // ponytail: locks live for the service lifetime; prune them only if workspace churn becomes real.
   const editLocks = new Map<string, Semaphore.Semaphore>();
@@ -651,12 +697,16 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
    * report an agent wrote to a temp directory; it gets no root check.
    */
   const metadataForPath = Effect.fnUntraced(function* (requestedPath: string) {
-    const expandedPath = expandHomePath(requestedPath, yield* HostProcess.HomeDirectory);
+    const expandedPath = expandHomePath(
+      yield* toHostPath(requestedPath),
+      yield* HostProcess.HomeDirectory,
+    );
     // Chips ask as soon as an agent's message renders, and touching a network
     // path makes Windows sign in to its host with the user's NTLM credentials.
     if (!path.isAbsolute(expandedPath) || isNetworkPath(expandedPath)) return null;
     const stat = yield* fileSystem.stat(expandedPath).pipe(Effect.option);
-    if (stat._tag === "None") return null;
+    // Server state files answer like missing paths, as readFile refuses them.
+    if (stat._tag === "None" || (yield* isServerInternalPath(expandedPath))) return null;
     if (stat.value.type === "Directory") return { kind: "directory" } as const;
     if (stat.value.type !== "File") return { kind: "other" } as const;
     let mimeType: string | undefined;
@@ -726,23 +776,30 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
   };
 
   /**
-   * Workspace-relative paths must stay inside the root, symlinks included. An
-   * absolute or `~/` path reads a host file in place, such as a report an agent
-   * wrote to a temp directory; it gets no root check. A network path does, since
-   * Windows signs in to its host with the user's NTLM credentials.
+   * `filesystem:read` covers the whole OS account, so a workspace-relative path
+   * may follow a link out of the root, and an absolute or `~/` path reads a host
+   * file in place. A network path must stay inside the root, since Windows signs
+   * in to its host with the user's NTLM credentials.
    */
 
   const resolveReadTarget = Effect.fn("WorkspaceFileSystem.resolveReadTarget")(function* (
-    input: ProjectReadFileInput,
+    input: WorkspaceReadFileInput,
   ) {
-    const requestedPath = input.relativePath.trim();
-    const hostPath = requestedPath.startsWith("~/")
-      ? expandHomePath(requestedPath, yield* HostProcess.HomeDirectory)
-      : requestedPath;
+    const requestedPath = input.relativePath;
+    const hostPath =
+      requestedPath.startsWith("~/") || requestedPath.startsWith("~\\")
+        ? expandHomePath(requestedPath, yield* HostProcess.HomeDirectory)
+        : yield* toHostPath(requestedPath);
     if (
       isNetworkPath(hostPath) &&
       !KnownWorkspaces.isWithinRoot(path, path.resolve(hostPath), path.resolve(input.cwd))
     ) {
+      return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+      });
+    }
+    if (input.workspaceOnly === true && path.isAbsolute(hostPath)) {
       return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -754,7 +811,7 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
       // Others keep POSIX `link/..` semantics, which resolving first would change.
       const absolutePath = isNetworkPath(hostPath) ? path.resolve(hostPath) : hostPath;
       const realTargetPath = yield* Effect.tryPromise({
-        try: () => NodeFSP.realpath(absolutePath),
+        try: () => realpathWithFallback(absolutePath),
         catch: (cause) =>
           new WorkspaceFileSystemOperationError({
             workspaceRoot: input.cwd,
@@ -771,7 +828,7 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
           () => Effect.succeed(null),
         ),
       );
-      return { relativePath: requestedPath, realTargetPath };
+      return { relativePath: requestedPath, realTargetPath, outsideRoot: false };
     }
 
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
@@ -780,7 +837,7 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
     });
 
     const realWorkspaceRoot = yield* Effect.tryPromise({
-      try: () => NodeFSP.realpath(path.resolve(input.cwd)),
+      try: () => realpathWithFallback(path.resolve(input.cwd)),
       catch: (cause) =>
         new WorkspaceFileSystemOperationError({
           workspaceRoot: input.cwd,
@@ -790,7 +847,17 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
           operation: "realpath-workspace-root",
           cause,
         }),
-    });
+    }).pipe(
+      // Storage cleanup removes idle worktrees but keeps their path, so nothing below them exists.
+      Effect.catchIf(
+        (error) =>
+          input.allowMissing === true && (error.cause as NodeJS.ErrnoException).code === "ENOENT",
+        () => Effect.succeed(null),
+      ),
+    );
+    if (realWorkspaceRoot === null) {
+      return { relativePath: target.relativePath, realTargetPath: null, outsideRoot: false };
+    }
     const resolved = yield* Effect.tryPromise({
       try: async () => {
         let candidate = target.absolutePath;
@@ -798,7 +865,7 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
           try {
             return {
               realTargetPath: path.join(
-                await NodeFSP.realpath(candidate),
+                await realpathWithFallback(candidate),
                 path.relative(candidate, target.absolutePath),
               ),
               exists: candidate === target.absolutePath,
@@ -831,7 +898,9 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
           cause,
         }),
     });
-    if (!isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath)) {
+    // A link out of the workspace reads like an absolute path would; writes still refuse it.
+    const outsideRoot = !isInsideRealRoot(realWorkspaceRoot, resolved.realTargetPath);
+    if (outsideRoot && (input.workspaceOnly === true || isNetworkPath(resolved.realTargetPath))) {
       return yield* new WorkspaceFilePathEscapeError({
         workspaceRoot: input.cwd,
         relativePath: input.relativePath,
@@ -842,6 +911,7 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
     return {
       relativePath: target.relativePath,
       realTargetPath: resolved.exists ? resolved.realTargetPath : null,
+      outsideRoot,
     };
   });
 
@@ -932,22 +1002,29 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
             offset += bytesRead;
           }
           const fileBytes = buffer.subarray(0, offset);
-          if (fileBytes.includes(0)) {
-            return yield* new WorkspaceBinaryFileError({
+          const truncated = stat.size > PROJECT_READ_FILE_MAX_BYTES;
+          const binaryFileError = () =>
+            new WorkspaceBinaryFileError({
               workspaceRoot: input.cwd,
               relativePath: input.relativePath,
               resolvedPath: realTargetPath,
             });
-          }
-
-          const truncated = stat.size > PROJECT_READ_FILE_MAX_BYTES;
+          if (fileBytes.includes(0)) return yield* binaryFileError();
+          // Fatal decoding rejects invalid UTF-8, since U+FFFD contents would corrupt the file on save.
+          // Streaming decode drops a character the byte limit split, instead of rejecting it.
+          const contents = yield* Effect.try({
+            try: () =>
+              new TextDecoder("utf-8", { fatal: true }).decode(fileBytes, { stream: truncated }),
+            catch: binaryFileError,
+          });
           return {
             relativePath: target.relativePath,
-            // Streaming decode drops a character the byte limit split, instead of ending in U+FFFD.
-            contents: new TextDecoder("utf-8").decode(fileBytes, { stream: truncated }),
-            byteLength: stat.size,
+            contents,
+            byteLength: truncated ? stat.size : offset,
             truncated,
-            revision: contentRevision(fileBytes, stat.size),
+            ...(target.outsideRoot
+              ? { readOnly: true }
+              : { revision: contentRevision(fileBytes, stat.size) }),
           };
         }),
       (handle) =>
@@ -1113,6 +1190,17 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
     }
 
     const writeTarget = path.join(realParent, path.basename(target.absolutePath));
+    const rechecked = yield* resolveWriteTarget(input);
+    if (rechecked.realTargetPath !== writeTarget) {
+      return yield* new WorkspaceFileSystemOperationError({
+        workspaceRoot: input.cwd,
+        relativePath: input.relativePath,
+        resolvedPath: writeTarget,
+        operationPath: writeTarget,
+        operation: "realpath-target",
+        cause: new Error("The workspace file moved before it could be saved."),
+      });
+    }
     const existingStat = yield* Effect.tryPromise({
       try: async () => {
         try {
@@ -1172,13 +1260,18 @@ export const makeWithFileRename = Effect.fn("makeWithFileRename")(function* (
       }
     }
 
+    const preserveBom =
+      existingStat !== null &&
+      !input.contents.startsWith(UTF8_BOM) &&
+      (yield* Effect.promise(() => startsWithUtf8Bom(writeTarget)));
+    const contents = preserveBom ? UTF8_BOM + input.contents : input.contents;
     const temporaryPath = path.join(
       realParent,
       `.t3-write-${NodeCrypto.randomUUID()}-${path.basename(writeTarget)}`,
     );
     yield* Effect.tryPromise({
       try: async () => {
-        await NodeFSP.writeFile(temporaryPath, input.contents, {
+        await NodeFSP.writeFile(temporaryPath, contents, {
           flag: "wx",
           mode: existingStat ? existingStat.mode & 0o777 : 0o666,
         });

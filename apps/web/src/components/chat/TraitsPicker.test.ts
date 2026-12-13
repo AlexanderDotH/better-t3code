@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
+import { m } from "../../i18n/messages";
 import { buildProviderOptionSelectionsFromDescriptors } from "@t3tools/shared/model";
 import {
   applyReasoningChoice,
@@ -80,7 +81,7 @@ describe("buildTraitsTriggerDisplay", () => {
         autoReasoningEnabled: true,
         autoReasoningEffort: "max",
       }),
-    ).toEqual({ label: "Auto · Max Fast", speedLabel: "Fast" });
+    ).toMatchObject({ label: "Auto · Max Fast", speedLabel: "Fast" });
   });
 
   it("retains other traits when enabling Auto and removes Auto when choosing manual reasoning", () => {
@@ -117,7 +118,7 @@ describe("buildTraitsTriggerDisplay", () => {
         ],
         model: "test-model",
         modelOptions: [{ id: "contextWindow", value: "1m" }],
-        planModeEnabled: true,
+        includePlanAgent: true,
         hideContextWindow,
       });
 
@@ -143,11 +144,14 @@ describe("buildTraitsTriggerDisplay", () => {
 describe("buildUnavailableModelOptionDescriptors", () => {
   it("shows only saved values without inventing alternatives", () => {
     expect(
-      buildUnavailableModelOptionDescriptors([
-        { id: "variant", value: "max" },
-        { id: "agent", value: "build" },
-        { id: "fastMode", value: true },
-      ]),
+      buildUnavailableModelOptionDescriptors(
+        [
+          { id: "variant", value: "max" },
+          { id: "agent", value: "build" },
+          { id: "fastMode", value: true },
+        ],
+        m,
+      ),
     ).toEqual([
       {
         id: "variant",

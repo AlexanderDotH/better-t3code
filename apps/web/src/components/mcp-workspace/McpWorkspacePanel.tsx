@@ -70,7 +70,7 @@ export function McpWorkspacePanel(props: McpWorkspacePanelProps) {
   return (
     <div className={cn("mcp-workspace-panel", props.className)} data-mcp-workspace-panel="true">
       <nav
-        className="mcp-workspace-panel__tabs"
+        className="workspace-card-drawer__tabs"
         role="tablist"
         aria-label={translate("settings.mcp.workspace.views")}
       >
@@ -113,6 +113,7 @@ export function McpWorkspacePanel(props: McpWorkspacePanelProps) {
       <div
         id={`${sectionId}-panel`}
         className="mcp-workspace-panel__content"
+        data-section={activeTab}
         role="tabpanel"
         aria-labelledby={`${sectionId}-${activeTab}`}
       >
@@ -157,10 +158,7 @@ export function McpWorkspacePanel(props: McpWorkspacePanelProps) {
                   }}
                 >
                   <div className="min-w-0 w-full">
-                    <SelectTrigger
-                      size={props.activeSection === "runtime" ? "sm" : "lg"}
-                      aria-label={translate("settings.mcp.workspace.providers")}
-                    >
+                    <SelectTrigger aria-label={translate("settings.mcp.workspace.providers")}>
                       <SelectValue>{selectedProvider?.label}</SelectValue>
                     </SelectTrigger>
                   </div>
@@ -198,10 +196,7 @@ export function McpWorkspacePanel(props: McpWorkspacePanelProps) {
                   onValueChange={(contextId) => props.onContextChange?.(contextId ?? null)}
                 >
                   <div className="min-w-0 w-full">
-                    <SelectTrigger
-                      size={props.activeSection === "runtime" ? "sm" : "lg"}
-                      aria-label={translate("settings.mcp.workspace.runtimeSession")}
-                    >
+                    <SelectTrigger aria-label={translate("settings.mcp.workspace.runtimeSession")}>
                       <SelectValue>{selectedContextLabel}</SelectValue>
                     </SelectTrigger>
                   </div>

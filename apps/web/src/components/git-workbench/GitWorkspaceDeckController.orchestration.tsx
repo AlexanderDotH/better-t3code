@@ -1,6 +1,7 @@
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import { useAtomValue } from "@effect/atom-react";
+import { select, useGT, useMessages } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useMediaQuery } from "~/hooks/useMediaQuery";
@@ -36,6 +37,7 @@ import {
   mapUndo,
   relativeAge,
   resolveGitDeckCardIds,
+  resolveGitDeckIsRepository,
   resolveScopedWorkspaceDeckActiveCard,
   type GitWorkspaceDeckControllerProps,
 } from "./GitWorkspaceDeckController.model";
@@ -55,6 +57,8 @@ export function useGitWorkspaceDeckController({
   ...props
 }: GitWorkspaceDeckControllerProps) {
   const translate = useInterfaceTranslator().message;
+  const gt = useGT();
+  const resolve = useMessages();
   const isDesktop = useMediaQuery(DESKTOP_WORKBENCH_MEDIA_QUERY);
   const workspaceCardDeckEnabled = useBetterT3DeviceFeature("chat.workspaceCardDeck");
   const gitWorkbenchEnabled = useBetterT3DeviceFeature("workspace.gitWorkbench");
@@ -71,7 +75,11 @@ export function useGitWorkspaceDeckController({
     if (!workspaceCardDeckEnabled) return ["chat"] as const;
     return resolveGitDeckCardIds({
       cwd: props.cwd,
-      isRepository: props.legacyStatus?.isRepo ?? null,
+      isRepository: resolveGitDeckIsRepository({
+        status: props.legacyStatus,
+        statusPending: props.legacyStatusPending,
+        remembered: props.rememberedIsRepository,
+      }),
       workbenchSupported: props.workbenchSupported && gitWorkbenchEnabled,
     });
   })();
@@ -221,6 +229,9 @@ export function useGitWorkspaceDeckController({
     snapshot,
     workbenchQuery,
   } = queries;
+  // The live workbench subscription stays `waiting` while it is open, so only a missing snapshot
+  // means loading; later snapshots replace the shown one silently.
+  const workbenchLoading = workbenchQuery.isPending && contractSnapshot === null;
 
   const readOnly =
     !useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope) ||
@@ -292,7 +303,7 @@ export function useGitWorkspaceDeckController({
   });
 
   const queue = mapQueue(projection?.queuedWorkflow ?? null);
-  const operation = mapOperation(contractSnapshot);
+  const operation = mapOperation(contractSnapshot, resolve);
   const undoSnapshots = (projection?.undoSnapshots ?? []).map(mapUndo);
   const branches: readonly GitBranch[] =
     refsQuery.data?.refs.map((branch) => ({
@@ -317,13 +328,17 @@ export function useGitWorkspaceDeckController({
     snapshotOid: historySnapshotOid,
   };
   const selectedCommit = mapCommitDetail(commitDetailQuery.data, commitPatches);
-  const fallbackStatus = fallbackCompactStatus(props.legacyStatus, props.legacyStatusPending);
-  const status = compactStatus(snapshot, fallbackStatus);
+  const fallbackStatus = fallbackCompactStatus(
+    props.legacyStatus,
+    props.legacyStatusPending,
+    resolve,
+  );
+  const status = compactStatus(snapshot, fallbackStatus, resolve);
   const commitBlocked =
     readOnly ||
     !scopeReady ||
     snapshot?.stale === true ||
-    workbenchQuery.isPending ||
+    workbenchLoading ||
     operation !== null ||
     (snapshot?.conflicts ?? 0) > 0 ||
     operationProgress.status === "running" ||
@@ -353,7 +368,7 @@ export function useGitWorkspaceDeckController({
       ...status,
       blocked:
         !snapshot ||
-        workbenchQuery.isPending ||
+        workbenchLoading ||
         status.kind === "stale" ||
         status.kind === "unavailable" ||
         status.kind === "disconnected",
@@ -535,7 +550,7 @@ export function useGitWorkspaceDeckController({
       indexReadOnly={
         props.activeTurn ||
         snapshot?.stale === true ||
-        workbenchQuery.isPending ||
+        workbenchLoading ||
         operationProgress.status === "running"
       }
       onCurrentFileDraftChange={onCurrentFileDraftChange}
@@ -565,7 +580,7 @@ export function useGitWorkspaceDeckController({
       historyPathFilter={historyPath}
       historyRefFilter={historyRefName}
       insights={insights}
-      loading={workbenchQuery.isPending}
+      loading={workbenchLoading}
       onApplySelection={applyChangeSelection}
       onCancelQueue={(queueId) => {
         const existing = projection?.queuedWorkflow;
@@ -640,10 +655,25 @@ export function useGitWorkspaceDeckController({
                   : operationProgress.latest?._tag === "failed"
                     ? operationProgress.latest.message
                     : operationProgress.latest?._tag === "started"
-                      ? `Starting ${operationProgress.latest.actionKind.replaceAll("_", " ")}`
+                      ? gt`${select(
+                          { action: operationProgress.latest.actionKind },
+                          {
+                            create_branch: "Creating branch",
+                            switch_branch: "Switching branch",
+                            reset: "Starting reset",
+                            revert: "Reverting commit",
+                            cherry_pick: "Cherry-picking commit",
+                            guided_rebase: "Starting guided rebase",
+                            interactive_rebase: "Starting interactive rebase",
+                            continue: "Continuing operation",
+                            skip: "Skipping commit",
+                            abort: "Aborting operation",
+                            force_with_lease: "Starting force-with-lease push",
+                          },
+                        )}`
                       : operationProgress.status === "completed"
-                        ? "Git operation completed"
-                        : "Starting Git operation",
+                        ? gt`Git operation completed`
+                        : gt`Starting Git operation`,
               status: operationProgress.status,
             }
       }
@@ -675,7 +705,7 @@ export function useGitWorkspaceDeckController({
       lastCommit={
         snapshot?.lastCommit
           ? {
-              ageLabel: relativeAge(snapshot.lastCommit.authoredAt),
+              ageLabel: relativeAge(snapshot.lastCommit.authoredAt, resolve),
               summary: snapshot.lastCommit.subject,
             }
           : null
@@ -703,7 +733,6 @@ export function useGitWorkspaceDeckController({
     gitCard,
     mcpExpanded,
     onExpandedCardChange: changeExpandedCard,
-    onOpenChanges: openChanges,
     selectCard,
     selectionBlocked,
     status,
@@ -717,9 +746,14 @@ export function useGitWorkspaceDeckController({
     expandedCard,
     fallback: props.renderChat({ deckEnabled: false, gitAvailable: false }),
     isDesktop,
+    gitAvailable,
     isRecording: props.isRecording,
     mcpExpanded,
-    mcpRuntime: { ...props, composerRef },
+    mcpRuntime: {
+      ...props,
+      cwd: props.threadCheckoutCwd === undefined ? props.cwd : props.threadCheckoutCwd,
+      composerRef,
+    },
     onActiveCardChange: selectCard,
     onBeforeHideChat: () => composerRef.current?.dismissTransientUi(),
     onCardSelectionBlocked: (reason: "recording" | "action-required") =>

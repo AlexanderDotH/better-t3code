@@ -36,6 +36,10 @@ describe("project memory Markdown", () => {
           ProjectMemoryEntry["checkpointRef"]
         >,
       },
+      {
+        ...entry("auth", "Sessions and pairing live here.", "code-map"),
+        paths: ["apps/server/src/auth/", "apps/server/src/ws.ts"],
+      },
     ];
 
     const markdown = serializeProjectMemoryDocument(entries);
@@ -45,6 +49,8 @@ describe("project memory Markdown", () => {
     expect(markdown).toContain("## Verified workflows");
     expect(markdown).toContain("## Known pitfalls");
     expect(markdown).toContain("## Recent outcomes");
+    expect(markdown).toContain("## Where things live");
+    expect(markdown).toContain("- Paths: `apps/server/src/auth/`, `apps/server/src/ws.ts`");
     expect(markdown).toContain("- Source thread: `thread-memory-document`");
     expect(parseProjectMemoryDocument(markdown)).toEqual(entries);
   });
@@ -175,5 +181,20 @@ Pair at https://host.example/pair#token=pairing-secret
         128_000,
       ).entries.map((candidate) => candidate.key),
     ).toEqual(["workflow.memory-selector"]);
+  });
+
+  it("matches query terms against the path segments of code-map notes", () => {
+    const entries = [
+      entry("workflow.generic", "Run the usual focused test."),
+      {
+        ...entry("sessions", "Where sign-in is handled.", "code-map"),
+        paths: ["apps/server/src/pairing/PairingTokens.ts"],
+      },
+    ];
+    expect(
+      selectProjectMemoryEntries(entries, "pairing tokens", 128_000).entries.map(
+        (candidate) => candidate.key,
+      ),
+    ).toEqual(["sessions"]);
   });
 });

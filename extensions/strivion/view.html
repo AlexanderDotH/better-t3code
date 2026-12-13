@@ -1,0 +1,746 @@
+<style>
+  :root {
+    color-scheme: light dark;
+    --line: color-mix(in srgb, currentColor 14%, transparent);
+    --muted: light-dark(#59606c, #acaeb9);
+    --soft: light-dark(#f4f5f7, #ffffff0c);
+    --accent: light-dark(#234f9a, #9bbffb);
+    --good: light-dark(#13754e, #7adab3);
+    --warn: light-dark(#97450f, #fab483);
+    font:
+      13px/1.5 system-ui,
+      sans-serif;
+    color: light-dark(#24252a, #ececf1);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    padding: 8px 12px 20px;
+    overflow-wrap: anywhere;
+  }
+  h2,
+  h3,
+  p,
+  pre {
+    margin: 0;
+  }
+  h2 {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+  h3 {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .row > * {
+    min-width: 0;
+  }
+  .grow {
+    flex: 1;
+  }
+  .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  section {
+    border-bottom: 1px solid var(--line);
+    padding: 14px 0;
+  }
+  section:first-child {
+    padding-top: 0;
+  }
+  section:last-child {
+    border-bottom: 0;
+  }
+  details > div {
+    margin-top: 8px;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 550;
+    user-select: none;
+  }
+  summary::marker {
+    color: var(--muted);
+  }
+  small,
+  .muted,
+  label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  label {
+    display: grid;
+    gap: 4px;
+  }
+  button,
+  input,
+  select {
+    font: inherit;
+    min-height: 32px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--soft);
+    color: inherit;
+    max-width: 100%;
+  }
+  button {
+    cursor: pointer;
+    line-height: 1.35;
+    font-weight: 500;
+    text-align: start;
+  }
+  input,
+  select {
+    width: 100%;
+    min-width: 0;
+    color: light-dark(#24252a, #ececf1);
+  }
+  option {
+    background: Canvas;
+    color: CanvasText;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+  button:disabled {
+    opacity: 0.55;
+    cursor: progress;
+  }
+  .cta,
+  .key,
+  .active strong {
+    color: var(--accent);
+  }
+  .cta,
+  .active .mark {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .link {
+    min-height: 27px;
+    background: transparent;
+    border: 0;
+    color: var(--accent);
+    padding: 3px 5px;
+  }
+  .pill {
+    font-size: 11px;
+    color: var(--muted);
+    background: var(--soft);
+    border: 1px solid var(--line);
+    padding: 1px 6px;
+    border-radius: 6px;
+  }
+  .mono,
+  pre {
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px;
+  }
+  .next {
+    color: var(--accent);
+    font-weight: 500;
+  }
+  .mark {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 3px 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .done strong {
+    color: var(--good);
+  }
+  .failure {
+    border: 1px solid color-mix(in srgb, var(--warn) 32%, transparent);
+    background: color-mix(in srgb, var(--warn) 6%, transparent);
+    padding: 12px;
+    border-radius: 10px;
+  }
+  .failure h3 {
+    color: var(--warn);
+  }
+  .failure pre {
+    max-height: 10rem;
+  }
+  .skipped {
+    color: var(--muted);
+  }
+  .gate {
+    padding: 5px 0;
+  }
+  .gate + .gate {
+    border-top: 1px solid var(--line);
+  }
+  .gate summary {
+    display: flex;
+    gap: 9px;
+    align-items: center;
+    list-style: none;
+    font-weight: 450;
+  }
+  .gate summary::-webkit-details-marker {
+    display: none;
+  }
+  .gate summary::after {
+    content: "›";
+    color: var(--muted);
+    font-size: 16px;
+  }
+  .gate[open] summary::after {
+    transform: rotate(90deg);
+  }
+  .gate > div {
+    padding: 0 6px 6px;
+  }
+  .story,
+  .output,
+  .warn {
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow: auto;
+    line-height: 1.55;
+  }
+  .warn {
+    color: var(--warn);
+  }
+  .output,
+  .notice {
+    background: var(--soft);
+    padding: 10px;
+    border-radius: 8px;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  #notice {
+    position: sticky;
+    bottom: 0;
+    background: light-dark(#f3f5f9, #24252a);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 9px;
+  }
+  .result {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .form {
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  @media (pointer: coarse) {
+    button,
+    select,
+    input,
+    .gate summary {
+      min-height: 40px;
+    }
+    input,
+    select {
+      font-size: 16px;
+    }
+  }
+</style>
+<main id="root"></main>
+<div id="notice" role="status" hidden></div>
+<script id="data" type="application/json">
+  /*STATE*/
+</script>
+<script>
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const root = document.getElementById("root");
+  const notice = document.getElementById("notice");
+  const de = (document.documentElement.lang || navigator.language).startsWith("de");
+  const t = (en, german) => (de ? german : en);
+  function node(tag, parent, value = "", style = "") {
+    const item = document.createElement(tag);
+    item.textContent = value;
+    item.className = style;
+    parent.append(item);
+    return item;
+  }
+  const row = (parent) => node("div", parent, "", "row");
+  const stack = (parent) => node("div", parent, "", "stack");
+  const section = () => node("section", root, "", "stack");
+  function group(parent, title, expanded = false) {
+    const details = node("details", parent);
+    details.open = expanded;
+    node("summary", details, title);
+    return stack(details);
+  }
+  function button(parent, title, action, args = {}, style = "") {
+    const el = node("button", parent, title, style);
+    el.type = "button";
+    el.onclick = () => send(action, args);
+    return el;
+  }
+  function show(message, error = false) {
+    notice.replaceChildren();
+    notice.hidden = !message;
+    if (!message) return;
+    const bar = row(notice);
+    node("span", bar, message, error ? "warn grow" : "grow");
+    const dismiss = node("button", bar, "×", "link");
+    dismiss.setAttribute("aria-label", t("Dismiss", "Schließen"));
+    dismiss.onclick = () => show("");
+  }
+  function send(action, args) {
+    if (action === "check") data.requestedChecks = args?.only || "";
+    show("");
+    parent.postMessage({ type: "better-t3-action", action, args }, "*");
+  }
+  function askAgent(parent, gate, failedAction) {
+    button(
+      parent,
+      t("Send to agent", "An Agenten senden"),
+      "ask-agent",
+      {
+        ...(gate ? { gate } : {}),
+        ...(failedAction ? { failedAction } : {}),
+        key: data.key,
+        branch: data.branch,
+        commit: data.commit,
+        language: de ? "de" : "en",
+      },
+      "cta",
+    );
+  }
+  function remedy(gate, reason) {
+    const prerequisite = reason.match(
+      /\b(G[123])\b.{0,30}(?:missing|not passed|fehlt|nicht bestanden|ausstehend)/i,
+    );
+    if (prerequisite && prerequisite[1] !== gate)
+      return (
+        t("Complete the prerequisite first. Open ", "Zuerst die Voraussetzung erfüllen. ") +
+        prerequisite[1] +
+        t(
+          " to see the required evidence and reviewer.",
+          " öffnen und Nachweis und Zuständigkeit prüfen.",
+        )
+      );
+    if (
+      /uncommitt|dirty (?:tree|work)|working tree|nicht sauber|ungespeicherte änderungen/i.test(
+        reason,
+      )
+    )
+      return t(
+        "Check git status and git worktree list. Use the clean worktree for this branch. Review any staged changes before committing. Then retry G3.",
+        "Mit git status und git worktree list den richtigen Worktree prüfen. Lokale Änderungen vor einem Commit kontrollieren. G3 im sauberen Worktree des Branches erneut starten.",
+      );
+    if (/binding|strivion init/i.test(reason))
+      return t(
+        "Check .dev-governance/binding.md in this worktree and run strivion doctor.",
+        "Im aktuellen Worktree .dev-governance/binding.md prüfen und strivion doctor ausführen.",
+      );
+    if (/unauthori[sz]ed|forbidden|credentials|anmeld|zugriff|authentifi|\b40[13]\b/i.test(reason))
+      return t(
+        "Run strivion doctor and check access to the project on the server before retrying.",
+        "Auf dem Server strivion doctor ausführen und den Projektzugriff prüfen.",
+      );
+    if (/another branch|branch|zweig/i.test(reason))
+      return t(
+        "Compare the current branch with the linked story. Open the matching worktree or change the story, then refresh.",
+        "Branch und Story vergleichen. Den passenden Worktree öffnen oder die Story wechseln. Dann aktualisieren.",
+      );
+    if (/timed? out|timeout|stopped before/i.test(reason))
+      return t(
+        "Check the last line of the activity log. Run that check separately and verify its dependencies.",
+        "Den letzten Eintrag im Protokoll prüfen. Diesen Check einzeln starten und seine Abhängigkeiten prüfen.",
+      );
+    if (/checks rot|failed checks|tests? failed|check.*failed/i.test(reason))
+      return t(
+        "Fix the first reported error. Run the failing check below on its own, then retry G3 on the final commit.",
+        "Den ersten gemeldeten Fehler beheben. Den betroffenen Check unten einzeln ausführen. G3 für den letzten Commit erneut starten.",
+      );
+    if (gate === "G1")
+      return t(
+        "Validate the story, complete missing acceptance criteria and ask the product owner to approve it.",
+        "Die Story prüfen, fehlende Akzeptanzkriterien ergänzen und die Freigabe beim Product Owner anfragen.",
+      );
+    if (gate === "G2")
+      return t(
+        "Update the implementation plan and risk profile. Ask the architect to review the plan and record the evidence.",
+        "Umsetzungsplan und Risikoprofil aktualisieren. Den Plan von der Architektur prüfen und den Nachweis erfassen lassen.",
+      );
+    if (gate === "G4")
+      return t(
+        "Check that G3 covers the current commit. Address open findings and ask the reviewer to record the review.",
+        "G3 für den aktuellen Commit prüfen. Offene Befunde beheben und den Review dokumentieren lassen.",
+      );
+    if (gate === "G3")
+      return t(
+        "Check the prerequisites, run the required project checks and retry G3 on a clean commit.",
+        "Voraussetzungen und Projektchecks prüfen. G3 im sauberen Worktree für den aktuellen Commit erneut starten.",
+      );
+    return t(
+      "Review the CLI output, correct the first error and refresh the story before retrying.",
+      "Die CLI-Ausgabe prüfen, den ersten Fehler beheben und die Story vor dem nächsten Versuch aktualisieren.",
+    );
+  }
+  function failurePanel(failure) {
+    const panel = document.getElementById("failure");
+    if (!panel) return;
+    panel.replaceChildren();
+    panel.hidden = !failure;
+    if (!failure) return;
+    const { action, message } = failure;
+    const gate =
+      action === "g3"
+        ? "G3"
+        : action === "story-check"
+          ? "G1"
+          : action === "check"
+            ? ""
+            : data.gates.find((item) => item.state === "active")?.label;
+    const heading =
+      {
+        "story-check": t("Story validation", "Story-Prüfung"),
+        check: t("Project checks", "Projektchecks"),
+        start: t("Story start", "Story-Start"),
+        done: t("Story completion", "Story-Abschluss"),
+        reopen: t("Reopening the gate", "Erneutes Öffnen des Gates"),
+        profile: t("Profile change", "Profilwechsel"),
+      }[action] || gate;
+    node("h3", panel, heading + t(" failed", " fehlgeschlagen"));
+    const [reason, ...lines] = message.split("\n");
+    node("p", panel, reason);
+    node("strong", panel, t("How to fix it", "So geht es weiter"));
+    node("p", panel, remedy(gate, message));
+    if (lines.length)
+      node(
+        "pre",
+        group(panel, t("Check output", "Check-Ausgabe"), true),
+        lines.join("\n"),
+        "output",
+      );
+    const actions = row(panel);
+    askAgent(actions, gate, action);
+    if (action === "g3") button(actions, t("Retry G3", "G3 erneut starten"), "g3");
+    if (action === "check")
+      button(actions, t("Retry checks", "Checks wiederholen"), "check", {
+        only: failure.only || "",
+      });
+  }
+  function field(parent, name, label, values, required = false) {
+    const wrap = node("label", parent, label);
+    const input = node(Array.isArray(values) ? "select" : "input", wrap);
+    if (Array.isArray(values)) {
+      for (const value of values) node("option", input, value).value = value;
+    } else {
+      input.placeholder = values || "";
+      input.maxLength = 1000;
+    }
+    input.name = name;
+    input.required = required;
+    return input;
+  }
+  function form(parent, action, submit) {
+    const el = node("form", parent, "", "stack");
+    const fields = stack(el);
+    const controls = row(el);
+    const confirm = node("button", controls, submit, "cta");
+    // The isolated frame has no form submission permission. Serialize locally for the host.
+    confirm.type = "button";
+    el.onkeydown = (event) => {
+      if (event.key === "Enter" && event.target.tagName === "INPUT" && !event.isComposing) {
+        event.preventDefault();
+        confirm.click();
+      }
+    };
+    confirm.onclick = () => {
+      if (!el.reportValidity()) return;
+      const input = Object.fromEntries(new FormData(el));
+      if (action === "search" && /^[A-Z][A-Z0-9_]*-\d+$/i.test(input.text.trim()))
+        input.key = input.text.trim().toUpperCase();
+      if (action === "start" && input.source === "local") input.local = true;
+      delete input.source;
+      send(action, input);
+    };
+    return fields;
+  }
+  let results;
+  window.addEventListener("message", (event) => {
+    if (event.source !== parent || event.data?.type !== "better-t3-result") return;
+    const { action, result, error } = event.data;
+    const issue = error || result?.error;
+    if (action === "ask-agent") {
+      if (issue) return show(issue, true);
+      if (result?.pending) return show(t("Review the message in T3.", "Nachricht in T3 prüfen."));
+      if (result?.sent)
+        return show(t("Message sent to this chat.", "Nachricht an diesen Chat gesendet."));
+      if (result?.agentPrompt) {
+        show(
+          t(
+            "Update T3 to send directly. You can also copy this message into the chat.",
+            "T3 für den direkten Versand aktualisieren oder diese Nachricht in den Chat kopieren.",
+          ),
+        );
+        node("pre", notice, result.agentPrompt, "output");
+        return;
+      }
+      return show("");
+    }
+    if (
+      issue &&
+      ["g3", "story-check", "check", "done", "profile", "reopen", "start"].includes(action) &&
+      !/declined|cancelled|abgelehnt\.$|abgebrochen\.$/i.test(issue)
+    ) {
+      failurePanel({ action, message: issue, only: data.requestedChecks });
+      data.failedAction = action;
+      document.getElementById("failure")?.scrollIntoView({ block: "nearest" });
+      return show("");
+    }
+    if (issue) return show(issue, true);
+    if (action === data.failedAction && !result?.pending) failurePanel(null);
+    show("");
+    if (action === "search" && Array.isArray(result)) {
+      results.replaceChildren();
+      if (!result.length) node("small", results, t("No stories found.", "Keine Story gefunden."));
+      for (const item of result) {
+        const card = button(
+          results,
+          item.key + " · " + item.title,
+          "link",
+          { key: item.key, title: item.title },
+          "result",
+        );
+        node("small", card, item.status);
+      }
+    } else if (result?.pending) {
+      show(t("Review this action in the chat.", "Prüfe die Aktion im Chat."));
+    } else if (result?.terminal) {
+      show(
+        t(
+          "Only the named reviewer can approve this. Replace placeholders in your own terminal.",
+          "Die zuständige Person gibt das Gate frei. Ersetze die Platzhalter im eigenen Terminal.",
+        ),
+      );
+      node("pre", notice, result.terminal, "output");
+    } else if (
+      result &&
+      ["check", "story-check", "g3", "start", "done", "profile", "reopen"].includes(action)
+    ) {
+      show(t("Result", "Ergebnis"));
+      node("pre", notice, JSON.stringify(result, null, 2), "output");
+    }
+  });
+
+  function storyPicker(parent) {
+    const search = group(
+      parent,
+      t("Find or change story", "Story suchen oder wechseln"),
+      !data.key,
+    );
+    if (data.options.length > 1) {
+      node(
+        "small",
+        search,
+        t("Select one of the matching stories.", "Wähle eine der passenden Storys."),
+      );
+      const matches = row(search);
+      for (const key of data.options) button(matches, key, "link", { key });
+    }
+    const fields = form(search, "search", t("Search Jira", "In Jira suchen"));
+    field(
+      fields,
+      "text",
+      t("Story key or text", "Story-Key oder Text"),
+      data.project ? data.project + "-123" : "ABC-123",
+    );
+    const filters = node("div", fields, "", "filters");
+    field(filters, "status", "Status");
+    field(filters, "epic", "Epic");
+    results = stack(search);
+    field(
+      search,
+      "manual",
+      t("Pin by key without Jira search", "Ohne Jira-Suche festlegen"),
+      "ABC-123",
+    );
+    const pin = node("button", row(search), t("Pin story", "Story festlegen"));
+    pin.onclick = () => send("link", { key: search.querySelector("[name=manual]").value });
+  }
+  function gates(parent) {
+    const list = node("div", parent);
+    const labels = {
+      done: t("Passed", "Bestanden"),
+      skipped: t("Optional", "Optional"),
+      active: t("Next", "Als Nächstes"),
+      pending: t("Open", "Offen"),
+    };
+    for (const gate of data.gates) {
+      const area = node("details", list, "", "gate " + gate.state);
+      const summary = node("summary", area);
+      node("strong", summary, gate.label, "mark");
+      node("span", summary, gate.role, "grow");
+      node("strong", summary, labels[gate.state]);
+      const body = stack(area);
+      if (gate.state === "active") {
+        if (gate.outdated) {
+          node(
+            "p",
+            body,
+            t(
+              "The recorded checks apply to an older commit.",
+              "Die bisherigen Checks gelten für einen älteren Commit.",
+            ),
+            "warn",
+          );
+        }
+        node("p", body, remedy(gate.label, gate.missing || ""));
+        askAgent(row(body), gate.label);
+      }
+      const metadata = [
+        gate.by,
+        gate.date ? new Date(gate.date).toLocaleString() : "",
+        gate.evidence,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      if (metadata) node("small", body, metadata);
+      if (gate.checks) {
+        if (gate.outdated)
+          node("small", body, t("Previous check results", "Frühere Prüfergebnisse"));
+        node("pre", body, gate.checks, "output");
+      }
+      if (gate.label === "G3") {
+        if (data.g3Checks.length) node("small", body, data.g3Checks.join(" · "));
+        button(row(body), t("Run G3", "G3 durchführen"), "g3");
+      } else {
+        if (gate.labelInJira)
+          node("small", body, t("Jira label", "Jira-Label") + " · " + gate.labelInJira);
+        button(
+          row(body),
+          t("Prepare command for reviewer", "Befehl für Freigabe vorbereiten"),
+          "handoff",
+          { gate: gate.label },
+        );
+      }
+    }
+  }
+  function storyPanel() {
+    const header = section();
+    if (data.notice) node("p", header, data.notice, "warn notice");
+    if (!data.story) return;
+    const top = row(header);
+    node("strong", top, data.key || t("No linked story", "Keine Story verknüpft"), "key");
+    if (data.story.status) node("span", top, data.story.status, "pill");
+    if (data.profile) node("span", top, data.profile, "pill");
+    node("span", top, "", "grow");
+    if (data.key) button(top, t("Refresh", "Aktualisieren"), "details", {}, "link");
+    if (data.story.title) node("h2", header, data.story.title);
+    if (data.branch)
+      node(
+        "small",
+        header,
+        [data.branch, data.commit.slice(0, 8)].filter(Boolean).join(" · "),
+        "mono muted",
+      );
+    const toggles = row(header);
+    if (data.mode !== "auto")
+      button(toggles, t("Follow branch", "Branch folgen"), "follow", {}, "link");
+    else node("small", toggles, t("Following branch", "Folgt dem Branch"));
+    if (data.key) button(toggles, t("Unlink", "Lösen"), "unlink", {}, "link");
+    if (data.story.url)
+      button(toggles, t("Open Jira ↗", "Jira öffnen ↗"), "jira", {}, "link").title = data.story.url;
+    storyPicker(header);
+    const failure = node("div", root, "", "failure stack");
+    failure.id = "failure";
+    failure.setAttribute("role", "alert");
+    data.failedAction = data.failure?.action;
+    failurePanel(data.failure);
+    if (data.key) {
+      const body = group(
+        header,
+        t("Story and acceptance criteria", "Story und Akzeptanzkriterien"),
+      );
+      node(
+        "p",
+        body,
+        data.story.description ||
+          t("Refresh to load story details from Jira.", "Aktualisieren lädt die Story aus Jira."),
+        "story",
+      );
+      if (data.story.criteria) {
+        node("h3", body, t("Acceptance criteria", "Akzeptanzkriterien"));
+        node("p", body, data.story.criteria, "story");
+      }
+      if (data.story.url) node("small", body, data.story.url);
+      const status = section();
+      node("h3", status, "Quality Gates");
+      node("p", status, data.next, "next");
+      gates(status);
+      if (!data.started) {
+        const start = form(
+          group(status, t("Start story", "Story starten"), true),
+          "start",
+          t("Review start", "Start prüfen"),
+        );
+        field(start, "profile", t("Risk profile", "Risikoprofil"), ["standard", "small", "high"]);
+        const source = field(start, "source", t("Base", "Basis"), ["origin", "local"]);
+        const base = field(start, "base", t("Base branch", "Basis-Branch"), data.base);
+        source.onchange = () => {
+          base.disabled = source.value === "local";
+        };
+      }
+    }
+    const checks = section();
+    node("h3", checks, t("Project checks", "Projektprüfungen"));
+    const actions = row(checks);
+    if (data.key) button(actions, t("Validate story", "Story prüfen"), "story-check");
+    button(actions, t("Run all checks", "Alle Checks starten"), "check", {}, "cta");
+    if (data.checks.length) {
+      const picks = row(checks);
+      for (const key of data.checks) button(picks, key, "check", { only: key });
+    }
+    if (!data.key || !data.started) return;
+    const operations = section();
+    const profile = form(
+      group(operations, t("Change risk profile", "Risikoprofil ändern")),
+      "profile",
+      t("Review change", "Änderung prüfen"),
+    );
+    field(profile, "profile", t("Risk profile", "Risikoprofil"), [
+      "small",
+      "standard",
+      "high",
+    ]).value = data.profile || "standard";
+    field(profile, "by", "Name", "", true);
+    field(profile, "reason", t("Reason", "Begründung"), "", true);
+    const reopen = form(
+      group(operations, t("Reopen gate", "Gate wieder öffnen")),
+      "reopen",
+      t("Review change", "Änderung prüfen"),
+    );
+    field(reopen, "gate", "Gate", ["G1", "G2", "G3", "G4"]);
+    field(reopen, "reason", t("Reason", "Begründung"), "", true);
+    button(row(operations), t("Finish story", "Story abschließen"), "done");
+  }
+  storyPanel();
+</script>

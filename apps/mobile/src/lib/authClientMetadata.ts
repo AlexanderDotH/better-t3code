@@ -1,14 +1,14 @@
 import type { AuthClientPresentationMetadata } from "@t3tools/contracts";
 import * as Device from "expo-device";
 import { Platform } from "react-native";
-import { currentInterfaceTranslator } from "../localization/currentInterfaceTranslator";
 
 export function authClientMetadata(appVersion?: string): AuthClientPresentationMetadata {
   const osMajorVersion = Number.parseInt(Device.osVersion?.split(".")[0] ?? "", 10);
   const deviceModel = Device.modelName?.trim();
 
   return {
-    label: currentInterfaceTranslator().message("mobile.ui.t3CodeMobile"),
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- product name
+    label: "T3 Code Mobile",
     deviceType:
       Device.deviceType === Device.DeviceType.TABLET
         ? "tablet"

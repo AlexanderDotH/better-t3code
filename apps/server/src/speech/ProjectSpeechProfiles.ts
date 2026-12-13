@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
@@ -238,6 +239,8 @@ export const make = Effect.gen(function* () {
   const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
   const workspaceScanner = yield* ProjectSpeechWorkspaceScanner;
   const vocabulary = yield* Effect.serviceOption(ProjectSpeechVocabulary);
+  const scope = yield* Scope.Scope;
+  const refreshing = new Set<ProjectId>();
 
   const resolveProject = Effect.fn("ProjectSpeechProfiles.resolveProject")(function* (
     projectId: ProjectId,
@@ -396,12 +399,19 @@ export const make = Effect.gen(function* () {
         profile.workspaceRoot !== project.workspaceRoot || profile.projectTitle !== project.title;
       if (workspaceChanged && profile.source === "basic" && profile.warning === null)
         return toSpeechContext(yield* createBasic(projectId));
+      if (workspaceChanged) return toSpeechContext(yield* index(projectId));
+      // Indexing a large workspace takes seconds; dictation starts on the stale profile instead.
       if (
-        workspaceChanged ||
-        ((profile.source === "indexed" || profile.warning !== null) &&
-          now - Date.parse(profile.updatedAt) >= PROJECT_SPEECH_PROFILE_REFRESH_INTERVAL_MS)
+        (profile.source === "indexed" || profile.warning !== null) &&
+        now - Date.parse(profile.updatedAt) >= PROJECT_SPEECH_PROFILE_REFRESH_INTERVAL_MS &&
+        !refreshing.has(projectId)
       ) {
-        return toSpeechContext(yield* index(projectId));
+        refreshing.add(projectId);
+        yield* index(projectId).pipe(
+          Effect.ignore,
+          Effect.ensuring(Effect.sync(() => refreshing.delete(projectId))),
+          Effect.forkIn(scope),
+        );
       }
       return toSpeechContext(profile);
     }

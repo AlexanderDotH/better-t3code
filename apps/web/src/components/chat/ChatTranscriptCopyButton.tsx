@@ -71,7 +71,7 @@ export const ChatTranscriptCopyButton = memo(function ChatTranscriptCopyButton({
           return result.value;
         },
         writeText: async (content) => {
-          await writeTextToClipboard(content, "thread transcript");
+          await writeTextToClipboard(content);
         },
       });
 

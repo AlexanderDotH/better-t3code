@@ -1,6 +1,6 @@
 import { MessageId, SubagentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   findMessageJumpEntry,
   mergeReplyFeed,

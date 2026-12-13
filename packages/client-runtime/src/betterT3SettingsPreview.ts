@@ -9,7 +9,7 @@ import type {
 
 import { resolveChatContentPreviewWidthPercent } from "./chatContentWidth.ts";
 
-export const BETTER_T3_EXAMPLE_FEATURE_IDS = [
+const BETTER_T3_EXAMPLE_FEATURE_IDS = [
   "agent.contextCompaction",
   "agent.nativeSubagentDisplay",
   "chat.hideComposerDivider",
@@ -52,7 +52,6 @@ export function keyedPreviewCharacters(text: string) {
 
 export interface BetterT3AgentPreviewModel {
   readonly animationKey: string;
-  readonly deepThinking: boolean;
   readonly generalSubagents: boolean;
   readonly planMode: boolean;
   readonly projectCoordination: boolean;
@@ -125,7 +124,6 @@ export function buildBetterT3SettingsPreviewModel(input: {
         : 60;
   const agent = {
     planMode: effectiveFeatureEnabled(input.features, "agent.planMode"),
-    deepThinking: effectiveFeatureEnabled(input.features, "agent.deepThinking"),
     promptImprovement: effectiveFeatureEnabled(input.features, "agent.promptImprovement"),
     reasoningVisibility,
     reasoningWorkingOverlay,

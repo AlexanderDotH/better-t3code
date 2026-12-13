@@ -1,22 +1,29 @@
-import { managedRuntimeModeDenial, type ManagedPolicySummary } from "@t3tools/contracts";
 import { selectableProviderOptionChoices as selectableChoices } from "@t3tools/client-runtime/model-traits";
 export { selectableProviderOptionChoices as selectableChoices } from "@t3tools/client-runtime/model-traits";
+import {
+  managedRuntimeModeDenial,
+  providerRuntimeModeLimitMessage,
+} from "@t3tools/client-runtime/contract-labels";
 import {
   CODEX_REASONING_EFFORT_OPTION_ID,
   T3_AUTO_REASONING_OPTION_ID,
   type ModelSelection,
   type ProviderDriverKind,
   type ProviderOptionDescriptor,
+  type ManagedPolicySummary,
+  type ProviderRuntimeModeLimit,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { msg } from "gt-react-native";
 import {
   enableAutoReasoning,
   isAutoReasoningEnabled,
   selectManualReasoningEffort,
 } from "@t3tools/shared/model";
-
 import { applyProviderOptionSelection } from "../../lib/providerOptions";
 import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 
 export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
   readonly mode: RuntimeMode;
@@ -25,39 +32,23 @@ export const RUNTIME_MODE_CHOICES: ReadonlyArray<{
 }> = [
   {
     mode: "approval-required",
-    get label() {
-      return currentInterfaceTranslator().message("chat.composer.access.supervised");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("chat.composer.access.supervisedDescription");
-    },
+    label: msg("Supervised"),
+    description: msg("Ask before commands and file changes."),
   },
   {
     mode: "auto-accept-edits",
-    get label() {
-      return currentInterfaceTranslator().message("chat.composer.access.autoAccept");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("chat.composer.access.autoAcceptDescription");
-    },
+    label: msg("Auto-accept edits"),
+    description: msg("Auto-approve edits, ask before other actions."),
   },
   {
     mode: "auto",
-    get label() {
-      return currentInterfaceTranslator().message("chat.composer.access.auto");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("chat.composer.access.autoDescription");
-    },
+    label: msg("Auto"),
+    description: msg("Supported providers approve routine actions; others still ask."),
   },
   {
     mode: "full-access",
-    get label() {
-      return currentInterfaceTranslator().message("settings.betterT3.value.full");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("chat.composer.access.fullDescription");
-    },
+    label: msg("Full access"),
+    description: msg("Allow commands and edits without prompts."),
   },
 ];
 
@@ -123,7 +114,7 @@ export function applyThreadOptionChoice(input: {
 }
 
 export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
-  /** Set when a target environment's managed policy caps runtime modes below this one. */
+  /** Set when a managed policy caps modes below this one, or the provider cannot run it here. */
   readonly disabledReason?: string;
 };
 
@@ -134,12 +125,47 @@ export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
 export function withManagedRuntimeModeLimits(
   choices: ReadonlyArray<RuntimeModeChoice>,
   policies: ReadonlyArray<ManagedPolicySummary | undefined>,
+  resolve: MessageResolver = m,
 ): ReadonlyArray<RuntimeModeChoice> {
   return choices.map((choice) => {
     const reason = policies
-      .map((policy) => managedRuntimeModeDenial(policy, choice.mode))
+      .map((policy) => managedRuntimeModeDenial(policy, choice.mode, resolve))
       .find((denial) => denial !== undefined);
     return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/**
+ * Marks modes the provider cannot run in the thread's folder. They stay listed, and a thread
+ * already in one keeps it, with the reason in place of the description.
+ */
+export function withProviderRuntimeModeLimits(
+  choices: ReadonlyArray<RuntimeModeChoice>,
+  limits: ReadonlyArray<ProviderRuntimeModeLimit> | undefined,
+  resolve: MessageResolver = m,
+): ReadonlyArray<RuntimeModeChoice> {
+  if (limits === undefined || limits.length === 0) return choices;
+  return choices.map((choice) => {
+    if (choice.disabledReason !== undefined) return choice;
+    const reason = providerRuntimeModeLimitMessage(limits, choice.mode, resolve);
+    return reason === undefined ? choice : { ...choice, disabledReason: reason };
+  });
+}
+
+/**
+ * The modes a staged model offers that the applied model also takes. Runtime applies at once, to
+ * the applied model, so a choice made before the pick is cancelled must still suit it.
+ */
+export function runtimeModeChoicesForBoth(
+  staged: ReadonlyArray<RuntimeModeChoice>,
+  applied: ReadonlyArray<RuntimeModeChoice>,
+): ReadonlyArray<RuntimeModeChoice> {
+  return staged.flatMap((choice) => {
+    const appliedChoice = applied.find((entry) => entry.mode === choice.mode);
+    if (!appliedChoice) return [];
+    return choice.disabledReason === undefined && appliedChoice.disabledReason !== undefined
+      ? [{ ...choice, disabledReason: appliedChoice.disabledReason }]
+      : [choice];
   });
 }
 

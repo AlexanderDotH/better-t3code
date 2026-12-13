@@ -3,9 +3,9 @@ import { defineLocalizedInterfaceCatalog } from "./interfaceLanguageCatalog.type
 export const onePasswordVaultInterfaceCatalog = defineLocalizedInterfaceCatalog({
   "onePasswordVault.title": ["1Password", "1Password", "1Password"],
   "onePasswordVault.description": [
-    "Load all 1Password items once when the server starts, search them here, and let agents use them without the values entering chat.",
-    "Alle 1Password-Objekte einmal beim Serverstart laden, hier durchsuchen und Agenten nutzen lassen, ohne dass Werte im Chat landen.",
-    "Chargez tous les éléments 1Password une fois au démarrage du serveur, recherchez-les ici et laissez les agents les utiliser sans que les valeurs n’apparaissent dans le chat.",
+    "Load the list of 1Password items when the server starts, search it here, and let agents use items without the values entering chat.",
+    "Beim Serverstart die Liste der 1Password-Objekte laden, hier durchsuchen und Agenten Objekte nutzen lassen, ohne dass Werte im Chat landen.",
+    "Chargez la liste des éléments 1Password au démarrage du serveur, recherchez-y ici et laissez les agents utiliser des éléments sans que les valeurs n’apparaissent dans le chat.",
   ],
   "onePasswordVault.unavailable": [
     "This environment's server does not support the 1Password integration yet.",
@@ -19,9 +19,9 @@ export const onePasswordVaultInterfaceCatalog = defineLocalizedInterfaceCatalog(
   ],
   "onePasswordVault.enable.label": ["Use 1Password", "1Password verwenden", "Utiliser 1Password"],
   "onePasswordVault.enable.description": [
-    "Reads every item once at server start with the 1Password CLI (op). Values stay encrypted in memory and are gone after a restart.",
-    "Liest beim Serverstart einmal alle Objekte mit der 1Password-CLI (op). Die Werte bleiben verschlüsselt im Arbeitsspeicher und sind nach einem Neustart weg.",
-    "Lit tous les éléments une fois au démarrage du serveur avec la CLI 1Password (op). Les valeurs restent chiffrées en mémoire et disparaissent au redémarrage.",
+    "Lists the items at server start with the 1Password CLI (op), without their values. An item's values are read when you open it or an agent uses it, then stay encrypted in memory until a reload or restart.",
+    "Listet beim Serverstart die Objekte mit der 1Password-CLI (op), ohne ihre Werte. Die Werte eines Objekts werden gelesen, wenn du es öffnest oder ein Agent es nutzt, und bleiben dann verschlüsselt im Arbeitsspeicher bis zum Neuladen oder Neustart.",
+    "Liste les éléments au démarrage du serveur avec la CLI 1Password (op), sans leurs valeurs. Les valeurs d’un élément sont lues quand vous l’ouvrez ou qu’un agent l’utilise, puis restent chiffrées en mémoire jusqu’au rechargement ou au redémarrage.",
   ],
   "onePasswordVault.account.label": ["Account", "Account", "Compte"],
   "onePasswordVault.account.description": [
@@ -141,6 +141,16 @@ export const onePasswordVaultInterfaceCatalog = defineLocalizedInterfaceCatalog(
   ],
   "onePasswordVault.item.otp": ["2FA", "2FA", "2FA"],
   "onePasswordVault.item.noUsername": ["No username", "Kein Benutzername", "Aucun identifiant"],
+  "onePasswordVault.item.readFailed": [
+    "Could not read this item from 1Password.",
+    "Dieses Objekt ließ sich nicht aus 1Password lesen.",
+    "Impossible de lire cet élément depuis 1Password.",
+  ],
+  "onePasswordVault.action.readItem": [
+    "Read password and one-time code from 1Password",
+    "Passwort und Einmalcode aus 1Password lesen",
+    "Lire le mot de passe et le code à usage unique depuis 1Password",
+  ],
   "onePasswordVault.action.copyUsername": [
     "Copy username",
     "Benutzername kopieren",

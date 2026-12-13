@@ -16,14 +16,14 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 
 import { ServerConfig } from "../config.ts";
-import { extractKnowledgeGraphManifestDependencies } from "../knowledge-graph/extraction/KnowledgeGraphManifestAnalysis.ts";
-import { isEligibleKnowledgeGraphFile } from "../knowledge-graph/extraction/KnowledgeGraphPathPolicy.ts";
+import { extractManifestDependencies } from "../projectKnowledge/source/ManifestAnalysis.ts";
+import { isEligibleSourceFile } from "../projectKnowledge/source/SourcePathPolicy.ts";
 import {
-  extractKnowledgeGraphImports,
-  extractKnowledgeGraphSymbols,
-  knowledgeGraphDependencyNameFromSpecifier,
-  knowledgeGraphLanguageForPath,
-} from "../knowledge-graph/extraction/KnowledgeGraphSourceAnalysis.ts";
+  extractSourceImports,
+  extractSourceSymbols,
+  dependencyNameFromSpecifier,
+  languageForPath,
+} from "../projectKnowledge/source/SourceAnalysis.ts";
 import { isIgnoredProjectSpeechPath } from "./ProjectSpeechPathPolicy.ts";
 import { ProjectSpeechWorkspaceScanner } from "./ProjectSpeechWorkspaceScanner.ts";
 
@@ -176,8 +176,8 @@ export function extractSpeechVocabularyFile(input: {
   ];
   const lines = input.content.split(/\r?\n/u);
   const source = { ...input, path: input.path.replace(/\.[cm](js|ts)$/u, ".$1") };
-  const symbols = [...extractKnowledgeGraphSymbols(source)];
-  const language = knowledgeGraphLanguageForPath(source.path);
+  const symbols = [...extractSourceSymbols(source)];
+  const language = languageForPath(source.path);
   for (const [index, line] of lines.entries()) {
     if (language === undefined || symbols.length >= MAX_SYMBOLS_PER_FILE) break;
     const name =
@@ -200,12 +200,12 @@ export function extractSpeechVocabularyFile(input: {
     });
   }
   const libraries = new Map<string, number | undefined>();
-  for (const dependency of extractKnowledgeGraphManifestDependencies(input)) {
+  for (const dependency of extractManifestDependencies(input)) {
     if (isUsableName(dependency)) libraries.set(dependency, undefined);
   }
-  for (const imported of extractKnowledgeGraphImports(input)) {
+  for (const imported of extractSourceImports(input)) {
     if (/^[./#]/u.test(imported.specifier) || imported.specifier.includes("://")) continue;
-    const name = knowledgeGraphDependencyNameFromSpecifier(imported.specifier);
+    const name = dependencyNameFromSpecifier(imported.specifier);
     if (isUsableName(name) && !libraries.has(name)) libraries.set(name, imported.line);
   }
   for (const [name, line] of libraries) {
@@ -332,6 +332,12 @@ export function selectSpeechVocabularyContext(
   };
 }
 
+// AssemblyAI already knows single dictionary-style words ("Entry", "start"); boosting them wastes
+// the 100-term budget and its docs warn they cause overcorrections. Libraries and files stay.
+function isPlainWordSymbol(entry: SpeechVocabularyEntry): boolean {
+  return entry.kind !== "library" && entry.kind !== "file" && /^[A-Za-z][a-z]*$/u.test(entry.name);
+}
+
 export function speechVocabularyKeyterms(
   entries: readonly SpeechVocabularyEntry[],
   preferredTerms: readonly string[] = [],
@@ -342,7 +348,8 @@ export function speechVocabularyKeyterms(
     if (
       entry.name.length > MAX_STREAMING_KEYTERM_CHARS ||
       !isUsableName(entry.name) ||
-      COMMON_CODE_TERMS.has(entry.name.toLowerCase())
+      COMMON_CODE_TERMS.has(entry.name.toLowerCase()) ||
+      isPlainWordSymbol(entry)
     )
       continue;
     const key = entry.name.toLowerCase();
@@ -404,7 +411,7 @@ async function readVocabularyFile(
     name: NodePath.posix.basename(relativePath),
     path: relativePath,
   };
-  if (!isEligibleKnowledgeGraphFile(relativePath) || stat.size > BigInt(MAX_SOURCE_FILE_BYTES)) {
+  if (!isEligibleSourceFile(relativePath) || stat.size > BigInt(MAX_SOURCE_FILE_BYTES)) {
     return {
       path: relativePath,
       fingerprint: currentFingerprint,
@@ -638,9 +645,11 @@ export const make = Effect.gen(function* () {
     const fileEntryLimit = Math.floor(MAX_INDEX_ENTRIES / Math.max(1, paths.length));
     for (const [index, relativePath] of paths.entries()) {
       const entryLimit = fileEntryLimit + (index < MAX_INDEX_ENTRIES % paths.length ? 1 : 0);
-      const file = yield* Effect.tryPromise(() =>
-        readVocabularyFile(canonicalRoot, relativePath, previous.get(relativePath), entryLimit),
-      ).pipe(Effect.orElseSucceed(() => null));
+      const file = yield* Effect.tryPromise({
+        try: () =>
+          readVocabularyFile(canonicalRoot, relativePath, previous.get(relativePath), entryLimit),
+        catch: (cause) => new ProjectSpeechVocabularyError({ cause }),
+      }).pipe(Effect.orElseSucceed(() => null));
       if (file === null) {
         truncated = true;
         continue;
@@ -654,9 +663,10 @@ export const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ProjectSpeechVocabularyError({ cause })),
     );
     if (Buffer.byteLength(serialized) <= MAX_CACHE_BYTES) {
-      yield* Effect.tryPromise(() => writePrivateJson(cachePath(root), serialized)).pipe(
-        Effect.ignore,
-      );
+      yield* Effect.tryPromise({
+        try: () => writePrivateJson(cachePath(root), serialized),
+        catch: (cause) => new ProjectSpeechVocabularyError({ cause }),
+      }).pipe(Effect.ignore);
     }
     return state.snapshot;
   });

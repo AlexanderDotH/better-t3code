@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -8,6 +9,8 @@ import { useRef, useState } from "react";
 import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { ManagementFormError } from "./mcp-form";
+
+const isManagementFormError = Schema.is(ManagementFormError);
 
 export function useManagementCommand<A, E, W>(command: AtomCommand<W, A, E>) {
   const run = useAtomCommand(command, { reportFailure: false });
@@ -32,9 +35,9 @@ export function useManagementTask() {
     await (async () => {
       await action();
     })()
-      .catch((failure) => {
+      .catch((failure: unknown) => {
         setError(
-          failure instanceof ManagementFormError
+          isManagementFormError(failure)
             ? translator.message(failure.messageKey)
             : failure instanceof Error
               ? failure.message

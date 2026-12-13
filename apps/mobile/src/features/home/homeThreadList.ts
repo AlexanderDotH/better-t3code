@@ -1,24 +1,15 @@
-import {
-  buildProjectGroups,
-  getProjectOrderKey,
-} from "@t3tools/client-runtime/state/project-grouping";
+import * as HomeProjectScopes from "@t3tools/client-runtime/state/home-project-scopes";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import {
-  getThreadSortTimestamp,
-  toSortableTimestamp,
-} from "@t3tools/client-runtime/state/thread-sort";
+import { getProjectOrderKey } from "@t3tools/client-runtime/state/project-grouping";
 import type {
   EnvironmentId,
   ScopedProjectRef,
   SidebarProjectGroupingMode,
   SidebarProjectSortOrder,
 } from "@t3tools/contracts";
-import * as Arr from "effect/Array";
-import * as Order from "effect/Order";
-
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import {
@@ -27,84 +18,51 @@ import {
   type ThreadListV2ListItem,
 } from "../threads/threadListV2";
 
+import { m, type MessageResolver } from "../../i18n/messages";
+
+export {
+  findHomeProjectScope,
+  homeProjectIconFallbacksByKey,
+  resolveHomeProjectFilterScope,
+  type HomeProjectScope,
+} from "@t3tools/client-runtime/state/home-project-scopes";
+
+export function buildHomeProjectScopes(
+  input: {
+    readonly projects: ReadonlyArray<EnvironmentProject>;
+    readonly environmentId: EnvironmentId | null;
+    readonly projectGroupingMode: SidebarProjectGroupingMode;
+    readonly projectGroupingOverrides?: Readonly<Record<string, SidebarProjectGroupingMode>>;
+  },
+  resolve: MessageResolver = m,
+): ReadonlyArray<HomeProjectScopes.HomeProjectScope> {
+  return HomeProjectScopes.buildHomeProjectScopes(input, resolve);
+}
+
 export type HomeProjectSortOrder = SidebarProjectSortOrder;
+type HomeProjectScope = HomeProjectScopes.HomeProjectScope;
 
-export interface HomeProjectScope {
-  readonly key: string;
-  readonly title: string;
-  readonly representative: EnvironmentProject;
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly projectRefs: ReadonlyArray<ScopedProjectRef>;
-  readonly pinned: boolean;
-  readonly archived: boolean;
-}
-
-function getProjectSortTimestamp(
-  project: EnvironmentProject,
-  sortOrder: HomeProjectSortOrder,
-): number {
-  return sortOrder === "created_at"
-    ? (toSortableTimestamp(project.createdAt) ?? Number.NEGATIVE_INFINITY)
-    : (toSortableTimestamp(project.updatedAt) ??
-        toSortableTimestamp(project.createdAt) ??
-        Number.NEGATIVE_INFINITY);
-}
-
-export function buildHomeProjectScopes(input: {
-  readonly projects: ReadonlyArray<EnvironmentProject>;
-  readonly environmentId: EnvironmentId | null;
-  readonly projectGroupingMode: SidebarProjectGroupingMode;
-  readonly projectGroupingOverrides?: Record<string, SidebarProjectGroupingMode>;
-}): ReadonlyArray<HomeProjectScope> {
-  const projects = input.projects.filter(
-    (project) => input.environmentId === null || project.environmentId === input.environmentId,
-  );
-  return buildProjectGroups({
-    projects,
-    groupScratchProjects: true,
-    settings: {
-      sidebarProjectGroupingMode: input.projectGroupingMode,
-      sidebarProjectGroupingOverrides: input.projectGroupingOverrides ?? {},
-    },
-  }).map((group) => {
-    return {
-      key: group.key,
-      title: group.label,
-      representative: group.representative,
-      projects: group.members.map((member) => member.project),
-      projectRefs: group.memberProjectRefs,
-      pinned: group.pinned,
-      archived: group.archived,
+export type ClassicProjectListItem =
+  | { readonly type: "v2-project-header"; readonly key: string; readonly scopeKey: string }
+  | {
+      readonly type: "v2-project-settled";
+      readonly key: string;
+      readonly scopeKey: string;
+      readonly count: number;
+      readonly open: boolean;
     };
-  });
-}
-
-export function findHomeProjectScope(
-  scopes: ReadonlyArray<HomeProjectScope>,
-  key: string | null,
-): HomeProjectScope | null {
-  if (key === null) {
-    return null;
-  }
-  return (
-    scopes.find((scope) => scope.key === key) ??
-    scopes.find((scope) =>
-      scope.projectRefs.some(
-        (projectRef) => scopedProjectKey(projectRef.environmentId, projectRef.projectId) === key,
-      ),
-    ) ??
-    null
-  );
-}
+export type HomeProjectListItem = ThreadListV2ListItem | ClassicProjectListItem;
 
 export function resolveHomeProjectFilter(
   scopes: ReadonlyArray<HomeProjectScope>,
   keys: ReadonlyArray<string>,
+  resolveLegacyScope?: (key: string) => HomeProjectScope | null,
 ) {
   const selectedScopes = [
     ...new Map(
       keys.flatMap((key) => {
-        const scope = findHomeProjectScope(scopes, key);
+        const scope =
+          HomeProjectScopes.findHomeProjectScope(scopes, key) ?? resolveLegacyScope?.(key);
         return scope ? [[scope.key, scope] as const] : [];
       }),
     ).values(),
@@ -157,7 +115,7 @@ export function sortHomeProjectScopes(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly projectSortOrder: HomeProjectSortOrder;
-  readonly projectOrder?: ReadonlyArray<string>;
+  readonly projectOrder?: ReadonlyArray<string> | undefined;
 }): ReadonlyArray<HomeProjectScope> {
   if (input.projectSortOrder === "manual") {
     const order = new Map(input.projectOrder?.map((key, index) => [key, index]));
@@ -175,61 +133,10 @@ export function sortHomeProjectScopes(input: {
       return firstRank === secondRank ? 0 : firstRank < secondRank ? -1 : 1;
     });
   }
-  const scopeKeyByProjectRef = new Map(
-    input.scopes.flatMap((scope) =>
-      scope.projectRefs.map(
-        (projectRef) =>
-          [scopedProjectKey(projectRef.environmentId, projectRef.projectId), scope.key] as const,
-      ),
-    ),
-  );
-  const latestActivityByScope = new Map<string, number>();
-  const recordActivity = (scopeKey: string | undefined, timestamp: number) => {
-    if (!scopeKey || !Number.isFinite(timestamp)) return;
-    latestActivityByScope.set(
-      scopeKey,
-      Math.max(latestActivityByScope.get(scopeKey) ?? Number.NEGATIVE_INFINITY, timestamp),
-    );
-  };
-
-  for (const thread of input.threads) {
-    if (thread.archivedAt !== null) continue;
-    recordActivity(
-      scopeKeyByProjectRef.get(scopedProjectKey(thread.environmentId, thread.projectId)),
-      getThreadSortTimestamp(
-        thread,
-        input.projectSortOrder === "created_at" ? "created_at" : "updated_at",
-      ),
-    );
-  }
-  for (const pendingTask of input.pendingTasks) {
-    recordActivity(
-      scopeKeyByProjectRef.get(scopedProjectKey(pendingTask.environmentId, pendingTask.projectId)),
-      Date.parse(pendingTask.createdAt),
-    );
-  }
-
-  return Arr.sort(
-    input.scopes,
-    Order.mapInput(
-      Order.Struct({
-        timestamp: Order.flip(Order.Number),
-        title: Order.String,
-        key: Order.String,
-      }),
-      (scope: HomeProjectScope) => ({
-        timestamp:
-          latestActivityByScope.get(scope.key) ??
-          Math.max(
-            ...scope.projects.map((project) =>
-              getProjectSortTimestamp(project, input.projectSortOrder),
-            ),
-          ),
-        title: scope.title,
-        key: scope.key,
-      }),
-    ),
-  );
+  return HomeProjectScopes.sortHomeProjectScopes({
+    ...input,
+    projectSortOrder: input.projectSortOrder,
+  });
 }
 
 export interface GroupedThreadListGroup {
@@ -268,7 +175,7 @@ export function buildGroupedThreadListItems(input: {
   readonly selectedThreadKey: string | null;
   readonly selectedProjectKeys?: ReadonlyArray<string>;
   readonly projectSortOrder?: HomeProjectSortOrder;
-  readonly projectOrder?: ReadonlyArray<string>;
+  readonly projectOrder?: ReadonlyArray<string> | undefined;
 }) {
   const rows = input.rows.filter((row) => row.type === "v2-thread" || row.type === "v2-pending");
   const isPinned = (row: ThreadListV2ListItem) => row.type === "v2-thread" && row.item.pinned;
@@ -281,7 +188,7 @@ export function buildGroupedThreadListItems(input: {
   const below = input.boring ? rows.filter(isSnoozed) : [];
   const groupable = input.boring ? rows.filter((row) => !isSnoozed(row)) : rows;
   const groups = new Map<string, GroupedThreadListGroup>();
-  const items: ThreadListV2ListItem[] = [];
+  const items: HomeProjectListItem[] = [];
   const included = new Set(below.map((row) => row.key));
   const orderedScopes = sortHomeProjectScopes({
     scopes: input.scopes,
@@ -357,7 +264,7 @@ export function buildGroupedThreadListItems(input: {
         !input.searching &&
         (scope.pinned || input.selectedProjectKeys?.includes(scope.key))
       ) {
-        const header: ThreadListV2ListItem = {
+        const header: ClassicProjectListItem = {
           type: "v2-project-header",
           key: `v2-project-header:${scope.key}`,
           scopeKey: scope.key,
@@ -368,7 +275,7 @@ export function buildGroupedThreadListItems(input: {
       continue;
     }
     const open = input.openSettledGroups?.includes(scope.key) === true;
-    const toggle: ThreadListV2ListItem = {
+    const toggle: ClassicProjectListItem = {
       type: "v2-project-settled",
       key: `v2-project-settled:${scope.key}`,
       scopeKey: scope.key,

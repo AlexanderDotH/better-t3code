@@ -34,7 +34,13 @@ vi.mock("react-native", () => ({ Alert: { alert: fixture.alert } }));
 vi.mock("../localization/useMobileInterfaceTranslator", () => ({
   useMobileInterfaceTranslator: () => ({ message: (key: string) => key }),
 }));
-vi.mock("../lib/attachmentUpload", () => ({ prepareTurnAttachments: fixture.prepare }));
+vi.mock("../lib/attachmentUpload", async () => {
+  const Effect = await import("effect/Effect");
+  return {
+    prepareTurnAttachments: (...args: unknown[]) => Effect.promise(() => fixture.prepare(...args)),
+  };
+});
+vi.mock("./composer-attachment-uploads", () => ({ uploadComposerAttachmentShared: vi.fn() }));
 vi.mock("../lib/uuid", () => ({ uuidv4: () => "new-topic" }));
 vi.mock("../lib/commandMetadata", () => ({
   makeQueuedMessageMetadata: () => ({

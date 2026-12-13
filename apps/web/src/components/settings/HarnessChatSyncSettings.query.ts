@@ -1,3 +1,4 @@
+import { msg, useMessages } from "gt-react";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, HarnessChatSyncListInput } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -14,6 +15,7 @@ export function useHarnessChatPages(
   input: Omit<HarnessChatSyncListInput, "cursor">,
   enabled: boolean,
 ) {
+  const messages = useMessages();
   const registry = useContext(RegistryContext);
   const key = JSON.stringify([
     environmentId,
@@ -55,7 +57,7 @@ export function useHarnessChatPages(
         ? null
         : error instanceof Error
           ? error.message
-          : "Could not load harness chats.",
+          : messages(msg("Could not load harness chats.")),
     isPending,
     hasNextPage: nextCursor !== null && nextCursor !== undefined,
     loadNext: () => {

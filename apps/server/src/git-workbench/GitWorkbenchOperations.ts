@@ -1,13 +1,13 @@
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import {
   GitCommandError,
   type GitWorkbenchOperationAction as ContractGitWorkbenchOperationAction,
-  type GitWorkbenchOperationKind,
+  GitWorkbenchOperationKind,
   type GitWorkbenchOperationResult as ContractGitWorkbenchOperationResult,
   type GitWorkbenchOperationState as ContractGitWorkbenchOperationState,
   type GitWorkbenchRunOperationInput as ContractGitWorkbenchRunOperationInput,
@@ -22,9 +22,9 @@ import {
   validateGitRebasePlan,
   validateGitRebasePlanTopology,
   type GitRebaseGraphCommit,
-  type GitRebasePlanIssue,
 } from "./GitRebasePlan.ts";
-import { GitWorkbenchUndoError, GitWorkbenchUndoService } from "./GitWorkbenchUndoService.ts";
+import type { GitWorkbenchUndoError } from "./GitWorkbenchUndoError.ts";
+import { GitWorkbenchUndoService } from "./GitWorkbenchUndoService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 export interface GitWorkbenchOperationState {
@@ -73,32 +73,40 @@ export class GitWorkbenchOperationStateReader extends Context.Service<
   }
 >()("t3/git-workbench/GitWorkbenchOperations/GitWorkbenchOperationStateReader") {}
 
-export class GitWorkbenchOperationConflict extends Data.TaggedError(
+export class GitWorkbenchOperationConflict extends Schema.TaggedError<GitWorkbenchOperationConflict>()(
   "GitWorkbenchOperationConflict",
-)<{
-  readonly reason: "active_operation" | "stale_state";
-  readonly cwd: string;
-  readonly expectedStateToken: string;
-  readonly actualStateToken: string;
-  readonly activeOperation: GitWorkbenchOperationKind;
-}> {}
+  {
+    reason: Schema.Literals(["active_operation", "stale_state"]),
+    cwd: Schema.String,
+    expectedStateToken: Schema.String,
+    actualStateToken: Schema.String,
+    activeOperation: GitWorkbenchOperationKind,
+  },
+) {}
 
-class GitWorkbenchOperationInputError extends Data.TaggedError("GitWorkbenchOperationInputError")<{
-  readonly detail: string;
-}> {}
+class GitWorkbenchOperationInputError extends Schema.TaggedError<GitWorkbenchOperationInputError>()(
+  "GitWorkbenchOperationInputError",
+  { detail: Schema.String },
+) {}
 
-class GitWorkbenchRebasePlanError extends Data.TaggedError("GitWorkbenchRebasePlanError")<{
-  readonly issues: readonly GitRebasePlanIssue[];
-}> {}
+class GitWorkbenchRebasePlanError extends Schema.TaggedError<GitWorkbenchRebasePlanError>()(
+  "GitWorkbenchRebasePlanError",
+  {
+    issues: Schema.Array(
+      Schema.Struct({ index: Schema.Number, code: Schema.String, detail: Schema.String }),
+    ),
+  },
+) {}
 
-export class GitWorkbenchOperationCommandError extends Data.TaggedError(
+export class GitWorkbenchOperationCommandError extends Schema.TaggedError<GitWorkbenchOperationCommandError>()(
   "GitWorkbenchOperationCommandError",
-)<{
-  readonly operation: string;
-  readonly cwd: string;
-  readonly exitCode: number;
-  readonly detail: string;
-}> {}
+  {
+    operation: Schema.String,
+    cwd: Schema.String,
+    exitCode: Schema.Number,
+    detail: Schema.String,
+  },
+) {}
 
 export type GitWorkbenchOperationsError =
   | GitCommandError

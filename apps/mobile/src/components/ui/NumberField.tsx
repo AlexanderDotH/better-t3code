@@ -14,15 +14,15 @@ import {
   tag,
   tint,
 } from "@expo/ui/swift-ui/modifiers";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
 
 import { NativeThemeHost } from "./NativeThemeHost";
 import { useControlTheme } from "./useControlTheme";
 import type { NumberFieldProps } from "./NumberField.types";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function NumberField(props: NumberFieldProps) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const { colors, fontSize } = useControlTheme();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(props.value);
@@ -78,7 +78,7 @@ export function NumberField(props: NumberFieldProps) {
             </Picker>
             <HStack>
               <Button
-                label={translator.message("mobile.settings.projects.settings.cancel")}
+                label={gt`Cancel`}
                 systemImage="xmark"
                 onPress={() => setOpen(false)}
                 modifiers={[
@@ -90,7 +90,7 @@ export function NumberField(props: NumberFieldProps) {
               />
               <Spacer />
               <Button
-                label={translator.message("mobile.agentActivity.done")}
+                label={gt`Done`}
                 systemImage="checkmark"
                 onPress={() => {
                   setOpen(false);

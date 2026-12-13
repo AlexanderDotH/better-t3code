@@ -26,12 +26,13 @@ export const makeNativeHarnessHistoryFiles = Effect.fn("makeNativeHarnessHistory
   return {
     read: (sessionId: string) => {
       const target = filePath(sessionId);
-      return fileSystem.exists(target).pipe(
-        Effect.flatMap((exists) =>
-          // @effect-diagnostics-next-line effectSucceedWithVoid:off - Optional protocol results distinguish undefined from void.
-          exists ? fileSystem.readFileString(target) : Effect.succeed(undefined),
-        ),
-      );
+      return fileSystem
+        .exists(target)
+        .pipe(
+          Effect.flatMap((exists) =>
+            exists ? fileSystem.readFileString(target) : Effect.undefined,
+          ),
+        );
     },
     write: (sessionId: string, contents: string) =>
       writeFileStringAtomically({ filePath: filePath(sessionId), contents }).pipe(

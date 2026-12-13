@@ -1,6 +1,6 @@
 import { defineLocalizedInterfaceCatalog } from "./interfaceLanguageCatalog.types.ts";
 
-/** Mobile-only copy lives here. Shared settings and Knowledge Graph copy stay in their domain catalogs. */
+/** Mobile-only copy lives here. Shared settings copy stays in its domain catalogs. */
 export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
   "mobile.navigation.chats": ["Chats", "Chats", "Discussions"],
   "mobile.navigation.pulls": ["Pulls", "PRs", "PR"],
@@ -439,21 +439,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Unavailable",
     "Nicht verfügbar",
     "Indisponible",
-  ],
-  "mobile.settings.projects.settings.graphRequiresUpdate": [
-    "Requires an updated server",
-    "Erfordert einen aktualisierten Server",
-    "Nécessite un serveur mis à jour",
-  ],
-  "mobile.settings.projects.settings.graphExplore": [
-    "Explore graph",
-    "Graph erkunden",
-    "Explorer le graphe",
-  ],
-  "mobile.settings.projects.settings.graphEnable": [
-    "Enable in Better T3 settings",
-    "In den Better-T3-Einstellungen aktivieren",
-    "Activer dans les réglages Better T3",
   ],
   "mobile.settings.projects.settings.empty": [
     "No projects are available in this environment.",
@@ -3283,7 +3268,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
   ],
   "mobile.ui.aiHelpers": ["AI helpers", "KI-Helfer", "Assistants IA"],
   "mobile.ui.accept": ["Accept", "Akzeptieren", "Accepter"],
-  "mobile.ui.accountCredits": ["Account credits", "Kontoguthaben", "Crédits du compte"],
   "mobile.ui.acrossEnvironments": [
     "Across environments",
     "Über Umgebungen hinweg",
@@ -3512,11 +3496,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Verfügbar nach der ersten Nachricht",
     "Disponible après le premier message",
   ],
-  "mobile.ui.availableResets": [
-    "Available resets",
-    "Verfügbare Resets",
-    "Réinitialisations disponibles",
-  ],
   "mobile.ui.awaitingReview": ["Awaiting review", "Wartet auf Review", "En attente de revue"],
   "mobile.ui.back15Seconds": ["Back 15 seconds", "15 Sekunden zurück", "Reculer de 15 secondes"],
   "mobile.ui.backToDocument": ["Back to document", "Zurück zum Dokument", "Retour au document"],
@@ -3524,11 +3503,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Background setup",
     "Einrichtung im Hintergrund",
     "Configuration en arrière-plan",
-  ],
-  "mobile.ui.balanceForExtraUsage": [
-    "Balance for extra usage",
-    "Guthaben für Mehrnutzung",
-    "Solde pour l’utilisation supplémentaire",
   ],
   "mobile.ui.betaLinkedEnvironments": [
     "Beta: Linked environments",
@@ -3587,7 +3561,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Annuler la configuration du worktree",
   ],
   "mobile.ui.changeAccount": ["Change account", "Konto wechseln", "Changer de compte"],
-  "mobile.ui.chatgptCredits": ["ChatGPT credits", "ChatGPT-Guthaben", "Crédits ChatGPT"],
   "mobile.ui.chatgptSharedUsage": [
     "ChatGPT shared usage",
     "Geteilte ChatGPT-Nutzung",
@@ -4353,16 +4326,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Créé sans premier commit",
   ],
   "mobile.ui.ctrlC": ["Ctrl-C", "Strg-C", "Ctrl-C"],
-  "mobile.ui.currentUsageLimits": [
-    "Current usage limits",
-    "Aktuelle Nutzungslimits",
-    "Limites d’utilisation actuelles",
-  ],
-  "mobile.ui.currentUsageLimitsHaveNotBeenReported": [
-    "Current usage limits have not been reported.",
-    "Aktuelle Nutzungslimits wurden nicht gemeldet.",
-    "Les limites d’utilisation actuelles n’ont pas été communiquées.",
-  ],
   "mobile.ui.customSnooze": ["Custom snooze", "Eigenes Zurückstellen", "Report personnalisé"],
   "mobile.ui.dpopUrlIsInvalid": [
     "DPoP URL is invalid.",
@@ -4611,11 +4574,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Expand description",
     "Beschreibung ausklappen",
     "Développer la description",
-  ],
-  "mobile.ui.expiryNotReported": [
-    "Expiry not reported",
-    "Ablauf nicht gemeldet",
-    "Expiration non communiquée",
   ],
   "mobile.ui.failedToRemoveProject": [
     "Failed to remove project",
@@ -5203,11 +5161,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Noch keine Nicht-Testdateien geladen",
     "Aucun fichier hors test chargé pour l’instant",
   ],
-  "mobile.ui.noPastRedemptionsWereIncludedInThe": [
-    "No past redemptions were included in the latest account data.",
-    "In den neuesten Kontodaten waren keine früheren Einlösungen enthalten.",
-    "Aucun échange passé n’était inclus dans les dernières données du compte.",
-  ],
   "mobile.ui.noPrefix": ["No prefix", "Kein Präfix", "Aucun préfixe"],
   "mobile.ui.noPreviewForThisFile": [
     "No preview for this file",
@@ -5689,11 +5642,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Zum Mergen neu verbinden",
     "Reconnectez-vous pour fusionner",
   ],
-  "mobile.ui.redemptionDateNotReported": [
-    "Redemption date not reported",
-    "Einlösedatum nicht gemeldet",
-    "Date d’utilisation non communiquée",
-  ],
   "mobile.ui.refreshCloudEnvironments": [
     "Refresh cloud environments",
     "Cloud-Umgebungen aktualisieren",
@@ -5812,32 +5760,12 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Anfragen mit demselben Schlüssel werden innerhalb von 7 Tagen nur einmal ausgeführt.",
     "Les requêtes ayant la même clé ne s’exécutent qu’une seule fois sur 7 jours.",
   ],
-  "mobile.ui.resetAvailabilityHasNotBeenReported": [
-    "Reset availability has not been reported.",
-    "Die Verfügbarkeit von Zurücksetzungen wurde nicht gemeldet.",
-    "La disponibilité des réinitialisations n’a pas été communiquée.",
-  ],
   "mobile.ui.resetCredits": ["Reset credits", "Reset-Credits", "Crédits de réinitialisation"],
-  "mobile.ui.resetRecommendation": [
-    "Reset recommendation",
-    "Empfehlung zurücksetzen",
-    "Réinitialiser la recommandation",
-  ],
   "mobile.ui.resetTabs": ["Reset tabs", "Tabs zurücksetzen", "Réinitialiser les onglets"],
   "mobile.ui.resetThreadFilters": [
     "Reset thread filters",
     "Chat-Filter zurücksetzen",
     "Réinitialiser les filtres de discussion",
-  ],
-  "mobile.ui.resetTimeNotReported": [
-    "Reset time not reported",
-    "Zeitpunkt der Zurücksetzung nicht gemeldet",
-    "Heure de réinitialisation non communiquée",
-  ],
-  "mobile.ui.resetUsageHistory": [
-    "Reset usage history",
-    "Nutzungsverlauf zurücksetzen",
-    "Réinitialiser l’historique d’utilisation",
   ],
   "mobile.ui.resizeInspector": [
     "Resize inspector",
@@ -6214,11 +6142,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Shows dictation controls",
     "Zeigt die Diktiersteuerung an",
     "Affiche les commandes de dictée",
-  ],
-  "mobile.ui.showsTheResetRecordsReportedByYour": [
-    "Shows the reset records reported by your provider. This history may be incomplete.",
-    "Zeigt die von deinem Provider gemeldeten Reset-Einträge. Dieser Verlauf kann unvollständig sein.",
-    "Affiche les enregistrements de réinitialisation communiqués par votre fournisseur. Cet historique peut être incomplet.",
   ],
   "mobile.ui.shutDownDevice": ["Shut down device", "Gerät herunterfahren", "Éteindre l’appareil"],
   "mobile.ui.shuttingDown": ["Shutting down…", "Wird heruntergefahren…", "Arrêt en cours…"],
@@ -7052,11 +6975,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Optionen für Nutzungslimits",
     "Options des limites d’utilisation",
   ],
-  "mobile.ui.usageLimitReset": [
-    "Usage limit reset",
-    "Zurücksetzen des Nutzungslimits",
-    "Réinitialisation de la limite d’utilisation",
-  ],
   "mobile.ui.usageLimits": ["Usage limits", "Nutzungslimits", "Limites d’utilisation"],
   "mobile.ui.usageLimitsAndPacing": [
     "Usage limits and pacing",
@@ -7105,7 +7023,6 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Utilisez le filtre ci-dessus pour sélectionner un environnement connecté.",
   ],
   "mobile.ui.useThisLink": ["Use this link", "Diesen Link verwenden", "Utiliser ce lien"],
-  "mobile.ui.used": ["Used", "Verwendet", "Utilisé"],
   "mobile.ui.usingChatgptPlan": [
     "Using ChatGPT plan",
     "ChatGPT-Tarif wird verwendet",

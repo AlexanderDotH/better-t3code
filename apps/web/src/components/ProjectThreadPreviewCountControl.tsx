@@ -3,6 +3,7 @@ import {
   MIN_PROJECT_THREAD_PREVIEW_COUNT,
   type ProjectThreadPreviewCount,
 } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 
 import {
   NumberField,
@@ -28,6 +29,8 @@ export function ProjectThreadPreviewCountControl({
   readonly count: ProjectThreadPreviewCount;
   readonly onChange: (count: ProjectThreadPreviewCount) => void;
 }) {
+  const gt = useGT();
+  const label = ariaLabel.toLocaleLowerCase();
   return (
     <div className="w-28">
       <NumberField
@@ -44,14 +47,14 @@ export function ProjectThreadPreviewCountControl({
         value={count}
       >
         <NumberFieldGroup>
-          <NumberFieldDecrement aria-label={`Decrease ${ariaLabel.toLocaleLowerCase()}`} />
+          <NumberFieldDecrement aria-label={gt`Decrease ${{ label }}`} />
           <NumberFieldInput
             aria-label={ariaLabel}
             className="w-9 grow-0"
             inputMode="numeric"
             onKeyDownCapture={(event) => event.stopPropagation()}
           />
-          <NumberFieldIncrement aria-label={`Increase ${ariaLabel.toLocaleLowerCase()}`} />
+          <NumberFieldIncrement aria-label={gt`Increase ${{ label }}`} />
         </NumberFieldGroup>
       </NumberField>
     </div>

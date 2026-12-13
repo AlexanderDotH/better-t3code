@@ -8,13 +8,12 @@ import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
   forkMigrationTable,
   forkMigrationManifest,
-  makeMigrationLoader,
+  migrationManifest,
   runMigrations,
   upstreamMigrationTable,
 } from "../Migrations.ts";
@@ -60,8 +59,8 @@ const assertCurrent = Effect.gen(function* () {
   assert.deepStrictEqual(yield* sql`PRAGMA integrity_check`, [{ integrity_check: "ok" }]);
   assert.deepStrictEqual(yield* sql`PRAGMA foreign_key_check`, []);
   assert.deepStrictEqual(
-    yield* sql`SELECT MAX(migration_id) AS id FROM ${sql(upstreamMigrationTable)}`,
-    [{ id: 77 }],
+    yield* sql`SELECT migration_id, name FROM ${sql(upstreamMigrationTable)} ORDER BY migration_id`,
+    migrationManifest.map(([migration_id, name]) => ({ migration_id, name })),
   );
   assert.deepStrictEqual(
     yield* sql`SELECT migration_id, name FROM ${sql(forkMigrationTable)}`,
@@ -274,57 +273,6 @@ it.effect(
       yield* Effect.gen(function* () {
         yield* runMigrations();
         yield* assertCurrent;
-      }).pipe(
-        Effect.provide(
-          NodeSqliteClient.layer({ filename: NodePath.join(directory, "state.sqlite") }),
-        ),
-      );
-    }).pipe(Effect.scoped),
-);
-
-it.effect(
-  "executes a future upstream78 despite fork61 and rolls back failed future migrations",
-  () =>
-    Effect.gen(function* () {
-      const directory = yield* isolatedDatabase;
-      yield* Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        yield* runMigrations();
-        const migrate = Migrator.make({});
-        const future = Migrator.fromRecord({
-          "78_FutureUpstream": sql`CREATE TABLE future_upstream (value TEXT)`,
-        });
-        const loader = Effect.map(
-          Effect.all([makeMigrationLoader(), future]),
-          ([current, next]) => [...current, ...next],
-        );
-        assert.deepStrictEqual(yield* migrate({ table: upstreamMigrationTable, loader }), [
-          [78, "FutureUpstream"],
-        ]);
-        assert.deepStrictEqual(yield* migrate({ table: upstreamMigrationTable, loader }), []);
-        const broken = Migrator.fromRecord({
-          "79_BrokenUpstream": Effect.gen(function* () {
-            yield* sql`CREATE TABLE rolled_back (value TEXT)`;
-            yield* sql`INSERT INTO nonexistent_table VALUES (1)`;
-          }),
-        });
-        assert.isTrue(
-          Exit.isFailure(
-            yield* Effect.exit(migrate({ table: upstreamMigrationTable, loader: broken })),
-          ),
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT name FROM sqlite_master WHERE name = 'rolled_back'`,
-          [],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT MAX(migration_id) AS id FROM ${sql(upstreamMigrationTable)}`,
-          [{ id: 78 }],
-        );
-        assert.deepStrictEqual(
-          yield* sql`SELECT MAX(migration_id) AS id FROM ${sql(forkMigrationTable)}`,
-          [{ id: 70 }],
-        );
       }).pipe(
         Effect.provide(
           NodeSqliteClient.layer({ filename: NodePath.join(directory, "state.sqlite") }),

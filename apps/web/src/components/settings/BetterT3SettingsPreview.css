@@ -1,101 +1,79 @@
+/* Option tiles: the picked thumbnail is cropped inside a ring, as in a system appearance picker. */
 @utility better-t3-feature-option {
+  --preview-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@utility better-t3-option-thumb {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 2px var(--primary);
+    opacity: 0;
+    transform: scale(1.03);
+    pointer-events: none;
+  }
+
+  [aria-checked="true"] > &::after {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .better-t3-feature-option:focus-visible > &::after {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: inset 0 0 0 2px var(--ring);
+  }
+
   @media (prefers-reduced-motion: no-preference) {
-    --preview-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    &::after {
+      transition:
+        opacity 180ms ease-out,
+        transform 180ms var(--preview-ease);
+    }
+  }
+}
+
+@utility better-t3-option-crop {
+  clip-path: inset(0 round 0.75rem);
+
+  [aria-checked="true"] > * > & {
+    clip-path: inset(5px round 0.5rem);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
     transition:
-      border-color 180ms ease,
-      box-shadow 180ms ease;
+      clip-path 180ms var(--preview-ease),
+      transform 120ms ease-out,
+      background-color 150ms ease;
+
+    .better-t3-feature-option:active:enabled & {
+      transform: scale(0.985);
+    }
   }
 }
 
 @utility better-t3-preview-selection {
   @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option & {
-      transition:
-        background-color 180ms ease,
-        border-color 180ms ease;
-    }
+    transition:
+      background-color 180ms ease,
+      border-color 180ms ease;
   }
 }
 
-@utility better-t3-preview-reveal {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled) & {
-      animation: better-t3-preview-reveal 480ms var(--preview-ease) both;
-      &:nth-child(2) {
-        animation-delay: 80ms;
-      }
-      &:nth-child(3) {
-        animation-delay: 160ms;
-      }
-    }
-  }
-}
-
+/* A demonstration plays once when the pointer enters. Pressing or picking never restarts it. */
 @utility better-t3-preview-presentation-reveal {
   @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-presentation-motion="true"]
-      & {
+    .better-t3-feature-option:hover:enabled [data-presentation-motion="true"] & {
       animation: better-t3-preview-bubble-enter 240ms var(--preview-ease) both;
-    }
-  }
-}
-
-@utility better-t3-preview-deck-top {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-workspace-card-deck="true"][data-card-morphing="true"]
-      & {
-      animation: better-t3-preview-deck-top 850ms var(--preview-ease) both;
-    }
-  }
-}
-
-@utility better-t3-preview-deck-bottom {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-workspace-card-deck="true"][data-card-morphing="true"]
-      & {
-      animation: better-t3-preview-deck-bottom 850ms 70ms var(--preview-ease) both;
-    }
-  }
-}
-
-@utility better-t3-preview-active-card {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-workspace-card-deck="true"][data-card-morphing="true"]
-      & {
-      animation: better-t3-preview-deck-front 650ms var(--preview-ease) both;
-    }
-  }
-}
-
-@utility better-t3-preview-stream-character {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-streaming-motion="true"]
-      & {
-      animation: better-t3-preview-reveal 280ms var(--preview-ease) both;
-    }
-  }
-}
-
-@utility better-t3-preview-caret {
-  @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-streaming-motion="true"]
-      & {
-      animation: better-t3-preview-caret 600ms 2 step-end;
     }
   }
 }
 
 @utility better-t3-preview-thinking-line {
   @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled)
-      [data-reasoning-visible="true"]
-      & {
+    .better-t3-feature-option:hover:enabled [data-reasoning-visible="true"] & {
       animation: better-t3-preview-thinking-line 600ms var(--preview-ease) both;
       &:nth-child(2) {
         animation-delay: 120ms;
@@ -106,90 +84,23 @@
 
 @utility better-t3-preview-slider-fill {
   @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled) & {
-      animation: better-t3-preview-slider-fill 1200ms var(--preview-ease) both;
+    .better-t3-feature-option:hover:enabled & {
+      animation: better-t3-preview-slider-fill 900ms var(--preview-ease) both;
     }
   }
 }
 
 @utility better-t3-preview-slider-thumb {
   @media (prefers-reduced-motion: no-preference) {
-    .better-t3-feature-option:is(:hover, :focus):not(:active, :disabled) & {
-      animation: better-t3-preview-slider-thumb 1200ms var(--preview-ease) both;
+    .better-t3-feature-option:hover:enabled & {
+      animation: better-t3-preview-slider-thumb 900ms var(--preview-ease) both;
     }
-  }
-}
-
-@keyframes better-t3-preview-reveal {
-  from {
-    opacity: 0;
-    transform: translateY(0.3rem);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes better-t3-preview-deck-top {
-  0%,
-  12% {
-    opacity: 0.3;
-    transform: translateY(1.5rem) scale(0.96);
-  }
-
-  65% {
-    transform: translateY(-0.125rem);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes better-t3-preview-deck-bottom {
-  0%,
-  12% {
-    opacity: 0.3;
-    transform: translateY(-1.5rem) scale(0.96);
-  }
-
-  65% {
-    transform: translateY(0.125rem);
-  }
-
-  100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes better-t3-preview-deck-front {
-  from {
-    transform: scale(0.96);
-  }
-
-  to {
-    transform: scale(1);
-  }
-}
-
-@keyframes better-t3-preview-caret {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0;
   }
 }
 
 @keyframes better-t3-preview-thinking-line {
   from {
-    opacity: 0;
+    opacity: 0.45;
     transform: scaleX(0.6);
   }
 
@@ -229,7 +140,7 @@
 
 @keyframes better-t3-preview-bubble-enter {
   from {
-    opacity: 0;
+    opacity: 0.45;
     transform: translateY(0.25rem) scale(0.985);
   }
 

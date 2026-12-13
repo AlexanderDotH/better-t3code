@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, afterEach, describe, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -39,9 +40,9 @@ afterEach(async () => {
 });
 const statePath = (file: string) => NodePath.join(directory, "userdata", file);
 const readFixture = (file: string) =>
-  Effect.tryPromise(() => NodeFSP.readFile(statePath(file), "utf8"));
+  Effect.promise(() => NodeFSP.readFile(statePath(file), "utf8"));
 const writeFixture = (file: string, value: string) =>
-  Effect.tryPromise(() => NodeFSP.writeFile(statePath(file), value));
+  Effect.promise(() => NodeFSP.writeFile(statePath(file), value));
 const catalog = (label = "Older", token = "older-test-secret") => ({
   schemaVersion: 1 as const,
   targets: [
@@ -89,7 +90,7 @@ function makeLayer(decrypt: (bytes: Uint8Array) => Promise<string>) {
     Layer.provideMerge(ElectronSafeStorage.layer),
     Layer.provideMerge(DesktopLocalSecrets.layer),
     Layer.provideMerge(environment),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     Layer.provide(Layer.succeed(HostProcess.Platform, "darwin")),
     Layer.provide(Layer.succeed(Migration.LegacySecretDecrypt, decrypt)),
   );
@@ -119,16 +120,23 @@ describe("desktop credential migration", () => {
             expect(yield* migration.pending).toBe(true);
             expect(yield* Effect.promise(() => local.tokens.getItem("session"))).toBe(null);
             expect(decryptCalls).toBe(0);
-            yield* store.set(encodeJson(catalog("Newer", "newer-test-secret")));
+            yield* store.set(
+              encodeJson({
+                ...catalog("Newer", "newer-test-secret"),
+                pinnedEnvironmentIds: ["saved-server"],
+              }),
+            );
             yield* Effect.all([migration.run, migration.run], { concurrency: "unbounded" });
             expect(decryptCalls).toBe(2);
             const saved = yield* store.get;
             expect(Option.isSome(saved)).toBe(true);
             if (Option.isSome(saved)) {
               expect(decodeCatalog(saved.value).targets[0]?.label).toBe("Newer");
-              expect(decodeCatalog(saved.value).credentials[0]?.credential.token).toBe(
-                "newer-test-secret",
-              );
+              expect(decodeCatalog(saved.value).pinnedEnvironmentIds).toEqual(["saved-server"]);
+              expect(decodeCatalog(saved.value).credentials[0]?.credential).toMatchObject({
+                _tag: "BearerConnectionCredential",
+                token: "newer-test-secret",
+              });
             }
             expect(yield* Effect.promise(() => local.tokens.getItem("session"))).toBe(
               "account-test-token",
@@ -184,7 +192,7 @@ describe("desktop credential migration", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const environment = yield* DesktopEnvironment.DesktopEnvironment;
-          yield* Effect.tryPromise(() =>
+          yield* Effect.promise(() =>
             NodeFSP.writeFile(
               environment.savedEnvironmentRegistryPath,
               encodeJson({
@@ -210,9 +218,10 @@ describe("desktop credential migration", () => {
           const saved = yield* store.get;
           expect(Option.isSome(saved)).toBe(true);
           if (Option.isSome(saved))
-            expect(decodeCatalog(saved.value).credentials[0]?.credential.token).toBe(
-              "legacy-bearer",
-            );
+            expect(decodeCatalog(saved.value).credentials[0]?.credential).toMatchObject({
+              _tag: "BearerConnectionCredential",
+              token: "legacy-bearer",
+            });
           expect(calls).toBe(1);
         }).pipe(
           Effect.provide(

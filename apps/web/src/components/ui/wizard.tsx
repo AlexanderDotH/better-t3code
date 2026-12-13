@@ -1,5 +1,8 @@
+import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
+
+import { isMicroMotionActive } from "~/microMotion";
 
 import { cn } from "../../lib/utils";
 import { AnimatedHeight } from "../AnimatedHeight";
@@ -15,9 +18,7 @@ export function WizardPopup({
 }) {
   return (
     <DialogPopup {...props} className={size === "wide" ? "max-w-3xl" : "max-w-xl"}>
-      <ScrollArea className="*:data-[slot=scroll-area-scrollbar]:data-[orientation=vertical]:my-4">
-        <div className="flex min-h-0 flex-col">{children}</div>
-      </ScrollArea>
+      <div className="flex min-h-0 flex-col overflow-x-clip">{children}</div>
     </DialogPopup>
   );
 }
@@ -77,12 +78,13 @@ export function WizardSteps({
   readonly isStepDisabled?: (step: number) => boolean;
   readonly onStepChange?: (step: number) => void;
 }) {
+  const gt = useGT();
   const Step = onStepChange ? "button" : "div";
   return (
     <ol
       className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-background p-1 ring-1 ring-black/5 dark:bg-white/4 dark:ring-white/5"
       role="list"
-      aria-label="Setup progress"
+      aria-label={gt`Setup progress`}
     >
       {steps.map((step, index) => (
         <li key={step} className="min-w-0">
@@ -98,7 +100,11 @@ export function WizardSteps({
                 "bg-card text-foreground shadow-xs ring-1 ring-inset ring-black/5 hover:bg-card dark:shadow-none dark:ring-white/5",
             )}
             aria-current={index === currentStep ? "step" : undefined}
-            aria-label={`${step}, step ${index + 1}${index < currentStep && summaries?.[index] ? `, ${summaries?.[index]}` : ""}`}
+            aria-label={
+              index < currentStep && summaries?.[index]
+                ? gt`${{ step }}, step ${{ number: index + 1 }}, ${{ summary: summaries[index] }}`
+                : gt`${{ step }}, step ${{ number: index + 1 }}`
+            }
             onClick={onStepChange ? () => onStepChange(index) : undefined}
           >
             <span
@@ -135,21 +141,59 @@ export function WizardSteps({
 export function WizardPanel({
   children,
   holdHeight = false,
+  step,
   className,
 }: {
   readonly children: ReactNode;
   readonly holdHeight?: boolean;
+  /** The step on show; a change glides the new content in. */
+  readonly step?: number | string;
   readonly className?: string;
 }) {
+  const shownStepRef = useRef<number | string | undefined>(undefined);
+  const glideStep = (node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const previousStep = shownStepRef.current;
+    shownStepRef.current = step;
+    const content = node.firstElementChild;
+    if (
+      previousStep === undefined ||
+      step === undefined ||
+      previousStep === step ||
+      !(content instanceof HTMLElement) ||
+      !isMicroMotionActive()
+    ) {
+      return;
+    }
+    const from =
+      typeof step === "number" && typeof previousStep === "number"
+        ? `${step > previousStep ? 16 : -16}px 0`
+        : "0 8px";
+    // The slide stays inside the padding; clipping keeps it from adding a horizontal scroll range.
+    node.style.overflowX = "clip";
+    const glide = content.animate(
+      [
+        { opacity: 0, translate: from },
+        { opacity: 1, translate: "0 0" },
+      ],
+      { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+    );
+    const unclip = () => {
+      if (content.getAnimations().length === 0) node.style.overflowX = "";
+    };
+    glide.addEventListener("finish", unclip, { once: true });
+    glide.addEventListener("cancel", unclip, { once: true });
+  };
   return (
     <div
       data-slot="dialog-panel"
-      className={cn(
-        "min-w-0 space-y-4 bg-background/80 px-6 py-5 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5",
-        className,
-      )}
+      className="flex min-h-0 min-w-0 flex-col bg-background/80 ring-1 ring-black/5 dark:bg-white/2 dark:ring-white/5"
     >
-      <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
+      <ScrollArea>
+        <div ref={glideStep} className={cn("px-6 py-5", className)}>
+          <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
+        </div>
+      </ScrollArea>
     </div>
   );
 }

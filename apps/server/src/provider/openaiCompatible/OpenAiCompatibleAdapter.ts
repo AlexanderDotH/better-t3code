@@ -16,7 +16,7 @@ import * as Stream from "effect/Stream";
 
 import { ProviderAdapterRequestError, ProviderAdapterValidationError } from "../Errors.ts";
 import { DEEP_PLAN_PROVIDER_SUPPORT } from "../DeepPlanSupport.ts";
-import { deepPlanContextForThread } from "../DeepPlanToolContext.ts";
+import { deepPlanContextForSession } from "../DeepPlanToolContext.ts";
 import type { DeepPlanInstructionContext } from "../DeepPlanInstructions.ts";
 import {
   nativeHarnessTurnGuidance,
@@ -311,7 +311,11 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
         },
       };
     }),
-    prepareTurn: Effect.fn("OpenAiCompatibleAdapter.prepareTurn")(function* ({ input, session }) {
+    prepareTurn: Effect.fn("OpenAiCompatibleAdapter.prepareTurn")(function* ({
+      input,
+      session,
+      mcpSession,
+    }) {
       const resolution = resolveOpenAiCompatibleModel(
         settings,
         input.modelSelection?.instanceId === instanceId
@@ -335,7 +339,7 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
         });
       }
       const context = {
-        deepPlan: session.fetchWorker ? undefined : deepPlanContextForThread(input.threadId),
+        deepPlan: session.fetchWorker ? undefined : deepPlanContextForSession(mcpSession),
         threadId: input.threadId,
         cwd: session.cwd,
         interactionMode: input.interactionMode,

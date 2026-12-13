@@ -15,8 +15,11 @@ import { useNavigation } from "@react-navigation/native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { T, useGT } from "gt-react-native";
 import { useMemo, useRef, type ComponentProps } from "react";
-import { Platform, RefreshControl, useWindowDimensions, View } from "react-native";
+import { Platform, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { RefreshControl } from "../../components/ui/RefreshControl";
 import { GestureDetector, useNativeGesture } from "react-native-gesture-handler";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
@@ -53,6 +56,7 @@ function ArchivedThreadsHeader(props: {
 }) {
   const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
+  const gt = useGT();
   const { width } = useWindowDimensions();
   const hasCustomFilter =
     props.selectedEnvironmentId !== null ||
@@ -60,31 +64,30 @@ function ArchivedThreadsHeader(props: {
     props.sortOrder !== "newest";
   return (
     <AppBar
-      title={translator.message("mobile.settings.archivedThreads")}
-      sidebar={false}
+      title={gt`Archived threads`}
       onBack={() => navigation.goBack()}
       search={{
         value: props.searchQuery,
         onChangeText: props.onSearchQueryChange,
-        placeholder: translator.message("mobile.archive.search"),
-        compactPlaceholder: translator.message("mobile.archive.searchShort"),
+        placeholder: gt`Search archived threads`,
+        compactPlaceholder: gt({ context: "search field placeholder" })`Search`,
         mode: "inline",
         compactToolbar: width < 700,
       }}
       menus={[
         {
-          title: translator.message("mobile.archive.options"),
+          title: gt`Archived thread options`,
           icon: hasCustomFilter
             ? "line.3.horizontal.decrease.circle.fill"
             : "line.3.horizontal.decrease.circle",
           items: [
             {
               id: "environment",
-              title: translator.message("mobile.archive.environment"),
+              title: gt({ context: "filter menu heading" })`Environment`,
               items: [
                 {
-                  id: "environment:all",
-                  title: translator.message("mobile.archive.allEnvironments"),
+                  id: "all-environments",
+                  title: gt`All environments`,
                   selected: props.selectedEnvironmentId === null,
                   onPress: () => props.onEnvironmentChange(null),
                 },
@@ -116,31 +119,27 @@ function ArchivedThreadsHeader(props: {
             },
             {
               id: "sort",
-              title: translator.message("mobile.archive.sort"),
+              title: gt`Sort by archived date`,
               items: [
                 {
                   id: "sort:newest",
-                  title: translator.message("mobile.archive.newest"),
+                  title: gt`Newest first`,
                   selected: props.sortOrder === "newest",
                   onPress: () => props.onSortOrderChange("newest"),
                 },
                 {
                   id: "sort:oldest",
-                  title: translator.message("mobile.archive.oldest"),
+                  title: gt`Oldest first`,
                   selected: props.sortOrder === "oldest",
                   onPress: () => props.onSortOrderChange("oldest"),
                 },
               ],
             },
-            ...(Platform.OS === "android"
-              ? [
-                  {
-                    id: "refresh",
-                    title: translator.message("mobile.archive.refresh"),
-                    onPress: props.onRefresh,
-                  },
-                ]
-              : []),
+            {
+              id: "refresh",
+              title: gt`Refresh archived threads`,
+              onPress: props.onRefresh,
+            },
           ],
         },
       ]}
@@ -213,8 +212,8 @@ function ArchivedThreadRow(props: {
   readonly onUnarchive: () => void;
   readonly thread: EnvironmentThreadShell;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { width: windowWidth } = useWindowDimensions();
+  const gt = useGT();
   const cardColor = useUniwindTheme()["--color-grouped-card"];
   const canOperateThread = useEnvironmentScope(
     props.thread.environmentId,
@@ -287,9 +286,9 @@ function ArchivedThreadRow(props: {
       onSwipeableClose={props.onSwipeableClose}
       onSwipeableWillOpen={props.onSwipeableWillOpen}
       primaryAction={{
-        accessibilityLabel: `Unarchive ${props.thread.title}`,
+        accessibilityLabel: gt`Unarchive ${{ title: props.thread.title }}`,
         icon: "arrow.uturn.backward",
-        label: translator.message("mobile.archive.unarchive"),
+        label: gt({ context: "verb, swipe action" })`Unarchive`,
         onPress: props.onUnarchive,
       }}
       simultaneousWith={props.simultaneousSwipeGesture}
@@ -301,19 +300,15 @@ function ArchivedThreadRow(props: {
 }
 
 function ArchiveError(props: { readonly message: string; readonly onRetry: () => void }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   return (
     <View className="rounded-[20px] border border-danger-border bg-danger p-4">
       <Text className="text-base font-t3-bold text-danger-foreground">
-        {translator.message("mobile.archive.loadFailed")}
+        <T>Could not load every archive</T>
       </Text>
       <Text className="mt-1 text-sm text-foreground-muted">{props.message}</Text>
       <View className="mt-3">
-        <Button
-          label={translator.message("cloud.action.tryAgain")}
-          tone="secondary"
-          onPress={props.onRetry}
-        />
+        <Button label={gt`Try again`} tone="secondary" onPress={props.onRetry} />
       </View>
     </View>
   );
@@ -337,8 +332,9 @@ export function ArchivedThreadsScreen(props: {
   readonly onSortOrderChange: (sortOrder: ArchivedThreadSortOrder) => void;
   readonly onUnarchiveThread: (thread: EnvironmentThreadShell) => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { onDeleteThread, onUnarchiveThread } = props;
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
   const openSwipeableRef = useRef<SwipeableMethods | null>(null);
   const archiveScrollGesture = useNativeGesture();
   const environmentLabelsById = useMemo(
@@ -433,7 +429,7 @@ export function ArchivedThreadsScreen(props: {
         <View className="items-center py-16">
           <AppActivityIndicator colorClassName="accent-icon" />
           <Text className="mt-3 text-sm text-foreground-muted">
-            {translator.message("mobile.ui.loadingArchive")}
+            <T>Loading archive...</T>
           </Text>
         </View>
       );
@@ -443,17 +439,13 @@ export function ArchivedThreadsScreen(props: {
       <EmptyState
         detail={
           isFiltered
-            ? translator.message("mobile.archive.filteredEmptyDetail")
-            : translator.message("mobile.archive.emptyDetail")
+            ? gt`Try another search or environment.`
+            : gt`Threads you archive will appear here.`
         }
-        title={
-          isFiltered
-            ? translator.message("mobile.archive.filteredEmpty")
-            : translator.message("mobile.archive.empty")
-        }
+        title={isFiltered ? gt`No matching threads` : gt`No archived threads`}
       />
     );
-  }, [isFiltered, isInitialLoad, translator]);
+  }, [gt, isFiltered, isInitialLoad]);
 
   return (
     // Without this native container, formSheet resizing mistakes the background for a header and collapses the list.
@@ -475,10 +467,10 @@ export function ArchivedThreadsScreen(props: {
       <SettingsScreenContent>
         <GestureDetector gesture={archiveScrollGesture}>
           <LegendList
-            renderScrollComponent={Platform.OS === "ios" ? NativeScrollView : undefined}
+            renderScrollComponent={NativeScrollView}
             className="flex-1"
             contentContainerStyle={{
-              paddingBottom: 32,
+              paddingBottom: Platform.OS === "ios" ? 32 : Math.max(insets.bottom, 16) + 16,
               paddingHorizontal: 16,
               paddingTop: 4,
             }}

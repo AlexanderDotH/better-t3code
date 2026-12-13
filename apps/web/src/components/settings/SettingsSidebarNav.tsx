@@ -12,7 +12,6 @@ import {
   BlocksIcon,
   BrainIcon,
   ChartColumnIcon,
-  ChevronRightIcon,
   CpuIcon,
   FlaskConicalIcon,
   FolderGit2Icon,
@@ -44,20 +43,21 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BETTER_T3_SETTINGS_CATEGORY_IDS,
   type BetterT3SettingsCategoryId,
 } from "@t3tools/client-runtime/better-t3-settings-layout";
 import { BETTER_T3_FEATURE_REGISTRY } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { resolveEventKeys } from "@t3tools/shared/keybindings";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { T, useGT, useMessages } from "gt-react";
 
 import { isElectron } from "~/env";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { PickerRowContent } from "../ui/picker-row-content";
 import {
   SidebarContent,
   SidebarFooter,
@@ -69,18 +69,24 @@ import {
 } from "../ui/sidebar";
 import { buildBetterT3FeatureSearchItems } from "./BetterT3SettingsSearch";
 import { scrollToSettingsTarget } from "./settingsLayout";
+import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
   searchSettings,
   revealSettingsSearchTarget,
-  SETTINGS_NAV_GROUPS,
+  settingsNavGroups,
+  SETTINGS_NAV_LABELS,
   SETTINGS_SECTION_LABELS,
   type SettingsPath,
   type SettingsSearchItem,
 } from "./settingsSearch";
-import { useAvailableSettingsSearchItems } from "./useAvailableSettingsSearchItems";
-import { validateSettingsScopeSearch } from "./settingsScope";
-import { useSettingsSectionNavigation } from "./useSettingsSectionNavigation";
+import {
+  useAvailableSettingsSearchItems,
+  useHasMcpGatewayEnvironment,
+  useHasSecretProvidersEnvironment,
+} from "./useAvailableSettingsSearchItems";
+import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
+import { attachHoverMarker } from "../../microMotionMarkers";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -114,6 +120,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/import-chats": ImportIcon,
   "/settings/general": Settings2Icon,
   "/settings/diagnostics": WrenchIcon,
+  "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/chat": MessageSquareTextIcon,
   "/settings/diffs": FileDiffIcon,
@@ -121,6 +128,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/keybindings": KeyboardIcon,
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
+  "/settings/tools": PlugIcon,
   "/settings/threads": MessagesSquareIcon,
   "/settings/browser": GlobeIcon,
   "/settings/devices": SmartphoneIcon,
@@ -153,10 +161,6 @@ const BETTER_T3_CATEGORY_ICONS: Readonly<
   integrations: PlugIcon,
 };
 
-const NAV_GROUP_CHOICES_KEY = "t3code:settings:nav-group-choices";
-const NO_NAV_GROUP_CHOICES: Readonly<Record<string, boolean>> = {};
-const NavGroupChoices = Schema.Record(Schema.String, Schema.Boolean);
-
 // Merged rows a reasoning selector already covers would only duplicate it in results.
 const UNLISTED_BETTER_T3_FEATURES: ReadonlySet<string> = new Set([
   "agent.reasoningWorkingOverlay",
@@ -169,7 +173,15 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/open-source-licenses": "/settings/about",
 };
 
-// Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
+function attachSettingsNavHoverMarker(element: HTMLDivElement | null) {
+  if (!element) return;
+  return attachHoverMarker(
+    element,
+    '[data-sidebar="menu-button"]:not([data-active="true"])',
+    "bg-sidebar-row-hover",
+  );
+}
+
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
@@ -179,95 +191,48 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
-interface SettingsNavRow {
-  readonly key: string;
-  readonly label: string;
-  readonly Icon: ComponentType<{ className?: string }>;
-  readonly active: boolean;
-  readonly onSelect: () => void;
-}
-
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
-  const navArea = workspaceAreaProps("settings-nav", 0, "Settings sections");
-  const navigate = useNavigate();
-  const currentHash = useLocation({ select: (location) => location.hash });
-  const currentSearch = useLocation({ select: (location) => location.search });
-  const scopeSearch = validateSettingsScopeSearch(currentSearch);
-  const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
+  const gt = useGT();
+  const m = useMessages();
   const translate = useInterfaceTranslator().message;
-  const requestedCategory = (currentSearch as { readonly category?: unknown }).category;
-  const activeCategory =
-    activePath === "/settings/better-t3"
-      ? (BETTER_T3_SETTINGS_CATEGORY_IDS.find((id) => id === requestedCategory) ??
-        BETTER_T3_SETTINGS_CATEGORY_IDS[0])
-      : undefined;
-  const navGroups = SETTINGS_NAV_GROUPS.map((group, index) => ({
-    heading: group.heading,
-    label: translate(group.headingMessageId),
-    primary: index === 0,
-    rows: group.paths.flatMap((to): ReadonlyArray<SettingsNavRow> => {
-      if (to !== "/settings/better-t3") {
-        return [
-          {
-            key: to,
-            label: SETTINGS_SECTION_LABELS[to],
-            Icon: SETTINGS_SECTION_ICONS[to],
-            active: activePath === to || activePath.startsWith(`${to}/`),
-            onSelect: () => handleSectionClick(to),
-          },
-        ];
-      }
-      return BETTER_T3_SETTINGS_CATEGORY_IDS.map((category) => ({
-        key: `${to}:${category}`,
-        label: translate(`settings.betterT3.tab.${category}`),
-        Icon: BETTER_T3_CATEGORY_ICONS[category],
-        active: category === activeCategory,
-        onSelect: () => {
-          void navigate({
-            to,
-            search: { category },
-            hash: "",
-            replace: true,
-            hashScrollIntoView: false,
-          });
-        },
-      }));
-    }),
-  }));
-  const [navGroupChoices, setNavGroupChoices] = useLocalStorage(
-    NAV_GROUP_CHOICES_KEY,
-    NO_NAV_GROUP_CHOICES,
-    NavGroupChoices,
-  );
-  const navRows = navGroups.flatMap((group) => group.rows);
-  const sectionNavigation = useSettingsSectionNavigation(
-    navRows.find((row) => row.active)?.key ?? navRows[0]?.key ?? "",
-  );
+  const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
+  const navigate = useNavigate();
+  const preloadSection = useSettingsSectionPrefetch();
+  const currentHash = useLocation({ select: (location) => location.hash });
+  const activeCategory = useLocation({
+    select: (location) =>
+      BETTER_T3_SETTINGS_CATEGORY_IDS.find(
+        (id) => id === (location.search as { category?: unknown }).category,
+      ) ?? BETTER_T3_SETTINGS_CATEGORY_IDS[0],
+  });
+  const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
-  const availableSearchItems = useAvailableSettingsSearchItems(scopeSearch);
-  const coveredTargets = new Set(availableSearchItems.map((item) => item.targetId ?? item.id));
-  const searchableItems = [
-    ...availableSearchItems,
-    // Every Better T3 feature is findable from here, not only the curated entries.
-    ...buildBetterT3FeatureSearchItems(
-      BETTER_T3_FEATURE_REGISTRY.filter(
-        (descriptor) =>
-          !UNLISTED_BETTER_T3_FEATURES.has(descriptor.id) &&
-          descriptor.availability.surfaces.includes(isElectron ? "desktop" : "web"),
-      ).map((descriptor) => ({ descriptor })),
-      translate,
-    ).filter((item) => !coveredTargets.has(item.targetId ?? item.id)),
-  ];
-  const results = searchSettings(query, searchableItems);
+  const [scrollActiveResult, setScrollActiveResult] = useState(true);
+  const upstreamItems = useAvailableSettingsSearchItems();
+  const coveredTargets = new Set(upstreamItems.map((item) => item.targetId ?? item.id));
+  const betterT3Items = buildBetterT3FeatureSearchItems(
+    BETTER_T3_FEATURE_REGISTRY.filter(
+      (descriptor) =>
+        !UNLISTED_BETTER_T3_FEATURES.has(descriptor.id) &&
+        descriptor.availability.surfaces.includes(isElectron ? "desktop" : "web"),
+    ).map((descriptor) => ({ descriptor })),
+    translate,
+  ).filter((item) => !coveredTargets.has(item.targetId ?? item.id));
+  const navGroups = settingsNavGroups(
+    useHasSecretProvidersEnvironment(),
+    useHasMcpGatewayEnvironment(),
+  );
+  const results = searchSettings(query, [...upstreamItems, ...betterT3Items], m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
   // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
   if (activeResultIndex > maxResultIndex) {
+    setScrollActiveResult(true);
     setActiveResultIndex(maxResultIndex);
   }
 
@@ -275,13 +240,17 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   useEffect(() => {
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
+      const eventKeys = resolveEventKeys(event);
       const isFindShortcut =
-        event.key.toLowerCase() === "f" &&
-        (event.metaKey || event.ctrlKey) &&
-        !event.altKey &&
-        !event.shiftKey;
+        eventKeys.has("f") && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      // Shift is allowed only when the layout types "/" with it (German Shift+7); Shift on
+      // the physical Slash key types "?" or "," instead.
       const isSlashShortcut =
-        event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey;
+        eventKeys.has("/") &&
+        (event.key === "/" || !event.shiftKey) &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey;
       if (!isFindShortcut && !isSlashShortcut) return;
 
       const target = event.target;
@@ -292,7 +261,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
             target.tagName === "TEXTAREA" ||
             target.isContentEditable)) ||
           target.closest(
-            '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-keybinding-capture]',
+            '[role="dialog"]:not([data-app-modal]), [aria-modal="true"]:not([data-app-modal]), [data-slot$="popup"]:not([data-app-modal]), [data-context-menu="true"], [data-keybinding-capture]',
           ) !== null)
       ) {
         return;
@@ -323,6 +292,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const clearSearch = () => {
     setQuery("");
+    setScrollActiveResult(true);
     setActiveResultIndex(0);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
@@ -330,11 +300,6 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     setCompactSearchOpen(false);
     const targetId = item.targetId ?? item.id;
     revealSettingsSearchTarget(targetId);
-    // A result must land in a visible section, even one the user folded.
-    const resultGroup = SETTINGS_NAV_GROUPS.find((group) => group.paths.includes(item.to));
-    if (resultGroup && navGroupChoices[resultGroup.heading] === false) {
-      setNavGroupChoices((current) => ({ ...current, [resultGroup.heading]: true }));
-    }
     if (pathname === item.to && currentHash.replace(/^#/, "") === targetId) {
       scrollToSettingsTarget(targetId);
       return;
@@ -350,7 +315,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && isSearching) {
+    if (event.key === "Escape" && (query || event.repeat)) {
       event.preventDefault();
       event.stopPropagation();
       clearSearch();
@@ -359,12 +324,20 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (results.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActiveResultIndex((activeResultIndex + 1) % results.length);
+      const next = (activeResultIndex + 1) % results.length;
+      setScrollActiveResult(true);
+      setActiveResultIndex(next);
+      const result = results[next];
+      if (result) preloadSection(result.to);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveResultIndex((activeResultIndex - 1 + results.length) % results.length);
+      const next = (activeResultIndex - 1 + results.length) % results.length;
+      setScrollActiveResult(true);
+      setActiveResultIndex(next);
+      const result = results[next];
+      if (result) preloadSection(result.to);
       return;
     }
     if (event.key === "Enter") {
@@ -402,6 +375,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.currentTarget.value);
+                  setScrollActiveResult(true);
                   setActiveResultIndex(0);
                 }}
                 onKeyDown={handleSearchKeyDown}
@@ -409,8 +383,8 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 onBlur={() => {
                   if (!isSearching) setCompactSearchOpen(false);
                 }}
-                placeholder="Search"
-                aria-label="Search settings"
+                placeholder={gt`Search`}
+                aria-label={gt`Search settings`}
                 role="combobox"
                 aria-autocomplete="list"
                 aria-expanded={isSearching && hasResults}
@@ -428,7 +402,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   size="icon-micro"
                   variant="ghost-muted"
                   className="shrink-0"
-                  aria-label="Clear settings search"
+                  aria-label={gt`Clear settings search`}
                   onClick={() => {
                     clearSearch();
                     searchInputRef.current?.focus();
@@ -445,20 +419,24 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 role="status"
                 className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
               >
-                No settings found
+                <T>No settings found</T>
               </p>
             ) : null}
             {isSearching ? (
               <SidebarMenu
                 id={hasResults ? "settings-search-results" : undefined}
                 role={hasResults ? "listbox" : undefined}
-                aria-label={hasResults ? "Settings search results" : undefined}
+                aria-label={hasResults ? gt`Settings search results` : undefined}
               >
                 {results.map((item, index) => (
                   <SidebarMenuItem
                     key={item.id}
                     role="presentation"
-                    ref={index === activeResultIndex ? scrollResultIntoView : undefined}
+                    ref={
+                      scrollActiveResult && index === activeResultIndex
+                        ? scrollResultIntoView
+                        : undefined
+                    }
                   >
                     <SidebarMenuButton
                       id={`settings-search-result-${item.id}`}
@@ -467,19 +445,27 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       tabIndex={-1}
                       size="sm"
                       isActive={index === activeResultIndex}
-                      className="h-auto min-h-10 items-start"
-                      onMouseMove={() => setActiveResultIndex(index)}
+                      className="h-auto min-h-10"
+                      onMouseMove={() => {
+                        setScrollActiveResult(false);
+                        setActiveResultIndex(index);
+                      }}
+                      onPointerEnter={() => preloadSection(item.to)}
                       onClick={() => handleSearchResultClick(item)}
                     >
-                      <SettingsSectionIcon to={item.to} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-sidebar-foreground">
-                          {item.title}
-                        </span>
-                        <span className="block truncate text-2xs text-sidebar-muted-foreground/75">
-                          {SETTINGS_SECTION_LABELS[item.to]}
-                        </span>
-                      </span>
+                      <PickerRowContent
+                        icon={<SettingsSectionIcon to={item.to} />}
+                        title={
+                          <span className="truncate text-sm font-medium text-sidebar-foreground">
+                            {m(item.title)}
+                          </span>
+                        }
+                        description={
+                          <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                            {item.category ?? m(SETTINGS_SECTION_LABELS[item.to])}
+                          </span>
+                        }
+                      />
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}
@@ -490,7 +476,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   <SidebarMenu className="md:hidden">
                     <SidebarMenuItem>
                       <SidebarMenuButton
-                        aria-label="Search settings"
+                        aria-label={gt`Search settings`}
                         onClick={() => setCompactSearchOpen(true)}
                       >
                         <SearchIcon />
@@ -499,84 +485,95 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div
-                  {...sectionNavigation.containerProps}
-                  role="tree"
-                  aria-label="Settings sections"
-                  className="flex flex-col gap-4"
+                  ref={attachSettingsNavHoverMarker}
+                  onKeyDown={handleSettingsSectionKeyDown}
+                  className="flex flex-col gap-4 micro:relative micro:isolate micro:[&_[data-sidebar=menu-button]:not([data-active=true]):not(:active):hover]:bg-transparent"
                 >
-                  {navGroups.map((group) => {
-                    const holdsActivePage = group.rows.some((row) => row.active);
-                    // A section opens for its own page until the user folds or opens it by hand.
-                    const open =
-                      navGroupChoices[group.heading] ?? (group.primary || holdsActivePage);
-                    const groupKey = `group:${group.heading}`;
-                    return (
-                      <div
-                        key={group.heading}
-                        role="group"
-                        aria-label={group.label}
-                        className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
+                  {navGroups.map((group, index) => (
+                    <div
+                      key={group.heading}
+                      className="flex flex-col gap-1 max-md:border-t max-md:border-sidebar-border max-md:pt-4 max-md:first:border-t-0 max-md:first:pt-0"
+                    >
+                      <h3
+                        id={`settings-nav-group-${index}`}
+                        className={cn(
+                          "px-2 text-xs font-medium text-sidebar-muted-foreground/80",
+                          group.headingHidden ? "sr-only" : !compactSearchOpen && "max-md:sr-only",
+                        )}
                       >
-                        <button
-                          type="button"
-                          role="treeitem"
-                          tabIndex={sectionNavigation.tabIndexFor(groupKey)}
-                          data-settings-section={groupKey}
-                          aria-expanded={open}
-                          onClick={() =>
-                            setNavGroupChoices((current) => ({
-                              ...current,
-                              [group.heading]: !open,
-                            }))
-                          }
-                          className={cn(
-                            "flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-left text-xs outline-none hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                            group.primary
-                              ? "font-semibold text-sidebar-foreground"
-                              : "font-medium text-sidebar-muted-foreground/80",
-                            // A folded section still shows that the open page is inside it.
-                            holdsActivePage && !open && "text-sidebar-foreground",
-                            !compactSearchOpen && "max-md:hidden",
-                          )}
-                        >
-                          {group.primary ? (
-                            <RocketIcon aria-hidden className="me-0.5 size-3 shrink-0" />
-                          ) : null}
-                          {group.label}
-                          <ChevronRightIcon
-                            aria-hidden
-                            className={cn(
-                              "size-3 shrink-0 transition-transform",
-                              open && "rotate-90",
-                            )}
-                          />
-                        </button>
-                        {/* The icon rail has no headings to reopen a group from. */}
-                        <SidebarMenu role="presentation" className={cn(!open && "md:hidden")}>
-                          {group.rows.map((row) => (
-                            <SidebarMenuItem key={row.key} role="presentation">
-                              <SidebarMenuButton
-                                data-settings-section={row.key}
-                                role="treeitem"
-                                tabIndex={sectionNavigation.tabIndexFor(row.key)}
-                                aria-selected={row.active}
-                                aria-current={row.active ? "page" : undefined}
-                                isActive={row.active}
-                                onClick={row.onSelect}
-                              >
-                                <row.Icon />
-                                <span
-                                  className={cn("truncate", !compactSearchOpen && "max-md:sr-only")}
+                        {m(group.heading)}
+                      </h3>
+                      {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
+                      <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
+                        <SidebarMenu>
+                          {group.paths.flatMap((to) => {
+                            // Every Better T3 page is listed at all times, with no step to unfold them.
+                            if (to === "/settings/better-t3") {
+                              return BETTER_T3_SETTINGS_CATEGORY_IDS.map((category) => {
+                                const Icon = BETTER_T3_CATEGORY_ICONS[category];
+                                const isActive = activePath === to && category === activeCategory;
+                                const label = translate(`settings.betterT3.tab.${category}`);
+                                return (
+                                  <SidebarMenuItem key={category}>
+                                    <SidebarMenuButton
+                                      data-settings-section={`${to}:${category}`}
+                                      aria-current={isActive ? "page" : undefined}
+                                      isActive={isActive}
+                                      onPointerEnter={() => preloadSection(to)}
+                                      onFocus={() => preloadSection(to)}
+                                      onClick={() => {
+                                        void navigate({
+                                          to,
+                                          search: { category },
+                                          hash: "",
+                                          replace: true,
+                                          hashScrollIntoView: false,
+                                        });
+                                      }}
+                                    >
+                                      <Icon />
+                                      <span
+                                        className={cn(
+                                          "truncate",
+                                          !compactSearchOpen && "max-md:sr-only",
+                                        )}
+                                      >
+                                        {label}
+                                      </span>
+                                    </SidebarMenuButton>
+                                  </SidebarMenuItem>
+                                );
+                              });
+                            }
+                            const Icon = SETTINGS_SECTION_ICONS[to];
+                            const isActive = activePath === to || activePath.startsWith(`${to}/`);
+                            return (
+                              <SidebarMenuItem key={to}>
+                                <SidebarMenuButton
+                                  data-settings-section={to}
+                                  aria-current={isActive ? "page" : undefined}
+                                  isActive={isActive}
+                                  onPointerEnter={() => preloadSection(to)}
+                                  onFocus={() => preloadSection(to)}
+                                  onClick={() => handleSectionClick(to)}
                                 >
-                                  {row.label}
-                                </span>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          ))}
+                                  <Icon />
+                                  <span
+                                    className={cn(
+                                      "truncate",
+                                      !compactSearchOpen && "max-md:sr-only",
+                                    )}
+                                  >
+                                    {m(SETTINGS_NAV_LABELS[to])}
+                                  </span>
+                                </SidebarMenuButton>
+                              </SidebarMenuItem>
+                            );
+                          })}
                         </SidebarMenu>
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

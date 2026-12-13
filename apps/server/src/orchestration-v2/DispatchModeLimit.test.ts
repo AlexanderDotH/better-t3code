@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -32,7 +33,7 @@ const adapter = {
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "dispatch-mode-limit" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -144,6 +145,115 @@ it.layer(layerTest)("DispatchModeLimit", (it) => {
     }),
   );
 
+  it.effect("queues agent-requested planning only from the current opted-in Build turn", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      for (const [label, startMode, currentMode, allowed] of [
+        ["build", "default", "default", true],
+        ["overridden", "default", "default", true],
+        ["no-opt-in", "default", "default", false],
+        ["started-in-chat", "chat", "default", true],
+        ["switched-to-chat", "default", "chat", true],
+      ] as const) {
+        const threadId = ThreadId.make(`thread:enter-plan:${label}`);
+        yield* createThread(threadId);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`${threadId}:start`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:message`),
+          text: "Plan the migration.",
+          attachments: [],
+          createdBy: "user",
+          creationSource: "web",
+          interactionMode: startMode,
+          allowAgentPlanMode: allowed,
+          dispatchMode: { type: "start_immediately" },
+        });
+        if (startMode !== currentMode) {
+          yield* orchestrator.dispatch({
+            type: "thread.interaction-mode.set",
+            commandId: CommandId.make(`${threadId}:mode`),
+            threadId,
+            interactionMode: currentMode,
+          });
+        }
+        const {
+          runs: [run],
+        } = yield* orchestrator.getThreadProjection(threadId);
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make(`${threadId}:running`),
+              type: "run.updated",
+              threadId,
+              runId: run!.id,
+              occurredAt: now,
+              payload: { ...run!, status: "running" },
+            },
+          ],
+        });
+        const command = {
+          type: "thread.plan-mode.enter",
+          commandId: CommandId.make(`${threadId}:enter-plan`),
+          threadId,
+          runId: run!.id,
+          attemptId: run!.activeAttemptId!,
+          providerInstanceId: instanceId,
+        } as const;
+        if (label === "build" || label === "overridden") {
+          yield* orchestrator.dispatch(command);
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(projection.thread.interactionMode, "plan");
+          assert.equal(projection.thread.runtimeMode, "approval-required");
+          assert.deepEqual(
+            projection.runs.map(({ status, interactionMode }) => [status, interactionMode]),
+            [
+              ["running", "default"],
+              ["queued", "plan"],
+            ],
+          );
+          yield* orchestrator.dispatch(command);
+          assert.lengthOf((yield* orchestrator.getThreadProjection(threadId)).runs, 2);
+
+          if (label === "overridden") {
+            yield* orchestrator.dispatch({
+              type: "thread.interaction-mode.set",
+              commandId: CommandId.make(`${threadId}:chat`),
+              threadId,
+              interactionMode: "chat",
+            });
+          }
+          yield* sink.write({
+            events: [
+              {
+                id: EventId.make(`${threadId}:completed`),
+                type: "run.updated",
+                threadId,
+                runId: run!.id,
+                occurredAt: now,
+                payload: { ...run!, status: "completed", completedAt: now },
+              },
+            ],
+          });
+          yield* orchestrator.resumeQueuedRuns;
+          const after = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(after.thread.interactionMode, label === "build" ? "plan" : "chat");
+          assert.equal(after.runs[1]?.status, label === "build" ? "starting" : "cancelled");
+          assert.equal(after.runs[1]?.interactionMode, "plan");
+        } else {
+          const refusal = yield* Effect.flip(orchestrator.dispatch(command));
+          assert.equal(refusal._tag, "OrchestratorDispatchError");
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(projection.thread.interactionMode, currentMode);
+          assert.lengthOf(projection.runs, 1);
+        }
+      }
+    }),
+  );
+
   it.effect("refuses to fork a source thread its user raised", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -190,7 +300,10 @@ it.layer(layerTest)("DispatchModeLimit", (it) => {
 const layerPolicyDatabase = SqlitePersistence.layerMemory;
 const layerWithCeiling = Layer.mergeAll(
   layerPolicyDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(layerPolicyDatabase)),
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provide(layerPolicyDatabase),
+  ),
   ProviderReplayHarness.layerWithRegistry(
     { name: "runtime-mode-ceiling" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),
@@ -351,55 +464,6 @@ it.layer(layerWithCeiling)("runtime mode ceiling", (it) => {
       yield* orchestrator.dispatch(sendMessage(threadId, "first"));
       assert.lengthOf((yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs, 1);
       assert.equal((yield* projections.getThreadShell(threadId))?.title, "After");
-    }),
-  );
-
-  it.effect("starts a queue that waited above the ceiling once the mode is lowered", () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const sink = yield* EventSink.EventSinkV2;
-      const threadId = ThreadId.make("thread:ceiling-queue");
-      yield* createThread(threadId);
-      yield* orchestrator.dispatch(sendMessage(threadId, "running"));
-      yield* orchestrator.dispatch({
-        ...sendMessage(threadId, "waiting"),
-        dispatchMode: { type: "queue_after_active" },
-      });
-      // The policy arrives with the thread above it and its first run ending.
-      const { thread, runs } = yield* orchestrator.getThreadRecords(threadId, ["runs"]);
-      const [running, waiting] = runs;
-      const occurredAt = yield* DateTime.now;
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make("event:ceiling-queue:raise"),
-            type: "thread.runtime-mode-updated",
-            threadId,
-            occurredAt,
-            payload: { ...thread, runtimeMode: "full-access" },
-          },
-          {
-            id: EventId.make("event:ceiling-queue:complete"),
-            type: "run.updated",
-            threadId,
-            runId: running!.id,
-            providerInstanceId: running!.providerInstanceId,
-            occurredAt,
-            payload: { ...running!, status: "completed" },
-          },
-        ],
-      });
-
-      yield* orchestrator.dispatch({
-        type: "thread.runtime-mode.set",
-        commandId: CommandId.make("lower:ceiling-queue"),
-        threadId,
-        runtimeMode: "approval-required",
-      });
-      const started = (yield* orchestrator.getThreadRecords(threadId, ["runs"])).runs.find(
-        (run) => run.id === waiting!.id,
-      );
-      assert.notEqual(started?.status, "queued");
     }),
   );
 });

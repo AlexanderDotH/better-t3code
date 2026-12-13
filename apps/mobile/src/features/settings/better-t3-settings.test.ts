@@ -251,7 +251,7 @@ describe("mobile Better T3 settings", () => {
       environmentAvailable: true,
       deviceSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       environmentSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
-      capabilities: capabilities({ knowledgeGraphVersion: 1 }),
+      capabilities: capabilities({ projectKnowledgeVersion: 1 }),
     });
     const migrated = buildMobileBetterT3Categories({
       registry: BETTER_T3_FEATURE_REGISTRY,
@@ -260,7 +260,7 @@ describe("mobile Better T3 settings", () => {
       environmentAvailable: true,
       deviceSettings: DEFAULT_EXISTING_BETTER_T3_SETTINGS_V1,
       environmentSettings: DEFAULT_EXISTING_BETTER_T3_SETTINGS_V1,
-      capabilities: capabilities({ knowledgeGraphVersion: 1 }),
+      capabilities: capabilities({ projectKnowledgeVersion: 1 }),
     });
 
     expect(feature(clean, "chat.characterStreamingMotion")).toBeUndefined();
@@ -273,14 +273,6 @@ describe("mobile Better T3 settings", () => {
         ?.groups.flatMap((group) => group.controls)
         .map((control) => control.id),
     ).toContain("agent.promptImprovement");
-    for (const id of [
-      "knowledge.progress",
-      "knowledge.rebuild",
-      "knowledge.pause",
-      "knowledge.clear",
-    ] as const)
-      expect(feature(clean, id)).toBeUndefined();
-
     const enabled = buildMobileBetterT3Categories({
       registry: BETTER_T3_FEATURE_REGISTRY,
       surface: "phone",
@@ -292,8 +284,7 @@ describe("mobile Better T3 settings", () => {
         flags: { "knowledge.graph": true },
       },
       capabilities: capabilities({
-        knowledgeGraphVersion: 2,
-        projectIndexingVersion: 3,
+        projectKnowledgeVersion: 1,
         decisionModelsVersion: 1,
       }),
     });
@@ -318,20 +309,13 @@ describe("mobile Better T3 settings", () => {
       deviceSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       environmentSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       capabilities: capabilities({
-        knowledgeGraphVersion: 2,
-        projectIndexingVersion: 3,
+        projectKnowledgeVersion: 1,
         decisionModelsVersion: 1,
       }),
     });
 
     expect(feature(legacy, "knowledge.graph")?.availability.state).toBe("unsupported");
     expect(feature(current, "knowledge.graph")?.availability.state).toBe("available");
-    expect(feature(legacy, "knowledge.projectIndexingDecisionModel")?.availability.state).toBe(
-      "unsupported",
-    );
-    expect(feature(current, "knowledge.projectIndexingDecisionModel")?.availability.state).toBe(
-      "available",
-    );
   });
 
   it("keeps device controls available while disabling environment controls without a target", () => {
@@ -342,7 +326,7 @@ describe("mobile Better T3 settings", () => {
       environmentAvailable: false,
       deviceSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       environmentSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
-      capabilities: capabilities({ knowledgeGraphVersion: 2 }),
+      capabilities: capabilities({ projectKnowledgeVersion: 1 }),
     });
 
     expect(feature(sections, "agent.fetch")?.availability).toEqual({ state: "available" });
@@ -362,7 +346,7 @@ describe("mobile Better T3 settings", () => {
       environmentAvailable: true,
       deviceSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
       environmentSettings: DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
-      capabilities: capabilities({ knowledgeGraphVersion: 2 }),
+      capabilities: capabilities({ projectKnowledgeVersion: 1 }),
     });
 
     expect(feature(sections, "agent.fetch")?.availability).toEqual({
@@ -408,6 +392,19 @@ describe("mobile Better T3 settings", () => {
       },
     });
 
+    expect(
+      createMobileBetterT3EnvironmentPatch({
+        settings: {
+          ...DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+          flags: { "agent.deepThinking": true, "agent.fetch": true },
+        },
+        featureId: "chat.visualizations",
+        enabled: true,
+      }),
+    ).toEqual({
+      betterT3Environment: { flags: { "agent.fetch": true, "chat.visualizations": true } },
+    });
+
     const disabledGit = createMobileBetterT3DevicePreferencePatch({
       settings: {
         ...DEFAULT_EXISTING_BETTER_T3_SETTINGS_V1,
@@ -441,7 +438,7 @@ describe("mobile Better T3 settings", () => {
       capabilities: capabilities({
         agentWorkflowVersion: 1,
         harnessChatSyncVersion: 1,
-        knowledgeGraphVersion: 1,
+        projectKnowledgeVersion: 1,
         mcpWorkspaceVersion: 1,
         projectSettingsVersion: 1,
       }),
@@ -480,19 +477,7 @@ describe("mobile Better T3 settings", () => {
       "SettingsBetterT3ResourceDiagnostics",
     );
     expect(resolveMobileBetterT3Destination("workspace.checkpoints")).toBe("SettingsProjects");
-    expect(resolveMobileBetterT3Destination("knowledge.projectIndexingMaster")).toBe(
-      "SettingsProjectIndexing",
-    );
-    expect(resolveMobileBetterT3Destination("knowledge.projectIndexingDefaultModel")).toBe(
-      "SettingsProjectIndexing",
-    );
-    expect(resolveMobileBetterT3Destination("knowledge.projectIndexingDecisionModel")).toBe(
-      "SettingsProjectIndexing",
-    );
-    expect(resolveMobileBetterT3Destination("knowledge.projectIndexing")).toBe("SettingsProjects");
-    expect(resolveMobileBetterT3Destination("knowledge.projectIndexingReview")).toBe(
-      "SettingsProjects",
-    );
+    expect(resolveMobileBetterT3Destination("knowledge.graph")).toBe("SettingsProjects");
     expect(resolveMobileBetterT3Destination("integration.mcp")).toBe("SettingsAgents");
     expect(resolveMobileBetterT3Destination("integration.skills")).toBe("SettingsAgents");
     expect(
@@ -561,12 +546,11 @@ describe("mobile Better T3 settings", () => {
     const current = capabilities({
       messageReplies: true,
       visualizationsVersion: 1,
+      agentUiVersion: 1,
       environmentSettingsVersion: 1,
       projectSettingsVersion: 1,
       harnessChatSyncVersion: 1,
-      knowledgeGraphVersion: 2,
-      projectIndexingVersion: 3,
-      projectIndexingDefaultsVersion: 1,
+      projectKnowledgeVersion: 1,
       gitWorkbenchVersion: 1,
       resourceProtectionVersion: 1,
       resourceDiagnosticsVersion: 1,
@@ -628,7 +612,7 @@ describe("mobile Better T3 settings", () => {
       totalCount: currentCompatibility.totalFeatureCount,
     });
     for (const missingCapability of [
-      { knowledgeGraphVersion: undefined },
+      { projectKnowledgeVersion: undefined },
       { messageReplies: undefined },
     ]) {
       const limitedCompatibility = prepareCompatibilityStatus({
@@ -740,17 +724,11 @@ describe("mobile Better T3 settings", () => {
     ).toEqual({ sidebarAutoSettleOnMerge: false, autoSettleOnMerge: false });
   });
 
-  it("builds exact Caveman and Auto reasoning model server patches", () => {
+  it("builds exact Auto reasoning model server patches", () => {
     const selection = {
       instanceId: ProviderInstanceId.make("openai"),
       model: "gpt-5.5",
     };
-    expect(
-      createMobileBetterT3EnvironmentControlPatch({
-        id: "agent.cavemanMode",
-        value: "ultra",
-      }),
-    ).toEqual({ agentEnhancement: { cavemanMode: "ultra" } });
     expect(
       createMobileBetterT3EnvironmentControlPatch({
         id: "agent.autoReasoningModel",

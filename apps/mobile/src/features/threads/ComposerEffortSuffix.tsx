@@ -11,7 +11,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 
 export function ComposerEffortSuffix(props: {
   readonly summary: string;
+  readonly prefix?: string;
   readonly bars: boolean;
+  readonly speedLabel?: string | null;
   readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   readonly selection: ModelSelection | null;
   readonly reportedSelection?: ModelSelection | null;
@@ -25,18 +27,28 @@ export function ComposerEffortSuffix(props: {
         getDescriptorStringValue(descriptor, props.selection, props.reportedSelection),
       )
     : null;
+  const reasoningLabel =
+    glyph && props.speedLabel ? `${glyph.label} ${props.speedLabel}` : glyph?.label;
   const useBars =
     props.bars &&
     glyph &&
     !glyph.special &&
     !props.promptControlled &&
-    !isAutoReasoningEnabled(props.selection);
-  const summary = useBars
-    ? props.summary
-        .replace(glyph.label, "")
-        .replace(/^\s*·\s*/, "")
-        .trim()
-    : props.summary;
+    !isAutoReasoningEnabled(props.selection) &&
+    reasoningLabel &&
+    props.summary.split(" · ").includes(reasoningLabel);
+  const summary = [
+    props.prefix,
+    useBars
+      ? props.summary
+          .split(" · ")
+          .map((part) => (part === reasoningLabel ? (props.speedLabel ?? "") : part))
+          .filter(Boolean)
+          .join(" · ")
+      : props.summary,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <View className="flex-row items-center gap-1">
       {useBars ? (

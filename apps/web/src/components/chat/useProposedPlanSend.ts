@@ -31,17 +31,24 @@ import { newMessageId, newThreadId } from "~/lib/utils";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { buildMessageContext } from "../../lib/composerContextRecords";
-import { buildPlanImplementationThreadTitle } from "../../proposedPlan";
-import type { LatestProposedPlanState } from "../../session-logic";
+import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
+import type { LatestProposedPlanState } from "./proposedPlanSelection";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { formatOutgoingPrompt, waitForStartedServerThread } from "../ChatView.logic";
 import { type ComposerSendView, draftSendState } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 
 type LocalDispatchState = ReturnType<typeof useLocalDispatchState>;
+
+function buildPlanImplementationThreadTitle(planMarkdown: string) {
+  const title = proposedPlanTitle(planMarkdown);
+  return title ? m(msg`Implement ${{ title }}`) : m(msg("Implement plan"));
+}
 
 interface PlanSendBase {
   readonly environmentId: EnvironmentId;
@@ -229,7 +236,7 @@ export function usePlanFollowUpSend(input: PlanFollowUpSendInput) {
       const error = squashAtomCommandFailure(failure);
       setThreadError(
         threadIdForSend,
-        error instanceof Error ? error.message : "Failed to send plan follow-up.",
+        error instanceof Error ? error.message : m(msg("Failed to send plan follow-up.")),
       );
     }
     sendInFlightRef.current = false;
@@ -305,7 +312,7 @@ export function useImplementPlanInNewThread(input: ImplementPlanInNewThreadInput
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: "Could not implement plan",
+          title: m(msg("Could not implement plan")),
           description: implementation.error,
         }),
       );
@@ -413,11 +420,11 @@ export function useImplementPlanInNewThread(input: ImplementPlanInNewThreadInput
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: "Could not start implementation thread",
+            title: m(msg("Could not start implementation thread")),
             description:
               error instanceof Error
                 ? error.message
-                : "An error occurred while creating the new thread.",
+                : m(msg("An error occurred while creating the new thread.")),
           }),
         );
       }

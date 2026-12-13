@@ -29,7 +29,7 @@ const shared = {
 const VaultSearchTool = Tool.make("t3_vault_search", {
   ...shared,
   description:
-    "Search the user's 1Password items. When a task needs a login, token or key the user may keep in 1Password, search here first, before request_secret or asking in chat. Results hold titles, usernames, websites and field ids, never values.",
+    "Search the user's 1Password items. When a task needs a login, token or key the user may keep in 1Password, search here first, before request_secret or asking in chat. Results hold titles, usernames and websites, plus field ids for items prepared or used before; never values.",
   parameters: VaultMcpSearchInput,
   success: VaultMcpSearchResult,
 })
@@ -43,11 +43,11 @@ const VaultSearchTool = Tool.make("t3_vault_search", {
 const VaultUseTool = Tool.make("t3_vault_use", {
   ...shared,
   description:
-    'Use a 1Password value. file: read the returned path inside your command, e.g. TOKEN="$(cat <file>)", and never print the value. fill: type a password into a password field from preview_snapshot, only on the item\'s own website; never type a password with preview_act. otp: get the current two-factor code.',
+    "Use 1Password values: one item, or several in one call. Name only the items the task needs; T3 reads just those from 1Password and keeps them in memory, so using one again is instant. prepare: before you start, read every item the whole task will need in one call, so 1Password asks the user once, up front; returns field ids, never values. file: read each returned path inside your command, e.g. TOKEN=\"$(cat <file>)\", and never print the value. fill: type one item's password into a password field from preview_snapshot, only on the item's own website; never type a password with preview_act. otp: get the current two-factor code.",
   parameters: VaultMcpUseInput,
   success: VaultMcpUseResult,
 })
-  .annotate(Tool.Title, "Use a 1Password value")
+  .annotate(Tool.Title, "Use 1Password values")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, false)

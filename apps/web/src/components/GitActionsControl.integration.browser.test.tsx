@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type GitWorkbenchSnapshot,
   type VcsStatusResult,
@@ -31,10 +32,6 @@ const testState = vi.hoisted(() => ({
   openInEditor: vi.fn(),
 }));
 
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
-  useNavigate: () => testState.navigate,
-}));
 vi.mock("~/state/query", () => ({
   useEnvironmentQuery: (query: { readonly kind: string } | null) => ({
     data: query?.kind === "status" ? testState.status : null,
@@ -43,19 +40,29 @@ vi.mock("~/state/query", () => ({
     refresh: testState.refreshStatus,
   }),
 }));
-vi.mock("~/state/vcs", () => ({
-  vcsEnvironment: {
-    status: (target: unknown) => ({ kind: "status", target }),
-    refreshStatus: "refreshStatus",
-  },
-}));
+vi.mock("~/state/vcs", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const idle = Atom.make({ isRunning: false, operation: null, progress: [] });
+  return {
+    vcsEnvironment: {
+      status: (target: unknown) => ({ kind: "status", target }),
+      refreshStatus: "refreshStatus",
+    },
+    vcsActionManager: { stateAtom: () => idle },
+    vcsStatusRevalidation: () => idle,
+  };
+});
 vi.mock("~/state/server", async () => {
   const { Atom } = await import("effect/reactivity");
   const config = Atom.make({
     environment: { capabilities: { gitWorkbenchVersion: 1 } },
     availableEditors: [],
+    settings: {},
   });
-  return { serverEnvironment: { configValueAtom: () => config } };
+  return {
+    serverEnvironment: { configValueAtom: () => config },
+    themeServerEnvironmentThemesAtom: Atom.make([]),
+  };
 });
 vi.mock("~/state/gitWorkbench", () => ({
   gitWorkbenchEnvironment: {
@@ -81,19 +88,16 @@ vi.mock("~/state/use-atom-command", () => ({
 }));
 vi.mock("~/state/entities", () => ({
   useQuietThreadShell: () => testState.serverThread,
+  useQuietThreadProjection: () => null,
 }));
-vi.mock("~/composerDraftStore", async () => {
-  const Schema = await import("effect/Schema");
-  const store = {
-    getDraftSession: () => null,
-    getDraftThreadByRef: () => null,
-    setDraftThreadContext: testState.setDraftThreadContext,
-  };
-  return {
-    DraftId: Schema.String.pipe(Schema.brand("DraftId")),
-    useComposerDraftStore: (select: (value: typeof store) => unknown) => select(store),
-  };
-});
+vi.mock("~/state/filesystem", () => ({
+  useFilesystemReadAccess: () => ({ canReadFiles: false }),
+}));
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  readEnvironmentScope: () => true,
+  useEnvironmentScope: () => true,
+}));
 vi.mock("~/state/sourceControlActions", () => {
   const idleAction = (run: typeof testState.runStackedAction) => ({
     isPending: false,
@@ -114,7 +118,10 @@ vi.mock("~/editorPreferences", () => ({
   useOpenInPreferredEditor: () => testState.openInEditor,
 }));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => testState.openLink }));
-vi.mock("~/lib/openPullRequestLink", () => ({ useOpenPrLink: () => testState.openPrLink }));
+vi.mock("~/lib/openPullRequestLink", () => ({
+  useOpenPrLink: () => testState.openPrLink,
+  useOpenChangeRequestLink: () => () => false,
+}));
 vi.mock("~/components/ui/toast", () => ({
   toastManager: { add: vi.fn(() => "toast"), update: vi.fn(), close: vi.fn() },
   stackedThreadToast: (toast: unknown) => toast,
@@ -122,7 +129,9 @@ vi.mock("~/components/ui/toast", () => ({
 
 import { DraftId } from "~/composerDraftStore";
 import { setInterfaceLocaleRuntime } from "../interfaceLanguageRuntime";
-import GitActionsControl from "./GitActionsControl";
+import GitActionsControl, {
+  GitActionsControl as RepositoryActionsControl,
+} from "./GitActionsControl";
 import {
   requestGitActionsControl,
   requestGitCommit,
@@ -139,7 +148,6 @@ import {
   subscribeGitWorkbenchEntry,
   type GitWorkbenchEntryRequest,
 } from "./git-workbench/gitWorkbenchEntryBus";
-import { Menu, MenuPopup, MenuTrigger } from "./ui/menu";
 import { TooltipProvider } from "./ui/tooltip";
 
 const environmentId = EnvironmentId.make("git-control-environment");
@@ -148,9 +156,7 @@ const activeThreadRef = { environmentId, threadId: ThreadId.make("git-control-th
 
 type CommitEntryPoint =
   | "toolbar"
-  | "panel"
   | "commit menu"
-  | "menu quick"
   | "quick"
   | "commit-staged"
   | "stage-all-and-commit";
@@ -195,19 +201,30 @@ async function createActionsFixture() {
   const unsubscribeEntries: Array<() => void> = [];
 
   async function renderControl(overrides: Partial<ComponentProps<typeof GitActionsControl>> = {}) {
-    const control = (
-      <GitActionsControl gitCwd={scope.cwd} activeThreadRef={activeThreadRef} {...overrides} />
-    );
     await screen.rerender(
       <TooltipProvider>
-        {overrides.presentation === "menu" ? (
-          <Menu defaultOpen>
-            <MenuTrigger render={<button type="button">Git actions</button>} />
-            <MenuPopup>{control}</MenuPopup>
-          </Menu>
-        ) : (
-          control
-        )}
+        <GitActionsControl
+          name="repo"
+          acceptWorkbenchRequests
+          gitCwd={scope.cwd}
+          activeThreadRef={activeThreadRef}
+          {...overrides}
+        />
+      </TooltipProvider>,
+    );
+  }
+
+  async function renderTrackedRepository(cwd: string, projectId: ProjectId) {
+    await screen.rerender(
+      <TooltipProvider>
+        <RepositoryActionsControl
+          acceptWorkbenchRequests
+          target={{ key: cwd, cwd, name: "tracked repository" }}
+          threadRef={activeThreadRef}
+          owner={{ projectId, threadId: activeThreadRef.threadId }}
+          showActions={false}
+          showChanges={false}
+        />
       </TooltipProvider>,
     );
   }
@@ -228,7 +245,7 @@ async function createActionsFixture() {
   }
 
   async function activateCommit(entryPoint: CommitEntryPoint) {
-    if (entryPoint === "toolbar" || entryPoint === "panel") {
+    if (entryPoint === "toolbar") {
       await click(elementWithText("button", "Commit, push & PR"));
       return;
     }
@@ -239,10 +256,6 @@ async function createActionsFixture() {
       if (!options) throw new Error("Git options button was not rendered.");
       await click(options);
       await click(elementWithText('[role="menuitem"]', "Commit"));
-      return;
-    }
-    if (entryPoint === "menu quick") {
-      await click(elementWithText('[role="menuitem"]', "Commit, push & PR"));
       return;
     }
     await act(() => {
@@ -257,6 +270,7 @@ async function createActionsFixture() {
   return {
     ...screen,
     renderControl,
+    renderTrackedRepository,
     activateCommit,
     listenForEntry,
     async [Symbol.asyncDispose]() {
@@ -286,9 +300,7 @@ function expectNoGitMutation() {
 describe("GitActionsControl commit entry", () => {
   it.each([
     "toolbar",
-    "panel",
     "commit menu",
-    "menu quick",
     "quick",
     "commit-staged",
     "stage-all-and-commit",
@@ -298,13 +310,7 @@ describe("GitActionsControl commit entry", () => {
       await using fixture = await createActionsFixture();
       const enterWorkbench = vi.fn(() => true);
       fixture.listenForEntry(enterWorkbench);
-      await fixture.renderControl(
-        entryPoint === "menu quick"
-          ? { presentation: "menu" }
-          : entryPoint === "panel"
-            ? { presentation: "panel" }
-            : {},
-      );
+      await fixture.renderControl();
 
       await fixture.activateCommit(entryPoint);
 
@@ -317,10 +323,8 @@ describe("GitActionsControl commit entry", () => {
   );
 
   it.each([
-    { entryPoint: "toolbar", listener: "absent" },
     { entryPoint: "commit menu", listener: "absent" },
     { entryPoint: "commit-staged", listener: "absent" },
-    { entryPoint: "toolbar", listener: "rejected" },
     { entryPoint: "commit menu", listener: "rejected" },
     { entryPoint: "stage-all-and-commit", listener: "rejected" },
   ] satisfies ReadonlyArray<{
@@ -403,20 +407,20 @@ describe("GitActionsControl panel rows", () => {
   it("follows the card's density and item choices and stays quiet on an empty draft", async () => {
     await using fixture = await createActionsFixture();
     const onOpenChanges = vi.fn();
-    const actions = fixture.getByRole("group", { name: "Git actions", exact: true });
+    const actions = fixture.getByRole("group", { name: "Git actions for repo", exact: true });
     const changes = fixture.getByRole("button", { name: /^Changes/ });
 
-    await fixture.renderControl({ presentation: "panel", onOpenChanges });
+    await fixture.renderControl({ onOpenChanges });
     await expect.element(actions).toBeVisible();
-    await expect.element(changes).toHaveTextContent("Changes+2-1");
+    await expect.element(changes).toHaveTextContent("ChangesUncommitted+2-1");
     await changes.click();
     expect(onOpenChanges).toHaveBeenCalledOnce();
 
-    await fixture.renderControl({ presentation: "panel", onOpenChanges, compact: true });
+    await fixture.renderControl({ onOpenChanges, compact: true });
     await expect.element(actions).not.toBeInTheDocument();
     await expect.element(changes).toBeVisible();
 
-    await fixture.renderControl({ presentation: "panel", showActions: false, showChanges: false });
+    await fixture.renderControl({ showActions: false, showChanges: false });
     await expect.element(actions).not.toBeInTheDocument();
     await expect.element(changes).not.toBeInTheDocument();
 
@@ -426,7 +430,7 @@ describe("GitActionsControl panel rows", () => {
       hasWorkingTreeChanges: false,
       workingTree: { files: [], insertions: 0, deletions: 0 },
     };
-    await fixture.renderControl({ presentation: "panel", draftId: DraftId.make("empty-draft") });
+    await fixture.renderControl({ draftId: DraftId.make("empty-draft") });
     await expect.element(actions).not.toBeInTheDocument();
     await expect.element(changes).not.toBeInTheDocument();
     expectNoGitMutation();
@@ -451,27 +455,16 @@ async function executeTypedCommit(overrides: Partial<GitCommitRequestInput> = {}
 }
 
 describe("GitActionsControl typed commit execution", () => {
-  it.each(["inline", "hidden", "detached"] as const)(
-    "commits with %s panel controls and retains staged selection and thread metadata",
-    async (placement) => {
-      const outlet = document.createElement("div");
-      document.body.append(outlet);
-      using _outlet = { [Symbol.dispose]: () => outlet.remove() };
+  it.each([true, false])(
+    "retains staged selection and thread metadata with showActions=%s",
+    async (showActions) => {
       await using fixture = await createActionsFixture();
       const result = commitResult({ branch: { status: "created", name: "feature/created" } });
       testState.runStackedAction.mockResolvedValue(AsyncResult.success(result));
-      await fixture.renderControl({
-        presentation: "panel",
-        ...(placement === "inline" ? {} : { controlsHost: placement === "hidden" ? null : outlet }),
-      });
-      const controls = page.getByRole("group", { name: "Git actions", exact: true });
-      if (placement === "hidden") await expect.element(controls).not.toBeInTheDocument();
-      else await expect.element(controls).toBeVisible();
-      if (placement === "detached") {
-        expect(outlet.querySelector('[aria-label="Git actions"]')).not.toBeNull();
-        await fixture.renderControl({ presentation: "panel", controlsHost: null });
-        await expect.element(controls).not.toBeInTheDocument();
-      }
+      await fixture.renderControl({ showActions });
+      const controls = page.getByRole("group", { name: "Git actions for repo", exact: true });
+      if (showActions) await expect.element(controls).toBeVisible();
+      else await expect.element(controls).not.toBeInTheDocument();
       const text = "  Subject\n\nBody remains verbatim.  ";
 
       const outcome = await executeTypedCommit({ commitMessage: text, featureBranch: true });
@@ -503,6 +496,34 @@ describe("GitActionsControl typed commit execution", () => {
       expect(outcome).toEqual({ status: "success", result });
     },
   );
+
+  it("keeps staged commits in the selected tracked checkout without changing the thread's own branch", async () => {
+    await using fixture = await createActionsFixture();
+    const cwd = "/worktrees/run/docs";
+    const projectId = ProjectId.make("project-1");
+    const result = commitResult({ branch: { status: "created", name: "feature/created" } });
+    testState.runStackedAction.mockResolvedValue(AsyncResult.success(result));
+    await fixture.renderTrackedRepository(cwd, projectId);
+
+    expect(await executeTypedCommit({ cwd, featureBranch: true })).toEqual({
+      status: "success",
+      result,
+    });
+    expect(testState.refreshWorkbench).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { cwd },
+    });
+    expect(testState.runStackedAction).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: "commit",
+        commitSelection: { mode: "staged" },
+        featureBranch: true,
+        threadId: activeThreadRef.threadId,
+        projectId,
+      }),
+    );
+    expect(testState.updateMetadata).not.toHaveBeenCalled();
+  });
 
   it.each([
     {
@@ -577,7 +598,7 @@ describe("GitActionsControl typed commit execution", () => {
     expect(testState.refreshWorkbench).not.toHaveBeenCalled();
 
     testState.busy = true;
-    await fixture.renderControl();
+    await fixture.renderControl({ workspaceMutationId: "busy-action" });
     expect(await executeTypedCommit()).toEqual({ status: "blocked", reason: "busy" });
     expect(testState.refreshWorkbench).not.toHaveBeenCalled();
     expectNoGitMutation();

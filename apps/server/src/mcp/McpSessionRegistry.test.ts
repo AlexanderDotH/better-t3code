@@ -1,5 +1,6 @@
-import * as Invocation from "./McpInvocationContext.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Layer from "effect/Layer";
 import { expect, it } from "@effect/vitest";
 import {
   DeepPlanRunId,
@@ -11,8 +12,10 @@ import {
 import * as Effect from "effect/Effect";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Invocation from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
@@ -27,16 +30,17 @@ const fakeEnvironment = ServerEnvironment.ServerEnvironment.of({
   getDescriptor: Effect.die("unused"),
 });
 
-const makeRegistry = (now: () => number, httpServer = fakeHttpServer) =>
+// Without `now`, the registry reads the Effect Clock (TestClock in these tests).
+const makeRegistry = (now: (() => number) | undefined, httpServer = fakeHttpServer) =>
   McpSessionRegistry.__testing
     .make({
-      now,
+      ...(now ? { now } : {}),
       livenessWindowMs: 100,
     })
     .pipe(
       Effect.provideService(HttpServer.HttpServer, httpServer),
       Effect.provideService(ServerEnvironment.ServerEnvironment, fakeEnvironment),
-      Effect.provide(NodeServices.layer),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
 
 it.effect("stores only a token hash, resolves the bearer token, and revokes by thread", () =>
@@ -61,6 +65,7 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
         "orchestration",
         "worktree",
         "pull-requests",
+        "issues",
         "workspace",
         "coordination",
       ]),
@@ -78,11 +83,13 @@ it.effect("always grants pull-requests and gates browser and device access indep
     const registry = yield* makeRegistry(() => 1_000);
     const withPreview = yield* registry.issue({
       threadId: ThreadId.make("thread-preview"),
+      coordinationEnabled: false,
       providerInstanceId: ProviderInstanceId.make("codex"),
       capabilities: new Set(["preview"]),
     });
     const withoutPreview = yield* registry.issue({
       threadId: ThreadId.make("thread-no-preview"),
+      coordinationEnabled: false,
       providerInstanceId: ProviderInstanceId.make("codex"),
       capabilities: new Set(),
     });
@@ -97,7 +104,7 @@ it.effect("always grants pull-requests and gates browser and device access indep
         .pipe(Effect.map((scope) => [...(scope?.capabilities ?? [])].sort()));
 
     expect(yield* capabilitiesOf(withPreview)).toEqual([
-      "coordination",
+      "issues",
       "orchestration",
       "preview",
       "pull-requests",
@@ -105,7 +112,7 @@ it.effect("always grants pull-requests and gates browser and device access indep
       "worktree",
     ]);
     expect(yield* capabilitiesOf(withoutPreview)).toEqual([
-      "coordination",
+      "issues",
       "orchestration",
       "pull-requests",
       "workspace",
@@ -114,11 +121,59 @@ it.effect("always grants pull-requests and gates browser and device access indep
     expect(yield* capabilitiesOf(withDevice)).toEqual([
       "coordination",
       "device",
+      "issues",
       "orchestration",
       "pull-requests",
       "workspace",
       "worktree",
     ]);
+  }),
+);
+
+it.effect("gives vault threads a script token that only reaches the vault read route", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(() => 1_000);
+    const withoutVault = yield* registry.issue({
+      threadId: ThreadId.make("thread-no-vault"),
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(),
+    });
+    expect(withoutVault.config.agentEnvironment).toBeUndefined();
+
+    const threadId = ThreadId.make("thread-vault");
+    const issued = yield* registry.issue({
+      threadId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      capabilities: new Set(["vault"]),
+    });
+    expect(issued.config.agentEnvironment?.T3_VAULT_URL).toBe(
+      "http://127.0.0.1:43123/internal/vault/read",
+    );
+    const scriptToken = issued.config.agentEnvironment?.T3_VAULT_TOKEN ?? "";
+    expect(yield* registry.resolve(scriptToken)).toBeUndefined();
+    const mcpToken = issued.config.authorizationHeader.slice("Bearer ".length);
+    expect(yield* registry.resolve(mcpToken, "vault-script")).toBeUndefined();
+    const script = yield* registry.resolve(scriptToken, "vault-script");
+    expect(script?.thread).toEqual({
+      threadId,
+      providerSessionId: issued.config.providerSessionId,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      subagent: false,
+    });
+    expect(script?.capabilities).toEqual(new Set(["vault-script"]));
+
+    yield* registry.bindDeepPlan(threadId, undefined, { workspaceWriteEnabled: true });
+    expect((yield* registry.resolve(scriptToken, "vault-script"))?.capabilities).toEqual(
+      new Set(["vault-script"]),
+    );
+
+    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "chat" });
+    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();
+    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "default" });
+    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeDefined();
+
+    yield* registry.revokeProviderSession(issued.config.providerSessionId);
+    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();
   }),
 );
 
@@ -157,6 +212,40 @@ it.effect("expires credentials once their session stops showing signs of life", 
     const token = issued.config.authorizationHeader.replace(/^Bearer\s+/, "");
     timestamp += 101;
     expect(yield* registry.resolve(token)).toBeUndefined();
+    // Once a request found it expired, clocks moving back don't bring it back; a provider turn does.
+    timestamp = 1_000;
+    expect(yield* registry.resolve(token)).toBeUndefined();
+    yield* registry.touch(ThreadId.make("thread-2"));
+    expect((yield* registry.resolve(token))?.thread.threadId).toBe("thread-2");
+  }),
+);
+
+it.effect("a backward wall clock step neither extends nor revives credentials", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeRegistry(undefined);
+    const issueToken = (threadId: string) =>
+      registry
+        .issue({
+          threadId: ThreadId.make(threadId),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          capabilities: new Set(["preview"]),
+        })
+        .pipe(Effect.map((issued) => issued.config.authorizationHeader.replace(/^Bearer\s+/, "")));
+
+    yield* TestClock.setTime(10_000);
+    const extended = yield* issueToken("thread-extended");
+    // setTime backwards moves wall time only; adjust moves both clocks.
+    yield* TestClock.setTime(1_000);
+    yield* TestClock.adjust(101);
+    expect(yield* registry.resolve(extended)).toBeUndefined();
+
+    const revived = yield* issueToken("thread-revived");
+    yield* TestClock.adjust(101);
+    expect(yield* registry.resolve(revived)).toBeUndefined();
+    const active = yield* issueToken("thread-active");
+    yield* TestClock.setTime(0);
+    expect(yield* registry.resolve(revived)).toBeUndefined();
+    expect((yield* registry.resolve(active))?.thread.threadId).toBe("thread-active");
   }),
 );
 

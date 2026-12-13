@@ -9,7 +9,7 @@ import { didInterfaceLocaleSelectionChange, setClientSettings } from "./clientSe
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
-import * as DesktopApplicationMenu from "../../window/DesktopApplicationMenu.ts";
+import * as ElectronApp from "../../electron/ElectronApp.ts";
 
 it.effect(
   "persists transparency before updating the native window and skips unchanged preferences",
@@ -31,7 +31,9 @@ it.effect(
             applied.push(settings.macosWindowTransparency);
           }),
         }),
-        Layer.mock(DesktopApplicationMenu.DesktopApplicationMenu)({}),
+        Layer.mock(ElectronApp.ElectronApp)({
+          preferredSystemLanguages: Effect.succeed(["en-US"]),
+        }),
       );
       yield* Effect.gen(function* () {
         yield* setClientSettings.handler({ ...settings, macosWindowTransparency: true });

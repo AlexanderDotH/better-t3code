@@ -409,7 +409,7 @@ export function WorkspaceCardDrawerShell<TabId extends string>(
       <header className={cn("workspace-card-drawer__header", props.classNames?.header)}>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="font-medium text-sm">{props.title}</h2>
+            <h2 className="shrink-0 font-medium text-sm">{props.title}</h2>
             {props.subtitle ? (
               <span className="truncate text-muted-foreground text-xs">{props.subtitle}</span>
             ) : null}

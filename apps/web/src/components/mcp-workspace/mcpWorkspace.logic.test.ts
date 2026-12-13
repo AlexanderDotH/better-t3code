@@ -1,4 +1,5 @@
 import type {
+  McpNativeServer,
   McpRuntimeServer,
   McpRuntimeSnapshot,
   McpServerDefinition,
@@ -52,119 +53,183 @@ function runtimeServer(
   return {
     providerKey,
     name: providerKey,
-    source: "t3-managed",
+    source: "provider-native",
     state,
+    authState: "unknown",
     configDrift: "none",
-    availableActions: [],
+    availableActions: ["refresh", "reconnect"],
     reportsTools: true,
     ...input,
   } as McpRuntimeServer;
 }
 
-function runtimeSnapshot(servers: readonly McpRuntimeServer[]): McpRuntimeSnapshot {
+function runtimeSnapshot(
+  servers: readonly McpRuntimeServer[],
+  contextState: "active" | "inactive" = "active",
+): McpRuntimeSnapshot {
   return {
-    providerInstanceId: "codex_work",
-    threadId: "thread-1",
-    runtimeSessionId: "runtime-1",
+    context: { state: contextState },
     revision: 1,
     observedAt: "2026-08-03T12:00:00.000Z",
     servers,
   } as unknown as McpRuntimeSnapshot;
 }
 
+const native = (name: string, enabled = true) =>
+  ({
+    name,
+    transport: "http",
+    enabled,
+    scope: "global",
+    configPath: "/home/.codex/config.toml",
+  }) as McpNativeServer;
+
+const codexInput = {
+  configuredServers: definitions,
+  projectCwd: "/repo",
+  providerDriver: "codex",
+  providerInstanceId: "codex_work",
+  workspaceSupported: true,
+};
+
 describe("deriveMcpWorkspaceSummary", () => {
-  it("counts only definitions applicable to the selected provider and project", () => {
+  it("lists a live Codex session's servers from every source with one state each", () => {
     const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
-      projectCwd: "/repo",
-      providerInstanceId: "codex_work",
-      runtimeSnapshot: null,
-      workspaceSupported: true,
+      ...codexInput,
+      configuredServers: [],
+      nativeServers: [native("notion"), native("linear"), native("atlassian"), native("broken")],
+      runtimeSnapshot: runtimeSnapshot([
+        runtimeServer("notion", "connected", { name: "Notion", toolCount: 14 }),
+        runtimeServer("linear", "connected", { toolCount: 23 }),
+        // The shape CodexMcpRuntimeView gives Codex's "not logged in" startup notice.
+        runtimeServer("atlassian", "auth-required", {
+          authState: "required",
+          availableActions: ["refresh", "reconnect", "authorize"],
+          issue: {
+            message: "The atlassian MCP server is not logged in. Run `codex mcp login atlassian`.",
+          },
+        }),
+        runtimeServer("broken", "failed", {
+          issue: { message: "MCP client for `broken` failed to start" },
+        }),
+        runtimeServer("t3-code", "connected", { source: "t3-built-in", toolCount: 90 }),
+      ]),
     });
 
-    expect(summary.configuredCount).toBe(2);
-    expect(summary.state).toBe("disconnected");
-    expect(summary.statusLabel).toBe("2 configured · next session");
-    expect(summary.toolCount).toBeNull();
+    expect(summary.state).toBe("live");
+    expect(summary.statusLabel).toBe("2 connected · 1 needs login · 1 failed");
+    expect(summary.attentionCount).toBe(2);
+    expect(summary.rows.map((row) => [row.name, row.origin, row.state])).toEqual([
+      ["atlassian", "provider-config", "needs-login"],
+      ["broken", "provider-config", "failed"],
+      ["linear", "provider-config", "connected"],
+      ["notion", "provider-config", "connected"],
+    ]);
+    const atlassian = summary.rows[0]!;
+    expect(atlassian.loginCommand).toBe("codex mcp login atlassian");
+    expect(atlassian.canAuthorize).toBe(true);
+    expect(summary.rows[1]!.reason).toBe("MCP client for `broken` failed to start");
+    expect(summary.rows[3]!.toolCount).toBe(14);
+  });
+
+  it("adds servers first seen at run time and matches T3 servers by id", () => {
+    const summary = deriveMcpWorkspaceSummary({
+      ...codexInput,
+      runtimeSnapshot: runtimeSnapshot([
+        runtimeServer("t3_global_docs", "starting", {
+          source: "t3-managed",
+          name: "Global docs",
+          ...({ serverId: "global_docs" } as Partial<McpRuntimeServer>),
+        }),
+        runtimeServer("claude.ai Gmail", "connected"),
+      ]),
+    });
+
+    expect(summary.rows.map((row) => [row.name, row.origin, row.state])).toEqual([
+      ["Global docs", "t3", "connecting"],
+      ["claude.ai Gmail", "provider-runtime", "connected"],
+      ["Project tools", "t3", "not-started"],
+    ]);
+    expect(summary.statusLabel).toBe("1 connected · 1 connecting · 1 not started");
+  });
+
+  it("counts T3 and provider configuration before the first turn", () => {
+    const summary = deriveMcpWorkspaceSummary({
+      ...codexInput,
+      nativeServers: [native("notion"), native("linear"), native("old", false)],
+      runtimeSnapshot: null,
+    });
+
+    expect(summary.state).toBe("idle");
+    expect(summary.statusLabel).toBe("4 configured · starts with the session");
+    expect(summary.freshnessLabel).toBe("Servers start with the next turn");
+    expect(summary.rows.find((row) => row.name === "old")?.state).toBe("disabled");
+    expect(summary.rows.filter((row) => row.state === "not-started")).toHaveLength(4);
+  });
+
+  it("keeps a missing sign-in visible after the session ended", () => {
+    const summary = deriveMcpWorkspaceSummary({
+      ...codexInput,
+      configuredServers: [],
+      nativeServers: [native("atlassian"), native("notion")],
+      runtimeSnapshot: runtimeSnapshot(
+        [
+          runtimeServer("atlassian", "not-started", { authState: "required" }),
+          runtimeServer("notion", "not-started", { authState: "authenticated" }),
+        ],
+        "inactive",
+      ),
+    });
+
+    expect(summary.state).toBe("ended");
+    expect(summary.statusLabel).toBe("2 configured · 1 needs login");
+    expect(summary.rows.map((row) => row.state)).toEqual(["needs-login", "not-started"]);
+  });
+
+  it("says when a provider reports no MCP status instead of counting zero", () => {
+    const summary = deriveMcpWorkspaceSummary({
+      ...codexInput,
+      providerDriver: "cursor",
+      nativeServers: [native("figma")],
+      runtimeSnapshot: null,
+    });
+
+    expect(summary.state).toBe("unreported");
+    expect(summary.statusLabel).toBe("3 configured · status not reported");
+    expect(summary.freshnessLabel).toBe("This provider does not report MCP status");
+    expect(summary.rows.every((row) => row.state === "unreported")).toBe(true);
   });
 
   it("normalizes project path separators and trailing slashes", () => {
     const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
+      ...codexInput,
       projectCwd: "\\repo\\",
-      providerInstanceId: "codex_work",
       runtimeSnapshot: null,
-      workspaceSupported: true,
     });
 
-    expect(summary.configuredCount).toBe(2);
-  });
-
-  it("excludes the locked T3 system server and exposes textual attention counts", () => {
-    const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
-      projectCwd: "/repo",
-      providerInstanceId: "codex_work",
-      runtimeSnapshot: runtimeSnapshot([
-        runtimeServer("global_docs", "connected", { toolCount: 4 }),
-        runtimeServer("project_tools", "auth-required", { toolCount: 2 }),
-        runtimeServer("t3-code", "connected", {
-          source: "t3-built-in",
-          toolCount: 100,
-        }),
-      ]),
-      workspaceSupported: true,
-    });
-
-    expect(summary.connectedCount).toBe(1);
-    expect(summary.expectedCount).toBe(2);
-    expect(summary.attentionCount).toBe(1);
-    expect(summary.toolCount).toBe(6);
-    expect(summary.statusLabel).toBe("1 of 2 connected · 1 needs attention");
-  });
-
-  it("does not shrink expected health when a configured runtime row is temporarily absent", () => {
-    const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
-      projectCwd: "/repo",
-      providerInstanceId: "codex_work",
-      runtimeSnapshot: runtimeSnapshot([
-        runtimeServer("global_docs", "connected", { toolCount: 4 }),
-      ]),
-      workspaceSupported: true,
-    });
-
-    expect(summary.connectedCount).toBe(1);
-    expect(summary.expectedCount).toBe(2);
-    expect(summary.statusLabel).toBe("1 of 2 connected");
+    expect(summary.rows).toHaveLength(2);
   });
 
   it("keeps configuration visible but reports upgrade-required on old servers", () => {
     const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
-      projectCwd: "/repo",
-      providerInstanceId: "codex_work",
+      ...codexInput,
       runtimeSnapshot: null,
       workspaceSupported: false,
     });
 
-    expect(summary.configuredCount).toBe(2);
     expect(summary.state).toBe("upgrade-required");
     expect(summary.statusLabel).toBe("2 configured · upgrade required");
   });
 
   it("reports configuration-only when no provider account is selected", () => {
     const summary = deriveMcpWorkspaceSummary({
-      configuredServers: definitions,
-      projectCwd: "/repo",
+      ...codexInput,
       providerInstanceId: null,
       runtimeSnapshot: null,
-      workspaceSupported: true,
     });
 
-    expect(summary.configuredCount).toBe(1);
+    expect(summary.rows).toHaveLength(1);
     expect(summary.state).toBe("configuration-only");
-    expect(summary.statusLabel).toBe("1 configured · configuration only");
     expect(summary.freshnessLabel).toBe("Select a provider account for live status");
   });
 });

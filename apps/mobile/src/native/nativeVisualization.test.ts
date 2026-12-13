@@ -1,4 +1,5 @@
 import { markdownCodeBlocks } from "./markdownCodeBlocks";
+import { markdownActionBlocks } from "./markdownActionBlocks";
 import { describe, expect, it } from "vite-plus/test";
 import { isClosedNativeVisualization } from "./nativeVisualization";
 
@@ -27,6 +28,15 @@ describe("native visualization fences", () => {
       true,
       false,
     ]);
+  });
+
+  it("renders a closed action block before an adjacent fence with a different delimiter", () => {
+    const markdown = "ü😀\n```mermaid\ngraph TD;A-->B\n```\n~~~\ncode\n~~~";
+    const [first] = markdownActionBlocks(markdown);
+    expect(first?.kind).toBe("code");
+    expect(
+      first?.kind === "code" && isClosedNativeVisualization(encode(markdown), first.request),
+    ).toBe(true);
   });
 
   it("requires the opening fence character and length, including CRLF and quoted blocks", () => {

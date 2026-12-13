@@ -3,12 +3,14 @@ import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environ
 import { selectDeepPlanSteps } from "@t3tools/client-runtime/deep-planning";
 import type { DeepPlanReview, DeepPlanRun, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { ChevronDownIcon, ChevronRightIcon, SquareCheckIcon, SquareIcon } from "lucide-react";
+import { ChevronRightIcon, SquareCheckIcon, SquareIcon } from "lucide-react";
 import { useId } from "react";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
+import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
+import { cn } from "~/lib/utils";
 import { ChatSizeMotion } from "./ChatSizeMotion";
 
 function DeepPlanReviewLink({
@@ -121,7 +123,10 @@ export function DeepPlanChecklist({
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
-            {expanded ? <ChevronDownIcon aria-hidden /> : <ChevronRightIcon aria-hidden />}
+            <ChevronRightIcon
+              aria-hidden
+              className={cn(DISCLOSURE_CHEVRON_MOTION_CLASS, expanded && "rotate-90")}
+            />
           </Button>
         </div>
         {expanded ? (

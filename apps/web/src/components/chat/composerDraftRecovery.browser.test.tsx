@@ -9,6 +9,7 @@ import { act, render } from "../../../test/render";
 import { composerTargetKey, useComposerDraftStore } from "../../composerDraftStore";
 import { usePromptStashStore } from "../../promptStashStore";
 import { useComposerStash } from "./useComposerStash";
+import { buildComposerPromptHistoryEntries } from "./composerPromptHistory";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 
 function Composer({ target }: { target: ScopedThreadRef }) {
@@ -49,7 +50,7 @@ function Composer({ target }: { target: ScopedThreadRef }) {
   });
   return (
     <>
-      <textarea aria-label="Message" value={prompt} readOnly />
+      <textarea data-testid="composer-editor" aria-label="Message" value={prompt} readOnly />
       {stash.stashQueue.map((entry) => (
         <button key={entry.id} onClick={() => void stash.restoreStashEntryStable(entry)}>
           Restore {entry.prompt}
@@ -133,37 +134,36 @@ it("recalls dictated file alternatives and clears them when returning to an empt
   const key = composerCommandKeyHandler({
     keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
     sendShortcut: "enter",
+    getShortcutContext: () => ({
+      terminalFocus: false,
+      terminalOpen: false,
+      previewFocus: false,
+      previewOpen: false,
+      isWeb: true,
+      isDesktop: false,
+    }),
+    composerRichTextEnabled: false,
     routeKind: "server",
     phase: "ready",
     canSteer: true,
     followUpBehavior: "queue",
     isSoftwareKeyboardOpen: false,
     isLiteralPendingAnswer: false,
-    pendingUserInputs: [],
-    promptHistoryEntries: [
-      {
-        id: "voice-message",
-        kind: "message",
-        createdAt: "2026-01-01T00:00:00.000Z",
-        message: {
+    readPromptHistory: () => ({
+      earlier: null,
+      entries: buildComposerPromptHistoryEntries([
+        {
           id: MessageId.make("voice-message"),
           role: "user",
           text: appendVoiceFileContext(prompt, references),
-          runId: null,
-          streaming: false,
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
         },
-      },
-    ],
+      ]),
+    }),
+    canRecallPromptHistory: () => true,
+    pendingPromptHistoryRef: { current: null },
     promptHistoryPositionRef: { current: null },
     composerDraftTarget: target,
     promptRef,
-    composerImagesRef: { current: [] },
-    composerFilesRef: { current: [] },
-    composerTerminalContextsRef: { current: [] },
-    composerPreviewAnnotations: [],
-    composerReviewComments: [],
     composerEditorRef: {
       current: {
         isCaretOnVisualEdge: () => true,
@@ -178,17 +178,21 @@ it("recalls dictated file alternatives and clears them when returning to an empt
         focusAt: () => {},
         focusAtEnd: () => {},
         requestCitationComment: () => {},
+        pasteAtCodeBlockEnd: () => false,
+        captureAttachmentInsertion: () => undefined,
       },
     },
-    composerMenuOpenRef: { current: false },
     composerMenuItemsRef: { current: [] },
     activeComposerMenuItemRef: { current: null },
     setComposerDraftPrompt: useComposerDraftStore.getState().setPrompt,
+    setComposerDraftThreadContexts: () => {},
+    setComposerDraftEnvironmentContexts: () => {},
+    promptSuggestion: null,
+    dismissPromptSuggestion: () => {},
     setComposerCursor: () => {},
     setComposerTrigger: () => {},
     setComposerHighlightedItemId: () => {},
     dismissComposerTrigger: () => {},
-    toggleInteractionMode: () => {},
     nudgeComposerMenuHighlight: () => {},
     onSelectComposerItem: () => {},
     resolveActiveComposerTrigger: () => ({ trigger: null }),

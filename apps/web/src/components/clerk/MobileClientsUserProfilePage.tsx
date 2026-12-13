@@ -1,12 +1,14 @@
 import type { RelayClientDeviceRecord } from "@t3tools/contracts/relay";
+import { T, useGT, useMessages } from "gt-react";
 import { SmartphoneIcon } from "lucide-react";
 
 import { useManagedRelayDevices } from "../../cloud/managedRelayState";
+import { useClientSettings } from "../../hooks/useSettings";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Skeleton } from "../ui/skeleton";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import {
   mobileClientNotificationDetail,
   mobileClientPlatformLabel,
@@ -27,16 +29,21 @@ function MobileClientStatusBadge({
   readonly enabled: boolean;
   readonly label: string;
 }) {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
   return (
     <Badge variant={enabled ? "success" : "outline"}>
-      {label}: {translator.message(enabled ? "common.enabled" : "common.disabled")}
+      {enabled
+        ? gt({ context: "a setting is on" })`${{ label }}: On`
+        : gt({ context: "a setting is off" })`${{ label }}: Off`}
     </Badge>
   );
 }
 
 function MobileClientRow({ device }: { readonly device: RelayClientDeviceRecord }) {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   return (
     <ClerkUserProfileRow icon={<SmartphoneIcon className="size-4" />}>
       <div className="flex flex-col gap-0.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
@@ -45,38 +52,34 @@ function MobileClientRow({ device }: { readonly device: RelayClientDeviceRecord 
             {device.label}
           </h3>
           <p className="text-xs leading-4.5 text-muted-foreground">
-            {mobileClientPlatformLabel(device, translator)}
+            {mobileClientPlatformLabel(device)}
           </p>
         </div>
         <p className="shrink-0 text-2xs leading-4 text-muted-foreground/75">
-          {mobileClientUpdatedAtLabel(device.updatedAt, translator)}
+          {mobileClientUpdatedAtLabel(device.updatedAt, locale, timestampFormat, m)}
         </p>
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <MobileClientStatusBadge
           enabled={device.notifications.enabled}
-          label={translator.message("mobileClients.status.pushNotifications")}
+          label={gt`Push notifications`}
         />
         <MobileClientStatusBadge
           enabled={device.liveActivities.enabled}
-          label={translator.message("mobileClients.status.liveActivities")}
+          label={gt`Live Activities`}
         />
       </div>
       <p className="mt-1.5 text-xs leading-4.5 text-muted-foreground/80">
-        {mobileClientNotificationDetail(device, translator)}
+        {mobileClientNotificationDetail(device, m)}
       </p>
     </ClerkUserProfileRow>
   );
 }
 
 function MobileClientsSkeleton() {
-  const translator = useInterfaceTranslator();
+  const gt = useGT();
   return (
-    <div
-      aria-label={translator.message("mobileClients.loading")}
-      className="divide-y border-t"
-      role="status"
-    >
+    <div aria-label={gt`Loading mobile clients`} className="divide-y border-t" role="status">
       {MOBILE_CLIENT_SKELETON_ROWS.map((row) => (
         <div key={row} className="py-4">
           <div className="flex gap-3">
@@ -97,23 +100,29 @@ function MobileClientsSkeleton() {
 }
 
 function EmptyMobileClients() {
-  const translator = useInterfaceTranslator();
   return (
     <Empty size="compact">
       <EmptyMedia variant="icon">
         <SmartphoneIcon />
       </EmptyMedia>
       <EmptyHeader>
-        <EmptyTitle>{translator.message("mobileClients.empty.title")}</EmptyTitle>
-        <EmptyDescription>{translator.message("mobileClients.empty.description")}</EmptyDescription>
+        <EmptyTitle>
+          <T>No mobile clients</T>
+        </EmptyTitle>
+        <EmptyDescription>
+          <T>
+            Install T3 Code on your phone and sign in to T3 Connect to get push notifications and
+            Live Activities.
+          </T>
+        </EmptyDescription>
       </EmptyHeader>
     </Empty>
   );
 }
 
 export function MobileClientsUserProfilePage() {
-  const translator = useInterfaceTranslator();
   const devicesState = useManagedRelayDevices();
+  const gt = useGT();
   const devices = devicesState.data ?? [];
   const isInitialLoad =
     !devicesState.accountId || (devicesState.data === null && !devicesState.error);
@@ -121,8 +130,8 @@ export function MobileClientsUserProfilePage() {
 
   return (
     <ClerkUserProfilePage
-      title={translator.message("mobileClients.title")}
-      description={translator.message("mobileClients.description")}
+      title={gt`Mobile clients`}
+      description={gt`Mobile devices that get notifications from your environments.`}
       action={
         <ClerkUserProfileRefreshButton
           isPending={devicesState.isPending}
@@ -138,12 +147,12 @@ export function MobileClientsUserProfilePage() {
           >
             <div>
               <p className="font-medium text-destructive-foreground">
-                {translator.message("mobileClients.loadFailed")}
+                <T>Could not load mobile clients</T>
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">{devicesState.error}</p>
             </div>
             <Button size="xs" variant="outline" onClick={devicesState.refresh}>
-              {translator.message("cloud.action.tryAgain")}
+              <T>Try again</T>
             </Button>
           </div>
         ) : null}

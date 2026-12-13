@@ -106,11 +106,6 @@ export const settingsApplicationInterfaceCatalog = defineLocalizedInterfaceCatal
     "Aucun réglage trouvé",
   ],
   "settings.application.title.betterT3": ["Better T3", "Better T3", "Better T3"],
-  "settings.application.title.knowledgeGraph": [
-    "Knowledge Graph",
-    "Wissensgraph",
-    "Graphe de connaissances",
-  ],
   "settings.application.title.harnessChatSync": [
     "Harness chat sync",
     "Harness-Chat-Synchronisierung",

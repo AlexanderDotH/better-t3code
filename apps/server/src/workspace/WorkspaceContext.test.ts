@@ -36,6 +36,7 @@ const NoopWorkspaceEntriesLayer = Layer.succeed(
     searchContents: () => Effect.die("Workspace content search is not used by this test."),
     browse: () => Effect.die("Workspace entries browse must not be used by workspace context."),
     invalidate: () => Effect.void,
+    markSearched: () => Effect.void,
     list: () => Effect.die("Native workspace index list must not be used by workspace context."),
     refresh: () =>
       Effect.die("Native workspace index refresh must not be used by workspace context."),
@@ -333,10 +334,8 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceContextLive", (it) 
         yield* writeTextFile(
           cwd,
           "src/context.ts",
-          Array.from(
-            { length: markerLine + WORKSPACE_CONTEXT_MAX_CONTEXT_LINES + 2 },
-            (_, index) =>
-              index + 1 === markerLine ? "oversizedContextMarker" : `line-${index + 1}`,
+          Array.from({ length: markerLine + WORKSPACE_CONTEXT_MAX_CONTEXT_LINES + 2 }, (_, index) =>
+            index + 1 === markerLine ? "oversizedContextMarker" : `line-${index + 1}`,
           ).join("\n"),
         );
 

@@ -101,7 +101,7 @@ it("focuses character streaming motion without repeatedly expanding its always-v
     screen.rerender(
       <SettingsSearchTargetProvider targetId={motionTargetId} onTargetHandled={handled}>
         <>
-          <BetterT3SettingsSubgroup groupId="chat-display" title="Chat display">
+          <BetterT3SettingsSubgroup groupId="animations" title="Animations">
             <SettingsSearchTarget id={motionTargetId}>
               Character streaming motion
             </SettingsSearchTarget>

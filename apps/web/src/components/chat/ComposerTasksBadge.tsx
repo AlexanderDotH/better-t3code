@@ -1,9 +1,10 @@
 import { CheckIcon, CircleDotIcon, CircleIcon, ListTodoIcon } from "lucide-react";
 import { memo, type ComponentProps, type ReactNode } from "react";
 
-import { formatDuration } from "../../session-logic";
+import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 import { cn } from "~/lib/utils";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { RollingNumber } from "../RollingNumber";
 import { ComposerBanner } from "./ComposerBanner";
 import {
   ComposerActivityIcon,
@@ -125,7 +126,8 @@ function TaskSummary({
             className={progress.completedSteps >= progress.totalSteps ? "text-success" : undefined}
             data-composer-task-progress="true"
           >
-            {progress.completedSteps}/{progress.totalSteps}
+            <RollingNumber text={String(progress.completedSteps)} />/
+            <RollingNumber text={String(progress.totalSteps)} />
           </ComposerBanner.Count>
           <TaskSegments className="hidden w-20 sm:flex" steps={steps} />
           <ComposerBanner.ToggleIcon expanded={expanded} />

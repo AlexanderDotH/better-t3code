@@ -8,6 +8,9 @@ import type {
   OrchestrationSubagentSummary,
   OrchestrationThreadActivity,
 } from "@t3tools/contracts/legacy";
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "~/i18n/messages";
 
 const ACTIVE_STATUSES = new Set<OrchestrationSubagentStatus>(["starting", "running", "waiting"]);
 
@@ -82,38 +85,38 @@ export function runtimeSubagentTranscript(agent: RuntimeSubagent): Orchestration
 
 const STATUS_PRESENTATION = {
   starting: {
-    label: "Starting",
-    fallbackActivity: "Starting agent",
+    label: msg("Starting"),
+    fallbackActivity: msg("Starting agent"),
     tone: "progress",
   },
   running: {
-    label: "Running",
-    fallbackActivity: "Working",
+    label: msg("Running"),
+    fallbackActivity: msg("Working"),
     tone: "progress",
   },
   waiting: {
-    label: "Waiting",
-    fallbackActivity: "Waiting",
+    label: msg("Waiting"),
+    fallbackActivity: msg("Waiting"),
     tone: "progress",
   },
   completed: {
-    label: "Completed",
-    fallbackActivity: "Completed",
+    label: msg("Completed"),
+    fallbackActivity: msg("Completed"),
     tone: "success",
   },
   interrupted: {
-    label: "Interrupted",
-    fallbackActivity: "Interrupted",
+    label: msg("Interrupted"),
+    fallbackActivity: msg("Interrupted"),
     tone: "danger",
   },
   error: {
-    label: "Error",
-    fallbackActivity: "Failed",
+    label: msg("Error"),
+    fallbackActivity: msg("Failed"),
     tone: "danger",
   },
   unavailable: {
-    label: "Unavailable",
-    fallbackActivity: "Unavailable",
+    label: msg("Unavailable"),
+    fallbackActivity: msg("Unavailable"),
     tone: "danger",
   },
 } as const satisfies Record<
@@ -220,14 +223,15 @@ export function groupSubagents(
 
 export function resolveSubagentStatusPresentation(
   agent: Pick<OrchestrationSubagentSummary, "status" | "statusMessage" | "latestProgress">,
+  resolve: MessageResolver = m,
 ): SubagentStatusPresentation {
   const status = STATUS_PRESENTATION[agent.status];
   const progressSummary = firstNonEmpty(agent.latestProgress?.summary);
   const statusMessage = firstNonEmpty(agent.statusMessage);
 
   return {
-    label: status.label,
-    activity: progressSummary ?? statusMessage ?? status.fallbackActivity,
+    label: resolve(status.label),
+    activity: progressSummary ?? statusMessage ?? resolve(status.fallbackActivity),
     detail: firstNonEmpty(agent.latestProgress?.detail),
     tone: status.tone,
     isActive: isSubagentActiveStatus(agent.status),
@@ -245,44 +249,49 @@ export function resolveSubagentTranscriptMetadata(
     | "reasoningEffort"
     | "serviceTier"
   >,
+  resolve: MessageResolver = m,
 ): string[] {
   if (agent.origin === "t3-fetch") {
     return [
-      "Fetch",
+      resolve(msg({ context: "subagent kind" })`Fetch`),
       firstNonEmpty(agent.providerInstanceId, agent.providerDriver),
       firstNonEmpty(agent.model),
-      formatReasoningEffort(agent.reasoningEffort),
-      formatServiceTier(agent.serviceTier),
+      formatReasoningEffort(agent.reasoningEffort, resolve),
+      formatServiceTier(agent.serviceTier, resolve),
     ].filter((value): value is string => value !== null);
   }
 
   if (agent.origin === "t3-managed") {
     return [
-      "Subagent",
+      resolve(msg("Subagent")),
       firstNonEmpty(agent.providerInstanceId, agent.providerDriver),
       firstNonEmpty(agent.model),
-      formatReasoningEffort(agent.reasoningEffort),
-      formatServiceTier(agent.serviceTier),
+      formatReasoningEffort(agent.reasoningEffort, resolve),
+      formatServiceTier(agent.serviceTier, resolve),
     ].filter((value): value is string => value !== null);
   }
 
   return [
     agent.role,
     agent.model,
-    formatReasoningEffort(agent.reasoningEffort),
-    formatServiceTier(agent.serviceTier),
+    formatReasoningEffort(agent.reasoningEffort, resolve),
+    formatServiceTier(agent.serviceTier, resolve),
   ].filter((value): value is string => firstNonEmpty(value) !== null);
 }
 
-function formatReasoningEffort(value: string | null): string | null {
+function formatReasoningEffort(value: string | null, resolve: MessageResolver): string | null {
   const effort = firstNonEmpty(value);
-  return effort ? `Reasoning ${effort}` : null;
+  return effort ? resolve(msg`Reasoning ${{ effort }}`) : null;
 }
 
-function formatServiceTier(value: string | null | undefined): string | null {
+function formatServiceTier(
+  value: string | null | undefined,
+  resolve: MessageResolver,
+): string | null {
   const tier = firstNonEmpty(value);
-  if (tier === "priority" || tier === "fast") return "Fast";
-  if (tier === "default") return "Standard";
+  if (tier === "priority" || tier === "fast")
+    return resolve(msg({ context: "service tier" })`Fast`);
+  if (tier === "default") return resolve(msg({ context: "service tier" })`Standard`);
   return tier;
 }
 
@@ -329,6 +338,7 @@ function asterixAgentName(id: SubagentId): string {
     hash ^= character.charCodeAt(0);
     hash = Math.imul(hash, 16777619);
   }
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- a character name, like the list above
   return ASTERIX_AGENT_NAMES[(hash >>> 0) % ASTERIX_AGENT_NAMES.length] ?? "Asterix";
 }
 

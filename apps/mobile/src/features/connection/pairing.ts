@@ -1,8 +1,9 @@
+import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 import { readHostedPairingRequest, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
+import { msg } from "gt-react-native";
 
-type PairingOnboardingStage = "validating" | "checking-host" | "validating-code" | "saving";
+import { m } from "../../i18n/messages";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
@@ -38,7 +39,7 @@ export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayl
   {},
 ) {
   override get message(): string {
-    return "Scanned QR code did not contain a pairing URL.";
+    return m(msg("Scanned QR code did not contain a pairing URL."));
   }
 }
 
@@ -50,6 +51,8 @@ export function buildPairingUrl(host: string, code: string): string {
 
   try {
     const url = new URL(h.includes("://") ? h : `${isIpLiteral(h) ? "http" : "https"}://${h}`);
+    // The code goes to the address shown, so a query cannot name another destination.
+    url.search = "";
     url.hash = new URLSearchParams([["token", c]]).toString();
     return url.toString();
   } catch {
@@ -118,6 +121,8 @@ export function resolvePairingRouteIntent(
     shouldAutoConnect: isDevelopment && pairingUrl.length > 0 && autoConnectRequested,
   };
 }
+
+type PairingOnboardingStage = "validating" | "checking-host" | "validating-code" | "saving";
 
 const PAIRING_STAGE_LABELS = {
   validating: "Validating details...",

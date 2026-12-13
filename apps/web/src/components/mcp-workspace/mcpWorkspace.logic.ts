@@ -1,30 +1,54 @@
 import type {
+  McpNativeServer,
+  McpRuntimeServer,
   McpRuntimeSnapshot,
   McpServerDefinition,
   ProviderInstanceId,
   ServerProvider,
   ServerSettings,
 } from "@t3tools/contracts";
+import { msg, part, plural } from "gt-react";
 
-import { deriveMcpManagementSummary } from "../mcp-management/mcpManagementSummary";
+import { m, type MessageResolver } from "~/i18n/messages";
 import { deriveMcpProviderTabs } from "../settings/McpServersSettings.logic";
 
 export type McpWorkspaceState =
   | "live"
+  | "ended"
+  | "idle"
+  | "unreported"
   | "configuration-only"
-  | "disconnected"
-  | "unsupported"
   | "upgrade-required";
+
+export type McpServerRowState =
+  | "connected"
+  | "connecting"
+  | "needs-login"
+  | "failed"
+  | "disabled"
+  | "not-started"
+  | "unreported";
+
+/** Where the session gets a server from: T3 Code's settings, the provider's own configuration, or only its run-time report. */
+export type McpServerRowOrigin = "t3" | "provider-config" | "provider-runtime";
+
+export interface McpServerRow {
+  readonly key: string;
+  readonly name: string;
+  readonly origin: McpServerRowOrigin;
+  readonly state: McpServerRowState;
+  readonly reason?: string;
+  readonly loginCommand?: string;
+  readonly toolCount?: number;
+  readonly canAuthorize: boolean;
+}
 
 export interface McpWorkspaceSummary {
   readonly attentionCount: number;
-  readonly configuredCount: number;
-  readonly connectedCount: number;
-  readonly expectedCount: number;
   readonly freshnessLabel: string;
+  readonly rows: readonly McpServerRow[];
   readonly state: McpWorkspaceState;
   readonly statusLabel: string;
-  readonly toolCount: number | null;
 }
 
 export interface McpWorkspaceProviderOption {
@@ -77,60 +101,214 @@ function applicableMcpServerDefinitions(input: {
   );
 }
 
-function formatMcpWorkspaceFreshness(observedAt: string | null): string {
-  if (observedAt === null) return "Not observed in this session";
-  const timestamp = Date.parse(observedAt);
-  if (!Number.isFinite(timestamp)) return "Observation time unavailable";
-  const elapsed = Math.max(0, Date.now() - timestamp);
-  if (elapsed < 60_000) return "Observed just now";
-  if (elapsed < 3_600_000) return `Observed ${Math.floor(elapsed / 60_000)}m ago`;
-  if (elapsed < 86_400_000) return `Observed ${Math.floor(elapsed / 3_600_000)}h ago`;
-  return `Observed ${Math.floor(elapsed / 86_400_000)}d ago`;
+// Endpoint providers run T3's MCP servers inside T3 Code; Cursor, Grok and the ACP agents report nothing.
+const RUNTIME_STATUS_DRIVERS: ReadonlySet<string> = new Set([
+  "codex",
+  "claudeAgent",
+  "opencode",
+  "chatgpt",
+  "openai",
+  "openrouter",
+]);
+
+function mcpProviderReportsRuntimeStatus(driver: string | null): boolean {
+  return driver !== null && RUNTIME_STATUS_DRIVERS.has(driver);
 }
 
-export function deriveMcpWorkspaceSummary(input: {
+const LOGIN_COMMAND = /`([^`]*\bmcp login\b[^`]*)`/u;
+
+function runtimeRowState(server: McpRuntimeServer): McpServerRowState {
+  switch (server.state) {
+    case "connected":
+      return "connected";
+    case "starting":
+      return "connecting";
+    case "auth-required":
+      return "needs-login";
+    case "setup-required":
+    case "failed":
+    case "stale":
+      return "failed";
+    case "disabled":
+      return "disabled";
+    default:
+      // An ended session resets every server, but a missing sign-in outlives it.
+      return server.authState === "required" ? "needs-login" : "not-started";
+  }
+}
+
+function runtimeRow(server: McpRuntimeServer, origin: McpServerRowOrigin, name: string) {
+  const state = runtimeRowState(server);
+  const reason = state === "failed" || state === "needs-login" ? server.issue?.message : undefined;
+  const loginCommand = reason?.match(LOGIN_COMMAND)?.[1];
+  return {
+    key: `${origin}:${server.providerKey}`,
+    name,
+    origin,
+    state,
+    ...(reason ? { reason } : {}),
+    ...(loginCommand ? { loginCommand } : {}),
+    ...(state === "connected" && server.toolCount !== undefined
+      ? { toolCount: server.toolCount }
+      : {}),
+    canAuthorize: state === "needs-login" && server.availableActions.includes("authorize"),
+  } satisfies McpServerRow;
+}
+
+const ROW_ORDER: Record<McpServerRowState, number> = {
+  "needs-login": 0,
+  failed: 1,
+  connecting: 2,
+  connected: 3,
+  "not-started": 4,
+  unreported: 5,
+  disabled: 6,
+};
+
+/**
+ * One row per server the session has or will have. Run-time reports win over configuration,
+ * matched by T3 server id, then provider key, then name; T3 Code's own system server is left out.
+ */
+function mergeMcpServerRows(input: {
   readonly configuredServers: readonly McpServerDefinition[];
-  readonly projectCwd: string | null;
-  readonly providerInstanceId: ProviderInstanceId | string | null;
+  readonly nativeServers: readonly McpNativeServer[];
   readonly runtimeSnapshot: McpRuntimeSnapshot | null;
-  readonly workspaceSupported: boolean;
-}): McpWorkspaceSummary {
-  const configuredCount = applicableMcpServerDefinitions(input).length;
-  const summary = deriveMcpManagementSummary({
-    applicableConfiguredCount: configuredCount,
-    runtimeSupported: input.workspaceSupported,
-    snapshot: input.runtimeSnapshot,
+  readonly reportsRuntimeStatus: boolean;
+}): readonly McpServerRow[] {
+  const idle: McpServerRowState = input.reportsRuntimeStatus ? "not-started" : "unreported";
+  const rows = new Map<string, McpServerRow>();
+  const t3ById = new Map<string, string>();
+  for (const server of input.configuredServers) {
+    const key = `t3:${server.id}`;
+    t3ById.set(String(server.id), key);
+    rows.set(key, { key, name: server.name, origin: "t3", state: idle, canAuthorize: false });
+  }
+  const t3Names = new Set(input.configuredServers.map((server) => server.name));
+  const nativeByName = new Map<string, string>();
+  for (const server of input.nativeServers) {
+    if (t3Names.has(server.name) || nativeByName.has(server.name)) continue;
+    const key = `provider-config:${server.name}`;
+    nativeByName.set(server.name, key);
+    rows.set(key, {
+      key,
+      name: server.name,
+      origin: "provider-config",
+      state: server.enabled ? idle : "disabled",
+      canAuthorize: false,
+    });
+  }
+  for (const server of input.runtimeSnapshot?.servers ?? []) {
+    if (server.source === "t3-built-in") continue;
+    const existingKey =
+      (server.serverId === undefined ? undefined : t3ById.get(String(server.serverId))) ??
+      nativeByName.get(server.providerKey) ??
+      nativeByName.get(server.name);
+    const existing = existingKey === undefined ? undefined : rows.get(existingKey);
+    const origin = existing?.origin ?? (server.source === "t3-managed" ? "t3" : "provider-runtime");
+    const row = runtimeRow(server, origin, existing?.name ?? server.name);
+    rows.set(existingKey ?? row.key, existingKey ? { ...row, key: existingKey } : row);
+  }
+  return [...rows.values()].sort(
+    (left, right) =>
+      ROW_ORDER[left.state] - ROW_ORDER[right.state] || left.name.localeCompare(right.name),
+  );
+}
+
+function countRows(rows: readonly McpServerRow[], state: McpServerRowState): number {
+  return rows.filter((row) => row.state === state).length;
+}
+
+function liveStatusLabel(rows: readonly McpServerRow[], resolve: MessageResolver): string {
+  const connected = countRows(rows, "connected");
+  const connecting = countRows(rows, "connecting");
+  const login = countRows(rows, "needs-login");
+  const failed = countRows(rows, "failed");
+  const notStarted = countRows(rows, "not-started");
+  const parts = [
+    connected > 0 ? resolve(msg`${{ count: connected }} connected`) : null,
+    connecting > 0 ? resolve(msg`${{ count: connecting }} connecting`) : null,
+    login > 0
+      ? resolve(
+          msg`${plural(
+            { count: login },
+            {
+              one: part`${{ count: login }} needs login`,
+              other: part`${{ count: login }} need login`,
+            },
+          )}`,
+        )
+      : null,
+    failed > 0 ? resolve(msg`${{ count: failed }} failed`) : null,
+    notStarted > 0 ? resolve(msg`${{ count: notStarted }} not started`) : null,
+  ].filter((value): value is string => value !== null);
+  return parts.length > 0 ? parts.join(" · ") : resolve(msg("No MCP servers"));
+}
+
+export function deriveMcpWorkspaceSummary(
+  input: {
+    readonly configuredServers: readonly McpServerDefinition[];
+    readonly nativeServers?: readonly McpNativeServer[];
+    readonly projectCwd: string | null;
+    readonly providerDriver?: string | null;
+    readonly providerInstanceId: ProviderInstanceId | string | null;
+    readonly runtimeSnapshot: McpRuntimeSnapshot | null;
+    readonly workspaceSupported: boolean;
+  },
+  resolve: MessageResolver = m,
+): McpWorkspaceSummary {
+  const snapshot = input.workspaceSupported ? input.runtimeSnapshot : null;
+  const reportsRuntimeStatus =
+    snapshot !== null || mcpProviderReportsRuntimeStatus(input.providerDriver ?? null);
+  const rows = mergeMcpServerRows({
+    configuredServers: applicableMcpServerDefinitions(input),
+    nativeServers: input.nativeServers ?? [],
+    runtimeSnapshot: snapshot,
+    reportsRuntimeStatus,
   });
-  const runtimeUnavailable = summary.statusLabel.includes("runtime status unavailable");
+  const enabledCount = rows.filter((row) => row.state !== "disabled").length;
+  const attentionCount = rows.filter(
+    (row) => row.state === "needs-login" || row.state === "failed",
+  ).length;
+  const live = snapshot?.context.state === "active";
   const state: McpWorkspaceState = !input.workspaceSupported
     ? "upgrade-required"
     : input.providerInstanceId === null
       ? "configuration-only"
-      : summary.mode === "next-session"
-        ? "disconnected"
-        : runtimeUnavailable
-          ? "unsupported"
-          : "live";
+      : live
+        ? "live"
+        : !reportsRuntimeStatus
+          ? "unreported"
+          : snapshot !== null
+            ? "ended"
+            : "idle";
+  const configured = resolve(msg`${{ count: enabledCount }} configured`);
+  const login = countRows(rows, "needs-login");
   const statusLabel =
-    input.providerInstanceId === null
-      ? `${configuredCount} configured · configuration only`
-      : summary.mode === "live" && summary.attentionCount > 0
-        ? `${summary.connectedCount} of ${summary.expectedCount} connected · ${summary.attentionCount} needs attention`
-        : summary.mode === "live" && !runtimeUnavailable
-          ? `${summary.connectedCount} of ${summary.expectedCount} connected`
-          : summary.statusLabel;
-  return {
-    attentionCount: summary.attentionCount,
-    configuredCount: summary.configuredCount,
-    connectedCount: summary.connectedCount,
-    expectedCount: summary.expectedCount,
-    freshnessLabel: !input.workspaceSupported
-      ? "Runtime status requires a server upgrade"
-      : input.providerInstanceId === null
-        ? "Select a provider account for live status"
-        : formatMcpWorkspaceFreshness(summary.observedAt),
-    state,
-    statusLabel,
-    toolCount: summary.knownToolCount,
-  };
+    state === "live"
+      ? liveStatusLabel(rows, resolve)
+      : enabledCount === 0
+        ? resolve(msg("No MCP servers configured"))
+        : state === "unreported"
+          ? resolve(msg`${{ count: enabledCount }} configured · status not reported`)
+          : state === "upgrade-required"
+            ? resolve(msg`${{ count: enabledCount }} configured · upgrade required`)
+            : login > 0
+              ? `${configured} · ${liveStatusLabel(
+                  rows.filter((row) => row.state === "needs-login"),
+                  resolve,
+                )}`
+              : resolve(msg`${{ count: enabledCount }} configured · starts with the session`);
+  const freshnessLabel =
+    state === "upgrade-required"
+      ? resolve(msg("Runtime status requires a server upgrade"))
+      : state === "configuration-only"
+        ? resolve(msg("Select a provider account for live status"))
+        : state === "live"
+          ? resolve(msg("Live session"))
+          : state === "unreported"
+            ? resolve(msg("This provider does not report MCP status"))
+            : state === "ended"
+              ? resolve(msg("Session ended · servers start with the next turn"))
+              : resolve(msg("Servers start with the next turn"));
+  return { attentionCount, freshnessLabel, rows, state, statusLabel };
 }

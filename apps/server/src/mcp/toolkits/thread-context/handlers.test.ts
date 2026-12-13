@@ -85,6 +85,7 @@ function setup(
           items: matching.slice(0, options.limit),
           totalItems: rows.length,
           hasMore: matching.length > options.limit,
+          hasEarlier: false,
         });
       },
       getTurnItem: ({ itemId }) =>

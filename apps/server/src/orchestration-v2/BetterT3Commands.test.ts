@@ -1,3 +1,4 @@
+import * as DeviceService from "../device/DeviceService.ts";
 import * as Path from "effect/Path";
 import * as ResourceCleanup from "./ResourceCleanupService.ts";
 import { readInheritedHandoffItems } from "./ContextHandoffService.ts";
@@ -31,6 +32,7 @@ import { isAutoReasoningEnabled, getModelSelectionStringOptionValue } from "@t3t
 import { contextPrefixFingerprint } from "../contextCompaction/contextCompactionPolicy.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -97,7 +99,7 @@ const reviewCases = [
   { instanceId, mode: "default" },
   { instanceId: noApprovalInstanceId, mode: "plan" },
 ] as const;
-const compactionAdapters = ["opencode", "grok"].map((driver) => ({
+const compactionAdapters = ["opencode", "kiro"].map((driver) => ({
   ...adapter,
   driver: ProviderDriverKind.make(driver),
   instanceId: ProviderInstanceId.make(driver),
@@ -106,7 +108,7 @@ const layerDatabase = SqlitePersistence.layerMemory;
 const layerFor = (settings?: Parameters<typeof ServerSettings.layerTest>[0]) =>
   Layer.mergeAll(
     layerDatabase,
-    ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
     projectStoreLayer.pipe(Layer.provide(layerDatabase)),
     EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
     ProviderReplayHarness.layerWithRegistry(
@@ -216,6 +218,7 @@ it.effect("queues native compaction through registered OpenCode and ACP provider
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
+        NodeCrypto.layer,
         ProviderAdapterRegistry.layerFromAdapters([adapter, ...compactionAdapters]),
         ThreadManagement.layer.pipe(
           Layer.provideMerge(
@@ -1394,98 +1397,166 @@ it.effect(
       assert.equal(ready.runs[0]?.fetchContext, command.context);
     }).pipe(Effect.provide(layerTest)),
 );
-it.effect(
-  "uses a saved context summary and retained tail without rewriting the stored conversation",
-  () =>
-    Effect.gen(function* () {
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const events = yield* EventSinkV2;
-      const threadId = ThreadId.make("context-owner");
-      yield* createThread(threadId);
-      yield* seedMessage(threadId);
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("context-original-run"),
-        threadId,
-        messageId: MessageId.make("context-recent-message"),
-        text: "Recent request",
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-        dispatchMode: { type: "start_immediately" },
-      });
-      const initial = yield* orchestrator.getThreadProjection(threadId);
-      const run = initial.runs[0]!;
-      const now = yield* DateTime.now;
-      yield* events.write({
-        events: [
-          {
-            id: EventId.make("context-original-completed"),
-            type: "run.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: { ...run, status: "completed", completedAt: now },
-          },
-          {
-            id: EventId.make("context-original-usage"),
-            type: "provider-turn.updated",
-            threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: {
-              id: ProviderTurnId.make("context-original-turn"),
-              providerThreadId: run.providerThreadId!,
-              nodeId: run.rootNodeId!,
-              runAttemptId: run.activeAttemptId,
-              nativeTurnRef: null,
-              ordinal: 1,
-              status: "completed",
-              startedAt: now,
-              completedAt: now,
-              tokenUsage: { usedTokens: 650, maxTokens: 1000, updatedAt: DateTime.formatIso(now) },
+it.effect.each([
+  "immediate",
+  "queued",
+  "edited",
+  "cleared",
+  "below threshold",
+  "model switch",
+] as const)("uses a saved context summary only on an eligible new turn (%s)", (scenario) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const events = yield* EventSinkV2;
+    const threadId = ThreadId.make("context-owner");
+    yield* createThread(threadId);
+    yield* seedMessage(threadId);
+    const original = yield* orchestrator.getThreadProjection(threadId);
+    const item = original.turnItems[0]!;
+    if (item.type !== "user_message") return yield* Effect.die("Expected the seeded user message.");
+    const answer = {
+      ...original.messages[0]!,
+      id: MessageId.make("context-answer"),
+      role: "assistant" as const,
+      text: "Original answer",
+      createdBy: "agent" as const,
+      creationSource: "server" as const,
+    };
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    yield* projections.apply({
+      id: EventId.make("context-original-reply"),
+      type: "message.updated",
+      threadId,
+      occurredAt: answer.createdAt,
+      payload: answer,
+    });
+    yield* projections.apply({
+      id: EventId.make("context-reply-item"),
+      type: "turn-item.updated",
+      threadId,
+      occurredAt: answer.createdAt,
+      payload: {
+        ...item,
+        id: TurnItemId.make("context-reply-item"),
+        ordinal: 2,
+        type: "assistant_message",
+        messageId: answer.id,
+        text: answer.text,
+        streaming: false,
+      },
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("context-original-run"),
+      threadId,
+      messageId: MessageId.make("context-recent-message"),
+      text: "Recent request",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "start_immediately" },
+    });
+    const initial = yield* orchestrator.getThreadProjection(threadId);
+    const run = initial.runs[0]!;
+    const now = yield* DateTime.now;
+    yield* events.write({
+      events: [
+        {
+          id: EventId.make("context-original-completed"),
+          type: "run.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload:
+            scenario === "queued"
+              ? { ...run, status: "running" }
+              : { ...run, status: "completed", completedAt: now },
+        },
+        {
+          id: EventId.make("context-original-usage"),
+          type: "provider-turn.updated",
+          threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: {
+            id: ProviderTurnId.make("context-original-turn"),
+            providerThreadId: run.providerThreadId!,
+            nodeId: run.rootNodeId!,
+            runAttemptId: run.activeAttemptId,
+            nativeTurnRef: null,
+            ordinal: 1,
+            status: scenario === "queued" ? "running" : "completed",
+            startedAt: now,
+            completedAt: scenario === "queued" ? null : now,
+            tokenUsage: {
+              usedTokens: scenario === "below threshold" ? 599 : 600,
+              maxTokens: 1000,
+              updatedAt: DateTime.formatIso(now),
             },
           },
-        ],
-      });
-      yield* orchestrator.dispatch({
-        type: "thread.context-compaction.update",
-        commandId: CommandId.make("context-save"),
-        threadId,
-        savedState: "prepared",
-        checkpoint: {
-          version: 1,
-          prefixMessageCount: 1,
-          prefixFingerprint: contextPrefixFingerprint(initial.messages, 1),
-          summary: "Saved original requirement",
-          modelSelection,
-          agentModelSelection: modelSelection,
-          mode: "summary",
-          cwd: "/repo",
-          sourceRuntimeSessionId: null,
         },
-      });
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("context-next-run"),
+      ],
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.context-compaction.update",
+      commandId: CommandId.make("context-save"),
+      threadId,
+      savedState: "prepared",
+      checkpoint: {
+        version: 1,
+        prefixMessageCount: 2,
+        prefixFingerprint: contextPrefixFingerprint(initial.messages, 2),
+        summary: "Saved original requirement",
+        modelSelection: { instanceId, model: "gpt-6-luna" },
+        agentModelSelection: modelSelection,
+        mode: "summary",
+        cwd: "/repo",
+        sourceRuntimeSessionId: null,
+      },
+    });
+    if (scenario === "edited")
+      yield* projections.apply({
+        id: EventId.make("context-correction"),
+        type: "message.updated",
         threadId,
-        messageId: MessageId.make("context-next-message"),
-        text: "Continue",
-        attachments: [],
-        createdBy: "user",
-        creationSource: "web",
-        dispatchMode: { type: "start_immediately" },
+        occurredAt: now,
+        payload: { ...answer, text: "Revised answer", updatedAt: now },
       });
-      const compacted = yield* orchestrator.getThreadProjection(threadId);
-      assert.equal(compacted.thread.contextCompaction?.state, "applied");
-      assert.equal(compacted.messages[0]?.text, "Original requirement");
-      assert.include(JSON.stringify(compacted.contextHandoffs), "Saved original requirement");
-      assert.include(JSON.stringify(compacted.contextHandoffs), "Recent request");
-    }).pipe(
-      Effect.provide(
-        layerFor({ betterT3Environment: { flags: { "agent.contextCompaction": true } } }),
-      ),
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("context-next-run"),
+      ...(scenario === "cleared" ? { freshContext: true } : {}),
+      ...(scenario === "model switch"
+        ? { modelSelection: { instanceId, model: "another-model" } }
+        : {}),
+      threadId,
+      messageId: MessageId.make("context-next-message"),
+      text: "Continue",
+      attachments: [],
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: scenario === "queued" ? "queue_after_active" : "start_immediately" },
+    });
+    const compacted = yield* orchestrator.getThreadProjection(threadId);
+    if (scenario !== "immediate") {
+      assert.notEqual(compacted.thread.contextCompaction?.state, "applied");
+      assert.isEmpty(compacted.contextHandoffs);
+      if (scenario === "queued") assert.equal(compacted.runs.at(-1)?.status, "queued");
+      return;
+    }
+    assert.equal(compacted.thread.contextCompaction?.state, "applied");
+    assert.notEqual(compacted.runs.at(-1)?.providerThreadId, run.providerThreadId);
+    assert.equal(compacted.messages[0]?.text, "Original requirement");
+    assert.equal(compacted.messages[1]?.text, "Original answer");
+    assert.deepEqual(
+      compacted.contextHandoffs[0]?.history?.messages.map((item) => item.text),
+      ["Saved original requirement", "Recent request"],
+    );
+  }).pipe(
+    Effect.provide(
+      layerFor({ betterT3Environment: { flags: { "agent.contextCompaction": true } } }),
     ),
+  ),
 );
 
 it.effect(
@@ -1576,7 +1647,9 @@ it.effect(
                 Effect.succeedSome({
                   projectId: ProjectId.make("better-project"),
                   title: "Project",
+                  hasCustomTitle: true,
                   workspaceRoot: "/repo",
+                  trackedFolders: [],
                   defaultModelSelection: null,
                   defaultThreadEnvMode: null,
                   autoPull: false,
@@ -1675,6 +1748,7 @@ it.effect(
               dispatch: orchestrator.dispatch,
             }),
             NodeServices.layer,
+            NodeCrypto.layer,
           ),
         ),
       );
@@ -1801,7 +1875,9 @@ it.effect("uses the destination project's text-generation model for automatic Fe
               Effect.succeedSome({
                 projectId: ProjectId.make("better-project"),
                 title: "Project",
+                hasCustomTitle: true,
                 workspaceRoot: "/project-root",
+                trackedFolders: [],
                 defaultModelSelection: null,
                 defaultThreadEnvMode: null,
                 autoPull: false,
@@ -2113,6 +2189,9 @@ it.effect(
               Layer.mock(TerminalManager.TerminalManager)({}),
               Layer.mock(PreviewManager.PreviewManager)({}),
               Layer.mock(ScheduledTasks.ScheduledTaskService)({}),
+              Layer.mock(DeviceService.DeviceService)({
+                sessionsForThread: () => Effect.succeed([]),
+              }),
             ),
           ),
           Layer.provideMerge(

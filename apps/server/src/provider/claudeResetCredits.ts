@@ -1,5 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off - Claude Code names its Keychain item with a plain SHA-256.
+import * as NodeCrypto from "node:crypto";
+
+import { spawnAndCollect } from "@t3tools/provider-core/server/snapshotProbe";
 import type {
   ProviderConsumeResetCreditOutcome,
+  ServerProviderResetCreditOption,
   ServerProviderResetCredits,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -10,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { ChildProcess } from "effect/process";
 
 const API_BASE = "https://api.anthropic.com";
 const PROGRAM = "cedar_ember";
@@ -20,9 +26,13 @@ const COMPLETE_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[
 const Credentials = Schema.Struct({
   claudeAiOauth: Schema.optional(Schema.Struct({ accessToken: Schema.optional(Schema.String) })),
 });
+const decodeCredentials = Schema.decodeEffect(Schema.fromJsonString(Credentials));
 const Config = Schema.Struct({
   oauthAccount: Schema.optional(
-    Schema.Struct({ organizationUuid: Schema.optional(Schema.String) }),
+    Schema.Struct({
+      organizationUuid: Schema.optional(Schema.String),
+      accountUuid: Schema.optional(Schema.Unknown),
+    }),
   ),
 });
 const Grant = Schema.Struct({
@@ -31,6 +41,9 @@ const Grant = Schema.Struct({
   ends_at: Schema.optional(Schema.NullOr(Schema.String)),
   paused: Schema.optional(Schema.Boolean),
   usable_now: Schema.optional(Schema.Boolean),
+  clears: Schema.optional(Schema.Array(Schema.Unknown)),
+  type: Schema.optional(Schema.Unknown),
+  gives_back_weekly: Schema.optional(Schema.Boolean),
 });
 const decodeGrant = Schema.decodeUnknownOption(Grant);
 const CedarEmber = Schema.Struct({
@@ -95,6 +108,31 @@ const isFutureTimestamp = (value: string, nowMs: number) => {
   );
 };
 
+// Claude Code's own grouping: a grant that gives back weekly usage is a Fable reset, else its
+// declared type, else what it clears.
+const RESET_KINDS = {
+  session: { label: "5-hour reset", description: "Refills your 5-hour limit." },
+  weekly: { label: "Weekly reset", description: "Refills your weekly limit." },
+  fable: {
+    label: "Fable reset",
+    description:
+      "Refills your Fable allowance and gives back what Fable used on your weekly limit. It doesn't reset your whole week.",
+  },
+  full: { label: "Full reset", description: "Refills your 5-hour and weekly limits." },
+} as const;
+type ResetKind = keyof typeof RESET_KINDS;
+
+const grantKind = (grant: typeof Grant.Type): ResetKind => {
+  if (grant.gives_back_weekly) return "fable";
+  if (grant.type === "session" || grant.type === "weekly" || grant.type === "full") {
+    return grant.type;
+  }
+  const clears = grant.clears ?? [];
+  const session = clears.includes("five_hour");
+  const other = clears.some((limit) => limit !== "five_hour");
+  return session && !other ? "session" : other && !session ? "weekly" : "full";
+};
+
 export function claudeResetCreditsToContract(
   block: unknown,
   nowMs: number,
@@ -105,18 +143,39 @@ export function claudeResetCreditsToContract(
     .flatMap((raw) => Option.toArray(decodeGrant(raw)))
     .filter(
       (grant) =>
-        !grant.paused &&
-        grant.usable_now &&
-        (grant.ends_at == null || isFutureTimestamp(grant.ends_at, nowMs)),
+        !grant.paused && (grant.ends_at == null || isFutureTimestamp(grant.ends_at, nowMs)),
     );
-  const next = live.find((grant) => grant.id === parsed.value.next_grant_id);
-  const nextExpiresAt = next?.ends_at ? DateTime.make(next.ends_at) : Option.none();
+  const usable = live.filter((grant) => grant.usable_now);
+  const next = usable.find((grant) => grant.id === parsed.value.next_grant_id);
+  const expiresAt = (grant: typeof Grant.Type | undefined) => {
+    const at = grant?.ends_at ? DateTime.make(grant.ends_at) : Option.none();
+    return Option.isSome(at) ? DateTime.formatIso(at.value) : undefined;
+  };
+  const optionsByKind = (grants: ReadonlyArray<typeof Grant.Type>) =>
+    (Object.keys(RESET_KINDS) as Array<ResetKind>).flatMap(
+      (kind): Array<ServerProviderResetCreditOption> => {
+        const ofKind = grants.filter((grant) => grant.resets_left > 0 && grantKind(grant) === kind);
+        const [target] = ofKind;
+        if (!target) return [];
+        const optionExpiresAt = expiresAt(target);
+        return [
+          {
+            creditId: target.id,
+            ...RESET_KINDS[kind],
+            availableCount: ofKind.reduce((sum, grant) => sum + grant.resets_left, 0),
+            ...(optionExpiresAt ? { expiresAt: optionExpiresAt } : {}),
+          },
+        ];
+      },
+    );
+  const locked = optionsByKind(live.filter((grant) => !grant.usable_now));
+  const nextExpiresAt = expiresAt(next);
   return {
-    availableCount: next ? live.reduce((sum, grant) => sum + grant.resets_left, 0) : 0,
-    ...(Option.isSome(nextExpiresAt)
-      ? { nextExpiresAt: DateTime.formatIso(nextExpiresAt.value) }
-      : {}),
+    availableCount: next ? usable.reduce((sum, grant) => sum + grant.resets_left, 0) : 0,
+    ...(nextExpiresAt ? { nextExpiresAt } : {}),
     ...(next ? { nextCreditId: next.id } : {}),
+    ...(next ? { options: optionsByKind(usable) } : {}),
+    ...(locked.length > 0 ? { lockedOptions: locked } : {}),
   };
 }
 
@@ -134,12 +193,53 @@ const readJson = Effect.fn("claudeResetCredits.readJson")(function* <S extends S
   );
 });
 
+/** Where one Claude instance keeps its sign-in. */
+export interface ClaudeLogin {
+  readonly configDir: string;
+  /** `CLAUDE_CONFIG_DIR` exactly as Claude Code receives it, which names its Keychain item. */
+  readonly keychainConfigDir: string | undefined;
+  readonly userName: string | undefined;
+}
+
+const claudeKeychainService = (keychainConfigDir: string | undefined) =>
+  keychainConfigDir
+    ? `Claude Code-credentials-${NodeCrypto.createHash("sha256")
+        .update(keychainConfigDir.normalize("NFC"))
+        .digest("hex")
+        .slice(0, 8)}`
+    : "Claude Code-credentials";
+
+// Claude Code writes and reads this item through `security`, so macOS trusts that tool with it.
+// Any other reader would open a Keychain prompt.
+const readKeychainCredentials = Effect.fn("claudeResetCredits.readKeychainCredentials")(
+  function* (login: ClaudeLogin) {
+    const result = yield* spawnAndCollect(
+      "/usr/bin/security",
+      ChildProcess.make("/usr/bin/security", [
+        "find-generic-password",
+        ...(login.userName ? ["-a", login.userName] : []),
+        "-w",
+        "-s",
+        claudeKeychainService(login.keychainConfigDir),
+      ]),
+      { maxStdoutBytes: 1024 * 1024 },
+    );
+    if (result.code !== 0) return undefined;
+    return yield* decodeCredentials(result.stdout.trim());
+  },
+  Effect.timeout("5 seconds"),
+  Effect.orElseSucceed(() => undefined),
+);
+
 const readAccessToken = Effect.fn("claudeResetCredits.readAccessToken")(function* (
-  configDir: string,
+  login: ClaudeLogin,
 ) {
-  if ((yield* HostProcess.Platform) === "darwin") return undefined;
   const path = yield* Path.Path;
-  const credentials = yield* readJson(Credentials, path.join(configDir, ".credentials.json"));
+  const keychain =
+    (yield* HostProcess.Platform) === "darwin" ? yield* readKeychainCredentials(login) : undefined;
+  // Claude Code falls back to the file when it cannot use the Keychain.
+  const credentials =
+    keychain ?? (yield* readJson(Credentials, path.join(login.configDir, ".credentials.json")));
   return credentials.claudeAiOauth?.accessToken?.trim() || undefined;
 });
 
@@ -151,8 +251,8 @@ const withClaudeHeaders = (token: string, version: string) =>
   });
 
 export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
-  function* (configDir: string, version: string) {
-    const token = yield* readAccessToken(configDir);
+  function* (login: ClaudeLogin, version: string) {
+    const token = yield* readAccessToken(login);
     if (!token) return undefined;
     const client = yield* HttpClient.HttpClient;
     const response = yield* client.execute(
@@ -172,10 +272,15 @@ export const readClaudeResetCredits = Effect.fn("readClaudeResetCredits")(
   Effect.orElseSucceed(() => undefined),
 );
 
-export const readClaudeOrganizationId = (accountConfigPath: string) =>
+export const readClaudeOauthAccount = (accountConfigPath: string) =>
   readJson(Config, accountConfigPath).pipe(
-    Effect.map((config) => config.oauthAccount?.organizationUuid?.trim() || undefined),
+    Effect.map((config) => config.oauthAccount),
     Effect.orElseSucceed(() => undefined),
+  );
+
+export const readClaudeOrganizationId = (accountConfigPath: string) =>
+  readClaudeOauthAccount(accountConfigPath).pipe(
+    Effect.map((account) => account?.organizationUuid?.trim() || undefined),
   );
 
 export const claudeAccountConfigPath = Effect.fn("claudeAccountConfigPath")(function* (
@@ -196,7 +301,7 @@ const CLAIM_OUTCOMES = {
 
 /** requestId is the claim's idempotency key. */
 export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(function* (input: {
-  readonly configDir: string;
+  readonly login: ClaudeLogin;
   readonly accountConfigPath: string;
   readonly version: string;
   readonly grantId: string;
@@ -205,7 +310,7 @@ export const consumeClaudeResetCredit = Effect.fn("consumeClaudeResetCredit")(fu
   if (!GRANT_ID.test(input.grantId) || !REQUEST_ID.test(input.requestId)) {
     return yield* new ClaudeResetCreditError({ reason: "malformedCredit" });
   }
-  const token = yield* readAccessToken(input.configDir).pipe(
+  const token = yield* readAccessToken(input.login).pipe(
     Effect.mapError((cause) => new ClaudeResetCreditError({ reason: "loginUnreadable", cause })),
   );
   const config = yield* readJson(Config, input.accountConfigPath).pipe(

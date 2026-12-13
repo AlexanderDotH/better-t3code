@@ -2,12 +2,18 @@ import {
   VOICE_RECORDING_LIMIT_SECONDS,
   VoiceInputController,
   voiceInputBlocksSubmission,
+  resolveTranscriptCommit,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceInputPhase,
   type VoiceInputState,
+  type VoiceRecorder,
+  type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 
+import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
+
+import { m } from "../../i18n/messages";
 import { normalizeVoiceInputDecibels, VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 
 const VOICE_METERING_INTERVAL_MS = 80;
@@ -19,7 +25,8 @@ export type VoiceInputTarget = {
   readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
-  readonly subscribe: () => () => void;
+  readonly captureFactory?: VoiceInputCaptureFactory;
+  readonly commitOriginalDraft?: VoiceInputControllerDependencies["commitDraft"];
 };
 
 export type VoiceInputSnapshot = {
@@ -27,6 +34,10 @@ export type VoiceInputSnapshot = {
   readonly ownerKey: string | null;
   readonly label: string | null;
   readonly elapsedSeconds: number;
+  readonly partialTranscript?: string;
+  readonly restorableDraft?:
+    | { readonly ownerKey: string; readonly expectedText: string }
+    | undefined;
   readonly focusedOwners: ReadonlySet<string>;
 };
 
@@ -34,6 +45,17 @@ export type VoiceRecordingSample = {
   readonly durationMillis: number;
   readonly metering: number | undefined;
 };
+
+export type VoiceInputCaptureFactory = (events: {
+  readonly interrupt: (error: Error) => void;
+  readonly finish: () => void;
+  readonly partial: (text: string) => void;
+}) => {
+  readonly recorder: VoiceRecorder;
+  readonly transcriber: VoiceTranscriber;
+  readonly sampleRecording: () => VoiceRecordingSample | null;
+  readonly postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]>;
+} | null;
 
 export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
@@ -52,27 +74,14 @@ export function createVoiceInputTarget(
   readText: () => string | null,
   commitDraft: VoiceInputTarget["commitDraft"],
   selection: VoiceDraftSnapshot["selection"],
-  subscribeToChanges: (onChange: () => void) => () => void,
 ): VoiceInputTarget {
-  let revision = 0;
   return {
     ownerKey,
     readDraft: () => {
       const text = readText();
-      if (text === null) return null;
-      return { ownerKey, text, selection, revision };
+      return text === null ? null : { ownerKey, text, selection };
     },
     commitDraft,
-    subscribe: () => {
-      let previousText = readText();
-      return subscribeToChanges(() => {
-        const text = readText();
-        if (text !== previousText) {
-          previousText = text;
-          revision += 1;
-        }
-      });
-    },
   };
 }
 
@@ -84,7 +93,17 @@ export class VoiceInputSession {
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
-  private unsubscribe: (() => void) | null = null;
+  private capture: ReturnType<VoiceInputCaptureFactory> = null;
+  private startText: string | null = null;
+  private rawCommit: Extract<
+    ReturnType<typeof resolveTranscriptCommit>,
+    { kind: "commit" }
+  > | null = null;
+  private restoration: {
+    readonly ownerKey: string;
+    readonly expectedText: string;
+    readonly original: NonNullable<VoiceInputSession["rawCommit"]>;
+  } | null = null;
   private snapshot: VoiceInputSnapshot = {
     state: IDLE_STATE,
     ownerKey: null,
@@ -99,11 +118,72 @@ export class VoiceInputSession {
 
   constructor(dependencies: VoiceInputSessionDependencies) {
     this.dependencies = dependencies;
+    const recorder = () => this.capture?.recorder ?? dependencies.recorder;
     this.controller = new VoiceInputController({
+      resolve: m,
       ...dependencies,
+      recorder: {
+        get uri() {
+          return recorder().uri;
+        },
+        prepareToRecordAsync: (signal) => recorder().prepareToRecordAsync(signal),
+        record: (options) => recorder().record(options),
+        stop: () => recorder().stop(),
+      },
+      getTranscriber: () => {
+        this.capture =
+          this.target?.captureFactory?.({
+            interrupt: (error) => {
+              void this.controller.interruptRecording(error.message);
+            },
+            finish: () => {
+              void this.controller.stop();
+            },
+            partial: (text) => {
+              if (
+                this.snapshot.state.phase === "recording" &&
+                this.snapshot.partialTranscript !== text
+              )
+                this.publish({ ...this.snapshot, partialTranscript: text });
+            },
+          }) ?? null;
+        return this.target?.captureFactory
+          ? (this.capture?.transcriber ?? null)
+          : dependencies.getTranscriber();
+      },
+      postProcess: (transcript, options) => {
+        if (!this.capture) return dependencies.postProcess?.(transcript, options) ?? null;
+        const cleanup = this.capture.postProcess(transcript, options);
+        if (cleanup) {
+          const result = resolveTranscriptCommit(
+            options.draft,
+            options.draft,
+            transcript,
+            options.locale,
+          );
+          this.rawCommit = result.kind === "commit" ? result : null;
+        }
+        return cleanup;
+      },
       onStateChange: (state) => this.handleStateChange(state),
-      readDraft: () => this.target?.readDraft() ?? null,
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      // The target's selection is fixed at start, so a draft changed since refuses the transcript.
+      readDraft: () => {
+        const draft = this.target?.readDraft() ?? null;
+        return draft?.text === this.startText ? draft : null;
+      },
+      commitDraft: (text, selection) => {
+        const target = this.target;
+        if (!target) return;
+        target.commitDraft(text, selection);
+        if (this.rawCommit && this.rawCommit.text !== text) {
+          this.restoration = {
+            ownerKey: target.ownerKey,
+            expectedText: extractVoiceFileContext(text).text,
+            original: this.rawCommit,
+          };
+        }
+        this.rawCommit = null;
+      },
     });
   }
 
@@ -140,24 +220,40 @@ export class VoiceInputSession {
 
   start(target: VoiceInputTarget): Promise<void> {
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    this.rawCommit = null;
+    this.restoration = null;
     this.target = target;
-    this.unsubscribe = target.subscribe();
+    this.startText = target.readDraft()?.text ?? null;
     return this.controller.start();
+  }
+
+  restoreOriginal(ownerKey: string): void {
+    const target = this.target;
+    const restoration = this.restoration;
+    if (
+      this.controller.currentState.phase !== "idle" ||
+      !target ||
+      !restoration ||
+      target.ownerKey !== ownerKey ||
+      restoration.ownerKey !== ownerKey ||
+      target.readDraft()?.text !== restoration.expectedText
+    )
+      return;
+    const commit = target.commitOriginalDraft ?? target.commitDraft;
+    commit(restoration.original.text, restoration.original.selection);
+    this.restoration = null;
+    this.publish({ ...this.snapshot, restorableDraft: undefined });
   }
 
   dispose(): void {
     this.controller.dispose();
+    this.rawCommit = null;
+    this.restoration = null;
     this.stopRecordingActivity();
-    this.unsubscribe?.();
-    this.unsubscribe = null;
     this.listeners.clear();
   }
 
   private handleStateChange(state: VoiceInputState): void {
-    if (!voiceInputBlocksSubmission(state)) {
-      this.unsubscribe?.();
-      this.unsubscribe = null;
-    }
     const previousPhase = this.snapshot.state.phase;
     let elapsedSeconds = this.snapshot.elapsedSeconds;
     if (state.phase !== previousPhase) {
@@ -167,12 +263,22 @@ export class VoiceInputSession {
         elapsedSeconds = 0;
       }
     }
+    if (state.phase === "error" || state.phase === "idle") this.rawCommit = null;
+    const { partialTranscript, ...snapshot } = this.snapshot;
+    const restorableDraft =
+      this.restoration && state.phase === "idle"
+        ? { ownerKey: this.restoration.ownerKey, expectedText: this.restoration.expectedText }
+        : undefined;
     this.publish({
-      ...this.snapshot,
+      ...snapshot,
+      ...(state.phase === "recording" && partialTranscript !== undefined
+        ? { partialTranscript }
+        : {}),
       state,
       ownerKey: this.ownerKey,
       label: this.label,
       elapsedSeconds,
+      restorableDraft,
     });
     if (state.phase === "recording" && previousPhase !== "recording") {
       this.startRecordingActivity();
@@ -194,7 +300,9 @@ export class VoiceInputSession {
 
   private sampleRecording(): void {
     if (this.controller.currentState.phase !== "recording") return;
-    const sample = this.dependencies.sampleRecording();
+    const sample = this.capture
+      ? this.capture.sampleRecording()
+      : this.dependencies.sampleRecording();
     if (!sample) return;
 
     const level = normalizeVoiceInputDecibels(sample.metering);

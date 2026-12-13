@@ -1,16 +1,17 @@
 import * as Context from "effect/Context";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
-export class GitRebaseControlledEditorError extends Data.TaggedError(
+export class GitRebaseControlledEditorError extends Schema.TaggedError<GitRebaseControlledEditorError>()(
   "GitRebaseControlledEditorError",
-)<{
-  readonly detail: string;
-  readonly cause?: unknown;
-}> {}
+  {
+    detail: Schema.String,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {}
 
 export interface GitRebaseEditorEnvironment {
   readonly GIT_SEQUENCE_EDITOR: string;

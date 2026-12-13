@@ -66,8 +66,8 @@ describe("OpenAI-compatible Chat Completions", () => {
     Effect.gen(function* () {
       const events = yield* decodeOpenAiCompatibleChatCompletionSse(
         sseBytes([
-          '{"choices":[{"index":0,"delta":{"reasoning_content":"think","content":"hé","tool_calls":[{"index":1,"id":"call-b","type":"function","function":{"name":"list_files","arguments":"{}"}},{"index":0,"id":"call-","function":{"name":"read_","arguments":"{\\\"pa"}}]}}]}',
-          '{"choices":[{"index":0,"delta":{"content":"llo","tool_calls":[{"index":0,"id":"a","function":{"name":"file","arguments":"th\\\":\\\"a\\\"}"}},{"index":1,"function":{"name":null}}]},"finish_reason":"tool_calls"}]}',
+          '{"choices":[{"index":0,"delta":{"reasoning_content":"think","content":"hé","tool_calls":[{"index":1,"id":"call-b","type":"function","function":{"name":"list_files","arguments":"{}"}},{"index":0,"id":"call-","function":{"name":"read_","arguments":"{\\"pa"}}]}}]}',
+          '{"choices":[{"index":0,"delta":{"content":"llo","tool_calls":[{"index":0,"id":"a","function":{"name":"file","arguments":"th\\":\\"a\\"}"}},{"index":1,"function":{"name":null}}]},"finish_reason":"tool_calls"}]}',
           '{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}}}',
           "[DONE]",
         ]),

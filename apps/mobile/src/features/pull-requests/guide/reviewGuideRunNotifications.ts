@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import { Atom, AsyncResult } from "effect/reactivity";
 import * as Notifications from "expo-notifications";
 import { AppState } from "react-native";
-import { selectWorkspaceDetail } from "../../workspace/workspace-detail-selection";
+import { selectWorkspaceDetail } from "../../layout/workspace/workspace-detail-selection";
 import { rootNavigationRef, whenRootNavigationReady } from "../../../lib/rootNavigation";
 import { appAtomRegistry as registry } from "../../../state/atom-registry";
 import { composerPullRequests } from "../../../state/pull-requests";

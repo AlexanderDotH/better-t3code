@@ -14,7 +14,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as NodeFS from "node:fs";
 
 import { OnePasswordAccount } from "../shared/definition.ts";
-import { createItem, editItem, loadAll, type ParsedOnePasswordItem, totp } from "./vault.ts";
+import { createItem, editItem, listItems, readItem, totp } from "./vault.ts";
 
 const encoder = new TextEncoder();
 const account = OnePasswordAccount.make("my.1password.com");
@@ -45,7 +45,9 @@ function fakeOp(answer: (invocation: Invocation) => OpResult) {
           if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
           const invocation = {
             command: command.command,
-            args: command.args,
+            args: command.args.map((word) =>
+              typeof word === "string" ? word : Redacted.value(word),
+            ),
             shell: command.options.shell,
             stdin: command.options.stdin,
           };
@@ -61,12 +63,14 @@ function fakeOp(answer: (invocation: Invocation) => OpResult) {
               }),
             );
           }
+          const exitCode = result.hang
+            ? Effect.never
+            : Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0));
           return Effect.succeed(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
-              exitCode: result.hang
-                ? Effect.never
-                : Effect.succeed(ChildProcessSpawner.ExitCode(result.code ?? 0)),
+              exitCode,
+              exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),
@@ -157,45 +161,166 @@ const apiItem = {
   fields: [{ id: "credential", type: "CONCEALED", label: "credential", value: SECRETS.apiKey }],
 };
 
-const items = [loginItem, { title: "No id" }, apiItem];
-
-const LOAD_LINE =
-  "op --cache=false item list --format=json | op --cache=false item get - --format=json --reveal";
+// What `op item list` reports: no fields, and a login's username as `additional_information`.
+const listing = [
+  {
+    id: LOGIN_ID,
+    title: "Example",
+    version: 3,
+    vault,
+    category: "LOGIN",
+    updated_at: "2026-11-01T10:00:00Z",
+    additional_information: "alice@example.com",
+    tags: ["work"],
+    urls: loginItem.urls,
+  },
+  { title: "No id" },
+  {
+    id: API_ID,
+    title: "API",
+    vault,
+    category: "API_CREDENTIAL",
+    additional_information: "credential",
+  },
+];
 
 const OUTPUT_FORMATS = [
   {
     format: "concatenated objects",
-    stdout: items.map((item) => JSON.stringify(item, null, 2)).join("\n"),
+    stdout: listing.map((item) => JSON.stringify(item, null, 2)).join("\n"),
   },
-  { format: "one array", stdout: JSON.stringify(items, null, 2) },
-  { format: "NDJSON", stdout: `${items.map((item) => JSON.stringify(item)).join("\n")}\n` },
+  { format: "one array", stdout: JSON.stringify(listing, null, 2) },
+  { format: "NDJSON", stdout: `${listing.map((item) => JSON.stringify(item)).join("\n")}\n` },
 ];
 
-const collectingLoad = (input: Omit<Parameters<typeof loadAll>[0], "onItem">) =>
-  Effect.gen(function* () {
-    const loaded: Array<ParsedOnePasswordItem> = [];
-    const result = yield* loadAll({
-      ...input,
-      onItem: (item) => Effect.sync(() => loaded.push(item)),
-    });
-    return { ...result, loaded };
-  });
-
-describe("loadAll", () => {
-  it.effect.each(OUTPUT_FORMATS)("reads every item from one pipeline as $format", ({ stdout }) => {
+describe("listItems", () => {
+  it.effect.each(OUTPUT_FORMATS)("lists every item without a field as $format", ({ stdout }) => {
     const op = fakeOp(() => ({ stdout }));
     return Effect.gen(function* () {
-      const { itemCount, loaded } = yield* collectingLoad({});
+      const listed = yield* listItems({});
 
-      assert.deepStrictEqual(op.invocations, [
-        { command: LOAD_LINE, args: [], shell: true, stdin: "ignore" },
-      ]);
-      assert.strictEqual(itemCount, 2);
       assert.deepStrictEqual(
-        loaded.map((item) => item.summary.id),
-        [LOGIN_ID, API_ID],
+        op.invocations.map((invocation) => invocation.args),
+        [["--cache=false", "item", "list", "--format=json"]],
       );
-      assert.deepStrictEqual(loaded[0]?.summary, {
+      assert.deepStrictEqual(listed, [
+        {
+          id: LOGIN_ID,
+          title: "Example",
+          vaultId: vault.id,
+          vaultName: "Private",
+          category: "LOGIN",
+          username: "alice@example.com",
+          urls: ["https://example.com/login", "https://other.example.com"],
+          tags: ["work"],
+          updatedAt: "2026-11-01T10:00:00Z",
+        },
+        {
+          id: API_ID,
+          title: "API",
+          vaultId: vault.id,
+          vaultName: "Private",
+          category: "API_CREDENTIAL",
+          urls: [],
+          tags: [],
+        },
+      ]);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("passes the account", () => {
+    const op = fakeOp(() => ({ stdout: "[]" }));
+    return Effect.gen(function* () {
+      assert.deepStrictEqual(yield* listItems({ account }), []);
+      assert.deepStrictEqual(op.invocations[0]?.args, [
+        "--cache=false",
+        "item",
+        "list",
+        "--format=json",
+        "--account=my.1password.com",
+      ]);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  const FAILURES: ReadonlyArray<{
+    readonly name: string;
+    readonly result: OpResult;
+    readonly reason: string;
+  }> = [
+    {
+      name: "a missing CLI",
+      result: { code: 127, stderr: "sh: op: command not found\n" },
+      reason: "cli_missing",
+    },
+    {
+      name: "a dismissed prompt",
+      result: {
+        code: 1,
+        stderr: "[ERROR] 2026/11/30 authorization prompt dismissed, please try again",
+      },
+      reason: "not_authorized",
+    },
+    {
+      name: "an unknown failure",
+      result: { code: 1, stderr: "[ERROR] something broke" },
+      reason: "failed",
+    },
+    // JSON.parse would quote the input in its message.
+    {
+      name: "invalid JSON",
+      result: { stdout: `{"value": "${SECRETS.password}", }` },
+      reason: "parse_failed",
+    },
+  ];
+
+  it.effect.each(FAILURES)("reports $name as $reason without CLI output", ({ result, reason }) => {
+    const op = fakeOp(() => result);
+    return Effect.gen(function* () {
+      const error = yield* listItems({}).pipe(Effect.flip);
+
+      assert.strictEqual(error.reason, reason);
+      assert.strictEqual(error.stage, "load");
+      assert.isUndefined(error.cause);
+      const rendered = `${String(error)} ${JSON.stringify(error)}`;
+      for (const text of [result.stderr, result.stdout]) {
+        if (text) assert.notInclude(rendered, text.trim());
+      }
+      assert.notInclude(rendered, SECRETS.password);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect("times out a hung list", () => {
+    const op = fakeOp(() => ({ hang: true }));
+    return Effect.gen(function* () {
+      const listing = yield* listItems({}).pipe(Effect.flip, Effect.forkChild);
+      yield* Deferred.await(op.spawned);
+      yield* TestClock.adjust("3 minutes");
+
+      const error = yield* Fiber.join(listing);
+      assert.strictEqual(error.reason, "timed_out");
+      assert.strictEqual(op.invocations.length, 1);
+    }).pipe(Effect.provide(op.layer));
+  });
+});
+
+describe("readItem", () => {
+  it.effect("reads one item with its values and keeps them out of the summary", () => {
+    const op = fakeOp(({ args }) => ({
+      stdout: JSON.stringify(args.includes(API_ID) ? apiItem : loginItem),
+    }));
+    return Effect.gen(function* () {
+      const login = yield* readItem({ account, itemId: LOGIN_ID });
+
+      assert.deepStrictEqual(op.invocations[0]?.args, [
+        "--cache=false",
+        "item",
+        "get",
+        LOGIN_ID,
+        "--format=json",
+        "--reveal",
+        "--account=my.1password.com",
+      ]);
+      assert.deepStrictEqual(login.summary, {
         id: LOGIN_ID,
         title: "Example",
         vaultId: vault.id,
@@ -214,17 +339,17 @@ describe("loadAll", () => {
         hasOtp: true,
         updatedAt: "2026-11-01T10:00:00Z",
       });
-      assert.deepStrictEqual(loaded[0]?.secrets, [
+      assert.deepStrictEqual(login.secrets, [
         { fieldId: "password", value: SECRETS.password },
         { fieldId: "notesPlain", value: SECRETS.notes },
         { fieldId: "TOTP_abc", value: SECRETS.otp },
       ]);
-      assert.deepStrictEqual(loaded[1]?.secrets, [
-        { fieldId: "credential", value: SECRETS.apiKey },
-      ]);
-      assert.isTrue(loaded[1]?.summary.hasPassword);
 
-      const summaries = JSON.stringify(loaded.map((item) => item.summary));
+      const api = yield* readItem({ itemId: API_ID });
+      assert.deepStrictEqual(api.secrets, [{ fieldId: "credential", value: SECRETS.apiKey }]);
+      assert.isTrue(api.summary.hasPassword);
+
+      const summaries = JSON.stringify([login.summary, api.summary]);
       for (const secret of Object.values(SECRETS)) assert.notInclude(summaries, secret);
     }).pipe(Effect.provide(op.layer));
   });
@@ -269,94 +394,65 @@ describe("loadAll", () => {
     ({ fields, username, sealed }) => {
       const op = fakeOp(() => ({ stdout: JSON.stringify({ ...apiItem, fields }) }));
       return Effect.gen(function* () {
-        const { loaded } = yield* collectingLoad({});
+        const item = yield* readItem({ itemId: API_ID });
 
-        assert.strictEqual(loaded[0]?.summary.username, username);
+        assert.strictEqual(item.summary.username, username);
         assert.deepStrictEqual(
-          loaded[0]?.secrets.map((secret) => secret.fieldId),
+          item.secrets.map((secret) => secret.fieldId),
           sealed,
         );
       }).pipe(Effect.provide(op.layer));
     },
   );
 
-  it.effect("passes the account to both commands", () => {
-    const op = fakeOp(() => ({ stdout: "" }));
+  it.effect("seals an SSH key's OpenSSH form without listing it as a field", () => {
+    const sshItem = {
+      id: API_ID,
+      title: "Deploy key",
+      vault,
+      category: "SSH_KEY",
+      fields: [
+        {
+          id: "private_key",
+          type: "SSHKEY",
+          label: "private key",
+          value: "FAKE-PKCS8-SECRET",
+          ssh_formats: {
+            openssh: { reference: "op://Private/Deploy key/private key", value: "FAKE-SSH-SECRET" },
+          },
+        },
+        { id: "public_key", type: "STRING", label: "public key", value: "ssh-ed25519 FAKE" },
+      ],
+    };
+    const op = fakeOp(() => ({ stdout: JSON.stringify(sshItem) }));
     return Effect.gen(function* () {
-      assert.strictEqual((yield* collectingLoad({ account })).itemCount, 0);
-      assert.strictEqual(
-        op.invocations[0]?.command,
-        "op --cache=false item list --format=json --account=my.1password.com | " +
-          "op --cache=false item get - --format=json --reveal --account=my.1password.com",
+      const item = yield* readItem({ itemId: API_ID });
+
+      assert.deepStrictEqual(item.secrets, [
+        { fieldId: "private_key", value: "FAKE-PKCS8-SECRET" },
+        { fieldId: "private_key?ssh-format=openssh", value: "FAKE-SSH-SECRET" },
+        { fieldId: "public_key", value: "ssh-ed25519 FAKE" },
+      ]);
+      assert.deepStrictEqual(
+        item.summary.fields.map((field) => field.id),
+        ["private_key", "public_key"],
       );
+      assert.isFalse(item.summary.hasPassword);
+      assert.isUndefined(item.summary.username);
     }).pipe(Effect.provide(op.layer));
   });
 
-  const FAILURES: ReadonlyArray<{
-    readonly name: string;
-    readonly result: OpResult;
-    readonly reason: string;
-  }> = [
-    {
-      name: "a missing CLI",
-      result: { code: 127, stderr: "sh: op: command not found\n" },
-      reason: "cli_missing",
+  it.effect.each(["--vault=Shared", "-x", `${LOGIN_ID}x`, LOGIN_ID.toUpperCase()])(
+    "rejects the item id %s without running op",
+    (itemId) => {
+      const op = fakeOp(() => ({ stdout: JSON.stringify(loginItem) }));
+      return Effect.gen(function* () {
+        const error = yield* readItem({ itemId }).pipe(Effect.flip);
+        assert.strictEqual(error.stage, "get");
+        assert.strictEqual(op.invocations.length, 0);
+      }).pipe(Effect.provide(op.layer));
     },
-    {
-      name: "a dismissed prompt",
-      result: {
-        code: 1,
-        stderr: "[ERROR] 2026/11/30 authorization prompt dismissed, please try again",
-      },
-      reason: "not_authorized",
-    },
-    // `item list` failed, so `item get` saw no input and the pipeline still exits 0.
-    {
-      name: "a first command that was not signed in",
-      result: { code: 0, stderr: "[ERROR] You are not currently signed in." },
-      reason: "not_authorized",
-    },
-    {
-      name: "an unknown failure",
-      result: { code: 1, stderr: "[ERROR] something broke" },
-      reason: "failed",
-    },
-    // JSON.parse would quote the secret in its message.
-    {
-      name: "invalid JSON",
-      result: { stdout: `{"value": "${SECRETS.password}", }` },
-      reason: "parse_failed",
-    },
-  ];
-
-  it.effect.each(FAILURES)("reports $name as $reason without CLI output", ({ result, reason }) => {
-    const op = fakeOp(() => result);
-    return Effect.gen(function* () {
-      const error = yield* collectingLoad({}).pipe(Effect.flip);
-
-      assert.strictEqual(error.reason, reason);
-      assert.strictEqual(error.stage, "load");
-      assert.isUndefined(error.cause);
-      const rendered = `${String(error)} ${JSON.stringify(error)}`;
-      for (const text of [result.stderr, result.stdout]) {
-        if (text) assert.notInclude(rendered, text.trim());
-      }
-      assert.notInclude(rendered, SECRETS.password);
-    }).pipe(Effect.provide(op.layer));
-  });
-
-  it.effect("times out a hung pipeline", () => {
-    const op = fakeOp(() => ({ hang: true }));
-    return Effect.gen(function* () {
-      const loading = yield* collectingLoad({}).pipe(Effect.flip, Effect.forkChild);
-      yield* Deferred.await(op.spawned);
-      yield* TestClock.adjust("3 minutes");
-
-      const error = yield* Fiber.join(loading);
-      assert.strictEqual(error.reason, "timed_out");
-      assert.strictEqual(op.invocations.length, 1);
-    }).pipe(Effect.provide(op.layer));
-  });
+  );
 });
 
 const fieldlessLogin = { id: LOGIN_ID, title: "Example", vault, category: "LOGIN", fields: [] };

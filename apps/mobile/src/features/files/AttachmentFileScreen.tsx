@@ -1,27 +1,22 @@
-import { Toolbar } from "../../components/ui/Toolbar";
 import * as Dialog from "../../components/ui/Dialog";
-import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import type { MenuAction } from "@react-native-menu/menu";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import {
   clampFileAttachmentUploadBytes,
   formatAttachmentSize,
 } from "@t3tools/client-runtime/state/attachments";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 
-import {
-  AndroidHeaderIconButton,
-  AndroidScreenHeader,
-} from "../../components/ui/AndroidScreenHeader";
-import { Menu } from "../../components/ui/Menu";
-import { FilePreviewModal, type FilePreviewSource } from "../../components/FilePreviewModal";
+import { AppBar, type AppBarMenu } from "../../components/ui/AppBar";
+import { m } from "../../i18n/messages";
+import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { useAttachmentDocument } from "../../lib/attachmentDocument";
 import { nativeViewerErrorMessage } from "../../lib/attachmentDownload";
 import { isFileBackedComposerAttachment } from "../../lib/composerImages";
 import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { removeComposerDraftAttachment, useComposerDraft } from "../../state/use-composer-drafts";
 import { useEnvironmentServerConfig } from "../../state/entities";
 import { useRefreshAssetUrl } from "../../state/assets";
@@ -29,7 +24,6 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export type AttachmentFileRouteParams = {
   readonly environmentId?: string;
@@ -45,11 +39,11 @@ export type AttachmentFileRouteParams = {
 type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
 
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
-  const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
+  const gt = useGT();
+  const messages = useMessages();
+  const locale = useFormattingLocale();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
-  const iconColor = useUniwindTheme()["--color-icon"];
-  const isAndroid = Platform.OS === "android";
   const params = props.route.params;
   const environmentId = params.environmentId?.trim()
     ? EnvironmentId.make(params.environmentId)
@@ -102,7 +96,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     const message = pendingNativeError.current;
     pendingNativeError.current = null;
     if (nativeViewer === null) {
-      if (message) Dialog.alert(translator.message("mobile.ui.couldNotOpenDocument"), message);
+      if (message) Dialog.alert(m(msg("Could not open document")), message);
       return;
     }
     if (message) {
@@ -125,8 +119,8 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
           id: "preview",
           title:
             renderedMode === "table"
-              ? translator.message("mobile.ui.table")
-              : translator.message("mobile.files.preview"),
+              ? gt({ context: "file view mode" })`Table`
+              : gt({ context: "file view mode" })`Preview`,
           icon: renderedMode === "table" ? "tablecells" : "eye",
           inline: true,
           onPress: () => setRendered(true),
@@ -135,7 +129,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     renderedMode
       ? ({
           id: "source",
-          title: translator.message("mobile.files.source"),
+          title: gt({ context: "file view mode, raw source text" })`Source`,
           icon: "doc.text",
           inline: true,
           onPress: () => setRendered(false),
@@ -144,9 +138,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     content && activeMode === "source"
       ? ({
           id: "word-wrap",
-          title: appearance.codeWordBreak
-            ? translator.message("mobile.ui.disableWordWrap")
-            : translator.message("mobile.ui.enableWordWrap"),
+          title: appearance.codeWordBreak ? gt`Disable word wrap` : gt`Enable word wrap`,
           icon: "text.alignleft",
           inline: false,
           onPress: () => setCodeWordBreak(!appearance.codeWordBreak),
@@ -155,9 +147,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     content
       ? ({
           id: "copy",
-          title: content.truncated
-            ? translator.message("mobile.ui.copyPreview")
-            : translator.message("mobile.ui.copyContents"),
+          title: content.truncated ? gt`Copy preview` : gt`Copy contents`,
           icon: "doc.on.doc",
           inline: false,
           onPress: () => copyTextWithHaptic(content.text),
@@ -166,9 +156,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     uri
       ? ({
           id: "share",
-          title: sharing
-            ? translator.message("mobile.ui.openingShareSheet2")
-            : translator.message("mobile.ui.saveOrShare"),
+          title: sharing ? gt`Opening share sheet…` : gt`Save or share`,
           icon: "square.and.arrow.up",
           inline: false,
           onPress: () => void share(),
@@ -177,7 +165,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     uri
       ? ({
           id: "open-viewer",
-          title: translator.message("mobile.ui.openInFileViewer"),
+          title: gt`Open in file viewer`,
           icon: "arrow.up.left.and.arrow.down.right",
           inline: false,
           onPress: () => {
@@ -189,7 +177,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     draftKey
       ? ({
           id: "remove",
-          title: translator.message("mobile.ui.removeFromDraft"),
+          title: gt`Remove from draft`,
           icon: "trash",
           inline: false,
           destructive: true,
@@ -198,17 +186,46 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       : null,
   ].filter((action) => action !== null);
   const selectedAction = activeMode === "source" ? "source" : "preview";
-  const androidMenuActions = menuActions.map((action) => ({
-    id: action.id,
-    title: action.title,
-    image: action.icon,
-    state: action.inline ? (action.id === selectedAction ? "on" : "off") : undefined,
-    ...("destructive" in action ? { attributes: { destructive: true } } : {}),
-  })) satisfies MenuAction[];
-  const handleAndroidMenuAction = (event: { nativeEvent: { event: string } }) => {
-    menuActions.find(({ id }) => id === event.nativeEvent.event)?.onPress();
+  const fileMenu: AppBarMenu = {
+    title: gt`File actions`,
+    icon: "ellipsis",
+    items: [
+      ...(renderedMode
+        ? [
+            {
+              id: "modes",
+              inline: true,
+              items: menuActions
+                .filter(({ inline }) => inline)
+                .map((action) => ({
+                  id: action.id,
+                  title: action.title,
+                  icon: action.icon,
+                  selected: action.id === selectedAction,
+                  onPress: action.onPress,
+                })),
+            },
+          ]
+        : []),
+      ...menuActions
+        .filter(({ inline }) => !inline)
+        .map((action) => ({
+          id: action.id,
+          title: action.title,
+          icon: action.icon,
+          destructive: "destructive" in action,
+          onPress: action.onPress,
+        })),
+    ],
   };
-  const subtitle = `${draftKey ? translator.message("mobile.ui.draftAttachment") : translator.message("chat.reply.attachment")}${sizeBytes > 0 ? ` · ${formatAttachmentSize(sizeBytes)}` : ""}`;
+  const subtitle =
+    sizeBytes > 0
+      ? draftKey
+        ? gt`Draft attachment · ${{ size: formatAttachmentSize(sizeBytes, messages, locale) }}`
+        : gt`Attachment · ${{ size: formatAttachmentSize(sizeBytes, messages, locale) }}`
+      : draftKey
+        ? gt`Draft attachment`
+        : gt`Attachment`;
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
 
@@ -221,7 +238,6 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
       <ZipArchiveView
         name={params.name}
         subtitle={subtitle}
-        tintColor={iconColor}
         sizeBytes={sizeBytes}
         uri={uri}
         isLocal={localAttachment !== null}
@@ -242,70 +258,7 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
 
   return (
     <View className="flex-1 bg-sheet">
-      <NativeStackScreenOptions
-        options={{
-          headerShown: !isAndroid,
-          headerTintColor: iconColor,
-          headerTitle: params.name,
-          title: params.name,
-          unstable_headerSubtitle: Platform.OS === "ios" ? subtitle : undefined,
-        }}
-      />
-      {isAndroid ? (
-        <AndroidScreenHeader
-          title={params.name}
-          subtitle={subtitle}
-          onBack={handleBack}
-          trailing={
-            <Menu
-              actions={androidMenuActions}
-              isAnchoredToRight
-              title={translator.message("mobile.files.actions")}
-              onPressAction={handleAndroidMenuAction}
-            >
-              <AndroidHeaderIconButton
-                accessibilityLabel={translator.message("mobile.files.actions")}
-                icon="ellipsis"
-              />
-            </Menu>
-          }
-        />
-      ) : null}
-      <Toolbar placement="right">
-        <Toolbar.Menu
-          accessibilityLabel={translator.message("mobile.files.actions")}
-          icon="ellipsis"
-        >
-          {renderedMode ? (
-            <Toolbar.Menu inline>
-              {menuActions
-                .filter(({ inline }) => inline)
-                .map((action) => (
-                  <Toolbar.MenuAction
-                    key={action.id}
-                    icon={action.icon}
-                    isOn={action.id === selectedAction}
-                    onPress={action.onPress}
-                  >
-                    {action.title}
-                  </Toolbar.MenuAction>
-                ))}
-            </Toolbar.Menu>
-          ) : null}
-          {menuActions
-            .filter(({ inline }) => !inline)
-            .map((action) => (
-              <Toolbar.MenuAction
-                key={action.id}
-                icon={action.icon}
-                destructive={"destructive" in action}
-                onPress={action.onPress}
-              >
-                {action.title}
-              </Toolbar.MenuAction>
-            ))}
-        </Toolbar.Menu>
-      </Toolbar>
+      <AppBar title={params.name} subtitle={subtitle} onBack={handleBack} menus={[fileMenu]} />
       <AttachmentDocumentBody
         document={document}
         name={params.name}

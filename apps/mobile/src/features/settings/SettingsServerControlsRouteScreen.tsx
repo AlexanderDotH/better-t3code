@@ -1,3 +1,4 @@
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
 import { BrowserSearchSettings } from "../browser/BrowserSearchSettings";
@@ -23,16 +24,14 @@ import {
   withManagedRuntimeModeLimits,
 } from "../threads/thread-settings-options";
 import { SettingsScreen } from "./components/SettingsScreen";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import { SourceControlSignInSection } from "./components/SourceControlSignInSection";
+import { IssueTrackerSection } from "./components/IssueTrackerSection";
+import { SourceControlProvidersSection } from "./components/SourceControlProvidersSection";
 import { SettingsProjectOverridesSection } from "./components/SettingsProjectOverridesSection";
 import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
 import { useSettingsWriter } from "./useSettingsWriter";
@@ -56,7 +55,6 @@ import {
 import type { BackgroundActivityProfile } from "@t3tools/contracts";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 import { SnoozePresetsSettings } from "./SnoozePresetsSettings";
 import { WorktreeCleanupSettings, StorageRetentionSettings } from "./StorageCleanupSettings";
@@ -65,12 +63,12 @@ import { ProjectSettingsSelect } from "./ProjectSettingsFields";
 
 type SettingsPage = "threads" | "source-control" | "worktrees" | "maintenance";
 
-const PAGE_TITLE_KEYS = {
-  threads: "mobile.settings.section.threads",
-  "source-control": "settings.application.title.sourceControl",
-  worktrees: "mobile.settings.worktrees",
-  maintenance: "mobile.settings.maintenance",
-} as const satisfies Record<SettingsPage, string>;
+const PAGE_TITLES: Record<SettingsPage, string | Msg> = {
+  threads: msg({ context: "settings page title" })`Threads`,
+  "source-control": msg("Source control & issues"),
+  worktrees: msg("Worktrees"),
+  maintenance: msg("Maintenance"),
+};
 
 const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettingKey[]> = {
   threads: [
@@ -123,84 +121,50 @@ const BACKGROUND_PROFILES = [
 
 const SUBMODULE_CHOICES: ReadonlyArray<{
   readonly mode: WorktreeSubmodules | null;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     mode: null,
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.inherit");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.useTheRepositorysT3JsonOrInitialize");
-    },
+    label: msg({ context: "use the inherited value" })`Inherit`,
+    description: msg("Use the repository's t3.json, or initialize recursively."),
   },
   {
     mode: "recursive",
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.recursive");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.initializeNestedSubmodulesToo");
-    },
+    label: msg({ context: "initialize submodules recursively" })`Recursive`,
+    description: msg("Initialize nested submodules too."),
   },
   {
     mode: "top-level",
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.topLevelOnly");
-    },
-    get description() {
-      return currentInterfaceTranslator().message(
-        "mobile.ui.skipSubmodulesDeclaredInsideOtherSubmodules",
-      );
-    },
+    label: msg("Top level only"),
+    description: msg("Skip submodules declared inside other submodules."),
   },
   {
     mode: "none",
-    get label() {
-      return currentInterfaceTranslator().message("git.operation.skip");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.leaveSubmodulesEmptyForASetupScript");
-    },
+    label: msg({ context: "do not initialize submodules" })`Skip`,
+    description: msg("Leave submodules empty for a setup script."),
   },
 ];
 
 const WORKSPACE_CHOICES: ReadonlyArray<{
   readonly mode: ThreadEnvMode | null;
-  readonly label: string;
+  readonly label: string | Msg;
   readonly description: string;
 }> = [
   {
     mode: null,
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.inherit");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.useTheRepositorysT3JsonOrThe");
-    },
+    label: msg({ context: "use the inherited value" })`Inherit`,
+    description: msg("Use the repository's t3.json, or the current checkout."),
   },
   {
     mode: "local",
-    get label() {
-      return currentInterfaceTranslator().message(
-        "settings.projects.detail.workspace.currentCheckout",
-      );
-    },
-    get description() {
-      return currentInterfaceTranslator().message(
-        "mobile.ui.startNewThreadsInTheExistingWorkspace",
-      );
-    },
+    label: msg("Current checkout"),
+    description: msg("Start new threads in the existing workspace."),
   },
   {
     mode: "worktree",
-    get label() {
-      return currentInterfaceTranslator().message("mobile.settings.projects.settings.newWorktree");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.giveEachNewThreadASeparateCheckout");
-    },
+    label: msg("New worktree"),
+    description: msg("Give each new thread a separate checkout."),
   },
 ];
 
@@ -211,21 +175,13 @@ const STREAMING_CHOICES: ReadonlyArray<{
 }> = [
   {
     mode: "turn",
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.afterTheTurn");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.showTheAnswerWhenTheAgentFinishes");
-    },
+    label: msg("After the turn"),
+    description: msg("Show the answer when the agent finishes."),
   },
   {
     mode: "paragraph",
-    get label() {
-      return currentInterfaceTranslator().message("mobile.ui.finishedParagraphs");
-    },
-    get description() {
-      return currentInterfaceTranslator().message("mobile.ui.showEachParagraphOrCodeBlockAs");
-    },
+    label: msg("Finished paragraphs"),
+    description: msg("Show each paragraph or code block as it completes."),
   },
 ];
 
@@ -273,7 +229,10 @@ export function SettingsEnvironmentMaintenanceRouteScreen() {
 }
 
 function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
+  const gt = useGT();
+  const m = useMessages();
   const translator = useMobileInterfaceTranslator();
+  const environmentMenu = useSettingsEnvironmentMenu();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
@@ -384,15 +343,16 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
     });
   };
   const disabled = !canWriteSettings || pendingWrites > 0 || !hasConnectedSelection;
-  const managed = (...keys: string[]) => managedSettingReason(targets, ...keys);
+  const managed = (...keys: string[]) => managedSettingReason(targets, keys, m);
   // A locked row keeps its explanation and says who manages it.
   const managedSubtitle = (key: string, subtitle: string) => {
     const reason = managed(key);
-    return reason === undefined ? subtitle : `${subtitle} ${reason}`;
+    return reason === undefined ? subtitle : gt`${{ subtitle }} ${{ reason }}`;
   };
   const runtimeModeChoices = withManagedRuntimeModeLimits(
     RUNTIME_MODE_CHOICES,
     targets.map((target) => target.environment.serverConfig.managedPolicy),
+    m,
   );
   const disabledFor = (key: string) =>
     disabled ||
@@ -403,442 +363,437 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       ));
 
   return (
-    <>
-      <SettingsEnvironmentFilterHeader />
-      <SettingsScreen
-        title={translator.message(PAGE_TITLE_KEYS[props.page])}
-        trailing={<AndroidSettingsEnvironmentFilter />}
+    <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+        className="flex-1"
+        contentContainerClassName="gap-6 px-5 pt-4"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          showsVerticalScrollIndicator={false}
-          className="flex-1"
-          contentContainerClassName="gap-6 px-5 pt-4"
-          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-        >
-          {!hasConnectedSelection || reference === null ? (
-            <Text className="px-2 text-base text-foreground-muted">
-              {projectSelected
-                ? translator.message("mobile.ui.selectAProjectWithACheckoutOn")
-                : translator.message("mobile.ui.useTheFilterAboveToSelectA")}
-            </Text>
-          ) : (
-            <>
-              <ManagedPolicyNotice targets={targets} />
-              {projectSelected ? (
-                <SettingsProjectOverridesSection
-                  projectLabel={
-                    selectedProject?.label ??
-                    translator.message("settings.application.scope.unavailableProject")
+        {!hasConnectedSelection || reference === null ? (
+          <Text className="px-2 text-base text-foreground-muted">
+            {projectSelected
+              ? gt`Select a project with a checkout on a connected environment.`
+              : gt`Use the filter above to select a connected environment.`}
+          </Text>
+        ) : (
+          <>
+            <ManagedPolicyNotice targets={targets} />
+            {projectSelected ? (
+              <SettingsProjectOverridesSection
+                projectLabel={selectedProject?.label ?? gt`Unavailable project`}
+                hasOverrides={targets.some((target) =>
+                  PAGE_PROJECT_KEYS[props.page].some((key) => target.sources[key] === "project"),
+                )}
+                pending={pendingWrites > 0}
+                disabled={!canWriteSettings}
+                onClear={clearProjectOverrides}
+              />
+            ) : null}
+            {props.page === "threads" ? (
+              <>
+                <SettingsSection
+                  title={gt`Default workspace`}
+                  footer={managed("defaultThreadEnvMode")}
+                  trailing={
+                    pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
+                      <MixedValuesLabel projectSelected={projectSelected} />
+                    ) : null
                   }
-                  hasOverrides={targets.some((target) =>
-                    PAGE_PROJECT_KEYS[props.page].some((key) => target.sources[key] === "project"),
-                  )}
-                  pending={pendingWrites > 0}
-                  disabled={!canWriteSettings}
-                  onClear={clearProjectOverrides}
-                />
-              ) : null}
-              {props.page === "threads" ? (
-                <>
-                  <SettingsSection
-                    title={translator.message("mobile.ui.defaultWorkspace")}
-                    footer={managed("defaultThreadEnvMode")}
-                    trailing={
-                      pendingWrites === 0 && isMixed("defaultThreadEnvMode") ? (
-                        <MixedValuesLabel projectSelected={projectSelected} />
-                      ) : null
-                    }
-                  >
-                    {WORKSPACE_CHOICES.filter(
-                      (choice) => choice.mode !== null || !projectSelected,
-                    ).map((choice, index) => (
-                      <SettingsChoiceRow
-                        key={choice.mode ?? "inherit"}
-                        label={choice.label}
-                        description={choice.description}
-                        selected={
-                          !isMixed("defaultThreadEnvMode") &&
-                          uniform("defaultThreadEnvMode") === choice.mode
-                        }
-                        separated={index > 0}
-                        disabled={disabledFor("defaultThreadEnvMode")}
-                        onPress={() => write({ defaultThreadEnvMode: choice.mode })}
-                      />
-                    ))}
-                  </SettingsSection>
-                  <SettingsSection
-                    title={translator.message("mobile.ui.defaultPermissions")}
-                    footer={managed("defaultRuntimeMode")}
-                    trailing={
-                      pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
-                        <MixedValuesLabel projectSelected={projectSelected} />
-                      ) : null
-                    }
-                  >
-                    {runtimeModeChoices.map((choice, index) => (
-                      <SettingsChoiceRow
-                        key={choice.mode}
-                        label={choice.label}
-                        description={choice.disabledReason ?? choice.description}
-                        selected={uniform("defaultRuntimeMode") === choice.mode}
-                        separated={index > 0}
-                        disabled={
-                          disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
-                        }
-                        onPress={() => write({ defaultRuntimeMode: choice.mode })}
-                      />
-                    ))}
-                  </SettingsSection>
-                  <SettingsSection
-                    title={translator.message("mobile.ui.responseStreaming")}
-                    footer={managed("responseStreamingMode")}
-                    trailing={
-                      pendingWrites === 0 && uniform("responseStreamingMode") === null ? (
-                        <MixedValuesLabel projectSelected={projectSelected} />
-                      ) : null
-                    }
-                  >
-                    {STREAMING_CHOICES.map((choice, index) => (
-                      <SettingsChoiceRow
-                        key={choice.mode}
-                        label={choice.label}
-                        description={choice.description}
-                        selected={uniform("responseStreamingMode") === choice.mode}
-                        separated={index > 0}
-                        disabled={disabledFor("responseStreamingMode")}
-                        onPress={() => write({ responseStreamingMode: choice.mode })}
-                      />
-                    ))}
-                  </SettingsSection>
-                  <SettingsSection title={translator.message("mobile.ui.previewBrowser")}>
-                    <SettingsSwitchRow
-                      icon="globe"
-                      label={translator.message("settings.application.title.agentBrowserAccess")}
-                      subtitle={managedSubtitle(
-                        "enableAgentBrowserAccess",
-                        translator.message("mobile.ui.allowAgentsToUseTheInApp"),
-                      )}
-                      value={uniform("enableAgentBrowserAccess")}
-                      disabled={disabledFor("enableAgentBrowserAccess")}
-                      onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
+                >
+                  {WORKSPACE_CHOICES.filter(
+                    (choice) => choice.mode !== null || !projectSelected,
+                  ).map((choice, index) => (
+                    <SettingsChoiceRow
+                      key={choice.mode ?? "inherit"}
+                      label={m(choice.label)}
+                      description={m(choice.description)}
+                      selected={
+                        !isMixed("defaultThreadEnvMode") &&
+                        uniform("defaultThreadEnvMode") === choice.mode
+                      }
+                      separated={index > 0}
+                      disabled={disabledFor("defaultThreadEnvMode")}
+                      onPress={() => write({ defaultThreadEnvMode: choice.mode })}
                     />
-                  </SettingsSection>
-                  <BrowserSearchSettings />
-                  <SettingsSection title={translator.message("mobile.projects.scripts.title")}>
-                    <SettingsRow
-                      icon="terminal"
-                      label={translator.message("mobile.projects.scripts.title")}
-                      target="SettingsProjectScripts"
+                  ))}
+                </SettingsSection>
+                <SettingsSection
+                  title={gt`Default permissions`}
+                  footer={managed("defaultRuntimeMode")}
+                  trailing={
+                    pendingWrites === 0 && uniform("defaultRuntimeMode") === null ? (
+                      <MixedValuesLabel projectSelected={projectSelected} />
+                    ) : null
+                  }
+                >
+                  {runtimeModeChoices.map((choice, index) => (
+                    <SettingsChoiceRow
+                      key={choice.mode}
+                      label={m(choice.label)}
+                      description={choice.disabledReason ?? m(choice.description)}
+                      selected={uniform("defaultRuntimeMode") === choice.mode}
+                      separated={index > 0}
+                      disabled={
+                        disabledFor("defaultRuntimeMode") || choice.disabledReason !== undefined
+                      }
+                      onPress={() => write({ defaultRuntimeMode: choice.mode })}
                     />
-                  </SettingsSection>
-                  <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
-                  {!projectSelected ? (
-                    <SnoozePresetsSettings
-                      key={`${targetsKey}:${JSON.stringify(reference.settings.snoozePresets)}`}
-                      presets={reference.settings.snoozePresets}
-                      disabled={disabledFor("snoozePresets")}
-                      onSave={(snoozePresets) => write({ snoozePresets })}
+                  ))}
+                </SettingsSection>
+                <SettingsSection
+                  title={gt`Response streaming`}
+                  footer={managed("responseStreamingMode")}
+                  trailing={
+                    pendingWrites === 0 && uniform("responseStreamingMode") === null ? (
+                      <MixedValuesLabel projectSelected={projectSelected} />
+                    ) : null
+                  }
+                >
+                  {STREAMING_CHOICES.map((choice, index) => (
+                    <SettingsChoiceRow
+                      key={choice.mode}
+                      label={m(choice.label)}
+                      description={m(choice.description)}
+                      selected={uniform("responseStreamingMode") === choice.mode}
+                      separated={index > 0}
+                      disabled={disabledFor("responseStreamingMode")}
+                      onPress={() => write({ responseStreamingMode: choice.mode })}
                     />
-                  ) : null}
-                  <SettingsTextFieldSection
-                    key={targetsKey}
-                    title={translator.message("mobile.ui.threadTitles")}
-                    footer={
-                      managed("threadTitleInstructions") ??
-                      translator.message("mobile.ui.threadTitleInstructionsDescription")
-                    }
-                    label={translator.message("mobile.ui.threadTitleInstructions")}
-                    placeholder={translator.message("mobile.ui.threadTitleInstructionsPlaceholder")}
-                    mixedPlaceholder={translator.message(
-                      "mobile.ui.mixedEnterInstructionsForAllSelectedTargets",
+                  ))}
+                </SettingsSection>
+                <SettingsSection title={gt`Preview browser`}>
+                  <SettingsSwitchRow
+                    icon="globe"
+                    label={gt`Agent browser access`}
+                    subtitle={managedSubtitle(
+                      "enableAgentBrowserAccess",
+                      gt`Allow agents to use the in-app preview browser.`,
                     )}
-                    value={uniform("threadTitleInstructions")}
-                    disabled={disabledFor("threadTitleInstructions")}
-                    onCommit={(threadTitleInstructions) => write({ threadTitleInstructions })}
+                    value={uniform("enableAgentBrowserAccess")}
+                    disabled={disabledFor("enableAgentBrowserAccess")}
+                    onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
-                </>
-              ) : null}
-
-              {props.page === "source-control" ? (
-                <>
-                  {projectSelected ? null : (
-                    <SourceControlSignInSection
-                      environments={selectedTargets}
-                      canWrite={(environmentId) => writableEnvironments.has(environmentId)}
-                    />
+                </SettingsSection>
+                <BrowserSearchSettings />
+                <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                {!projectSelected ? (
+                  <SnoozePresetsSettings
+                    key={`${targetsKey}:${JSON.stringify(reference.settings.snoozePresets)}`}
+                    presets={reference.settings.snoozePresets}
+                    disabled={disabledFor("snoozePresets")}
+                    onSave={(snoozePresets) => write({ snoozePresets })}
+                  />
+                ) : null}
+                <SettingsTextFieldSection
+                  key={targetsKey}
+                  title={translator.message("mobile.ui.threadTitles")}
+                  footer={
+                    managed("threadTitleInstructions") ??
+                    translator.message("mobile.ui.threadTitleInstructionsDescription")
+                  }
+                  label={translator.message("mobile.ui.threadTitleInstructions")}
+                  placeholder={translator.message("mobile.ui.threadTitleInstructionsPlaceholder")}
+                  mixedPlaceholder={translator.message(
+                    "mobile.ui.mixedEnterInstructionsForAllSelectedTargets",
                   )}
-                  <SettingsSection title={translator.message("mobile.ui.pullRequests")}>
-                    <SettingsSwitchRow
-                      icon={PullRequestGlyph.merged}
-                      label={translator.message("mobile.ui.removeAgentCreditsWhenMerging")}
-                      subtitle={managedSubtitle(
-                        "removeAgentCreditsOnMerge",
-                        translator.message("mobile.ui.removeRecognizedAgentCreditsFromMergeAnd"),
-                      )}
-                      value={uniform("removeAgentCreditsOnMerge")}
-                      disabled={disabledFor("removeAgentCreditsOnMerge")}
-                      onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
-                    />
-                  </SettingsSection>
-                  <SettingsSection title={translator.message("mobile.projects.merge.title")}>
-                    <ProjectSettingsSelect
-                      label={translator.message("mobile.projects.merge.title")}
-                      value={
-                        isMixed("pullRequestMergeMethod")
-                          ? null
-                          : (reference.settings.pullRequestMergeMethod ?? "last")
-                      }
-                      options={(["last", "merge", "squash", "rebase"] as const).map((value) => ({
-                        value,
-                        label: translator.message(`mobile.projects.merge.${value}`),
-                      }))}
-                      disabled={disabledFor("pullRequestMergeMethod")}
-                      onChange={(value) =>
-                        write({ pullRequestMergeMethod: value === "last" ? null : value })
-                      }
-                    />
-                  </SettingsSection>
-                  <SourceControlWritingSettings
-                    key={targetsKey}
-                    targets={displayTargets}
-                    projectSelected={projectSelected}
-                    pending={pendingWrites > 0}
-                    disabledFor={disabledFor}
-                    managed={managed}
-                    write={write}
-                  />
-                  <SettingsSection title={translator.message("mobile.git.defaultBranch")}>
-                    <SettingsSwitchRow
-                      icon="arrow.down.circle"
-                      label={translator.message("mobile.ui.automaticallyPull")}
-                      subtitle={managedSubtitle(
-                        "defaultAutoPull",
-                        translator.message("mobile.ui.keepTheDefaultBranchCurrentWhenThere"),
-                      )}
-                      value={uniform("defaultAutoPull")}
-                      disabled={disabledFor("defaultAutoPull")}
-                      onValueChange={(value) => write({ defaultAutoPull: value })}
-                    />
-                  </SettingsSection>
-                </>
-              ) : null}
+                  value={uniform("threadTitleInstructions")}
+                  disabled={disabledFor("threadTitleInstructions")}
+                  onCommit={(threadTitleInstructions) => write({ threadTitleInstructions })}
+                />
+              </>
+            ) : null}
 
-              {props.page === "worktrees" ? (
-                <>
-                  <SettingsSection title={translator.message("mobile.ui.newWorktrees")}>
-                    <SettingsSwitchRow
-                      icon="arrow.triangle.branch"
-                      label={translator.message("mobile.ui.startFromRemote")}
-                      subtitle={managedSubtitle(
-                        "newWorktreesStartFromOrigin",
-                        translator.message("mobile.ui.usesTheLatestCommitOfTheBase"),
-                      )}
-                      value={uniform("newWorktreesStartFromOrigin")}
-                      disabled={disabledFor("newWorktreesStartFromOrigin")}
-                      onValueChange={(value) => write({ newWorktreesStartFromOrigin: value })}
-                    />
-                  </SettingsSection>
-                  <SettingsSection
-                    title={translator.message("mobile.ui.worktreeSubmodules")}
-                    footer={managed("worktreeSubmodules")}
-                    trailing={
-                      pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
-                        <MixedValuesLabel projectSelected={projectSelected} />
-                      ) : null
+            {props.page === "source-control" ? (
+              <>
+                {projectSelected ? null : (
+                  <SourceControlProvidersSection
+                    environments={selectedTargets}
+                    canWrite={(environmentId) => writableEnvironments.has(environmentId)}
+                  />
+                )}
+                {projectSelected ? null : <IssueTrackerSection environments={selectedTargets} />}
+                <SettingsSection title={gt`Pull requests`}>
+                  <SettingsSwitchRow
+                    icon={PullRequestGlyph.merged}
+                    label={gt`Remove agent credits when merging`}
+                    subtitle={managedSubtitle(
+                      "removeAgentCreditsOnMerge",
+                      gt`Remove recognized agent credits from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.`,
+                    )}
+                    value={uniform("removeAgentCreditsOnMerge")}
+                    disabled={disabledFor("removeAgentCreditsOnMerge")}
+                    onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
+                  />
+                </SettingsSection>
+                <SettingsSection title={translator.message("mobile.projects.merge.title")}>
+                  <ProjectSettingsSelect
+                    label={translator.message("mobile.projects.merge.title")}
+                    value={
+                      isMixed("pullRequestMergeMethod")
+                        ? null
+                        : (reference.settings.pullRequestMergeMethod ?? "last")
                     }
-                  >
-                    {SUBMODULE_CHOICES.filter(
-                      (choice) => choice.mode !== null || !projectSelected,
-                    ).map((choice, index) => (
-                      <SettingsChoiceRow
-                        key={choice.mode ?? "inherit"}
-                        label={choice.label}
-                        description={choice.description}
-                        selected={
-                          !isMixed("worktreeSubmodules") &&
-                          uniform("worktreeSubmodules") === choice.mode
+                    options={(["last", "merge", "squash", "rebase"] as const).map((value) => ({
+                      value,
+                      label: translator.message(`mobile.projects.merge.${value}`),
+                    }))}
+                    disabled={disabledFor("pullRequestMergeMethod")}
+                    onChange={(value) =>
+                      write({ pullRequestMergeMethod: value === "last" ? null : value })
+                    }
+                  />
+                </SettingsSection>
+                <SourceControlWritingSettings
+                  key={targetsKey}
+                  targets={displayTargets}
+                  projectSelected={projectSelected}
+                  pending={pendingWrites > 0}
+                  disabledFor={disabledFor}
+                  managed={managed}
+                  write={write}
+                />
+                <SettingsSection title={gt`Default branch`}>
+                  <SettingsSwitchRow
+                    icon="arrow.down.circle"
+                    label={gt`Automatically pull`}
+                    subtitle={managedSubtitle(
+                      "defaultAutoPull",
+                      gt`Keep the default branch current when there are no local changes.`,
+                    )}
+                    value={uniform("defaultAutoPull")}
+                    disabled={disabledFor("defaultAutoPull")}
+                    onValueChange={(value) => write({ defaultAutoPull: value })}
+                  />
+                </SettingsSection>
+                <SettingsSection title={gt`Clones`}>
+                  <SettingsSwitchRow
+                    icon="folder"
+                    label={gt`Clone into host folders`}
+                    subtitle={gt`Clones go to ${{ path: "github.com/owner/repo" }} under the Add project folder, like ${{ tool: "ghq" }}.`}
+                    value={uniform("ghqCloneLayout")}
+                    disabled={disabledFor("ghqCloneLayout")}
+                    onValueChange={(value) => write({ ghqCloneLayout: value })}
+                  />
+                </SettingsSection>
+              </>
+            ) : null}
+
+            {props.page === "worktrees" ? (
+              <>
+                <SettingsSection title={gt`New worktrees`}>
+                  <SettingsSwitchRow
+                    icon="arrow.triangle.branch"
+                    label={gt`Start from remote`}
+                    subtitle={managedSubtitle(
+                      "newWorktreesStartFromOrigin",
+                      gt`Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.`,
+                    )}
+                    value={uniform("newWorktreesStartFromOrigin")}
+                    disabled={disabledFor("newWorktreesStartFromOrigin")}
+                    onValueChange={(value) => write({ newWorktreesStartFromOrigin: value })}
+                  />
+                </SettingsSection>
+                <SettingsSection
+                  title={gt`Worktree submodules`}
+                  footer={managed("worktreeSubmodules")}
+                  trailing={
+                    pendingWrites === 0 && isMixed("worktreeSubmodules") ? (
+                      <MixedValuesLabel projectSelected={projectSelected} />
+                    ) : null
+                  }
+                >
+                  {SUBMODULE_CHOICES.filter(
+                    (choice) => choice.mode !== null || !projectSelected,
+                  ).map((choice, index) => (
+                    <SettingsChoiceRow
+                      key={choice.mode ?? "inherit"}
+                      label={m(choice.label)}
+                      description={m(choice.description)}
+                      selected={
+                        !isMixed("worktreeSubmodules") &&
+                        uniform("worktreeSubmodules") === choice.mode
+                      }
+                      separated={index > 0}
+                      disabled={disabledFor("worktreeSubmodules")}
+                      onPress={() => write({ worktreeSubmodules: choice.mode })}
+                    />
+                  ))}
+                </SettingsSection>
+                <BranchNamingSettings
+                  key={targetsKey}
+                  mode={uniform("branchNamingMode")}
+                  prefix={uniform("branchNamePrefix")}
+                  instructions={uniform("branchNameInstructions")}
+                  disabled={{
+                    mode: disabledFor("branchNamingMode"),
+                    prefix: disabledFor("branchNamePrefix"),
+                    instructions: disabledFor("branchNameInstructions"),
+                  }}
+                  onChange={write}
+                />
+                <WorktreeCleanupSettings
+                  key={`worktree-cleanup:${targetsKey}`}
+                  targets={displayTargets}
+                  projectSelected={projectSelected}
+                  disabledFor={disabledFor}
+                  writeEach={writeEach}
+                />
+                {!projectSelected ? (
+                  <SettingsTextFieldSection
+                    key={`worktrees-path:${targetsKey}`}
+                    title={translator.message("mobile.projects.cleanup.directory")}
+                    label={translator.message("mobile.projects.cleanup.directory")}
+                    footer={
+                      managed("worktreesDirectory") ??
+                      translator.message("mobile.projects.cleanup.directoryDescription")
+                    }
+                    placeholder=""
+                    mixedPlaceholder={translator.message("git.operation.mixed")}
+                    value={uniform("worktreesDirectory")}
+                    disabled={disabledFor("worktreesDirectory")}
+                    onCommit={(worktreesDirectory) => write({ worktreesDirectory })}
+                  />
+                ) : null}
+              </>
+            ) : null}
+
+            {props.page === "maintenance" ? (
+              <>
+                {!projectSelected ? (
+                  <DatabaseStorageNotice
+                    targets={selectedTargets.filter(
+                      (target) =>
+                        target.serverConfig.environment.capabilities.databaseStorage === true,
+                    )}
+                  />
+                ) : null}
+                {!projectSelected ? (
+                  <SettingsSection title={gt`Manage environments`}>
+                    {selectedTargets.map((target) => (
+                      <SettingsRow
+                        key={target.environmentId}
+                        icon="server.rack"
+                        label={target.label}
+                        value={gt`Server and provider updates`}
+                        onPress={() =>
+                          navigation.navigate("SettingsEnvironmentDetail", {
+                            environmentId: target.environmentId,
+                          })
                         }
-                        separated={index > 0}
-                        disabled={disabledFor("worktreeSubmodules")}
-                        onPress={() => write({ worktreeSubmodules: choice.mode })}
                       />
                     ))}
                   </SettingsSection>
-                  <BranchNamingSettings
-                    key={`branch-naming:${targetsKey}`}
-                    mode={uniform("branchNamingMode")}
-                    prefix={uniform("branchNamePrefix")}
-                    instructions={uniform("branchNameInstructions")}
-                    disabled={{
-                      mode: disabledFor("branchNamingMode"),
-                      prefix: disabledFor("branchNamePrefix"),
-                      instructions: disabledFor("branchNameInstructions"),
-                    }}
-                    onChange={write}
-                  />
-                  <WorktreeCleanupSettings
-                    key={`worktree-cleanup:${targetsKey}`}
-                    targets={displayTargets}
-                    projectSelected={projectSelected}
-                    disabledFor={disabledFor}
-                    writeEach={writeEach}
-                  />
-                  {!projectSelected ? (
-                    <SettingsTextFieldSection
-                      key={`worktrees-path:${targetsKey}`}
-                      title={translator.message("mobile.projects.cleanup.directory")}
-                      label={translator.message("mobile.projects.cleanup.directory")}
-                      footer={
-                        managed("worktreesDirectory") ??
-                        translator.message("mobile.projects.cleanup.directoryDescription")
-                      }
-                      placeholder=""
-                      mixedPlaceholder={translator.message("git.operation.mixed")}
-                      value={uniform("worktreesDirectory")}
-                      disabled={disabledFor("worktreesDirectory")}
-                      onCommit={(worktreesDirectory) => write({ worktreesDirectory })}
-                    />
-                  ) : null}
-                </>
-              ) : null}
-
-              {props.page === "maintenance" ? (
-                <>
-                  {!projectSelected ? (
-                    <DatabaseStorageNotice
-                      targets={selectedTargets.filter(
-                        (target) =>
-                          target.serverConfig.environment.capabilities.databaseStorage === true,
-                      )}
-                    />
-                  ) : null}
-                  {!projectSelected ? (
-                    <SettingsSection title={translator.message("mobile.ui.manageEnvironments")}>
-                      {selectedTargets.map((target) => (
-                        <SettingsRow
-                          key={target.environmentId}
-                          icon="server.rack"
-                          label={target.label}
-                          value={translator.message("mobile.ui.serverAndProviderUpdates")}
-                          onPress={() =>
-                            navigation.navigate("SettingsEnvironmentDetail", {
-                              environmentId: target.environmentId,
-                            })
-                          }
-                        />
-                      ))}
-                    </SettingsSection>
-                  ) : null}
-                  {!projectSelected ? (
-                    <SettingsSection
-                      title={translator.message("settings.general.backgroundActivity")}
-                      footer={managed("backgroundActivity")}
-                      trailing={
-                        pendingWrites === 0 &&
-                        uniformBackgroundActivityProfile(displayTargets) === null ? (
-                          <MixedValuesLabel projectSelected={false} />
-                        ) : null
-                      }
-                    >
-                      {BACKGROUND_PROFILES.map(([profile, label, description], index) => (
-                        <SettingsChoiceRow
-                          key={profile}
-                          label={translator.message(label)}
-                          description={translator.message(description)}
-                          selected={uniformBackgroundActivityProfile(displayTargets) === profile}
-                          separated={index > 0}
-                          disabled={disabledFor("backgroundActivity")}
-                          onPress={() =>
-                            writeEach((settings) =>
-                              buildBackgroundActivityProfilePatch(settings, profile),
-                            )
-                          }
-                        />
-                      ))}
-                    </SettingsSection>
-                  ) : null}
-                  {!projectSelected ? (
-                    <SettingsSection title={translator.message("mobile.projects.devices.title")}>
-                      <SettingsRow
-                        icon="iphone"
-                        label={translator.message("mobile.projects.devices.title")}
-                        target="SettingsDevices"
-                      />
-                    </SettingsSection>
-                  ) : null}
-                  {!projectSelected ? (
-                    <>
-                      <BackgroundActivityOverrides
-                        key={targetsKey}
-                        targets={displayTargets}
-                        disabledFor={disabledFor}
-                        writeEach={writeEach}
-                      />
-                      <StorageRetentionSettings
-                        key={targetsKey}
-                        targets={displayTargets}
-                        disabledFor={disabledFor}
-                        write={write}
-                      />
-                    </>
-                  ) : null}
-                  <SettingsSection title={translator.message("mobile.ui.updates")}>
-                    <SettingsSwitchRow
-                      icon="arrow.clockwise"
-                      label={translator.message("mobile.ui.checkProviderUpdates")}
-                      subtitle={managedSubtitle(
-                        "enableProviderUpdateChecks",
-                        projectSelected
-                          ? translator.message(
-                              "mobile.ui.environmentWideSettingSelectAllProjectsTo",
-                            )
-                          : translator.message(
-                              "mobile.ui.checkInstalledProviderClisForNewerVersions",
-                            ),
-                      )}
-                      value={uniform("enableProviderUpdateChecks")}
-                      disabled={disabledFor("enableProviderUpdateChecks")}
-                      onValueChange={(value) => write({ enableProviderUpdateChecks: value })}
-                    />
-                    <View className="border-t border-border-subtle">
-                      <SettingsSwitchRow
-                        icon="arrow.uturn.forward"
-                        label={translator.message("mobile.ui.continueAfterRestart")}
-                        subtitle={managedSubtitle(
-                          "continueThreadsAfterServerUpdate",
-                          translator.message("mobile.ui.resumeInterruptedThreadsAfterAnUpdateOr"),
-                        )}
-                        value={uniform("continueThreadsAfterServerUpdate")}
-                        disabled={disabledFor("continueThreadsAfterServerUpdate")}
-                        onValueChange={(value) =>
-                          write({ continueThreadsAfterServerUpdate: value })
+                ) : null}
+                {!projectSelected ? (
+                  <SettingsSection
+                    title={translator.message("settings.general.backgroundActivity")}
+                    footer={managed("backgroundActivity")}
+                    trailing={
+                      pendingWrites === 0 &&
+                      uniformBackgroundActivityProfile(displayTargets) === null ? (
+                        <MixedValuesLabel projectSelected={false} />
+                      ) : null
+                    }
+                  >
+                    {BACKGROUND_PROFILES.map(([profile, label, description], index) => (
+                      <SettingsChoiceRow
+                        key={profile}
+                        label={translator.message(label)}
+                        description={translator.message(description)}
+                        selected={uniformBackgroundActivityProfile(displayTargets) === profile}
+                        separated={index > 0}
+                        disabled={disabledFor("backgroundActivity")}
+                        onPress={() =>
+                          writeEach((settings) =>
+                            buildBackgroundActivityProfilePatch(settings, profile),
+                          )
                         }
                       />
-                    </View>
+                    ))}
                   </SettingsSection>
-                </>
-              ) : null}
-            </>
-          )}
-        </ScrollView>
-      </SettingsScreen>
-    </>
+                ) : null}
+                {!projectSelected ? (
+                  <>
+                    <BackgroundActivityOverrides
+                      key={targetsKey}
+                      targets={displayTargets}
+                      disabledFor={disabledFor}
+                      writeEach={writeEach}
+                    />
+                    <StorageRetentionSettings
+                      key={targetsKey}
+                      targets={displayTargets}
+                      disabledFor={disabledFor}
+                      write={write}
+                    />
+                  </>
+                ) : null}
+                <SettingsSection title={gt`Updates`}>
+                  <SettingsSwitchRow
+                    icon="arrow.clockwise"
+                    label={gt`Check provider updates`}
+                    subtitle={managedSubtitle(
+                      "enableProviderUpdateChecks",
+                      projectSelected
+                        ? gt`Environment-wide setting. Select All projects to change it.`
+                        : gt`Check installed provider CLIs for newer versions and fetch model catalog updates. When off, new models may not appear.`,
+                    )}
+                    value={uniform("enableProviderUpdateChecks")}
+                    disabled={disabledFor("enableProviderUpdateChecks")}
+                    onValueChange={(value) => write({ enableProviderUpdateChecks: value })}
+                  />
+                  <View className="border-t border-border-subtle">
+                    <SettingsSwitchRow
+                      icon="arrow.uturn.forward"
+                      label={gt`Continue after restart`}
+                      subtitle={managedSubtitle(
+                        "continueThreadsAfterServerUpdate",
+                        gt`Resume interrupted threads after an update or restart.`,
+                      )}
+                      value={uniform("continueThreadsAfterServerUpdate")}
+                      disabled={disabledFor("continueThreadsAfterServerUpdate")}
+                      onValueChange={(value) => write({ continueThreadsAfterServerUpdate: value })}
+                    />
+                  </View>
+                  <View className="border-t border-border-subtle">
+                    <SettingsSwitchRow
+                      icon="bolt.circle"
+                      label={gt`Keep awake while agents work`}
+                      subtitle={managedSubtitle(
+                        "keepAwakeWhileAgentsWork",
+                        projectSelected
+                          ? gt`Environment-wide setting. Select All projects to change it.`
+                          : gt`Stop the computer from sleeping while agents work. Closing a laptop lid still sleeps it.`,
+                      )}
+                      value={uniform("keepAwakeWhileAgentsWork")}
+                      disabled={disabledFor("keepAwakeWhileAgentsWork")}
+                      onValueChange={(value) => write({ keepAwakeWhileAgentsWork: value })}
+                    />
+                  </View>
+                </SettingsSection>
+              </>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
+    </SettingsScreen>
   );
 }
 
 function MixedValuesLabel(props: { readonly projectSelected: boolean }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   return (
     <Text
       accessibilityLabel={
         props.projectSelected
-          ? translator.message("mobile.ui.selectedProjectCheckoutsUseDifferentValues")
-          : translator.message("mobile.ui.selectedEnvironmentsUseDifferentValues")
+          ? gt`Selected project checkouts use different values`
+          : gt`Selected environments use different values`
       }
       className="px-2 text-sm text-foreground-muted android:px-4"
     >
-      {translator.message("git.operation.mixed")}
+      <T>Mixed</T>
     </Text>
   );
 }
@@ -858,7 +813,10 @@ function ManagedPolicyNotice(props: { readonly targets: readonly ScopedMobileSet
   if (organizations.length === 0) return null;
   return (
     <Text className="px-2 text-sm text-foreground-muted android:px-4">
-      Some settings are managed by {organizations.join(", ")} and cannot be changed here.
+      <T>
+        Some settings are managed by <Var>{organizations.join(", ")}</Var> and cannot be changed
+        here.
+      </T>
     </Text>
   );
 }

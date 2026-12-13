@@ -1,11 +1,9 @@
+import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { reasoningTitleMarkdown } from "@t3tools/client-runtime/work-log/reasoning";
 import type { ChatVisualMode, RunId } from "@t3tools/contracts";
 import { BrainIcon, ChevronRightIcon } from "lucide-react";
-import type { Root, RootContent } from "mdast";
 import { createContext, memo, use, useState, type ComponentProps, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
 import { cn } from "../../lib/utils";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
@@ -135,7 +133,7 @@ export function WorkingReasoningDialogProvider(props: {
         {props.children}
       </WorkingReasoningDialogContext>
       {selection ? (
-        <DialogPopup variant="panel" className="flex min-h-0 flex-col">
+        <DialogPopup className="flex min-h-0 flex-col">
           <DialogHeader>
             <DialogTitle size="sm">{label}</DialogTitle>
           </DialogHeader>
@@ -152,21 +150,6 @@ export function WorkingReasoningDialogProvider(props: {
   );
 }
 
-function remarkReasoningTitle(fallback: string) {
-  return (tree: Root) => {
-    const plainText = (node: Root | RootContent): string => {
-      if (node.type === "html" || node.type === "definition") return "";
-      if ("alt" in node) return node.alt ?? "";
-      if ("value" in node) return node.value;
-      if ("children" in node) return node.children.map(plainText).join("");
-      return node.type === "break" ? " " : "";
-    };
-    tree.children = [
-      { type: "text", value: plainText(tree).replace(/\s+/g, " ").trim() || fallback },
-    ];
-  };
-}
-
 /** Parse only the title line, so streamed body appends do not reparse the log label. */
 export const ReasoningTitle = memo(function ReasoningTitle({
   title,
@@ -176,9 +159,13 @@ export const ReasoningTitle = memo(function ReasoningTitle({
   fallback: string;
 }) {
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm, [remarkReasoningTitle, fallback]]}>
-      {title}
-    </ReactMarkdown>
+    <ChatMarkdown
+      inline
+      cwd={undefined}
+      text={title || fallback}
+      parseRawHtml={false}
+      extensions={thoughtPreviewMarkdown(fallback)}
+    />
   );
 });
 

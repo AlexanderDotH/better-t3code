@@ -114,6 +114,24 @@ describe("OpenRouterKeyValidation", () => {
     }),
   );
 
+  it.effect("never accepts a profile without explicit inference restriction flags", () =>
+    Effect.gen(function* () {
+      const { is_management_key: _management, ...withoutManagement } = profile.data;
+      const { is_provisioning_key: _provisioning, ...withoutProvisioning } = profile.data;
+      for (const data of [withoutManagement, withoutProvisioning]) {
+        const execute = (request: Parameters<Parameters<typeof HttpClient.make>[0]>[0]) =>
+          Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ data })));
+        const validator = yield* makeOpenRouterKeyValidator().pipe(
+          Effect.provideService(HttpClient.HttpClient, HttpClient.make(execute)),
+        );
+
+        const error = yield* Effect.flip(validator.validate(Redacted.make("fixture-key")));
+        expect(error).toMatchObject({ code: "response-invalid", retryable: false });
+        expect(JSON.stringify(error)).not.toContain("fixture-key");
+      }
+    }),
+  );
+
   it.effect("rejects cross-origin redirects before forwarding authorization", () =>
     Effect.gen(function* () {
       const execute = vi.fn((request: Parameters<Parameters<typeof HttpClient.make>[0]>[0]) =>

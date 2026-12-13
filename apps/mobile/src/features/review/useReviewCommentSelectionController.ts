@@ -1,3 +1,4 @@
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { useNavigation } from "@react-navigation/native";
 import * as Arr from "effect/Array";
@@ -11,6 +12,7 @@ import {
   clearReviewCommentTarget,
   completeReviewCommentRange,
   formatReviewSelectedRangeLabel,
+  reviewCommentRangeText,
   getSelectedReviewCommentLines,
   nextReviewSheetId,
   reviewCommentSelectionScope,
@@ -20,7 +22,6 @@ import {
 } from "./reviewCommentSelection";
 import type { NativeReviewDiffData } from "./nativeReviewDiffAdapter";
 import type { ReviewSectionItem } from "./reviewModel";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function useReviewCommentSelectionController(input: {
   readonly environmentId?: EnvironmentId;
@@ -28,8 +29,9 @@ export function useReviewCommentSelectionController(input: {
   readonly selectedSection: ReviewSectionItem | null;
   readonly nativeReviewDiffData: NativeReviewDiffData;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const { environmentId, nativeReviewDiffData, selectedSection, threadId } = input;
+  const gt = useGT();
+  const messages = useMessages();
   const navigation = useNavigation();
   const [sheetId] = useState(nextReviewSheetId);
   // Scoping the selection to this sheet, thread, section and diff drops it when the sheet
@@ -73,11 +75,16 @@ export function useReviewCommentSelectionController(input: {
 
   const selectionAction = hasRangeTarget
     ? {
-        title: `Comment on ${formatReviewSelectedRangeLabel(activeCommentTarget)}`,
+        title: gt`Comment on ${{
+          range: reviewCommentRangeText(
+            formatReviewSelectedRangeLabel(activeCommentTarget),
+            messages,
+          ),
+        }}`,
         onOpenComment: openReviewCommentSheet,
       }
     : pendingRange
-      ? { title: translator.message("mobile.ui.selectRangeEnd"), onOpenComment: null }
+      ? { title: gt`Select range end`, onOpenComment: null }
       : null;
 
   const onPressLine = (event: {

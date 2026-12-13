@@ -2,12 +2,16 @@ import {
   type EnvironmentConnectionPhase,
   type EnvironmentConnectionPresentation,
 } from "@t3tools/client-runtime/connection";
+import type { MarkedText } from "@t3tools/client-runtime/errors";
 import { EnvironmentId, ThreadId, type ServerConfig } from "@t3tools/contracts";
 
 export interface EnvironmentRuntimeState {
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
+  /** Reconnecting only because the host has not approved this device yet. */
+  readonly connectionAwaitingApproval?: true;
   readonly serverConfig: ServerConfig | null;
 }
 
@@ -17,8 +21,10 @@ export interface ConnectedEnvironmentSummary {
   readonly displayUrl: string;
   readonly isRelayManaged: boolean;
   readonly isEnabled: boolean;
+  readonly isPinned: boolean;
   readonly connectionState: EnvironmentConnectionPhase;
   readonly connectionError: string | null;
+  readonly i18nConnectionError?: MarkedText;
   readonly connectionErrorTraceId: string | null;
   /** Full runtime truth when projected from the live registry; optional for static fixtures. */
   readonly connection?: EnvironmentConnectionPresentation;

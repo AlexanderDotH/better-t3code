@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import { formatSubagentTokenCount } from "@t3tools/client-runtime/state/subagentRuntime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { Bot, Braces, Check, ChevronDown, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -21,16 +22,16 @@ import { Button } from "~/components/ui/button";
  * user problem). Only settled states differentiate.
  */
 const STATUS_VISUALS: Record<RuntimeSubagent["status"], { dotClass: string; label: string }> = {
-  pending: { dotClass: "bg-info", label: "Working" },
-  running: { dotClass: "bg-info", label: "Working" },
-  waiting: { dotClass: "bg-info", label: "Working" },
+  pending: { dotClass: "bg-info", label: msg("Working") },
+  running: { dotClass: "bg-info", label: msg("Working") },
+  waiting: { dotClass: "bg-info", label: msg("Working") },
   // Idle reads as settled (muted, not sky): a resting Codex child looks done
   // unless resumed — live-test: sky idle dots read as stuck in-progress.
-  idle: { dotClass: "bg-muted-foreground/50", label: "Idle · resumable" },
-  completed: { dotClass: "bg-success", label: "Completed" },
-  failed: { dotClass: "bg-destructive", label: "Failed" },
-  cancelled: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
-  interrupted: { dotClass: "bg-muted-foreground/60", label: "Stopped" },
+  idle: { dotClass: "bg-muted-foreground/50", label: msg("Idle · resumable") },
+  completed: { dotClass: "bg-success", label: msg("Completed") },
+  failed: { dotClass: "bg-destructive", label: msg("Failed") },
+  cancelled: { dotClass: "bg-muted-foreground/60", label: msg("Stopped") },
+  interrupted: { dotClass: "bg-muted-foreground/60", label: msg("Stopped") },
 };
 
 function StatusDot({ status }: { status: RuntimeSubagent["status"] }) {
@@ -124,9 +125,13 @@ function agentActivityText(agent: RuntimeSubagent): string | null {
 
 /** Flat, non-interactive agent status line. No unfold. */
 function AgentRow({ agent }: { agent: RuntimeSubagent }) {
+  const gt = useGT();
+  const m = useMessages();
   const visuals = STATUS_VISUALS[agent.status];
   const statusLabel =
-    agent.kind === "subagent_batch" && agent.status === "idle" ? "Idle" : visuals.label;
+    agent.kind === "subagent_batch" && agent.status === "idle"
+      ? gt({ context: "agent status" })`Idle`
+      : m(visuals.label);
   const activity = agentActivityText(agent);
   const modelLabel = [agent.model, agent.effort].filter(Boolean).join(" · ");
   const role =
@@ -136,8 +141,16 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
   const metadata = [
     modelLabel,
     agent.usage ? `${formatSubagentTokenCount(agent.usage.totalTokens)} tok` : "– tok",
-    agent.usage?.toolUses !== undefined ? `${agent.usage.toolUses} tools` : null,
-    agent.activationCount > 1 ? `run ${agent.activationCount}` : null,
+    agent.usage?.toolUses !== undefined
+      ? gt`${plural(
+          { count: agent.usage.toolUses },
+          {
+            one: part`${{ count: agent.usage.toolUses }} tool`,
+            other: part`${{ count: agent.usage.toolUses }} tools`,
+          },
+        )}`
+      : null,
+    agent.activationCount > 1 ? gt`run ${{ count: agent.activationCount }}` : null,
   ].filter((value): value is string => value !== null);
 
   return (
@@ -260,6 +273,7 @@ function WorkflowScriptView({
   scriptPath: string;
   onClose: () => void;
 }) {
+  const gt = useGT();
   const result = useAtomValue(
     orchestrationEnvironment.workflowScript({ environmentId, input: { threadId, scriptPath } }),
   );
@@ -274,7 +288,7 @@ function WorkflowScriptView({
           size="icon-micro"
           variant="ghost-muted"
           onClick={onClose}
-          aria-label="Close script"
+          aria-label={gt`Close script`}
           className="ml-auto"
         >
           <X aria-hidden className="size-3" />
@@ -284,12 +298,16 @@ function WorkflowScriptView({
         {result._tag === "Success" ? (
           <pre className="whitespace-pre-wrap break-words font-mono text-2xs leading-relaxed text-foreground/90">
             {result.value.contents}
-            {result.value.truncated ? "\n… (truncated)" : ""}
+            {result.value.truncated ? `\n${gt`… (truncated)`}` : ""}
           </pre>
         ) : result._tag === "Failure" ? (
-          <p className="text-xs text-destructive-foreground">Could not load the script.</p>
+          <p className="text-xs text-destructive-foreground">
+            <T>Could not load the script.</T>
+          </p>
         ) : (
-          <p className="text-xs text-muted-foreground">Loading…</p>
+          <p className="text-xs text-muted-foreground">
+            <T>Loading…</T>
+          </p>
         )}
       </div>
     </div>
@@ -308,7 +326,12 @@ function PhaseSection({
   phase: AgentPanelWorkflowGroup["phases"][number];
   defaultOpen?: boolean;
 }) {
+  const gt = useGT();
   const [open, setOpen] = useState(defaultOpen || phase.state === "running");
+  const activeCount = phase.members.filter(
+    (member) =>
+      member.status === "running" || member.status === "waiting" || member.status === "pending",
+  ).length;
   const [previousState, setPreviousState] = useState(phase.state);
   if (previousState !== phase.state) {
     setPreviousState(phase.state);
@@ -339,10 +362,10 @@ function PhaseSection({
         <span>{phase.title}</span>
         <span className="font-normal normal-case text-muted-foreground/70">
           {phase.state === "pending" && phase.members.length === 0
-            ? "pending"
+            ? gt({ context: "workflow phase state" })`pending`
             : phase.state === "done"
-              ? `${phase.settledCount} done`
-              : `${phase.members.filter((member) => member.status === "running" || member.status === "waiting" || member.status === "pending").length} active · ${phase.settledCount} done`}
+              ? gt`${{ done: phase.settledCount }} done`
+              : gt`${{ active: activeCount }} active · ${{ done: phase.settledCount }} done`}
         </span>
         {!open && phase.members.length > 0 ? (
           <span className="ml-auto flex items-center gap-0.5">
@@ -369,6 +392,7 @@ function ExpandedWorkflowSection({
   threadId: ThreadId | null;
   onCollapse: () => void;
 }) {
+  const gt = useGT();
   const [scriptOpen, setScriptOpen] = useState(false);
   const members = workflowMembers(group);
   const settled = members.filter(
@@ -397,17 +421,17 @@ function ExpandedWorkflowSection({
             )}
             aria-expanded={scriptOpen}
           >
-            {"{}"} script
+            {gt`{} script`}
           </button>
         ) : null}
         <span className="ml-auto font-mono normal-case text-muted-foreground/80">
-          {settled}/{members.length} settled
+          {gt`${{ settled }}/${{ total: members.length }} settled`}
         </span>
         <Button
           size="icon-micro"
           variant="ghost-muted"
           onClick={onCollapse}
-          aria-label="Collapse workflow"
+          aria-label={gt`Collapse workflow`}
         >
           <ChevronDown aria-hidden className="size-3" />
         </Button>
@@ -445,6 +469,7 @@ function CollapsedWorkflowSection({
   group: AgentPanelWorkflowGroup;
   onExpand: () => void;
 }) {
+  const gt = useGT();
   const members = workflowMembers(group);
   const failed = members.filter((member) => member.status === "failed").length;
   // Coordinator usage may already aggregate members (panel-footer rule):
@@ -470,8 +495,18 @@ function CollapsedWorkflowSection({
           {group.workflow.workflowName ?? group.workflow.title}
         </span>
         <span className="ml-auto flex items-center gap-1.5 font-mono text-2xs text-muted-foreground/80">
-          {failed > 0 ? <span className="text-destructive-foreground">{failed} failed</span> : null}
-          <span>{members.length} agents</span>
+          {failed > 0 ? (
+            <span className="text-destructive-foreground">{gt`${{ failed }} failed`}</span>
+          ) : null}
+          <span>
+            {gt`${plural(
+              { count: members.length },
+              {
+                one: part`${{ count: members.length }} agent`,
+                other: part`${{ count: members.length }} agents`,
+              },
+            )}`}
+          </span>
           <span className="tabular-nums">· {formatSubagentTokenCount(totalTokens)} tok</span>
           {elapsed ? <span className="tabular-nums">· {elapsed}</span> : null}
           <ChevronRight aria-hidden className="size-3" />
@@ -513,14 +548,19 @@ export function AgentsPanel({
   environmentId?: EnvironmentId | null;
   threadId?: ThreadId | null;
 }) {
+  const gt = useGT();
   if (!model.hasAgents) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
         <Bot aria-hidden className="size-6 text-muted-foreground/60" />
-        <p className="text-sm font-medium">No agents yet</p>
+        <p className="text-sm font-medium">
+          <T>No agents yet</T>
+        </p>
         <p className="max-w-56 text-xs text-muted-foreground">
-          When this thread spawns subagents or runs a workflow, they show up here with live status,
-          activity, and token usage.
+          <T>
+            When this thread spawns subagents or runs a workflow, they show up here with live
+            status, activity, and token usage.
+          </T>
         </p>
       </div>
     );
@@ -541,7 +581,7 @@ export function AgentsPanel({
           {model.directAgents.length > 0 ? (
             <section>
               <div className="px-1.5 pt-1 text-3xs font-medium uppercase tracking-wider text-muted-foreground">
-                Direct spawns
+                <T>Direct spawns</T>
               </div>
               {model.directAgents.map((agent) => (
                 <AgentRow key={agent.id} agent={agent} />
@@ -554,11 +594,13 @@ export function AgentsPanel({
         <span className="flex items-center gap-2">
           {model.runningCount + model.waitingCount > 0 ? (
             <span className="text-info-foreground">
-              ● {model.runningCount + model.waitingCount} working
+              ● {gt`${{ count: model.runningCount + model.waitingCount }} working`}
             </span>
           ) : null}
-          {model.idleCount > 0 ? <span>{model.idleCount} idle</span> : null}
-          {model.settledCount > 0 ? <span>{model.settledCount} settled</span> : null}
+          {model.idleCount > 0 ? <span>{gt`${{ count: model.idleCount }} idle`}</span> : null}
+          {model.settledCount > 0 ? (
+            <span>{gt`${{ count: model.settledCount }} settled`}</span>
+          ) : null}
         </span>
         <span className="tabular-nums">Σ {formatSubagentTokenCount(model.totalTokens)} tok</span>
       </footer>

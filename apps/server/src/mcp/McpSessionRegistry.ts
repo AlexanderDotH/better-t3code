@@ -1,7 +1,8 @@
 import { ProviderInstanceId, type ProviderInteractionMode, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SynchronizedRef from "effect/SynchronizedRef";
@@ -10,7 +11,9 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import { blocksExternalMcp } from "./McpInvocationPolicy.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import { routineSpan } from "@t3tools/shared/observability";
 
 export interface McpCredentialRequest {
   readonly interactionMode?: ProviderInteractionMode;
@@ -40,6 +43,7 @@ export interface McpSessionRegistryShape {
   readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
     rawToken: string,
+    purpose?: "mcp" | "vault-script",
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly bindDeepPlan: (
@@ -50,6 +54,7 @@ export interface McpSessionRegistryShape {
       readonly interactionMode?: ProviderInteractionMode;
       readonly workspaceWriteEnabled?: boolean;
       readonly projectMemoryEnabled?: boolean;
+      readonly planModeEntry?: McpInvocationContext.McpThreadCaller["planModeEntry"];
     },
   ) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
@@ -62,10 +67,18 @@ export class McpSessionRegistry extends Context.Service<
   McpSessionRegistryShape
 >()("t3/mcp/McpSessionRegistry") {}
 
+interface AliveMark {
+  readonly wallMs: number;
+  readonly monotonicMs: number;
+}
+
 interface CredentialRecord {
   readonly tokenHash: string;
+  readonly ownerTokenHash?: string;
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
-  readonly lastAliveAt: number;
+  readonly lastAlive: AliveMark;
+  /** Set when a request finds the token idle; only `touch` clears it, whatever the clocks do. */
+  readonly expired: boolean;
 }
 
 interface RegistryState {
@@ -74,6 +87,7 @@ interface RegistryState {
 
 export interface McpSessionRegistryOptions {
   readonly livenessWindowMs?: number;
+  /** Drives both the wall and monotonic readings. */
   readonly now?: () => number;
 }
 
@@ -89,6 +103,11 @@ const bytesToHex = (bytes: Uint8Array): string =>
 
 const tokenFromBytes = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64url");
 
+// The larger elapsed reading wins: stepping the wall clock back cannot extend a token,
+// and wall time that passes while the host sleeps still counts.
+const idleMs = (since: AliveMark, now: AliveMark): number =>
+  Math.max(now.wallMs - since.wallMs, now.monotonicMs - since.monotonicMs);
+
 const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
   NetAddress.isUnspecified(address)
     ? "127.0.0.1"
@@ -97,32 +116,48 @@ const getHttpMcpEndpointHost = (address: NetAddress.IpAddress): string =>
 const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   options: McpSessionRegistryOptions = {},
 ) {
-  const crypto = yield* Crypto.Crypto;
+  const random = yield* SecureRandom.SecureRandom;
+  const digest = yield* Digest.Digest;
   const environment = yield* ServerEnvironment.ServerEnvironment;
   const environmentId = yield* environment.getEnvironmentId;
   const httpServer = yield* HttpServer.HttpServer;
   const state = yield* SynchronizedRef.make<RegistryState>({ records: new Map() });
-  const currentTimeMillis = options.now ? Effect.sync(options.now) : Clock.currentTimeMillis;
+  const { now } = options;
+  const currentAliveMark: Effect.Effect<AliveMark> = now
+    ? Effect.sync(() => {
+        const timestamp = now();
+        return { wallMs: timestamp, monotonicMs: timestamp };
+      })
+    : Effect.all({
+        wallMs: Clock.currentTimeMillis,
+        monotonicMs: Clock.monotonicTimeNanos.pipe(
+          Effect.map((nanos) => Number(nanos / 1_000_000n)),
+        ),
+      });
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const endpoint = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
-    : "http://127.0.0.1/mcp";
+  const origin = NetAddress.isInetAddress(httpServer.address)
+    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}`
+    : "http://127.0.0.1";
+  const endpoint = `${origin}/mcp`;
+  const vaultReadUrl = `${origin}/internal/vault/read`;
 
+  const mintToken = random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
   const hashToken = (token: string) =>
-    crypto
-      .digest("SHA-256", new TextEncoder().encode(token))
+    digest
+      .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
 
   const issue: McpSessionRegistryShape["issue"] = Effect.fn("McpSessionRegistry.issue")(
     function* (request) {
-      const issuedAt = yield* currentTimeMillis;
-      const providerSessionId = yield* crypto.randomUUIDv4().pipe(Effect.orDie);
-      const rawToken = yield* crypto.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
+      const issuedAlive = yield* currentAliveMark;
+      const providerSessionId = yield* random.uuidV4();
+      const rawToken = yield* mintToken;
       const tokenHash = yield* hashToken(rawToken);
       const browserToolsAvailable = request.previewEnabled ?? request.browserToolsAvailable ?? true;
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         environmentId,
         ownerThreadId: request.threadId,
+        ...(request.workspaceOnly === true ? { workspaceOnly: true } : {}),
         projectMemoryEnabled: request.projectMemoryEnabled !== false,
         ...(request.workspaceContextThreadId === undefined
           ? {}
@@ -146,7 +181,9 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([
           "workspace",
-          ...(request.workspaceWriteEnabled === true ? (["workspace-write"] as const) : []),
+          ...(request.workspaceWriteEnabled === true && !request.workspaceOnly
+            ? (["workspace-write"] as const)
+            : []),
           ...(request.workspaceOnly === true || request.coordinationEnabled === false
             ? []
             : (["coordination"] as const)),
@@ -156,15 +193,34 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           "orchestration",
           "worktree",
           "pull-requests",
+          "issues",
           ...[
             ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
-          ].filter((capability) => capability !== "preview" || browserToolsAvailable),
+          ].filter(
+            (capability) =>
+              capability !== "vault-script" &&
+              (capability !== "preview" || browserToolsAvailable) &&
+              (capability !== "workspace-write" || !request.workspaceOnly),
+          ),
         ]),
-        issuedAt,
+        issuedAt: issuedAlive.wallMs,
       };
+      // Agent shells see this token, so it unlocks only the vault read route, never MCP tools.
+      const scriptToken =
+        scope.capabilities.has("vault") && !scope.workspaceOnly ? yield* mintToken : undefined;
+      const scriptTokenHash = scriptToken === undefined ? undefined : yield* hashToken(scriptToken);
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
-        next.set(tokenHash, { tokenHash, scope, lastAliveAt: issuedAt });
+        next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
+        if (scriptTokenHash !== undefined) {
+          next.set(scriptTokenHash, {
+            tokenHash: scriptTokenHash,
+            ownerTokenHash: tokenHash,
+            scope: { ...scope, capabilities: new Set(["vault-script"]) },
+            lastAlive: issuedAlive,
+            expired: false,
+          });
+        }
         return { records: next };
       });
       return {
@@ -178,36 +234,57 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
           ...(scope.deepPlan === undefined ? {} : { deepPlan: scope.deepPlan }),
+          ...(scriptToken === undefined
+            ? {}
+            : { agentEnvironment: { T3_VAULT_URL: vaultReadUrl, T3_VAULT_TOKEN: scriptToken } }),
         },
       };
     },
   );
 
-  const resolve: McpSessionRegistryShape["resolve"] = Effect.fn("McpSessionRegistry.resolve")(
-    function* (rawToken) {
-      if (rawToken.length === 0) return undefined;
-      const tokenHash = yield* hashToken(rawToken);
-      const timestamp = yield* currentTimeMillis;
-      return yield* SynchronizedRef.modify(state, ({ records }) => {
-        const record = records.get(tokenHash);
-        if (!record || timestamp - record.lastAliveAt > livenessWindowMs) {
+  const resolve: McpSessionRegistryShape["resolve"] = Effect.fn("McpSessionRegistry.resolve", {
+    attributes: routineSpan,
+  })(function* (rawToken, purpose = "mcp") {
+    if (rawToken.length === 0) return undefined;
+    const tokenHash = yield* hashToken(rawToken);
+    const alive = yield* currentAliveMark;
+    return yield* SynchronizedRef.modify(state, ({ records }) => {
+      const record = records.get(tokenHash);
+      if (
+        !record ||
+        record.expired ||
+        record.scope.capabilities.has("vault-script") !== (purpose === "vault-script")
+      )
+        return [undefined, { records }] as const;
+      if (record.ownerTokenHash !== undefined) {
+        const owner = records.get(record.ownerTokenHash);
+        if (
+          owner === undefined ||
+          owner.expired ||
+          idleMs(owner.lastAlive, alive) > livenessWindowMs ||
+          blocksExternalMcp(owner.scope)
+        )
           return [undefined, { records }] as const;
-        }
+      }
+      if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
         const next = new Map(records);
-        next.set(tokenHash, { ...record, lastAliveAt: timestamp });
-        return [record.scope, { records: next }] as const;
-      });
-    },
-  );
+        next.set(tokenHash, { ...record, expired: true });
+        return [undefined, { records: next }] as const;
+      }
+      const next = new Map(records);
+      next.set(tokenHash, { ...record, lastAlive: alive });
+      return [record.scope, { records: next }] as const;
+    });
+  });
 
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(
     function* (threadId) {
-      const timestamp = yield* currentTimeMillis;
+      const alive = yield* currentAliveMark;
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
         for (const [tokenHash, record] of records) {
           if (record.scope.thread.threadId === threadId) {
-            next.set(tokenHash, { ...record, lastAliveAt: timestamp });
+            next.set(tokenHash, { ...record, lastAlive: alive, expired: false });
           }
         }
         return { records: next };
@@ -231,24 +308,32 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           for (const [tokenHash, record] of records) {
             if (
               record.scope.thread.threadId !== threadId ||
-              record.scope.messageReply !== undefined
+              record.scope.messageReply !== undefined ||
+              record.scope.capabilities.has("vault-script")
             )
               continue;
             const capabilities = new Set(record.scope.capabilities);
             const { deepPlan: _previous, ...scope } = record.scope;
+            const { planModeEntry: _previousEntry, ...thread } = scope.thread;
             if (binding === undefined) capabilities.delete("deep-plan");
             else capabilities.add("deep-plan");
-            if (access?.workspaceWriteEnabled === true) capabilities.add("workspace-write");
-            else if (access?.workspaceWriteEnabled === false)
+            if (access?.workspaceWriteEnabled === true && !scope.workspaceOnly)
+              capabilities.add("workspace-write");
+            else if (access?.workspaceWriteEnabled === false || scope.workspaceOnly)
               capabilities.delete("workspace-write");
             next.set(tokenHash, {
               ...record,
               scope: {
                 ...scope,
-                thread:
-                  access?.interactionMode === undefined
-                    ? scope.thread
-                    : { ...scope.thread, interactionMode: access.interactionMode },
+                thread: {
+                  ...thread,
+                  ...(access?.interactionMode === undefined
+                    ? {}
+                    : { interactionMode: access.interactionMode }),
+                  ...(access?.planModeEntry === undefined
+                    ? {}
+                    : { planModeEntry: access.planModeEntry }),
+                },
                 capabilities,
                 ...(binding === undefined ? {} : { deepPlan: binding }),
                 ...(access?.projectMemoryEnabled === undefined

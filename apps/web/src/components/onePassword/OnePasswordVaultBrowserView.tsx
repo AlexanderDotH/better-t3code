@@ -37,7 +37,11 @@ import { RefreshIcon } from "../ui/refresh-icon";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { OnePasswordItemDetail, type OnePasswordReveal } from "./OnePasswordItemDetail";
+import {
+  OnePasswordItemDetail,
+  type OnePasswordReadItem,
+  type OnePasswordReveal,
+} from "./OnePasswordItemDetail";
 import { OnePasswordItemIcon, OnePasswordVaultGlyph } from "./OnePasswordItemIcon";
 
 const ROW_HEIGHT_PX = 56;
@@ -70,6 +74,7 @@ export interface OnePasswordVaultBrowserViewProps {
   readonly reload: { readonly busy: boolean; readonly onReload: () => void } | null;
   /** A problem with the last load that the items on screen survived. */
   readonly notice: string | null;
+  readonly readItem: OnePasswordReadItem;
   readonly reveal: OnePasswordReveal;
 }
 
@@ -305,6 +310,7 @@ export function OnePasswordVaultBrowserView(props: OnePasswordVaultBrowserViewPr
                 <OnePasswordItemDetail
                   key={`${current.id}:${props.revision}`}
                   item={current}
+                  readItem={props.readItem}
                   reveal={props.reveal}
                 />
               </div>

@@ -35,14 +35,6 @@ import {
   type GitInterfaceMessageKey,
 } from "./interfaceLanguageCatalog.git.ts";
 import {
-  knowledgeGraphInterfaceCatalog,
-  type KnowledgeGraphInterfaceMessageKey,
-} from "./interfaceLanguageCatalog.knowledgeGraph.ts";
-import {
-  projectIndexingInterfaceCatalog,
-  type ProjectIndexingInterfaceMessageKey,
-} from "./interfaceLanguageCatalog.projectIndexing.ts";
-import {
   onePasswordVaultInterfaceCatalog,
   type OnePasswordVaultInterfaceMessageKey,
 } from "./interfaceLanguageCatalog.onePasswordVault.ts";
@@ -204,9 +196,7 @@ export type InterfaceMessageKey =
   | UiInterfaceMessageKey
   | VoiceInterfaceMessageKey
   | BetterT3InterfaceMessageKey
-  | ProjectIndexingInterfaceMessageKey
-  | OnePasswordVaultInterfaceMessageKey
-  | KnowledgeGraphInterfaceMessageKey;
+  | OnePasswordVaultInterfaceMessageKey;
 
 const catalogs = [
   coreInterfaceCatalog,
@@ -246,8 +236,6 @@ const catalogs = [
   uiInterfaceCatalog,
   voiceInterfaceCatalog,
   betterT3InterfaceCatalog,
-  knowledgeGraphInterfaceCatalog,
-  projectIndexingInterfaceCatalog,
   onePasswordVaultInterfaceCatalog,
 ] as const satisfies readonly LocalizedInterfaceCatalog<string>[];
 

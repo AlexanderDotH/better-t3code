@@ -1,6 +1,7 @@
 export {
   DESKTOP_WORKBENCH_MEDIA_QUERY,
   resolveGitDeckCardIds,
+  resolveGitDeckIsRepository,
   resolveScopedWorkspaceDeckActiveCard,
   shouldLoadGitRepositoryInsights,
   shouldLoadGitWorkbenchData,

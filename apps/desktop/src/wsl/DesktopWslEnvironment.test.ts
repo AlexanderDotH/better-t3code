@@ -1,39 +1,32 @@
 // @effect-diagnostics nodeBuiltinImport:off - the executed suite runs the generated install script through a real POSIX shell.
 import { assert, describe, it } from "@effect/vitest";
-import { ChildProcessSpawner } from "effect/process";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import * as Fiber from "effect/Fiber";
-import * as Duration from "effect/Duration";
-import * as TestClock from "effect/testing/TestClock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { afterAll, expect } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
-
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import {
   buildWslRuntimeInstallScript,
   makeIsAvailable,
-  buildWslRuntimeInvalidateScript,
   buildWslRuntimePruneScript,
   buildWslRuntimeProbeScript,
   parseResolvedPath,
-  probeWslDistros,
-  DesktopWslDistroListError,
-  prepareWslResourceMonitor,
   parseWslRuntimeRoot,
+  windowsToWslPathImpl,
 } from "./DesktopWslEnvironment.ts";
 
 // The install script only fails the way this file cares about when a real shell
 // runs it, so find one that has the tools it needs: bash directly on Linux, and
 // the WSL distro on a Windows dev box, where Git Bash ships no flock. Anywhere
 // else the executed suite skips and the generated-text assertions stand alone.
-const encoder = new TextEncoder();
 const REQUIRED_SHELL_TOOLS = ["flock", "sha256sum", "tar", "mktemp"] as const;
 
 const posixShellRunner = (() => {
@@ -92,368 +85,6 @@ const readField = (stdout: string, field: string) => {
 
 const SERVER_ENTRY_SOURCE = '#!/bin/sh\necho "t3code wsl runtime test server 0.0.0"\n';
 
-const makeDistroListSpawner = (result: { readonly stdout?: string; readonly exitCode?: number }) =>
-  ChildProcessSpawner.make(() =>
-    Effect.succeed(
-      ChildProcessSpawner.makeHandle({
-        pid: ChildProcessSpawner.ProcessId(1),
-        exitCode:
-          result.exitCode === undefined
-            ? Effect.never
-            : Effect.succeed(ChildProcessSpawner.ExitCode(result.exitCode)),
-        isRunning: Effect.succeed(result.exitCode === undefined),
-        kill: () => Effect.void,
-        unref: Effect.succeed(Effect.void),
-        stdin: Sink.drain,
-        stdout: Stream.make(encoder.encode(result.stdout ?? "")),
-        stderr: Stream.empty,
-        all: Stream.empty,
-        getInputFd: () => Sink.drain,
-        getOutputFd: () => Stream.empty,
-      }),
-    ),
-  );
-
-describe("probeWslDistros", () => {
-  it.effect("preserves a successful empty distro list", () =>
-    Effect.gen(function* () {
-      const distros = yield* probeWslDistros;
-      expect(distros).toEqual([]);
-    }).pipe(
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        makeDistroListSpawner({ stdout: "", exitCode: 0 }),
-      ),
-    ),
-  );
-
-  it.effect("fails when the distro-list command exits unsuccessfully", () =>
-    Effect.gen(function* () {
-      const error = yield* probeWslDistros.pipe(Effect.flip);
-      expect(error).toBeInstanceOf(DesktopWslDistroListError);
-      expect(error.message).toContain("exited with code 1");
-    }).pipe(
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        makeDistroListSpawner({ exitCode: 1 }),
-      ),
-    ),
-  );
-
-  it.effect("fails when the distro-list command times out", () => {
-    const layer = Layer.merge(
-      TestClock.layer(),
-      Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, makeDistroListSpawner({})),
-    );
-    return Effect.gen(function* () {
-      const fiber = yield* probeWslDistros.pipe(Effect.flip, Effect.forkScoped);
-      yield* Effect.yieldNow;
-      yield* TestClock.adjust(Duration.seconds(8));
-      const error = yield* Fiber.join(fiber);
-      expect(error).toBeInstanceOf(DesktopWslDistroListError);
-      expect(error.message).toContain("timed out");
-    }).pipe(Effect.provide(layer));
-  });
-});
-
-describe("prepareWslResourceMonitor", () => {
-  it.effect("checks x64 glibc and makes the selected Linux binary executable", () => {
-    const commands: Array<{ readonly command: string; readonly args: ReadonlyArray<string> }> = [];
-    const spawner = ChildProcessSpawner.make((command) => {
-      const childProcess = command as unknown as {
-        readonly command: string;
-        readonly args: ReadonlyArray<string>;
-      };
-      commands.push(childProcess);
-      return Effect.succeed(
-        ChildProcessSpawner.makeHandle({
-          pid: ChildProcessSpawner.ProcessId(1),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-          isRunning: Effect.succeed(false),
-          kill: () => Effect.void,
-          unref: Effect.succeed(Effect.void),
-          stdin: Sink.drain,
-          stdout: Stream.empty,
-          stderr: Stream.empty,
-          all: Stream.empty,
-          getInputFd: () => Sink.drain,
-          getOutputFd: () => Stream.empty,
-        }),
-      );
-    });
-
-    return Effect.gen(function* () {
-      const ready = yield* prepareWslResourceMonitor(
-        "Ubuntu",
-        "/mnt/c/T3 Code/resource-monitor/linux-x64-gnu/t3-resource-monitor",
-      );
-
-      expect(ready).toBe(true);
-      expect(commands).toHaveLength(1);
-      expect(commands[0]?.command).toBe("wsl.exe");
-      expect(commands[0]?.args.slice(0, 5)).toEqual(["-d", "Ubuntu", "--exec", "sh", "-c"]);
-      expect(commands[0]?.args[5]).toContain('"$(uname -m)" = "x86_64"');
-      expect(commands[0]?.args[5]).toContain("getconf GNU_LIBC_VERSION");
-      expect(commands[0]?.args[5]).toContain('chmod 755 "$1"');
-      expect(commands[0]?.args.at(-1)).toBe(
-        "/mnt/c/T3 Code/resource-monitor/linux-x64-gnu/t3-resource-monitor",
-      );
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.scoped);
-  });
-
-  it.effect("returns false when the distro rejects the binary", () =>
-    prepareWslResourceMonitor("Ubuntu", "/mnt/c/t3-resource-monitor").pipe(
-      Effect.provideService(
-        ChildProcessSpawner.ChildProcessSpawner,
-        makeDistroListSpawner({ exitCode: 1 }),
-      ),
-      Effect.tap((ready) => Effect.sync(() => expect(ready).toBe(false))),
-    ),
-  );
-});
-
-describe("WSL runtime cache", () => {
-  it.each([
-    [
-      "install",
-      (id: string) => buildWslRuntimeInstallScript("/runtime.tar.gz", id, "b".repeat(64)),
-    ],
-    ["prune", buildWslRuntimePruneScript],
-    ["invalidate", buildWslRuntimeInvalidateScript],
-  ] as const)("sanitizes cache ids in the %s script", (_, buildScript) => {
-    const runtimeId = "1.2.3/x64; touch /tmp/nope";
-    const script = buildScript(runtimeId);
-    expect(script).toContain("/1.2.3_x64__touch__tmp_nope");
-    expect(script).not.toContain(runtimeId);
-  });
-
-  it("installs through a temporary directory and only reuses valid completed caches", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "1.2.3-x64",
-      "b".repeat(64),
-    );
-    expect(script).toContain('runtime_parent="$HOME/.t3/wsl-runtime"');
-    expect(script).toContain('  [ -f "$ready_marker" ] &&');
-    expect(script).toContain('    runtime_entry_runs "$runtime_root" 2>/dev/null &&');
-    expect(script).toContain("if runtime_is_ready; then");
-    expect(script).not.toContain("bin.mjs");
-    expect(script).toContain('    node_pty_payload_present "$runtime_root" &&');
-    expect(script).toContain("trap 'exit 1' HUP INT TERM");
-    expect(script).toContain('exec 9> "$runtime_lock"');
-    expect(script).toContain("flock -x 9");
-    expect(script).not.toContain('rm -rf "$runtime_lock"');
-    expect(script).toContain('mv -T "$runtime_root" "$runtime_stale"');
-    expect(script).toContain('mktemp -d "$runtime_parent/.1.2.3-x64.tmp.XXXXXX"');
-    // The release archive wraps everything in one `t3-<version>-linux-x64/`
-    // directory; stripping it puts the executable at `$runtime_root/t3`.
-    expect(script).toContain(
-      "tar -xzf '/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz' -C \"$runtime_tmp\" --strip-components=1",
-    );
-    expect(script).toContain('if ! runtime_entry_runs "$runtime_tmp"; then');
-    expect(script).toContain('mv -T "$runtime_tmp" "$runtime_root"');
-    expect(script).not.toContain('rm -rf "$runtime_root"');
-
-    const lockAcquired = script.indexOf("flock -x 9");
-    const readinessAfterLock = script.indexOf("if runtime_is_ready; then", lockAcquired + 1);
-    const existingRuntimeMoved = script.indexOf('mv -T "$runtime_root" "$runtime_stale"');
-    expect(lockAcquired).toBeGreaterThan(-1);
-    expect(readinessAfterLock).toBeGreaterThan(lockAcquired);
-    expect(existingRuntimeMoved).toBeGreaterThan(readinessAfterLock);
-  });
-
-  it("verifies the archive digest before extracting, and only on a cache miss", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "1.2.3-x64",
-      "b".repeat(64),
-    );
-
-    const expected = "b".repeat(64);
-    expect(script).toContain(
-      "archive_sha=$(sha256sum '/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz' | cut -d ' ' -f 1)",
-    );
-    expect(script).toContain(`if [ "$archive_sha" != '${expected}' ]; then`);
-
-    // A warm cache exits before the hash, so reuse never pays for it, and the
-    // mismatch check runs before anything mutates the cache.
-    const readyShortCircuit = script.indexOf("if runtime_is_ready; then");
-    const digestChecked = script.indexOf("archive_sha=$(sha256sum");
-    const existingRuntimeMoved = script.indexOf('mv -T "$runtime_root" "$runtime_stale"');
-    const extracted = script.indexOf("tar -xzf");
-    expect(digestChecked).toBeGreaterThan(readyShortCircuit);
-    expect(existingRuntimeMoved).toBeGreaterThan(digestChecked);
-    expect(extracted).toBeGreaterThan(digestChecked);
-  });
-
-  // Invalidated runtimes can still be in use; moving them preserves their live dependencies.
-  it("moves an in-use runtime aside instead of deleting it under a live backend", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "sha256-" + "c".repeat(64),
-      "b".repeat(64),
-    );
-
-    expect(script).toContain('grep -qF -- "$1/" /proc/[0-9]*/cmdline 2>/dev/null');
-    // No /proc means no way to tell, and guessing wrong costs a backend its
-    // runtime, so an unknowable answer has to count as in use.
-    expect(script).toContain("  [ -d /proc/1 ] || return 0");
-    expect(script).toContain('  if runtime_in_use "$runtime_root"; then');
-
-    // A process's cmdline keeps the pre-rename path, so the question is only
-    // answerable before the move.
-    const inUseChecked = script.indexOf('if runtime_in_use "$runtime_root"; then');
-    const moved = script.indexOf('mv -T "$runtime_root" "$runtime_stale"');
-    expect(inUseChecked).toBeGreaterThan(-1);
-    expect(inUseChecked).toBeLessThan(moved);
-
-    // In use: keep the tree and restart the sweep's clock, because renaming
-    // preserves the directory's mtime and a long-installed tree would otherwise
-    // already be past the age gate. Idle: delete it now, as before.
-    const kept = script.indexOf('touch "$runtime_stale"');
-    const deleted = script.indexOf('rm -rf "$runtime_stale"');
-    expect(kept).toBeGreaterThan(moved);
-    expect(deleted).toBeGreaterThan(kept);
-  });
-
-  it("treats a runtime whose executable no longer runs as a cache miss", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "1.2.3-x64",
-      "b".repeat(64),
-    );
-
-    // The same proof the SSH runner and CLI installers use: executable, and
-    // `--version` exits 0. That is what decides arch and loadability, so no
-    // separate native probe is needed.
-    expect(script).toContain('  [ -x "$1/t3" ] && "$1/t3" --version >/dev/null');
-
-    // Readiness gates the short-circuit, so a cache whose executable broke
-    // reinstalls from the archive instead of being reused forever.
-    const entryCheckDefined = script.indexOf("runtime_entry_runs() {");
-    const readinessDefined = script.indexOf("runtime_is_ready() {");
-    const readyShortCircuit = script.indexOf("if runtime_is_ready; then");
-    expect(entryCheckDefined).toBeGreaterThan(-1);
-    expect(entryCheckDefined).toBeLessThan(readinessDefined);
-    expect(readinessDefined).toBeLessThan(readyShortCircuit);
-  });
-
-  // A swapped or half-written `t3` can still exist and even still answer
-  // `--version`, and launch then runs something this install never verified.
-  // The digest the install records is what turns that into a miss.
-  it("re-hashes the executable against the digest the install recorded", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "1.2.3-x64",
-      "b".repeat(64),
-    );
-
-    expect(script).toContain(`  sha256sum "$1/t3" 2>/dev/null | cut -d ' ' -f 1`);
-    expect(script).toContain(
-      '    [ "$recorded_entry_digest" = "$(runtime_server_entry_digest "$runtime_root")" ]',
-    );
-    // A runtime installed before the marker carried a digest reads as empty,
-    // which has to be a miss rather than a pass.
-    expect(script).toContain('    [ -n "$recorded_entry_digest" ] &&');
-    expect(script).toContain(
-      `printf '%s\\n' "$installed_entry_digest" > "$runtime_tmp/.t3code-wsl-runtime-ready"`,
-    );
-
-    // The digest is recorded after extraction and before promotion.
-    const extracted = script.indexOf("tar -xzf");
-    const digestRecorded = script.indexOf(
-      'installed_entry_digest=$(runtime_server_entry_digest "$runtime_tmp")',
-    );
-    const markerWritten = script.indexOf('> "$runtime_tmp/.t3code-wsl-runtime-ready"');
-    const promoted = script.indexOf('mv -T "$runtime_tmp" "$runtime_root"');
-    expect(digestRecorded).toBeGreaterThan(extracted);
-    expect(markerWritten).toBeGreaterThan(digestRecorded);
-    expect(promoted).toBeGreaterThan(markerWritten);
-  });
-
-  it("refuses to mark an archive whose executable does not run as ready", () => {
-    const script = buildWslRuntimeInstallScript(
-      "/mnt/c/Program Files/T3 Code/wsl-runtime.tar.gz",
-      "1.2.3-x64",
-      "b".repeat(64),
-    );
-
-    expect(script).toContain('if ! runtime_entry_runs "$runtime_tmp"; then');
-
-    // The extracted tree is rejected before the ready marker is written, so a
-    // defective archive falls back to the mounted tree instead of caching.
-    const payloadValidated = script.indexOf('runtime_entry_runs "$runtime_tmp"');
-    const markerWritten = script.indexOf('> "$runtime_tmp/.t3code-wsl-runtime-ready"');
-    const promoted = script.indexOf('mv -T "$runtime_tmp" "$runtime_root"');
-    expect(payloadValidated).toBeGreaterThan(-1);
-    expect(markerWritten).toBeGreaterThan(payloadValidated);
-    expect(promoted).toBeGreaterThan(payloadValidated);
-  });
-
-  it("parses only absolute Linux runtime paths", () => {
-    expect(parseWslRuntimeRoot("runtimeRoot:/home/josh/.t3/wsl-runtime/1.2.3-x64\n")).toBe(
-      "/home/josh/.t3/wsl-runtime/1.2.3-x64",
-    );
-    expect(parseWslRuntimeRoot("runtimeRoot:relative/path\n")).toBeNull();
-    expect(parseWslRuntimeRoot("noise\n")).toBeNull();
-  });
-
-  it("prunes completed runtimes except the current and newest previous cache", () => {
-    const script = buildWslRuntimePruneScript("1.2.3/x64");
-
-    expect(script).toContain('current_runtime="$runtime_parent/1.2.3_x64"');
-    expect(script).toContain('[ "$candidate" -nt "$previous_runtime" ]');
-    expect(script).toContain('[ "$candidate" != "$current_runtime" ] || continue');
-    expect(script).toContain('[ "$candidate" != "$previous_runtime" ] || continue');
-    expect(script).toContain('[ -f "$candidate/.t3code-wsl-runtime-ready" ] || continue');
-    expect(script).toContain('rm -rf -- "$candidate"');
-  });
-
-  it("never deletes a runtime another backend is running from", () => {
-    const script = buildWslRuntimePruneScript("1.2.3/x64");
-
-    // The running backend's argv holds `<runtime>/t3`, so
-    // the process itself is the lease and exiting releases it. Nothing has to be
-    // registered up front, which is what makes this cover backends already
-    // running from an older version that knows nothing about pruning.
-    expect(script).toContain('  grep -qF -- "$1/" /proc/[0-9]*/cmdline 2>/dev/null');
-    expect(script).toContain('  ! runtime_in_use "$candidate" || continue');
-
-    // Without visible processes the retention rules cannot tell a live cache
-    // from an abandoned one, so the sweep is skipped rather than guessed at.
-    expect(script).toContain("[ -d /proc/1 ] || exit 0");
-
-    // The guard has to gate the delete, not just exist.
-    const inUseChecked = script.indexOf('! runtime_in_use "$candidate"');
-    const removed = script.indexOf('rm -rf -- "$candidate"');
-    expect(inUseChecked).toBeGreaterThan(-1);
-    expect(removed).toBeGreaterThan(inUseChecked);
-  });
-
-  it("sweeps orphaned install scratch directories the ready-marker loops cannot see", () => {
-    const script = buildWslRuntimePruneScript("1.2.3/x64");
-
-    // Dot-prefixed, so `"$runtime_parent"/*` never matches them, and they carry
-    // no ready marker either; without this pass a killed install leaks forever.
-    expect(script).toContain(
-      'for scratch in "$runtime_parent"/.*.tmp.* "$runtime_parent"/.*.stale.*; do',
-    );
-    // Age guard: a scratch directory younger than this belongs to a live install.
-    expect(script).toContain('find "$scratch" -maxdepth 0 -mmin +120');
-  });
-
-  it("invalidates a cache by dropping its ready marker, not the tree", () => {
-    const script = buildWslRuntimeInvalidateScript("1.2.3/x64");
-
-    // Readiness is a presence check, so a tree whose pty.node is present but
-    // unloadable stays ready forever unless the probe can revoke the marker.
-    expect(script).toContain('rm -f "$HOME/.t3/wsl-runtime/1.2.3_x64/.t3code-wsl-runtime-ready"');
-    // Deleting the tree here would pull it out from under any backend still
-    // running from it; the next install moves an unready root aside instead.
-    expect(script).not.toContain("rm -rf");
-  });
-});
-
 describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed)", () => {
   const fixtures: Array<string> = [];
 
@@ -485,11 +116,11 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     const archiveSha = readField(result.stdout, "archiveSha");
     const runtimeId = `sha256-${archiveSha}`;
     // WSL does not inherit HOME; embed the fixture's override in the script.
-    const installScript = (archive = archivePath, sha = archiveSha) =>
+    const installScript = (archive = archivePath, sha = archiveSha, t3Home: string | null = null) =>
       [
         `HOME=${sh(`${work}/home`)}`,
         "export HOME",
-        buildWslRuntimeInstallScript(archive, runtimeId, sha),
+        buildWslRuntimeInstallScript(archive, runtimeId, sha, t3Home),
       ].join("\n");
     return {
       work,
@@ -500,7 +131,8 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       runtimeRoot: `${work}/home/.t3/wsl-runtime/${runtimeId}`,
       serverEntry: `${work}/home/.t3/wsl-runtime/${runtimeId}/t3`,
       installScript,
-      install: (archive?: string, sha?: string) => runShell(installScript(archive, sha)),
+      install: (archive?: string, sha?: string, t3Home?: string | null) =>
+        runShell(installScript(archive, sha, t3Home)),
     };
   };
 
@@ -518,7 +150,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         "  }",
         '  eval "$2"',
         "); }",
-        buildWslRuntimeProbeScript(fixture.runtimeRoot),
+        buildWslRuntimeProbeScript(),
       ].join("\n"),
     );
 
@@ -546,21 +178,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(provider.stdout).toBe("linux-node-provider\n");
   });
 
-  it("keeps the inherited PATH when bash is unavailable", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const probe = runShell(
-      [
-        "bash() { return 127; }",
-        'export PATH="/fixture/bin:/usr/bin:/bin"',
-        buildWslRuntimeProbeScript(fixture.runtimeRoot),
-      ].join("\n"),
-    );
-
-    expect(probe.status, probe.stderr).toBe(0);
-    expect(parseResolvedPath(probe.stdout)).toBe("/fixture/bin:/usr/bin:/bin");
-  });
-
   it("reuses a warm cache without touching the archive", () => {
     const fixture = createFixture();
     expect(fixture.install().status).toBe(0);
@@ -570,18 +187,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
 
     expect(warm.status, warm.stderr).toBe(0);
     expect(parseWslRuntimeRoot(warm.stdout)).toBe(fixture.runtimeRoot);
-  });
-
-  it("retains the loader error when a bundled executable needs a missing system library", () => {
-    const fixture = createFixture(
-      '#!/bin/sh\nprintf "error while loading shared libraries: libatomic.so.1: cannot open shared object file\\n" >&2\nexit 127\n',
-    );
-
-    const result = fixture.install();
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("libatomic.so.1");
-    expect(parseWslRuntimeRoot(result.stdout)).toBeNull();
   });
 
   it("reinstalls a cache whose executable was truncated", () => {
@@ -597,95 +202,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(restored.stdout).toBe(SERVER_ENTRY_SOURCE);
   });
 
-  it("reinstalls a cache whose Linux terminal binary went missing", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const nativePath = `${fixture.runtimeRoot}/node_modules/node-pty/build/Release/pty.node`;
-    expect(runShell(`set -eu\nrm ${sh(nativePath)}`).status).toBe(0);
-
-    const repaired = fixture.install();
-
-    expect(repaired.status, repaired.stderr).toBe(0);
-    expect(runShell(`set -eu\ncat ${sh(nativePath)}`).stdout).toBe("pty-native-payload");
-  });
-
-  it("falls back instead of launching a corrupted cache it cannot reinstall", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    expect(runShell(`set -eu\n: > ${sh(fixture.serverEntry)}`).status).toBe(0);
-    expect(runShell(`set -eu\nrm ${sh(fixture.archivePath)}`).status).toBe(0);
-
-    const broken = fixture.install();
-
-    expect(broken.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(broken.stdout)).toBeNull();
-  });
-
-  it("extracts once when two installs race for the same cache", () => {
-    const fixture = createFixture();
-    const raced = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'mkdir -p "$work/bin"',
-        "real_tar=$(command -v tar)",
-        `printf '#!/bin/sh\\nprintf x >> "%s/tar-calls"\\nsleep 1\\nexec %s "$@"\\n' "$work" "$real_tar" > "$work/bin/tar"`,
-        'chmod +x "$work/bin/tar"',
-        ': > "$work/tar-calls"',
-        'PATH="$work/bin:$PATH"',
-        "export PATH",
-        `cat > "$work/install.sh" <<'T3CODE_INSTALL_SCRIPT'`,
-        fixture.installScript(),
-        "T3CODE_INSTALL_SCRIPT",
-        // Keep runtime roots out of both racers' argv so their /proc scans cannot match themselves.
-        'sh "$work/install.sh" > "$work/first.out" 2>&1 &',
-        "first=$!",
-        'sh "$work/install.sh" > "$work/second.out" 2>&1 &',
-        "second=$!",
-        "if wait $first; then first_status=0; else first_status=$?; fi",
-        "if wait $second; then second_status=0; else second_status=$?; fi",
-        `printf 'firstStatus:%s\\n' "$first_status"`,
-        `printf 'secondStatus:%s\\n' "$second_status"`,
-        `printf 'extractions:%s\\n' "$(wc -c < "$work/tar-calls" | tr -d ' ')"`,
-        `printf 'firstRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/first.out")"`,
-        `printf 'secondRoot:%s\\n' "$(sed -n 's/^runtimeRoot://p' "$work/second.out")"`,
-      ].join("\n"),
-    );
-
-    expect(raced.status, raced.stderr).toBe(0);
-    expect(readField(raced.stdout, "firstStatus")).toBe("0");
-    expect(readField(raced.stdout, "secondStatus")).toBe("0");
-    expect(readField(raced.stdout, "extractions")).toBe("1");
-    expect(readField(raced.stdout, "firstRoot")).toBe(fixture.runtimeRoot);
-    expect(readField(raced.stdout, "secondRoot")).toBe(fixture.runtimeRoot);
-  });
-
-  it("leaves no half-built cache when extraction fails", () => {
-    const fixture = createFixture();
-    const truncated = runShell(
-      [
-        "set -eu",
-        `work=${sh(fixture.work)}`,
-        'size=$(wc -c < "$work/wsl-runtime.tar.gz")',
-        'head -c $((size / 2)) "$work/wsl-runtime.tar.gz" > "$work/truncated.tar.gz"',
-        `printf 'sha:%s\\n' "$(sha256sum "$work/truncated.tar.gz" | cut -d ' ' -f 1)"`,
-      ].join("\n"),
-    );
-    expect(truncated.status, truncated.stderr).toBe(0);
-
-    const failed = fixture.install(
-      `${fixture.work}/truncated.tar.gz`,
-      readField(truncated.stdout, "sha"),
-    );
-
-    expect(failed.status).not.toBe(0);
-    expect(parseWslRuntimeRoot(failed.stdout)).toBeNull();
-    const leftovers = runShell(
-      `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
-    );
-    expect(leftovers.stdout.trim()).toBe("");
-  });
-
   it("refuses an archive whose bytes do not match the digest recorded for it", () => {
     const fixture = createFixture();
 
@@ -698,32 +214,6 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       `set -eu\nfind ${sh(fixture.runtimeParent)} -mindepth 1 -maxdepth 1 -type d`,
     );
     expect(leftovers.stdout.trim()).toBe("");
-  });
-
-  it("leases a warm cache across the prepare-to-spawn handoff", () => {
-    const fixture = createFixture();
-    expect(fixture.install().status).toBe(0);
-    const selected = runShell(
-      [
-        "set -eu",
-        `runtime_parent=${sh(fixture.runtimeParent)}`,
-        'mkdir -p "$runtime_parent/sha256-current" "$runtime_parent/sha256-previous"',
-        'printf ready > "$runtime_parent/sha256-current/.t3code-wsl-runtime-ready"',
-        'printf ready > "$runtime_parent/sha256-previous/.t3code-wsl-runtime-ready"',
-        `touch -d "10 minutes ago" ${sh(fixture.runtimeRoot)}`,
-        'touch -d "1 minute ago" "$runtime_parent/sha256-previous"',
-        `cat > ${sh(`${fixture.work}/select.sh`)} <<'T3CODE_SELECT_SCRIPT'`,
-        fixture.installScript(),
-        "T3CODE_SELECT_SCRIPT",
-        `sh ${sh(`${fixture.work}/select.sh`)}`,
-        `HOME=${sh(`${fixture.work}/home`)}`,
-        "export HOME",
-        buildWslRuntimePruneScript("sha256-current"),
-        `test -d ${sh(fixture.runtimeRoot)}`,
-      ].join("\n"),
-    );
-
-    expect(selected.status, `${selected.stdout}\n${selected.stderr}`).toBe(0);
   });
 
   it("prunes old and markerless caches without touching retained, active, locked, or unrelated roots", () => {
@@ -749,7 +239,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
         holdInstallLock('"$runtime_parent/.sha256-locked.install.lock"'),
         `HOME="$home"`,
         "export HOME",
-        buildWslRuntimePruneScript("sha256-current"),
+        buildWslRuntimePruneScript("sha256-current", null),
         'test -d "$runtime_parent/sha256-current"',
         'test -d "$runtime_parent/sha256-previous"',
         'test -d "$runtime_parent/sha256-active"',
@@ -765,25 +255,53 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
   });
 });
 
-describe("parseResolvedPath", () => {
-  it("preserves spaces and apostrophes in the resolved login-shell PATH", () => {
-    const resolvedPath = "/home/test user/bin:/opt/test's tools/bin:/usr/bin:/bin";
-    expect(parseResolvedPath(`nodePath:/usr/bin/node\nresolvedPath:${resolvedPath}\n`)).toBe(
-      resolvedPath,
-    );
-  });
-
-  it("accepts CRLF output without retaining the carriage return", () => {
-    expect(parseResolvedPath("resolvedPath:/usr/local/bin:/usr/bin\r\n")).toBe(
-      "/usr/local/bin:/usr/bin",
-    );
-  });
-});
-
 // Path.layer joins with POSIX separators here, so the test windir is a POSIX path.
 const WSL_EXE = "/windows/System32/wsl.exe";
+const STORE_SERVICE = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSLService";
+const INBOX_SERVICE = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager";
+const SERVICES_ROOT = "HKLM\\SYSTEM\\CurrentControlSet\\Services";
 
-const isAvailable = (policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0]) =>
+const registrySpawner = (keys: ReadonlyArray<string>) =>
+  ChildProcessSpawner.make((command) =>
+    Effect.succeed(
+      ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1),
+        stdout: Stream.empty,
+        stderr: Stream.empty,
+        all: Stream.empty,
+        exitCode: Effect.succeed(
+          ChildProcessSpawner.ExitCode(
+            command._tag === "StandardCommand" &&
+              command.command === "reg.exe" &&
+              [SERVICES_ROOT, ...keys].some((key) => command.args.includes(key))
+              ? 0
+              : 1,
+          ),
+        ),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(
+            command._tag === "StandardCommand" &&
+              command.command === "reg.exe" &&
+              [SERVICES_ROOT, ...keys].some((key) => command.args.includes(key))
+              ? 0
+              : 1,
+          ),
+        }),
+        isRunning: Effect.succeed(false),
+        kill: () => Effect.void,
+        stdin: Sink.drain,
+        getInputFd: () => Sink.drain,
+        getOutputFd: () => Stream.empty,
+        unref: Effect.succeed(Effect.void),
+      }),
+    ),
+  );
+
+const isAvailable = (
+  policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
+  serviceKeys: ReadonlyArray<string> = [STORE_SERVICE],
+) =>
   makeIsAvailable("win32", "/windows").pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -792,9 +310,17 @@ const isAvailable = (policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[
         DesktopManagedPolicy.layerTest(policy),
       ),
     ),
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, registrySpawner(serviceKeys)),
   );
 
 describe("makeIsAvailable", () => {
+  it.effect("needs a registered WSL service, not just the System32 install stub", () =>
+    Effect.gen(function* () {
+      assert.isFalse(yield* isAvailable(undefined, []));
+      assert.isTrue(yield* isAvailable(undefined, [INBOX_SERVICE]));
+    }),
+  );
+
   it.effect("turns WSL off on a machine with a managed policy, even an invalid one", () =>
     Effect.gen(function* () {
       assert.isTrue(yield* isAvailable());
@@ -802,6 +328,52 @@ describe("makeIsAvailable", () => {
       assert.isFalse(
         yield* isAvailable(new ManagedPolicyFileError({ path: "/test", reason: "bad JSON" })),
       );
+    }),
+  );
+});
+
+describe("windowsToWslPathImpl", () => {
+  it.effect("runs wslpath without a shell so folder names stay one literal argument", () =>
+    Effect.gen(function* () {
+      const spawned: Array<ChildProcess.Command> = [];
+      const stdout = Stream.make(new TextEncoder().encode("/mnt/c/a$b & c;(d)\n"));
+      const spawner = ChildProcessSpawner.make((command) => {
+        spawned.push(command);
+        return Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            stdout,
+            stderr: Stream.empty,
+            all: stdout,
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            stdin: Sink.drain,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+            unref: Effect.succeed(Effect.void),
+          }),
+        );
+      });
+
+      const converted = yield* windowsToWslPathImpl("Ubuntu", "C:\\a$b & c;(d)").pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      );
+
+      assert.deepStrictEqual(converted, Option.some("/mnt/c/a$b & c;(d)"));
+      assert.lengthOf(spawned, 1);
+      const [command] = spawned;
+      assert(command?._tag === "StandardCommand");
+      assert.strictEqual(command.command, "wsl.exe");
+      assert.deepStrictEqual(command.args, [
+        "-d",
+        "Ubuntu",
+        "--exec",
+        "wslpath",
+        "-u",
+        "C:/a$b & c;(d)",
+      ]);
     }),
   );
 });

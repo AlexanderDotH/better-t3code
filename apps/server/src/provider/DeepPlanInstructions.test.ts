@@ -82,7 +82,6 @@ describe("Deep Plan provider instructions", () => {
         coordination: false,
         threadContext: true,
         projectMemory: false,
-        knowledgeGraph: false,
         deepPlan: { phase: "planning" },
       },
       "plan",

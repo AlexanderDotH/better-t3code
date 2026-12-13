@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
-import { RelayDeviceRegistrationRequest } from "./relay.ts";
+import { RelayDeviceRegistrationRequest, RelayApi } from "./relay.ts";
 import * as OpenApi from "effect/http-api/OpenApi";
-import { RelayApi } from "./relay.ts";
 
 const decodeDevice = Schema.decodeUnknownExit(RelayDeviceRegistrationRequest);
 const device = {

@@ -1,3 +1,4 @@
+import { useGT, useMessages } from "gt-react-native";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
@@ -105,6 +106,8 @@ export function MobileProviderSettings(props: {
   readonly readOnly: boolean;
   readonly hideAuthentication?: boolean;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const translator = useMobileInterfaceTranslator();
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
@@ -182,7 +185,7 @@ export function MobileProviderSettings(props: {
         const title = provider.displayName ?? String(provider.instanceId);
         const configuredInstance = mobileProviderInstanceFor(props.config.settings, provider);
         const endpointDriver = isMobileAiEndpointKind(provider.driver) ? provider.driver : null;
-        const authPresentation = providerAuthenticationPresentation(provider);
+        const authPresentation = providerAuthenticationPresentation(provider, messages);
         const updateAvailable = provider.versionAdvisory?.canUpdate === true;
         return (
           <View
@@ -194,7 +197,7 @@ export function MobileProviderSettings(props: {
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="text-lg text-foreground">{title}</Text>
                 <Text className="text-sm text-foreground-muted">
-                  {providerStatusLabel(provider)}
+                  {providerStatusLabel(provider, messages)}
                 </Text>
               </View>
               <InlineSettingsSwitch
@@ -299,7 +302,7 @@ export function MobileProviderSettings(props: {
                 <Text className="font-t3-medium text-foreground">
                   {updating.has(provider.instanceId)
                     ? translator.message("settings.theme.search.updating")
-                    : `Update to ${provider.versionAdvisory?.latestVersion ?? "latest"}`}
+                    : gt`Update to ${{ version: provider.versionAdvisory?.latestVersion ?? gt`latest` }}`}
                 </Text>
               </Pressable>
             ) : null}
@@ -405,8 +408,10 @@ function MobileProviderAuthentication(props: {
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
 }) {
+  const gt = useGT();
+  const messages = useMessages();
   const translator = useMobileInterfaceTranslator();
-  const presentation = providerAuthenticationPresentation(props.provider)!;
+  const presentation = providerAuthenticationPresentation(props.provider, messages)!;
   const event = useAtomValue(
     serverEnvironment.providerAuthConnectEventAtom({
       environmentId: props.environmentId,
@@ -430,9 +435,9 @@ function MobileProviderAuthentication(props: {
   const [credentialDraft, setCredentialDraft] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const eventPresentation = event
-    ? mobileProviderAuthEventPresentation(event, presentation.providerLabel)
+    ? mobileProviderAuthEventPresentation(event, presentation.providerLabel, messages)
     : null;
-  const rateLimit = providerRateLimitLabel(props.provider.rateLimit);
+  const rateLimit = providerRateLimitLabel(props.provider.rateLimit, messages);
 
   const refresh = useCallback(async () => {
     await refreshProviders({ environmentId: props.environmentId, input: {} });
@@ -467,7 +472,7 @@ function MobileProviderAuthentication(props: {
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Alert.alert(
-        `Could not save ${presentation.credentialLabel ?? "credential"}`,
+        gt`Could not save ${{ credential: presentation.credentialLabel ?? gt`credential` }}`,
         failureMessage(result, `${presentation.providerLabel} rejected the credential.`),
       );
       return;
@@ -484,7 +489,7 @@ function MobileProviderAuthentication(props: {
     setBusy(false);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Alert.alert(
-        `Could not disconnect ${presentation.providerLabel}`,
+        gt`Could not disconnect ${{ provider: presentation.providerLabel }}`,
         failureMessage(result, `${presentation.providerLabel} disconnect failed.`),
       );
       return;
@@ -678,6 +683,7 @@ function EnvironmentAgentSettings(props: {
   readonly environmentLabel: string;
   readonly projects: ReadonlyArray<EnvironmentProject>;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const config = useEnvironmentServerConfig(props.environmentId);
   const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
@@ -695,7 +701,7 @@ function EnvironmentAgentSettings(props: {
       if (result._tag === "Failure") {
         if (!isAtomCommandInterrupted(result)) {
           Alert.alert(
-            `Could not update ${label}`,
+            gt`Could not update ${{ label }}`,
             failureMessage(result, translator.message("mobile.ui.settingUpdateFailed")),
           );
         }
@@ -703,7 +709,7 @@ function EnvironmentAgentSettings(props: {
       }
       return true;
     },
-    [props.environmentId, updateServerSettings, translator],
+    [props.environmentId, updateServerSettings, translator, gt],
   );
 
   if (config === null) {
@@ -890,7 +896,7 @@ function DeviceWorkflowSettings() {
     <SettingsSection title={translator.message("mobile.settings.agents.thisDevice")}>
       <SettingsSwitchRow
         disabled={!ready}
-        icon="sparkles"
+        icon="brain"
         label={translator.message("mobile.settings.agents.fetchMode")}
         value={preferences.experimentalFetch === true}
         onValueChange={(value) => savePreferences({ experimentalFetch: value })}

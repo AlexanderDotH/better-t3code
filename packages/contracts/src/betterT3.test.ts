@@ -8,6 +8,7 @@ import {
   type BetterT3SwitchFeatureId,
   bootstrapBetterT3SettingsV1,
   makeBetterT3SettingsV1,
+  omitRetiredBetterT3Flags,
   resolveBetterT3FeatureFlag,
 } from "./betterT3.ts";
 
@@ -59,7 +60,7 @@ describe("Better T3 feature registry", () => {
     }
   });
 
-  it("places composer controls together and omits duplicate Knowledge Graph actions", () => {
+  it("places composer controls together", () => {
     for (const id of [
       "agent.promptImprovement",
       "agent.expandedComposerControls",
@@ -73,13 +74,6 @@ describe("Better T3 feature registry", () => {
         "composer",
       );
     }
-    for (const id of [
-      "knowledge.progress",
-      "knowledge.rebuild",
-      "knowledge.pause",
-      "knowledge.clear",
-    ])
-      expect(BETTER_T3_FEATURE_REGISTRY.some((feature) => feature.id === id)).toBe(false);
     expect(
       BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === "agent.expandedComposerControls")
         ?.defaults,
@@ -98,56 +92,23 @@ describe("Better T3 feature registry", () => {
     expect(suspension?.dependencies).toEqual([]);
   });
 
-  it("owns project indexing defaults in the environment while keeping project controls separate", () => {
-    for (const [id, controlKind, path] of [
-      ["knowledge.projectIndexingMaster", "switch", "projectIndexingEnabled"],
-      ["knowledge.projectIndexingDefaultModel", "selector", "projectIndexingDefaultModelSelection"],
-    ] as const) {
-      expect(BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === id)).toMatchObject({
-        scope: "environment",
-        controlKind,
-        defaults: { clean: false, existing: false },
-        compatibilityMirrors: [{ store: "server-settings", path, access: "read-write" }],
-        availability: {
-          capabilities: [
-            { name: "projectIndexingVersion", minimumVersion: 3 },
-            { name: "projectIndexingDefaultsVersion", minimumVersion: 1 },
-          ],
-        },
-      });
-    }
-    for (const id of ["knowledge.projectIndexing", "knowledge.projectIndexingReview"] as const) {
-      expect(BETTER_T3_FEATURE_REGISTRY.find((feature) => feature.id === id)).toMatchObject({
-        scope: "project",
-        compatibilityMirrors: [
-          { store: "project-settings", path: "projectIndexing", access: "deep-link" },
-        ],
-      });
-    }
-  });
-
-  it("keeps the project-index decision model opt-in and version-gated", () => {
+  it("keeps one project knowledge switch and drops the flags of removed index features", () => {
     expect(
-      BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === "knowledge.projectIndexingDecisionModel"),
-    ).toMatchObject({
-      section: "knowledge-automation",
-      scope: "environment",
-      controlKind: "selector",
-      defaults: { clean: false, existing: false },
-      compatibilityMirrors: [
-        {
-          store: "server-settings",
-          path: "projectIndexingDecisionModelSelection",
-          access: "read-write",
-        },
-      ],
-      availability: {
-        capabilities: [
-          { name: "projectIndexingVersion", minimumVersion: 3 },
-          { name: "decisionModelsVersion", minimumVersion: 1 },
-        ],
+      BETTER_T3_FEATURE_REGISTRY.filter(({ section }) => section === "knowledge-automation"),
+    ).toMatchObject([
+      {
+        id: "knowledge.graph",
+        controlKind: "switch",
+        availability: { capabilities: [{ name: "projectKnowledgeVersion", minimumVersion: 1 }] },
       },
-    });
+    ]);
+    expect(
+      omitRetiredBetterT3Flags({
+        "knowledge.graph": true,
+        "knowledge.projectIndexingMaster": true,
+        "knowledge.clear": false,
+      }),
+    ).toEqual({ "knowledge.graph": true });
   });
 
   it("does not advertise web-only controls on mobile while keeping real server mirrors", () => {
@@ -158,6 +119,10 @@ describe("Better T3 feature registry", () => {
       "chat.cardMorphing",
       "chat.hideComposerDivider",
       "chat.characterStreamingMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "chat.classicBubbleOnly",
       "chat.shiftClickShowLess",
     ] as const) {
@@ -165,11 +130,8 @@ describe("Better T3 feature registry", () => {
         BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === featureId)?.availability.surfaces,
       ).toEqual(["web", "desktop"]);
     }
-    expect(
-      BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === "agent.deepThinking")?.availability
-        .surfaces,
-    ).toEqual(["web", "desktop", "phone", "tablet"]);
     for (const id of [
+      "chat.agentUi",
       "chat.messageEditing",
       "chat.draftIndicators",
       "integration.suppressErrorsAndWarnings",
@@ -264,8 +226,6 @@ describe("Better T3 feature registry", () => {
     ["agent.parallelPlanReviewer", "agentWorkflowVersion"],
     ["agent.autoReasoningModel", "agentWorkflowVersion"],
     ["agent.promptImprovement", "agentWorkflowVersion"],
-    ["agent.deepThinking", "environmentSettingsVersion"],
-    ["agent.cavemanMode", "environmentSettingsVersion"],
     ["voice.assemblyAi", "environmentSettingsVersion"],
     ["voice.credentials", "environmentSettingsVersion"],
     ["integration.skills", "environmentSettingsVersion"],
@@ -381,6 +341,15 @@ describe("BetterT3SettingsV1", () => {
       }
     }
   });
+  it("keeps Agent UI on by default and persists turning it off", () => {
+    for (const origin of ["clean-install", "existing-install-migration"] as const) {
+      expect(resolveBetterT3FeatureFlag(makeBetterT3SettingsV1(origin), "chat.agentUi")).toBe(true);
+      const settings = makeBetterT3SettingsV1(origin, { "chat.agentUi": false });
+      expect(
+        resolveBetterT3FeatureFlag(decodeSettings(encodeSettings(settings)), "chat.agentUi"),
+      ).toBe(false);
+    }
+  });
   it("persists the optional composer divider preference in both directions", () => {
     for (const origin of ["clean-install", "existing-install-migration"] as const) {
       expect(
@@ -404,16 +373,23 @@ describe("BetterT3SettingsV1", () => {
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(clean, featureId)),
     ).toEqual([
+      "chat.agentUi",
       "agent.contextCompaction",
       "agent.expandedComposerControls",
       "chat.messageEditing",
       "chat.messageReplies",
       "chat.presentationMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "workspace.gitWorkbench",
+      "knowledge.graph",
     ]);
     expect(
       switchFeatureIds.filter((featureId) => resolveBetterT3FeatureFlag(existing, featureId)),
     ).toEqual([
+      "chat.agentUi",
       "agent.contextCompaction",
       "agent.expandedComposerControls",
       "agent.generalSubagents",
@@ -424,11 +400,16 @@ describe("BetterT3SettingsV1", () => {
       "chat.messageReplies",
       "chat.characterStreamingMotion",
       "chat.presentationMotion",
+      "chat.microAnimations",
+      "chat.largeTransitions",
+      "chat.smoothScrollbar",
+      "chat.threadSearchKey",
       "chat.workingStatusInHeader",
       "chat.shiftClickShowLess",
       "chat.draftIndicators",
       "workspace.gitWorkbench",
       "voice.assemblyAi",
+      "knowledge.graph",
       "resource.adaptiveAdmission",
       "resource.processSuspension",
     ]);
@@ -441,11 +422,11 @@ describe("BetterT3SettingsV1", () => {
     expect(resolveBetterT3FeatureFlag(clean, "chat.workspaceCardDeck")).toBe(false);
     expect(resolveBetterT3FeatureFlag(clean, "chat.characterStreamingMotion")).toBe(false);
     expect(resolveBetterT3FeatureFlag(existing, "chat.classicBubbleOnly")).toBe(false);
-    expect(resolveBetterT3FeatureFlag(clean, "knowledge.graph")).toBe(false);
+    expect(resolveBetterT3FeatureFlag(clean, "knowledge.graph")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "chat.workspaceCardDeck")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "agent.generalSubagents")).toBe(true);
     expect(resolveBetterT3FeatureFlag(existing, "voice.assemblyAi")).toBe(true);
-    expect(resolveBetterT3FeatureFlag(existing, "knowledge.graph")).toBe(false);
+    expect(resolveBetterT3FeatureFlag(existing, "knowledge.graph")).toBe(true);
   });
 
   it("preserves explicit legacy and new choices across decoding", () => {
@@ -524,7 +505,7 @@ describe("BetterT3SettingsBootstrapInputV1", () => {
       compatibilityFlags: [
         { featureId: "chat.classicSidebar", enabled: true },
         { featureId: "agent.fetch", enabled: true },
-        { featureId: "agent.deepThinking", enabled: false },
+        { featureId: "agent.planMode", enabled: false },
       ],
     });
 
@@ -534,7 +515,7 @@ describe("BetterT3SettingsBootstrapInputV1", () => {
       flags: {
         "chat.classicSidebar": false,
         "agent.fetch": true,
-        "agent.deepThinking": false,
+        "agent.planMode": false,
       },
     });
   });

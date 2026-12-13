@@ -95,7 +95,10 @@ function isVisible(
   const dependencySchema = definition.settingsSchema.fields[condition.field];
   const fallback =
     dependencySchema === undefined ? undefined : decodeFieldDefault(dependencySchema);
-  return readConfigValue(config, condition.field, fallback) === condition.equals;
+  const value = readConfigValue(config, condition.field, fallback);
+  return "values" in condition
+    ? typeof value === "string" && condition.values.includes(value)
+    : value === condition.equals;
 }
 
 function dedupeModelOptions(

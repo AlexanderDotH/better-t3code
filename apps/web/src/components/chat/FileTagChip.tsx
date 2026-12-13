@@ -4,6 +4,7 @@ import { ContextChipLabel } from "../ContextChip";
 import { WorkspaceEntryIcon } from "./WorkspaceEntryIcon";
 
 export function FileTagChipContent(props: {
+  icon?: ReactNode;
   path: string;
   label: ReactNode;
   theme: "light" | "dark";
@@ -12,12 +13,14 @@ export function FileTagChipContent(props: {
 }) {
   return (
     <>
-      <WorkspaceEntryIcon
-        path={props.path}
-        environmentId={props.environmentId}
-        cwd={props.cwd}
-        theme={props.theme}
-      />
+      {props.icon ?? (
+        <WorkspaceEntryIcon
+          path={props.path}
+          environmentId={props.environmentId}
+          cwd={props.cwd}
+          theme={props.theme}
+        />
+      )}
       <ContextChipLabel>{props.label}</ContextChipLabel>
     </>
   );

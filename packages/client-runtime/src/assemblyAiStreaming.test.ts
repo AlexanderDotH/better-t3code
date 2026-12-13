@@ -46,6 +46,16 @@ describe("streaming dictation", () => {
       -32768, 0, 32767, 16384,
     ]);
   });
+
+  it("flushes the final partial chunk exactly once, padding only with silence", () => {
+    const encoder = new Pcm16ChunkEncoder(1_000, 1_000, 4);
+    expect(encoder.push(new Float32Array([0.5, -1]))).toEqual([]);
+    const chunks = encoder.flush();
+    expect(chunks).toHaveLength(1);
+    const pcm = new DataView(chunks[0]!);
+    expect([0, 2, 4, 6].map((offset) => pcm.getInt16(offset, true))).toEqual([16384, -32768, 0, 0]);
+    expect(encoder.flush()).toEqual([]);
+  });
 });
 
 describe("AssemblyAI streaming configuration", () => {

@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import { Platform, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { cn } from "../lib/cn";
@@ -9,7 +10,6 @@ import { AppText } from "./ui/AppText";
 import { MediaActionsMenu } from "./MediaActionsMenu";
 import { PresentationSource } from "./ui/NativePresentation";
 import { VideoThumbnailImage } from "./VideoThumbnailImage";
-import { useMobileInterfaceTranslator } from "../localization/useMobileInterfaceTranslator";
 
 export function VideoAttachmentTile(props: {
   readonly name: string;
@@ -22,7 +22,7 @@ export function VideoAttachmentTile(props: {
   readonly className?: string;
   readonly style?: StyleProp<ViewStyle>;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const mediaActions = useMediaActions(props.disabled ? undefined : props.actionsSource);
   const hasActions = mediaActions.actions.length > 0;
   return (
@@ -30,7 +30,7 @@ export function VideoAttachmentTile(props: {
       identifier={props.sourceIdentifier}
       accessible={Platform.OS === "ios"}
       accessibilityRole="button"
-      accessibilityLabel={`Play ${props.name}`}
+      accessibilityLabel={gt`Play ${{ name: props.name }}`}
       accessibilityState={{ disabled: props.disabled ?? false }}
       onAccessibilityTap={() => {
         if (!props.disabled) props.onPress(props.sourceIdentifier);
@@ -47,10 +47,8 @@ export function VideoAttachmentTile(props: {
       <MediaActionsMenu media={mediaActions}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Play ${props.name}`}
-          accessibilityHint={
-            hasActions ? translator.message("mobile.ui.touchAndHoldForMediaActions") : undefined
-          }
+          accessibilityLabel={gt`Play ${{ name: props.name }}`}
+          accessibilityHint={hasActions ? gt`Touch and hold for media actions` : undefined}
           accessibilityState={{ disabled: props.disabled ?? false }}
           disabled={props.disabled}
           onPress={() => props.onPress(props.sourceIdentifier)}

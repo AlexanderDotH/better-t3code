@@ -68,13 +68,25 @@ export const OnePasswordItemSummary = Schema.Struct({
   /** Website addresses, primary first. */
   urls: Schema.Array(Schema.String),
   tags: Schema.Array(Schema.String),
-  /** Fields that hold a value. */
-  fields: Schema.Array(OnePasswordItemField),
-  hasPassword: Schema.Boolean,
-  hasOtp: Schema.Boolean,
+  /**
+   * Fields that hold a value. These three are absent until the server read the item with its
+   * values: the item list names no fields.
+   */
+  fields: Schema.optionalKey(Schema.Array(OnePasswordItemField)),
+  hasPassword: Schema.optionalKey(Schema.Boolean),
+  hasOtp: Schema.optionalKey(Schema.Boolean),
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type OnePasswordItemSummary = typeof OnePasswordItemSummary.Type;
+
+/** An item the server read with its values, which stay sealed there. */
+export const OnePasswordItem = Schema.Struct({
+  ...OnePasswordItemSummary.fields,
+  fields: Schema.Array(OnePasswordItemField),
+  hasPassword: Schema.Boolean,
+  hasOtp: Schema.Boolean,
+});
+export type OnePasswordItem = typeof OnePasswordItem.Type;
 
 export const OnePasswordVaultSummary = Schema.Struct({
   id: Schema.String,
@@ -147,6 +159,9 @@ export const OnePasswordVaultSearchResult = Schema.Struct({
 });
 export type OnePasswordVaultSearchResult = typeof OnePasswordVaultSearchResult.Type;
 
+export const OnePasswordVaultReadItemInput = Schema.Struct({ itemId: TrimmedNonEmptyString });
+export type OnePasswordVaultReadItemInput = typeof OnePasswordVaultReadItemInput.Type;
+
 export const OnePasswordVaultRevealInput = Schema.Struct({
   itemId: TrimmedNonEmptyString,
   fieldId: TrimmedNonEmptyString,
@@ -164,6 +179,24 @@ export const OnePasswordVaultRevealResult = Schema.Union([
   }),
 ]);
 export type OnePasswordVaultRevealResult = typeof OnePasswordVaultRevealResult.Type;
+
+/** `op://vault/item[/section]/field` references, optionally with `?ssh-format=openssh`. */
+export const VaultScriptReadInput = Schema.Struct({
+  refs: Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(512))).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(50),
+  ),
+});
+export type VaultScriptReadInput = typeof VaultScriptReadInput.Type;
+
+/**
+ * Plaintext values by reference, for loopback callers only. Holds only references whose item T3
+ * already read; any other reference is absent.
+ */
+export const VaultScriptReadResult = Schema.Struct({
+  values: Schema.Record(Schema.String, Schema.String),
+});
+export type VaultScriptReadResult = typeof VaultScriptReadResult.Type;
 
 const ONE_PASSWORD_VAULT_FAILURE_MESSAGES = {
   disabled: "The 1Password integration is off on this environment.",

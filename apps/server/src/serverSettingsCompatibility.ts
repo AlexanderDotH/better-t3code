@@ -1,48 +1,38 @@
-import { BetterT3SettingsV1, bootstrapBetterT3SettingsV1 } from "@t3tools/contracts";
+import {
+  BetterT3SettingsV1,
+  bootstrapBetterT3SettingsV1,
+  omitRetiredBetterT3Flags,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 const isBetterT3SettingsV1 = Schema.is(BetterT3SettingsV1);
-
-function readExplicitLegacyDeepThinkingEnabled(
-  settings: Readonly<Record<string, unknown>>,
-): boolean | undefined {
-  const agentEnhancement = settings.agentEnhancement;
-  if (
-    agentEnhancement === null ||
-    typeof agentEnhancement !== "object" ||
-    Array.isArray(agentEnhancement)
-  ) {
-    return undefined;
-  }
-  const deepThinking = (agentEnhancement as Record<string, unknown>).deepThinking;
-  if (deepThinking === null || typeof deepThinking !== "object" || Array.isArray(deepThinking)) {
-    return undefined;
-  }
-  const enabled = (deepThinking as Record<string, unknown>).enabled;
-  return typeof enabled === "boolean" ? enabled : undefined;
-}
 
 function normalizeBetterT3Compatibility(settings: Readonly<Record<string, unknown>>): unknown {
   const persisted = settings.betterT3Environment;
   if (Object.hasOwn(settings, "betterT3Environment") && !isBetterT3SettingsV1(persisted)) {
     return persisted;
   }
-  const legacyDeepThinkingEnabled = readExplicitLegacyDeepThinkingEnabled(settings);
-  return bootstrapBetterT3SettingsV1({
+  const bootstrapped = bootstrapBetterT3SettingsV1({
     version: 1,
     initialization: "existing-install-migration",
     persistedSettings: isBetterT3SettingsV1(persisted) ? persisted : null,
-    compatibilityFlags:
-      legacyDeepThinkingEnabled === undefined
-        ? []
-        : [{ featureId: "agent.deepThinking", enabled: legacyDeepThinkingEnabled }],
+    compatibilityFlags: [],
   });
+  return { ...bootstrapped, flags: omitRetiredBetterT3Flags(bootstrapped.flags) };
 }
 
-function needsDeepThinkingCompatibilityWrite(settings: Readonly<Record<string, unknown>>): boolean {
-  if (readExplicitLegacyDeepThinkingEnabled(settings) === undefined) return false;
+function hasRetiredAgentEnhancementSettings(settings: Readonly<Record<string, unknown>>): boolean {
   const persisted = settings.betterT3Environment;
-  return isBetterT3SettingsV1(persisted) && !Object.hasOwn(persisted.flags, "agent.deepThinking");
+  const agentEnhancement = settings.agentEnhancement;
+  return (
+    (isBetterT3SettingsV1(persisted) &&
+      Object.keys(omitRetiredBetterT3Flags(persisted.flags)).length !==
+        Object.keys(persisted.flags).length) ||
+    (agentEnhancement !== null &&
+      typeof agentEnhancement === "object" &&
+      (Object.hasOwn(agentEnhancement, "deepThinking") ||
+        Object.hasOwn(agentEnhancement, "cavemanMode")))
+  );
 }
 
 export function normalizePersistedSettingsCompatibility(input: unknown): unknown {
@@ -82,7 +72,7 @@ export function persistedSettingsNeedsCompatibilityWrite(input: unknown): boolea
   const settings = input as Record<string, unknown>;
   return (
     !Object.hasOwn(settings, "betterT3Environment") ||
-    needsDeepThinkingCompatibilityWrite(settings) ||
+    hasRetiredAgentEnhancementSettings(settings) ||
     (Object.hasOwn(settings, "interfaceLanguageSyncRecord") &&
       !Object.hasOwn(settings, "interfaceLocaleSyncRecordV1")) ||
     Object.hasOwn(settings, "enableAssistantStreaming") ||

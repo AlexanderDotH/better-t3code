@@ -22,68 +22,62 @@ export function McpScopeFilterControls(props: McpScopeFilterControlsProps) {
     props.projects.find((project) => project.key === props.projectKey) ?? props.projects[0] ?? null;
 
   return (
-    <div
-      className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-3"
-      data-mcp-scope-controls="true"
-    >
-      <div className="grid min-w-0 gap-1.5">
-        <span className="font-medium text-muted-foreground text-xs">
+    <div data-mcp-scope-controls="true" className="@container/mcp-scope px-3 py-3 sm:px-4">
+      <div className="flex flex-col gap-3 @min-[32rem]/mcp-scope:flex-row @min-[32rem]/mcp-scope:items-center @min-[32rem]/mcp-scope:justify-between @min-[32rem]/mcp-scope:gap-8">
+        <h3 className="text-sm font-medium text-foreground">
           {translate("settings.mcp.scope.label")}
-        </span>
-        <Select
-          value={props.scope}
-          onValueChange={(value) => {
-            if (value === "global" || value === "project") props.onScopeChange(value);
-          }}
-        >
-          <SelectTrigger
-            className="min-w-0"
-            size="lg"
-            aria-label={translate("settings.mcp.scope.label")}
-          >
-            <SelectValue>
-              {translate(
-                props.scope === "global"
-                  ? "settings.mcp.scope.global"
-                  : "settings.mcp.scope.project",
-              )}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup>
-            <SelectItem value="global">{translate("settings.mcp.scope.global")}</SelectItem>
-            <SelectItem value="project">{translate("settings.mcp.scope.project")}</SelectItem>
-          </SelectPopup>
-        </Select>
-      </div>
-      {props.scope === "project" ? (
-        <div className="grid min-w-0 gap-1.5">
-          <span className="font-medium text-muted-foreground text-xs">
-            {translate("settings.mcp.scope.project")}
-          </span>
+        </h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Select
-            value={selectedProject?.key}
-            disabled={props.projects.length === 0}
-            onValueChange={(value) => props.onProjectKeyChange(value ?? "")}
+            value={props.scope}
+            onValueChange={(value) => {
+              if (value === "global" || value === "project") props.onScopeChange(value);
+            }}
           >
             <SelectTrigger
-              className="min-w-0"
-              size="lg"
-              aria-label={translate("settings.mcp.scope.project")}
+              className="min-w-40"
+              size="sm"
+              aria-label={translate("settings.mcp.scope.label")}
             >
               <SelectValue>
-                {selectedProject?.name ?? translate("settings.mcp.scope.noProject")}
+                {translate(
+                  props.scope === "global"
+                    ? "settings.mcp.scope.global"
+                    : "settings.mcp.scope.project",
+                )}
               </SelectValue>
             </SelectTrigger>
             <SelectPopup>
-              {props.projects.map((project) => (
-                <SelectItem key={project.key} value={project.key}>
-                  {project.name}
-                </SelectItem>
-              ))}
+              <SelectItem value="global">{translate("settings.mcp.scope.global")}</SelectItem>
+              <SelectItem value="project">{translate("settings.mcp.scope.project")}</SelectItem>
             </SelectPopup>
           </Select>
+          {props.scope === "project" ? (
+            <Select
+              value={selectedProject?.key}
+              disabled={props.projects.length === 0}
+              onValueChange={(value) => props.onProjectKeyChange(value ?? "")}
+            >
+              <SelectTrigger
+                className="min-w-48"
+                size="sm"
+                aria-label={translate("settings.mcp.scope.project")}
+              >
+                <SelectValue>
+                  {selectedProject?.name ?? translate("settings.mcp.scope.noProject")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {props.projects.map((project) => (
+                  <SelectItem key={project.key} value={project.key}>
+                    {project.name}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          ) : null}
         </div>
-      ) : null}
+      </div>
     </div>
   );
 }

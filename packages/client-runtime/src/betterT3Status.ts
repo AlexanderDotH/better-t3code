@@ -3,7 +3,6 @@ import type {
   BetterT3FeatureId,
   BetterT3Surface,
   ExecutionEnvironmentCapabilities,
-  KnowledgeGraphStatusV1,
   McpRuntimeServer,
   ServerProviderSkill,
   SkillDescriptor,
@@ -269,74 +268,6 @@ export function prepareCheckpointStatus(input: {
   };
 }
 
-export interface BetterT3KnowledgeGraphProject {
-  readonly projectId: string;
-}
-
-export interface BetterT3KnowledgeGraphStatus extends PreparedStatusBase {
-  readonly projectId: string | null;
-  readonly graphState: KnowledgeGraphStatusV1["state"] | null;
-  readonly revision: number | null;
-  readonly indexedFileCount: number | null;
-  readonly nodeCount: number | null;
-  readonly edgeCount: number | null;
-  readonly evidenceCount: number | null;
-  readonly semanticQueueDepth: number | null;
-  readonly progress: KnowledgeGraphStatusV1["progress"] | null;
-  readonly retryAt: number | null;
-  readonly errorMessage: string | null;
-  readonly truncated: boolean | null;
-}
-
-export function prepareKnowledgeGraphStatus(input: {
-  readonly capability: BetterT3CapabilitySupport;
-  readonly project: BetterT3KnowledgeGraphProject | null;
-  readonly status: KnowledgeGraphStatusV1 | null;
-}): BetterT3KnowledgeGraphStatus {
-  const empty = {
-    projectId: input.project?.projectId ?? null,
-    graphState: null,
-    revision: null,
-    indexedFileCount: null,
-    nodeCount: null,
-    edgeCount: null,
-    evidenceCount: null,
-    semanticQueueDepth: null,
-    progress: null,
-    retryAt: null,
-    errorMessage: null,
-    truncated: null,
-  } as const;
-  if (input.capability !== "supported") return { state: input.capability, ...empty };
-  if (input.project === null) return { state: "project-required", ...empty };
-  if (input.status === null) return { state: "unknown", ...empty };
-
-  const statusState: BetterT3PreparedStatusState =
-    input.status.state === "disabled"
-      ? "disabled"
-      : input.status.state === "error" || input.status.state === "rate-limited"
-        ? "degraded"
-        : "ready";
-  return {
-    state: statusState,
-    projectId: input.project.projectId,
-    graphState: input.status.state,
-    revision: input.status.revision,
-    indexedFileCount: input.status.indexedFileCount,
-    nodeCount: input.status.nodeCount,
-    edgeCount: input.status.edgeCount,
-    evidenceCount: input.status.evidenceCount,
-    semanticQueueDepth: input.status.semanticQueueDepth,
-    progress: input.status.progress ?? null,
-    retryAt: input.status.retryAt ?? null,
-    errorMessage: input.status.errorMessage ?? null,
-    truncated:
-      input.status.truncated.eligibleFiles ||
-      input.status.truncated.nodes ||
-      input.status.truncated.visibleNodes,
-  };
-}
-
 export const BETTER_T3_ANALYTICS_BUILD_STATUS = {
   state: "ready",
   outboundAnalytics: "removed",
@@ -348,7 +279,6 @@ export const BETTER_T3_ANALYTICS_BUILD_STATUS = {
 
 export interface BetterT3PreparedStatusModel {
   readonly "workspace.checkpoints": BetterT3CheckpointStatus;
-  readonly "knowledge.progress": BetterT3KnowledgeGraphStatus;
   readonly "integration.remoteReadiness": BetterT3RemoteReadinessStatus;
   readonly "integration.analyticsRemoval": typeof BETTER_T3_ANALYTICS_BUILD_STATUS;
   readonly "integration.lifecycleHealth": BetterT3LifecycleStatus;
@@ -372,18 +302,12 @@ export function prepareBetterT3StatusModel(input: {
     readonly loadedSkills: ReadonlyArray<SkillDescriptor> | null;
   } | null;
   readonly project: BetterT3StatusProject | null;
-  readonly knowledgeGraphStatus: KnowledgeGraphStatusV1 | null;
 }): BetterT3PreparedStatusModel {
   const capabilities = input.capabilities as CapabilityValues | null;
   return {
     "workspace.checkpoints": prepareCheckpointStatus({
       capability: resolveBetterT3CapabilitySupport(capabilities, "projectSettingsVersion", 1),
       project: input.project,
-    }),
-    "knowledge.progress": prepareKnowledgeGraphStatus({
-      capability: resolveBetterT3CapabilitySupport(capabilities, "knowledgeGraphVersion", 1),
-      project: input.project,
-      status: input.knowledgeGraphStatus,
     }),
     "integration.remoteReadiness": prepareRemoteReadinessStatus({
       connectionPhase: input.connectionPhase,

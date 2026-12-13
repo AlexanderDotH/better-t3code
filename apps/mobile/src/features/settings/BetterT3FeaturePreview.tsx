@@ -1,3 +1,4 @@
+import { useGT } from "gt-react-native";
 import {
   BETTER_T3_VISUAL_FEATURE_IDS,
   keyedPreviewCharacters,
@@ -190,6 +191,7 @@ function FeatureScene(props: {
   readonly value: unknown;
   readonly expanded: boolean;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { agent, chat } = props.model;
   const enabled = props.value === true;
@@ -384,11 +386,12 @@ function FeatureScene(props: {
           {enabled ? (
             <PreviewReveal delay={120} className="gap-2 rounded-lg bg-card p-3">
               <ExampleText message="mobile.prefs.gitChanges" />
-              <Text className="font-mono text-xs">src/session.ts +8 −2</Text>
+              {/* oxlint-disable-next-line t3code/no-untranslated-copy -- Sample file path and diff counts. */}
+              <Text className="font-mono text-xs">{"src/session.ts +8 −2"}</Text>
               <ExampleText message="mobile.prefs.gitChecks" muted />
             </PreviewReveal>
           ) : (
-            <Text className="text-xs">Commit · Pull · Push</Text>
+            <Text className="text-xs">{gt`Commit · Pull · Push`}</Text>
           )}
         </View>
       );
@@ -450,21 +453,6 @@ export function BetterT3FeaturePreview(props: {
       {props.group !== undefined &&
       ["sidebar-previews", "sidebar-sorting", "sidebar-cleanup"].includes(props.group) ? (
         <ThreadListSettingsPreview interactive />
-      ) : null}
-      {props.group === "project-indexing" ? (
-        <BetterT3PreviewFrame
-          label={translator.message("mobile.prefs.indexExplanation")}
-          animationKey={props.controls.map((control) => `${control.id}:${control.value}`).join(":")}
-        >
-          {() => (
-            <View className="gap-3">
-              <Text className="text-center text-xl">📁 → ⌕ → ✦</Text>
-              <PreviewReveal delay={180}>
-                <ExampleText message="mobile.prefs.indexExplanation" />
-              </PreviewReveal>
-            </View>
-          )}
-        </BetterT3PreviewFrame>
       ) : null}
     </>
   );

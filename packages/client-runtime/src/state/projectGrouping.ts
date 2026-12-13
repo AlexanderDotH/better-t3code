@@ -1,15 +1,23 @@
-import { scopedProjectKey, scopeProjectRef } from "../environment/scoped.ts";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "../environment/scoped.ts";
 import {
   repositoryGroupingDisplayNameOf,
   repositoryGroupingKeyOf,
   type EnvironmentId,
   type ScopedProjectRef,
+  type ScopedThreadRef,
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 
-import type { EnvironmentProject } from "./models.ts";
-import { normalizeProjectPathForComparison } from "./projects.ts";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
+import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
+import { mFallback, msg } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 
@@ -59,13 +67,64 @@ function deriveRepositoryRelativeProjectPath(
     return "";
   }
 
-  const separator = normalizedRootPath.includes("\\") ? "\\" : "/";
-  const rootPrefix = `${normalizedRootPath}${separator}`;
+  const separator = preferredPathSeparator(normalizedRootPath);
+  // A volume root such as `/` or `d:\` already ends with its separator.
+  const rootPrefix = normalizedRootPath.endsWith(separator)
+    ? normalizedRootPath
+    : `${normalizedRootPath}${separator}`;
   if (!normalizedProjectPath.startsWith(rootPrefix)) {
     return null;
   }
 
-  return normalizedProjectPath.slice(rootPrefix.length).replaceAll("\\", "/");
+  const relativePath = normalizedProjectPath.slice(rootPrefix.length);
+  return separator === "\\" ? relativePath.replaceAll("\\", "/") : relativePath;
+}
+
+/** The project's workspace root is its repository's git top-level, not a sub-folder. */
+export function isRepositoryRootProject(
+  project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
+): boolean {
+  return deriveRepositoryRelativeProjectPath(project) === "";
+}
+
+/** A group's default checkout for new threads: its repository root, else its first member. */
+export function selectGroupDefaultProject<
+  TProject extends Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
+>(projects: ReadonlyArray<TProject>): TProject | undefined {
+  return projects.find(isRepositoryRootProject) ?? projects[0];
+}
+
+/**
+ * The members a group's icon falls back to, in order, when its representative has no icon.
+ * A repository root often has none while a project nested in it does.
+ */
+export function groupIconFallbacks<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(members: ReadonlyArray<TProject>, representative: Pick<TProject, "environmentId" | "id">) {
+  return members.filter(
+    (member) =>
+      member.environmentId !== representative.environmentId || member.id !== representative.id,
+  );
+}
+
+/**
+ * The members whose icons a checkout's rows fall back to, in the order its group's own row tries
+ * them: the representative first, then the rest, never the checkout itself.
+ */
+export function memberIconFallbacks<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(
+  members: ReadonlyArray<TProject>,
+  representative: Pick<TProject, "environmentId" | "id">,
+  member: Pick<TProject, "environmentId" | "id">,
+) {
+  const others = groupIconFallbacks(members, member);
+  const first = others.find(
+    (candidate) =>
+      candidate.environmentId === representative.environmentId &&
+      candidate.id === representative.id,
+  );
+  return first ? [first, ...others.filter((candidate) => candidate !== first)] : others;
 }
 
 export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: string): string {
@@ -163,6 +222,23 @@ export function deriveLogicalProjectKeyFromSettings(
   });
 }
 
+/** The checkout a new thread in `project`'s group starts in on its environment: the group's root. */
+export function resolveGroupDefaultProject<TProject extends EnvironmentProject>(
+  project: TProject,
+  projects: ReadonlyArray<TProject>,
+  settings: ProjectGroupingSettings,
+): TProject {
+  const groupKey = deriveLogicalProjectKeyFromSettings(project, settings);
+  return (
+    projects.find(
+      (candidate) =>
+        candidate.environmentId === project.environmentId &&
+        isRepositoryRootProject(candidate) &&
+        deriveLogicalProjectKeyFromSettings(candidate, settings) === groupKey,
+    ) ?? project
+  );
+}
+
 export function resolveScratchProjectScopeKey(
   key: string | null,
   projects: ReadonlyArray<
@@ -198,10 +274,47 @@ export function resolveScratchProjectScopeKey(
     : key;
 }
 
+function isSubfolderOfRepositoryGroup(
+  groupKey: string,
+  member: Pick<EnvironmentProject, "repositoryIdentity" | "workspaceRoot">,
+): boolean {
+  return (
+    member.repositoryIdentity != null &&
+    groupKey === repositoryGroupingKeyOf(member.repositoryIdentity) &&
+    Boolean(deriveRepositoryRelativeProjectPath(member))
+  );
+}
+
+function singleGroupRenameTitle(
+  groupKey: string,
+  members: ReadonlyArray<
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+  >,
+): string | null {
+  // A rename reaches only the checkouts that exist at that moment; one added later, on any
+  // environment, still has its folder title. A renamed subfolder doesn't name the repository.
+  const renamedTitles = uniqueNonEmptyValues(
+    members
+      .filter(
+        (member) =>
+          member.hasCustomTitle === true && !isSubfolderOfRepositoryGroup(groupKey, member),
+      )
+      .map((member) => member.title),
+  );
+  return renamedTitles.length === 1 ? renamedTitles[0]! : null;
+}
+
 export function deriveProjectGroupLabel(input: {
+  readonly groupKey: string;
   readonly representative: Pick<EnvironmentProject, "title" | "repositoryIdentity">;
-  readonly members: ReadonlyArray<Pick<EnvironmentProject, "title" | "repositoryIdentity">>;
+  readonly members: ReadonlyArray<
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+  >;
 }): string {
+  const renamedTitle = singleGroupRenameTitle(input.groupKey, input.members);
+  if (renamedTitle !== null) {
+    return renamedTitle;
+  }
   const sharedTitles = uniqueNonEmptyValues(input.members.map((member) => member.title));
   const sharedDisplayNames = uniqueNonEmptyValues(
     input.members.map((member) =>
@@ -215,8 +328,8 @@ export function deriveProjectGroupLabel(input: {
   if (
     sharedTitles.length === 1 &&
     sharedTitle !== undefined &&
-    !sharedDisplayNames.includes(sharedTitle) &&
-    !sharedRepositoryNames.includes(sharedTitle)
+    (input.members.some((member) => member.hasCustomTitle === true) ||
+      (!sharedDisplayNames.includes(sharedTitle) && !sharedRepositoryNames.includes(sharedTitle)))
   ) {
     return sharedTitle;
   }
@@ -228,6 +341,19 @@ export function deriveProjectGroupLabel(input: {
     return sharedRepositoryNames[0]!;
   }
 
+  // A whole-repository group is named for the repository, not one member's folder:
+  // clones can disagree on its casing. A subfolder group keeps its own title.
+  const representativeIdentity = input.representative.repositoryIdentity;
+  if (
+    representativeIdentity &&
+    input.groupKey === repositoryGroupingKeyOf(representativeIdentity)
+  ) {
+    return (
+      repositoryGroupingDisplayNameOf(representativeIdentity) ??
+      representativeIdentity.name ??
+      input.representative.title
+    );
+  }
   return input.representative.title;
 }
 
@@ -255,42 +381,8 @@ export function pickableProjectGroups<
   return [...open.filter((group) => group.pinned), ...open.filter((group) => !group.pinned)];
 }
 
-/**
- * Splits projects by a device's hidden list. Lists drop hidden projects before grouping, so a
- * group with one hidden checkout shows the others.
- */
-export function partitionHiddenProjects<
-  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
->(
-  projects: ReadonlyArray<TProject>,
-  hiddenProjectKeys: ReadonlyArray<string>,
-): { readonly listed: ReadonlyArray<TProject>; readonly hidden: ReadonlyArray<TProject> } {
-  if (hiddenProjectKeys.length === 0) return { listed: projects, hidden: [] };
-  const hiddenKeys = new Set(hiddenProjectKeys);
-  const listed: TProject[] = [];
-  const hidden: TProject[] = [];
-  for (const project of projects) {
-    const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
-    (hiddenKeys.has(key) ? hidden : listed).push(project);
-  }
-  return { listed, hidden };
-}
-
-export function areProjectsHidden(
-  hiddenProjectKeys: ReadonlyArray<string>,
-  refs: ReadonlyArray<ScopedProjectRef>,
-): boolean {
-  return refs.length > 0 && refs.every((ref) => hiddenProjectKeys.includes(scopedProjectKey(ref)));
-}
-
-export function withProjectsHidden(
-  hiddenProjectKeys: ReadonlyArray<string>,
-  refs: ReadonlyArray<ScopedProjectRef>,
-  hidden: boolean,
-): string[] {
-  const keys = new Set(refs.map(scopedProjectKey));
-  const others = hiddenProjectKeys.filter((key) => !keys.has(key));
-  return hidden ? [...others, ...keys] : others;
+export function isPickableProjectMember(member: Pick<EnvironmentProject, "archivedAt">): boolean {
+  return member.archivedAt == null;
 }
 
 function projectFreshnessTime(project: EnvironmentProject): number {
@@ -333,14 +425,20 @@ function selectProjectIdentitySource<TProject extends EnvironmentProject>(
   return freshestIdentifiedProject ?? winner;
 }
 
-export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
-  readonly projects: ReadonlyArray<TProject>;
-  readonly settings: ProjectGroupingSettings;
-  readonly preferredEnvironmentId?: EnvironmentId | null;
-  readonly groupScratchProjects?: boolean;
-}): ReadonlyArray<ProjectGroup<TProject>> {
+interface ResolvedPhysicalProject<TProject extends EnvironmentProject> {
+  readonly physicalProjectKey: string;
+  readonly winner: TProject;
+  readonly identitySource: TProject;
+  readonly logicalKey: string;
+}
+
+function resolvePhysicalProjects<TProject extends EnvironmentProject>(
+  projects: ReadonlyArray<TProject>,
+  settings: ProjectGroupingSettings,
+  groupScratchProjects = false,
+): Map<string, ResolvedPhysicalProject<TProject>> {
   const projectsByPhysicalKey = new Map<string, TProject[]>();
-  for (const project of input.projects) {
+  for (const project of projects) {
     const physicalProjectKey = derivePhysicalProjectKey(project);
     const existing = projectsByPhysicalKey.get(physicalProjectKey);
     if (existing) {
@@ -350,24 +448,53 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
     }
   }
 
-  const logicalKeyByPhysicalKey = new Map<string, string>();
-  const groupedMembers = new Map<string, ProjectGroupMember<TProject>[]>();
+  const resolved = new Map<string, ResolvedPhysicalProject<TProject>>();
   for (const [physicalProjectKey, physicalProjects] of projectsByPhysicalKey) {
     const winner = physicalProjects.reduce((current, candidate) =>
       shouldReplacePhysicalProjectWinner(current, candidate) ? candidate : current,
     );
     const identitySource = selectProjectIdentitySource(physicalProjects, winner);
     const logicalKey = deriveLogicalProjectKey(identitySource, {
-      groupingMode: resolveProjectGroupingMode(winner, input.settings),
-      groupScratchProjects: input.groupScratchProjects ?? false,
+      groupingMode: resolveProjectGroupingMode(winner, settings),
+      groupScratchProjects,
     });
-    logicalKeyByPhysicalKey.set(physicalProjectKey, logicalKey);
-    const member = { physicalProjectKey, project: winner };
-    const existing = groupedMembers.get(logicalKey);
+    resolved.set(physicalProjectKey, { physicalProjectKey, winner, identitySource, logicalKey });
+  }
+  return resolved;
+}
+
+function memberWithResolvedIdentity<TProject extends EnvironmentProject>(
+  entry: ResolvedPhysicalProject<TProject>,
+): Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot"> {
+  return {
+    title: entry.winner.title,
+    hasCustomTitle: entry.winner.hasCustomTitle,
+    repositoryIdentity: entry.identitySource.repositoryIdentity,
+    workspaceRoot: entry.winner.workspaceRoot,
+  };
+}
+
+export function buildProjectGroups<TProject extends EnvironmentProject>(
+  input: {
+    readonly projects: ReadonlyArray<TProject>;
+    readonly settings: ProjectGroupingSettings;
+    readonly preferredEnvironmentId?: EnvironmentId | null;
+    readonly groupScratchProjects?: boolean;
+  },
+  resolve: M = mFallback,
+): ReadonlyArray<ProjectGroup<TProject>> {
+  const resolvedPhysicalProjects = resolvePhysicalProjects(
+    input.projects,
+    input.settings,
+    input.groupScratchProjects ?? false,
+  );
+  const groupedMembers = new Map<string, ResolvedPhysicalProject<TProject>[]>();
+  for (const entry of resolvedPhysicalProjects.values()) {
+    const existing = groupedMembers.get(entry.logicalKey);
     if (existing) {
-      existing.push(member);
+      existing.push(entry);
     } else {
-      groupedMembers.set(logicalKey, [member]);
+      groupedMembers.set(entry.logicalKey, [entry]);
     }
   }
 
@@ -376,7 +503,7 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
   for (const project of input.projects) {
     const physicalProjectKey = derivePhysicalProjectKey(project);
     const logicalKey =
-      logicalKeyByPhysicalKey.get(physicalProjectKey) ??
+      resolvedPhysicalProjects.get(physicalProjectKey)?.logicalKey ??
       deriveLogicalProjectKeyFromSettings(project, input.settings, {
         groupScratchProjects: input.groupScratchProjects ?? false,
       });
@@ -393,27 +520,39 @@ export function buildProjectGroups<TProject extends EnvironmentProject>(input: {
   }
 
   const preferredEnvironmentId = input.preferredEnvironmentId ?? null;
-  return Array.from(groupedMembers, ([key, members]) => {
+  return Array.from(groupedMembers, ([key, entries]) => {
+    const members: ProjectGroupMember<TProject>[] = entries.map(
+      ({ physicalProjectKey, winner }) => ({
+        physicalProjectKey,
+        project: winner,
+      }),
+    );
+    const projects = entries.map((entry) => entry.winner);
+    const pickableProjects = projects.filter(isPickableProjectMember);
+    const candidates = pickableProjects.length > 0 ? pickableProjects : projects;
     const representative =
       (preferredEnvironmentId
-        ? members.find((member) => member.project.environmentId === preferredEnvironmentId)?.project
-        : null) ?? members[0]!.project;
+        ? selectGroupDefaultProject(
+            candidates.filter((project) => project.environmentId === preferredEnvironmentId),
+          )
+        : undefined) ?? selectGroupDefaultProject(candidates)!;
     return {
       key,
       label:
         input.groupScratchProjects && representative.isScratch
-          ? "No project"
+          ? resolve(msg("No project"))
           : members.length > 1
             ? deriveProjectGroupLabel({
+                groupKey: key,
                 representative,
-                members: members.map((member) => member.project),
+                members: entries.map(memberWithResolvedIdentity),
               })
             : representative.title,
       representative,
       members,
       memberProjectRefs: projectRefsByLogicalKey.get(key) ?? [],
       pinned: members.some((member) => member.project.pinnedAt != null),
-      archived: members.every((member) => member.project.archivedAt != null),
+      archived: pickableProjects.length === 0,
     };
   });
 }
@@ -422,10 +561,14 @@ export function sortProjectsByGroupOrder<
   TProject extends { readonly id: string; readonly environmentId: string },
 >(
   projects: ReadonlyArray<TProject>,
-  groups: ReadonlyArray<{ readonly memberProjectRefs: ReadonlyArray<ScopedProjectRef> }>,
+  groups: ReadonlyArray<{
+    readonly memberProjectRefs: ReadonlyArray<ScopedProjectRef>;
+    readonly pinned: boolean;
+    readonly archived: boolean;
+  }>,
 ): TProject[] {
   const rankByProject = new Map<string, number>();
-  groups.forEach((group, rank) => {
+  pickableProjectGroups(groups).forEach((group, rank) => {
     for (const ref of group.memberProjectRefs) {
       const key = `${ref.environmentId}\0${ref.projectId}`;
       if (!rankByProject.has(key)) rankByProject.set(key, rank);
@@ -434,4 +577,120 @@ export function sortProjectsByGroupOrder<
   const rankOf = (project: TProject) =>
     rankByProject.get(`${project.environmentId}\0${project.id}`) ?? groups.length;
   return [...projects].sort((left, right) => rankOf(left) - rankOf(right));
+}
+
+export function resolveProjectDisplayTitle(
+  project: EnvironmentProject,
+  projects: ReadonlyArray<EnvironmentProject>,
+  settings: ProjectGroupingSettings,
+): string {
+  if (project.hasCustomTitle === true || project.isScratch || projects.length <= 1) {
+    return project.title;
+  }
+  const resolved = resolvePhysicalProjects(projects, settings);
+  const target = resolved.get(derivePhysicalProjectKey(project));
+  if (!target || isSubfolderOfRepositoryGroup(target.logicalKey, target.identitySource)) {
+    return project.title;
+  }
+  const groupMembers: Array<
+    Pick<EnvironmentProject, "title" | "hasCustomTitle" | "repositoryIdentity" | "workspaceRoot">
+  > = [];
+  for (const entry of resolved.values()) {
+    if (entry.logicalKey !== target.logicalKey) continue;
+    groupMembers.push(memberWithResolvedIdentity(entry));
+  }
+  if (groupMembers.length <= 1) {
+    return project.title;
+  }
+  return singleGroupRenameTitle(target.logicalKey, groupMembers) ?? project.title;
+}
+
+/**
+ * Splits projects by a device's hidden list. Lists drop hidden projects before grouping, so a
+ * group with one hidden checkout shows the others.
+ */
+export function partitionHiddenProjects<
+  TProject extends Pick<EnvironmentProject, "environmentId" | "id">,
+>(
+  projects: ReadonlyArray<TProject>,
+  hiddenProjectKeys: ReadonlyArray<string>,
+): { readonly listed: ReadonlyArray<TProject>; readonly hidden: ReadonlyArray<TProject> } {
+  if (hiddenProjectKeys.length === 0) return { listed: projects, hidden: [] };
+  const hiddenKeys = new Set(hiddenProjectKeys);
+  const listed: TProject[] = [];
+  const hidden: TProject[] = [];
+  for (const project of projects) {
+    const key = scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+    (hiddenKeys.has(key) ? hidden : listed).push(project);
+  }
+  return { listed, hidden };
+}
+
+export function areProjectsHidden(
+  hiddenProjectKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedProjectRef>,
+): boolean {
+  return refs.length > 0 && refs.every((ref) => hiddenProjectKeys.includes(scopedProjectKey(ref)));
+}
+
+export function withProjectsHidden(
+  hiddenProjectKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedProjectRef>,
+  hidden: boolean,
+): string[] {
+  const keys = new Set(refs.map(scopedProjectKey));
+  const others = hiddenProjectKeys.filter((key) => !keys.has(key));
+  return hidden ? [...others, ...keys] : others;
+}
+
+/** Keeps the setting bounded when hidden threads are deleted from another device. */
+export const HIDDEN_THREAD_KEY_LIMIT = 500;
+
+type HideableThread = Pick<
+  EnvironmentThreadShell,
+  "environmentId" | "id" | "hasPendingApprovals" | "hasPendingUserInput" | "pendingSubagentRequest"
+>;
+
+function threadAwaitsUser(thread: HideableThread): boolean {
+  return (
+    thread.hasPendingApprovals ||
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest != null
+  );
+}
+
+/**
+ * Splits threads by a device's hidden list. A hidden thread that waits for the user's answer or
+ * approval stays listed until it no longer waits, so a question is never out of sight.
+ */
+export function partitionHiddenThreads<TThread extends HideableThread>(
+  threads: ReadonlyArray<TThread>,
+  hiddenThreadKeys: ReadonlyArray<string>,
+): { readonly listed: ReadonlyArray<TThread>; readonly hidden: ReadonlyArray<TThread> } {
+  if (hiddenThreadKeys.length === 0) return { listed: threads, hidden: [] };
+  const hiddenKeys = new Set(hiddenThreadKeys);
+  const listed: TThread[] = [];
+  const hidden: TThread[] = [];
+  for (const thread of threads) {
+    const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
+    (hiddenKeys.has(key) && !threadAwaitsUser(thread) ? hidden : listed).push(thread);
+  }
+  return { listed, hidden };
+}
+
+export function areThreadsHidden(
+  hiddenThreadKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedThreadRef>,
+): boolean {
+  return refs.length > 0 && refs.every((ref) => hiddenThreadKeys.includes(scopedThreadKey(ref)));
+}
+
+export function withThreadsHidden(
+  hiddenThreadKeys: ReadonlyArray<string>,
+  refs: ReadonlyArray<ScopedThreadRef>,
+  hidden: boolean,
+): string[] {
+  const keys = new Set(refs.map(scopedThreadKey));
+  const others = hiddenThreadKeys.filter((key) => !keys.has(key));
+  return hidden ? [...others, ...keys].slice(-HIDDEN_THREAD_KEY_LIMIT) : others;
 }

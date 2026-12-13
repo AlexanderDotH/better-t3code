@@ -3,6 +3,7 @@ import type {
   McpServerDefinition,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProjectId,
   RuntimeSessionId,
   ServerProvider,
   ThreadId,
@@ -19,12 +20,17 @@ import type { GitCompactStatus } from "./GitCompactCard";
 export interface GitWorkspaceDeckControllerProps {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
+  readonly threadCheckoutCwd?: string | null;
+  readonly projectId?: ProjectId | null;
+  readonly isServerThread?: boolean;
   readonly threadId: ThreadId | null;
   readonly turnId: TurnId | null;
   readonly runId?: RunId | null;
   readonly workbenchSupported: boolean;
   readonly legacyStatus: VcsStatusResult | null;
   readonly legacyStatusPending: boolean;
+  /** What this session last saw for the checkout, used while its status is still loading. */
+  readonly rememberedIsRepository?: boolean | undefined;
   readonly actionRequired: boolean;
   readonly activeTurn: boolean;
   readonly isRecording: boolean;
@@ -39,6 +45,7 @@ export interface GitWorkspaceDeckControllerProps {
   readonly mcpRuntimeSessionId: RuntimeSessionId | null;
   readonly mcpWorkspaceSupported: boolean;
   readonly renderChat: (controls: GitWorkspaceDeckChatControls) => ReactNode;
+  readonly draftContextStrip?: ReactNode;
   readonly renderGitPeek: (controls: GitWorkspaceDeckGitPeekControls) => ReactNode;
   readonly drawerAvailableHeight?: number;
   readonly onOpenFile: (relativePath: string) => void;

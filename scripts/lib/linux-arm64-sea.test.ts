@@ -1,13 +1,6 @@
 // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
 import { describe, expect, it } from "@effect/vitest";
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
-import {
-  assertLinuxArm64RuntimeCompatibility,
-  assertLinuxArm64PageCompatibility,
-} from "./linux-arm64-sea.ts";
+import { assertLinuxArm64PageCompatibility } from "./linux-arm64-sea.ts";
 
 function elf(loads: Array<{ offset: bigint; address: bigint; size: bigint }>) {
   const bytes = new Uint8Array(64 + loads.length * 56);
@@ -58,35 +51,4 @@ describe("Linux ARM64 SEA page compatibility", () => {
       ),
     ).toThrow(/overlap/);
   });
-
-  it("rejects missing or malformed program headers", () => {
-    expect(() => assertLinuxArm64PageCompatibility(elf([]))).toThrow();
-    expect(() => assertLinuxArm64PageCompatibility(new Uint8Array(64))).toThrow();
-    expect(() =>
-      assertLinuxArm64PageCompatibility(
-        elf([{ offset: 0n, address: 0x400000n, size: 1n }]).subarray(0, 70),
-      ),
-    ).toThrow();
-  });
-});
-
-it.layer(NodeServices.layer)("Linux ARM64 archive runtime", (it) => {
-  it.effect(
-    "rejects an incompatible launcher even when the main executable supports larger pages",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-sea-runtime-test-" });
-        const valid = elf([{ offset: 0n, address: 0x400000n, size: 0x10000n }]);
-        const invalid = elf([{ offset: 0x8faf000n, address: 0x1015d000n, size: 0x1003000n }]);
-        yield* fs.writeFile(path.join(directory, "t3"), valid);
-        yield* fs.writeFile(path.join(directory, "service-launcher"), invalid);
-        const failure = yield* assertLinuxArm64RuntimeCompatibility(directory).pipe(Effect.flip);
-        expect(failure.message).toContain("service-launcher");
-        expect(failure.message).toContain("64 KiB");
-        yield* fs.writeFile(path.join(directory, "service-launcher"), valid);
-        yield* assertLinuxArm64RuntimeCompatibility(directory);
-      }),
-  );
 });

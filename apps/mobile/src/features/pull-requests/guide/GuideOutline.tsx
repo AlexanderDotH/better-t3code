@@ -1,6 +1,7 @@
 import { Button } from "../../../components/ui/Button";
 import type { PullRequestReviewGuide } from "@t3tools/contracts";
 import { stopFilePaths } from "@t3tools/client-runtime/review-guide-tour";
+import { useGT, plural, part } from "gt-react-native";
 import { Pressable, View } from "react-native";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
@@ -22,6 +23,7 @@ export function GuideOutline({
   readonly onRewrite?: () => void;
   readonly progress: GuideProgress;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const files = new Set(guide.stops.flatMap(stopFilePaths));
@@ -35,28 +37,36 @@ export function GuideOutline({
       </Text>
       <View className="mb-5 flex-row items-center justify-between">
         <View className="flex-row items-baseline gap-2">
-          <Text className="text-base font-t3-semibold">{guide.stops.length} stops</Text>
+          <Text className="text-base font-t3-semibold">
+            {gt`${plural(
+              { count: guide.stops.length },
+              {
+                one: part`${{ count: guide.stops.length }} stop`,
+                other: part`${{ count: guide.stops.length }} stops`,
+              },
+            )}`}
+          </Text>
           <Text className="text-sm text-foreground-muted">
-            through {files.size} {files.size === 1 ? "file" : "files"}
+            {gt`${plural(
+              { count: files.size },
+              {
+                one: part`through ${{ count: files.size }} file`,
+                other: part`through ${{ count: files.size }} files`,
+              },
+            )}`}
           </Text>
         </View>
         <Menu
-          title={translator.message("mobile.ui.guideOptions")}
+          title={gt`Guide options`}
           actions={[
             {
               id: "word-wrap",
-              title: translator.message("settings.application.title.wordWrap"),
+              title: gt`Word wrap`,
               image: "text.alignleft",
               state: appearance.codeWordBreak ? "on" : "off",
             },
             ...(onRewrite
-              ? [
-                  {
-                    id: "rewrite",
-                    title: translator.message("mobile.ui.rewriteGuide"),
-                    image: "arrow.clockwise",
-                  },
-                ]
+              ? [{ id: "rewrite", title: gt`Rewrite guide`, image: "arrow.clockwise" }]
               : []),
           ]}
           onPressAction={({ nativeEvent }) =>
@@ -67,7 +77,7 @@ export function GuideOutline({
         >
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={translator.message("mobile.ui.guideOptions")}
+            accessibilityLabel={gt`Guide options`}
             className="h-11 w-11 items-center justify-center rounded-full active:bg-grouped-card"
           >
             <SymbolView name="ellipsis" size={20} tintColorClassName="accent-icon-muted" />
@@ -87,7 +97,7 @@ export function GuideOutline({
           <Pressable
             key={`${guide.headSha}:${JSON.stringify(stop)}`}
             accessibilityRole="button"
-            accessibilityLabel={`Stop ${position + 1}: ${stop.title}${progress.readStops.has(position) ? ` · ${translator.message("mobile.pulls.guide.read")}` : ""}`}
+            accessibilityLabel={gt`Stop ${{ position: position + 1 }}: ${{ title: stop.title }}`}
             onPress={() => onOpen(position)}
             className="flex-row gap-4 active:opacity-60"
           >
@@ -110,7 +120,7 @@ export function GuideOutline({
                   <SymbolView name="eye" size={14} tintColorClassName="accent-warning-foreground" />
                 ) : null}
                 <Text className="shrink text-xs text-foreground-muted" numberOfLines={1}>
-                  {filename ?? translator.message("settings.theme.editor.group.context")}
+                  {filename ?? gt({ context: "guide stop with no file" })`Context`}
                   {paths.length > 1 ? ` +${paths.length - 1}` : ""}
                 </Text>
               </View>
@@ -123,16 +133,7 @@ export function GuideOutline({
       })}
       {guide.stops.length ? (
         <View className="self-end">
-          <Button
-            label={translator.message(
-              progress.position > 0 || progress.readStops.size
-                ? "mobile.pulls.guide.resume"
-                : "mobile.ui.startTour",
-            )}
-            tone="text"
-            onPress={() => onOpen(progress.position)}
-            icon="arrow.right"
-          />
+          <Button label={gt`Start tour`} tone="text" onPress={() => onOpen(0)} icon="arrow.right" />
         </View>
       ) : null}
     </View>

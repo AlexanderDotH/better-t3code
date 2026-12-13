@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText } from "../../components/ui/AppText";
-import type { ThreadFeedActivity } from "../../lib/threadActivity";
+import type { ThreadFeedActivity } from "@t3tools/client-runtime/work-log/thread-feed";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { ThreadDisclosureChevron } from "./thread-work-log";
 

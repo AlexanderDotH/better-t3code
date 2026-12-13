@@ -4,7 +4,11 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { PreviewTabId } from "./preview.ts";
-import { OnePasswordItemSummary, OnePasswordVaultFailureReason } from "./vault.ts";
+import {
+  OnePasswordItemField,
+  OnePasswordItemSummary,
+  OnePasswordVaultFailureReason,
+} from "./vault.ts";
 
 export const VaultMcpSearchInput = Schema.Struct({
   query: Schema.optional(
@@ -32,18 +36,28 @@ export const VaultMcpSearchResult = Schema.Struct({
 });
 export type VaultMcpSearchResult = typeof VaultMcpSearchResult.Type;
 
-export const VaultMcpUseInput = Schema.Struct({
-  action: Schema.Literals(["file", "fill", "otp"]).annotate({
-    description:
-      "file: write the value to a private file and return its path for your shell commands. fill: type it into a password field in the preview browser. otp: return the current one-time code.",
-  }),
+export const VaultMcpUseItem = Schema.Struct({
   itemId: TrimmedNonEmptyString.annotate({ description: "Item id from t3_vault_search." }),
   fieldId: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description:
-        "Field id from t3_vault_search. Default: the password for file and fill, the one-time password for otp.",
+        "Field id from prepare or t3_vault_search, which lists an item's fields once it was prepared or used. Default: the password for file and fill, the one-time password for otp. prepare ignores it.",
     }),
   ),
+});
+export type VaultMcpUseItem = typeof VaultMcpUseItem.Type;
+
+export const VaultMcpUseInput = Schema.Struct({
+  action: Schema.Literals(["prepare", "file", "fill", "otp"]).annotate({
+    description:
+      "prepare: read the items from 1Password now, before the work starts, and return their field ids, no values. file: write each value to a private file and return its path for your shell commands. fill: type it into a password field in the preview browser. otp: return the current one-time code.",
+  }),
+  items: Schema.Array(VaultMcpUseItem)
+    .check(Schema.isMinLength(1), Schema.isMaxLength(10))
+    .annotate({
+      description:
+        "The values to use, one per entry, and only those the task needs. fill takes one.",
+    }),
   locator: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description: "fill only: the password field's locator from preview_snapshot.",
@@ -55,9 +69,16 @@ export const VaultMcpUseInput = Schema.Struct({
 });
 export type VaultMcpUseInput = typeof VaultMcpUseInput.Type;
 
-export const VaultMcpUseResult = Schema.Union([
+export const VaultMcpUseValue = Schema.Union([
+  Schema.Struct({
+    action: Schema.Literal("prepare"),
+    itemId: Schema.String,
+    itemTitle: Schema.String,
+    fields: Schema.Array(OnePasswordItemField),
+  }),
   Schema.Struct({
     action: Schema.Literal("file"),
+    itemId: Schema.String,
     file: Schema.String.annotate({
       description: 'Holds the value. Read it inside your command, e.g. PASS="$(cat <file>)".',
     }),
@@ -67,16 +88,23 @@ export const VaultMcpUseResult = Schema.Union([
   }),
   Schema.Struct({
     action: Schema.Literal("fill"),
+    itemId: Schema.String,
     itemTitle: Schema.String,
     fieldLabel: Schema.String,
   }),
   Schema.Struct({
     action: Schema.Literal("otp"),
+    itemId: Schema.String,
     code: Schema.String,
     expiresInSeconds: NonNegativeInt,
     itemTitle: Schema.String,
   }),
 ]);
+export type VaultMcpUseValue = typeof VaultMcpUseValue.Type;
+
+export const VaultMcpUseResult = Schema.Struct({
+  results: Schema.Array(VaultMcpUseValue).annotate({ description: "One per item, in order." }),
+});
 export type VaultMcpUseResult = typeof VaultMcpUseResult.Type;
 
 export const VaultMcpPasswordRecipe = Schema.Struct({

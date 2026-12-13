@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react-native";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useEnvironmentScope } from "../../state/session";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
@@ -78,6 +79,7 @@ export function ProposedPlanCard(props: {
   readonly onActionComplete?: () => void;
   readonly renderMarkdown: (text: string) => ReactNode;
 }) {
+  const m = useMessages();
   const translator = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const openLinkedThread = useOpenLinkedThread();
@@ -351,7 +353,7 @@ export function ProposedPlanCard(props: {
       </View>
       {props.renderMarkdown(
         collapsible && !expanded
-          ? buildCollapsedProposedPlanPreviewMarkdown(props.markdown)
+          ? buildCollapsedProposedPlanPreviewMarkdown(props.markdown, undefined, m)
           : stripDisplayedPlanMarkdown(props.markdown),
       )}
       {collapsible ? (

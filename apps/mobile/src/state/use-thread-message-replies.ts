@@ -21,6 +21,8 @@ import {
 } from "@t3tools/client-runtime/messageReplies";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
+import * as Effect from "effect/Effect";
+import { uploadComposerAttachmentShared } from "./composer-attachment-uploads";
 import { appendVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import { prepareTurnAttachments } from "../lib/attachmentUpload";
 import { makeQueuedMessageMetadata } from "../lib/commandMetadata";
@@ -109,18 +111,24 @@ export function useThreadMessageReplies(input: {
     inFlight.current.add(threadKey);
     setSendingKeys(new Set(inFlight.current));
     const completed = await settlePromise(async () => {
-      const prepared = await prepareTurnAttachments({
-        environmentId: thread.environmentId,
-        attachments: draft.attachments,
-        supportsImageUploads:
-          input.serverConfig?.environment.capabilities.attachmentUploads === true,
-        persistUploadedReferences: async (attachments) => {
-          if (getComposerDraftSnapshot(threadKey).messageReply !== reply) return "abandon";
-          for (const attachment of attachments)
-            setComposerDraftAttachmentUpload(threadKey, attachment);
-          return "persisted";
-        },
-      });
+      const prepared = await Effect.runPromise(
+        prepareTurnAttachments({
+          environmentId: thread.environmentId,
+          attachments: draft.attachments,
+          supportsImageUploads:
+            input.serverConfig?.environment.capabilities.attachmentUploads === true,
+          uploadAttachment: (attachment) =>
+            uploadComposerAttachmentShared(thread.environmentId, attachment),
+          persistUploadedReferences: (attachments) =>
+            Effect.sync(() => {
+              if (getComposerDraftSnapshot(threadKey).messageReply !== reply)
+                return "abandon" as const;
+              for (const attachment of attachments)
+                setComposerDraftAttachmentUpload(threadKey, attachment);
+              return "persisted" as const;
+            }),
+        }),
+      );
       if (prepared.status !== "ready" || getComposerDraftSnapshot(threadKey).messageReply !== reply)
         return null;
       const sourceRef = {

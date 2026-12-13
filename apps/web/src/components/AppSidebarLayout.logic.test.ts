@@ -6,7 +6,7 @@ describe("app sidebar placement", () => {
   it("keeps the default sidebar and its floating control on the left", () => {
     expect(resolveAppSidebarPlacement("left")).toEqual({
       borderClassName: "border-r",
-      controlClassName: "left-[var(--workspace-controls-left)] ml-px",
+      controlClassName: "left-[var(--workspace-controls-left)]",
       providerDirectionClassName: "flex-row",
     });
   });
@@ -14,7 +14,7 @@ describe("app sidebar placement", () => {
   it("mirrors layout, border, and floating control when the sidebar is on the right", () => {
     expect(resolveAppSidebarPlacement("right")).toEqual({
       borderClassName: "border-l",
-      controlClassName: "right-[var(--workspace-controls-right)] mr-px",
+      controlClassName: "right-[var(--workspace-controls-right)]",
       providerDirectionClassName: "flex-row-reverse",
     });
   });

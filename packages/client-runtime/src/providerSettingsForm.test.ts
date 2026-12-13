@@ -65,7 +65,7 @@ const Settings = makeProviderSettingsSchema(
           min: 0,
           max: 10_000,
           step: 0.1,
-          visibleWhen: { field: "routingMode", equals: "sort" },
+          visibleWhen: { field: "routingMode", values: ["sort", "provider-order"] },
         },
       }),
     ),
@@ -120,7 +120,13 @@ describe("provider settings form derivation", () => {
       deriveProviderSettingsFields(definition, {
         value: { routingMode: "provider-order" },
       }).map((field) => field.key),
-    ).toEqual(["defaultModel", "routingMode", "providerOrder", "contextCompression"]);
+    ).toEqual([
+      "defaultModel",
+      "routingMode",
+      "providerOrder",
+      "preferredMinThroughput",
+      "contextCompression",
+    ]);
   });
 
   it("maps static options and numeric constraints without UI dependencies", () => {

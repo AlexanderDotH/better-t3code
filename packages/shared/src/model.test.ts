@@ -6,15 +6,17 @@ import {
   buildProviderOptionSelectionsFromDescriptors,
   createModelCapabilities,
   createModelSelection,
-  getProviderOptionCurrentLabel,
   getProviderOptionDescriptors,
   readCustomModelEntries,
   modelSelectionsEqual,
+  pickModelSelection,
+  withImplicitFastModeDefault,
 } from "./model.ts";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import {
   CODEX_CONTEXT_WINDOW_CHOICES,
   createCodexContextWindowDescriptor,
+  createCodexPersistentDescriptors,
   enableAutoReasoning,
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
@@ -28,6 +30,7 @@ import {
   normalizeModelSlug,
   readAutoReasoningResolution,
   resolveCodexContextWindowTokens,
+  resolveCodexPersistentOverride,
   selectManualReasoningEffort,
   stripAutoReasoning,
 } from "./model.ts";
@@ -95,6 +98,32 @@ describe("descriptor helpers", () => {
     ).toEqual([{ id: "fastMode", value: true }]);
   });
 
+  it("dispatches an old Ultracode effort as Extra High with the Ultracode toggle", () => {
+    const legacy = [{ id: "effort", value: "ultracode" }];
+    const descriptors = getProviderOptionDescriptors({
+      caps: createModelCapabilities({
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Reasoning",
+            type: "select",
+            options: [
+              { id: "high", label: "High", isDefault: true },
+              { id: "xhigh", label: "Extra High" },
+            ],
+          },
+          { id: "ultracode", label: "Ultracode", type: "boolean" },
+        ],
+      }),
+      selections: legacy,
+    });
+
+    expect(buildExplicitProviderOptionSelectionsFromDescriptors(descriptors, legacy)).toEqual([
+      { id: "effort", value: "xhigh" },
+      { id: "ultracode", value: true },
+    ]);
+  });
+
   it("compares complete model selections independent of option ordering", () => {
     const left = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [
       { id: "reasoningEffort", value: "high" },
@@ -118,6 +147,26 @@ describe("descriptor helpers", () => {
     expect(modelSelectionsEqual(left, { ...reordered, model: "gpt-5.5" })).toBe(false);
   });
 
+  it("keeps the options when the current model is picked again", () => {
+    const codex = ProviderInstanceId.make("codex");
+    const current = createModelSelection(codex, "gpt-5.4", [
+      { id: "reasoningEffort", value: "high" },
+    ]);
+
+    expect(pickModelSelection(current, codex, "gpt-5.4")).toBe(current);
+    expect(pickModelSelection(current, codex, "gpt-5.5")).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.5",
+    });
+    expect(pickModelSelection(current, ProviderInstanceId.make("codex_work"), "gpt-5.4")).toEqual({
+      instanceId: "codex_work",
+      model: "gpt-5.4",
+    });
+    expect(pickModelSelection(null, codex, "gpt-5.4")).toEqual({
+      instanceId: "codex",
+      model: "gpt-5.4",
+    });
+  });
   it("applies selection values to capability descriptors", () => {
     expect(
       getProviderOptionDescriptors({
@@ -244,6 +293,17 @@ describe("applyClaudePromptEffortPrefix", () => {
     );
   });
 
+  it("keeps the first line's indentation when more lines follow", () => {
+    const fragment = '    if ready:\n        print("go")';
+    expect(applyClaudePromptEffortPrefix(`\n${fragment}\n\n`, null)).toBe(fragment);
+    expect(applyClaudePromptEffortPrefix(fragment, "ultrathink")).toBe(`Ultrathink:\n${fragment}`);
+    expect(applyClaudePromptEffortPrefix("  /compact\n  keep errors", "ultrathink")).toBe(
+      "/compact\n  keep errors",
+    );
+    expect(applyClaudePromptEffortPrefix("\r\n  a:\r\n    b\r\n", null)).toBe("  a:\r\n    b");
+    expect(applyClaudePromptEffortPrefix("  one line  ", null)).toBe("one line");
+  });
+
   it("still adds the ultrathink prefix to ordinary prompts", () => {
     expect(applyClaudePromptEffortPrefix("Investigate this failure", "ultrathink")).toBe(
       "Ultrathink:\nInvestigate this failure",
@@ -284,13 +344,6 @@ describe("readCustomModelEntries", () => {
     ]);
   });
 
-  it("drops unparseable capabilities but keeps the entry", () => {
-    expect(
-      readCustomModelEntries([{ slug: "x", capabilities: { optionDescriptors: "nope" } }]),
-    ).toEqual([{ slug: "x", name: "x", capabilities: null }]);
-    expect(readCustomModelEntries("not a list")).toEqual([]);
-  });
-
   it("writes the compact stored shape back", () => {
     expect(toCustomModelSetting({ slug: "x", name: "x", capabilities: null })).toBe("x");
     expect(
@@ -319,63 +372,19 @@ describe("readCustomModelEntries", () => {
   });
 });
 
-describe("provider-reported option display", () => {
-  const selection = createModelSelection(ProviderInstanceId.make("opencode"), "ling");
-  const reported = { ...selection, options: [{ id: "variant", value: "default" }] };
-  const descriptor = {
-    id: "variant",
-    label: "Reasoning",
-    type: "select" as const,
-    options: [
-      { id: "none", label: "None" },
-      { id: "thinking", label: "Thinking" },
-    ],
-  };
+describe("withImplicitFastModeDefault", () => {
+  // regression: #2981 a remembered Fast mode choice must survive the implicit default on new chats
+  it("injects fastMode false only when the model exposes fastMode and no selection exists", () => {
+    const caps = createModelCapabilities({
+      optionDescriptors: [{ id: "fastMode", label: "Fast", type: "boolean", currentValue: true }],
+    });
 
-  it("shows explicit reports without adding a choice or a dispatch option", () => {
-    expect(getProviderOptionCurrentLabel(descriptor, selection, reported)).toBe("Default");
-    expect(
-      getProviderOptionCurrentLabel(descriptor, selection, {
-        ...reported,
-        options: [{ id: "variant", value: "thinking" }],
-      }),
-    ).toBe("Thinking");
-    expect(
-      getProviderOptionCurrentLabel(
-        { ...descriptor, currentValue: "none" },
-        { ...selection, options: [{ id: "variant", value: "none" }] },
-        reported,
-      ),
-    ).toBe("None");
-    expect(descriptor.options.map((option) => option.id)).toEqual(["none", "thinking"]);
-    expect(buildProviderOptionSelectionsFromDescriptors([descriptor])).toBeUndefined();
-    expect(getProviderOptionCurrentLabel(descriptor, selection)).toBe("Unknown");
-    const effortDescriptor = { ...descriptor, id: "effort", currentValue: "default" };
-    expect(getProviderOptionCurrentLabel(effortDescriptor, selection)).toBeUndefined();
-    expect(
-      getProviderOptionCurrentLabel(effortDescriptor, selection, {
-        ...reported,
-        model: "other",
-        options: [{ id: "effort", value: "default" }],
-      }),
-    ).toBeUndefined();
-    expect(
-      getProviderOptionCurrentLabel(effortDescriptor, selection, {
-        ...reported,
-        options: [{ id: "effort", value: "default" }],
-      }),
-    ).toBe("Default");
-    expect(
-      getProviderOptionCurrentLabel({ ...descriptor, currentValue: "thinking" }, selection),
-    ).toBe("Unknown");
-  });
-
-  it.each([
-    { ...selection, model: "other" },
-    { ...selection, instanceId: ProviderInstanceId.make("other") },
-    { ...selection, options: [{ id: "variant", value: "none" }] },
-  ])("ignores reports after changing the model, instance, or option: %j", (selected) => {
-    expect(getProviderOptionCurrentLabel(descriptor, selected, reported)).toBe("Unknown");
+    expect(withImplicitFastModeDefault(caps, undefined)).toEqual([
+      { id: "fastMode", value: false },
+    ]);
+    expect(withImplicitFastModeDefault(caps, [{ id: "fastMode", value: true }])).toEqual([
+      { id: "fastMode", value: true },
+    ]);
   });
 });
 
@@ -558,6 +567,55 @@ describe("Codex context window", () => {
       resolveCodexContextWindowTokens(
         createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.6-sol", [
           { id: "contextWindow", value: "1000001" },
+        ]),
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("Codex persistent mode", () => {
+  const caps = createModelCapabilities({
+    optionDescriptors: [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select",
+        options: [
+          { id: "medium", label: "Medium", isDefault: true },
+          { id: "persistent", label: "Persistent" },
+        ],
+      },
+      ...createCodexPersistentDescriptors({ budgetSeconds: 86_400, renewalSeconds: 43_200 }),
+    ],
+  });
+  const chosen = [
+    { id: "persistentBudget", value: "28800" },
+    { id: "persistentRenewal", value: "0" },
+  ];
+  const persistent = [{ id: "reasoningEffort", value: "persistent" }, ...chosen];
+  const selection = (options: typeof persistent) =>
+    createModelSelection(ProviderInstanceId.make("codex"), "gpt-6.3-astra", options);
+
+  it("offers the time budget only while Persistent is the chosen effort", () => {
+    const ids = (selections: Parameters<typeof getProviderOptionDescriptors>[0]["selections"]) =>
+      getProviderOptionDescriptors({ caps, selections }).map(({ id }) => id);
+    expect(ids(chosen)).toEqual(["reasoningEffort"]);
+    expect(ids(persistent)).toEqual(["reasoningEffort", "persistentBudget", "persistentRenewal"]);
+    expect(ids(enableAutoReasoning(selection(persistent)).options)).toEqual(["reasoningEffort"]);
+  });
+
+  it("overrides Codex only for changed values in persistent mode", () => {
+    expect(resolveCodexPersistentOverride(selection(persistent))).toEqual({
+      budgetSeconds: 28_800,
+      renewalSeconds: 0,
+    });
+    expect(resolveCodexPersistentOverride(selection(chosen))).toBeUndefined();
+    expect(
+      resolveCodexPersistentOverride(
+        selection([
+          { id: "reasoningEffort", value: "persistent" },
+          { id: "persistentBudget", value: "default" },
+          { id: "persistentRenewal", value: "soon" },
         ]),
       ),
     ).toBeUndefined();

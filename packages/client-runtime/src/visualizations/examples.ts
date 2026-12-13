@@ -29,6 +29,7 @@ const sampleRows = [
 const sampleMetadata = {
   t3: {
     purpose: "analysis",
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- sample chart spec used only by the visualization tests
     summary: "Illustrative revenue in thousands of EUR, January–March 2026.",
     sources: ["Embedded fictional training dataset"],
     asOf: "2026-03-31",
@@ -42,6 +43,7 @@ const lite = (family: string, spec: Record<string, unknown>) =>
     "vega-lite",
     family,
     JSON.stringify({
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- sample chart spec used only by the visualization tests
       title: "Example revenue compared with target (EUR thousands)",
       width: 320,
       height: 180,
@@ -64,7 +66,9 @@ const vega = (family: string, spec: Record<string, unknown>) =>
   );
 
 const timeEncoding = {
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- sample chart spec used only by the visualization tests
   x: { field: "month", type: "temporal", title: "Month (2026)" },
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- sample chart spec used only by the visualization tests
   y: { field: "revenue", type: "quantitative", title: "Revenue (EUR thousands)" },
 };
 

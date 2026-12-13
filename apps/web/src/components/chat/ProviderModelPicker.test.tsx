@@ -1,3 +1,4 @@
+import { initializeGTSPA } from "gt-react/testing";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
   ProviderDriverKind,
@@ -93,6 +94,29 @@ describe("ProviderModelPicker", () => {
 
     expect(markup).toContain("removed-model");
     expect(markup).not.toContain("Fallback model");
+  });
+
+  it("shows the selected auxiliary model rather than implying a provider model was selected", () => {
+    const entry = providerEntry("codex", "codex");
+    const markup = renderToStaticMarkup(
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={entry.instanceId}
+        model="native-model"
+        lockedProvider={null}
+        instanceEntries={[entry]}
+        modelOptionsByInstance={
+          new Map([[entry.instanceId, [{ slug: "native-model", name: "Native model" }]]])
+        }
+        auxiliaryModels={[{ id: "gateway-model", name: "Gateway model" }]}
+        selectedAuxiliaryModel="gateway-model"
+        onInstanceModelChange={() => {}}
+        onAuxiliaryModelChange={() => {}}
+      />,
+    );
+    expect(markup).toContain('aria-label="Gateway model"');
+    expect(markup).not.toContain("Native model");
+    expect(markup).toContain("lucide-mic");
   });
 
   it("shows a neutral aggregate value without a representative model or availability badge", () => {
@@ -218,3 +242,5 @@ describe("ProviderModelPicker", () => {
     expect(markup).toContain(">CP</span>");
   });
 });
+
+await initializeGTSPA({ defaultLocale: "en" });

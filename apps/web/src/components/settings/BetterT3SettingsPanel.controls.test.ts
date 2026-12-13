@@ -5,7 +5,6 @@ import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
   buildAutoReasoningModelSelectionPatch,
   buildBetterT3ScalarControlPatch,
-  buildProjectIndexingDecisionModelSelectionPatch,
   resolveBetterT3ModelSelection,
   supportsAutoReasoningEvaluationProvider,
 } from "./BetterT3SettingsPanel.controls";
@@ -145,16 +144,6 @@ describe("Auto Reasoning evaluation model settings", () => {
     expect(buildAutoReasoningModelSelectionPatch(null)).toEqual({
       autoReasoningModelSelection: null,
     });
-    expect(buildProjectIndexingDecisionModelSelectionPatch(selected)).toEqual({
-      projectIndexingDecisionModelSelection: {
-        instanceId: codexId,
-        model: "gpt-5.6-luna",
-        options: [{ id: "reasoningEffort", value: "low" }],
-      },
-    });
-    expect(buildProjectIndexingDecisionModelSelectionPatch(null)).toEqual({
-      projectIndexingDecisionModelSelection: null,
-    });
   });
 });
 
@@ -165,9 +154,6 @@ describe("buildBetterT3ScalarControlPatch", () => {
         contextWindowSelector: value,
       });
     }
-    expect(buildBetterT3ScalarControlPatch({ id: "agent.cavemanMode", value: "full" })).toEqual({
-      agentEnhancement: { cavemanMode: "full" },
-    });
     expect(
       buildBetterT3ScalarControlPatch({ id: "chat.sorting.projects", value: "manual" }),
     ).toEqual({ sidebarProjectSortOrder: "manual" });

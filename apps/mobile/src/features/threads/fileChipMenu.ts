@@ -4,6 +4,9 @@ import type { ThreadId } from "@t3tools/contracts";
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import type { MarkdownFileContextMenu } from "../../native/SelectableMarkdownText.types";
 import { hostPreviewMimeTypeFromExtension } from "@t3tools/shared/filePreview";
+import { msg } from "gt-react-native";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 
 import {
   isAbsolutePath,
@@ -11,7 +14,6 @@ import {
   resolveWorkspaceFilePath,
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
-import { currentInterfaceTranslator } from "../../localization/currentInterfaceTranslator";
 
 export interface FileChipTarget {
   readonly fullPath?: string;
@@ -68,35 +70,38 @@ export function fileChipShareSource(target: FileChipTarget, threadId: ThreadId) 
     : null;
 }
 
-export function fileChipMenu(target: FileChipTarget): MarkdownFileContextMenu {
+export function fileChipMenu(
+  target: FileChipTarget,
+  resolve: MessageResolver = m,
+  resolveLibraryKind?: (mimeType: string) => "image" | "video" | null,
+): MarkdownFileContextMenu {
+  const metadata = fileChipMetadata(target);
+  const libraryKind = metadata ? (resolveLibraryKind?.(metadata.mimeType) ?? null) : null;
   return {
     title: target.fullPath ?? target.relativePath ?? "",
     actions: [
-      ...(target.fullPath
-        ? [
-            {
-              id: "copy-full-path",
-              title: currentInterfaceTranslator().message("chat.markdown.copyFullPath"),
-            },
-          ]
-        : []),
+      ...(target.fullPath ? [{ id: "copy-full-path", title: resolve(msg("Copy full path")) }] : []),
       ...(target.relativePath
+        ? [{ id: "copy-relative-path", title: resolve(msg("Copy relative path")) }]
+        : []),
+      { id: "open-file", title: resolve(msg("Open in file viewer")) },
+      ...(libraryKind !== null
         ? [
             {
-              id: "copy-relative-path",
-              title: currentInterfaceTranslator().message("chat.markdown.copyRelativePath"),
+              id: "save-to-library",
+              title:
+                libraryKind === "video" ? resolve(msg("Save video")) : resolve(msg("Save image")),
             },
           ]
         : []),
-      {
-        id: "open-file",
-        title: currentInterfaceTranslator().message("mobile.ui.openInFileViewer"),
-      },
-      ...(fileChipMetadata(target)
+      ...(metadata
         ? [
             {
               id: "save",
-              title: currentInterfaceTranslator().message("mobile.ui.saveOrShare"),
+              title:
+                libraryKind !== null
+                  ? resolve(msg({ context: "verb, opens the system share sheet" })`Share`)
+                  : resolve(msg("Save or share")),
             },
           ]
         : []),

@@ -88,9 +88,12 @@ export async function readMacKeychainPassword(
 }
 
 const CACHE_MS = 5 * 60_000;
-export class CursorKeychainTimeoutError extends Error {
-  constructor() {
-    super("Timed out reading Cursor credentials.");
+export class CursorKeychainTimeoutError extends Schema.TaggedError<CursorKeychainTimeoutError>()(
+  "CursorKeychainTimeoutError",
+  {},
+) {
+  override get message(): string {
+    return "Timed out reading Cursor credentials.";
   }
 }
 

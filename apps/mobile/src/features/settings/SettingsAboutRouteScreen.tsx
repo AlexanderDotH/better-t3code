@@ -1,5 +1,7 @@
+import { T, useGT } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
+import * as Application from "expo-application";
 import Constants from "expo-constants";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { useRef, useState } from "react";
@@ -18,14 +20,13 @@ import {
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 
 export function SettingsAboutRouteScreen() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const insets = useSafeAreaInsets();
 
   return (
-    <SettingsScreen title={translator.message("settings.about.title")}>
+    <SettingsScreen title={gt`About`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -40,7 +41,7 @@ export function SettingsAboutRouteScreen() {
 }
 
 function AppSettingsSection() {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const [checkState, setCheckState] = useState<{
     readonly state: AppUpdateCheckState;
     // "Up to date" is a confirmation that fades back to idle.
@@ -56,7 +57,10 @@ function AppSettingsSection() {
   // Match app.config.ts's production fallback to avoid mislabeling builds as development.
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
   const variantLabel = variant === "production" ? "" : capitalize(variant);
-  const versionLabel = variantLabel ? `${version} · ${variantLabel}` : version;
+  // EAS assigns build numbers remotely; only the installed binary knows its own.
+  const build = Application.nativeBuildVersion;
+  const versionWithBuild = build ? `${version} (${build})` : version;
+  const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
   const updateCheckAvailable = isAppUpdateCheckAvailable();
   const busy =
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
@@ -69,8 +73,7 @@ function AppSettingsSection() {
     await settlePromise(() =>
       runAppUpdateCheck({
         applyMode: "immediate",
-        onFailure: (message) =>
-          Dialog.alert(translator.message("settings.connections.serverUpdateFailed"), message),
+        onFailure: (message) => Dialog.alert(gt`Update failed`, message),
         onStateChange: (state) =>
           setCheckState({
             state,
@@ -92,15 +95,15 @@ function AppSettingsSection() {
 
   const statusLabel =
     updateState === "checking"
-      ? translator.message("cloud.environment.checking")
+      ? gt`Checking…`
       : updateState === "downloading"
-        ? translator.message("serverUpdate.stage.downloading")
+        ? gt`Downloading…`
         : updateState === "ready"
-          ? translator.message("mobile.settings.update.ready")
+          ? gt`Update ready`
           : updateState === "restarting"
-            ? translator.message("serverUpdate.stage.restarting")
+            ? gt`Restarting…`
             : updateState === "current"
-              ? translator.message("git.workbench.upToDate")
+              ? gt`Up to date`
               : null;
 
   const versionRow = (
@@ -113,7 +116,7 @@ function AppSettingsSection() {
         weight="regular"
       />
       <Text className="flex-1 text-lg text-foreground">
-        {translator.message("mobile.settings.versionLabel")}
+        <T>Version</T>
       </Text>
       <View className="items-end">
         <Text className="text-lg text-foreground-muted">{versionLabel}</Text>
@@ -125,30 +128,18 @@ function AppSettingsSection() {
   );
 
   return (
-    <SettingsSection title={translator.message("mobile.settings.section.app")}>
-      <SettingsRow
-        icon="internaldrive"
-        label={translator.message("mobile.ui.clientStorage")}
-        target="SettingsClientStorage"
-      />
-      <SettingsRow
-        icon="stethoscope"
-        label={translator.message("settings.betterT3.subgroup.diagnostics")}
-        target="SettingsDiagnostics"
-      />
+    <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
+      <SettingsRow icon="internaldrive" label={gt`Client Storage`} target="SettingsClientStorage" />
+      <SettingsRow icon="stethoscope" label={gt`Diagnostics`} target="SettingsDiagnostics" />
       <SettingsRow
         icon="doc.on.doc"
-        label={translator.message("mobile.ui.openSourceLicenses")}
+        label={gt`Open source licenses`}
         target="SettingsOpenSourceLicenses"
       />
-      <SettingsRow
-        icon="doc.text"
-        label={translator.message("mobile.settings.legal")}
-        fullScreenTarget="SettingsLegal"
-      />
+      <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />
       {updateCheckAvailable ? (
         <Pressable
-          accessibilityLabel={`Version ${versionLabel}`}
+          accessibilityLabel={gt`Version ${{ version: versionLabel }}`}
           accessibilityRole="text"
           disabled={busy}
           onPress={handleVersionPress}

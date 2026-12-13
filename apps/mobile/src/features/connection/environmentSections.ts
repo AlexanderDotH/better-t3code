@@ -1,3 +1,5 @@
+import { msg } from "gt-react-native";
+import { m, type MessageResolver } from "../../i18n/messages";
 import type { EnvironmentId } from "@t3tools/contracts";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -81,11 +83,14 @@ export function environmentPairingPrefill(
   return displayUrl.length > 0 ? displayUrl : null;
 }
 
-export function environmentLastSyncedText(input: {
-  readonly phase: EnvironmentConnectionPhase;
-  readonly updatedAt: number | null;
-  readonly now?: number;
-}): string | null {
+export function environmentLastSyncedText(
+  input: {
+    readonly phase: EnvironmentConnectionPhase;
+    readonly updatedAt: number | null;
+    readonly now?: number;
+  },
+  resolve: MessageResolver = m,
+): string | null {
   if (
     input.phase === "connected" ||
     input.updatedAt === null ||
@@ -96,16 +101,16 @@ export function environmentLastSyncedText(input: {
   const elapsedMs = Math.max(0, (input.now ?? Date.now()) - input.updatedAt);
   const elapsedMinutes = Math.floor(elapsedMs / 60_000);
   if (elapsedMinutes < 1) {
-    return "Last synced just now";
+    return resolve(msg("Last synced just now"));
   }
   if (elapsedMinutes < 60) {
-    return `Last synced ${elapsedMinutes} min ago`;
+    return resolve(msg`Last synced ${{ minutes: elapsedMinutes }} min ago`);
   }
   const elapsedHours = Math.floor(elapsedMinutes / 60);
   if (elapsedHours < 24) {
-    return `Last synced ${elapsedHours} hr ago`;
+    return resolve(msg`Last synced ${{ hours: elapsedHours }} hr ago`);
   }
-  return `Last synced ${Math.floor(elapsedHours / 24)} days ago`;
+  return resolve(msg`Last synced ${{ days: Math.floor(elapsedHours / 24) }} days ago`);
 }
 
 export interface EnvironmentSectionsInput {

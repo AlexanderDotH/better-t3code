@@ -1,3 +1,4 @@
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import { providerResponseMetrics } from "../ResponseMetrics.ts";
 import { McpRuntimeRegistry } from "../../mcp/McpRuntimeRegistry.ts";
 import {
@@ -115,6 +116,9 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const driver = definition.provider;
+  const providerMcpSessions = Option.getOrUndefined(
+    yield* Effect.serviceOption(McpProviderSessions.McpProviderSessions),
+  );
   const mcpRegistry = Option.getOrUndefined(yield* Effect.serviceOption(McpRuntimeRegistry));
   const mcpRegistration = host.mcpRuntime ?? mcpRegistry;
   const adapterScope = yield* Effect.scope;
@@ -127,7 +131,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
     ? makeNativeProviderMcpRuntime({
         driver,
         instanceId: definition.instanceId,
-        host,
+        readSession: providerMcpSessions?.read,
         configuration: definition.mcp,
         findSession: (threadId) => mcpSessions.get(threadId),
         releaseThread: definition.toolHarness.releaseThread,
@@ -519,7 +523,9 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
             yield* emit({ type: "provider_thread.updated", driver, providerThread: thread });
           }
           yield* emit({ type: "provider_turn.updated", driver, providerTurn });
+          const mcpSession = yield* providerMcpSessions?.read(request.threadId) ?? Effect.undefined;
           const plan = yield* definition.prepareTurn({
+            mcpSession,
             input: {
               threadId: request.threadId,
               input: [...(request.appContext ?? []).map((part) => part.text), request.message.text]
@@ -771,7 +777,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
                   definition.toolHarness.requiresApproval(
                     call.name,
                     request.runtimePolicy.runtimeMode,
-                    request.threadId,
+                    mcpSession,
                   )
                 ) {
                   const requestId = yield* ids.allocate
@@ -900,6 +906,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
                         cwd,
                         environment: definition.environment ?? process.env,
                         fetchWorker,
+                        interactionMode: request.runtimePolicy.interactionMode,
                       })
                       .pipe(
                         Effect.catch((cause) =>

@@ -4,7 +4,7 @@ import { type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { setInterfaceLocaleRuntime } from "../../interfaceLanguageRuntime";
-import { deriveLatestContextWindowSnapshot } from "~/lib/contextWindow";
+import { deriveLatestContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { ContextWindowMeter } from "./ContextWindowMeter";
 
 function snapshot(usedTokens: number, maxTokens?: number) {

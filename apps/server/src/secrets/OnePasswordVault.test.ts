@@ -42,10 +42,12 @@ const encoder = new TextEncoder();
 const GITHUB_ID = "g".repeat(26);
 const AWS_ID = "a".repeat(26);
 const NEW_ID = "n".repeat(26);
+const SSH_ID = "s".repeat(26);
 const GITHUB_PASSWORD = "hunter2-github-password";
 const AWS_SECRET = "aws-secret-access-key-value";
 const AWS_USERNAME = "AKIAEXAMPLE";
 const NEW_PASSWORD = "generated-by-1password-value";
+const SSH_OPENSSH_KEY = "fake-openssh-private-key";
 // RFC 4226 test seed "12345678901234567890"; counter 0 (time 0) yields 755224.
 const OTP_URI = "otpauth://totp/GitHub:octocat?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
@@ -55,6 +57,7 @@ const LOADED_ITEMS = [
     title: "GitHub",
     category: "LOGIN",
     vault: { id: "vault-private", name: "Private" },
+    additional_information: "octocat",
     urls: [{ href: "https://github.com/login", primary: true }],
     tags: ["dev"],
     fields: [
@@ -80,6 +83,22 @@ const LOADED_ITEMS = [
     ],
   },
 ];
+
+const sshKeyItem = {
+  id: SSH_ID,
+  title: "Deploy key",
+  category: "SSH_KEY",
+  vault: { id: "vault-private", name: "Private" },
+  fields: [
+    {
+      id: "private_key",
+      type: "SSHKEY",
+      label: "private key",
+      value: "fake-pkcs8-private-key",
+      ssh_formats: { openssh: { value: SSH_OPENSSH_KEY } },
+    },
+  ],
+};
 
 // Listed in neither order. Charlie's offset makes it older than Delta, though later as text.
 const DATED_ITEMS = [
@@ -161,8 +180,8 @@ const withVault = <A, E>(
     readonly settings: Partial<OnePasswordVaultSettings>;
     readonly answers?: ReadonlyArray<AskStatus>;
     readonly gate?: boolean;
-    /** What a load returns instead of `LOADED_ITEMS`. */
-    readonly items?: ReadonlyArray<object>;
+    /** What `op` holds instead of `LOADED_ITEMS`. */
+    readonly items?: ReadonlyArray<{ readonly id: string; readonly fields?: unknown }>;
   },
   body: (harness: Harness) => Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>,
 ) =>
@@ -184,28 +203,34 @@ const withVault = <A, E>(
       ChildProcessSpawner.make((command) =>
         Effect.suspend(() => {
           if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
-          const line = [command.command, ...command.args].join(" ");
+          const args = command.args.map(String);
+          const line = [command.command, ...args].join(" ");
           spawns.push(line);
           Deferred.doneUnsafe(spawned, Effect.void);
-          const template = command.args.find((arg) => arg.startsWith("--template="));
+          const template = args.find((arg) => arg.startsWith("--template="));
           if (template !== undefined) {
             templates.push(NodeFS.readFileSync(template.slice("--template=".length), "utf8"));
           }
+          const items = options.items ?? LOADED_ITEMS;
           const load = line.includes("item list");
+          const readId = /item get (\S+)/.exec(line)?.[1];
+          // Like `op`, the list carries no fields; `item get` returns the whole item.
           const stdout = load
-            ? (options.items ?? LOADED_ITEMS)
-                .map((item) => JSON.stringify(item, null, 2))
-                .join("\n")
-            : line.includes("item create")
-              ? JSON.stringify(createdItem)
-              : "";
+            ? JSON.stringify(items.map(({ fields: _fields, ...listed }) => listed))
+            : readId !== undefined
+              ? JSON.stringify(items.find((item) => item.id === readId) ?? {})
+              : line.includes("item create")
+                ? JSON.stringify(createdItem)
+                : "";
+          const exitCode =
+            load && options.gate === true
+              ? Deferred.await(release).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
+              : Effect.succeed(ChildProcessSpawner.ExitCode(0));
           return Effect.succeed(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
-              exitCode:
-                load && options.gate === true
-                  ? Deferred.await(release).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
-                  : Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+              exitCode,
+              exitStatus: exitCode.pipe(Effect.map((code) => ({ _tag: "Exited" as const, code }))),
               isRunning: Effect.succeed(false),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),
@@ -322,10 +347,19 @@ const awaitStatus = <S extends OnePasswordVaultStatus["state"]>(
     Effect.map(Option.getOrThrow),
   );
 
+/** Loads the list the way the Load button does; T3 never loads it at startup. */
+const loaded = (vault: OnePasswordVault.OnePasswordVault["Service"]) =>
+  vault.reload.pipe(Effect.andThen(awaitStatus(vault, "ready")));
+
 const titles = (result: OnePasswordVaultSearchResult) => result.items.map((item) => item.title);
 
-const fileResult = (result: VaultMcpUseResult) =>
-  result.action === "file" ? result : assert.fail(`expected a file result, got ${result.action}`);
+const fileResults = (result: VaultMcpUseResult) =>
+  result.results.map((value) =>
+    value.action === "file" ? value : assert.fail(`expected a file result, got ${value.action}`),
+  );
+
+const reads = (spawns: ReadonlyArray<string>) =>
+  spawns.flatMap((line) => /item get (\S+)/.exec(line)?.[1] ?? []);
 
 describe("OnePasswordVault", () => {
   it.effect("never runs op while the integration is off", () =>
@@ -339,9 +373,22 @@ describe("OnePasswordVault", () => {
     ),
   );
 
-  it.effect("loads every item with one op run at startup when enabled", () =>
-    withVault({ settings: { enabled: true } }, ({ vault, spawns }) =>
+  it.effect("runs no op at startup and lists the items without values on first agent use", () =>
+    withVault({ settings: { enabled: true, agentAccess: true } }, ({ vault, spawns }) =>
       Effect.gen(function* () {
+        yield* awaitStatus(vault, "idle");
+        // Lets any work forked while the service started run before checking that none ran `op`.
+        yield* TestClock.adjust("1 minute");
+        assert.strictEqual(spawns.length, 0);
+        assert.strictEqual(
+          (yield* vault.status.pipe(Stream.runHead, Effect.map(Option.getOrThrow))).state,
+          "idle",
+        );
+        const searched = yield* vault.agentSearch(scope, { query: "github" });
+        assert.deepStrictEqual(
+          searched.items.map((item) => item.id),
+          [GITHUB_ID],
+        );
         const ready = yield* awaitStatus(vault, "ready");
         assert.strictEqual(ready.itemCount, 2);
         assert.deepStrictEqual(ready.vaults, [
@@ -350,12 +397,14 @@ describe("OnePasswordVault", () => {
         ]);
         assert.strictEqual(spawns.length, 1);
         assert.include(spawns[0], "item list");
+        assert.notInclude(spawns[0], "--reveal");
 
         const found = yield* vault.search({ query: "OCTO github.com" });
         assert.deepStrictEqual(
           found.items.map((item) => item.id),
           [GITHUB_ID],
         );
+        assert.isUndefined(found.items[0]?.fields);
         assert.strictEqual(found.total, 1);
         const all = yield* vault.search({ limit: 1, offset: 1 });
         assert.deepStrictEqual(
@@ -370,7 +419,7 @@ describe("OnePasswordVault", () => {
   it.effect("filters by category and lists the most recently changed first", () =>
     withVault({ settings: { enabled: true }, items: DATED_ITEMS }, ({ vault }) =>
       Effect.gen(function* () {
-        const ready = yield* awaitStatus(vault, "ready");
+        const ready = yield* loaded(vault);
         assert.deepStrictEqual(ready.categories, [
           { id: "LOGIN", itemCount: 4 },
           { id: "API_CREDENTIAL", itemCount: 1 },
@@ -438,11 +487,11 @@ describe("OnePasswordVault", () => {
       ({ vault, spawns, setVaultSettings, filesDir }) =>
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
-          yield* awaitStatus(vault, "ready");
-          const { file } = fileResult(
-            yield* vault.agentUse(scope, { action: "file", itemId: GITHUB_ID }),
+          yield* loaded(vault);
+          const [github] = fileResults(
+            yield* vault.agentUse(scope, { action: "file", items: [{ itemId: GITHUB_ID }] }),
           );
-          assert.isTrue(yield* fileSystem.exists(file));
+          assert.isTrue(yield* fileSystem.exists(github!.file));
 
           yield* setVaultSettings({ enabled: false });
           yield* awaitStatus(vault, "disabled");
@@ -452,7 +501,7 @@ describe("OnePasswordVault", () => {
           yield* setVaultSettings({ enabled: true });
           yield* awaitStatus(vault, "idle");
           assert.strictEqual((yield* vault.search({}).pipe(Effect.flip)).reason, "not_loaded");
-          assert.strictEqual(spawns.length, 1);
+          assert.strictEqual(spawns.length, 2);
         }),
     ),
   );
@@ -460,7 +509,7 @@ describe("OnePasswordVault", () => {
   it.effect("reveals values and current one-time codes, but not to agents without access", () =>
     withVault({ settings: { enabled: true, agentAccess: false } }, ({ vault }) =>
       Effect.gen(function* () {
-        yield* awaitStatus(vault, "ready");
+        yield* loaded(vault);
         assert.deepStrictEqual(yield* vault.reveal({ itemId: GITHUB_ID, fieldId: "password" }), {
           kind: "value",
           value: GITHUB_PASSWORD,
@@ -484,7 +533,7 @@ describe("OnePasswordVault", () => {
         const denied = yield* vault.agentSearch(scope, {}).pipe(Effect.flip);
         assert.strictEqual(denied.reason, "agent_access_disabled");
         const deniedUse = yield* vault
-          .agentUse(scope, { action: "otp", itemId: GITHUB_ID })
+          .agentUse(scope, { action: "otp", items: [{ itemId: GITHUB_ID }] })
           .pipe(Effect.flip);
         assert.strictEqual(deniedUse.reason, "agent_access_disabled");
       }),
@@ -498,53 +547,180 @@ describe("OnePasswordVault", () => {
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          yield* awaitStatus(vault, "ready");
+          yield* loaded(vault);
           assert.deepStrictEqual(
-            yield* vault.agentUse(scope, { action: "otp", itemId: GITHUB_ID }),
-            { action: "otp", code: "755224", expiresInSeconds: 30, itemTitle: "GitHub" },
+            yield* vault.agentUse(scope, { action: "otp", items: [{ itemId: GITHUB_ID }] }),
+            {
+              results: [
+                {
+                  action: "otp",
+                  itemId: GITHUB_ID,
+                  code: "755224",
+                  expiresInSeconds: 30,
+                  itemTitle: "GitHub",
+                },
+              ],
+            },
           );
 
-          const result = fileResult(
-            yield* vault.agentUse(scope, { action: "file", itemId: GITHUB_ID }),
+          const [result] = fileResults(
+            yield* vault.agentUse(scope, { action: "file", items: [{ itemId: GITHUB_ID }] }),
           );
           assert.deepStrictEqual(
-            { ...result, file: path.dirname(result.file) },
+            { ...result!, file: path.dirname(result!.file) },
             {
               action: "file",
+              itemId: GITHUB_ID,
               file: filesDir,
               itemTitle: "GitHub",
               fieldLabel: "password",
               expiresInSeconds: 600,
             },
           );
-          assert.match(path.basename(result.file), /^[0-9a-f]{32}$/);
-          assert.strictEqual((yield* fileSystem.stat(result.file)).mode & 0o777, 0o600);
+          const file = result!.file;
+          assert.match(path.basename(file), /^[0-9a-f]{32}$/);
+          assert.strictEqual((yield* fileSystem.stat(file)).mode & 0o777, 0o600);
           assert.strictEqual((yield* fileSystem.stat(filesDir)).mode & 0o777, 0o700);
-          assert.strictEqual(yield* fileSystem.readFileString(result.file), GITHUB_PASSWORD);
+          assert.strictEqual(yield* fileSystem.readFileString(file), GITHUB_PASSWORD);
 
           yield* TestClock.adjust("599 seconds");
-          assert.isTrue(yield* fileSystem.exists(result.file));
+          assert.isTrue(yield* fileSystem.exists(file));
           yield* TestClock.adjust("1 second");
-          yield* Deferred.await(removal(result.file));
-          assert.isFalse(yield* fileSystem.exists(result.file));
+          yield* Deferred.await(removal(file));
+          assert.isFalse(yield* fileSystem.exists(file));
 
           const filled = yield* vault.agentUse(scope, {
             action: "fill",
-            itemId: GITHUB_ID,
+            items: [{ itemId: GITHUB_ID }],
             locator: "e12",
           });
           assert.deepStrictEqual(filled, {
-            action: "fill",
-            itemTitle: "GitHub",
-            fieldLabel: "password",
+            results: [
+              { action: "fill", itemId: GITHUB_ID, itemTitle: "GitHub", fieldLabel: "password" },
+            ],
           });
           assert.deepStrictEqual(fills[0]?.allowedHosts, ["github.com"]);
           assert.strictEqual(Redacted.value(fills[0]!.value), GITHUB_PASSWORD);
           const noWebsite = yield* vault
-            .agentUse(scope, { action: "fill", itemId: AWS_ID, locator: "e12" })
+            .agentUse(scope, { action: "fill", items: [{ itemId: AWS_ID }], locator: "e12" })
             .pipe(Effect.flip);
           assert.strictEqual(noWebsite.reason, "no_website");
+          const twoFills = yield* vault
+            .agentUse(scope, {
+              action: "fill",
+              items: [{ itemId: GITHUB_ID }, { itemId: AWS_ID }],
+              locator: "e12",
+            })
+            .pipe(Effect.flip);
+          assert.strictEqual(twoFills.reason, "invalid_request");
           assert.strictEqual(fills.length, 1);
+        }),
+    ),
+  );
+
+  it.effect("reads only the items asked for, each once, until the next load", () =>
+    withVault({ settings: { enabled: true, agentAccess: true } }, ({ vault, spawns }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* loaded(vault);
+        const unknown = yield* vault
+          .agentUse(scope, { action: "file", items: [{ itemId: GITHUB_ID }, { itemId: NEW_ID }] })
+          .pipe(Effect.flip);
+        assert.strictEqual(unknown.reason, "item_not_found");
+        assert.deepStrictEqual(reads(spawns), []);
+
+        const prepared = yield* vault.agentUse(scope, {
+          action: "prepare",
+          items: [{ itemId: AWS_ID }],
+        });
+        assert.deepStrictEqual(
+          prepared.results.map((result) =>
+            result.action === "prepare" ? result.fields.map((field) => field.id) : [],
+          ),
+          [["username", "credential"]],
+        );
+        assert.notInclude(JSON.stringify(prepared), AWS_SECRET);
+        assert.deepStrictEqual(reads(spawns), [AWS_ID]);
+
+        const otp = { action: "otp", items: [{ itemId: GITHUB_ID }] } as const;
+        yield* Effect.all([vault.agentUse(scope, otp), vault.agentUse(scope, otp)], {
+          concurrency: "unbounded",
+        });
+        assert.deepStrictEqual(reads(spawns), [AWS_ID, GITHUB_ID]);
+
+        const files = fileResults(
+          yield* vault.agentUse(scope, {
+            action: "file",
+            items: [{ itemId: AWS_ID }, { itemId: GITHUB_ID }],
+          }),
+        );
+        assert.deepStrictEqual(
+          files.map((file) => [file.itemId, file.fieldLabel]),
+          [
+            [AWS_ID, "credential"],
+            [GITHUB_ID, "password"],
+          ],
+        );
+        assert.deepStrictEqual(
+          yield* Effect.forEach(files, (file) => fileSystem.readFileString(file.file)),
+          [AWS_SECRET, GITHUB_PASSWORD],
+        );
+        assert.strictEqual(
+          (yield* vault.reveal({ itemId: GITHUB_ID, fieldId: "password" })).kind,
+          "value",
+        );
+        assert.deepStrictEqual(reads(spawns), [AWS_ID, GITHUB_ID]);
+        const [github] = (yield* vault.agentSearch(scope, { query: "github" })).items;
+        assert.deepStrictEqual(
+          github?.fields?.map((field) => field.id),
+          ["username", "password", "totp"],
+        );
+
+        const refreshed = yield* vault.agentChange(scope, {
+          action: "refresh",
+          reason: "The user changed a password.",
+        });
+        assert.deepStrictEqual(refreshed, { status: "done", itemCount: 2 });
+        yield* vault.agentUse(scope, otp);
+        assert.deepStrictEqual(reads(spawns), [AWS_ID, GITHUB_ID, GITHUB_ID]);
+      }),
+    ),
+  );
+
+  it.effect("answers script references only from items already read, without running op", () =>
+    withVault(
+      { settings: { enabled: true, agentAccess: true }, items: [...LOADED_ITEMS, sshKeyItem] },
+      ({ vault, spawns, setVaultSettings }) =>
+        Effect.gen(function* () {
+          yield* loaded(vault);
+          yield* vault.agentUse(scope, {
+            action: "prepare",
+            items: [{ itemId: GITHUB_ID }, { itemId: SSH_ID }],
+          });
+          const hits = {
+            [`op://vault-private/${GITHUB_ID}/password`]: GITHUB_PASSWORD,
+            "op://private/GitHub/Password": GITHUB_PASSWORD,
+            "op://Private/GitHub/username": "octocat",
+            "op://Private/Deploy key/private key?ssh-format=openssh": SSH_OPENSSH_KEY,
+          };
+          const misses = [
+            "op://Work/AWS/credential",
+            "op://Shared/GitHub/password",
+            "op://Private/GitLab/password",
+            "op://Private/GitHub/pin",
+            "op://Private/GitHub/one-time password",
+            "op://Private/GitHub/password?ssh-format=openssh",
+            "op://Private/GitHub/password?attribute=otp",
+          ];
+
+          const result = yield* vault.scriptRead({ refs: [...Object.keys(hits), ...misses] });
+          assert.deepStrictEqual(result, { values: hits });
+          assert.strictEqual(spawns.length, 3);
+          assert.deepStrictEqual(reads(spawns), [GITHUB_ID, SSH_ID]);
+
+          yield* setVaultSettings({ agentAccess: false });
+          const denied = yield* vault.scriptRead({ refs: Object.keys(hits) }).pipe(Effect.flip);
+          assert.strictEqual(denied.reason, "agent_access_disabled");
         }),
     ),
   );
@@ -554,7 +730,7 @@ describe("OnePasswordVault", () => {
       { settings: { enabled: true, agentAccess: true }, answers: ["declined", "timed_out"] },
       ({ vault, spawns, asks }) =>
         Effect.gen(function* () {
-          yield* awaitStatus(vault, "ready");
+          yield* loaded(vault);
           const change = {
             action: "create",
             reason: "Store the new account",
@@ -578,7 +754,7 @@ describe("OnePasswordVault", () => {
   it.effect("creates an item only after approval and adds it to the cache", () =>
     withVault({ settings: { enabled: true, agentAccess: true } }, ({ vault, spawns, asks }) =>
       Effect.gen(function* () {
-        yield* awaitStatus(vault, "ready");
+        yield* loaded(vault);
         const result = yield* vault.agentChange(scope, {
           action: "create",
           reason: "Sign up for Newsite",
@@ -647,7 +823,7 @@ describe("OnePasswordVault", () => {
         Effect.gen(function* () {
           const fileSystem = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;
-          yield* awaitStatus(vault, "ready");
+          yield* loaded(vault);
           const inside = path.join(workdir, "password.txt");
           yield* fileSystem.writeFileString(inside, "from-workdir\n");
           const change = { action: "create", reason: "Store it", title: "Newsite" } as const;

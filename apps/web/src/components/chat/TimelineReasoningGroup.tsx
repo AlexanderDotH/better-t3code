@@ -1,7 +1,7 @@
 import { use } from "react";
 import * as DateTime from "effect/DateTime";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
-import { TimelineRowCtx } from "./timelineRowContext";
+import { TimelineDisclosureCtx, TimelineRowCtx } from "./timelineRowContext";
 import { WorkingReasoningLog } from "./WorkingReasoningDialog";
 import { ChatReasoningDisclosure } from "./ChatReasoningDisclosure";
 
@@ -14,6 +14,7 @@ export function TimelineReasoningGroup({
 }) {
   const resolvedAnchorKey = anchorKey === undefined ? row.id : anchorKey;
   const ctx = use(TimelineRowCtx);
+  const { expandedWorkGroupIds, recentWorkGroupIds } = use(TimelineDisclosureCtx);
   const traces = row.entries.map(({ entry }) => ({
     id: entry.id,
     detail: entry.detail ?? entry.label,
@@ -26,14 +27,16 @@ export function TimelineReasoningGroup({
   }));
   if (ctx.showWorkingReasoning)
     return <WorkingReasoningLog traces={traces} chatVisualMode={ctx.chatVisualMode ?? "current"} />;
-  const expanded = ctx.expandedWorkGroupIds?.has(row.groupId) ?? false;
+  const expanded = expandedWorkGroupIds.has(row.groupId);
   return (
     <ChatReasoningDisclosure
       traces={traces}
       expanded={expanded}
+      recent={recentWorkGroupIds.has(row.groupId)}
       onExpandedChange={(next) => {
         if (next !== expanded) ctx.onToggleWorkGroup(row.groupId, resolvedAnchorKey);
       }}
+      onTraceToggle={(opening) => ctx.onToggleWorkEntry(resolvedAnchorKey, opening)}
       motion={ctx.presentationMotion === true}
       markdown={{
         cwd: ctx.markdownCwd,

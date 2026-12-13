@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from "react";
+import { T, useMessages } from "gt-react";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { Button } from "../ui/button";
-import type { ContextWindowSnapshot } from "~/lib/contextWindow";
+import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   formatContextWindowCompactionMessage,
@@ -35,14 +36,17 @@ function ContextWindowMeterButton(props: ContextWindowMeterProps) {
   const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
   const maxTokens = usage.maxTokens ?? null;
   const translator = useInterfaceTranslator();
+  const messages = useMessages();
   const { message, number } = translator;
   const [open, setOpen] = useState(false);
   const triggerId = useId();
   const suppressFocusOpen = useRef(false);
+  const actualUsageRatio =
+    maxTokens !== null && maxTokens > 0 ? usage.usedTokens / maxTokens : null;
   const usedPercentage =
-    usage.usedPercentage === null
+    actualUsageRatio === null
       ? null
-      : number(usage.usedPercentage / 100, {
+      : number(actualUsageRatio, {
           style: "percent",
           maximumFractionDigits: 1,
         });
@@ -150,7 +154,9 @@ function ContextWindowMeterButton(props: ContextWindowMeterProps) {
           </dl>
           {usage.cost != null ? (
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
-              <span className="text-secondary-label">Cost</span>
+              <span className="text-secondary-label">
+                <T>Cost</T>
+              </span>
               <span className="font-medium tabular-nums text-secondary-label">
                 {formatContextWindowCost(usage.cost)}
               </span>
@@ -162,6 +168,7 @@ function ContextWindowMeterButton(props: ContextWindowMeterProps) {
                 translator,
                 modelDisplayName,
                 usage.autoCompactThreshold,
+                messages,
               )}
             </div>
           ) : null}
@@ -184,6 +191,6 @@ function ContextWindowMeterButton(props: ContextWindowMeterProps) {
   );
 }
 
-export function ContextWindowMeterPlaceholder() {
+function ContextWindowMeterPlaceholder() {
   return <span aria-hidden="true" className="size-7 shrink-0" />;
 }

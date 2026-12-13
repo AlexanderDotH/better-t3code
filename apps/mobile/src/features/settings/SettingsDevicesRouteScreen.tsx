@@ -20,10 +20,7 @@ import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsRow } from "./components/SettingsRow";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
-import {
-  AndroidSettingsEnvironmentFilter,
-  SettingsEnvironmentFilterHeader,
-} from "./components/SettingsEnvironmentFilterHeader";
+import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { useSettingsEnvironmentFilter, type SettingsTarget } from "./settings-environment-filter";
 import { uuidv4 } from "../../lib/uuid";
 import { ProjectSettingsField } from "./ProjectSettingsFields";
@@ -34,15 +31,15 @@ import {
 } from "./device-host-settings";
 
 export function SettingsDevicesRouteScreen() {
+  const environmentMenu = useSettingsEnvironmentMenu();
   const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   const { selectedTargets } = useSettingsEnvironmentFilter();
   return (
     <>
-      <SettingsEnvironmentFilterHeader />
       <SettingsScreen
         title={translator.message("mobile.projects.devices.title")}
-        trailing={<AndroidSettingsEnvironmentFilter />}
+        menus={[environmentMenu]}
       >
         <ScreenScrollView
           contentInsetAdjustmentBehavior="automatic"

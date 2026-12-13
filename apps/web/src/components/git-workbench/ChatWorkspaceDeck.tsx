@@ -1,6 +1,7 @@
 import { type FocusEvent, useEffect, useRef, useState } from "react";
 
 import { useBetterT3DeviceFeature } from "~/hooks/useBetterT3Feature";
+import { useClientSettings } from "~/hooks/useSettings";
 
 import {
   WorkspaceCardDeck,
@@ -96,6 +97,7 @@ const scheduleFrame = (callback: () => void): (() => void) => {
 
 export function ChatWorkspaceDeck(props: ChatWorkspaceDeckProps) {
   const cardMorphingEnabled = useBetterT3DeviceFeature("chat.cardMorphing");
+  const cardSwitchStyle = useClientSettings((settings) => settings.cardSwitchStyle);
   const chatBodyRef = useRef<HTMLDivElement | null>(null);
   const previouslyFocusedChatElementRef = useRef<HTMLElement | null>(null);
   const previousActiveCardRef = useRef({ resetKey: props.resetKey, card: props.activeCard });
@@ -291,6 +293,7 @@ export function ChatWorkspaceDeck(props: ChatWorkspaceDeckProps) {
         cards={cards}
         compactHeightReferenceCard="chat"
         expandedCard={props.actionRequired ? null : props.expandedCard}
+        motionStyle={cardSwitchStyle}
         resetKey={props.resetKey}
         selectionMode={deckSelectionMode}
         selectionLocked={selectionLocked}

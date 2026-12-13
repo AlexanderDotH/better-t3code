@@ -186,7 +186,7 @@ export function useTimelineMessageActions(input: {
         getComposerDraftSnapshot(key).attachments.map((attachment) => attachment.id),
       );
       const overflow = restoredAttachments.filter((attachment) => !attached.has(attachment.id));
-      if (overflow.length) appendComposerDraftAttachments(key, overflow, { allowOverflow: true });
+      if (overflow.length) appendComposerDraftAttachments(key, overflow, { restore: true });
     })()
       .catch((cause) => {
         Dialog.alert(

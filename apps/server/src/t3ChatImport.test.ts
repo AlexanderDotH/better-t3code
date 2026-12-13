@@ -6,6 +6,8 @@ import * as NodeSqlite from "node:sqlite";
 
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
 import {
@@ -247,7 +249,7 @@ describe("T3 chat import", () => {
     const sourceAttachmentsDir = NodePath.join(NodePath.dirname(sourceDbPath), "attachments");
     NodeFS.mkdirSync(sourceAttachmentsDir, { recursive: true });
     NodeFS.writeFileSync(NodePath.join(sourceAttachmentsDir, `${copiedAttachment.id}.png`), "copy");
-    const testLayer = historyTestLayer(targetBaseDir);
+    const testLayer = historyTestLayer(targetBaseDir).pipe(Layer.provide(NodeCrypto.layerDigest));
 
     return Effect.gen(function* () {
       const chatImport = yield* makeT3ChatImport({ homeDir });

@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { COMPOSER_CONTEXT_CLIPBOARD_MIME } from "@t3tools/shared/composerContextClipboard";
 
-import { ClipboardApiUnavailableError, writeTextToClipboard } from "./useCopyToClipboard";
+import {
+  ClipboardApiUnavailableError,
+  namedClipboardTarget,
+  writePngToClipboard,
+  writeTextToClipboard,
+} from "./useCopyToClipboard";
 
 function fallbackClipboard(allowCopy: boolean) {
   const textarea = {
@@ -30,25 +35,6 @@ function fallbackClipboard(allowCopy: boolean) {
 }
 
 describe("writeTextToClipboard", () => {
-  it("reserves plain text even when an extra flavor attempts to replace it", async () => {
-    const write = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("window", {});
-    vi.stubGlobal("navigator", { clipboard: { write, writeText: vi.fn() } });
-    vi.stubGlobal(
-      "ClipboardItem",
-      class {
-        constructor(readonly data: Record<string, Blob>) {}
-      },
-    );
-    await expect(
-      writeTextToClipboard("original", "message", {
-        "text/plain": "replacement",
-        "text/html": "<b>original</b>",
-      }),
-    ).resolves.toBe(true);
-    const items = write.mock.calls[0]![0] as Array<{ data: Record<string, Blob> }>;
-    expect(await items[0]!.data["text/plain"]!.text()).toBe("original");
-  });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -56,7 +42,7 @@ describe("writeTextToClipboard", () => {
   it("copies through execCommand when the async clipboard is unavailable and restores focus", async () => {
     const clipboard = fallbackClipboard(true);
     const text = "| Name |\n| --- |\n| Ada |";
-    await expect(writeTextToClipboard(text, "table")).resolves.toBe(true);
+    await expect(writeTextToClipboard(text, namedClipboardTarget("table"))).resolves.toBe(true);
     expect(clipboard.execCommand).toHaveBeenCalledExactlyOnceWith("copy");
     expect(clipboard.textarea.value).toBe(text);
     expect(clipboard.textarea.setSelectionRange).toHaveBeenCalledExactlyOnceWith(0, text.length);
@@ -103,7 +89,7 @@ describe("writeTextToClipboard", () => {
     const rich = "<p><strong>Message</strong></p>";
 
     await expect(
-      writeTextToClipboard("Message", "message", {
+      writeTextToClipboard("Message", undefined, {
         [COMPOSER_CONTEXT_CLIPBOARD_MIME]: fragment,
         "text/html": rich,
       }),
@@ -113,5 +99,33 @@ describe("writeTextToClipboard", () => {
     const html = await items[0]!.data["text/html"]!.text();
     expect(html).toContain(rich);
     expect(html).toContain("data-t3-context-fragment=");
+  });
+});
+
+describe("writePngToClipboard", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("starts the write before the image is ready, so the click still counts", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { write } });
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(readonly data: Record<string, Promise<Blob>>) {}
+      },
+    );
+    let finish: (png: Blob) => void = () => {};
+    const png = new Promise<Blob>((resolve) => {
+      finish = resolve;
+    });
+
+    const copied = writePngToClipboard(() => png);
+    expect(write).toHaveBeenCalledTimes(1);
+    const items = write.mock.calls[0]![0] as Array<{ data: Record<string, Promise<Blob>> }>;
+    expect(items[0]!.data["image/png"]).toBe(png);
+    finish(new Blob([], { type: "image/png" }));
+    await expect(copied).resolves.toBe(true);
   });
 });

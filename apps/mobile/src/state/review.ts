@@ -22,12 +22,17 @@ export function lastReviewGitSectionsAtom(environmentId: EnvironmentId, cwd: str
 
 export const reviewEnvironment = createReviewEnvironmentAtoms(connectionAtomRuntime, {
   onDiffPreviewAnswer: (target, value, registry) =>
-    target.input.ignoreWhitespace || target.input.commitSha || target.input.file
-      ? Effect.void
-      : Effect.sync(() =>
-          registry.set(
-            lastReviewGitSectionsAtom(target.environmentId, target.input.cwd),
-            value.sources,
-          ),
-        ),
+    Effect.sync(() => {
+      const atom = lastReviewGitSectionsAtom(target.environmentId, target.input.cwd);
+      const kind = target.input.sourceKind;
+      registry.set(
+        atom,
+        kind === undefined
+          ? value.sources
+          : [
+              ...registry.get(atom).filter((source) => source.kind !== kind),
+              ...value.sources.filter((source) => source.kind === kind),
+            ],
+      );
+    }),
 });

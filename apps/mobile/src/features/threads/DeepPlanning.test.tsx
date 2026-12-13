@@ -82,6 +82,10 @@ vi.mock("react", async (importOriginal) => ({
     ];
   },
 }));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const original = await importOriginal<typeof import("gt-react-native")>();
+  return { ...original, useMessages: () => original.mFallback };
+});
 vi.mock("react-native", () => ({
   Modal: "modal",
   View: "view",
@@ -94,7 +98,9 @@ vi.mock("react-native", () => ({
     },
   },
   useWindowDimensions: () => ({ height: 800, width: 390 }),
-  FlatList: (props: {
+}));
+vi.mock("@legendapp/list/react-native", () => ({
+  LegendList: (props: {
     data: ReadonlyArray<unknown>;
     renderItem: (info: { item: unknown }) => ReactNode;
   }) =>
@@ -104,6 +110,7 @@ vi.mock("react-native", () => ({
       props.data.map((item) => props.renderItem({ item })),
     ),
 }));
+vi.mock("../../native/NativeScrollViewMarker", () => ({ NativeScrollView: "scroll-view" }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ dispatch: vi.fn() }) }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: 34 }),

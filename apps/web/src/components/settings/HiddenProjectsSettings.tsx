@@ -1,7 +1,20 @@
-import { setProjectsHidden, useProjectsByVisibility } from "../../hooks/useHiddenProjects";
+import {
+  scopedProjectKey,
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
+
+import {
+  setProjectsHidden,
+  setThreadsHidden,
+  useProjectsByVisibility,
+} from "../../hooks/useHiddenProjects";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import { projectGroupsSpanEnvironments } from "../../sidebarProjectGrouping";
+import { useProjects, useThreadShells } from "../../state/entities";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
@@ -55,6 +68,71 @@ export function HiddenProjectsSettings() {
               </Button>
             </li>
           ))}
+        </ul>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
+/** Every chat this device's sidebar hides that this device holds, each with a button to show it. */
+export function HiddenThreadsSettings() {
+  const translate = useInterfaceTranslator().message;
+  const hiddenThreadKeys = useClientSettings((settings) => settings.sidebarHiddenThreads);
+  const threadByKey = new Map(
+    useThreadShells().map(
+      (thread) =>
+        [scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)), thread] as const,
+    ),
+  );
+  const projectTitleByKey = new Map(
+    useProjects().map(
+      (project) =>
+        [
+          scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
+          project.title,
+        ] as const,
+    ),
+  );
+  const threads = hiddenThreadKeys.toReversed().flatMap((key) => threadByKey.get(key) ?? []);
+
+  return (
+    <SettingsRow
+      {...searchableSetting("hidden-chats")}
+      title={translate("sidebar.thread.hiddenList")}
+      description={translate(
+        threads.length === 0
+          ? "sidebar.thread.hiddenListEmpty"
+          : "sidebar.thread.hiddenListDescription",
+      )}
+    >
+      {threads.length > 0 ? (
+        <ul
+          aria-label={translate("sidebar.thread.hiddenList")}
+          className="flex flex-col gap-3 pt-1 pb-2"
+        >
+          {threads.map((thread) => {
+            const ref = scopeThreadRef(thread.environmentId, thread.id);
+            return (
+              <li key={scopedThreadKey(ref)} className="flex min-w-0 items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground">{thread.title}</p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {projectTitleByKey.get(
+                      scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
+                    )}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label={translate("sidebar.thread.showNamed", { thread: thread.title })}
+                  onClick={() => setThreadsHidden([ref], false)}
+                >
+                  {translate("sidebar.project.show")}
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       ) : null}
     </SettingsRow>

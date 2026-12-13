@@ -1,13 +1,15 @@
+import { useGT } from "gt-react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
+  AuthSettingsWriteScope,
   BETTER_T3_FEATURE_REGISTRY,
   DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
   DEFAULT_REPLY_PRESENTATION,
   DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
   DEFAULT_SIDEBAR_THREAD_SORT_ORDER,
+  isManagedSettingPath,
   resolveBetterT3FeatureFlag,
-  type CavemanMode,
   type BetterT3FeatureId,
   type BetterT3FeatureSection,
   type BetterT3SwitchFeatureId,
@@ -46,7 +48,6 @@ import {
   BETTER_T3_SETTINGS_CATEGORY_IDS,
   type BetterT3SettingsCategoryId,
 } from "@t3tools/client-runtime/better-t3-settings-layout";
-import { projectIndexingDefaultsSupported } from "@t3tools/client-runtime/project-indexing";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AsyncResult } from "effect/reactivity";
@@ -82,18 +83,17 @@ import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/
 import { serverEnvironment } from "../../state/server";
 import { agentSettingsEnvironment } from "../../state/agent-settings";
 import { onePasswordVaultEnvironment } from "../../state/onePasswordVault";
-import { environmentSession, useEnvironmentScope } from "../../state/session";
-import { mobileProjectIndexPermissions } from "../project-indexing/mobile-project-indexing";
+import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ModelSelectionModal, modelSelectionLabel } from "./SettingsAgentEnvironmentsRouteScreen";
-import { MobileProjectIndexDefaultModelSetting } from "./MobileProjectIndexDefaultModelSetting";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { BETTER_T3_CATEGORY_ICONS } from "./better-t3-category-icons";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { AutoSettleSettingsRows } from "./AutoSettleSettingsRows";
+import { HiddenProjectsSettings } from "./HiddenProjectsSettings";
 import { ContextWindowMeterSettingsPreview } from "./ContextWindowMeterSettingsPreview";
 import { resolveMobileThreadListLayout } from "./appearance/threadListAppearance";
 import {
@@ -126,7 +126,7 @@ function messageKey(value: string, fallback: InterfaceMessageKey): InterfaceMess
 }
 
 const SECTION_ICONS: Readonly<Record<BetterT3FeatureSection, AppSymbolName>> = {
-  "agent-workflows": "sparkles",
+  "agent-workflows": "brain",
   "chat-layout": "rectangle.split.3x1",
   composer: "square.and.pencil",
   "workspace-source-control": "arrow.triangle.branch",
@@ -158,9 +158,6 @@ type BetterT3SettingsNavigation = NativeStackNavigationProp<{
   SettingsBetterT3TranscriptPortability: { readonly environmentId: EnvironmentId };
   SettingsEnvironments: undefined;
   SettingsProjects: undefined;
-  SettingsProjectIndexing:
-    | { readonly environmentId?: string; readonly projectId?: string }
-    | undefined;
   SettingsVault: { readonly environmentId?: EnvironmentId } | undefined;
 }>;
 
@@ -462,7 +459,7 @@ function OnePasswordVaultSection(props: {
       {enabled ? (
         <SettingsSwitchRow
           disabled={disabled}
-          icon="sparkles"
+          icon="brain"
           label={translate("onePasswordVault.agentAccess.label")}
           subtitle={translate("onePasswordVault.agentAccess.description")}
           value={props.settings?.agentAccess === true}
@@ -518,6 +515,7 @@ function BetterT3SettingsPage(props: {
 }) {
   const navigation = useNavigation<BetterT3SettingsNavigation>();
   const { width } = useWindowDimensions();
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { chatVisualMode } = useAppearancePreferences();
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
@@ -530,7 +528,6 @@ function BetterT3SettingsPage(props: {
   const [requestedEnvironmentId, setSelectedEnvironmentId] = useState(props.initialEnvironmentId);
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
   const [activeChoice, setActiveChoice] = useState<
-    | "caveman"
     | "context-compaction"
     | "project-sort"
     | "reply-presentation"
@@ -562,13 +559,7 @@ function BetterT3SettingsPage(props: {
     serverConfigAvailable: serverConfig !== null,
   });
   const environmentAvailable = environmentTargetId !== null;
-  const indexingSession = useEnvironmentQuery(
-    environmentTargetId !== null &&
-      projectIndexingDefaultsSupported(serverConfig?.environment.capabilities)
-      ? environmentSession.sessionStateAtom(environmentTargetId)
-      : null,
-  );
-  const indexingCanOperate = mobileProjectIndexPermissions(indexingSession.data).canOperate;
+  const canWriteSettings = useEnvironmentScope(environmentTargetId, AuthSettingsWriteScope);
   const welcome = useEnvironmentQuery(
     environmentTargetId !== null
       ? serverEnvironment.welcome({ environmentId: environmentTargetId, input: {} })
@@ -638,7 +629,6 @@ function BetterT3SettingsPage(props: {
       : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER);
   const threadSortOrder =
     devicePreferences?.sidebarThreadSortOrder ?? DEFAULT_SIDEBAR_THREAD_SORT_ORDER;
-  const cavemanMode = serverConfig?.settings.agentEnhancement.cavemanMode ?? "off";
   const autoReasoningModelSelection = serverConfig?.settings.autoReasoningModelSelection ?? null;
   const environmentProjects = useMemo(
     () => projects.filter((project) => project.environmentId === selectedEnvironmentId),
@@ -687,7 +677,6 @@ function BetterT3SettingsPage(props: {
             projectId: selectedProject.id,
             checkpointsEnabled: selectedProject.checkpointsEnabled !== false,
           },
-    knowledgeGraphStatus: null,
   });
 
   const updateEnvironmentSettings = async (patch: ServerSettingsPatch): Promise<boolean> => {
@@ -757,12 +746,6 @@ function BetterT3SettingsPage(props: {
       case "SettingsProjects":
         navigation.navigate("SettingsProjects");
         return;
-      case "SettingsProjectIndexing":
-        if (environmentTargetId !== null)
-          navigation.navigate("SettingsProjectIndexing", {
-            environmentId: String(environmentTargetId),
-          });
-        return;
       case "SettingsBetterT3ResourceDiagnostics":
         if (selectedEnvironmentId !== null) {
           navigation.navigate("SettingsBetterT3ResourceDiagnostics", {
@@ -811,38 +794,6 @@ function BetterT3SettingsPage(props: {
               }),
             )
           }
-        />
-      );
-    }
-    if (
-      control.id === "knowledge.projectIndexingDefaultModel" &&
-      serverConfig &&
-      environmentTargetId
-    ) {
-      return (
-        <MobileProjectIndexDefaultModelSetting
-          key={control.id}
-          environmentId={environmentTargetId}
-          config={serverConfig}
-          disabled={!available || !indexingCanOperate}
-          updateSettings={(patch) => {
-            void updateEnvironmentSettings(patch);
-          }}
-        />
-      );
-    }
-    if (control.id === "knowledge.projectIndexingMaster") {
-      return (
-        <SettingsSwitchRow
-          key={control.id}
-          disabled={!available || !indexingCanOperate}
-          icon={SECTION_ICONS[control.descriptor.section]}
-          label={label}
-          subtitle={available ? description : `${description} · ${status}`}
-          value={serverConfig?.settings.projectIndexingEnabled ?? false}
-          onValueChange={(projectIndexingEnabled) => {
-            void updateEnvironmentSettings({ projectIndexingEnabled });
-          }}
         />
       );
     }
@@ -950,18 +901,6 @@ function BetterT3SettingsPage(props: {
             control.availability.state === "available" ? description : `${description} · ${status}`
           }
           value={control.value === true}
-        />
-      );
-    }
-    if (control.id === "agent.cavemanMode") {
-      return (
-        <BetterT3ActionRow
-          key={control.id}
-          control={control}
-          description={description}
-          label={label}
-          onPress={() => setActiveChoice("caveman")}
-          status={available ? translator.message(`settings.betterT3.value.${cavemanMode}`) : status}
         />
       );
     }
@@ -1186,13 +1125,34 @@ function BetterT3SettingsPage(props: {
             />
             <SettingsSwitchRow
               icon="clock"
-              label="8-hour workday"
+              label={gt`8-hour workday`}
               subtitle={translator.message("mobile.ui.startsWithFirstObservedUsageEachDay")}
               disabled={!deviceAvailable || devicePreferences?.usagePacingEnabled === false}
               value={(devicePreferences?.usagePacingWorkdayHours ?? 8) === 8}
               onValueChange={(enabled) =>
                 savePreferences({ usagePacingWorkdayHours: enabled ? 8 : 24 })
               }
+            />
+          </SettingsSection>
+        ) : null}
+
+        {props.category === "usage" && serverConfig?.environment.platform.os === "darwin" ? (
+          <SettingsSection
+            card
+            title={translator.message("settings.betterT3.subgroup.usage-accounts")}
+          >
+            <SettingsSwitchRow
+              icon="lock"
+              label={translator.message("mobile.agents.cursorKeychain")}
+              disabled={
+                !environmentAvailable ||
+                !canWriteSettings ||
+                isManagedSettingPath(serverConfig.managedPolicy, "cursorKeychainUsageEnabled")
+              }
+              value={serverConfig.settings.cursorKeychainUsageEnabled}
+              onValueChange={(cursorKeychainUsageEnabled) => {
+                void updateEnvironmentSettings({ cursorKeychainUsageEnabled });
+              }}
             />
           </SettingsSection>
         ) : null}
@@ -1316,6 +1276,8 @@ function BetterT3SettingsPage(props: {
           );
         })}
 
+        {props.category === "sidebar" ? <HiddenProjectsSettings /> : null}
+
         {props.category === "integrations" ? (
           <OnePasswordVaultSection
             key={environmentTargetId ?? "none"}
@@ -1380,24 +1342,6 @@ function BetterT3SettingsPage(props: {
         }
         title={translator.message("betterT3.agent.reasoningVisibility.label")}
         visible={activeChoice === "reasoning"}
-      />
-      <BetterT3ChoiceModal<CavemanMode>
-        choices={(["off", "lite", "full", "ultra"] as const).map((value) => ({
-          value,
-          label: translator.message(`settings.betterT3.value.${value}`),
-        }))}
-        current={cavemanMode}
-        onClose={() => setActiveChoice(null)}
-        onSelect={(value) =>
-          void updateEnvironmentSettings(
-            createMobileBetterT3EnvironmentControlPatch({
-              id: "agent.cavemanMode",
-              value,
-            }),
-          )
-        }
-        title={translator.message("betterT3.agent.cavemanMode.label")}
-        visible={activeChoice === "caveman"}
       />
       <BetterT3ChoiceModal<boolean>
         choices={[false, true].map((enabled) => ({

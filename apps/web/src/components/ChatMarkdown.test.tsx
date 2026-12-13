@@ -67,7 +67,6 @@ describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
   it("uses the browser when it is the only available primary action", () => {
     expect(
       shouldUseMarkdownFileBrowserPrimaryAction({
-        iconPath: "/tmp/report.html",
         canOpenInEditor: false,
         canOpenInBrowser: true,
         canOpenInPanel: false,
@@ -78,7 +77,6 @@ describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
   it("preserves the normal editor and panel defaults for HTML files", () => {
     expect(
       shouldUseMarkdownFileBrowserPrimaryAction({
-        iconPath: "/tmp/report.html",
         canOpenInEditor: true,
         canOpenInBrowser: true,
         canOpenInPanel: false,
@@ -86,7 +84,6 @@ describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
     ).toBe(false);
     expect(
       shouldUseMarkdownFileBrowserPrimaryAction({
-        iconPath: "/tmp/report.html",
         canOpenInEditor: false,
         canOpenInBrowser: true,
         canOpenInPanel: true,
@@ -94,14 +91,13 @@ describe("shouldUseMarkdownFileBrowserPrimaryAction", () => {
     ).toBe(false);
   });
 
-  it("continues to open PDF files in the browser by default", () => {
+  it("uses the editor and panel defaults when both are available", () => {
     expect(
       shouldUseMarkdownFileBrowserPrimaryAction({
-        iconPath: "/tmp/report.pdf",
         canOpenInEditor: true,
         canOpenInBrowser: true,
         canOpenInPanel: true,
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 });

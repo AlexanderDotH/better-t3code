@@ -46,6 +46,7 @@ const makeFixture = Effect.fn("AssemblyAiStreamingSessions.testFixture")(functio
     readonly block?: boolean;
     readonly fail?: boolean;
     readonly legacyClient?: boolean;
+    readonly projectless?: boolean;
   } = {},
 ) {
   const socket = new FakeSocket();
@@ -98,7 +99,7 @@ const makeFixture = Effect.fn("AssemblyAiStreamingSessions.testFixture")(functio
     ),
   );
   const session = yield* sessions.start({
-    projectId,
+    ...(input.projectless ? {} : { projectId }),
     ...(input.legacyClient ? {} : { supportsAdvancedMode: true }),
   });
   socket.turn();
@@ -128,14 +129,16 @@ describe("server-owned dictation sessions", () => {
       }),
   );
 
-  it.effect.each(["disabled", "legacy-client"] as const)(
+  it.effect.each(["disabled", "legacy-client", "projectless"] as const)(
     "keeps %s sessions on the single-pass path",
     (mode) =>
       Effect.gen(function* () {
         const fixture = yield* makeFixture({
           advancedMode: mode !== "disabled",
           legacyClient: mode === "legacy-client",
+          projectless: mode === "projectless",
         });
+        expect(fixture.session.advancedMode).toBe(false);
         expect(yield* fixture.sessions.finish(fixture.session)).toEqual({
           transcript: "Keep mount app.",
         });

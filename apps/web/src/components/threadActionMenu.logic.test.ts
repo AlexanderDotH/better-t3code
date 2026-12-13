@@ -1,9 +1,6 @@
-import { createInterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { describe, expect, it } from "vite-plus/test";
 
 import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./threadActionMenu.logic";
-
-const translator = createInterfaceTranslator({ language: "en", locale: "en-US" });
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
@@ -16,6 +13,7 @@ const baseState: ThreadActionMenuState = {
   canSnoozeNow: true,
   isRegeneratingTitle: false,
   isRunning: false,
+  hasCompletedRun: true,
   supports: {
     settlement: true,
     autoSettleOptOut: true,
@@ -32,16 +30,18 @@ describe("buildThreadActionMenuItems", () => {
   it.each([false, true])(
     "disables both lifecycle directions without permission (reversed: %s)",
     (reversed) => {
-      const items = buildThreadActionMenuItems(
-        {
-          ...baseState,
-          canOperate: false,
-          isPinned: reversed,
-          isSettled: reversed,
-          isSnoozed: reversed,
-        },
-        translator,
+      const items = buildThreadActionMenuItems({
+        ...baseState,
+        canOperate: false,
+        isPinned: reversed,
+        isSettled: reversed,
+        isSnoozed: reversed,
+        isHidden: reversed,
+      });
+      const hideToggle = items.find(
+        (item) => item.id === (reversed ? "show-thread" : "hide-thread"),
       );
+      expect(hideToggle?.disabled).toBeUndefined();
       const expected = reversed
         ? [
             "unpin",
@@ -71,12 +71,15 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
-  it("disables archive and turning into a project while the thread is running", () => {
-    const items = buildThreadActionMenuItems(
-      { ...baseState, isRunning: true, canTurnIntoProject: true },
-      translator,
-    );
+  it("disables archive, moving and turning into a project while the thread is running", () => {
+    const items = buildThreadActionMenuItems({
+      ...baseState,
+      isRunning: true,
+      canTurnIntoProject: true,
+      canContinueElsewhere: true,
+    });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import * as Stream from "effect/Stream";
 import { assert, it } from "@effect/vitest";
 import { Session } from "@opencode/client/effect";
 import { SessionsCursor } from "@opencode/protocol/groups/session";
@@ -61,6 +62,8 @@ const makeHistory = Effect.fn("test.makeOpenCode2History")(function* (
   );
   const api = yield* client.connect({ baseUrl: "http://opencode.invalid", password: "private" });
   const server = OpenCode2Server.OpenCode2Server.of({
+    forget: Effect.void,
+    connections: Stream.empty,
     withConnection: (use) =>
       use({ ...api, url: "http://opencode.invalid", version: "2.0.28", external: true }),
   });

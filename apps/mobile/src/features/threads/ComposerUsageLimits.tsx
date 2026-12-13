@@ -1,13 +1,12 @@
+import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
+import { T, useGT } from "gt-react-native";
 import { Pressable, ScrollView, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AccountLimits } from "../usage/UsageLimitsSection";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-
-const DRIVER_LABEL: Partial<Record<string, string>> = { codex: "Codex", claudeAgent: "Claude" };
 
 export function ComposerUsageLimits({
   report,
@@ -20,13 +19,13 @@ export function ComposerUsageLimits({
   readonly maxHeight: number;
   readonly onClose: () => void;
 }) {
-  const translator = useMobileInterfaceTranslator();
+  const gt = useGT();
   const now = Date.parse(report.createdAt);
   const close = (
     <View className="flex-row items-center gap-2">
       <UsageResetMenu report={report} environmentId={environmentId} />
       <Pressable
-        accessibilityLabel={translator.message("mobile.ui.dismissUsageLimits")}
+        accessibilityLabel={gt`Dismiss usage limits`}
         accessibilityRole="button"
         hitSlop={12}
         onPress={onClose}
@@ -45,7 +44,7 @@ export function ComposerUsageLimits({
     <View className="overflow-hidden rounded-[20px] border-continuous bg-card">
       <ScrollView bounces={false} showsVerticalScrollIndicator={false} style={{ maxHeight }}>
         {report.accounts.map((account, index) => {
-          const driverLabel = DRIVER_LABEL[account.driver] ?? String(account.driver);
+          const driverLabel = providerClients.get(account.driver)?.label ?? account.driver;
           return (
             <AccountLimits
               key={account.id}
@@ -72,7 +71,7 @@ export function ComposerUsageLimits({
         {report.accounts.length === 0 ? (
           <View className="flex-row items-center gap-3 px-4 pt-3">
             <Text className="min-w-0 flex-1 text-base text-foreground">
-              {translator.message("mobile.ui.usageLimits")}
+              <T>Usage limits</T>
             </Text>
             {close}
           </View>

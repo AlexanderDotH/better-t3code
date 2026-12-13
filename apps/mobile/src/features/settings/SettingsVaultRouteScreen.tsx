@@ -5,6 +5,7 @@ import {
   mergeOnePasswordSearchPages,
   onePasswordOtpField,
   onePasswordPasswordField,
+  onePasswordReadItem,
   vaultItemFaviconUrl,
 } from "@t3tools/client-runtime/one-password-vault";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
@@ -12,6 +13,7 @@ import {
   AuthProvidersManageScope,
   ONE_PASSWORD_VAULT_SEARCH_DEFAULT_LIMIT,
   type EnvironmentId,
+  type OnePasswordItem,
   type OnePasswordItemField,
   type OnePasswordItemSummary,
   type OnePasswordVaultRevealResult,
@@ -399,26 +401,44 @@ function VaultItemRow(props: {
     reportFailure: false,
     reportDefect: false,
   });
-  const passwordField = onePasswordPasswordField(item);
-  const otpField = onePasswordOtpField(item);
+  const readItemCommand = useAtomCommand(onePasswordVaultEnvironment.readItem, {
+    reportFailure: false,
+  });
+  // The item list names no fields: an item the server has not read yet is read on request.
+  const [read, setRead] = useState<OnePasswordItem | null>(null);
+  const known = read ?? onePasswordReadItem(item);
+  const passwordField = known === null ? null : onePasswordPasswordField(known);
+  const otpField = known === null ? null : onePasswordOtpField(known);
   const [password, showPassword, hidePassword] = useTimedValue<string>();
   const [otp, showOtp] = useTimedValue<{ readonly code: string; readonly seconds: number }>();
   const [copied, showCopied] = useTimedValue<CopyTarget>();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"item" | "value" | null>(null);
+
+  const readFields = async () => {
+    setBusy(true);
+    setFailed(null);
+    const result = await readItemCommand({
+      environmentId: props.environmentId,
+      input: { itemId: item.id },
+    });
+    setBusy(false);
+    if (result._tag === "Success") setRead(result.value);
+    else if (!isAtomCommandInterrupted(result)) setFailed("item");
+  };
 
   const reveal = async (
     field: OnePasswordItemField,
   ): Promise<OnePasswordVaultRevealResult | null> => {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     const result = await revealCommand({
       environmentId: props.environmentId,
       input: { itemId: item.id, fieldId: field.id },
     });
     setBusy(false);
     if (result._tag === "Success") return result.value;
-    if (!isAtomCommandInterrupted(result)) setFailed(true);
+    if (!isAtomCommandInterrupted(result)) setFailed("value");
     return null;
   };
 
@@ -426,7 +446,7 @@ function VaultItemRow(props: {
     try {
       await Clipboard.setStringAsync(value);
     } catch {
-      setFailed(true);
+      setFailed("value");
       return;
     }
     showCopied(target, COPIED_VISIBLE_MS);
@@ -490,7 +510,7 @@ function VaultItemRow(props: {
             {detail}
           </Text>
         </View>
-        {item.hasOtp ? (
+        {known?.hasOtp === true ? (
           <View className="rounded-md bg-subtle px-1.5 py-0.5">
             <Text textRole="caption" className="font-t3-semibold text-foreground-muted">
               {translate("onePasswordVault.item.otp")}
@@ -504,6 +524,14 @@ function VaultItemRow(props: {
             icon={copied === "username" ? "checkmark" : "person.crop.circle"}
             accessibilityLabel={translate("onePasswordVault.action.copyUsername")}
             onPress={() => void copy("username", username)}
+          />
+        ) : null}
+        {known === null ? (
+          <IconButton
+            icon="lock"
+            accessibilityLabel={translate("onePasswordVault.action.readItem")}
+            disabled={revealDisabled}
+            onPress={() => void readFields()}
           />
         ) : null}
         {passwordField !== null ? (
@@ -563,9 +591,13 @@ function VaultItemRow(props: {
           {translate("onePasswordVault.action.copied")}
         </Text>
       ) : null}
-      {failed ? (
+      {failed !== null ? (
         <Text textRole="footnote" className="pl-11 text-danger-foreground">
-          {translate("onePasswordVault.revealFailed")}
+          {translate(
+            failed === "item"
+              ? "onePasswordVault.item.readFailed"
+              : "onePasswordVault.revealFailed",
+          )}
         </Text>
       ) : null}
     </View>

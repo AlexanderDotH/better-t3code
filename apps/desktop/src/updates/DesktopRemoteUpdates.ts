@@ -22,6 +22,7 @@ import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublish
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import {
   nextRemoteDesktopUpdateStep,
+  offersNotAppliedVersion,
   normalizeRemoteUpdateReason,
   type RemoteDesktopUpdateAttempts,
 } from "./remoteUpdateFlow.ts";
@@ -33,6 +34,8 @@ const PREPARED_UPDATE_TTL = Duration.minutes(5);
 
 interface PreparedUpdate {
   readonly requestId: string;
+  readonly channel: DesktopTelemetryRequestDesktopUpdate["channel"];
+  readonly targetVersion: DesktopTelemetryRequestDesktopUpdate["targetVersion"];
   readonly downloadedVersion: string;
   readonly status: "prepared" | "committing" | "failed";
   readonly failureReason?: string;
@@ -68,7 +71,11 @@ export const listen: Effect.Effect<
 
   const publishReport = (
     state: DesktopUpdateState,
-    terminal?: { readonly outcome: DesktopUpdateRemoteOutcome; readonly reason?: string },
+    terminal?: {
+      readonly outcome: DesktopUpdateRemoteOutcome;
+      readonly reason?: string;
+      readonly preparedRequestId?: string;
+    },
     explicitRequestId?: string,
   ): Effect.Effect<void> => {
     const reason = normalizeRemoteUpdateReason(terminal?.reason);
@@ -83,6 +90,9 @@ export const listen: Effect.Effect<
               ? { requestId: requestId.value }
               : {}),
           ...(terminal === undefined ? {} : { outcome: terminal.outcome }),
+          ...(terminal?.preparedRequestId === undefined
+            ? {}
+            : { preparedRequestId: terminal.preparedRequestId }),
           ...(reason ? { reason } : {}),
           state,
         }),
@@ -160,16 +170,33 @@ export const listen: Effect.Effect<
         if (!shouldStart) return;
 
         const now = yield* Clock.currentTimeMillis;
+        // One snapshot decides both clearing and reuse, so a replacement download landing between
+        // two reads cannot report a stale preparation as busy.
+        const state = yield* updates.getState;
         const prepared = yield* Ref.modify(preparedUpdateRef, (current) =>
           Option.isSome(current) &&
           current.value.status === "prepared" &&
-          current.value.expiresAt <= now
+          (current.value.expiresAt <= now ||
+            current.value.downloadedVersion !== state.downloadedVersion)
             ? ([Option.none<typeof current.value>(), Option.none()] as const)
             : ([current, current] as const),
         );
         if (Option.isSome(prepared) && prepared.value.status !== "failed") {
+          if (
+            prepared.value.status === "prepared" &&
+            prepared.value.channel === request.channel &&
+            prepared.value.targetVersion === request.targetVersion &&
+            state.downloadedVersion === prepared.value.downloadedVersion
+          ) {
+            yield* publishReport(
+              state,
+              { outcome: "ready-to-install", preparedRequestId: prepared.value.requestId },
+              request.requestId,
+            );
+            return;
+          }
           yield* publishReport(
-            yield* updates.getState,
+            state,
             {
               outcome: "failed",
               reason: "A prepared desktop update is already in progress.",
@@ -270,7 +297,12 @@ export const listen: Effect.Effect<
               attempts = { ...attempts, checks: attempts.checks + 1 };
               yield* updates.check("remote-update", { allowDowngrade: crossing(state) }).pipe(
                 Effect.flatMap((result) => {
-                  if (result.checked) return Effect.void;
+                  // A feed still offering the failed version emits no state change to step on.
+                  if (result.checked) {
+                    return offersNotAppliedVersion(result.state)
+                      ? Queue.offer(retries, result.state).pipe(Effect.asVoid)
+                      : Effect.void;
+                  }
                   attempts = { ...attempts, checks: attempts.checks - 1 };
                   return retryLater(state);
                 }),
@@ -311,6 +343,8 @@ export const listen: Effect.Effect<
                 preparedUpdateRef,
                 Option.some({
                   requestId: request.requestId,
+                  channel: request.channel,
+                  targetVersion: request.targetVersion,
                   downloadedVersion: state.downloadedVersion,
                   status: "prepared",
                   expiresAt:

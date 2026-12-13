@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -129,7 +131,7 @@ export function useGitWorkspaceDeckEffects(input: {
           loading: false,
           path: data.relativePath,
           ...(data.truncated
-            ? { readOnlyReason: "Files over the preview limit are read-only" }
+            ? { readOnlyReason: m(msg("Files over the preview limit are read-only")) }
             : {}),
           revision: buffered?.baseRevision ?? data.revision ?? "legacy-no-revision",
           saveState: buffered ? "buffered" : "idle",
@@ -265,7 +267,7 @@ export function useGitWorkspaceDeckEffects(input: {
               error:
                 failure instanceof Error
                   ? failure.message
-                  : "Could not create an undo snapshot before saving.",
+                  : m(msg("Could not create an undo snapshot before saving.")),
             });
           }
           dequeue();
@@ -285,7 +287,7 @@ export function useGitWorkspaceDeckEffects(input: {
               error:
                 failure instanceof Error
                   ? failure.message
-                  : "Could not create an undo snapshot before saving.",
+                  : m(msg("Could not create an undo snapshot before saving.")),
             });
           }
           dequeue();
@@ -331,7 +333,7 @@ export function useGitWorkspaceDeckEffects(input: {
         bufferedFileEdits.set(key, {
           ...buffered,
           ...(conflict ? { conflict: true } : {}),
-          error: failure instanceof Error ? failure.message : "Buffered file save failed.",
+          error: failure instanceof Error ? failure.message : m(msg("Buffered file save failed.")),
         });
       }
       if (session.selectedFilePath === path) {
@@ -339,7 +341,8 @@ export function useGitWorkspaceDeckEffects(input: {
           current
             ? {
                 ...current,
-                error: failure instanceof Error ? failure.message : "Buffered file save failed.",
+                error:
+                  failure instanceof Error ? failure.message : m(msg("Buffered file save failed.")),
                 saveState: conflict ? "conflict" : "buffered",
               }
             : current,
