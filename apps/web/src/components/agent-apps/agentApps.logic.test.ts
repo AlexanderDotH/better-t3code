@@ -2,7 +2,12 @@ import { AgentAppId } from "@t3tools/contracts";
 import { parseAgentAppBlock } from "@t3tools/shared/agentUi";
 import { describe, expect, it } from "vite-plus/test";
 
-import { agentAppApprovalChanges, agentAppBlockText, findSameAgentApp } from "./agentApps.logic";
+import {
+  agentAppApprovalChanges,
+  agentAppBlockText,
+  findSameAgentApp,
+  readExportedAgentApp,
+} from "./agentApps.logic";
 
 describe("findSameAgentApp", () => {
   const apps = [
@@ -21,14 +26,20 @@ describe("findSameAgentApp", () => {
 });
 
 describe("agentAppApprovalChanges", () => {
-  it("reports new hosts and changed credentials", () => {
+  it("reports new hosts and permissions and changed credentials", () => {
     expect(
       agentAppApprovalChanges(
-        { hosts: ["a.example"], credentials: [{ name: "KEY", label: "Key" }], agents: false },
+        {
+          hosts: ["a.example"],
+          credentials: [{ name: "KEY", label: "Key" }],
+          agents: false,
+          permissions: ["archive"],
+        },
         {
           hosts: ["a.example", "b.example"],
           credentials: [{ name: "KEY", label: "Renamed" }],
           agents: true,
+          permissions: ["archive", "transcription"],
         },
       ),
     ).toEqual({
@@ -36,17 +47,24 @@ describe("agentAppApprovalChanges", () => {
       removedHosts: [],
       credentialsChanged: false,
       agentsAdded: true,
+      addedPermissions: ["transcription"],
     });
     expect(
       agentAppApprovalChanges(
-        { hosts: ["a.example"], credentials: [], agents: true },
-        { hosts: [], credentials: [{ name: "TOKEN", label: "Token" }], agents: true },
+        { hosts: ["a.example"], credentials: [], agents: true, permissions: ["archive"] },
+        {
+          hosts: [],
+          credentials: [{ name: "TOKEN", label: "Token" }],
+          agents: true,
+          permissions: [],
+        },
       ),
     ).toEqual({
       addedHosts: [],
       removedHosts: ["a.example"],
       credentialsChanged: true,
       agentsAdded: false,
+      addedPermissions: [],
     });
   });
 });
@@ -59,6 +77,7 @@ describe("agentAppBlockText", () => {
       hosts: ["api.example.com"],
       credentials: [{ name: "API_KEY", label: "API key" }],
       agents: true,
+      permissions: ["archive", "background"] as const,
       document: 'root = Stack([note])\nnote = Text("```")',
     };
     const text = agentAppBlockText(app);
@@ -66,5 +85,53 @@ describe("agentAppBlockText", () => {
     expect(fence).toBe("````openui-app");
     const body = text.slice(fence.length + 1, text.lastIndexOf("\n"));
     expect(parseAgentAppBlock(body)).toEqual(app);
+  });
+});
+
+describe("readExportedAgentApp", () => {
+  const app = {
+    format: "t3-app",
+    version: 1,
+    name: "Chats",
+    description: "",
+    document: 'root = Text("ä")',
+    hosts: [],
+    credentials: [],
+    agents: false,
+    permissions: ["archive"],
+  };
+  const zip = (name: string, contents: string, method = 0) => {
+    const [entry, bytes] = [name, contents].map((text) => new TextEncoder().encode(text));
+    const head = new DataView(new ArrayBuffer(30));
+    head.setUint32(0, 0x04034b50, true);
+    head.setUint16(8, method, true);
+    head.setUint32(18, bytes!.length, true);
+    head.setUint16(26, entry!.length, true);
+    return new Blob([head, entry!, bytes!, "everything else"]);
+  };
+
+  it("reads the app a file starts with, and no other file", async () => {
+    const contents = { archive: false, records: 2, files: 1 };
+    const withContents = JSON.stringify({ ...app, contents });
+    expect(await readExportedAgentApp(zip("t3-app.json", withContents))).toEqual({
+      ...app,
+      contents,
+    });
+    // The first exports named no contents and all held an archive.
+    const json = JSON.stringify(app);
+    expect(await readExportedAgentApp(zip("t3-app.json", json))).toEqual({
+      ...app,
+      contents: { archive: true, records: 0, files: 0 },
+    });
+    for (const other of [
+      zip("_chat.txt", json),
+      zip("t3-app.json", json, 8),
+      zip("t3-app.json", "{}"),
+      new Blob(["no zip"]),
+    ]) {
+      expect(await readExportedAgentApp(other)).toBe("unreadable");
+    }
+    const later = JSON.stringify({ format: "t3-app", version: 2 });
+    expect(await readExportedAgentApp(zip("t3-app.json", later))).toBe("newer");
   });
 });

@@ -1,4 +1,5 @@
 import type { AgentPanelModel } from "./chat/agentPanelModel";
+import { renderSubagentReportPreview } from "./chat/SubagentReportPreview";
 import { useAtomValue } from "@effect/atom-react";
 import type {
   SubagentWorkflowGroup as AgentPanelWorkflowGroup,
@@ -180,7 +181,7 @@ function AgentRow({ agent }: { agent: RuntimeSubagent }) {
           agent.status === "failed" ? "text-destructive-foreground" : "text-muted-foreground",
         )}
       >
-        {activity ?? statusLabel}
+        {renderSubagentReportPreview(activity) ?? statusLabel}
       </span>
       <span className="col-start-2 col-end-4 row-start-3 truncate font-mono text-2xs tabular-nums text-muted-foreground/70">
         {metadata.join(" · ")}

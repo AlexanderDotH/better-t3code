@@ -1,21 +1,24 @@
+import { animationDuration, animationSpeed } from "~/animationSpeed";
 import type { FirstMessageTransition } from "@t3tools/contracts";
 import { isLargeMotionActive } from "~/largeMotion";
 import { createFlightGhost, flyGhost } from "~/lib/ghostFlight";
 import { DRAFT_HERO_TRANSITION_ANIMATION_ID } from "./draftHeroTransition";
 import {
   animateFirstMessage,
+  EASING,
   FIRST_MESSAGE_DURATION_MS,
   measureWords,
   type FirstMessageOrigin,
 } from "./firstMessageTransition";
 
-const FLIGHT_DURATION_MS = 380;
+const FLIGHT_DURATION_MS = 420;
 const MAX_WAIT_FRAMES = 6;
 const MIN_VIEWPORT_WIDTH = 640;
 const MAX_BUBBLE_VIEWPORT_SHARE = 0.4;
 
 const composerEditors = new Map<string, () => HTMLElement | null>();
 const claimedMessages = new Map<string, Set<(landed: boolean) => void>>();
+let rowGlides: Animation[] = [];
 
 /** The mounted composer editor for `draftKey` tells the send code where its text is on screen. */
 export function registerComposerEditor(draftKey: string, read: () => HTMLElement | null) {
@@ -106,11 +109,44 @@ export function captureFirstMessage(
   if (!text) return null;
   return {
     style,
+    speed: animationSpeed("large"),
     editor,
     text,
     surface: editor.closest("[data-chat-composer-surface]")?.getBoundingClientRect() ?? text,
     words: style === "wave" ? measureWords(editor) : [],
   };
+}
+
+function chatColumn(draftKey: string) {
+  return composerEditors
+    .get(draftKey)?.()
+    ?.closest<HTMLElement>("[data-chat-column], [data-animation-example]");
+}
+
+function measureRows(column: HTMLElement) {
+  return new Map(
+    Array.from(column.querySelectorAll<HTMLElement>(".messages-timeline-row-frame"), (row) => [
+      row,
+      row.getBoundingClientRect().top,
+    ]),
+  );
+}
+
+/** The list jumps up to make room for the new message. Let the rows on screen glide there. */
+function glideRows(previous: ReadonlyMap<HTMLElement, number>, duration: number) {
+  for (const glide of rowGlides) glide.cancel();
+  const moved = Array.from(previous, ([row, top]) => ({
+    row,
+    distance: row.isConnected ? top - row.getBoundingClientRect().top : 0,
+  })).filter(({ distance }) => distance !== 0 && Math.abs(distance) < window.innerHeight);
+  rowGlides = moved.flatMap(({ row, distance }) => {
+    // The list item around a row clips its content, so the item itself has to move.
+    const glide = row.parentElement?.animate(
+      { transform: [`translate3d(0, ${distance}px, 0)`, "translate3d(0, 0, 0)"] },
+      { duration, easing: EASING },
+    );
+    return glide ? [glide] : [];
+  });
 }
 
 /**
@@ -125,8 +161,12 @@ export function flySentMessage(
   const editor = first ? null : composerEditor(draftKey);
   const text = first?.text ?? (editor && readEditorTextRect(editor));
   if (!text) return;
-  const durationMs = first ? FIRST_MESSAGE_DURATION_MS[first.style] : FLIGHT_DURATION_MS;
+  const durationMs = first
+    ? FIRST_MESSAGE_DURATION_MS[first.style] / first.speed
+    : animationDuration("send", FLIGHT_DURATION_MS);
   claimedMessages.set(messageId, new Set());
+  const column = chatColumn(draftKey);
+  const rows = first || !column ? null : measureRows(column);
   let frames = 0;
   const giveUp = () => {
     // Nothing takes the draft composer's copy over, so it leaves on its own.
@@ -161,6 +201,7 @@ export function flySentMessage(
       ghost,
       from: first ? null : { x: text.left - offset.x, y: text.top - offset.y },
       durationMs,
+      easing: EASING,
       getTarget: () =>
         bubble.isConnected &&
         !reducedMotion.matches &&
@@ -187,28 +228,35 @@ export function flySentMessage(
   // The optimistic row can commit after the frame callback. Claim it before that paint so
   // the message never flashes in the timeline before leaving the editor.
   let frame: number;
-  const observer = first ? new MutationObserver(tryStart) : null;
+  const observer = new MutationObserver(tryStart);
   function tryStart() {
     const bubble = findBubble(messageId);
     if (!bubble) return false;
-    observer?.disconnect();
+    observer.disconnect();
     cancelAnimationFrame(frame);
-    start(bubble);
+    if (!rows || bubble.offsetHeight === 0) {
+      start(bubble);
+      return true;
+    }
+    // The composer shrinks with the send and the list scrolls for it, both in this frame's
+    // layout. The newest observer runs after theirs and still before the paint.
+    // oxlint-disable-next-line t3code/no-raw-resize-observer -- sets no React state; the shared observer would run before the list has scrolled
+    const settled = new ResizeObserver(() => {
+      settled.disconnect();
+      glideRows(rows, durationMs);
+      start(bubble);
+    });
+    settled.observe(bubble);
     return true;
   }
   const find = () => {
     if (tryStart()) return;
     if (++frames < MAX_WAIT_FRAMES) frame = requestAnimationFrame(find);
     else {
-      observer?.disconnect();
+      observer.disconnect();
       giveUp();
     }
   };
-  if (observer) {
-    const scope = composerEditors
-      .get(draftKey)?.()
-      ?.closest("[data-chat-column], [data-animation-example]");
-    observer.observe(scope ?? document.body, { childList: true, subtree: true });
-  }
+  observer.observe(column ?? document.body, { childList: true, subtree: true });
   frame = requestAnimationFrame(find);
 }

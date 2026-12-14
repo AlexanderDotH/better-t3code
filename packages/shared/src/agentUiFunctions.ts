@@ -70,6 +70,20 @@ export const AGENT_UI_FUNCTIONS = [
     },
   }),
   defineFunction({
+    name: "FormatDuration",
+    description: "Milliseconds as m:ss or h:mm:ss",
+    params: z.object({ milliseconds: z.number() }),
+    returns: z.string(),
+    fn: ({ milliseconds }) => {
+      const seconds = Math.max(0, Math.round(milliseconds / 1000));
+      const pad = (value: number) => String(value).padStart(2, "0");
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor(seconds / 60) % 60;
+      const rest = pad(seconds % 60);
+      return hours > 0 ? `${hours}:${pad(minutes)}:${rest}` : `${minutes}:${rest}`;
+    },
+  }),
+  defineFunction({
     name: "FormatDate",
     description: 'ISO date or epoch ms as "date" (default), "time", "datetime" or "iso"',
     params: z.object({
@@ -173,7 +187,8 @@ export const AGENT_UI_FUNCTIONS = [
   defineFunction({
     name: "Default",
     description: "value, or fallback when value is null or empty",
-    params: z.object({ value: z.any(), fallback: z.any() }),
+    // Required, a missing value would give null before `fn` can answer with the fallback.
+    params: z.object({ value: z.any().optional(), fallback: z.any().optional() }),
     returns: z.any(),
     fn: ({ value, fallback }) =>
       value === null || value === undefined || value === "" ? fallback : value,

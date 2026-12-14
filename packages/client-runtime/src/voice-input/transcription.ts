@@ -19,7 +19,8 @@ export type PreparedVoiceTranscription = {
    * A rejection stops the recording.
    */
   readonly start?: (uri: string, options: VoiceTranscriptionOptions) => Promise<string | null>;
-  readonly transcribe: (uri: string, options: VoiceTranscriptionOptions) => Promise<string>;
+  /** Null when the draft took the recording itself, so there is no text to add. */
+  readonly transcribe: (uri: string, options: VoiceTranscriptionOptions) => Promise<string | null>;
   /** Present when audio streams during capture; `finish` then replaces `transcribe`. */
   readonly streaming?: VoiceStreamingSession | undefined;
 };

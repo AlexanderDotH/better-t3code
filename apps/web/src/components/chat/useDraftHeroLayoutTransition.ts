@@ -29,7 +29,7 @@ export function useDraftHeroLayoutTransition(
     previousComposerRectRef.current = composerAnchorRef.current?.getBoundingClientRect() ?? null;
     firstTransitionRef.current =
       message && group ? { message, composer: captureFirstComposer(group, message) } : undefined;
-    if (message && group) dismissDraftHeadline(group);
+    if (message && group) dismissDraftHeadline(group, message.speed);
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the committed composer rect and starts a FLIP Web Animation before paint

@@ -12,7 +12,7 @@ function DigitReel({ digit }: { digit: number }) {
       {DIGITS.map((reelDigit, value) => (
         <span
           key={reelDigit}
-          className="absolute inset-0 text-center micro:transition-[translate] micro:duration-340 micro:ease-drawer"
+          className="absolute inset-0 text-center micro:transition-[translate] micro:micro-duration-340 micro:ease-drawer"
           style={{ translate: value === digit ? "none" : `0 ${(value - digit) * 100}%` }}
         >
           {reelDigit}

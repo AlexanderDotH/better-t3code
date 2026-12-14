@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { useRef, type ComponentProps, type ReactNode } from "react";
@@ -176,7 +177,7 @@ export function WizardPanel({
         { opacity: 0, translate: from },
         { opacity: 1, translate: "0 0" },
       ],
-      { duration: 200, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+      { duration: animationDuration("micro", 200), easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
     );
     const unclip = () => {
       if (content.getAnimations().length === 0) node.style.overflowX = "";
@@ -191,7 +192,9 @@ export function WizardPanel({
     >
       <ScrollArea>
         <div ref={glideStep} className={cn("px-6 py-5", className)}>
-          <AnimatedHeight holdHeight={holdHeight}>{children}</AnimatedHeight>
+          <AnimatedHeight holdHeight={holdHeight} motionCategory="micro">
+            {children}
+          </AnimatedHeight>
         </div>
       </ScrollArea>
     </div>

@@ -2279,6 +2279,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const speechInput = useEnvironmentSpeechInput({
     assemblyAi,
+    chat: {
+      provider: selectedProviderStatus,
+      model: multipleModelSelections === null ? selectedModel : null,
+      // An answer to a question is plain text, so it needs the words rather than the recording.
+      attachRecording:
+        activePendingProgress === null && fileStagingLimit !== null
+          ? (recording) => attachVoiceRecording(recording)
+          : null,
+    },
     environmentId,
     projectId: activeProjectId,
     projectName,
@@ -2294,6 +2303,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           commitStoredText: (text) => {
             const live = resolveLiveComposerDraftTarget(composerDraftTarget);
             if (live !== null) setComposerDraftPrompt(live, text);
+          },
+          attachStoredRecording: async (recording) => {
+            const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+            if (live === null) return false;
+            const { committedIds } = addComposerDraftFiles(
+              live,
+              [
+                {
+                  type: "file",
+                  id: randomUUID(),
+                  name: recording.name,
+                  mimeType: recording.type,
+                  sizeBytes: recording.size,
+                  file: recording,
+                },
+              ],
+              { appendReference: true },
+            );
+            return committedIds.length > 0;
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.
           open: () =>
@@ -3633,6 +3661,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       insertLocalFileFallbackPaths: insertLocalFileFallbackPathsStable,
     });
 
+  const attachVoiceRecording = async (recording: File) => {
+    const { staged } = await stageComposerAttachments([recording], { focus: false });
+    // A Send queued during the recording runs before the draft renders into this ref.
+    composerFilesRef.current =
+      getComposerDraft(attachmentDraftTarget)?.files ?? composerFilesRef.current;
+    return staged > 0;
+  };
+
   const addComposerAttachmentsAndFocus = (files: File[]) => {
     const draftKey = attachmentTargetKeyRef.current;
     // Inserting a chip refocuses the editor after the draft renders. Intake can finish after a
@@ -4606,7 +4642,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </ComposerBanner.Attachment>
         ) : null}
         {stashMenuInBubble && stashMenu ? (
-          <ComposerBanner.Attachment className="micro:transition-[opacity,translate] micro:duration-180 micro:ease-out micro:starting:translate-y-1 micro:starting:opacity-0">
+          <ComposerBanner.Attachment className="micro:transition-[opacity,translate] micro:micro-duration-180 micro:ease-out micro:starting:translate-y-1 micro:starting:opacity-0">
             {stashMenu}
           </ComposerBanner.Attachment>
         ) : null}
@@ -4759,7 +4795,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 />
               </div>
             ) : null}
-            {showCollapsedMobilePromptRow ? (
+            {showCollapsedMobilePromptRow && speechInput.preview === null ? (
               <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <button
                   type="button"
@@ -4856,7 +4892,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 classicComposer ? "px-3 sm:px-4" : "px-4",
                 !isComposerResting && contextWindowMeter && "pr-14 sm:pr-14 pointer-coarse:pr-18",
                 "pt-3.5 sm:pt-4",
-                isComposerCollapsedMobile && "hidden",
+                isComposerCollapsedMobile && speechInput.preview === null && "hidden",
                 isComposerResting && "py-2 sm:py-2",
               )}
             >
@@ -4949,6 +4985,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     literalText={isLiteralPendingAnswer}
                     isPathQueryActive={isPathQueryActiveStable}
                     value={activePendingProgress ? activePendingProgress.customAnswer : prompt}
+                    liveTranscript={speechInput.preview}
                     cursor={composerCursor}
                     contextRecords={composerContextRecords}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
@@ -5059,19 +5096,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerPromptLengthValidation
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
-
-            {speechInput.preview ? (
-              // column-reverse pins the scroll to the bottom; the single inner div keeps the text in normal order.
-              <div
-                aria-label={gt`Live transcription`}
-                className="mx-3 mb-3 flex max-h-32 flex-col-reverse overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap sm:mx-4"
-              >
-                <div>
-                  <span>{speechInput.preview.committed}</span>
-                  <span className="text-muted-foreground">{speechInput.preview.tentative}</span>
-                </div>
-              </div>
-            ) : null}
 
             {isComposerCollapsedMobile && speechInput.state.phase === "idle" ? null : (
               <div

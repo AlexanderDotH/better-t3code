@@ -8,9 +8,9 @@ export const settingsThemeVoiceInterfaceCatalog = defineLocalizedInterfaceCatalo
     "Clé API AssemblyAI",
   ],
   "settings.voice.apiKey.description": [
-    "Used server-side to mint short-lived browser streaming tokens for live voice transcription. The key is stored in the local secret store and is never sent to the web app.",
-    "Wird serverseitig verwendet, um kurzlebige Browser-Streaming-Tokens für die Live-Transkription zu erstellen. Der Schlüssel liegt im lokalen Secretspeicher und wird nie an die Web-App gesendet.",
-    "Utilisée côté serveur pour créer des jetons de streaming de courte durée destinés à la transcription vocale en direct. La clé est conservée dans le stockage local des secrets et n’est jamais envoyée à l’application web.",
+    "The key stays on this environment. Your browser receives a temporary token.",
+    "Der Schlüssel bleibt in dieser Umgebung. Dein Browser erhält ein kurzlebiges Token.",
+    "La clé reste dans cet environnement. Votre navigateur reçoit un jeton temporaire.",
   ],
   "settings.voice.apiKey.configured": ["Configured", "Konfiguriert", "Configurée"],
   "settings.voice.apiKey.missing": ["Missing key", "Schlüssel fehlt", "Clé manquante"],

@@ -6,6 +6,7 @@ import {
   CommandId,
   EventId,
   GUEST_SHARE_TTL_MS,
+  GuestMessageId,
   type GuestStreamEvent,
   MessageId,
   type OrchestrationV2ThreadHistoryPage,
@@ -182,6 +183,40 @@ const shareThreadFor = Effect.fn(function* (threadId: ThreadId) {
   return { orchestrator, guestShares, credential };
 });
 const shareThread = shareThreadFor(threadId);
+
+it.effect("streams a read-only link but refuses messages before uploads and in orchestration", () =>
+  Effect.gen(function* () {
+    const { guestShares, orchestrator } = yield* shareThread;
+    const { url, share } = yield* guestShares.create({ readOnlyThreadId: threadId });
+    assert.isTrue(share.readOnly);
+    const { token, shareId } = yield* guestShares.redeem({
+      credential: url.slice(url.indexOf("#") + 1),
+      name: "Sam",
+    });
+    yield* guestShares.check(token);
+    const stream = yield* guestShares.stream(token);
+    const [opening] = Array.from(yield* Stream.runCollect(Stream.take(stream, 1)));
+    assert.isTrue(opening?.type === "view" && opening.view.readOnly);
+    assert.equal((yield* Effect.flip(guestShares.check(token, "submit"))).reason, "read_only");
+    assert.equal(
+      (yield* Effect.flip(guestShares.submit(token, { shareId, text: "Hello" }, []))).reason,
+      "read_only",
+    );
+    const direct = yield* Effect.exit(
+      orchestrator.dispatch({
+        type: "thread.guest-message.submit",
+        commandId: CommandId.make("read-only"),
+        threadId,
+        shareId,
+        guestMessageId: GuestMessageId.make("blocked"),
+        text: "Hello",
+      }),
+    );
+    assert.isTrue(Exit.isFailure(direct));
+    const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+    assert.deepEqual(thread.guestShare?.messages, []);
+  }).pipe(Effect.provide(layerTest)),
+);
 
 it.effect("spends an invite once and ends the guest stream when the owner stops sharing", () =>
   Effect.gen(function* () {

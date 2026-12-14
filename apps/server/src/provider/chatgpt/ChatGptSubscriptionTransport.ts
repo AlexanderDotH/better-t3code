@@ -12,6 +12,7 @@ import type { ChatGptAuthBroker } from "./ChatGptAuthBroker.ts";
 import type { ChatGptCredential, ChatGptCredentialStore } from "./ChatGptCredentialStore.ts";
 import { decodeChatGptModelCatalog, type ChatGptSubscriptionModel } from "./ChatGptModelCatalog.ts";
 import { decodeChatGptResponseSse, type ChatGptResponseEvent } from "./ChatGptResponseSse.ts";
+import { CHATGPT_TRANSCRIBE_URL, recordingForm } from "../../speech/providerRecording.ts";
 
 const CHATGPT_ORIGIN = "https://chatgpt.com";
 const CHATGPT_API_PREFIX = `${CHATGPT_ORIGIN}/backend-api`;
@@ -31,7 +32,7 @@ export class ChatGptAuthenticationError extends Schema.TaggedError<ChatGptAuthen
 ) {}
 
 export class ChatGptHttpError extends Schema.TaggedError<ChatGptHttpError>()("ChatGptHttpError", {
-  operation: Schema.Literals(["models", "response", "compaction"]),
+  operation: Schema.Literals(["models", "response", "compaction", "transcription"]),
   status: Schema.optionalKey(Schema.Number),
   retryAfterSeconds: Schema.optionalKey(Schema.Number),
   message: Schema.String,
@@ -94,12 +95,17 @@ export interface ChatGptSubscriptionTransport {
   readonly compact: (
     request: ChatGptCompactionRequest,
   ) => Effect.Effect<ChatGptCompactionResult, ChatGptSubscriptionTransportError>;
+  /** The raw answer: dictation has its own limits, which say nothing about the model's. */
+  readonly transcribe: (
+    wav: ArrayBuffer,
+  ) => Effect.Effect<HttpClientResponse.HttpClientResponse, ChatGptSubscriptionTransportError>;
 }
 
 interface AuthorizedRequest {
   readonly method: "GET" | "POST";
   readonly url: string;
   readonly body?: unknown;
+  readonly form?: FormData;
 }
 
 const parseRetryAfterSeconds = (header: string | undefined): number | undefined => {
@@ -121,9 +127,10 @@ const makeRequest = Effect.fn("makeChatGptSubscriptionRequest")(function* (
     HttpClientRequest.setHeader("user-agent", "t3code_chatgpt_subscription"),
     HttpClientRequest.setHeader(
       "accept",
-      input.method === "GET" ? "application/json" : "text/event-stream",
+      input.method === "GET" || input.form ? "application/json" : "text/event-stream",
     ),
   );
+  if (input.form) return HttpClientRequest.bodyFormData(withHeaders, input.form);
   if (input.body === undefined) return withHeaders;
   return yield* HttpClientRequest.bodyJson(withHeaders, input.body).pipe(
     Effect.mapError(
@@ -411,6 +418,13 @@ export const makeChatGptSubscriptionTransport = Effect.fn("makeChatGptSubscripti
         ),
       );
 
-    return { rateLimit: Ref.get(rateLimit), listModels, streamResponse, compact };
+    const transcribe: ChatGptSubscriptionTransport["transcribe"] = (wav) =>
+      executeAuthorized("transcription", {
+        method: "POST",
+        url: CHATGPT_TRANSCRIBE_URL,
+        form: recordingForm(wav),
+      });
+
+    return { rateLimit: Ref.get(rateLimit), listModels, streamResponse, compact, transcribe };
   },
 );

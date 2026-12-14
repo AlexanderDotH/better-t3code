@@ -46,7 +46,7 @@ export function VoiceInputSetup(props: {
       : speechModelDownloadPercent(model.downloaded, model.size);
   const openSettings = (hash: string) => {
     props.onOpenChange(false);
-    void navigate({ to: "/settings/voice", hash });
+    void navigate({ to: "/settings/better-t3", search: { category: "voice" }, hash });
   };
 
   return (

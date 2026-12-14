@@ -1,20 +1,5 @@
-// cubic-bezier(0.32, 0.72, 0, 1), the `ease-drawer` curve, solved for progress at time t.
-function drawerEase(t: number): number {
-  const x1 = 0.32;
-  const y1 = 0.72;
-  const x2 = 0;
-  const y2 = 1;
-  const bezier = (u: number, a: number, b: number) =>
-    3 * (1 - u) * (1 - u) * u * a + 3 * (1 - u) * u * u * b + u * u * u;
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < 20; step++) {
-    const middle = (low + high) / 2;
-    if (bezier(middle, x1, x2) < t) low = middle;
-    else high = middle;
-  }
-  return bezier((low + high) / 2, y1, y2);
-}
+// The `ease-drawer` curve.
+const DRAWER_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 
 const INHERITED_TEXT_PROPERTIES = [
   "color",
@@ -61,6 +46,7 @@ export interface GhostFlightOptions {
   /** Current viewport rectangle of the target, read every frame because it may move. Null aborts. */
   readonly getTarget: () => DOMRect | null;
   readonly durationMs: number;
+  readonly easing?: string;
   /** Fraction of the flight (0 to 1) after which the ghost fades out. Omit to keep it opaque. */
   readonly fadeFrom?: number;
   readonly onEnd?: (landed: boolean) => void;
@@ -68,12 +54,13 @@ export interface GhostFlightOptions {
 
 /** Flies `ghost` to a target that may move while the flight runs. Returns a function that aborts it. */
 export function flyGhost(options: GhostFlightOptions): () => void {
-  const { ghost, from, getTarget, durationMs, fadeFrom, onEnd } = options;
-  const initial = from ?? getTarget();
+  const { ghost, from, getTarget, durationMs, easing = DRAWER_EASING, fadeFrom, onEnd } = options;
+  const initial = getTarget();
   if (!initial) {
     onEnd?.(false);
     return () => {};
   }
+  let { left, top } = initial;
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
   Object.assign(ghost.style, {
@@ -83,9 +70,22 @@ export function flyGhost(options: GhostFlightOptions): () => void {
     margin: "0",
     pointerEvents: "none",
     zIndex: "150",
-    translate: `${initial.x}px ${initial.y}px`,
+    translate: `${left}px ${top}px`,
   });
   document.body.append(ghost);
+  // The compositor runs the flight, so a busy main thread cannot make it stutter.
+  const start = from && `translate3d(${from.x - left}px, ${from.y - top}px, 0)`;
+  const flight = ghost.animate(start ? { transform: [start, "translate3d(0, 0, 0)"] } : null, {
+    duration: durationMs,
+    easing,
+    fill: "both",
+  });
+  if (fadeFrom !== undefined) {
+    ghost.animate(
+      { opacity: [1, 0] },
+      { delay: durationMs * fadeFrom, duration: durationMs * (1 - fadeFrom), fill: "both" },
+    );
+  }
 
   let frame = 0;
   let ended = false;
@@ -96,34 +96,23 @@ export function flyGhost(options: GhostFlightOptions): () => void {
     ghost.remove();
     onEnd?.(landed);
   };
-  const startedAt = performance.now();
   let lastTime = 0;
-  let left = initial.x;
-  let top = initial.y;
-  const step = (now: number) => {
+  const step = () => {
     const target = getTarget();
     if (target === null) {
       end(false);
       return;
     }
-    const time = Math.max(0, Math.min(1, (now - startedAt) / durationMs));
-    if (from) {
-      const remaining = 1 - drawerEase(time);
-      const x = target.left + (from.x - target.left) * remaining;
-      const y = target.top + (from.y - target.top) * remaining;
-      ghost.style.translate = `${x}px ${y}px`;
-    } else if (target.left !== left || target.top !== top) {
-      // A short viewport may scroll while the new turn settles. Ease the correction over
-      // the remaining flight, reaching the real bubble exactly even at a low frame rate.
+    const time = Math.min(1, Number(flight.currentTime ?? 0) / durationMs);
+    if (target.left !== left || target.top !== top) {
+      // The list may scroll while the new turn settles. Ease the correction over the
+      // remaining flight, reaching the real target exactly even at a low frame rate.
       const remaining = ((1 - time) / (1 - lastTime)) ** 3;
       left = target.left + (left - target.left) * remaining;
       top = target.top + (top - target.top) * remaining;
       ghost.style.translate = `${left}px ${top}px`;
     }
     lastTime = time;
-    if (fadeFrom !== undefined && time > fadeFrom) {
-      ghost.style.opacity = String(1 - (time - fadeFrom) / (1 - fadeFrom));
-    }
     if (time >= 1) end(true);
     else frame = requestAnimationFrame(step);
   };

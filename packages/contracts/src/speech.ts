@@ -128,19 +128,46 @@ export class CloudSpeechError extends Schema.TaggedError<CloudSpeechError>()(
     const name = CLOUD_SPEECH_PROVIDER_NAMES[this.provider];
     switch (this.reason) {
       case "missing-key":
-        return `Add your ${name} API key in Settings → Voice.`;
+        return `Add your ${name} API key in Voice settings.`;
       case "key-changed":
         return `The ${name} key changed before your recording was sent. Try again.`;
       case "unreadable-key":
-        return `Couldn’t read the ${name} API key. Unlock the vault on the selected environment or update the key in Settings → Voice. No audio was sent to ${name}.`;
+        return `Couldn’t read the ${name} API key. Unlock the vault on the selected environment or update the key in Voice settings. No audio was sent to ${name}.`;
       case "rejected-key":
-        return `${name} rejected this API key. Check its permissions and billing in Settings → Voice.`;
+        return `${name} rejected this API key. Check its permissions and billing in Voice settings.`;
       case "rate-limit":
         return `${name} reached a usage limit. Check the account's quota or try again later.`;
       case "model-unavailable":
-        return `The chosen model isn’t available on ${name}. Choose another model in Settings → Voice.`;
+        return `The chosen model isn’t available on ${name}. Choose another model in Voice settings.`;
       case "unavailable":
         return `${name} couldn’t transcribe this recording. Try again later.`;
+    }
+  }
+}
+
+/**
+ * A provider's own speech service turned a recording down, or could not be reached. `provider` is
+ * the instance's display name.
+ */
+export class ProviderSpeechError extends Schema.TaggedError<ProviderSpeechError>()(
+  "ProviderSpeechError",
+  {
+    provider: Schema.String,
+    cause: SpeechErrorCause,
+    reason: Schema.Literals(["unsupported", "signed-out", "rate-limit", "unavailable"]),
+  },
+  { httpApiStatus: 422 },
+) {
+  override get message() {
+    switch (this.reason) {
+      case "unsupported":
+        return `${this.provider} has no voice input. Choose another method in Voice settings.`;
+      case "signed-out":
+        return `${this.provider} didn’t accept its sign-in. Sign in again in Settings → Providers.`;
+      case "rate-limit":
+        return `${this.provider} reached a usage limit. Try again later.`;
+      case "unavailable":
+        return `${this.provider} couldn’t transcribe the recording. Try again.`;
     }
   }
 }

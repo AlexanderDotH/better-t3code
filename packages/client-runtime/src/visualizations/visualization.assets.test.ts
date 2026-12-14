@@ -140,16 +140,9 @@ test.each([
       expect(output).toContain(appearance.fontFamily.toLowerCase());
       expect(output).toContain(appearance.foreground);
       expect(output).toMatch(/font-size\s*[:=]\s*["']?14(?:\.0+)?(?:px)?\b/);
-      if (format === "mermaid" && !standalone) {
-        expect(document.documentElement.style.backgroundColor).toBe("");
-      } else if (document.documentElement.style.backgroundColor) {
-        expect(document.documentElement.style.backgroundColor).toBe("rgb(16, 28, 44)");
-      } else {
-        const canvasColors = [
-          ...document.querySelectorAll("svg > rect, rect.background, .graph > polygon"),
-        ].map((element) => element.getAttribute("fill")?.toLowerCase());
-        expect(canvasColors).toContain(appearance.background);
-      }
+      expect(document.documentElement.style.backgroundColor).toBe(
+        standalone ? "rgb(16, 28, 44)" : "",
+      );
     };
     try {
       expect(errors).toEqual([]);

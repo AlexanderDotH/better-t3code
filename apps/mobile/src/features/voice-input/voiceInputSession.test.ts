@@ -146,6 +146,48 @@ describe("global voice input", () => {
     },
   );
 
+  it.each(["send", "edited", "cancelled"] as const)(
+    "only submits a committed transcript from the original draft (%s)",
+    async (outcome) => {
+      const { session, prepare } = createSession();
+      const pending = Promise.withResolvers<string>();
+      const started = Promise.withResolvers<void>();
+      prepare.mockResolvedValue({
+        locale: "en",
+        transcribe: async () => {
+          started.resolve();
+          return pending.promise;
+        },
+      });
+      let text = "Please";
+      const send = vi.fn(() => text);
+      await session.start(
+        createVoiceInputTarget(
+          "draft",
+          () => text,
+          (next) => {
+            text = next;
+          },
+          { start: 6, end: 6 },
+        ),
+      );
+      const stopping = session.controller.stop(send);
+      await started.promise;
+      expect(send).not.toHaveBeenCalled();
+      if (outcome === "edited") text = "Different draft";
+      if (outcome === "cancelled") session.cancel("draft");
+      pending.resolve("check the settings");
+      await stopping;
+      if (outcome === "send") {
+        expect(send).toHaveBeenCalledOnce();
+        expect(send).toHaveReturnedWith("Please check the settings");
+      } else {
+        expect(send).not.toHaveBeenCalled();
+        expect(text).toBe(outcome === "edited" ? "Different draft" : "Please");
+      }
+    },
+  );
+
   it("uses just the selected streaming capture and commits into its originating draft", async () => {
     const { session, recorder } = createSession();
     const spoken = "streamed text";

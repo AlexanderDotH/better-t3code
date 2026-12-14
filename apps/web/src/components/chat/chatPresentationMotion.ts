@@ -23,7 +23,6 @@ export interface ChatPresentationMotionState {
   readonly mode: string;
   readonly active: boolean;
   readonly tailId: string | null;
-  readonly newestCreatedAt: string;
   readonly seen: ReadonlyMap<string, ChatPresentationContent>;
   readonly pending: ReadonlySet<string>;
 }
@@ -57,15 +56,12 @@ export function advanceChatPresentationMotion(
   const seen = new Map(baseline ? [] : previous.seen);
   const pending = new Set(baseline ? [] : previous.pending);
   const admitted: ChatPresentationContent[] = [];
-  let newestCreatedAt = baseline ? "" : previous.newestCreatedAt;
 
   input.contents.forEach((content, index) => {
     const prior = seen.get(content.id);
-    const appended =
-      !baseline &&
-      prior === undefined &&
-      index > previousTailIndex &&
-      content.createdAt >= previous.newestCreatedAt;
+    // The server can correct an optimistic timestamp. Use the tail's position in the
+    // newly sorted contents, since the original device time can be ahead of the server.
+    const appended = !baseline && prior === undefined && index > previousTailIndex;
     if (appended && !content.ready) pending.add(content.id);
     const firstContent = content.ready && (appended || pending.has(content.id));
     const statusChanged =
@@ -78,7 +74,6 @@ export function advanceChatPresentationMotion(
       pending.delete(content.id);
     }
     seen.set(content.id, content);
-    if (content.createdAt > newestCreatedAt) newestCreatedAt = content.createdAt;
   });
 
   return {
@@ -88,7 +83,6 @@ export function advanceChatPresentationMotion(
       mode: input.mode,
       active,
       tailId: input.contents.at(-1)?.id ?? null,
-      newestCreatedAt,
       seen,
       pending,
     },

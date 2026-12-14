@@ -14,8 +14,7 @@ const contextChipVariants = cva(
     variants: {
       appearance: {
         default: "",
-        message:
-          "h-[1.55em] rounded-full border-foreground/40 bg-transparent font-normal text-inherit",
+        message: "rounded-full border-foreground/40 bg-transparent font-normal text-inherit",
       },
       kind: {
         neutral: "[--context-chip-accent:currentColor]",

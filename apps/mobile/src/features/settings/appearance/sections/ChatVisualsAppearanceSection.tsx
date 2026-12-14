@@ -17,6 +17,7 @@ export function ChatVisualsAppearanceSection() {
     isReady,
     setChatVisualMode,
     presentationMotion,
+    presentationAnimationSpeed,
     setPresentationMotion,
   } = useAppearancePreferences();
   const messages = chatVisualModeSyncMessages(chatVisualModeSyncStatus, translator.message);
@@ -66,7 +67,11 @@ export function ChatVisualsAppearanceSection() {
         onValueChange={setPresentationMotion}
         value={presentationMotion}
       />
-      <ChatPresentationSettingsPreview mode={chatVisualMode} motion={presentationMotion} />
+      <ChatPresentationSettingsPreview
+        mode={chatVisualMode}
+        motion={presentationMotion}
+        speed={presentationAnimationSpeed}
+      />
       {messages.length > 0 ? (
         <View className="gap-1 border-t border-border-subtle p-4">
           {messages.map((message) => (

@@ -125,14 +125,24 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface AgentAppGenerationInput {
+  readonly cwd: string;
+  readonly modelSelection: ModelSelection;
+  readonly projectId: ProjectId;
+  readonly prompt: string;
+  /** Absolute paths of pictures to send with the prompt. */
+  readonly imagePaths?: ReadonlyArray<string> | undefined;
+  /** Defaults to true. */
+  readonly webSearch?: boolean | undefined;
+  /** Fails with reason "model-unavailable" where the provider would otherwise run another model. */
+  readonly exactModel?: boolean | undefined;
+}
+
 export interface ProviderTextGeneration {
   /** Non-persistent app jobs may use web search, never workspace tools. */
-  readonly runAgentApp?: (input: {
-    readonly cwd: string;
-    readonly modelSelection: ModelSelection;
-    readonly projectId: ProjectId;
-    readonly prompt: string;
-  }) => Effect.Effect<string, TextGenerationError>;
+  readonly runAgentApp?: (
+    input: AgentAppGenerationInput,
+  ) => Effect.Effect<string, TextGenerationError>;
   readonly summarizeContext?: (
     input: ContextSummaryInput,
   ) => Effect.Effect<ContextSummaryResult, TextGenerationError>;

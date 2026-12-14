@@ -113,17 +113,14 @@ export function ThreadGuestShareBar(props: {
       <Text className="min-w-0 flex-1 text-xs text-foreground-muted" numberOfLines={1}>
         {expiredAt === share.expiresAt
           ? gt`Guest link expired`
-          : share.guestName === null
-            ? gt`Guest link active`
-            : gt`${{ guestName: share.guestName }} is a guest`}
+          : share.readOnly
+            ? gt`Read only`
+            : share.guestName === null
+              ? gt`Guest link active`
+              : gt`${{ guestName: share.guestName }} is a guest`}
       </Text>
       {sharing.allowed ? (
-        <Button
-          label={gt`Copy guest link`}
-          tone="text"
-          disabled={busy || sharing.pending}
-          onPress={() => void sharing.createAndCopy()}
-        />
+        <Button label={gt`New link`} tone="text" disabled={busy} onPress={sharing.open} />
       ) : null}
       <Button label={gt`Stop sharing`} tone="text" disabled={disabled} onPress={stopSharing} />
     </View>

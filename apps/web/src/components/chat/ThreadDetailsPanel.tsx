@@ -66,6 +66,7 @@ interface ThreadDetailsPanelProps extends Pick<
   projectId: ProjectId;
   worktreePath: string | null;
   isServerThread: boolean;
+  showSubagents?: boolean;
   draftId?: DraftId;
   composerDraftTarget: ComposerThreadTarget;
   activeProjectName: string | undefined;
@@ -305,6 +306,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 environmentId={props.environmentId}
                 threadId={props.threadId}
                 showLineage={visible.lineage}
+                showSubagents={props.showSubagents ?? true}
                 showSideChats={visible.sideChats}
               />
             ) : null,

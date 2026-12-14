@@ -4,8 +4,10 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 
 import { toSafeThreadAttachmentSegment } from "../attachmentStore.ts";
+import { mediaFileRevision, streamMediaFile, type OpenMediaFile } from "./MediaFile.ts";
 
 // Agents save chat screenshots to temp folders that a reboot clears, so T3 keeps its own copy.
 const MEDIA_SNAPSHOT_MAX_BYTES = 32 * 1024 * 1024;
@@ -41,21 +43,27 @@ const isSnapshotMedia = (path: Path.Path, filePath: string): boolean =>
 export const snapshotMediaFile = Effect.fn("MediaSnapshots.snapshotMediaFile")(function* (input: {
   readonly sourcePath: string;
   readonly snapshotPath: string;
-  readonly fileRevision: string;
+  readonly file: OpenMediaFile;
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (!isSnapshotMedia(path, input.sourcePath)) return;
-  const revisionPath = path.join(path.dirname(input.snapshotPath), ".revision");
+  const { size } = input.file.info;
+  if (size <= 0n || size > BigInt(MEDIA_SNAPSHOT_MAX_BYTES)) return;
+  const fileRevision = mediaFileRevision(input.file.info);
+  const directory = path.dirname(input.snapshotPath);
+  const revisionPath = path.join(directory, ".revision");
   const stored = yield* fileSystem
     .readFileString(revisionPath)
     .pipe(Effect.orElseSucceed(() => null));
-  if (stored === input.fileRevision) return;
-  const info = yield* fileSystem.stat(input.sourcePath);
-  if (Number(info.size) > MEDIA_SNAPSHOT_MAX_BYTES) return;
-  yield* fileSystem.makeDirectory(path.dirname(input.snapshotPath), { recursive: true });
-  const partial = `${input.snapshotPath}.part`;
-  yield* fileSystem.copyFile(input.sourcePath, partial);
+  if (stored === fileRevision && (yield* fileSystem.exists(input.snapshotPath))) return;
+  // Read the checked handle even if the agent has already moved or replaced the path.
+  const bytes = streamMediaFile(input.file, 0n, size);
+  if (!bytes) return;
+  yield* fileSystem.makeDirectory(directory, { recursive: true });
+  const partial = yield* fileSystem.makeTempFileScoped({ directory, prefix: ".snapshot-" });
+  yield* Stream.run(bytes, fileSystem.sink(partial));
+  if (BigInt((yield* fileSystem.stat(partial)).size) !== size) return;
   yield* fileSystem.rename(partial, input.snapshotPath);
-  yield* fileSystem.writeFileString(revisionPath, input.fileRevision);
+  yield* fileSystem.writeFileString(revisionPath, fileRevision);
 });

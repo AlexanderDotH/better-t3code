@@ -1,5 +1,5 @@
 import type { ActionEvent } from "@openuidev/react-lang";
-import { AGENT_UI_OPEN_THREAD_ACTION } from "@t3tools/shared/agentUiTools";
+import { AGENT_UI_OPEN_THREAD_ACTION, plainFenceMarkdown } from "@t3tools/shared/agentUiTools";
 
 export function isWebUrl(value: unknown): value is string {
   return typeof value === "string" && /^https?:\/\//i.test(value);
@@ -8,6 +8,48 @@ export function isWebUrl(value: unknown): value is string {
 /** Images load only from https and inline data, as on web. */
 export function isSafeImageSource(src: string) {
   return /^https:\/\//i.test(src) || /^data:image\/(?:png|jpe?g|gif|webp|avif);/i.test(src);
+}
+
+const IMAGE = /!\[([^\]\n]*)\]\([^)\n]*\)/g;
+const WEB_LINK = /\[([^\]\n]*)\]\([^)\n]*\)/g;
+
+/** Markdown that loads and opens nothing: images and links keep their text, code blocks stay code. */
+export function agentUiInertMarkdown(markdown: string) {
+  return (
+    plainFenceMarkdown(markdown)
+      .replace(IMAGE, "$1")
+      .replace(WEB_LINK, "$1")
+      // What is left could still be an image by reference, or a tag the renderer plays as a video.
+      .replace(/!\[/g, "!\\[")
+      .replace(/<(?=\/?[a-z])/gi, "&lt;")
+  );
+}
+
+const COLUMN_WIDTH = { min: 64, max: 240, perCharacter: 8, padding: 24 } as const;
+
+function cellLength(value: unknown): number {
+  if (value === null || value === undefined) return 0;
+  if (typeof value !== "object") return String(value).length;
+  const props = (value as { readonly props?: Record<string, unknown> }).props;
+  const shown = props?.label ?? props?.text;
+  // A button or badge has its own padding; anything else gets a medium column.
+  return typeof shown === "string" ? shown.length + 5 : 22;
+}
+
+/** A width for each table column by its longest cell, so rows line up without measuring. */
+export function agentUiColumnWidths(
+  columns: ReadonlyArray<string>,
+  rows: ReadonlyArray<ReadonlyArray<unknown>>,
+): ReadonlyArray<number> {
+  const count = Math.max(columns.length, ...rows.map((row) => row.length));
+  return Array.from({ length: count }, (_, index) => {
+    const longest = Math.max(
+      cellLength(columns[index]),
+      ...rows.map((row) => cellLength(row[index])),
+    );
+    const width = longest * COLUMN_WIDTH.perCharacter + COLUMN_WIDTH.padding;
+    return Math.min(COLUMN_WIDTH.max, Math.max(COLUMN_WIDTH.min, width));
+  });
 }
 
 function formValues(event: ActionEvent): Record<string, unknown> | null {

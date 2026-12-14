@@ -13,9 +13,13 @@ import {
   type AgentAppReadFileTextResult,
   type AgentAppSaveInput,
   ProjectId,
+  ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -23,12 +27,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpRouter from "effect/http/HttpRouter";
 
+import { ArchiveDatabase, makeArchiveDatabase } from "../agentArchive/ArchiveDatabase.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as PayloadSigner from "../auth/PayloadSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { AgentAppThreads } from "./AgentAppThreads.ts";
 import { AgentApps, makeAgentApps, sanitizeAgentAppFileName, utf8TextChunk } from "./AgentApps.ts";
 import * as AgentAppsHttp from "./AgentAppsHttp.ts";
+import { writeZip, type ZipEntry } from "../agentArchive/zipWriter.ts";
 
 const memorySecretStore = () => {
   const values = new Map<string, Uint8Array>();
@@ -55,6 +61,7 @@ const setup = (
     const fs = yield* FileSystem.FileSystem;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agent-apps-" });
     const secrets = memorySecretStore();
+    const archive = yield* makeArchiveDatabase({ directory });
     const calls: Call[] = [];
     const apps = yield* makeAgentApps({
       directory,
@@ -67,12 +74,14 @@ const setup = (
     }).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets.store),
       Effect.provideService(AssetSigner.AssetSigner, signer),
+      Effect.provideService(ArchiveDatabase, archive),
     );
     const reopen = makeAgentApps({ directory }).pipe(
       Effect.provideService(ServerSecretStore.ServerSecretStore, secrets.store),
       Effect.provideService(AssetSigner.AssetSigner, signer),
+      Effect.provideService(ArchiveDatabase, archive),
     );
-    return { apps, calls, secrets: secrets.values, directory, reopen };
+    return { apps, archive, calls, secrets: secrets.values, directory, reopen };
   });
 
 const appInput = (overrides: Partial<AgentAppSaveInput> = {}): AgentAppSaveInput => ({
@@ -136,6 +145,65 @@ it.effect("credentials: set, clear, undeclared names", () =>
     expect(secrets.size).toBe(0);
     const error = yield* Effect.flip(apps.setCredential({ id: app.id, name: "NOPE", value: "k" }));
     expect(error).toMatchObject({ _tag: "AgentAppCredentialMissingError", declared: false });
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+it.effect("keeps permissions when a save omits them, and grants none to apps saved without", () =>
+  Effect.gen(function* () {
+    const { apps, directory } = yield* setup();
+    const fs = yield* FileSystem.FileSystem;
+    const created = yield* apps.save(appInput());
+    expect(created.permissions).toEqual([]);
+    yield* apps.save(appInput({ id: created.id, permissions: ["archive", "media"] }));
+    expect((yield* apps.save(appInput({ id: created.id }))).permissions).toEqual([
+      "archive",
+      "media",
+    ]);
+    yield* apps.archiveAccess(created.id, "media");
+    expect(yield* Effect.flip(apps.archiveAccess(created.id, "transcription"))).toMatchObject({
+      code: "permission",
+      permission: "transcription",
+    });
+
+    const manifestPath = `${directory}/${created.id}/manifest.json`;
+    const { permissions: _permissions, ...old } = JSON.parse(
+      yield* fs.readFileString(manifestPath),
+    ) as Record<string, unknown>;
+    yield* fs.writeFileString(manifestPath, JSON.stringify(old));
+    expect((yield* apps.get(created.id)).permissions).toEqual([]);
+    expect(yield* Effect.flip(apps.archiveAccess(created.id, "archive"))).toMatchObject({
+      permission: "archive",
+    });
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+it.effect("stops archive work and removes the archive with the data, the app or the grant", () =>
+  Effect.gen(function* () {
+    const { apps, archive, directory } = yield* setup();
+    const fs = yield* FileSystem.FileSystem;
+    const app = yield* apps.save(appInput({ permissions: ["archive"] }));
+    const work = Effect.gen(function* () {
+      yield* archive.use(app.id, (database) =>
+        database.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('probe', '1')"),
+      );
+      return yield* Effect.never.pipe(Effect.forkIn(yield* archive.scope(app.id)));
+    });
+
+    const cleared = yield* work;
+    expect((yield* apps.dataInfo(app.id)).sizeBytes).toBeGreaterThan(0);
+    yield* apps.clearData(app.id);
+    expect(Exit.hasInterrupts(yield* Fiber.await(cleared))).toBe(true);
+    expect(yield* apps.dataInfo(app.id)).toEqual({ collections: [], sizeBytes: 0 });
+
+    const revoked = yield* work;
+    yield* apps.save(appInput({ id: app.id, permissions: [] }));
+    expect(Exit.hasInterrupts(yield* Fiber.await(revoked))).toBe(true);
+    expect(yield* archive.exists(app.id)).toBe(true);
+
+    const deleted = yield* work;
+    yield* apps.delete(app.id);
+    expect(Exit.hasInterrupts(yield* Fiber.await(deleted))).toBe(true);
+    expect(yield* fs.exists(`${directory}/${app.id}`)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(services)),
 );
 
@@ -390,8 +458,7 @@ it.effect(
       const downloadToken = download.relativeUrl.split("/").at(-1)!;
       expect(download.relativeUrl.startsWith("/api/agent-apps/download/")).toBe(true);
       const opened = yield* apps.openDownload(downloadToken);
-      const fs = yield* FileSystem.FileSystem;
-      const checked = yield* fs.stream(opened.path).pipe(
+      const checked = yield* opened.body.pipe(
         Stream.runFold(
           () => ({ offset: 0, ok: true }),
           (state, chunk) => ({
@@ -591,13 +658,21 @@ it.effect("starts agents only with approval, a project and within the limits", (
         .pipe(Effect.provideService(AgentAppThreads, completed.service)),
     );
     expect(foreign).toMatchObject({ _tag: "AgentAppNotFoundError", threadId: "someone-else" });
-    expect((yield* apps.get(app.id)).agents).toBe(true);
+    const agentModel = { instanceId: ProviderInstanceId.make("claude"), model: "sonnet" };
+    yield* apps.setPreferences({ id: app.id, agentModel });
+    yield* apps.setPreferences({ id: app.id, favorite: true });
+    expect((yield* apps.list).find((item) => item.id === app.id)).toMatchObject({ agentModel });
     expect(yield* apps.save(appInput({ id: app.id }))).toMatchObject({
       agents: true,
       favorite: true,
+      agentModel,
     });
+    yield* start(app.id);
+    expect(completed.launched.at(-1)).toMatchObject({ modelSelection: agentModel });
+    yield* apps.setPreferences({ id: app.id, agentModel: null });
+    expect(yield* apps.get(app.id)).not.toHaveProperty("agentModel");
 
-    for (let index = 1; index < AGENT_APP_MAX_AGENT_STARTS_PER_HOUR; index += 1)
+    for (let index = 2; index < AGENT_APP_MAX_AGENT_STARTS_PER_HOUR; index += 1)
       yield* start(app.id);
     expect(yield* code(app.id)).toBe("hourly-limit");
     yield* TestClock.adjust("61 minutes");
@@ -683,6 +758,121 @@ it.effect(
     }).pipe(Effect.scoped, Effect.provide(services)),
 );
 
+const tokenOf = ({ relativeUrl }: { readonly relativeUrl: string }) =>
+  relativeUrl.split("/").at(-1)!;
+
+const collect = <E>(body: Stream.Stream<Uint8Array, E>) =>
+  Stream.runCollect(body).pipe(Effect.map((chunks) => Buffer.concat([...chunks])));
+
+const attach = (apps: AgentApps["Service"], id: AgentAppId, name: string, bytes: Uint8Array) =>
+  apps.uploadFile({
+    id,
+    name,
+    mimeType: "application/zip",
+    dataBase64: Buffer.from(bytes).toString("base64"),
+  });
+
+it.effect(
+  "exports an app with its records and files, and another environment takes them over",
+  () =>
+    Effect.gen(function* () {
+      const { apps } = yield* setup();
+      const app = yield* apps.save(appInput({ name: "My / notes" }));
+      yield* apps.setCredential({ id: app.id, name: "API_KEY", value: "secret-value-1" });
+      // More than one batch of records, so the batches must join without a gap.
+      const text = "ä".repeat(100_000);
+      for (const recordId of ["c", "a", "b", "d", "e"]) {
+        yield* apps.saveRecord({ id: app.id, collection: "notes", recordId, data: { text } });
+        yield* TestClock.adjust("1 minute");
+      }
+      yield* apps.saveRecord({
+        id: app.id,
+        collection: "notes",
+        recordId: "a",
+        data: { done: true, line: 'two\n"lines"' },
+      });
+      yield* apps.uploadFile({
+        id: app.id,
+        name: "täglich.csv",
+        mimeType: "text/csv",
+        dataBase64: Buffer.from("a,b\n".repeat(50_000)).toString("base64"),
+      });
+
+      const prepared = yield* apps.prepareExport({ id: app.id, records: true, files: true });
+      expect(prepared.fileName).toBe("My notes 1970-01-01.zip");
+      const opened = yield* apps.openDownload(tokenOf(prepared));
+      expect(opened).toMatchObject({ name: prepared.fileName, sizeBytes: null });
+      const zip = yield* collect(opened.body);
+      expect(zip.includes("secret-value-1")).toBe(false);
+
+      const other = (yield* setup()).apps;
+      const copy = yield* other.save(appInput());
+      yield* attach(other, copy.id, "import.zip", zip);
+      yield* other.importContents({ id: copy.id, name: "import.zip" });
+
+      const records = (from: AgentApps["Service"], id: AgentAppId) =>
+        from.listRecords({ id, collection: "notes" });
+      expect(yield* records(other, copy.id)).toEqual(yield* records(apps, app.id));
+      expect(yield* other.listFiles(copy.id)).toEqual(yield* apps.listFiles(app.id));
+      const { path } = yield* other.filePath({ id: copy.id, name: "täglich.csv" });
+      const fs = yield* FileSystem.FileSystem;
+      expect(yield* fs.readFileString(path)).toBe("a,b\n".repeat(50_000));
+
+      // The copy has something of its own now, so another import would mix the two.
+      yield* attach(other, copy.id, "import.zip", zip);
+      const refused = yield* Effect.flip(other.importContents({ id: copy.id, name: "import.zip" }));
+      expect(refused.message).toBe("Only a new app can take over what another one stored.");
+
+      const alone = yield* apps.prepareExport({ id: app.id, records: false, files: false });
+      const onlyApp = yield* collect((yield* apps.openDownload(tokenOf(alone))).body);
+      expect(onlyApp.length).toBeLessThan(2_000);
+      expect(onlyApp.includes('"contents":{"archive":false,"records":0,"files":0}')).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
+it.effect("refuses a damaged or foreign export and leaves the app without anything of it", () =>
+  Effect.gen(function* () {
+    const { apps, directory } = yield* setup();
+    const fs = yield* FileSystem.FileSystem;
+    const app = yield* apps.save(appInput());
+    const entry = (name: string, content: string): ZipEntry => ({
+      name,
+      content: Buffer.from(content),
+    });
+    const about = entry("t3-app.json", "{}");
+    const listing = (name: string) =>
+      entry(
+        "files.json",
+        JSON.stringify([{ name, sizeBytes: 1, mimeType: "text/plain", uploadedAt: "" }]),
+      );
+    const packedAt = DateTime.toDate(yield* DateTime.now);
+    const record = { collection: "notes", id: "a", createdAt: "", updatedAt: "", data: {} };
+    const good = JSON.stringify(record);
+    const refused: ReadonlyArray<ReadonlyArray<ZipEntry>> = [
+      [entry("_chat.txt", "hello")],
+      [about, entry("files/a.txt", "x")],
+      [about, listing(".hidden"), entry("files/.hidden", "x")],
+      [about, listing("a/b"), entry("files/a/b", "x")],
+      [about, entry("records.jsonl", `${good}\nnot json\n`)],
+      [about, entry("records.jsonl", `${good}\n${good}\n`)],
+      [about, entry("records.jsonl", JSON.stringify({ ...record, collection: "x'; --" }))],
+    ];
+    for (const entries of refused) {
+      const chunks = yield* Effect.promise(() => Array.fromAsync(writeZip(entries, packedAt)));
+      yield* attach(apps, app.id, "import.zip", Buffer.concat(chunks));
+      const error = yield* Effect.flip(apps.importContents({ id: app.id, name: "import.zip" }));
+      expect(error.message).toContain("damaged or incomplete");
+    }
+    expect((yield* apps.listFiles(app.id)).map((file) => file.name)).toEqual(["import.zip"]);
+    expect((yield* apps.dataInfo(app.id)).collections).toEqual([]);
+    expect((yield* fs.readDirectory(`${directory}/${app.id}`)).toSorted()).toEqual([
+      "files",
+      "files.json",
+      "manifest.json",
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
 it.live("the HTTP routes upload and download with a signed URL and refuse anything else", () =>
   Effect.gen(function* () {
     const { apps } = yield* setup();
@@ -716,6 +906,15 @@ it.live("the HTTP routes upload and download with a signed URL and refuse anythi
     );
     expect(yield* Effect.promise(() => response.text())).toBe("hello");
     expect((yield* send(`${download.relativeUrl}x`)).status).toBe(404);
+
+    const exported = yield* send(
+      (yield* apps.prepareExport({ id: app.id, records: true, files: true })).relativeUrl,
+    );
+    expect(exported.headers.get("content-type")).toBe("application/zip");
+    expect(exported.headers.get("content-disposition")).toMatch(/Weather%20[\d-]+\.zip$/);
+    expect(
+      Buffer.from(yield* Effect.promise(() => exported.arrayBuffer())).includes("files/notes.txt"),
+    ).toBe(true);
     expect((yield* send(upload.relativeUrl.replace("upload", "download"))).status).toBe(404);
   }).pipe(Effect.scoped, Effect.provide(services)),
 );

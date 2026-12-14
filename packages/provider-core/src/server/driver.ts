@@ -9,6 +9,7 @@ import type {
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
   ProviderRuntimeModeLimit,
+  ProviderSpeechError,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
 } from "@t3tools/contracts";
@@ -71,6 +72,11 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
+  /**
+   * Sends a finished 16 kHz mono WAV recording to this provider's own speech service, on the
+   * instance's sign-in. The snapshot reports it as `voiceInput.transcription`.
+   */
+  readonly transcribeAudio?: (wav: ArrayBuffer) => Effect.Effect<string, ProviderSpeechError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
   readonly decisionGeneration?: NonNullable<ProviderTextGeneration["decisionGeneration"]>;

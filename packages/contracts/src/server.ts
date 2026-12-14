@@ -449,6 +449,15 @@ export const ServerProviderRuntimeCapabilities = Schema.Struct({
 });
 export type ServerProviderRuntimeCapabilities = typeof ServerProviderRuntimeCapabilities.Type;
 
+/** What a provider can do with a recording of the user's voice. Absent means nothing. */
+export const ServerProviderVoiceInput = Schema.Struct({
+  /** Its own speech service transcribes a finished recording, on the account signed in now. */
+  transcription: Schema.optional(Schema.Boolean),
+  /** Audio attachments reach the model as sound, for models whose input modalities include audio. */
+  audioMessages: Schema.optional(Schema.Boolean),
+});
+export type ServerProviderVoiceInput = typeof ServerProviderVoiceInput.Type;
+
 export const ServerProvider = Schema.Struct({
   deepPlanning: ForwardCompatibleOptional(DeepPlanProviderCapability),
   // Routing key for the configured instance this snapshot represents. This
@@ -476,6 +485,7 @@ export const ServerProvider = Schema.Struct({
   nativeSubagents: Schema.optional(ServerProviderNativeSubagents),
   fetchWorkers: Schema.optional(ServerProviderFetchWorkers),
   runtimeCapabilities: Schema.optional(ServerProviderRuntimeCapabilities),
+  voiceInput: Schema.optional(ServerProviderVoiceInput),
   nativeSessions: Schema.optional(
     Schema.Struct({
       canList: Schema.Boolean,

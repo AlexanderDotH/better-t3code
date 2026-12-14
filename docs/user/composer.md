@@ -2,6 +2,8 @@
 
 Use the composer to send prompts, attach files, reference threads or pull requests, invoke skills, and steer or queue follow-ups.
 
+On Android, the first row of controls lets you attach files, dictate, and send. Tap the sliders to choose a model or change modes. Tap × to return to the message. Switching controls keeps your draft and cursor in place.
+
 ## Limits and large pastes
 
 - **Message length**: Up to 120,000 characters.
@@ -138,7 +140,7 @@ On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash t
 
 ## Read replies aloud
 
-Choose a speech provider in **Settings → Voice → Read aloud**, then use **Read aloud**
+Choose a speech provider in **Settings → Better T3 → Voice → Read aloud**, then use **Read aloud**
 beside a completed assistant reply. Select it again to stop playback. Leaving the
 thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
 reading. Code blocks are skipped by default.
@@ -146,7 +148,7 @@ reading. Code blocks are skipped by default.
 The paragraph and the word being read are highlighted, and the thread scrolls along until
 you scroll away. ElevenLabs reports when each word is spoken. For Grok TTS, OpenRouter and local
 models, the highlighted word is an estimate unless you download **Word timing** (about 200 MB) in
-**Settings → Voice → Read aloud**. With it, your environment lines the reply's words up with the
+**Settings → Better T3 → Voice → Read aloud**. With it, your environment lines the reply's words up with the
 audio, and reading picked up at a word starts right on it rather than at its sentence. Words not
 written in the Latin alphabet are still estimated.
 
@@ -180,7 +182,7 @@ On mobile, **Background playback** allows speech to continue while the app is in
 
 ## Voice input
 
-Dictate into the composer with the microphone button or `mod+shift+d` (web and desktop). Audio stays on-device or goes only to an environment/provider you explicitly choose in **Settings → Voice**. See [Voice input](./voice-input.md) for setup, mobile dictation, and microphone priority.
+Dictate into the composer with the microphone button or `mod+shift+d` (web and desktop). Audio stays on-device or goes only to an environment/provider you explicitly choose in **Settings → Better T3 → Voice**. See [Voice input](./voice-input.md) for setup, mobile dictation, and microphone priority.
 
 ## Dictate and refine a prompt
 

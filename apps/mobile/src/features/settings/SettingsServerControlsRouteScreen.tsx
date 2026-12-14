@@ -717,13 +717,13 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                 {!projectSelected ? (
                   <>
                     <BackgroundActivityOverrides
-                      key={targetsKey}
+                      key={`background-activity:${targetsKey}`}
                       targets={displayTargets}
                       disabledFor={disabledFor}
                       writeEach={writeEach}
                     />
                     <StorageRetentionSettings
-                      key={targetsKey}
+                      key={`storage-retention:${targetsKey}`}
                       targets={displayTargets}
                       disabledFor={disabledFor}
                       write={write}

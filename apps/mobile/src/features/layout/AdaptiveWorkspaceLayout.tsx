@@ -1146,7 +1146,11 @@ function AdaptiveWorkspaceLayoutContent(
                 }
               >
                 <AndroidHomeFabLayout
-                  disabled={!(compactAndroidSettings || (layout.usesSplitView && workspacePage))}
+                  disabled={
+                    androidSettingsOpen
+                      ? !floatingTabsEnabled
+                      : !(layout.usesSplitView && workspacePage)
+                  }
                   sidebar={layout.usesSplitView}
                   paneWidth={layout.usesSplitView ? (layout.listPaneWidth ?? undefined) : undefined}
                   reserveSafeAreaBottom={

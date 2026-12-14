@@ -167,9 +167,8 @@ export type AndroidNavigationStyle = typeof AndroidNavigationStyle.Type;
 
 export function resolveAndroidNavigationStyle(
   preference: AndroidNavigationStyle | null | undefined,
-  manufacturer: string | null,
 ): AndroidNavigationStyle {
-  return preference ?? (manufacturer?.toLowerCase() === "samsung" ? "one-ui" : "material");
+  return preference ?? "one-ui";
 }
 
 export function resolveMobileFontId(

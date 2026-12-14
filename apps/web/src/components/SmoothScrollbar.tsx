@@ -173,7 +173,7 @@ export function SmoothScrollbar({
     >
       <div
         hidden
-        className="absolute inset-x-0 top-0 rounded-full bg-(--app-scrollbar-thumb) transition-[transform,height] duration-180 ease-out hover:bg-(--app-scrollbar-thumb-hover) data-snap:transition-none group-data-dragging/smooth-scrollbar:bg-(--app-scrollbar-thumb-hover) group-data-settling/smooth-scrollbar:transition-none"
+        className="absolute inset-x-0 top-0 rounded-full bg-(--app-scrollbar-thumb) transition-[transform,height] scrollbar-duration-180 ease-out hover:bg-(--app-scrollbar-thumb-hover) data-snap:transition-none group-data-dragging/smooth-scrollbar:bg-(--app-scrollbar-thumb-hover) group-data-settling/smooth-scrollbar:transition-none"
       />
     </div>
   );

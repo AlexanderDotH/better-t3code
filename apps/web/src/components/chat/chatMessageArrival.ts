@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { createChatInteractionRipple } from "./chatInteractionRipple";
 
 const ARRIVAL_DURATION_MS = 620;
@@ -37,9 +38,10 @@ export function createChatMessageArrival(viewport: HTMLElement) {
     surface.append(canvas);
     const color = getComputedStyle(surface.parentElement ?? surface).color;
     renderer.prepare(bounds.width, bounds.height, 0, bounds.height, color, 0.75, true);
+    const duration = animationDuration("presentation", ARRIVAL_DURATION_MS);
     const startedAt = performance.now();
     const paint = (now: number) => {
-      const progress = Math.min(1, (now - startedAt) / ARRIVAL_DURATION_MS);
+      const progress = Math.min(1, (now - startedAt) / duration);
       renderer?.paint(progress);
       if (progress < 1) frame = requestAnimationFrame(paint);
       else stop();

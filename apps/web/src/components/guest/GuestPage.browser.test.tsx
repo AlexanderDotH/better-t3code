@@ -223,6 +223,22 @@ describe("GuestPage", () => {
     await expect.element(screen.getByLabelText("Model: GPT-5.4")).toBeVisible();
   });
 
+  it("shows a read-only guest the conversation without message or file controls", async () => {
+    using _page = visit(`/guest?share=${SHARE_ID}`);
+    const events = opening([run("run-1", 1, "completed")], items).map((event) =>
+      event.type === "view" ? { ...event, view: { ...event.view, readOnly: true } } : event,
+    );
+    using _stream = vi
+      .spyOn(window, "EventSource")
+      .mockImplementation(fakeEventSource(events) as never);
+    await using screen = await render(<GuestPage />);
+    await expect.element(screen.getByText("All checks pass.")).toBeVisible();
+    await expect.element(screen.getByText("Read only")).toBeVisible();
+    expect(
+      screen.container.querySelector("textarea, input[type=file], button[type=submit]"),
+    ).toBeNull();
+  });
+
   it("sends attached files with the message, as form data", async () => {
     using _page = visit(`/guest?share=${SHARE_ID}`);
     using fetchSpy = vi

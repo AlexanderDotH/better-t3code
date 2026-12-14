@@ -2,6 +2,7 @@ import {
   postProcessEnvironmentTranscript,
   VoiceInputController,
   voiceInputBlocksSubmission,
+  VoiceTranscriptionError,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceInputErrorCode,
@@ -29,6 +30,8 @@ import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
+  createProviderVoiceInputPlatform,
+  type ProviderVoiceInput,
 } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { bindAudioGrant, readCleanupGrant } from "./voiceConsent";
@@ -57,6 +60,9 @@ export type VoiceRecordingContext = {
   readonly cleanup: boolean;
   readonly cleanupPrepared: PreparedConnection | null;
   readonly assemblyAi?: AssemblyAiVoiceInput | null | undefined;
+  readonly provider: ProviderVoiceInput | null;
+  /** The draft's own environment, where its provider runs. */
+  readonly connection: PreparedConnection | null;
 };
 
 export type VoiceInputTarget = {
@@ -68,6 +74,8 @@ export type VoiceInputTarget = {
   readonly open: (() => void) | null;
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
+  /** Adds a recording the model will hear; false when the draft cannot take it. */
+  readonly attachRecording: (recording: File) => Promise<boolean>;
   readonly readContext: () => VoiceRecordingContext;
 };
 
@@ -86,13 +94,18 @@ export type VoiceInputSessionActivity = {
 
 type SessionKey = {
   readonly assemblyAi: boolean;
+  /** Records for whichever provider the draft talks to when its recording starts. */
+  readonly provider: boolean;
   readonly assemblyAiEnvironmentId?: EnvironmentId | undefined;
-  /** Null is Apple Speech, which transcribes on this Mac without an environment. */
+  /** Null with neither of the above is Apple Speech, which transcribes on this Mac without an environment. */
   readonly prepared: PreparedConnection | null;
   readonly grantId: string;
   readonly cloudProvider: CloudSpeechProvider | undefined;
   readonly cloudModel: CloudSpeechModelId | undefined;
 };
+
+/** AssemblyAI and provider recordings belong to a draft's environment, not to one fixed destination. */
+const followsDraft = (key: SessionKey) => key.assemblyAi || key.provider;
 
 const SILENT_ACTIVITY: VoiceInputSessionActivity = {
   level: 0,
@@ -212,22 +225,30 @@ export class VoiceInputSession {
       : null;
     const platform =
       assemblyAi ??
-      (key.prepared
-        ? createBrowserVoiceInputPlatform({
+      (key.provider
+        ? createProviderVoiceInputPlatform({
             ...platformInput,
-            prepared: key.prepared,
-            cloudProvider: key.cloudProvider,
-            cloudModel: key.cloudModel,
-            onText: (preview) => {
-              if (!this.disposed) this.publishActivity({ ...this.activity, preview });
-            },
+            getProvider: () => this.target?.readContext().provider ?? null,
+            getConnection: () => this.target?.readContext().connection ?? null,
+            attachRecording: (wav) => this.attachRecording(wav),
           })
-        : createAppleSpeechVoiceInputPlatform(platformInput));
+        : key.prepared
+          ? createBrowserVoiceInputPlatform({
+              ...platformInput,
+              prepared: key.prepared,
+              cloudProvider: key.cloudProvider,
+              cloudModel: key.cloudModel,
+              onText: (preview) => {
+                if (!this.disposed) this.publishActivity({ ...this.activity, preview });
+              },
+            })
+          : createAppleSpeechVoiceInputPlatform(platformInput));
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
       transcript,
       options,
     ) => {
       if (assemblyAi) return assemblyAi.postProcess(transcript, options);
+      if (key.provider) return null;
       const preferences = recordingPreferences;
       if (
         !preferences?.cleanup ||
@@ -288,7 +309,7 @@ export class VoiceInputSession {
         const recordingStartedAt =
           state.phase !== "recording" ? null : (this.snapshot.recordingStartedAt ?? Date.now());
         this.publish({ ...this.snapshot, state, recordingStartedAt });
-        if (key.assemblyAi) {
+        if (followsDraft(key)) {
           for (const listener of registryListeners) listener();
           if (!voiceInputBlocksSubmission(state)) {
             queueMicrotask(() => {
@@ -357,6 +378,22 @@ export class VoiceInputSession {
     if (this.disposed || this.target?.ownerKey !== target.ownerKey) return;
     this.target = target;
     this.publish({ ...this.snapshot, target });
+  }
+
+  private async attachRecording(wav: ArrayBuffer): Promise<void> {
+    const target = this.target;
+    // The time keeps names apart: drafts drop a second file with the same name, type and size.
+    const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
+    const recording = new File([wav], `${m(msg("Voice recording"))} ${time}.wav`, {
+      type: "audio/wav",
+    });
+    if (!target || !(await target.attachRecording(recording)))
+      throw new VoiceTranscriptionError({
+        code: "transcription-failed",
+        message: m(msg("This message can’t take the recording. Remove an attachment, then retry.")),
+      });
+    if (this.pendingSubmission?.ownerKey === target.ownerKey)
+      this.pendingSubmission.text = target.readDraft()?.text ?? "";
   }
 
   /** Queues a submission to run once the active dictation commits its transcript. */
@@ -430,6 +467,7 @@ export function hasActiveVoiceInput(ownerKey: string): boolean {
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (
     session.key.assemblyAi === key.assemblyAi &&
+    session.key.provider === key.provider &&
     session.key.assemblyAiEnvironmentId === key.assemblyAiEnvironmentId &&
     session.key.prepared === key.prepared &&
     session.key.grantId === key.grantId &&
@@ -449,12 +487,20 @@ function releaseVoiceInputSession(session: VoiceInputSession): void {
   for (const listener of registryListeners) listener();
 }
 
-export function useActiveAssemblyAiVoiceSession(): VoiceInputSession | null {
+/**
+ * The running recording of a draft, or else the failed one `ownerKey` can still retry. It can
+ * differ from the session that draft would use next: another thread, or another model, may
+ * dictate through AssemblyAI instead of its provider.
+ */
+export function useActiveDraftVoiceSession(ownerKey?: string): VoiceInputSession | null {
   return useSyncExternalStore(subscribeRegistry, () => {
+    let failed: VoiceInputSession | null = null;
     for (const session of sessions.keys()) {
-      if (session.key.assemblyAi && voiceInputBlocksSubmission(session.state)) return session;
+      if (!followsDraft(session.key)) continue;
+      if (voiceInputBlocksSubmission(session.state)) return session;
+      if (session.ownerKey === ownerKey && session.state.errorAction === "retry") failed = session;
     }
-    return null;
+    return failed;
   });
 }
 
@@ -473,7 +519,7 @@ function retainVoiceInputSession(key: SessionKey): () => void {
       return;
     }
     if (
-      key.assemblyAi &&
+      followsDraft(key) &&
       session.getSnapshot().target?.persistent &&
       voiceInputBlocksSubmission(session.state)
     ) {
@@ -493,32 +539,52 @@ function subscribeRegistry(listener: () => void): () => void {
 export function useRetainedVoiceInputSession(input: {
   readonly assemblyAi?: boolean | undefined;
   readonly assemblyAiEnvironmentId?: EnvironmentId | undefined;
+  readonly provider?: boolean | undefined;
   readonly prepared: PreparedConnection | null;
   readonly grantId: string | null;
   readonly onDevice?: boolean | undefined;
   readonly cloudProvider?: CloudSpeechProvider | undefined;
   readonly cloudModel?: CloudSpeechModelId | undefined;
 }): VoiceInputSession | null {
-  const { grantId, cloudProvider, cloudModel, assemblyAi = false, assemblyAiEnvironmentId } = input;
-  const prepared = input.onDevice || assemblyAi ? null : input.prepared;
-  const ready = (assemblyAi || input.onDevice === true || prepared !== null) && grantId !== null;
+  const {
+    grantId,
+    cloudProvider,
+    cloudModel,
+    assemblyAi = false,
+    assemblyAiEnvironmentId,
+    provider = false,
+  } = input;
+  const prepared = input.onDevice || assemblyAi || provider ? null : input.prepared;
+  const ready =
+    (assemblyAi || provider || input.onDevice === true || prepared !== null) && grantId !== null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retains the shared recording session for this destination while mounted
   useEffect(() => {
     if (!ready || !grantId || typeof navigator === "undefined") return;
     return retainVoiceInputSession({
       assemblyAi,
       assemblyAiEnvironmentId,
+      provider,
       prepared,
       grantId,
       cloudProvider,
       cloudModel,
     });
-  }, [ready, assemblyAi, assemblyAiEnvironmentId, prepared, grantId, cloudProvider, cloudModel]);
+  }, [
+    ready,
+    assemblyAi,
+    assemblyAiEnvironmentId,
+    provider,
+    prepared,
+    grantId,
+    cloudProvider,
+    cloudModel,
+  ]);
   return useSyncExternalStore(subscribeRegistry, () =>
     ready && grantId
       ? findSession({
           assemblyAi,
           assemblyAiEnvironmentId,
+          provider,
           prepared,
           grantId,
           cloudProvider,

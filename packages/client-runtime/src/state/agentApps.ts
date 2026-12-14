@@ -1,4 +1,4 @@
-import { WS_METHODS } from "@t3tools/contracts";
+import { type AgentAppArchiveCommandInput, WS_METHODS } from "@t3tools/contracts";
 import { type Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -13,12 +13,29 @@ const appCommandKey = (target: {
   readonly input: { readonly id?: string };
 }) => JSON.stringify([target.environmentId, target.input.id ?? null]);
 
+/**
+ * Only assigning people and confirming keep their order. Everything else has its own queue, so stopping
+ * an answer or an import never waits for a slow step such as reading an unknown format.
+ */
+const archiveCommandKey = (target: {
+  readonly environmentId: string;
+  readonly input: AgentAppArchiveCommandInput;
+}) => {
+  const { command, id } = target.input;
+  return JSON.stringify([
+    target.environmentId,
+    id,
+    command.action === "assign" ? "confirm" : command.action,
+  ]);
+};
+
 /** The saved agent apps of each environment, and every `agentApps.*` RPC as a command. */
 export function createAgentAppsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const mutationScheduler = createAtomCommandScheduler();
   const mutation = { mode: "serial" as const, key: appCommandKey };
+  const archiveScheduler = createAtomCommandScheduler();
 
   return {
     list: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
@@ -87,6 +104,17 @@ export function createAgentAppsEnvironmentAtoms<R, E>(
       label: "environment-data:agent-apps:prepare-download",
       tag: WS_METHODS.agentAppsPrepareDownload,
     }),
+    /** Version 8: a signed URL that downloads the app as a ZIP file, and what brings one back in. */
+    prepareExport: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:prepare-export",
+      tag: WS_METHODS.agentAppsPrepareExport,
+    }),
+    importContents: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:import-contents",
+      tag: WS_METHODS.agentAppsImportContents,
+      scheduler: mutationScheduler,
+      concurrency: mutation,
+    }),
     setPreferences: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:agent-apps:set-preferences",
       tag: WS_METHODS.agentAppsSetPreferences,
@@ -135,6 +163,17 @@ export function createAgentAppsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.agentAppsClearData,
       scheduler: mutationScheduler,
       concurrency: mutation,
+    }),
+    /** Version 5: the app's archive of imported conversations. */
+    archiveQuery: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:archive-query",
+      tag: WS_METHODS.agentAppsArchiveQuery,
+    }),
+    archiveCommand: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:agent-apps:archive-command",
+      tag: WS_METHODS.agentAppsArchiveCommand,
+      scheduler: archiveScheduler,
+      concurrency: { mode: "serial", key: archiveCommandKey },
     }),
   } as const;
 }

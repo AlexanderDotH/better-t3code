@@ -274,6 +274,79 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
         }),
     ),
   );
+  it.effect.each([
+    { when: "with its model listed", models: ["gpt-wanted"] },
+    { when: "before the first check lists any model", models: [] },
+  ])("sends an app job's pictures and turns web search off, $when", ({ models }) =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ text: "A red square" }),
+        models,
+        requireImage: true,
+        requireArg: '--config web_search="disabled"',
+      },
+      (generation) =>
+        Effect.gen(function* () {
+          const result = yield* generation.runAgentApp({
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Describe",
+            modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-wanted"),
+            imagePaths: ["/picture.png"],
+            webSearch: false,
+            exactModel: true,
+          });
+          expect(result).toBe("A red square");
+        }),
+    ),
+  );
+
+  it.effect.each<{
+    name: string;
+    models: ReadonlyArray<string>;
+    stderr: string;
+    expected: { reason: string | undefined; retryAt?: number };
+  }>([
+    {
+      name: "a model this account does not list",
+      models: ["gpt-6-astra"],
+      stderr: "",
+      expected: { reason: "model-unavailable" },
+    },
+    {
+      name: "the plan's limit",
+      models: ["gpt-wanted"],
+      stderr: "ERROR: You've hit your usage limit. Try again at Jan 2nd, 1970 3:04 AM.",
+      expected: { reason: "rate-limited", retryAt: Date.UTC(1970, 0, 2, 3, 5) },
+    },
+    {
+      name: "limit words in the prompt it repeats",
+      models: ["gpt-wanted"],
+      stderr: "user\nWe hit the usage limit, log in again\nERROR: stream disconnected",
+      expected: { reason: undefined },
+    },
+  ])("tells an app job why Codex refused it: $name", ({ models, stderr, expected }) =>
+    withFakeCodexEnv(
+      { output: "", exitCode: 1, models, stderr, environment: { TZ: "UTC" } },
+      (generation) =>
+        Effect.gen(function* () {
+          const error = yield* generation
+            .runAgentApp({
+              cwd: process.cwd(),
+              projectId: ProjectId.make("app-project"),
+              prompt: "Describe",
+              modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-wanted"),
+              exactModel: true,
+            })
+            .pipe(Effect.flip);
+          expect({ reason: error.reason, retryAt: error.retryAt }).toEqual({
+            retryAt: undefined,
+            ...expected,
+          });
+        }),
+    ),
+  );
+
   it.effect.each(["exec"] as const)(
     "kills a stalled %s CLI when its request is interrupted",
     (command) =>
@@ -590,6 +663,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
                           kind: "session" as const,
                           label: "Session",
                           usedPercent: 100,
+                          resetsAt: "1970-01-01T15:00:00Z",
                         },
                       ]
                     : []),
@@ -684,6 +758,17 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       });
       if (exhausted) {
         expect((yield* planFetch.pipe(Effect.flip)).reason).toBe("rate-limited");
+        // An app job waits for the reset instead of running another model.
+        const appJob = service.runAgentApp!({
+          cwd: "/tmp",
+          projectId,
+          prompt: "Describe",
+          modelSelection: selection,
+        });
+        expect(yield* appJob.pipe(Effect.flip)).toMatchObject({
+          reason: "rate-limited",
+          retryAt: Date.UTC(1970, 0, 1, 15),
+        });
         expect(calls).toEqual([]);
       } else {
         expect(yield* planFetch).toEqual({ decision: "skip", workers: [] });

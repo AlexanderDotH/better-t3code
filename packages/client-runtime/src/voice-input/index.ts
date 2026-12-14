@@ -4,6 +4,7 @@ export {
   MICROPHONE_PERMISSION_ERROR,
   voiceInputBlocksSubmission,
   resolveTranscriptCommit,
+  transcriptSpacing,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceInputErrorCode,
@@ -24,6 +25,7 @@ export {
   finishOpenRouterSignIn,
   getOpenRouterSignInStatus,
   transcribeCloudPcm,
+  transcribeProviderPcm,
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
   getSpeechModelDownloadOutcome,
@@ -38,6 +40,7 @@ export {
   updateEnvironmentSpeechModelUnloadTimeout,
 } from "./environment.ts";
 export { openSpeechStream } from "./stream.ts";
+export { resolveProviderVoiceRoute, type ProviderVoiceRoute } from "./providerRoute.ts";
 export {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,

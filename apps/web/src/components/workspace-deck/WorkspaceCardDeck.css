@@ -10,16 +10,16 @@
   z-index: 2;
   width: 100%;
   height: var(--workspace-card-deck-compact-height);
-  transition: height 200ms ease-out;
+  transition: height calc(200ms / var(--cards-motion-speed, 1)) ease-out;
 }
 
 .workspace-card-deck__viewport[data-expanded="true"] {
   height: var(--workspace-card-deck-expanded-height, var(--workspace-card-deck-compact-height));
-  transition: height 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height calc(420ms / var(--cards-motion-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .workspace-card-deck__viewport[data-collapsing="true"] {
-  transition: height 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height calc(360ms / var(--cards-motion-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1);
   will-change: height;
 }
 
@@ -117,7 +117,7 @@
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   pointer-events: auto;
-  transition: transform 200ms ease-out;
+  transition: transform calc(200ms / var(--cards-motion-speed, 1)) ease-out;
 }
 
 .workspace-card-deck__peek--previous {
@@ -164,8 +164,8 @@
   min-width: 0;
   pointer-events: none;
   transition:
-    opacity 150ms ease-out,
-    visibility 150ms;
+    opacity calc(150ms / var(--cards-motion-speed, 1)) ease-out,
+    visibility calc(150ms / var(--cards-motion-speed, 1));
 }
 
 /* Full peeks would outweigh a one-row composer, so they tuck behind it as card edges. Sliding
@@ -191,7 +191,7 @@
 /* ChatView's scroll-to-end pill rests on the previous peek when nothing sits above the deck, so
    it tucks with the same offset and timing. */
 [data-scroll-to-end-anchor] {
-  transition: transform 200ms ease-out;
+  transition: transform calc(200ms / var(--cards-motion-speed, 1)) ease-out;
 }
 
 [data-chat-composer-stack]:has(.workspace-card-deck [data-chat-composer-resting="true"])
@@ -255,20 +255,23 @@
 }
 
 .workspace-card-deck[data-deck-motion="fallback"] .workspace-card-deck__peek-content {
-  animation: workspace-peek-carousel-settle 180ms ease-out 240ms both;
+  animation: workspace-peek-carousel-settle calc(180ms / var(--cards-motion-speed, 1)) ease-out
+    calc(240ms / var(--cards-motion-speed, 1)) both;
   will-change: transform, opacity;
 }
 
 .workspace-card-deck[data-deck-motion="fallback"]
   .workspace-card-deck__card[data-transition-role="incoming"] {
   z-index: 4;
-  animation: workspace-card-carousel-in 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: workspace-card-carousel-in calc(420ms / var(--cards-motion-speed, 1))
+    cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 .workspace-card-deck[data-deck-motion="fallback"]
   .workspace-card-deck__card[data-transition-role="outgoing"] {
   z-index: 3;
-  animation: workspace-card-carousel-out 420ms cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: workspace-card-carousel-out calc(420ms / var(--cards-motion-speed, 1))
+    cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 
 @utility workspace-card-deck__morph-host {

@@ -1,5 +1,6 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   ThreadId,
@@ -8,6 +9,7 @@ import {
   type EnvironmentId,
 } from "@t3tools/contracts";
 import {
+  AGENT_UI_ARCHIVE_VERSION,
   AGENT_UI_IDLE_AGENT_STATUS,
   AGENT_UI_RECORDS_VERSION,
   agentAppInitialState,
@@ -19,7 +21,9 @@ import {
   agentUiFileTextResult,
   agentUiHttpResult,
   agentUiRequestInput,
+  createAgentUiArchiveTools,
   createAgentUiRecordTools,
+  createArchiveMediaLinks,
 } from "@t3tools/shared/agentUiTools";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
@@ -43,6 +47,7 @@ import { agentAppsAtom, agentAppsEnvironment, agentAppsListedAtom } from "../../
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
+import { readPreparedConnection } from "../../state/session";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { AgentUiView } from "../agent-ui/AgentUiView";
 import { agentUiStateStore, type AgentUiTools } from "../agent-ui/context";
@@ -60,18 +65,23 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { agentAppErrorTag, agentAppErrorText, agentAppStartErrorCode } from "./agentApps.logic";
+import { AgentAppAgentPicker } from "./AgentAppAgentPicker";
 import { AgentAppManageDialog } from "./AgentAppManageDialog";
-import { uploadAgentAppFile } from "./agentAppUpload";
+import { downloadAgentAppFile, sendAgentAppFile, uploadAgentAppFile } from "./agentAppUpload";
 import { useAgentAppManifest, useEditAgentAppInChat } from "./useAgentApp";
 
 interface ToolError {
   readonly text: string;
   /** A fix in Manage: set a credential, allow agents, or choose their project. */
-  readonly fix: "credential" | "agents" | "project" | null;
+  readonly fix: "credential" | "agents" | "project" | "permission" | null;
 }
 
 function toolErrorFix(error: unknown): ToolError["fix"] {
-  if (agentAppErrorTag(error) === "AgentAppCredentialMissingError") return "credential";
+  const tag = agentAppErrorTag(error);
+  if (tag === "AgentAppCredentialMissingError") return "credential";
+  if (tag === "AgentArchiveError" && (error as { code?: unknown }).code === "permission") {
+    return "permission";
+  }
   const code = agentAppStartErrorCode(error);
   return code === "project-required" ? "project" : code === "agents-not-allowed" ? "agents" : null;
 }
@@ -248,34 +258,65 @@ export function AgentAppPage({
     environments.find((environment) => environment.environmentId === environmentId)?.label ?? null;
   const { manifest, loadError } = useAgentAppManifest(environmentId, appId, summary?.updatedAt);
   const [toolError, setToolError] = useState<ToolError | null>(null);
+  const [archiveError, setArchiveError] = useState<ToolError | null>(null);
   const [generation, setGeneration] = useState(0);
   const [deleted, setDeleted] = useState(false);
   const stateKey = `app:${environmentId}:${appId}`;
-  const [tools] = useState(() => {
+  const [{ tools, media, refreshArchive }] = useState(() => {
     const fail = (error: unknown): never => {
       const text = agentAppErrorText(error);
       setToolError({ text, fix: toolErrorFix(error) });
       throw new Error(text);
     };
-    const run = async <W, A, E>(
+    const ask = async <W, A, E>(
       command: Parameters<typeof runAtomCommand<W, A, E>>[1],
       input: W,
     ): Promise<A> => {
       const result = await runAtomCommand(registry, command, input, { reportFailure: false });
-      return result._tag === "Failure" ? fail(squashAtomCommandFailure(result)) : result.value;
+      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      return result.value;
     };
+    const run: typeof ask = (command, input) => ask(command, input).catch(fail);
     const status = agentAppStatusReader((id) =>
       run(agentAppsEnvironment.agentStatus, {
         environmentId,
         input: { id: appId, threadId: ThreadId.make(id) },
       }),
     );
-    const unreadable = () =>
-      fail(new Error(resolveMessage(msg("This app sent a request T3 Code cannot read."))));
+    const unreadableError = () =>
+      new Error(resolveMessage(msg("This app sent a request T3 Code cannot read.")));
+    const unreadable = () => fail(unreadableError());
     const version = () =>
       registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
         .agentAppsVersion ?? 0;
-    return {
+    const archive = createAgentUiArchiveTools({
+      appId,
+      now: Date.now,
+      unreadable: () => {
+        throw unreadableError();
+      },
+      assertSupported: () => {
+        if (version() >= AGENT_UI_ARCHIVE_VERSION) return;
+        throw new Error(
+          resolveMessage(msg("Update T3 Code on this environment to keep chat archives.")),
+        );
+      },
+      query: (input) => ask(agentAppsEnvironment.archiveQuery, { environmentId, input }),
+      command: (input) => ask(agentAppsEnvironment.archiveCommand, { environmentId, input }),
+      errorText: agentAppErrorText,
+      onFailure: (error) =>
+        setArchiveError((shown) => {
+          if (error === null) return null;
+          const text = agentAppErrorText(error);
+          return shown?.text === text ? shown : { text, fix: toolErrorFix(error) };
+        }),
+    });
+    const tools = {
+      archive: archive.tools.archive,
+      archive_do: async (args: Record<string, unknown>) => {
+        setToolError(null);
+        return await archive.tools.archive_do(args).catch(fail);
+      },
       ...createAgentUiRecordTools({
         appId,
         unreadable,
@@ -322,10 +363,29 @@ export function AgentAppPage({
         return agentUiAgentStatusResult(await status(threadId));
       },
     } satisfies AgentUiTools;
+    const media = createArchiveMediaLinks({
+      now: Date.now,
+      read: async (mediaId, variant) => {
+        const result = await ask(agentAppsEnvironment.archiveQuery, {
+          environmentId,
+          input: { id: appId, query: { view: "media-url", mediaId, variant } },
+        });
+        const connection = readPreparedConnection(environmentId);
+        const url =
+          result.view === "media-url" && connection
+            ? resolveAssetUrl(connection.httpBaseUrl, result.relativeUrl)
+            : null;
+        if (result.view !== "media-url" || url === null) throw new Error(mediaId);
+        return { url, mimeType: result.mimeType, kind: result.kind, expiresAt: result.expiresAt };
+      },
+    });
+    return { tools, media, refreshArchive: archive.refresh };
   });
 
   const reload = () => {
+    refreshArchive();
     setToolError(null);
+    setArchiveError(null);
     setGeneration((value) => value + 1);
   };
 
@@ -371,15 +431,24 @@ export function AgentAppPage({
         )}
         onStateUpdate={(state) => agentUiStateStore.write(stateKey, state)}
         tools={tools}
-        uploader={async (file) => {
-          const uploaded = await uploadAgentAppFile(environmentId, appId, file);
-          if (!uploaded) throw new Error(file.name);
-          reload();
+        uploader={async (file, progress) => {
+          const failure = progress
+            ? await sendAgentAppFile({ environmentId, appId, file, ...progress })
+            : (await uploadAgentAppFile(environmentId, appId, file))
+              ? null
+              : file.name;
+          if (failure !== null) throw new Error(failure);
         }}
+        downloader={(name) => downloadAgentAppFile(environmentId, appId, name)}
+        media={media}
+        onPress={refreshArchive}
+        inertMarkdown={summary.permissions.includes("archive")}
         onContinue={(message) => void editInChat(environmentId, manifest, message)}
         onOpenUrl={(url) => void openInSystemBrowser(url).catch(() => undefined)}
       />
     );
+
+  const shownError = toolError ?? archiveError;
 
   return (
     <SidebarInset
@@ -443,6 +512,13 @@ export function AgentAppPage({
                 <MessageSquareIcon />
               </SharedTooltipTrigger>
             ) : null}
+            {summary ? (
+              <AgentAppAgentPicker
+                environmentId={environmentId}
+                app={summary}
+                manifest={manifest}
+              />
+            ) : null}
             <Button
               type="button"
               size="xs"
@@ -491,33 +567,30 @@ export function AgentAppPage({
             </Button>
           </div>
         </WorkspacePageHeader>
-        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-          <div className="flex min-h-full w-full flex-col gap-4 px-5 py-4 sm:px-6">
-            {toolError ? (
-              <Alert variant="error" size="compact">
-                <AlertDescription>{toolError.text}</AlertDescription>
-                {toolError.fix ? (
-                  <AlertAction>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => setManage(true)}
-                    >
-                      {toolError.fix === "credential" ? (
-                        <T>Add credentials</T>
-                      ) : toolError.fix === "project" ? (
-                        <T>Choose a project</T>
-                      ) : (
-                        <T>Allow agents</T>
-                      )}
-                    </Button>
-                  </AlertAction>
-                ) : null}
-              </Alert>
-            ) : null}
-            {body}
+        {shownError ? (
+          <div className="px-5 pt-4 sm:px-6">
+            <Alert variant="error" size="compact">
+              <AlertDescription>{shownError.text}</AlertDescription>
+              {shownError.fix ? (
+                <AlertAction>
+                  <Button type="button" size="xs" variant="outline" onClick={() => setManage(true)}>
+                    {shownError.fix === "credential" ? (
+                      <T>Add credentials</T>
+                    ) : shownError.fix === "project" ? (
+                      <T>Choose a project</T>
+                    ) : shownError.fix === "permission" ? (
+                      <T>Open permissions</T>
+                    ) : (
+                      <T>Allow agents</T>
+                    )}
+                  </Button>
+                </AlertAction>
+              ) : null}
+            </Alert>
           </div>
+        ) : null}
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
+          <div className="flex min-h-full w-full flex-col gap-4 px-5 py-4 sm:px-6">{body}</div>
         </div>
       </div>
       {summary ? (

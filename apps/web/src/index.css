@@ -61,6 +61,33 @@
   }
 }
 
+@utility micro-duration-* {
+  --tw-duration: calc(--value(integer) * 1ms / var(--micro-motion-speed, 1));
+  transition-duration: var(--tw-duration);
+}
+
+@utility popup-enter {
+  transition:
+    opacity calc(120ms / var(--micro-motion-speed, 1)) ease-out,
+    scale calc(140ms / var(--micro-motion-speed, 1)) cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@utility popup-exit {
+  transition:
+    opacity calc(80ms / var(--micro-motion-speed, 1)) ease-in,
+    scale calc(80ms / var(--micro-motion-speed, 1)) ease-in;
+}
+
+@utility large-duration-* {
+  --tw-duration: calc(--value(integer) * 1ms / var(--large-motion-speed, 1));
+  transition-duration: var(--tw-duration);
+}
+
+@utility scrollbar-duration-* {
+  --tw-duration: calc(--value(integer) * 1ms / var(--scrollbar-motion-speed, 1));
+  transition-duration: var(--tw-duration);
+}
+
 /* Large transitions: a theme change spreads from the click as a circle on the new root snapshot (themeReveal.ts). */
 html[data-theme-reveal="true"]::view-transition-old(root),
 html[data-theme-reveal="true"]::view-transition-new(root) {
@@ -301,7 +328,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
   --animate-stash-pulse-row: stash-pulse-row 1400ms;
-  --animate-agent-ui-appear: agent-ui-appear 470ms cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
+  --animate-agent-ui-appear: agent-ui-appear calc(470ms / var(--micro-motion-speed, 1))
+    cubic-bezier(0.2, 0.75, 0.25, 1) backwards;
   --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
@@ -490,6 +518,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 @utility animate-voice-hourglass {
   animation: voice-dictation-hourglass-turn 1.2s ease-in-out infinite;
   will-change: transform;
+}
+
+@keyframes live-transcript-revision {
+  from,
+  30% {
+    background-color: color-mix(in srgb, var(--primary) 32%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 32%, transparent);
+  }
+}
+
+/* Plays once per revised word. The fade moves nothing, so reduced motion keeps it. */
+@utility animate-live-transcript-revision {
+  animation: live-transcript-revision 1.4s ease-out;
 }
 
 @utility surface-glass {

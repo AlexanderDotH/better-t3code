@@ -32,6 +32,8 @@ import {
   type AgentAppSetCredentialInput,
   type AgentAppSummary,
   type AgentAppUploadFileInput,
+  AgentArchiveError,
+  type AgentAppPermission,
   type AgentAppAgentStatusInput,
   type AgentAppAgentStatusResult,
   type AgentAppDataInfo,
@@ -41,6 +43,8 @@ import {
   type AgentAppRecord,
   type AgentAppSaveRecordInput,
   type AgentAppPrepareDownloadResult,
+  type AgentAppPrepareExportInput,
+  type AgentAppPrepareExportResult,
   type AgentAppPrepareUploadInput,
   type AgentAppPrepareUploadResult,
   type AgentAppStartAgentInput,
@@ -48,6 +52,7 @@ import {
   type ProjectId,
 } from "@t3tools/contracts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { stripAutoReasoning } from "@t3tools/shared/model";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -59,16 +64,20 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import * as ArchiveDatabase from "../agentArchive/ArchiveDatabase.ts";
+import { writeZip } from "../agentArchive/zipWriter.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
 import * as AgentAppData from "./AgentAppData.ts";
+import { appExportEntries, exportFileName, exportTime, unpackAppExport } from "./agentAppExport.ts";
 import { AgentAppThreads } from "./AgentAppThreads.ts";
 
 export const AGENT_APP_UPLOAD_ROUTE_PREFIX = "/api/agent-apps/upload";
@@ -129,10 +138,29 @@ export class AgentApps extends Context.Service<
       token: string,
       body: Stream.Stream<Uint8Array, AgentAppInvalidError>,
     ) => Effect.Effect<AgentAppFile, AgentAppMutationError | AgentAppRequestFailedError>;
-    readonly openDownload: (
-      token: string,
-    ) => Effect.Effect<
-      { readonly file: AgentAppFile; readonly path: string },
+    /** A link to the app as one ZIP file, with its records and files when asked for, never its credentials. */
+    readonly prepareExport: (
+      input: AgentAppPrepareExportInput,
+    ) => Effect.Effect<AgentAppPrepareExportResult, AgentAppMutationError>;
+    /**
+     * Takes over the records and files of an uploaded export and removes the upload. Only an app with
+     * neither can, so nothing is mixed, and a refused export leaves the app as it was.
+     */
+    readonly importContents: (
+      input: AgentAppFileInput,
+    ) => Effect.Effect<void, AgentAppMutationError>;
+    /** What a signed link to a file or an export sends. */
+    readonly openDownload: (token: string) => Effect.Effect<
+      {
+        readonly name: string;
+        readonly mimeType: string;
+        /** Null for an export, which is written as it is sent. */
+        readonly sizeBytes: number | null;
+        readonly body: Stream.Stream<
+          Uint8Array,
+          PlatformError.PlatformError | AgentAppInvalidError
+        >;
+      },
       AgentAppNotFoundError
     >;
     readonly setPreferences: (
@@ -161,8 +189,37 @@ export class AgentApps extends Context.Service<
     readonly deleteRecord: (
       input: AgentAppDeleteRecordInput,
     ) => Effect.Effect<AgentAppDeleteRecordResult, AgentAppMutationError>;
+    /** The records' collections, and the bytes they and the archive take together. */
     readonly dataInfo: (id: string) => Effect.Effect<AgentAppDataInfo, AgentAppMutationError>;
+    /** Removes the records and the archive, after stopping what still works on it. */
     readonly clearData: (id: string) => Effect.Effect<void, AgentAppNotFoundError>;
+    /** The app, when the user granted it `permission`. */
+    readonly archiveAccess: (
+      id: string,
+      permission: AgentAppPermission,
+    ) => Effect.Effect<AgentAppManifest, AgentAppNotFoundError | AgentArchiveError>;
+    /** The project whose provider settings apply to the app's agents and archive. */
+    readonly projectId: (
+      id: string,
+    ) => Effect.Effect<Option.Option<ProjectId>, AgentAppNotFoundError, AgentAppThreads>;
+    /** A credential the app declares, when it is set. */
+    readonly credential: (
+      id: string,
+      name: string,
+    ) => Effect.Effect<Option.Option<string>, AgentAppNotFoundError>;
+    /** A file the server writes for the app, replacing one of that name once it is complete. */
+    readonly storeFile: (input: {
+      readonly id: string;
+      readonly name: string;
+      readonly mimeType: string;
+      readonly body: Stream.Stream<Uint8Array, AgentAppInvalidError>;
+    }) => Effect.Effect<AgentAppFile, AgentAppMutationError | AgentAppRequestFailedError>;
+    readonly filePath: (
+      input: AgentAppFileInput,
+    ) => Effect.Effect<
+      { readonly file: AgentAppFile; readonly path: string },
+      AgentAppNotFoundError | AgentAppInvalidError
+    >;
   }
 >()("t3/agentApps/AgentApps") {}
 
@@ -174,6 +231,16 @@ const MAX_REDIRECTS = 5;
 const RETURNED_HEADERS = new Set(["content-type", "content-length", "etag", "link", "retry-after"]);
 const REDACTED = "[redacted]";
 
+const PERMISSION_DENIED: Readonly<Record<AgentAppPermission, string>> = {
+  archive: "This app may not keep an archive. Allow it in the app's settings first.",
+  media:
+    "This app may not send pictures, videos and documents to the model. Allow it in the app's settings, then try again.",
+  transcription:
+    "This app may not send audio for transcription. Allow it in the app's settings, then try again.",
+  background:
+    "This app may not work in the background. Allow it in the app's settings, then try again.",
+};
+
 const FileIndex = Schema.Array(AgentAppFile);
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(AgentAppManifest));
 const decodeFileIndex = Schema.decodeUnknownEffect(Schema.fromJsonString(FileIndex));
@@ -184,12 +251,15 @@ const HOUR_MS = 60 * 60_000;
 
 const TransferClaims = Schema.Struct({
   v: Schema.Literal(1),
-  kind: Schema.Literals(["agent-app-upload", "agent-app-download"]),
+  kind: Schema.Literals(["agent-app-upload", "agent-app-download", "agent-app-export"]),
   id: Schema.String,
   name: Schema.String,
   mimeType: Schema.String,
   sizeBytes: Schema.Number,
   expiresAt: Schema.Number,
+  /** What an export takes along. */
+  records: Schema.optionalKey(Schema.Boolean),
+  files: Schema.optionalKey(Schema.Boolean),
 });
 type TransferClaims = typeof TransferClaims.Type;
 const transferClaimsJson = Schema.fromJsonString(TransferClaims);
@@ -439,6 +509,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
   const random = yield* SecureRandom.SecureRandom;
   const secrets = yield* ServerSecretStore.ServerSecretStore;
   const signer = yield* AssetSigner.AssetSigner;
+  const archive = yield* ArchiveDatabase.ArchiveDatabase;
   // @effect-diagnostics-next-line globalFetch:off -- redirects are checked hop by hop, which needs fetch's manual mode.
   const doFetch: FetchLike = options.fetch ?? ((input, init) => fetch(input, init));
   const scope = yield* Effect.scope;
@@ -552,13 +623,15 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
 
   const setPreferences: AgentApps["Service"]["setPreferences"] = Effect.fn(
     "AgentApps.setPreferences",
-  )(function* ({ id, pinned, favorite }) {
+  )(function* ({ id, pinned, favorite, agentModel }) {
     yield* Effect.gen(function* () {
-      const manifest = yield* readManifest(id);
+      const { agentModel: previousModel, ...manifest } = yield* readManifest(id);
+      const nextModel = agentModel === undefined ? previousModel : agentModel;
       yield* writeJson(manifestPath(id), {
         ...manifest,
         ...(pinned === undefined ? {} : { pinned }),
         ...(favorite === undefined ? {} : { favorite }),
+        ...(nextModel == null ? {} : { agentModel: stripAutoReasoning(nextModel) }),
       });
       yield* publish(id);
     }).pipe(lockFor(id).withPermits(1));
@@ -588,7 +661,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     }
     const timestamp = yield* now;
     const id = input.id ?? AgentAppId.make(yield* random.uuidV4().pipe(Effect.orDie));
-    return yield* Effect.gen(function* () {
+    const { manifest, previous } = yield* Effect.gen(function* () {
       const previous = input.id === undefined ? undefined : yield* readManifest(input.id);
       const sourceThreadId = input.sourceThreadId ?? previous?.sourceThreadId;
       const agentProjectId =
@@ -602,9 +675,11 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
         credentials: input.credentials,
         ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
         agents: input.agents ?? previous?.agents ?? false,
+        permissions: [...new Set(input.permissions ?? previous?.permissions ?? [])],
         ...(previous?.pinned ? { pinned: true } : {}),
         ...(previous?.favorite ? { favorite: true } : {}),
         ...(agentProjectId == null ? {} : { agentProjectId }),
+        ...(previous?.agentModel === undefined ? {} : { agentModel: previous.agentModel }),
         createdAt: previous?.createdAt ?? timestamp,
         updatedAt: timestamp,
       };
@@ -624,11 +699,19 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
         }
       }
       yield* publish(id);
-      return manifest;
+      return { manifest, previous };
     }).pipe(lockFor(id).withPermits(1));
+    // Outside the lock: work that is stopped here may still remove its uploaded file, which takes it.
+    if (previous?.permissions.includes("archive") && !manifest.permissions.includes("archive")) {
+      yield* archive.close(id);
+    }
+    return manifest;
   });
 
   const deleteApp: AgentApps["Service"]["delete"] = Effect.fn("AgentApps.delete")(function* (id) {
+    yield* readManifest(id);
+    // Outside the lock, for the same reason as in `save`.
+    yield* archive.remove(id);
     yield* Effect.gen(function* () {
       const manifest = yield* readManifest(id);
       yield* stopJobs(id, yield* readStartedAgents(id));
@@ -638,6 +721,8 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       yield* fs.remove(appDir(id), { recursive: true }).pipe(Effect.orDie);
       yield* publish(id);
     }).pipe(lockFor(id).withPermits(1));
+    // A command that passed its check just before may have opened the archive again.
+    yield* archive.remove(id);
     locks.delete(id);
   });
 
@@ -796,6 +881,12 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
         body: Stream.make(new Uint8Array(bytes)),
         expectedBytes: bytes.byteLength,
       });
+    },
+  );
+
+  const storeFile: AgentApps["Service"]["storeFile"] = Effect.fn("AgentApps.storeFile")(
+    function* (input) {
+      return yield* storeIncoming({ ...input, name: yield* fileNameOf(input.name) });
     },
   );
 
@@ -1039,7 +1130,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
 
   const verifyTransfer = Effect.fn("AgentApps.verifyTransfer")(function* (
     token: string,
-    kind: TransferClaims["kind"],
+    ...kinds: ReadonlyArray<TransferClaims["kind"]>
   ) {
     const [payload, signature, extra] = token.split(".");
     const verified =
@@ -1049,7 +1140,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       (yield* signer.verify(payload, signature).pipe(Effect.orElseSucceed(() => false)));
     const claims = verified ? decodeTransferPayload(payload) : undefined;
     const nowMs = yield* Clock.currentTimeMillis;
-    if (claims === undefined || claims.kind !== kind || claims.expiresAt <= nowMs) {
+    if (claims === undefined || !kinds.includes(claims.kind) || claims.expiresAt <= nowMs) {
       return yield* new AgentAppNotFoundError({ id: claims?.id ?? "unknown" });
     }
     return claims;
@@ -1099,15 +1190,115 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     },
   );
 
+  const recordCount = Effect.fn("AgentApps.recordCount")(function* (id: string) {
+    const { collections } = yield* AgentAppData.dataInfo(dataPath(id));
+    return collections.reduce((sum, { count }) => sum + count, 0);
+  });
+
+  const prepareExport: AgentApps["Service"]["prepareExport"] = Effect.fn("AgentApps.prepareExport")(
+    function* ({ id, records, files }) {
+      const manifest = yield* readManifest(id);
+      const sizes = files ? (yield* readFileIndex(id)).map((file) => file.sizeBytes) : [];
+      if (records) sizes.push((yield* AgentAppData.dataInfo(dataPath(id))).sizeBytes);
+      const sizeBytes = sizes.reduce((sum, size) => sum + size, 0);
+      // The ZIP file must fit an upload to be imported, and packing adds a little.
+      if (sizeBytes > limits.fileBytes * 0.999) {
+        return yield* tooLarge(
+          `An exported app can hold at most ${limits.fileBytes / GB} GB. Leave its files out, or delete some first.`,
+        );
+      }
+      const fileName = exportFileName(manifest.name, yield* exportTime);
+      const signed = yield* signTransfer(
+        {
+          kind: "agent-app-export",
+          id,
+          name: fileName,
+          mimeType: "application/zip",
+          sizeBytes,
+          records,
+          files,
+        },
+        AGENT_APP_DOWNLOAD_ROUTE_PREFIX,
+      );
+      return { ...signed, fileName };
+    },
+  );
+
+  const openExport = Effect.fn("AgentApps.openExport")(function* (claims: TransferClaims) {
+    const missing = () => new AgentAppNotFoundError({ id: claims.id });
+    const app = yield* readManifest(claims.id);
+    const entries = appExportEntries({
+      app,
+      records: claims.records
+        ? {
+            database: dataPath(claims.id),
+            count: yield* recordCount(claims.id).pipe(Effect.mapError(missing)),
+          }
+        : null,
+      files: claims.files ? yield* readFileIndex(claims.id) : [],
+      filesDirectory: filesDir(claims.id),
+    });
+    return Stream.fromAsyncIterable(
+      writeZip(entries, DateTime.toDate(yield* exportTime)),
+      () => new AgentAppInvalidError({ reason: "The app could not be exported. Try again." }),
+    ).pipe(Stream.tapError(() => Effect.logError("An agent app export broke off", { id: app.id })));
+  });
+
   const openDownload: AgentApps["Service"]["openDownload"] = Effect.fn("AgentApps.openDownload")(
     function* (token) {
-      const claims = yield* verifyTransfer(token, "agent-app-download");
+      const claims = yield* verifyTransfer(token, "agent-app-download", "agent-app-export");
+      if (claims.kind === "agent-app-export") {
+        const { name, mimeType } = claims;
+        return { name, mimeType, sizeBytes: null, body: yield* openExport(claims) };
+      }
       const file = yield* findFile(claims.id, claims.name).pipe(
         Effect.mapError(() => new AgentAppNotFoundError({ id: claims.id, file: claims.name })),
       );
-      return { file, path: path.join(filesDir(claims.id), file.name) };
+      return { ...file, body: fs.stream(path.join(filesDir(claims.id), file.name)) };
     },
   );
+
+  const importContents: AgentApps["Service"]["importContents"] = Effect.fn(
+    "AgentApps.importContents",
+  )(function* ({ id, name }) {
+    const upload = yield* findFile(id, name);
+    const archivePath = path.join(filesDir(id), upload.name);
+    const requireNewApp = Effect.gen(function* () {
+      const others = (yield* readFileIndex(id)).filter((file) => file.name !== upload.name);
+      if (others.length === 0 && (yield* recordCount(id)) === 0) return;
+      return yield* new AgentAppInvalidError({
+        reason: "Only a new app can take over what another one stored.",
+      });
+    });
+    yield* requireNewApp;
+    const directory = path.join(appDir(id), `.${yield* random.uuidV4().pipe(Effect.orDie)}.import`);
+    yield* Effect.gen(function* () {
+      yield* fs.makeDirectory(directory, { mode: 0o700 }).pipe(Effect.orDie);
+      const { files, database } = yield* unpackAppExport({
+        archivePath,
+        directory,
+        maxFiles: limits.files,
+        maxBytes: limits.totalBytes,
+        isFileName: (entry) => sanitizeAgentAppFileName(entry) === entry,
+      });
+      yield* Effect.gen(function* () {
+        yield* findFile(id, upload.name);
+        yield* requireNewApp;
+        yield* fs.remove(archivePath, { force: true }).pipe(Effect.orDie);
+        for (const entry of files) {
+          yield* fs.rename(entry.path, path.join(filesDir(id), entry.file.name)).pipe(Effect.orDie);
+        }
+        if (database !== null) yield* fs.rename(database, dataPath(id)).pipe(Effect.orDie);
+        yield* writeJson(
+          fileIndexPath(id),
+          files.map((entry) => entry.file),
+        );
+        yield* publish(id);
+      }).pipe(Effect.uninterruptible, lockFor(id).withPermits(1));
+    }).pipe(
+      Effect.ensuring(fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore)),
+    );
+  });
 
   const cancelAgent: AgentApps["Service"]["cancelAgent"] = Effect.fn("AgentApps.cancelAgent")(
     function* ({ id, threadId }) {
@@ -1153,6 +1344,18 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
   const startFailure = (code: AgentAppAgentStartError["code"], reason: string) =>
     new AgentAppAgentStartError({ code, reason });
 
+  const projectOf = Effect.fn("AgentApps.projectOf")(function* (manifest: AgentAppManifest) {
+    const threads = yield* AgentAppThreads;
+    const projectId =
+      manifest.agentProjectId ??
+      (manifest.sourceThreadId === undefined
+        ? undefined
+        : yield* threads.threadProjectId(manifest.sourceThreadId));
+    return projectId !== undefined && (yield* threads.projectExists(projectId))
+      ? projectId
+      : undefined;
+  });
+
   const startAgent: AgentApps["Service"]["startAgent"] = Effect.fn("AgentApps.startAgent")(
     function* (input) {
       const threads = yield* AgentAppThreads;
@@ -1164,17 +1367,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
             "This app may not start agents. Allow it in the app's settings first.",
           );
         }
-        let projectId: ProjectId | undefined;
-        if (manifest.agentProjectId !== undefined) {
-          if (yield* threads.projectExists(manifest.agentProjectId)) {
-            projectId = manifest.agentProjectId;
-          }
-        } else if (manifest.sourceThreadId !== undefined) {
-          const sourceProject = yield* threads.threadProjectId(manifest.sourceThreadId);
-          if (sourceProject !== undefined && (yield* threads.projectExists(sourceProject))) {
-            projectId = sourceProject;
-          }
-        }
+        const projectId = yield* projectOf(manifest);
         if (projectId === undefined) {
           return yield* startFailure(
             "project-required",
@@ -1199,7 +1392,11 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
             "This app already has three agents running.",
           );
         }
-        const work = yield* threads.prepare({ projectId, prompt: input.prompt });
+        const work = yield* threads.prepare({
+          projectId,
+          prompt: input.prompt,
+          modelSelection: manifest.agentModel,
+        });
         const threadId = ThreadId.make(`app-job:${yield* random.uuidV4().pipe(Effect.orDie)}`);
         const job: AgentAppJob = {
           threadId,
@@ -1311,15 +1508,37 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     },
   );
 
+  const archiveSize = Effect.fn("AgentApps.archiveSize")(function* (id: string) {
+    if (!(yield* archive.exists(id))) return 0;
+    const { root } = archive.paths(id);
+    const entries = yield* fs
+      .readDirectory(root, { recursive: true })
+      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+    const sizes = yield* Effect.forEach(
+      entries,
+      (entry) =>
+        fs.stat(path.join(root, entry)).pipe(
+          Effect.map((info) => (info.type === "File" ? Number(info.size) : 0)),
+          Effect.orElseSucceed(() => 0),
+        ),
+      { concurrency: 16 },
+    );
+    return sizes.reduce((sum, size) => sum + size, 0);
+  });
+
   const dataInfo: AgentApps["Service"]["dataInfo"] = Effect.fn("AgentApps.dataInfo")(
     function* (id) {
       yield* readManifest(id);
-      return yield* AgentAppData.dataInfo(dataPath(id));
+      const records = yield* AgentAppData.dataInfo(dataPath(id));
+      return { ...records, sizeBytes: records.sizeBytes + (yield* archiveSize(id)) };
     },
   );
 
   const clearData: AgentApps["Service"]["clearData"] = Effect.fn("AgentApps.clearData")(
     function* (id) {
+      yield* readManifest(id);
+      // Outside the lock, for the same reason as in `save`.
+      yield* archive.remove(id);
       yield* Effect.gen(function* () {
         yield* readManifest(id);
         // A journal a crash left behind would be replayed into the next file of this name.
@@ -1327,6 +1546,34 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
           yield* fs.remove(file, { force: true }).pipe(Effect.orDie);
         }
       }).pipe(lockFor(id).withPermits(1));
+    },
+  );
+
+  const archiveAccess: AgentApps["Service"]["archiveAccess"] = Effect.fn("AgentApps.archiveAccess")(
+    function* (id, permission) {
+      const manifest = yield* readManifest(id);
+      if (manifest.permissions.includes(permission)) return manifest;
+      return yield* new AgentArchiveError({
+        code: "permission",
+        permission,
+        reason: PERMISSION_DENIED[permission],
+      });
+    },
+  );
+
+  const credential: AgentApps["Service"]["credential"] = Effect.fn("AgentApps.credential")(
+    function* (id, name) {
+      const manifest = yield* readManifest(id);
+      return manifest.credentials.some((spec) => spec.name === name)
+        ? yield* readSecret(id, name)
+        : Option.none<string>();
+    },
+  );
+
+  const filePath: AgentApps["Service"]["filePath"] = Effect.fn("AgentApps.filePath")(
+    function* (input) {
+      const file = yield* findFile(input.id, input.name);
+      return { file, path: path.join(filesDir(input.id), file.name) };
     },
   );
 
@@ -1346,6 +1593,8 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     prepareUpload,
     prepareDownload,
     receiveUpload,
+    prepareExport,
+    importContents,
     openDownload,
     startAgent,
     setPreferences,
@@ -1356,6 +1605,13 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
     deleteRecord,
     dataInfo,
     clearData,
+    archiveAccess,
+    projectId: Effect.fn("AgentApps.projectId")(function* (id: string) {
+      return Option.fromUndefinedOr(yield* projectOf(yield* readManifest(id)));
+    }),
+    credential,
+    storeFile,
+    filePath,
   });
 });
 

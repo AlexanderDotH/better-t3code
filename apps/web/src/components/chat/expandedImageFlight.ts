@@ -1,3 +1,5 @@
+import { animationDuration } from "~/animationSpeed";
+
 const EASE_DRAWER = "cubic-bezier(0.32, 0.72, 0, 1)";
 const OPEN_DURATION_MS = 320;
 const CLOSE_DURATION_MS = 260;
@@ -85,7 +87,7 @@ export function flyImageOpen(viewport: HTMLElement, source: ImageFlightSource): 
   const target = viewport.getBoundingClientRect();
   if (!box || target.width < 1 || target.height < 1) return;
   viewport.animate([sourceKeyframe(target, box), SETTLED_KEYFRAME], {
-    duration: OPEN_DURATION_MS,
+    duration: animationDuration("large", OPEN_DURATION_MS),
     easing: EASE_DRAWER,
   });
 }
@@ -164,13 +166,13 @@ export function createImageCloseCopy(viewport: HTMLElement): ImageCloseCopy | nu
       const box = source ? measureSource(source, true) : null;
       copy.before(shade);
       shade.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: box ? CLOSE_DURATION_MS : FADE_DURATION_MS,
+        duration: animationDuration("large", box ? CLOSE_DURATION_MS : FADE_DURATION_MS),
         easing: "ease-out",
         fill: "forwards",
       });
       const animation = box
         ? copy.animate([SETTLED_KEYFRAME, sourceKeyframe(rect, box)], {
-            duration: CLOSE_DURATION_MS,
+            duration: animationDuration("large", CLOSE_DURATION_MS),
             easing: EASE_DRAWER,
             fill: "forwards",
           })
@@ -179,7 +181,11 @@ export function createImageCloseCopy(viewport: HTMLElement): ImageCloseCopy | nu
               { opacity: 1, scale: "1" },
               { opacity: 0, scale: "0.98" },
             ],
-            { duration: FADE_DURATION_MS, easing: "ease-out", fill: "forwards" },
+            {
+              duration: animationDuration("large", FADE_DURATION_MS),
+              easing: "ease-out",
+              fill: "forwards",
+            },
           );
       animation.finished.then(finish, finish);
     },

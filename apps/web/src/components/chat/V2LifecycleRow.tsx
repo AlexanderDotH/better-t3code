@@ -14,7 +14,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { environmentThreadDetails } from "../../state/threads";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
-import { MiddleTruncate } from "../ui/middle-truncate";
+import { renderSubagentReportPreview } from "./SubagentReportPreview";
 import * as DateTime from "effect/DateTime";
 import { WorkLogRow } from "./WorkLog";
 import {
@@ -27,7 +27,7 @@ import {
   fetchAgentSummary,
   formatSubagentDisplayTitle,
   isFetchAgent,
-  subagentCardDetail,
+  subagentDetailSource,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
   ProviderDriverKind,
@@ -233,13 +233,6 @@ const STATUS_VISUALS: Record<
 function subagentStatusVisual(status: OrchestrationV2TurnItem["status"]) {
   return STATUS_VISUALS[status];
 }
-
-const SETTLED_SUBAGENT_STATUSES = new Set<OrchestrationV2TurnItem["status"]>([
-  "completed",
-  "failed",
-  "cancelled",
-  "interrupted",
-]);
 
 function isoOrNull(value: DateTime.Utc | null | undefined): string | null {
   return value ? DateTime.formatIso(value) : null;
@@ -497,11 +490,12 @@ function SubagentTimelineLink(props: {
   const statusLabel = props.event?.label ?? m(subagentStatusVisual(liveStatus).label);
   const result = (agent?.result ?? props.result)?.trim();
   const progress = (agent?.progress ?? props.progress)?.trim();
-  const settled = SETTLED_SUBAGENT_STATUSES.has(status ?? liveStatus);
-  const rawDetail = settled ? result || progress : progress || result;
-  const detail = fetch
-    ? (fetchAgentSummary({ status: liveStatus, result, progress })?.split("\n")[0] ?? null)
-    : subagentCardDetail(rawDetail);
+  const detail = renderSubagentReportPreview(
+    fetch
+      ? fetchAgentSummary({ status: liveStatus, result, progress })?.split("\n")[0]
+      : subagentDetailSource({ status: status ?? liveStatus, result, progress }),
+    { plainText: fetch },
+  );
   const failed = status === "failed";
   const timing = {
     status: liveStatus,
@@ -534,13 +528,7 @@ function SubagentTimelineLink(props: {
             failed ? "text-destructive" : "text-muted-foreground",
           )}
         >
-          {detail === null ? (
-            statusLabel
-          ) : detail.includes("/") && !detail.includes(" ") ? (
-            <MiddleTruncate value={detail} showTitle={false} className="flex" />
-          ) : (
-            <span className="block truncate">{detail}</span>
-          )}
+          {detail ?? statusLabel}
         </span>
       </span>
       {detail !== null && (props.event !== undefined || status !== "completed") ? (

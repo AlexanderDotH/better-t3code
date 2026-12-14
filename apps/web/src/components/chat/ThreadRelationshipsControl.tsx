@@ -546,6 +546,7 @@ export function ThreadRelationshipsPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly showLineage: boolean;
+  readonly showSubagents?: boolean;
   readonly showSideChats: boolean;
 }) {
   const gt = useGT();
@@ -615,7 +616,8 @@ export function ThreadRelationshipsPanel(props: {
   const parentNativeStatus = parentProjection
     ? deriveProviderSubagentStatus(parentProjection)?.status
     : undefined;
-  const projected = projection?.subagents ?? [];
+  const showSubagents = props.showSubagents !== false;
+  const projected = showSubagents ? (projection?.subagents ?? []) : [];
   const runtimeSubagents = projectedSubagentsToRuntime(projected);
   const byId = new Map(runtimeSubagents.map((agent) => [agent.id, agent]));
   const subagentsByThreadId = new Map(
@@ -663,7 +665,14 @@ export function ThreadRelationshipsPanel(props: {
     mergeTargetThreadId,
   })
     // The graph rebuilds missing parents from lineage, so filter the rows it returns.
-    .filter((row) => !isHiddenRelation(row.threadId) && !isHiddenUnloadedRelation(row))
+    .filter(
+      (row) =>
+        (showSubagents ||
+          row.edge.kind !== "subagent" ||
+          isParentThreadRelationship(row.edge, props.threadId)) &&
+        !isHiddenRelation(row.threadId) &&
+        !isHiddenUnloadedRelation(row),
+    )
     .map((row) => {
       const agent =
         row.edge.kind === "subagent" && !isParentThreadRelationship(row.edge, props.threadId)
@@ -747,7 +756,7 @@ export function ThreadRelationshipsPanel(props: {
     );
   const reopened = useReopenedRemoteTasks(ref);
   const { remoteActive = [], remotePrevious = [] } = groupBy(
-    (projection?.subagents ?? [])
+    projected
       .filter((agent): agent is RemoteSubagent => agent.remoteChild !== undefined)
       // A reopened task runs again; its recorded times belong to the earlier run.
       .map((remote) => ({
@@ -773,11 +782,9 @@ export function ThreadRelationshipsPanel(props: {
     },
   ];
   const runningCount =
-    (projection?.subagents.filter(
-      (agent) => agent.childThreadId === null && agent.status === "running",
-    ).length ?? 0) +
+    projected.filter((agent) => agent.childThreadId === null && agent.status === "running").length +
     active.filter(({ edge }) => edge.status === "running").length +
-    reopened.size;
+    (showSubagents ? reopened.size : 0);
 
   // A linked environment's agent may have delegated this thread from there.
   const delegatedFrom = currentThread?.delegatedFrom;

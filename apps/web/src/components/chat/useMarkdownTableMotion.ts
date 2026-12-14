@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
@@ -54,7 +55,7 @@ export function useMarkdownTableMotion(
         height: [before.height + "px", after.height + "px"],
       },
       {
-        duration: 280,
+        duration: animationDuration("presentation", 280),
         easing: "cubic-bezier(0.16, 1, 0.3, 1)",
       },
     );

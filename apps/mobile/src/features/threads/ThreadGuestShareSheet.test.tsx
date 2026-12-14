@@ -16,6 +16,20 @@ const { Slot, sharing, created } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityState,
+  }: {
+    children: ReactNode;
+    onPress: () => void;
+    accessibilityState: { checked: boolean };
+  }) => (
+    <label>
+      <input type="radio" checked={accessibilityState.checked} onChange={onPress} />
+      {children}
+    </label>
+  ),
   ScrollView: Slot,
   View: Slot,
   Share: {},
@@ -89,6 +103,7 @@ it.each(["expired", "stopped", "redeemed"] as const)(
     sharing.messages = [];
     const share: ThreadGuestShare = {
       id: GuestShareId.make("created"),
+      readOnly: true,
       host: "env.t3.test",
       createdAt: "1970-01-01T00:00:00.100Z",
       expiresAt: "1970-01-01T00:00:01.000Z",
@@ -115,7 +130,14 @@ it.each(["expired", "stopped", "redeemed"] as const)(
       );
     try {
       await act(renderSheet);
+      await act(async () =>
+        container.querySelector<HTMLInputElement>("input[type=radio]")!.click(),
+      );
       await act(async () => container.querySelector("button")!.click());
+      expect(created.command).toHaveBeenCalledWith({
+        environmentId: EnvironmentId.make("test"),
+        input: { readOnlyThreadId: ThreadId.make("thread") },
+      });
       expect(container.textContent).toContain(url);
       created.share = share;
       created.updatedAt = share.createdAt;

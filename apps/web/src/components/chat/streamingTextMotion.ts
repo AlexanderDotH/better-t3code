@@ -6,11 +6,11 @@ const STREAMING_TEXT_BURST_WINDOW_MS = 250;
 const SLOW_RATE_GRAPHEMES_PER_SECOND = 20;
 const FAST_RATE_GRAPHEMES_PER_SECOND = 180;
 const SLOW_DURATION_MS = 360;
-const FAST_DURATION_MS = 150;
+const FAST_DURATION_MS = 180;
 const SLOW_STAGGER_WINDOW_MS = 120;
-const FAST_STAGGER_WINDOW_MS = 54;
+const FAST_STAGGER_WINDOW_MS = 270;
 const SLOW_STAGGER_STEP_MS = 24;
-const FAST_STAGGER_STEP_MS = 4;
+const FAST_STAGGER_STEP_MS = 8;
 export const MAX_STREAMING_TEXT_MOTION_REVEAL_MS = SLOW_DURATION_MS + SLOW_STAGGER_WINDOW_MS;
 
 let cachedSegmenter: Intl.Segmenter | null = null;
@@ -72,6 +72,7 @@ interface CreateStreamingTextMotionFrameInput {
   readonly generation: number;
   readonly previousRate: number | undefined;
   readonly startedAtMs?: number;
+  readonly speed?: number;
 }
 
 interface MapSourceAppendInput {
@@ -164,16 +165,18 @@ export function smoothStreamingTextRate(
 export function calculateStreamingTextMotionTiming(
   graphemesPerSecond: number,
   graphemeCount: number,
+  speed = 1,
 ): StreamingTextMotionTiming {
   // A buffered paragraph must catch up even when it arrives after a long pause.
   const burstRate = (graphemeCount * 1_000) / STREAMING_TEXT_BURST_WINDOW_MS;
   const progress = timingProgress(Math.max(graphemesPerSecond, burstRate));
-  const durationMs = interpolate(SLOW_DURATION_MS, FAST_DURATION_MS, progress);
+  const durationMs = interpolate(SLOW_DURATION_MS, FAST_DURATION_MS, progress) / speed;
   const gaps = Math.max(0, graphemeCount - 1);
-  const staggerWindowMs = Math.min(
-    interpolate(SLOW_STAGGER_WINDOW_MS, FAST_STAGGER_WINDOW_MS, progress),
-    gaps * interpolate(SLOW_STAGGER_STEP_MS, FAST_STAGGER_STEP_MS, progress),
-  );
+  const staggerWindowMs =
+    Math.min(
+      interpolate(SLOW_STAGGER_WINDOW_MS, FAST_STAGGER_WINDOW_MS, progress),
+      gaps * interpolate(SLOW_STAGGER_STEP_MS, FAST_STAGGER_STEP_MS, progress),
+    ) / speed;
   const staggerStepMs = gaps > 0 ? staggerWindowMs / gaps : 0;
 
   return {
@@ -190,6 +193,7 @@ export function createStreamingTextMotionFrame({
   generation,
   previousRate,
   startedAtMs = 0,
+  speed = 1,
 }: CreateStreamingTextMotionFrameInput): StreamingTextMotionFrameResult {
   const observedRate = observeStreamingTextRate(append.graphemes.length, elapsedMs, previousRate);
   const smoothedRate = smoothStreamingTextRate(previousRate, observedRate, elapsedMs);
@@ -202,6 +206,7 @@ export function createStreamingTextMotionFrame({
       ...calculateStreamingTextMotionTiming(
         Math.max(observedRate, smoothedRate),
         animatedGraphemes.length,
+        speed,
       ),
       generation,
       startedAtMs,
@@ -214,6 +219,33 @@ export function createStreamingTextMotionFrame({
   };
 }
 
+/** Start after the preceding batch's last character, compressing a burst into one bounded reveal. */
+export function continueStreamingTextMotion(
+  previous: StreamingTextMotionFrame,
+  frame: StreamingTextMotionFrame,
+  speed = 1,
+): StreamingTextMotionFrame {
+  const budget = MAX_STREAMING_TEXT_MOTION_REVEAL_MS / speed;
+  const minimumDuration = FAST_DURATION_MS / speed;
+  // A faster setting can shorten the budget while the previous batch is still playing.
+  const delay = Math.min(
+    previous.startedAtMs + previous.staggerWindowMs - frame.startedAtMs,
+    budget - minimumDuration,
+  );
+  if (delay <= 0) return frame;
+  const remaining = budget - delay;
+  const staggerWindowMs = Math.min(frame.staggerWindowMs, Math.max(0, remaining - minimumDuration));
+  const durationMs = Math.min(frame.durationMs, remaining - staggerWindowMs);
+  return {
+    ...frame,
+    startedAtMs: frame.startedAtMs + delay,
+    staggerWindowMs,
+    staggerStepMs: staggerWindowMs / Math.max(1, frame.graphemeCount - 1),
+    durationMs,
+    revealDeadlineMs: durationMs + staggerWindowMs,
+  };
+}
+
 export function getStreamingTextMotionDelayMs(
   frame: StreamingTextMotionFrame,
   graphemeIndex: number,
@@ -221,7 +253,7 @@ export function getStreamingTextMotionDelayMs(
 ): number {
   const lastIndex = Math.max(0, frame.graphemeCount - 1);
   const boundedIndex = Math.max(0, Math.min(lastIndex, graphemeIndex));
-  const elapsedMs = Math.max(0, animationTimeMs - frame.startedAtMs);
+  const elapsedMs = animationTimeMs - frame.startedAtMs;
   return boundedIndex * frame.staggerStepMs - elapsedMs;
 }
 

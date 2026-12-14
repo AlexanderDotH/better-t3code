@@ -4,9 +4,23 @@ import {
   AGENT_UI_OPEN_THREAD_ACTION,
   agentUiAgentStatusThreadId,
 } from "@t3tools/shared/agentUiTools";
+import { createArchiveLists } from "@t3tools/shared/agentUiArchiveList";
 import { useGT } from "gt-react";
+import { useEffect, useState } from "react";
 
-import { AgentUiUploaderContext, type AgentUiTools, type AgentUiUploader } from "./context";
+import { Spinner } from "../ui/spinner";
+import {
+  AgentUiArchiveListsContext,
+  AgentUiDownloaderContext,
+  AgentUiInertMarkdownContext,
+  AgentUiMediaContext,
+  AgentUiPressContext,
+  AgentUiUploaderContext,
+  type AgentUiDownloader,
+  type AgentUiMediaSource,
+  type AgentUiTools,
+  type AgentUiUploader,
+} from "./context";
 import { AgentUiActionHostContext, agentUiLibrary } from "./library";
 
 export interface AgentUiViewProps {
@@ -18,6 +32,13 @@ export interface AgentUiViewProps {
   /** Defaults to tools that reject, so a Query shows its default value. */
   readonly tools?: AgentUiTools | undefined;
   readonly uploader?: AgentUiUploader | undefined;
+  readonly downloader?: AgentUiDownloader | undefined;
+  /** Signs links to the app's archived files; without it Media only shows their names. */
+  readonly media?: AgentUiMediaSource | undefined;
+  /** Runs before each button's action. */
+  readonly onPress?: (() => void) | undefined;
+  /** Markdown shows text only: no links, images or embeds. For answers about private data. */
+  readonly inertMarkdown?: boolean | undefined;
   /** Sends a `@ToAssistant` message; without it those buttons are disabled. */
   readonly onContinue?: ((message: string) => void) | undefined;
   readonly continueDisabledReason?: string | null | undefined;
@@ -37,6 +58,8 @@ const UNSAVED_TOOLS: AgentUiTools = {
   record_save: unsavedTool,
   record_delete: unsavedTool,
   agent_start: unsavedTool,
+  archive: unsavedTool,
+  archive_do: unsavedTool,
   // An empty thread id is idle without a server, so a refreshing status Query stays quiet in chat.
   agent_status: (args) =>
     agentUiAgentStatusThreadId(args) === null
@@ -72,6 +95,19 @@ function agentUiContinueMessage(event: ActionEvent): string {
   return parts.filter((part) => part.length > 0).join("\n\n");
 }
 
+const LOADER_DELAY_MS = 600;
+
+/** Mounted while a query runs, and only visible once it takes a while. */
+function SlowQueryLoader() {
+  const [isSlow, setIsSlow] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the spinner appears after time passed, which no event reports
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIsSlow(true), LOADER_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+  return isSlow ? <Spinner tone="muted" size="md" className="absolute end-0 top-0 z-1" /> : null;
+}
+
 export function AgentUiView({
   document,
   streaming,
@@ -79,6 +115,10 @@ export function AgentUiView({
   onStateUpdate,
   tools,
   uploader,
+  downloader,
+  media,
+  onPress,
+  inertMarkdown = false,
   onContinue,
   continueDisabledReason,
   onOpenUrl,
@@ -86,6 +126,9 @@ export function AgentUiView({
   onParseResult,
 }: AgentUiViewProps) {
   const gt = useGT();
+  const [archiveLists] = useState(() =>
+    createArchiveLists((query) => (tools ?? UNSAVED_TOOLS).archive?.(query) ?? unsavedTool()),
+  );
   const actionHost = {
     openUrl: (url: string) => {
       if (isWebUrl(url)) onOpenUrl?.(url);
@@ -96,28 +139,45 @@ export function AgentUiView({
   return (
     <AgentUiActionHostContext value={actionHost}>
       <AgentUiUploaderContext value={uploader ?? null}>
-        <Renderer
-          response={document}
-          library={agentUiLibrary}
-          isStreaming={streaming}
-          {...(initialState ? { initialState } : {})}
-          {...(onStateUpdate ? { onStateUpdate } : {})}
-          {...(onParseResult ? { onParseResult } : {})}
-          toolProvider={tools ?? UNSAVED_TOOLS}
-          publishObservability={false}
-          onAction={(event) => {
-            if (event.type === "continue_conversation") {
-              const message = agentUiContinueMessage(event);
-              if (message && actionHost.continueDisabledReason === null) onContinue?.(message);
-            } else if (event.type === "open_url") actionHost.openUrl(String(event.params.url));
-            else if (event.type === AGENT_UI_OPEN_THREAD_ACTION) {
-              const threadId = event.params.threadId;
-              if (typeof threadId === "string" && threadId.trim() !== "") {
-                onOpenThread?.(threadId.trim());
-              }
-            }
-          }}
-        />
+        <AgentUiDownloaderContext value={downloader ?? null}>
+          <AgentUiMediaContext value={media ?? null}>
+            <AgentUiPressContext value={onPress ?? null}>
+              <AgentUiInertMarkdownContext value={inertMarkdown}>
+                <AgentUiArchiveListsContext value={archiveLists}>
+                  {/* OpenUI dims everything on each query; a document that polls would flicker. */}
+                  <div className="min-w-0 [&>[aria-busy]>div:last-child]:opacity-100!">
+                    <Renderer
+                      response={document}
+                      library={agentUiLibrary}
+                      isStreaming={streaming}
+                      {...(initialState ? { initialState } : {})}
+                      {...(onStateUpdate ? { onStateUpdate } : {})}
+                      {...(onParseResult ? { onParseResult } : {})}
+                      toolProvider={tools ?? UNSAVED_TOOLS}
+                      publishObservability={false}
+                      queryLoader={<SlowQueryLoader />}
+                      onAction={(event) => {
+                        if (event.type === "continue_conversation") {
+                          const message = agentUiContinueMessage(event);
+                          if (message && actionHost.continueDisabledReason === null) {
+                            onContinue?.(message);
+                          }
+                        } else if (event.type === "open_url") {
+                          actionHost.openUrl(String(event.params.url));
+                        } else if (event.type === AGENT_UI_OPEN_THREAD_ACTION) {
+                          const threadId = event.params.threadId;
+                          if (typeof threadId === "string" && threadId.trim() !== "") {
+                            onOpenThread?.(threadId.trim());
+                          }
+                        }
+                      }}
+                    />
+                  </div>
+                </AgentUiArchiveListsContext>
+              </AgentUiInertMarkdownContext>
+            </AgentUiPressContext>
+          </AgentUiMediaContext>
+        </AgentUiDownloaderContext>
       </AgentUiUploaderContext>
     </AgentUiActionHostContext>
   );

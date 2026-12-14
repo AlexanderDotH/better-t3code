@@ -1,4 +1,5 @@
 import { makeCodexUsageHistoryReader } from "../codexUsageHistory.ts";
+import { transcribeWithCodexLogin } from "../codexTranscription.ts";
 import { makeLiveCodexHistorySyncAdapter } from "../history/CodexHistorySync.ts";
 import {
   makeInstanceHistorySyncSource,
@@ -231,6 +232,11 @@ export const CodexDriver: ProviderDriver<
         canAuthenticate: true,
         canInstall: ["", "codex"].includes(config.binaryPath.trim()),
       },
+      voiceInput: {
+        audioMessages: true,
+        // Codex transcribes on the ChatGPT plan; an API key or another endpoint has no such service.
+        transcription: draft.auth.status === "authenticated" && draft.auth.type === "chatgpt",
+      },
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
@@ -387,6 +393,18 @@ export const CodexDriver: ProviderDriver<
       processEnv,
       snapshot.getSnapshot,
     );
+    const transcribeAudio: NonNullable<ProviderInstance["transcribeAudio"]> = (wav) =>
+      transcribeWithCodexLogin({
+        helper: codexHelper,
+        launch: {
+          binaryPath: effectiveConfig.binaryPath,
+          homePath: effectiveConfig.homePath,
+          launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+          environment: processEnv,
+        },
+        provider: displayName ?? "Codex",
+        wav,
+      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
@@ -544,6 +562,7 @@ export const CodexDriver: ProviderDriver<
       snapshot,
       snapshotForCwd,
       consumeResetCredit,
+      transcribeAudio,
       auth,
       orchestrationAdapter,
       historySync,

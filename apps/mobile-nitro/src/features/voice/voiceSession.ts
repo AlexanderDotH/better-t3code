@@ -194,8 +194,8 @@ class GlobalVoiceSession {
     return controller.start();
   }
 
-  stop(): void {
-    void this.controller?.stop();
+  stop(onComplete?: () => void): void {
+    void this.controller?.stop(onComplete);
   }
 
   cancel(ownerKey?: string | null): void {

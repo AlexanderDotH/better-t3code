@@ -119,14 +119,10 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
         },
         {
           id: "thread-guest-share",
-          title: t.message(
-            structure?.projection.thread.guestShare
-              ? "mobile.panels.copyGuest"
-              : "mobile.panels.shareGuest",
-          ),
+          title: t.message("sidebar.thread.menu.shareGuest"),
           icon: "person.badge.plus",
-          disabled: !sharing.allowed || sharing.pending,
-          onPress: () => void sharing.createAndCopy(),
+          disabled: !sharing.allowed,
+          onPress: sharing.open,
         },
         {
           id: "thread-disconnect",

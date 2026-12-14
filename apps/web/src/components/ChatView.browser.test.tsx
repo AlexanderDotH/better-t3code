@@ -187,6 +187,22 @@ vi.mock(import("~/lib/assemblyAiStreamingTranscription"), async (original) => ({
   startAssemblyAiStreamingTranscription: vi.fn(),
 }));
 
+// Three samples of silence stand in for what the microphone would have recorded.
+vi.mock(import("~/speech/browserPcmCapture"), async (original) => ({
+  ...(await original()),
+  createBrowserPcmCapture: (_input, prepare) => ({
+    recorder: {
+      uri: "data:application/octet-stream;base64,AAAAAAAAAAAAAAAA",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: { prepare: (options) => prepare(options, () => false) },
+    cancelRecording: async () => {},
+    deleteRecording() {},
+  }),
+}));
+
 it("finishes a dictation and its queued send after the chat was left", async () => {
   // Answered visits, so they do not hold up the thread's later commands.
   const first = { ...threadWithHistory("dictated", 1), lastVisitedAt: null };
@@ -256,7 +272,11 @@ it("finishes a dictation and its queued send after the chat was left", async () 
     await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
     await userEvent.click(owner);
     await expect.element(page.getByText(liveText, { exact: true })).toBeVisible();
-    await expect.element(editor).toHaveTextContent(readDraft(first.id));
+    // The live words continue the draft on screen without becoming part of it yet.
+    expect(readDraft(first.id)).not.toContain(liveText);
+    await expect
+      .element(editor)
+      .toHaveTextContent([readDraft(first.id), liveText].filter(Boolean).join(" "));
     await expect.element(owner).not.toBeInTheDocument();
     return (text: string) => finishProcessing({ transcript: text });
   };
@@ -692,6 +712,59 @@ it("a mounted thread view lets go of the thread structures it has replaced", asy
       .flatMap((structure, round) => (structure.deref() ? [round] : []));
     expect(kept).toEqual([]);
   });
+});
+
+it("Send during a recording sends the recording itself to a model that hears audio", async () => {
+  const thread = threadWithHistory("spoken", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        voiceInput: { audioMessages: true, transcription: true },
+        models: CODEX_PROVIDER.models.map((model) => ({
+          ...model,
+          capabilities: { inputModalities: ["text", "audio"] },
+        })),
+      },
+    ],
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    betterT3Device: {
+      ...DEFAULT_CLIENT_SETTINGS.betterT3Device,
+      flags: { "voice.chatProvider": true },
+    },
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  using _uploads = acceptAttachmentUploads();
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+  await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Submit message" }));
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "message.dispatch",
+        attachments: [
+          expect.objectContaining({
+            type: "file",
+            mimeType: "audio/wav",
+            name: expect.stringMatching(/^Voice recording .+\.wav$/),
+          }),
+        ],
+      }),
+    ),
+  );
 });
 
 it("/side sends the draft's attachments and context, and keeps them when it does not start", async () => {

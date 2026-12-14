@@ -14,6 +14,7 @@ import { useMobileInterfaceTranslator } from "../../localization/useMobileInterf
 export function PreviewReveal(props: {
   readonly children: ReactNode;
   readonly delay?: number;
+  readonly duration?: number;
   readonly enabled?: boolean;
   readonly zoom?: boolean;
   readonly className?: string;
@@ -25,7 +26,7 @@ export function PreviewReveal(props: {
       entering={
         !reducedMotion && props.enabled !== false
           ? animation
-              .duration(240)
+              .duration(props.duration ?? 240)
               .delay(props.delay ?? 0)
               .reduceMotion(ReduceMotion.System)
           : undefined

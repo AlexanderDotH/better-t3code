@@ -100,6 +100,7 @@ import { HarnessChatSyncSettings } from "./HarnessChatSyncSettings";
 import { HiddenProjectsSettings, HiddenThreadsSettings } from "./HiddenProjectsSettings";
 import { TranscriptPortabilityControl } from "./TranscriptPortabilitySettings";
 import { UsagePacingSettings } from "./UsagePacingSettings";
+import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 import { VoiceInputSettings } from "./VoiceInputSettings";
 import { searchableSetting } from "./settingsSearch";
 import { ChatWidthPreview } from "./ChatWidthPreview";
@@ -132,7 +133,6 @@ export interface BetterT3SettingsPanelViewProps {
   readonly visualSettings?: ReactNode;
   readonly featureVisuals?: Partial<Record<BetterT3FeatureId, ReactNode>>;
   readonly featureChoices?: Partial<Record<BetterT3FeatureId, ReactNode>>;
-  readonly consumedFeatureIds?: ReadonlyArray<BetterT3FeatureId>;
 }
 const availabilityStatus = (
   feature: BetterT3FeatureControlStateV1,
@@ -439,12 +439,7 @@ function HiddenSidebarSettings() {
 function visibleBetterT3Features(props: BetterT3SettingsPanelViewProps) {
   return props.features.filter((feature) => {
     const id = feature.descriptor.id;
-    if (
-      id === "agent.reasoningWorkingOverlay" ||
-      id === "agent.reasoningInMessage" ||
-      props.consumedFeatureIds?.includes(id)
-    )
-      return false;
+    if (id === "agent.reasoningWorkingOverlay" || id === "agent.reasoningInMessage") return false;
     return !(props.voiceSettings && id === "voice.credentials");
   });
 }
@@ -595,6 +590,21 @@ export function BetterT3SettingsContent(props: BetterT3SettingsPanelViewProps) {
   return <BetterT3SettingsContentBody {...props} />;
 }
 function BetterT3SettingsPanelView(props: BetterT3SettingsPanelViewProps) {
+  if (props.activeCategory === "voice") {
+    const row = (id: BetterT3FeatureId) => {
+      const feature = props.features.find((candidate) => candidate.descriptor.id === id);
+      return feature ? renderBetterT3FeatureRow(feature, props) : null;
+    };
+    return (
+      <VoiceSettingsPanel
+        chatProvider={row("voice.chatProvider")}
+        assemblyAiFallback={row("voice.assemblyAiFallback")}
+        environmentControl={props.environmentControl}
+        assemblyAiSettings={props.voiceSettings}
+        transcriptTransfer={row("voice.transcriptPortability")}
+      />
+    );
+  }
   return (
     <SettingsPageContainer>
       <BetterT3SettingsContentBody {...props} />
@@ -1162,11 +1172,6 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
       features={features}
       translate={translate}
       controls={controls}
-      consumedFeatureIds={[
-        "voice.assemblyAi",
-        "voice.outputLanguage",
-        "voice.transcriptPortability",
-      ]}
       featureChoices={featureChoices}
       featureVisuals={{
         ...animationSettingExamples(features, translate),
@@ -1220,9 +1225,8 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
           key={props.environment.environmentId}
           environmentId={props.environment.environmentId}
           disabled={!environmentAvailable}
-          accessSettings={featureRow("voice.assemblyAi")}
+          assemblyAiSettings={featureRow("voice.assemblyAi")}
           translationSettings={featureRow("voice.outputLanguage")}
-          transcriptTransferSettings={featureRow("voice.transcriptPortability")}
         />
       }
       languageControl={
@@ -1328,7 +1332,12 @@ export function BetterT3SettingsPanel({
   const translator = useInterfaceTranslator();
   if (!selectedEnvironment) {
     const features = buildBetterT3ControlStates({
-      registry: BETTER_T3_FEATURE_REGISTRY.filter(({ id }) => id === "chat.replyPresentation"),
+      registry: BETTER_T3_FEATURE_REGISTRY.filter(
+        ({ id }) =>
+          id === "chat.replyPresentation" ||
+          id === "voice.chatProvider" ||
+          id === "voice.assemblyAiFallback",
+      ),
       device: deviceSettings,
       environment: DEFAULT_UNIFIED_SETTINGS.betterT3Environment,
       surface: isElectron ? "desktop" : "web",
@@ -1344,7 +1353,11 @@ export function BetterT3SettingsPanel({
             <BetterT3ReplyPresentationControl translate={translator.message} />
           ),
         }}
-        onSwitchChange={() => undefined}
+        onSwitchChange={(id, enabled) => {
+          if (id === "voice.chatProvider" || id === "voice.assemblyAiFallback") {
+            void updateClientSettings({ betterT3Device: { version: 1, flags: { [id]: enabled } } });
+          }
+        }}
         translate={translator.message}
         chatSettings={<ResponseMetricsSettings />}
         composerSettings={<ContextWindowMeterSettings />}

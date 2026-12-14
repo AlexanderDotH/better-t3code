@@ -24,6 +24,7 @@ import { chatMotionTiming, type createChatMotionAdmission } from "./chat-present
 interface ChatPresentationMotionState {
   readonly betterT3: boolean;
   readonly enabled: boolean;
+  readonly speed?: number;
   readonly resetKey?: string;
   readonly claim: ReturnType<typeof createChatMotionAdmission>["claim"];
   readonly discardPending?: () => void;
@@ -92,9 +93,11 @@ export function ChatPresentationMotion(
     cancelAnimation(opacity);
     cancelAnimation(offset);
     const timing = chatMotionTiming(admission.kind);
-    const delay = admission.delay;
+    const speed = motion.speed ?? 1;
+    const duration = timing.duration / speed;
+    const delay = admission.delay / speed;
     const config = {
-      duration: timing.duration,
+      duration,
       easing: Easing.out(Easing.cubic),
       reduceMotion: ReduceMotion.System,
     };
@@ -106,7 +109,7 @@ export function ChatPresentationMotion(
         withDelay(
           delay,
           withSpring(0, {
-            duration: timing.duration / SPRING_ACTUAL_DURATION_MULTIPLIER,
+            duration: duration / SPRING_ACTUAL_DURATION_MULTIPLIER,
             dampingRatio: 1,
             overshootClamping: true,
             reduceMotion: ReduceMotion.System,
@@ -114,7 +117,7 @@ export function ChatPresentationMotion(
         ),
       );
     }
-  }, [claim, motion.enabled, motionId, offset, opacity, visible]);
+  }, [claim, motion.enabled, motion.speed, motionId, offset, opacity, visible]);
   const style = useAnimatedStyle(() => ({
     opacity: opacity.get(),
     transform: [{ translateY: offset.get() }],

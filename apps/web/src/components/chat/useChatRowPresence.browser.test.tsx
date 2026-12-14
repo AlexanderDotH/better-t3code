@@ -71,6 +71,11 @@ it("drops rows a fold closes at once and keeps a closing status row until it set
     vi.advanceTimersByTime(300);
   });
   expect(detailNode.isConnected).toBe(false);
+
+  // New content takes a status row's place at once, so the list never scrolls both ways.
+  await screen.rerender(<Harness source={[fold(false), detail]} />);
+  await screen.rerender(<Harness source={[fold(false), { ...revealed, id: "reply" }]} />);
+  expect(screen.container.querySelector('[data-row="detail"]')).toBeNull();
 });
 
 it("never carries exiting rows into a different thread or disabled motion", async () => {

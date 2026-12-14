@@ -18,7 +18,7 @@ import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import { InlineMessageEditor } from "./InlineMessageEditor";
 import { appendVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import { ChatRowMotionContext } from "./useChatRowPresence";
-import { ChatTimelineRowMotion } from "./useChatRowPresence";
+import { ChatTimelineRowMotion, isStatusRow } from "./useChatRowPresence";
 import type { ChatStatusTone } from "./ChatStatusSurface";
 import { timelineMessageCanReply } from "./TimelineMessageActions";
 import { ChatStatusSurface, quietChatTone } from "./ChatStatusSurface";
@@ -1061,6 +1061,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     // Text that arrives while history loads or the reader is scrolled away is not new to them.
     connected:
       presentationConnected &&
+      !syncing &&
       !historyControls?.loading &&
       !inlineHistoryControls?.loading &&
       liveFollowEnabled,
@@ -1748,7 +1749,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const sharedState: TimelineRowSharedState = {
     onOpenTurnDiff,
     chatVisualMode,
-    streamingMotionEnabled: chatVisualMode !== "better-t3" || streamingMotionReady,
+    streamingMotionEnabled: streamingMotionReady,
     canAnimateInitialText,
     forkDividerAfterRowId,
     replyTopicsByMessageId,
@@ -2154,6 +2155,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             <ChatRowMotionContext value={rowMotion}>
               <ChatTimelineRowMotion
                 id={item.id}
+                status={isStatusRow(item)}
                 className={cn(
                   "min-w-0",
                   item.kind === "message" && item.inlineReplyThreadId !== undefined && "ps-3",

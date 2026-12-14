@@ -270,6 +270,7 @@ import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
 import * as Extensions from "./extensions/Extensions.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppThreads from "./agentApps/AgentAppThreads.ts";
+import * as AgentArchive from "./agentArchive/AgentArchive.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
@@ -2106,6 +2107,7 @@ export const layerWsRpc = (
       const threadAiSearch = yield* ThreadAiSearch.ThreadAiSearch;
       const extensions = yield* Extensions.Extensions;
       const agentApps = yield* AgentApps.AgentApps;
+      const agentArchive = yield* AgentArchive.AgentArchive;
       const agentAppThreads = yield* AgentAppThreads.makeAgentAppThreads;
 
       const providerSessionsV2 = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -3184,7 +3186,8 @@ export const layerWsRpc = (
         [WS_METHODS.agentAppsSubscribe]: (_input) => agentApps.changes,
         [WS_METHODS.agentAppsGet]: (input) => agentApps.get(input.id),
         [WS_METHODS.agentAppsSave]: (input) => agentApps.save(input),
-        [WS_METHODS.agentAppsDelete]: (input) => agentApps.delete(input.id),
+        [WS_METHODS.agentAppsDelete]: (input) =>
+          agentArchive.prepareRemoval(input.id).pipe(Effect.andThen(agentApps.delete(input.id))),
         [WS_METHODS.agentAppsSetCredential]: (input) => agentApps.setCredential(input),
         [WS_METHODS.agentAppsClearCredential]: (input) => agentApps.clearCredential(input),
         [WS_METHODS.agentAppsListFiles]: (input) =>
@@ -3195,6 +3198,8 @@ export const layerWsRpc = (
         [WS_METHODS.agentAppsRequest]: (input) => agentApps.request(input),
         [WS_METHODS.agentAppsPrepareUpload]: (input) => agentApps.prepareUpload(input),
         [WS_METHODS.agentAppsPrepareDownload]: (input) => agentApps.prepareDownload(input),
+        [WS_METHODS.agentAppsPrepareExport]: (input) => agentApps.prepareExport(input),
+        [WS_METHODS.agentAppsImportContents]: (input) => agentApps.importContents(input),
         [WS_METHODS.agentAppsSetPreferences]: (input) => agentApps.setPreferences(input),
         [WS_METHODS.agentAppsCancelAgent]: (input) => agentApps.cancelAgent(input),
         [WS_METHODS.agentAppsStartAgent]: (input) =>
@@ -3210,7 +3215,10 @@ export const layerWsRpc = (
         [WS_METHODS.agentAppsSaveRecord]: (input) => agentApps.saveRecord(input),
         [WS_METHODS.agentAppsDeleteRecord]: (input) => agentApps.deleteRecord(input),
         [WS_METHODS.agentAppsDataInfo]: (input) => agentApps.dataInfo(input.id),
-        [WS_METHODS.agentAppsClearData]: (input) => agentApps.clearData(input.id),
+        [WS_METHODS.agentAppsClearData]: (input) =>
+          agentArchive.prepareRemoval(input.id).pipe(Effect.andThen(agentApps.clearData(input.id))),
+        [WS_METHODS.agentAppsArchiveQuery]: (input) => agentArchive.query(input),
+        [WS_METHODS.agentAppsArchiveCommand]: (input) => agentArchive.command(input),
         [WS_METHODS.vaultSubscribeStatus]: (_input) => onePasswordVault.status,
         [WS_METHODS.vaultSearch]: (input) => onePasswordVault.search(input),
         [WS_METHODS.vaultReadItem]: (input) => onePasswordVault.readItem(input),
@@ -3776,9 +3784,10 @@ export const layerWsRpc = (
             Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
           ),
         [WS_METHODS.guestShareCreate]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(guestShares.create(input)),
-          ),
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.thread_id":
+              "readOnlyThreadId" in input ? input.readOnlyThreadId : input.threadId,
+          }).pipe(Effect.andThen(guestShares.create(input))),
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),

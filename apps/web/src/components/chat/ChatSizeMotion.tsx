@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import {
   createContext,
   useContext,
@@ -33,7 +34,7 @@ export function ChatSizeMotion({
   const active = motion && enabled && !parent;
   return (
     <ChatSizeMotionContext value={parent || active}>
-      <AnimatedHeight enabled={active} containMargins>
+      <AnimatedHeight enabled={active} containMargins motionCategory="presentation">
         {children}
       </AnimatedHeight>
     </ChatSizeMotionContext>
@@ -68,7 +69,7 @@ export function useChatWidthMotion<T extends HTMLElement>(key: unknown, enabled:
       return;
     const next = element.animate(
       { width: [before + "px", bounds.width + "px"] },
-      { duration: 220, easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
+      { duration: animationDuration("presentation", 220), easing: "cubic-bezier(0.16, 1, 0.3, 1)" },
     );
     animation.current = next;
     next.onfinish = () => {

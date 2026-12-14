@@ -128,7 +128,7 @@ function CommandDialogPopup({
             DIALOG_POPUP_CLASS,
             "pointer-events-auto max-h-105 max-w-xl text-foreground data-ending-style:pointer-events-none",
             motion === "rise" &&
-              "large-motion:duration-300 large-motion:ease-drawer large-motion:data-starting-style:translate-y-3 large-motion:data-starting-style:scale-100",
+              "large-motion:large-duration-300 large-motion:ease-drawer large-motion:data-starting-style:translate-y-3 large-motion:data-starting-style:scale-100",
             className,
           )}
           data-slot="command-dialog-popup"

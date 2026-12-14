@@ -2,6 +2,7 @@ import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { useAtomValue } from "@effect/atom-react";
 import { documentChipKindForFileName } from "~/pierre-icons";
+import { transcriptSpacing } from "@t3tools/client-runtime/voice-input";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import {
@@ -62,6 +63,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { EditorContent, useEditor } from "@tiptap/react";
 
 import {
@@ -139,6 +141,7 @@ import { FileTagChipContent } from "./chat/FileTagChip";
 import { registerComposerEditor } from "./chat/sentMessageFlight";
 import { SkillChipPopover, skillPopoverDescription } from "./chat/SkillInlineText";
 import { AssistantCitationChip } from "./chat/AssistantCitationChip";
+import { LiveTranscript } from "./chat/LiveTranscript";
 import { ModelMentionChip, modelMentionKey, modelMentionKeysAtom } from "./chat/ModelMentionChip";
 import { getTimelinePageScrollKey } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
@@ -200,6 +203,8 @@ export interface ComposerPromptEditorProps {
     | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
+  /** Dictated words shown at the caret, where the finished transcript will go. */
+  liveTranscript?: string | null;
   workspaceUnavailable?: boolean;
   placeholder: string;
   /** Rendered after the placeholder text, such as a key hint. */
@@ -865,6 +870,36 @@ function chipSelectionDecorations({ doc, selection }: EditorState): DecorationSe
   return DecorationSet.create(doc, decorations);
 }
 
+const LiveTranscriptPluginKey = new PluginKey<HTMLElement | null>("composer-live-transcript");
+
+/** Draws the live transcript's element at the caret; its text never enters the document. */
+const ComposerLiveTranscriptExtension = Extension.create({
+  name: "composer-live-transcript",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<HTMLElement | null>({
+        key: LiveTranscriptPluginKey,
+        state: {
+          init: () => null,
+          apply: (tr, slot) => {
+            const next = tr.getMeta(LiveTranscriptPluginKey) as HTMLElement | null | undefined;
+            return next === undefined ? slot : next;
+          },
+        },
+        props: {
+          decorations: (state) => {
+            const slot = LiveTranscriptPluginKey.getState(state);
+            if (!slot) return null;
+            return DecorationSet.create(state.doc, [
+              Decoration.widget(state.selection.to, slot, { key: "live-transcript", side: 1 }),
+            ]);
+          },
+        },
+      }),
+    ];
+  },
+});
+
 type TiptapEditor = NonNullable<ReturnType<typeof useEditor>>;
 
 // Pausing native caret blink after 15s of rest keeps Chromium's compositor idle when nothing changes.
@@ -1040,6 +1075,7 @@ function createComposerExtensions(richText: boolean) {
       },
     }),
     ComposerChipSelectionExtension,
+    ComposerLiveTranscriptExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -1150,6 +1186,7 @@ function ComposerPromptEditorTiptapInner(
     importContextFragment,
     skills,
     disabled,
+    liveTranscript,
     workspaceUnavailable = false,
     placeholder,
     ariaLabel,
@@ -1877,6 +1914,17 @@ function ComposerPromptEditorTiptapInner(
     editor.view.setProps({ attributes: editorAttributes });
   }, [editor, editorAttributes]);
 
+  // React writes the words into this element, so an update never runs an editor transaction.
+  const [liveTranscriptSlot] = useState(() => document.createElement("span"));
+  const showsLiveTranscript = Boolean(liveTranscript);
+  const liveTranscriptSpacing = liveTranscript
+    ? transcriptSpacing(value, expandEditorCursor(value, cursor), liveTranscript, "auto")
+    : null;
+  const revealLiveTranscript = useStableCallback(() => {
+    if (editor && liveTranscriptSlot.isConnected)
+      revealInEditor(editor, liveTranscriptSlot.getBoundingClientRect());
+  });
+
   const readSnapshot = () => {
     const snapshot = snapshotRef.current;
     if (!editor) return snapshot;
@@ -2038,7 +2086,8 @@ function ComposerPromptEditorTiptapInner(
       // A redraw later in this commit drops the editor's scroll offset, so reveal on the next frame.
       else if (initialSelection) {
         window.requestAnimationFrame(() => {
-          if (!editor.isDestroyed) revealCaretInEditor(editor);
+          if (!editor.isDestroyed)
+            revealInEditor(editor, editor.view.coordsAtPos(editor.state.selection.head));
         });
       }
       if (pendingCitation) {
@@ -2074,6 +2123,16 @@ function ComposerPromptEditorTiptapInner(
     isKnownModel,
     value,
   ]);
+
+  // Checked on every commit, after the controlled value: a draft switch replaces the editor state.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places the live transcript's element in the ProseMirror view while words are arriving
+  useLayoutEffect(() => {
+    if (!editor?.isInitialized || editor.isDestroyed) return;
+    const slot = showsLiveTranscript ? liveTranscriptSlot : null;
+    if (LiveTranscriptPluginKey.getState(editor.state) === slot) return;
+    editor.view.dispatch(editor.state.tr.setMeta(LiveTranscriptPluginKey, slot));
+    if (slot) revealLiveTranscript();
+  });
 
   // Moving between a new-thread draft and a thread remounts the composer, so an open comment is
   // saved into the draft it leaves before this editor goes.
@@ -2336,7 +2395,17 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            {liveTranscript
+              ? createPortal(
+                  <>
+                    {liveTranscriptSpacing?.before}
+                    <LiveTranscript text={liveTranscript} onTextShown={revealLiveTranscript} />
+                    {liveTranscriptSpacing?.after}
+                  </>,
+                  liveTranscriptSlot,
+                )
+              : null}
+            {isEmpty && contextRecords.size === 0 && placeholder && !showsLiveTranscript ? (
               <div
                 dir="auto"
                 className={cn(
@@ -2398,16 +2467,18 @@ function scrollTiptapCaretIntoView(editor: TiptapEditor): void {
 }
 
 /** Scrolls only the editor's own box: a mounting composer must not move the timeline or page. */
-function revealCaretInEditor(editor: TiptapEditor): void {
+function revealInEditor(
+  editor: TiptapEditor,
+  target: { readonly top: number; readonly bottom: number },
+): void {
   const scroller = editor.view.dom;
-  const caret = editor.view.coordsAtPos(editor.state.selection.head);
   const box = scroller.getBoundingClientRect();
   // Padding can be reserved for controls drawn over the box, such as mobile pending-answer actions.
   const style = getComputedStyle(scroller);
   const bottom = box.bottom - parseFloat(style.paddingBottom);
   const top = box.top + parseFloat(style.paddingTop);
-  if (caret.bottom > bottom) scroller.scrollTop += caret.bottom - bottom;
-  else if (caret.top < top) scroller.scrollTop -= top - caret.top;
+  if (target.bottom > bottom) scroller.scrollTop += target.bottom - bottom;
+  else if (target.top < top) scroller.scrollTop -= top - target.top;
 }
 
 function caretLineRect(range: Range, edge: "start" | "end"): DOMRect | null {

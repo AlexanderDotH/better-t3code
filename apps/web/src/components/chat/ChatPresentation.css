@@ -207,7 +207,8 @@ html[data-theme-id=""]
 [data-chat-presentation="better-t3"][data-presentation-motion="true"]
   .better-chat-bubble[data-presentation-bubble]
   > [data-presentation-surface]::before {
-  transition: clip-path 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: clip-path calc(220ms / var(--presentation-motion-speed, 1))
+    cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -220,7 +221,7 @@ html[data-theme-id=""]
 
 /* The copy of a first message flies without its tail, which joins as the bubble lands. */
 .better-chat-bubble[data-first-message-flight] > [data-presentation-surface]::before {
-  transition: clip-path 160ms ease-out;
+  transition: clip-path calc(160ms / var(--large-motion-speed, 1)) ease-out;
 }
 
 /* Keep a fixed radius when tool output expands, so tall cards never become ovals. */
@@ -309,7 +310,6 @@ html[data-theme-id=""]
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 12px;
   min-width: 0;
 }
 
@@ -771,9 +771,9 @@ html[data-theme-id=""]
   [data-timeline-row-kind="message"][data-timeline-row-id]
     [data-message-hover-details]:not([data-response-metrics-live]) {
     transition:
-      height 140ms ease-out,
-      margin-block-start 140ms ease-out,
-      opacity 100ms ease-out;
+      height calc(140ms / var(--presentation-motion-speed, 1)) ease-out,
+      margin-block-start calc(140ms / var(--presentation-motion-speed, 1)) ease-out,
+      opacity calc(100ms / var(--presentation-motion-speed, 1)) ease-out;
   }
 
   .better-chat-actions:is(:hover, :focus-within)::before,
@@ -790,9 +790,12 @@ html[data-theme-id=""]
     opacity: 1;
     pointer-events: auto;
     transition:
-      height 180ms cubic-bezier(0.22, 1, 0.36, 1) 120ms,
-      margin-block-start 180ms cubic-bezier(0.22, 1, 0.36, 1) 120ms,
-      opacity 180ms ease-out 140ms;
+      height calc(180ms / var(--presentation-motion-speed, 1)) cubic-bezier(0.22, 1, 0.36, 1)
+        calc(120ms / var(--presentation-motion-speed, 1)),
+      margin-block-start calc(180ms / var(--presentation-motion-speed, 1))
+        cubic-bezier(0.22, 1, 0.36, 1) calc(120ms / var(--presentation-motion-speed, 1)),
+      opacity calc(180ms / var(--presentation-motion-speed, 1)) ease-out
+        calc(140ms / var(--presentation-motion-speed, 1));
   }
 
   /* Content that moved under a resting pointer waits for it to move (useTimelineRestingPointer). */
@@ -809,7 +812,7 @@ html[data-theme-id=""]
 [data-chat-presentation="better-t3"][data-presentation-motion="true"] .better-chat-actions::before,
 [data-chat-presentation="better-t3"][data-presentation-motion="true"]
   :is(.better-chat-action-buttons, .better-chat-meta) {
-  transition: opacity 220ms ease-out;
+  transition: opacity calc(220ms / var(--presentation-motion-speed, 1)) ease-out;
 }
 
 [data-chat-presentation="better-t3"][data-presentation-motion="true"]
@@ -818,7 +821,7 @@ html[data-theme-id=""]
   .better-chat-actions:hover
   > .better-chat-action-buttons,
 [data-chat-presentation="better-t3"][data-presentation-motion="true"] .better-chat-meta:hover {
-  transition-duration: 160ms;
+  transition-duration: calc(160ms / var(--presentation-motion-speed, 1));
 }
 
 [data-chat-presentation="better-t3"][data-presentation-motion="false"]
@@ -972,10 +975,12 @@ html[data-theme-id=""]
 
 [data-chat-presentation="better-t3"][data-presentation-motion="true"] .better-chat-timestamp {
   transition:
-    inline-size 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    margin-inline-start 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    margin-inline-end 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 160ms ease-out;
+    inline-size calc(220ms / var(--presentation-motion-speed, 1)) cubic-bezier(0.16, 1, 0.3, 1),
+    margin-inline-start calc(220ms / var(--presentation-motion-speed, 1))
+      cubic-bezier(0.16, 1, 0.3, 1),
+    margin-inline-end calc(220ms / var(--presentation-motion-speed, 1))
+      cubic-bezier(0.16, 1, 0.3, 1),
+    opacity calc(160ms / var(--presentation-motion-speed, 1)) ease-out;
 }
 
 .better-chat-work > [data-presentation-status] {
@@ -1014,7 +1019,8 @@ html[data-theme-id=""]
 [data-chat-presentation="better-t3"][data-presentation-motion="true"]
   .better-chat-work
   > [data-presentation-status] {
-  transition: background-color 180ms cubic-bezier(0.22, 0.75, 0.25, 1);
+  transition: background-color calc(180ms / var(--presentation-motion-speed, 1))
+    cubic-bezier(0.22, 0.75, 0.25, 1);
 }
 
 [data-chat-presentation="better-t3"][data-presentation-motion="false"]
@@ -1088,9 +1094,10 @@ html[data-theme-id=""]
 
 .better-chat-reasoning[data-motion="true"] .better-chat-reasoning-duration {
   transition:
-    inline-size 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    margin-inline-start 220ms cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 160ms ease-out;
+    inline-size calc(220ms / var(--presentation-motion-speed, 1)) cubic-bezier(0.16, 1, 0.3, 1),
+    margin-inline-start calc(220ms / var(--presentation-motion-speed, 1))
+      cubic-bezier(0.16, 1, 0.3, 1),
+    opacity calc(160ms / var(--presentation-motion-speed, 1)) ease-out;
 }
 
 @media (hover: none) {
@@ -1188,13 +1195,14 @@ html[data-theme-id=""]
 }
 
 .better-chat-thinking[data-motion="true"] .better-chat-thinking-character::before {
-  animation: better-chat-thinking-glow var(--thinking-cycle) ease-in-out infinite;
-  animation-delay: var(--thinking-character-delay);
+  animation: better-chat-thinking-glow
+    calc(var(--thinking-cycle) / var(--presentation-motion-speed, 1)) ease-in-out infinite;
+  animation-delay: calc(var(--thinking-character-delay) / var(--presentation-motion-speed, 1));
   animation-play-state: var(--visible-animation-state, paused);
 }
 
 .better-chat-thinking[data-motion="true"] .better-chat-thinking-lobe {
-  animation-duration: var(--thinking-cycle);
+  animation-duration: calc(var(--thinking-cycle) / var(--presentation-motion-speed, 1));
   animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   animation-play-state: var(--visible-animation-state, paused);
@@ -1278,8 +1286,9 @@ html[data-theme-id=""]
 
 .better-chat-detail-panel[data-motion="true"] {
   transition:
-    grid-template-rows 320ms cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 180ms ease-out;
+    grid-template-rows calc(320ms / var(--presentation-motion-speed, 1))
+      cubic-bezier(0.32, 0.72, 0, 1),
+    opacity calc(180ms / var(--presentation-motion-speed, 1)) ease-out;
 }
 
 .better-chat-detail-content {
@@ -1292,9 +1301,9 @@ html[data-theme-id=""]
   [data-timeline-row-id]
   :is(button:not([data-chat-media-preview]), .better-chat-chevron) {
   transition:
-    scale 320ms cubic-bezier(0.2, 1.6, 0.3, 1),
-    transform 280ms cubic-bezier(0.2, 1.4, 0.3, 1),
-    background-color 180ms ease-out;
+    scale calc(320ms / var(--presentation-motion-speed, 1)) cubic-bezier(0.2, 1.6, 0.3, 1),
+    transform calc(280ms / var(--presentation-motion-speed, 1)) cubic-bezier(0.2, 1.4, 0.3, 1),
+    background-color calc(180ms / var(--presentation-motion-speed, 1)) ease-out;
 }
 
 @media (hover: hover) {
@@ -1319,7 +1328,7 @@ html[data-theme-id=""]
     .better-chat-turn-divider > button
   ):enabled:active {
   scale: 0.96;
-  transition-duration: 90ms;
+  transition-duration: calc(90ms / var(--presentation-motion-speed, 1));
 }
 
 .better-chat-arrival {

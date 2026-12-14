@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { snapShotAccessibilityDetails } from "@t3tools/shared/snapShot";
 import { memo, useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
@@ -169,7 +170,10 @@ export const ExpandedImageDialog = memo(function ExpandedImageDialog({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a slow image load must not keep the concealed frame invisible
   useEffect(() => {
     if (openFlight !== "waiting") return;
-    const timer = window.setTimeout(() => setOpenFlight("revealed"), IMAGE_FLIGHT_REVEAL_DELAY_MS);
+    const timer = window.setTimeout(
+      () => setOpenFlight("revealed"),
+      animationDuration("large", IMAGE_FLIGHT_REVEAL_DELAY_MS),
+    );
     return () => window.clearTimeout(timer);
   }, [openFlight]);
   const closeButtonRef = useRef<HTMLButtonElement>(null);

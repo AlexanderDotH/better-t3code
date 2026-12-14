@@ -186,6 +186,18 @@ uploads, so they work over every route a client reaches the environment by. The 
 credential and names one app, one file and one direction; an upload is streamed to a hidden
 temporary file, held to the size it declared and the app's limits, and published only when complete.
 
+An app's archive of imported chats
+([`AgentArchive.ts`](../../apps/server/src/agentArchive/AgentArchive.ts)) is a second way out, and
+the allowed hosts do not cover it: the server itself sends chat content to the project's model
+provider and audio to AssemblyAI. The app's `permissions` decide that. They are checked on every
+query and command and again before every queued job, because work confirmed once can run for hours
+and must stop when the user takes a permission back. The one job that needs only the archive
+permission asks AssemblyAI to delete a copy it still holds, so it also runs after the user withdraws
+transcription. Deleting the app asks for the same, but only while the server keeps running. Media
+URLs are signed like the transfers above, but the permission is checked again on every request, and
+only images, video, audio and PDFs are shown inline; SVG and everything else is a download, so no
+file from a chat runs on this origin.
+
 An app may start agents only after the user turns on its `agents` approval. Those threads are
 ordinary threads in the app's chosen project, started as the user with the project's default model
 and runtime mode, so they get nothing a thread the user starts would not. An app can read back only

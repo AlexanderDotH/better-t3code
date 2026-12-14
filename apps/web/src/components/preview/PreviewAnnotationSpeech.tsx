@@ -98,7 +98,7 @@ export function PreviewAnnotationSpeech({
     phase: state.phase,
     errorAction: state.errorAction,
     status: resolveSpeechPresentation(state, null, messages).status,
-    preview: preview ? preview.committed + preview.tentative : null,
+    preview,
     level,
     shortcutLabel,
     freezesEditor,
@@ -158,7 +158,7 @@ export function PreviewAnnotationSpeech({
               break;
             case "settings":
               value.cancel();
-              void navigate({ to: "/settings/voice" });
+              void navigate({ to: "/settings/better-t3", search: { category: "voice" } });
               break;
             case "skip":
               value.skipPostProcessing();

@@ -1,13 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  AgentAppDataInfo,
-  AgentAppFile,
-  AgentAppSummary,
-  EnvironmentId,
-  ProjectId,
+import {
+  AgentAppPermission,
+  type AgentAppDataInfo,
+  type AgentAppFile,
+  type AgentAppSummary,
+  type EnvironmentId,
+  type ProjectId,
 } from "@t3tools/contracts";
-import { AGENT_UI_RECORDS_VERSION } from "@t3tools/shared/agentUiTools";
+import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
+import {
+  AGENT_APP_AGENT_CHOICE_VERSION,
+  AGENT_APP_ZIP_VERSION,
+  AGENT_UI_ARCHIVE_VERSION,
+  AGENT_UI_RECORDS_VERSION,
+  agentAppModelNames,
+  agentAppUsesArchive,
+  canWorkForApps,
+} from "@t3tools/shared/agentUiTools";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -29,13 +39,16 @@ import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { Menu } from "../../components/ui/Menu";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import type { ModelOption } from "../../lib/modelOptions";
 import { agentAppsEnvironment } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { ModelSelectionModal, modelSelectionLabel } from "../settings/ModelSelectionModal";
 import { agentAppErrorText } from "./agentApps.logic";
 import { useAgentApp, type AgentAppRouteParams } from "./AgentAppRouteScreen";
-import { downloadAgentAppFile, pickAndUploadAgentAppFile } from "./agentAppUpload";
+import { downloadAgentAppFile, exportAgentApp, pickAndUploadAgentAppFile } from "./agentAppUpload";
 
 type Props = StaticScreenProps<AgentAppRouteParams>;
 
@@ -74,6 +87,16 @@ export function AgentAppManageRouteScreen(props: Props) {
               document={app.manifest?.document ?? null}
             />
             <HostsSection hosts={summary.hosts} />
+            {app.version >= AGENT_UI_ARCHIVE_VERSION &&
+            (summary.permissions.length > 0 ||
+              (app.manifest !== null && agentAppUsesArchive(app.manifest.document))) ? (
+              <PermissionsSection
+                key={`permissions:${summary.updatedAt}`}
+                environmentId={environmentId}
+                summary={summary}
+                document={app.manifest?.document ?? null}
+              />
+            ) : null}
             {app.version >= 3 ? (
               <ListSection title={gt`Apps`}>
                 <ListToggleRow
@@ -101,6 +124,10 @@ export function AgentAppManageRouteScreen(props: Props) {
                 summary={summary}
                 document={app.manifest?.document ?? null}
               />
+            ) : null}
+            {app.version >= AGENT_APP_AGENT_CHOICE_VERSION &&
+            (summary.agents === true || summary.permissions.includes("background")) ? (
+              <AgentModelSection environmentId={environmentId} summary={summary} />
             ) : null}
             {summary.credentials.length > 0 ? (
               <ListSection title={gt`Credentials`}>
@@ -133,6 +160,13 @@ export function AgentAppManageRouteScreen(props: Props) {
               summary={summary}
               registry={app.registry}
             />
+            {app.version >= AGENT_APP_ZIP_VERSION ? (
+              <ExportSection
+                environmentId={environmentId}
+                summary={summary}
+                registry={app.registry}
+              />
+            ) : null}
             <DeleteSection
               environmentId={environmentId}
               summary={summary}
@@ -523,7 +557,8 @@ function StoredDataSection(props: {
       destructive: true,
       onConfirm: () => void clear(),
     });
-  const stored = info !== null && info.collections.length > 0;
+  // An archive counts in the size, but is not a collection.
+  const stored = info !== null && (info.collections.length > 0 || info.sizeBytes > 0);
 
   return (
     <ListSection title={gt`Stored data`}>
@@ -556,6 +591,78 @@ function StoredDataSection(props: {
           onPress={confirm}
         />
       ) : null}
+    </ListSection>
+  );
+}
+
+/** Each permission in plain words, with a switch that gives or withdraws it. */
+function PermissionsSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly summary: AgentAppSummary;
+  readonly document: string | null;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { summary, document } = props;
+  const save = useAtomCommand(agentAppsEnvironment.save, { reportFailure: false });
+  const canSave = useAtomValue(agentAppsEnvironment.save.permissionAtom(props.environmentId));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const models = document === null ? [] : agentAppModelNames(document, summary.agentModel);
+  const withdrawing = gt`Withdrawing a permission stops the work that needs it. What is already stored stays until you clear the data.`;
+
+  const change = async (changed: AgentAppPermission, isAllowed: boolean) => {
+    if (document === null) return;
+    setBusy(true);
+    setError(null);
+    const result = await save({
+      environmentId: props.environmentId,
+      input: {
+        id: summary.id,
+        name: summary.name,
+        description: summary.description,
+        document,
+        hosts: [...summary.hosts],
+        credentials: summary.credentials.map(({ name, label }) => ({ name, label })),
+        ...(summary.sourceThreadId === undefined ? {} : { sourceThreadId: summary.sourceThreadId }),
+        agents: summary.agents === true,
+        permissions: AgentAppPermission.literals.filter((permission) =>
+          permission === changed ? isAllowed : summary.permissions.includes(permission),
+        ),
+      },
+    });
+    setBusy(false);
+    if (result._tag === "Failure") setError(agentAppErrorText(squashAtomCommandFailure(result), m));
+  };
+
+  return (
+    <ListSection
+      title={gt`Permissions`}
+      footer={
+        models.length > 0
+          ? `${gt`AI model: ${{ models: models.join(", ") }}`}\n${withdrawing}`
+          : withdrawing
+      }
+    >
+      {AgentAppPermission.literals.map((permission) => {
+        const { title, detail } = agentAppPermissionText(permission, m);
+        return (
+          <ListToggleRow
+            key={permission}
+            label={title}
+            description={detail}
+            value={summary.permissions.includes(permission)}
+            disabled={
+              busy ||
+              !canSave ||
+              document === null ||
+              (permission !== "archive" && !summary.permissions.includes("archive"))
+            }
+            onValueChange={(isAllowed) => void change(permission, isAllowed)}
+          />
+        );
+      })}
+      {error ? <ErrorBanner message={error} /> : null}
     </ListSection>
   );
 }
@@ -608,7 +715,7 @@ function AgentsSection(props: {
   return (
     <ListSection
       title={gt`Agents`}
-      footer={gt`Background jobs use the project’s model and web search. They cannot open chats or read project files.`}
+      footer={gt`Background jobs can search the web. They cannot open chats or read project files.`}
     >
       <ListToggleRow
         label={gt`Allow this app to start agents`}
@@ -641,6 +748,124 @@ function AgentsSection(props: {
         </View>
       </Menu>
       {error ? <ErrorBanner message={error} /> : null}
+    </ListSection>
+  );
+}
+
+const worksForApps = (option: ModelOption) => canWorkForApps(option.providerDriver);
+
+/** Which Codex or Claude model does the app's AI work. */
+function AgentModelSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly summary: AgentAppSummary;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { environmentId, summary } = props;
+  const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const setPreferences = useAtomCommand(agentAppsEnvironment.setPreferences, {
+    reportFailure: false,
+  });
+  const canChoose = useAtomValue(agentAppsEnvironment.setPreferences.permissionAtom(environmentId));
+  const sourceThread = useThreadShell(
+    summary.sourceThreadId === undefined
+      ? null
+      : scopeThreadRef(environmentId, summary.sourceThreadId),
+  );
+  const [isOpen, setIsOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (config === null) return null;
+  const defaultLabel = gt`The app’s default`;
+  const current = summary.agentModel ?? null;
+  return (
+    <ListSection
+      title={gt({ context: "label, the AI agent that works for an app" })`Agent`}
+      footer={gt`This Codex or Claude model does the app’s AI work, and what the app sends goes to its provider. Files it cannot read are set aside until you choose one that can.`}
+    >
+      <ListActionRow
+        label={current === null ? defaultLabel : modelSelectionLabel(config, current, m)}
+        disabled={!canChoose}
+        onPress={() => setIsOpen(true)}
+      />
+      {error ? <ErrorBanner message={error} /> : null}
+      <ModelSelectionModal
+        config={config}
+        current={current}
+        allowDefault
+        defaultLabel={defaultLabel}
+        visible={isOpen}
+        disabled={!canChoose}
+        projectId={summary.agentProjectId ?? sourceThread?.projectId ?? null}
+        optionPredicate={worksForApps}
+        onClose={() => setIsOpen(false)}
+        onSelect={async (agentModel) => {
+          const result = await setPreferences({
+            environmentId,
+            input: { id: summary.id, agentModel },
+          });
+          setError(
+            result._tag === "Failure"
+              ? agentAppErrorText(squashAtomCommandFailure(result), m)
+              : null,
+          );
+        }}
+      />
+    </ListSection>
+  );
+}
+
+function ExportSection(props: {
+  readonly environmentId: EnvironmentId;
+  readonly summary: AgentAppSummary;
+  readonly registry: ReturnType<typeof useAgentApp>["registry"];
+}) {
+  const gt = useGT();
+  const { environmentId, registry, summary } = props;
+  const [records, setRecords] = useState(false);
+  const [files, setFiles] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const share = async () => {
+    setBusy(true);
+    const input = { id: summary.id, records, files };
+    await exportAgentApp(registry, environmentId, input, new AbortController().signal);
+    setBusy(false);
+  };
+  const notes = [
+    records || files
+      ? gt`The ZIP file is not encrypted. Anyone who has it can read what you include here.`
+      : gt`Saves the app as a ZIP file. To add it on another computer, open T3 Code there and choose Import app under Apps.`,
+    ...(summary.permissions.includes("archive")
+      ? [
+          gt`Imported chats are not part of this file. Export them inside the app on web or desktop.`,
+        ]
+      : []),
+    ...(summary.credentials.length > 0 ? [gt`Your credentials are never exported.`] : []),
+  ];
+  return (
+    <ListSection title={gt({ context: "section title, saving an app as a ZIP file" })`Export`}>
+      <ListToggleRow
+        label={gt`Include stored entries`}
+        value={records}
+        disabled={busy}
+        onValueChange={setRecords}
+      />
+      {summary.fileCount > 0 ? (
+        <ListToggleRow
+          label={gt`Include files`}
+          value={files}
+          disabled={busy}
+          onValueChange={setFiles}
+        />
+      ) : null}
+      <Text className="bg-grouped-card px-4 py-3 text-sm text-foreground-muted">
+        {notes.join(" ")}
+      </Text>
+      <ListActionRow
+        icon="square.and.arrow.up"
+        label={gt`Export app`}
+        loading={busy}
+        onPress={() => void share()}
+      />
     </ListSection>
   );
 }

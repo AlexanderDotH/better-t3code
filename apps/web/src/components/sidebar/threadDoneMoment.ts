@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { isMicroMotionActive } from "~/microMotion";
 
 const DRAWER_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -42,13 +43,13 @@ export function playThreadDoneMoment(icon: SVGSVGElement) {
       { opacity: 0.6, scale: "0.8" },
       { opacity: 0, scale: "1.8" },
     ],
-    { duration: 520, easing: "ease-out" },
+    { duration: animationDuration("micro", 520), easing: "ease-out" },
   );
   const removeRing = () => ring.remove();
   ping.addEventListener("finish", removeRing, { once: true });
   ping.addEventListener("cancel", removeRing, { once: true });
   icon.animate([{ scale: "1" }, { scale: "1.25", offset: 0.4 }, { scale: "1" }], {
-    duration: 240,
+    duration: animationDuration("micro", 240),
     easing: DRAWER_EASING,
   });
 }

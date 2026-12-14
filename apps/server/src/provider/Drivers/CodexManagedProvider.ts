@@ -48,12 +48,17 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     environment: yield* mergeProviderInstanceEnvironment(input.environment),
   });
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
-  const stamp = withInstanceIdentity({
+  const stampInstance = withInstanceIdentity({
     instanceId,
     driverKind: DRIVER,
     displayName,
     accentColor,
     continuationGroupKey: continuationIdentity.continuationKey,
+  });
+  // T3's own ChatGPT sign-in covers models only, so dictation needs a Codex CLI sign-in.
+  const stamp: typeof stampInstance = (draft) => ({
+    ...stampInstance(draft),
+    voiceInput: { audioMessages: true },
   });
   const setup = { canAuthenticate: true, canInstall: true };
   const runtimePaths = {
@@ -273,6 +278,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           new TextGenerationError({
             operation,
             detail: "detail" in cause ? cause.detail : "Codex text generation failed.",
+            ...(cause._tag === "TextGenerationError"
+              ? { reason: cause.reason, retryAt: cause.retryAt }
+              : {}),
           }),
       ),
     );

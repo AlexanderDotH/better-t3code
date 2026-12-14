@@ -56,6 +56,7 @@ import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
+import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
@@ -455,8 +456,8 @@ export function Composer(props: {
     Platform.OS === "ios" && usesLargeIOSComposerControls(chromePosture, splitExpanded);
   // apps/mobile's useComposerChrome: 9 pt around the large row, 2 pt above and below the regular one.
   const minHeight = usesLargeControls ? 62 : 48;
-  const rowPadding = usesLargeControls ? 9 : 0;
-  const rowPaddingVertical = usesLargeControls ? 9 : 2;
+  const rowPadding = usesLargeControls ? 9 : Platform.OS === "android" ? 6 : 0;
+  const rowPaddingVertical = usesLargeControls ? 9 : Platform.OS === "android" ? 6 : 2;
   const pillRadius = minHeight / 2;
   // Matches apps/mobile's ComposerSurface: align large controls with iPad/Duo portrait sidebar picker.
   const duoPortraitOffset = chromePosture === "duo-unfolded-portrait" ? -3 : 0;
@@ -476,6 +477,9 @@ export function Composer(props: {
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const editor = useRef<ComposerEditorHandle | null>(null);
   const composerKey = draftKeyOf(props.threadRef);
+  const android = Platform.OS === "android";
+  const [toolsFor, setToolsFor] = useState<string | null>(null);
+  const showTools = android && toolsFor === composerKey;
   const [draft, setDraft] = useState(() => readComposerDraft(composerKey).text);
   const draftRef = useRef(draft);
   const selection = useRef<Selection | null>(null);
@@ -654,16 +658,14 @@ export function Composer(props: {
     keptAttachments.length > 0 ||
     (queuedEdit === null && reviewCommentCount > 0);
   const workspaceBlocked = props.workspaceMissing === true && queuedEdit === null;
-  const canSend =
-    hasContent &&
+  const sendAllowed =
     !workspaceBlocked &&
     attachmentBlock === null &&
     !operateDenied &&
     !modelUnavailable &&
-    !capturing &&
-    !transcribing &&
     !savingEdit &&
     !uploading;
+  const canSend = hasContent && sendAllowed && !capturing && !transcribing;
   const controls = props.run?.controls;
   const redirectsApproval = (props.run?.approvals.length ?? 0) > 0;
   // `/side`, `/clear`, `/usage` and Codex's `/feedback` run here, so they never queue or steer.
@@ -704,8 +706,8 @@ export function Composer(props: {
   const failureText = (cause: Cause.Cause<unknown>) => Cause.pretty(cause).split("\n")[0] ?? null;
 
   // Attachments upload with their progress in the strip, then leave the draft with the text.
-  const send = async (followUp?: ActiveTurnComposerAction) => {
-    if (!canSend) return;
+  const send = async (followUp?: ActiveTurnComposerAction, dictated = false) => {
+    if (dictated ? !sendAllowed || !draftRef.current.trim() : !canSend) return;
     setError(null);
     const sending = attachments;
     const text = trimMessageText(draftRef.current);
@@ -896,6 +898,19 @@ export function Composer(props: {
     settle(failure);
   };
 
+  const sendTranscript = useRef<
+    ((key: string, followUp?: ActiveTurnComposerAction) => void) | null
+  >(null);
+  // A host transcription can finish after the originating composer closes or changes threads.
+  useLayoutEffect(() => {
+    sendTranscript.current = (key, followUp) => {
+      if (composerKey === key && navigation.isFocused()) void send(followUp, true);
+    };
+    return () => {
+      sendTranscript.current = null;
+    };
+  });
+
   const resume = async () => {
     if (resuming || props.run === undefined) return;
     setResuming(true);
@@ -917,7 +932,8 @@ export function Composer(props: {
       : null;
   const editable = !uploading && !savingEdit;
   // apps/mobile's expanded editor: a multi-line draft takes the row and the controls move below.
-  const expanded = textSize.expanded && draft !== "" && !capturing;
+  const expanded = !capturing && (android ? !transcribing : textSize.expanded && draft !== "");
+  const editorInset = android ? 22 : EXPANDED_TEXT_INSET;
   const editorHeight = Math.min(
     MAX_INPUT_HEIGHT,
     Math.max(BUTTON, textSize.height + 2 * TEXT_INSET),
@@ -1068,17 +1084,27 @@ export function Composer(props: {
     );
   const trailingControls = (
     <>
-      {compactControl}
-      {/* The expanded row spells out the model, as apps/mobile's expanded toolbar does. */}
-      <ModelChip threadRef={props.threadRef} compact={!expanded} />
+      {android ? null : (
+        <>
+          {compactControl}
+          <ModelChip threadRef={props.threadRef} compact={!expanded} />
+        </>
+      )}
       {expanded ? <View layout={{ flex: 1 }} /> : null}
-      {/* apps/mobile hides dictation where no transcriber is available. */}
       {dictation.isAvailable ? (
         <RoundButton
           icon="mic"
           onPress={dictation.start}
           filled={false}
+          enabled={editable}
           large={usesLargeControls}
+        />
+      ) : android ? (
+        <RoundButton
+          icon="mic"
+          filled={false}
+          enabled={editable && !dictation.busyElsewhere}
+          onPress={() => openAppLink({ kind: "settings", screen: { name: "Voice" } })}
         />
       ) : null}
       {showStop ? (
@@ -1245,7 +1271,8 @@ export function Composer(props: {
             />
           )}
           {/* One-line drafts carry their attachments in the bar, like apps/mobile. */}
-          {(expanded && attachments.length > 0) || keptAttachments.length > 0 ? (
+          {!(android && (capturing || transcribing)) &&
+          ((expanded && attachments.length > 0) || keptAttachments.length > 0) ? (
             <View layout={{ paddingLeft: 14, paddingRight: 14, paddingTop: 12, paddingBottom: 2 }}>
               <AttachmentStrip
                 environmentId={environmentId}
@@ -1273,7 +1300,15 @@ export function Composer(props: {
             }}
           >
             <View layout={{ flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
-              {capturing ? (
+              {android && transcribing ? (
+                <Text
+                  fontSize={15}
+                  color={theme.secondary}
+                  layout={{ flex: 1, paddingLeft: 16, alignSelf: "center" }}
+                >
+                  {m(msg("Transcribing"))}
+                </Text>
+              ) : capturing ? (
                 <View
                   layout={{
                     flex: 1,
@@ -1370,8 +1405,8 @@ export function Composer(props: {
                         expanded || attachments.length > 0 || compactControl !== null ? 0 : "40%",
                       height: editorHeight,
                       // apps/mobile's inline editor starts 4 pt after the attach button.
-                      marginLeft: expanded ? EXPANDED_TEXT_INSET - rowPadding : 2,
-                      marginRight: expanded ? EXPANDED_TEXT_INSET - rowPadding : 0,
+                      marginLeft: expanded ? editorInset - rowPadding : 2,
+                      marginRight: expanded ? editorInset - rowPadding : 0,
                     }}
                   />
                 </>
@@ -1382,9 +1417,18 @@ export function Composer(props: {
                   <RoundButton
                     icon="checkmark"
                     onPress={dictation.stop}
-                    filled
+                    filled={!android}
                     enabled={phase === "recording"}
                   />
+                  {android && phase === "recording" ? (
+                    <SendButton
+                      presentation={presentation}
+                      enabled={sendAllowed}
+                      onSend={(followUp) =>
+                        dictation.stop(() => sendTranscript.current?.(composerKey, followUp))
+                      }
+                    />
+                  ) : null}
                 </>
               ) : expanded ? null : (
                 <>
@@ -1409,8 +1453,24 @@ export function Composer(props: {
             </View>
             {expanded && !transcribing ? (
               <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                {attachButton}
-                {trailingControls}
+                {android ? (
+                  <RoundButton
+                    icon={showTools ? "xmark" : "slider.horizontal.3"}
+                    onPress={() => setToolsFor(showTools ? null : composerKey)}
+                    filled={false}
+                  />
+                ) : null}
+                {showTools ? (
+                  <>
+                    <ModelChip threadRef={props.threadRef} compact={false} />
+                    {compactControl}
+                  </>
+                ) : (
+                  <>
+                    {attachButton}
+                    {trailingControls}
+                  </>
+                )}
               </View>
             ) : null}
           </View>

@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { isMicroMotionActive } from "./microMotion";
 
 const DRAWER_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -7,10 +8,19 @@ const enterKeyframes: Keyframe[] = [
   { opacity: 1, scale: "1" },
 ];
 
+function microTiming(milliseconds: number, easing: string) {
+  return {
+    get duration() {
+      return animationDuration("micro", milliseconds);
+    },
+    easing,
+  };
+}
+
 export const MICRO_LIST_MOTION = {
-  move: { duration: 220, easing: DRAWER_EASING },
-  enter: { duration: 180, easing: "ease-out" },
-  exit: { duration: 140, easing: "ease-in" },
+  move: microTiming(220, DRAWER_EASING),
+  enter: microTiming(180, "ease-out"),
+  exit: microTiming(140, "ease-in"),
   enterKeyframes,
   exitKeyframes: enterKeyframes.toReversed(),
   maxChangedItems: 6,

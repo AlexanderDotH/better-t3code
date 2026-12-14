@@ -15,7 +15,7 @@ import { m } from "../i18n/messages";
 export type BrowserMicrophone = Pick<MediaDeviceInfo, "deviceId" | "label">;
 
 /** Audio inputs as the browser reports them. Labels stay empty until microphone permission. */
-export async function listAudioInputs(): Promise<BrowserMicrophone[]> {
+async function listAudioInputs(): Promise<BrowserMicrophone[]> {
   const devices = await navigator.mediaDevices.enumerateDevices();
   return devices
     .filter((device) => device.kind === "audioinput")

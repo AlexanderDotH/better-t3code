@@ -8,6 +8,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type { AgentAppBlock } from "@t3tools/shared/agentUi";
+import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
+import { AGENT_UI_ARCHIVE_VERSION, agentAppModelNames } from "@t3tools/shared/agentUiTools";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useGT, useMessages } from "gt-react-native";
@@ -22,6 +24,7 @@ import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { AgentAppPermissionList } from "./AgentAppPermissions";
 import { agentAppApprovalChanges, agentAppErrorText, findSameAgentApp } from "./agentApps.logic";
 import type { AgentAppRouteParams } from "./AgentAppRouteScreen";
 
@@ -70,7 +73,10 @@ export function AgentAppSaveBar(props: {
             ? gt`This app is too large to save. Ask the agent for a smaller version.`
             : block.agents && config.environment.capabilities.agentAppsVersion < 3
               ? gt`Update T3 Code on this environment to save apps that start agents.`
-              : null;
+              : block.permissions.length > 0 &&
+                  config.environment.capabilities.agentAppsVersion < AGENT_UI_ARCHIVE_VERSION
+                ? gt`Update T3 Code on this environment to save apps.`
+                : null;
   const existing = findSameAgentApp(
     apps.filter((entry) => entry.environmentId === environmentId).map((entry) => entry.app),
     block,
@@ -100,6 +106,7 @@ export function AgentAppSaveBar(props: {
         sourceThreadId: threadId,
         // Sent every time: an omitted value would keep what the saved app had.
         agents: block.agents,
+        permissions: [...block.permissions],
       },
     });
     setBusy(false);
@@ -118,18 +125,35 @@ export function AgentAppSaveBar(props: {
     });
   };
 
-  const changeNotice =
-    changes && !savedNow
-      ? changes.agentsAdded
-        ? gt`This version asks to start AI agents. Updating allows it.`
-        : changes.addedHosts.length > 0
-          ? gt`This version adds hosts: ${{ hosts: changes.addedHosts.join(", ") }}. Updating allows requests to them.`
-          : changes.removedHosts.length > 0
-            ? gt`This version no longer contacts ${{ hosts: changes.removedHosts.join(", ") }}.`
-            : changes.credentialsChanged
-              ? gt`This version asks for different credentials.`
-              : null
-      : null;
+  // Everything an update would newly allow, or else how its approvals differ.
+  const changeNotices: string[] = [];
+  if (changes && !savedNow) {
+    if (changes.addedPermissions.length > 0) {
+      const added = changes.addedPermissions.map(
+        (permission) => agentAppPermissionText(permission, m).title,
+      );
+      changeNotices.push(
+        gt`This version newly asks for permission: ${{ permissions: added.join(", ") }}. Updating allows it.`,
+      );
+    }
+    if (changes.agentsAdded) {
+      changeNotices.push(gt`This version asks to start AI agents. Updating allows it.`);
+    }
+    if (changes.addedHosts.length > 0) {
+      changeNotices.push(
+        gt`This version adds hosts: ${{ hosts: changes.addedHosts.join(", ") }}. Updating allows requests to them.`,
+      );
+    }
+    if (changeNotices.length > 0) {
+      // Removals and renamed credentials allow nothing new.
+    } else if (changes.removedHosts.length > 0) {
+      changeNotices.push(
+        gt`This version no longer contacts ${{ hosts: changes.removedHosts.join(", ") }}.`,
+      );
+    } else if (changes.credentialsChanged) {
+      changeNotices.push(gt`This version asks for different credentials.`);
+    }
+  }
 
   return (
     <View
@@ -211,8 +235,15 @@ export function AgentAppSaveBar(props: {
           </Text>
         </View>
       ) : null}
-      {changeNotice ? (
-        <View className="flex-row items-start gap-1.5">
+      {block.permissions.length > 0 ? (
+        <AgentAppPermissionList
+          permissions={block.permissions}
+          added={changes && !savedNow ? changes.addedPermissions : []}
+          models={agentAppModelNames(block.document, existing?.agentModel)}
+        />
+      ) : null}
+      {changeNotices.map((changeNotice) => (
+        <View key={changeNotice} className="flex-row items-start gap-1.5">
           <SymbolView
             name="exclamationmark.triangle"
             size={13}
@@ -221,7 +252,7 @@ export function AgentAppSaveBar(props: {
           />
           <Text className="flex-1 text-xs text-warning-foreground">{changeNotice}</Text>
         </View>
-      ) : null}
+      ))}
       {unavailable ? <Text className="text-xs text-foreground-muted">{unavailable}</Text> : null}
       {error ? (
         <Text accessibilityLiveRegion="polite" className="text-xs text-danger-foreground">

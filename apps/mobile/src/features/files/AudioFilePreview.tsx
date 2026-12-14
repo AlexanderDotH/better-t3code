@@ -1,7 +1,7 @@
 import { Button } from "../../components/ui/Button";
 import { useAudioPlayerStatus } from "expo-audio";
 import { T, useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { AppText as Text } from "../../components/ui/AppText";
 import { useFullscreenVideoOpen, useMediaAudioSessionHold } from "../../lib/videoAudioSession";
@@ -13,7 +13,12 @@ function timestamp(seconds: number) {
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, "0")}`;
 }
 
-export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
+export function AudioFilePreview(props: {
+  uri: string;
+  onRetry: () => void;
+  /** Names a player opened inside other content: it starts by itself and takes only the room it needs. */
+  inlineName?: string;
+}) {
   const player = usePlaybackAudioPlayer(props.uri);
   const gt = useGT();
   const status = useAudioPlayerStatus(player);
@@ -38,12 +43,27 @@ export function AudioFilePreview(props: { uri: string; onRetry: () => void }) {
       playback.pause();
     };
   }, [playback]);
+  const isStarted = useRef(props.inlineName === undefined);
+  const start = useEffectEvent(() => void playback.play().catch(() => setSeekError(true)));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- plays once the native player reports that the tapped recording is loaded
+  useEffect(() => {
+    if (isStarted.current || !status.isLoaded) return;
+    isStarted.current = true;
+    start();
+  }, [status.isLoaded]);
   const seek = (seconds: number) => {
     setSeekError(false);
     void player.seekTo(seconds).catch(() => setSeekError(true));
   };
   return (
-    <View className="flex-1 items-center justify-center gap-5 p-6">
+    <View
+      accessibilityLabel={props.inlineName}
+      className={
+        props.inlineName === undefined
+          ? "flex-1 items-center justify-center gap-5 p-6"
+          : "items-center gap-2 rounded-lg border border-border-subtle p-3"
+      }
+    >
       <Text className="text-foreground-muted">
         {timestamp(status.currentTime)} / {timestamp(status.duration)}
       </Text>

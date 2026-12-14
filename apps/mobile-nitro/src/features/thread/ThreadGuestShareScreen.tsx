@@ -18,6 +18,7 @@ import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { environmentServerConfigsAtom } from "../../state/threadList.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
+import { ChoiceRow } from "../settings/controls.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
@@ -76,6 +77,8 @@ export function ThreadGuestShareScreen() {
     guestShare === null ? null : Date.parse(guestShare.expiresAt),
   );
   const activeShare = shareExpired ? null : guestShare;
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const readOnly = choice ?? activeShare?.readOnly ?? false;
   const hasPendingMessages =
     guestShare?.messages.some((message) => message.status === "pending") ?? false;
   const canCreate = useAtomValue(serverEnvironment.createGuestShare.permissionAtom(environmentId));
@@ -95,7 +98,7 @@ export function ThreadGuestShareScreen() {
     const result = await runAtomCommand(
       appAtomRegistry,
       serverEnvironment.createGuestShare,
-      { environmentId, input: { threadId } },
+      { environmentId, input: readOnly ? { readOnlyThreadId: threadId } : { threadId } },
       { reportFailure: false },
     );
     if (result._tag === "Success") {
@@ -147,6 +150,11 @@ export function ThreadGuestShareScreen() {
                 </Text>
               </View>
               <Text fontSize={12} color={theme.muted} layout={{ paddingLeft: 4 }}>
+                {createdLink.share.readOnly
+                  ? m(msg("Read only"))
+                  : m(msg("Suggest messages for approval"))}
+              </Text>
+              <Text fontSize={12} color={theme.muted} numberOfLines={0} layout={{ paddingLeft: 4 }}>
                 {m(msg("Send it to one person. It works once and expires in 24 hours."))}
               </Text>
             </View>
@@ -191,10 +199,24 @@ export function ThreadGuestShareScreen() {
               <Text fontSize={14} color={theme.secondary} numberOfLines={0} layout={{ flex: 1 }}>
                 {m(
                   msg(
-                    "The guest sees the thread as you do, including command output and the agent's reasoning. Each message they send waits for you.",
+                    "The guest sees the thread as you do, including command output and the agent's reasoning.",
                   ),
                 )}
               </Text>
+            </View>
+            <View key="access">
+              <ChoiceRow
+                title={m(msg("Read only"))}
+                selected={readOnly}
+                disabled={creating}
+                onPress={() => setChoice(true)}
+              />
+              <ChoiceRow
+                title={m(msg("Suggest messages for approval"))}
+                selected={!readOnly}
+                disabled={creating}
+                onPress={() => setChoice(false)}
+              />
             </View>
             <View key="status" layout={{ gap: 6 }}>
               <Text

@@ -1,5 +1,5 @@
 import { Slider } from "@expo/ui/jetpack-compose";
-import { fillMaxWidth } from "@expo/ui/jetpack-compose/modifiers";
+import { fillMaxWidth, height, semantics } from "@expo/ui/jetpack-compose/modifiers";
 import * as Haptics from "expo-haptics";
 import { useRef } from "react";
 import { View } from "react-native";
@@ -48,15 +48,19 @@ export function SliderRow(props: SliderRowProps) {
           else if (nativeEvent.actionName === "decrement") commit(props.value - props.step);
         }}
       >
-        <View importantForAccessibility="no-hide-descendants">
-          <NativeThemeHost style={{ height: 48, width: "100%" }}>
+        <View collapsable={false} importantForAccessibility="no-hide-descendants">
+          <NativeThemeHost style={{ height: 54, width: "100%" }}>
             <Slider
               min={props.min}
               max={props.max}
               value={props.value}
               steps={Math.max(0, Math.round((props.max - props.min) / props.step) - 1)}
               enabled={!props.disabled}
-              modifiers={[fillMaxWidth()]}
+              modifiers={[
+                fillMaxWidth(),
+                height(54),
+                semantics({ contentDescription: props.label }),
+              ]}
               colors={{
                 thumbColor: colors["--color-primary"],
                 activeTrackColor: colors["--color-primary"],

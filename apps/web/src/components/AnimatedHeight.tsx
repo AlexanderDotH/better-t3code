@@ -1,17 +1,21 @@
+import type { AnimationCategory } from "@t3tools/contracts";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { animationDuration } from "../animationSpeed";
 import { observeResize } from "../lib/observeResize";
 
-const HEIGHT_TRANSITION_FALLBACK_MS = 250;
+const HEIGHT_DURATION_MS = 200;
 
 export function AnimatedHeight({
   children,
   holdHeight = false,
   enabled = true,
   containMargins = false,
+  motionCategory,
 }: {
   readonly children: ReactNode;
   readonly enabled?: boolean;
   readonly containMargins?: boolean;
+  readonly motionCategory?: AnimationCategory;
   /** Retain the previous content height while a replacement is loading. */
   readonly holdHeight?: boolean;
 }) {
@@ -24,16 +28,22 @@ export function AnimatedHeight({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fallback timer that ends clipping when the height transition never reports its end
   useEffect(() => {
     if (!heightState.isClipping) return;
-    const timeoutId = window.setTimeout(() => {
-      setHeightState((currentState) =>
-        currentState.isClipping ? { ...currentState, isClipping: false } : currentState,
-      );
-    }, HEIGHT_TRANSITION_FALLBACK_MS);
+    const timeoutId = window.setTimeout(
+      () => {
+        setHeightState((currentState) =>
+          currentState.isClipping ? { ...currentState, isClipping: false } : currentState,
+        );
+      },
+      (motionCategory
+        ? animationDuration(motionCategory, HEIGHT_DURATION_MS)
+        : HEIGHT_DURATION_MS) + 50,
+    );
     return () => window.clearTimeout(timeoutId);
   }, [
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A height change mid-transition starts a new transition, so the fallback timer restarts.
     heightState.height,
     heightState.isClipping,
+    motionCategory,
   ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the content element and observes its size before paint to animate height
@@ -119,7 +129,7 @@ export function AnimatedHeight({
       data-slot={enabled ? "animated-height" : undefined}
       className={
         enabled && heightState.isClipping
-          ? "transition-[height] duration-200 ease-out motion-reduce:transition-none"
+          ? "transition-[height] ease-out motion-reduce:transition-none"
           : undefined
       }
       style={
@@ -127,6 +137,11 @@ export function AnimatedHeight({
           ? undefined
           : {
               height: heightState.height,
+              transitionDuration: heightState.isClipping
+                ? motionCategory
+                  ? `calc(${HEIGHT_DURATION_MS}ms / var(--${motionCategory}-motion-speed, 1))`
+                  : `${HEIGHT_DURATION_MS}ms`
+                : undefined,
               overflow: holdHeight || heightState.isClipping ? "clip" : "visible",
             }
       }

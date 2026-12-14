@@ -120,7 +120,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/import-chats": ImportIcon,
   "/settings/general": Settings2Icon,
   "/settings/diagnostics": WrenchIcon,
-  "/settings/voice": MicIcon,
   "/settings/appearance": PaletteIcon,
   "/settings/chat": MessageSquareTextIcon,
   "/settings/diffs": FileDiffIcon,
@@ -462,7 +461,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                         }
                         description={
                           <span className="truncate text-2xs text-sidebar-muted-foreground/75">
-                            {item.category ?? m(SETTINGS_SECTION_LABELS[item.to])}
+                            {m(item.category ?? SETTINGS_SECTION_LABELS[item.to])}
                           </span>
                         }
                       />

@@ -180,8 +180,8 @@ describe("appearance helpers", () => {
     expect(resolveMobileFontId(null, "ios")).toBe("system");
     expect(resolveMobileFontId(null, "android")).toBe("dm-sans");
     expect(resolveMobileFontId("system", "android")).toBe("system");
-    expect(resolveAndroidNavigationStyle(null, "Samsung")).toBe("one-ui");
-    expect(resolveAndroidNavigationStyle(null, "Google")).toBe("material");
-    expect(resolveAndroidNavigationStyle("material", "Samsung")).toBe("material");
+    expect(resolveAndroidNavigationStyle(null)).toBe("one-ui");
+    expect(resolveAndroidNavigationStyle(undefined)).toBe("one-ui");
+    expect(resolveAndroidNavigationStyle("material")).toBe("material");
   });
 });

@@ -10,9 +10,11 @@ import {
   ThreadId,
   type AgentAppCredentialSpec,
   type AgentAppId,
+  type AgentAppPermission,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import {
+  AGENT_UI_ARCHIVE_VERSION,
   AGENT_UI_IDLE_AGENT_STATUS,
   agentAppStatusReader,
   agentUiAgentStartInput,
@@ -22,7 +24,9 @@ import {
   agentUiFileTextResult,
   agentUiHttpResult,
   agentUiRequestInput,
+  createAgentUiArchiveTools,
   createAgentUiRecordTools,
+  createArchiveMediaLinks,
 } from "@t3tools/shared/agentUiTools";
 import type { AgentAppBlock } from "@t3tools/shared/agentUi";
 import { formatBytes } from "@t3tools/shared/formatBytes";
@@ -117,6 +121,67 @@ export function createAgentAppTools(input: {
   };
 }
 
+/**
+ * The archive of a saved app: its tools, its signed links, and `refresh`, after which every view is
+ * asked again. `ask` runs a command and rejects with its failure; `fail` also shows that failure.
+ */
+export function createAgentAppArchive(input: {
+  readonly appId: AgentAppId;
+  readonly environmentId: EnvironmentId;
+  readonly commands: Pick<
+    ReturnType<typeof createAgentAppsEnvironmentAtoms>,
+    "archiveQuery" | "archiveCommand"
+  >;
+  readonly version: () => number;
+  readonly ask: Call;
+  readonly fail: (error: unknown) => never;
+  /** A view failed, or null once one was read again. */
+  readonly onFailure: (error: unknown) => void;
+  /** The absolute URL of a signed link, or null while the environment is not connected. */
+  readonly resolveUrl: (relativeUrl: string) => string | null;
+  readonly now?: () => number;
+  readonly resolve?: MessageResolver;
+}) {
+  const { appId, environmentId, commands, ask } = input;
+  const resolve = input.resolve ?? m;
+  const now = input.now ?? Date.now;
+  const { tools, refresh } = createAgentUiArchiveTools({
+    appId,
+    now,
+    unreadable: () => {
+      throw new Error(resolve(msg("This app sent a request T3 Code cannot read.")));
+    },
+    assertSupported: () => {
+      if (input.version() >= AGENT_UI_ARCHIVE_VERSION) return;
+      throw new Error(resolve(msg("Update T3 Code on this environment to keep chat archives.")));
+    },
+    query: (args) => ask(commands.archiveQuery, { environmentId, input: args }),
+    command: (args) => ask(commands.archiveCommand, { environmentId, input: args }),
+    errorText: (error) => agentAppErrorText(error, resolve),
+    onFailure: input.onFailure,
+  });
+  const media = createArchiveMediaLinks({
+    now,
+    read: async (mediaId, variant) => {
+      const result = await ask(commands.archiveQuery, {
+        environmentId,
+        input: { id: appId, query: { view: "media-url", mediaId, variant } },
+      });
+      const url = result.view === "media-url" ? input.resolveUrl(result.relativeUrl) : null;
+      if (result.view !== "media-url" || url === null) throw new Error(mediaId);
+      return { url, mimeType: result.mimeType, kind: result.kind, expiresAt: result.expiresAt };
+    },
+  });
+  return {
+    tools: {
+      archive: tools.archive,
+      archive_do: (args: Record<string, unknown>) => tools.archive_do(args).catch(input.fail),
+    },
+    media,
+    refresh,
+  };
+}
+
 const foldName = (name: string) => name.trim().toLocaleLowerCase();
 
 interface SavedAppIdentity {
@@ -144,14 +209,15 @@ export function findSameAgentApp<A extends SavedAppIdentity>(
   );
 }
 
-/** What an update would change in the app's approvals: where it may send requests and which keys. */
+/** What an update would change in the app's approvals: hosts, keys, agents and permissions. */
 export function agentAppApprovalChanges(
   saved: {
     readonly hosts: ReadonlyArray<string>;
     readonly credentials: ReadonlyArray<AgentAppCredentialSpec>;
     readonly agents?: boolean | undefined;
+    readonly permissions: ReadonlyArray<AgentAppPermission>;
   },
-  block: Pick<AgentAppBlock, "hosts" | "credentials" | "agents">,
+  block: Pick<AgentAppBlock, "hosts" | "credentials" | "agents" | "permissions">,
 ) {
   const savedHosts = new Set(saved.hosts);
   const nextHosts = new Set(block.hosts);
@@ -162,6 +228,9 @@ export function agentAppApprovalChanges(
     removedHosts: saved.hosts.filter((host) => !nextHosts.has(host)),
     credentialsChanged: savedNames.join("\n") !== nextNames.join("\n"),
     agentsAdded: block.agents && saved.agents !== true,
+    addedPermissions: block.permissions.filter(
+      (permission) => !saved.permissions.includes(permission),
+    ),
   };
 }
 
@@ -183,9 +252,12 @@ function agentStartErrorText(code: string, reason: string, resolve: MessageResol
 }
 
 /** Which Manage setting fixes a failure, so the error can link there. */
-export function agentAppErrorFix(error: unknown): "credentials" | "agents" | null {
+export function agentAppErrorFix(error: unknown): "credentials" | "agents" | "permissions" | null {
   const tag = agentAppErrorTag(error);
   if (tag === "AgentAppCredentialMissingError") return "credentials";
+  if (tag === "AgentArchiveError") {
+    return errorField(error, "code") === "permission" ? "permissions" : null;
+  }
   if (tag !== "AgentAppAgentStartError") return null;
   const code = errorField(error, "code");
   return code === "agents-not-allowed" || code === "project-required" ? "agents" : null;
@@ -199,7 +271,7 @@ function errorField(error: unknown, field: string): string {
 export function agentAppErrorTag(error: unknown): string | null {
   if (error === null || typeof error !== "object" || !("_tag" in error)) return null;
   const tag = String(error._tag);
-  return tag.startsWith("AgentApp") ? tag : null;
+  return tag.startsWith("AgentApp") || tag === "AgentArchiveError" ? tag : null;
 }
 
 /** Readable text for an `agentApps.*` failure. */
@@ -233,6 +305,7 @@ export function agentAppErrorText(error: unknown, resolve: MessageResolver = m):
       return agentStartErrorText(errorField(error, "code"), errorField(error, "reason"), resolve);
     case "AgentAppInvalidError":
     case "AgentAppTooLargeError":
+    case "AgentArchiveError":
       return errorField(error, "reason") || resolve(msg("The environment request failed."));
     default:
       return error instanceof Error && error.message

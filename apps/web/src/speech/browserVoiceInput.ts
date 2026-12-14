@@ -1,4 +1,8 @@
-import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import {
+  cloudSpeechLanguages,
+  effectiveSpeechLanguage,
+  encodeSpeechWav,
+} from "@t3tools/shared/speech";
 import {
   requireCloudSpeechKey,
   transcribeCloudPcm,
@@ -7,6 +11,7 @@ import {
   openSpeechStream,
   throwIfVoiceTranscriptionAborted,
   transcribeEnvironmentPcm,
+  transcribeProviderPcm,
   type VoiceInputErrorCode,
   VoiceTranscriptionError,
   type VoiceTranscriptionOptions,
@@ -16,6 +21,7 @@ import type {
   SpeechTranscriptionOptions,
   SpeechStreamText,
   EnvironmentSpeechStatus,
+  ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { CloudSpeechModelId, CloudSpeechProvider } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -79,7 +85,11 @@ export function createBrowserVoiceInputPlatform(input: {
         if (isVoiceTranscriptionError(cause)) throw cause;
         throw new VoiceTranscriptionError({
           code: "transcription-failed",
-          message: m(msg("Voice transcription failed. Check the destination in Settings → Voice.")),
+          message: m(
+            msg(
+              "Voice transcription failed. Check the destination in Settings → Better T3 → Voice.",
+            ),
+          ),
           cause,
         });
       }
@@ -88,7 +98,7 @@ export function createBrowserVoiceInputPlatform(input: {
       if (input.cloudProvider === "openrouter" && !input.cloudModel)
         throw new VoiceTranscriptionError({
           code: "unavailable",
-          message: m(msg("Choose an OpenRouter model in Settings → Voice.")),
+          message: m(msg("Choose an OpenRouter model in Settings → Better T3 → Voice.")),
         });
       await runEnvironmentSpeech(
         requireCloudSpeechKey(input.prepared, input.cloudProvider),
@@ -143,6 +153,73 @@ export function createBrowserVoiceInputPlatform(input: {
         onText: input.onText,
         onError: (error) => input.onError(error.message),
       }),
+    };
+  });
+}
+
+/** Where a recording for the chat's own provider goes. */
+export type ProviderVoiceInput = {
+  readonly route: "audio-message" | "transcription";
+  readonly instanceId: ProviderInstanceId;
+};
+
+/**
+ * Records for the chat's own provider: its model hears the recording, or its speech service
+ * transcribes it. The route is read when the recording ends, so switching the model while
+ * speaking never hands a recording to a model that cannot hear it.
+ */
+export function createProviderVoiceInputPlatform(input: {
+  readonly getProvider: () => ProviderVoiceInput | null;
+  /** The draft environment's current connection; a reconnect during the recording replaces it. */
+  readonly getConnection: () => PreparedConnection | null;
+  readonly attachRecording: (wav: ArrayBuffer) => Promise<void>;
+  readonly hasAudioConsent: () => boolean;
+  readonly getMicrophoneId: () => string | Promise<string>;
+  readonly onLevel: (level: number) => void;
+  readonly onDurationLimit: () => void;
+  readonly onError: (message: string, code?: VoiceInputErrorCode) => void;
+}) {
+  return createBrowserPcmCapture(input, async () => {
+    return {
+      locale: "auto",
+      transcribe: async (uri, { signal }) => {
+        const provider = input.getProvider();
+        if (!provider)
+          throw new VoiceTranscriptionError({
+            code: "transcription-failed",
+            message: m(
+              msg("The selected model can’t take this recording. Switch models, then try again."),
+            ),
+          });
+        const audio = await (await fetch(uri, { signal })).arrayBuffer();
+        throwIfVoiceTranscriptionAborted(signal);
+        if (!input.hasAudioConsent())
+          throw new VoiceTranscriptionError({
+            code: "cancelled",
+            message: m(msg("Voice transcription was cancelled.")),
+          });
+        if (provider.route === "audio-message") {
+          await input.attachRecording(encodeSpeechWav(new Float32Array(audio)));
+          return null;
+        }
+        const connection = input.getConnection();
+        if (!connection)
+          throw new VoiceTranscriptionError({
+            code: "transcription-failed",
+            message: m(msg("Reconnect to this chat’s environment, then try again.")),
+          });
+        const result = await runEnvironmentSpeech(
+          transcribeProviderPcm(
+            connection,
+            provider.instanceId,
+            new Uint8Array(audio),
+            input.hasAudioConsent,
+          ),
+          { signal },
+        );
+        throwIfVoiceTranscriptionAborted(signal);
+        return result.text;
+      },
     };
   });
 }

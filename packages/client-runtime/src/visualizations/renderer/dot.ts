@@ -12,7 +12,8 @@ export async function renderDiagram(request: VisualizationRenderRequest): Promis
     svg: viz.renderString(request.source, {
       format: "svg",
       graphAttributes: {
-        bgcolor: appearance.background,
+        // Lets the card behind the diagram show, also as macOS glass.
+        bgcolor: "transparent",
         color: appearance.border,
         fontcolor: appearance.foreground,
         fontname: appearance.fontFamily,

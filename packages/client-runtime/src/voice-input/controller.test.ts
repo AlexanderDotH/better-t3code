@@ -108,6 +108,23 @@ describe("environment voice input", () => {
     expect(harness.deleted).toEqual(["file:///voice.m4a"]);
   });
 
+  it("finishes without touching the text when the draft took the recording itself", async () => {
+    const postProcess = vi.fn(async () => "cleaned");
+    const harness = createHarness({
+      postProcess,
+      getTranscriber: () => ({ prepare: async () => preparedTranscription(async () => null) }),
+    });
+    await harness.controller.start();
+    await harness.controller.stop();
+    expect(harness.controller.currentState).toEqual({
+      phase: "idle",
+      error: null,
+      errorAction: null,
+    });
+    expect(harness.commits).toEqual([]);
+    expect(postProcess).not.toHaveBeenCalled();
+  });
+
   it("deletes retained failed audio when the user cancels instead of retrying", async () => {
     const harness = createHarness({
       retryFailedRecording: true,

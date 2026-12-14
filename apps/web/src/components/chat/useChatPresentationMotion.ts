@@ -1,3 +1,4 @@
+import { animationSpeed } from "~/animationSpeed";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { animate } from "motion/mini";
 import { spring } from "motion";
@@ -35,11 +36,13 @@ export function startPresentationAnimation(
       else element.style.removeProperty(name);
     }
   };
+  const speed = animationSpeed("presentation");
   const durationMs = options.duration * 1000;
   const easing = spring({ duration: durationMs, bounce: 0, keyframes: [0, 1] });
   // A spring type rounds native durations to 50ms; sampling its easing keeps our exact budget.
   const animation = animate(element, keyframes, {
-    ...options,
+    duration: options.duration / speed,
+    delay: (options.delay ?? 0) / speed,
     ease: (progress) => easing.next(progress * durationMs).value,
   });
   return {
@@ -105,7 +108,17 @@ function collectContents(
     };
   });
   for (const row of rows) {
-    if (row.kind !== "message" || !row.assistantTurnDiffSummary) continue;
+    if (row.kind !== "message") continue;
+    // Inline replies are inserted after the main thread's entries are projected.
+    if (row.inlineReplyThreadId && row.message.role === "assistant") {
+      contents.push({
+        id: row.id,
+        kind: "assistant",
+        createdAt: row.message.createdAt,
+        ready: row.message.text.length > 0,
+      });
+    }
+    if (!row.assistantTurnDiffSummary) continue;
     const summary = row.assistantTurnDiffSummary;
     for (const file of summary.files) {
       contents.push({
@@ -189,21 +202,18 @@ export function useChatPresentationMotion({
   const flightReleasesRef = useRef(new Set<() => void>());
   const textMotionRef = useRef(textMotion);
   const [projectContents] = useState(createContentsProjection);
-  const contents =
-    mode === "better-t3" && (enabled || textMotion)
-      ? projectContents(entries, rows)
-      : EMPTY_CONTENTS;
+  const trackArrivals = enabled || textMotion;
+  const contents = trackArrivals ? projectContents(entries, rows) : EMPTY_CONTENTS;
   const visibilityReset = committed?.visibilityGeneration !== visibilityGeneration;
   const next = advanceChatPresentationMotion(visibilityReset ? null : (committed?.state ?? null), {
     identity,
     mode,
-    enabled: mode === "better-t3" && (enabled || textMotion),
+    enabled: trackArrivals,
     visible: motionVisible(),
     connected,
     contents,
   });
   const streamingMotionReady =
-    mode === "better-t3" &&
     textMotion &&
     connected &&
     !visibilityReset &&
@@ -241,6 +251,7 @@ export function useChatPresentationMotion({
     textMotionRef.current = textMotion;
     if (fresh && next.state.active) {
       for (const content of next.admitted) {
+        if (!enabled && content.kind !== "assistant") continue;
         pendingRef.current.set(content.id, {
           content,
           expiresAt: performance.now() + MESSAGE_MOUNT_GRACE_MS,
@@ -306,7 +317,7 @@ export function useChatPresentationMotion({
           }
           if (row) {
             element = rowElements.get(row.id);
-            if (isMessage)
+            if (isMessage && enabled)
               element =
                 element?.querySelector<HTMLElement>("[data-presentation-bubble]") ?? undefined;
             if (content.kind === "status") {

@@ -1,3 +1,6 @@
+import { AgentAppPermission } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
 export const AGENT_UI_FENCE_LANGUAGE = "openui";
 export const AGENT_APP_FENCE_LANGUAGE = "openui-app";
 
@@ -13,11 +16,15 @@ export interface AgentAppBlock {
   readonly credentials: ReadonlyArray<AgentAppCredential>;
   /** `agents: yes` in the header: the app asks to start AI agents. */
   readonly agents: boolean;
+  /** `permissions: archive, media` in the header: what the app asks to do with an archive. */
+  readonly permissions: ReadonlyArray<AgentAppPermission>;
   readonly document: string;
 }
 
 const HEADER_LINE = /^([a-z]+)\s*:\s*(.*)$/i;
 const CREDENTIAL = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:\((.*)\))?$/;
+
+const isPermission = Schema.is(AgentAppPermission);
 
 const splitList = (value: string) =>
   value
@@ -60,6 +67,11 @@ export function parseAgentAppBlock(text: string): AgentAppBlock | null {
     description: fields.get("description") ?? "",
     hosts: splitList(fields.get("hosts") ?? "").map((host) => host.toLowerCase()),
     credentials,
+    permissions: [
+      ...new Set(
+        splitList(fields.get("permissions") ?? "").map((permission) => permission.toLowerCase()),
+      ),
+    ].filter(isPermission),
     agents: /^(?:yes|true)$/i.test(fields.get("agents") ?? ""),
     document: separator === -1 ? "" : lines.slice(separator + 1).join("\n"),
   };

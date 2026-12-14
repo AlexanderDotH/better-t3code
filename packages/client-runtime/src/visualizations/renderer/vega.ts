@@ -17,8 +17,9 @@ export async function renderDiagram(
     font: appearance.fontFamily,
     fontSize: VISUALIZATION_FONT_SIZE,
   };
+  // No canvas of its own: the card behind the diagram stays visible, also as macOS glass.
   const theme = {
-    background: appearance.background,
+    background: "transparent",
     text: textStyle,
     axis: {
       domainColor: appearance.border,
@@ -36,7 +37,7 @@ export async function renderDiagram(
     request.format === "vega-lite"
       ? compile(spec as unknown as TopLevelSpec, {
           config: {
-            background: appearance.background,
+            background: "transparent",
             text: { color: appearance.foreground },
             view: { stroke: appearance.border },
           },

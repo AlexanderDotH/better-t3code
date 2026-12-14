@@ -10,6 +10,7 @@ import {
   ChatGptSettings,
   ProviderAuthOperationError,
   ProviderDriverKind,
+  ProviderSpeechError,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
@@ -28,6 +29,7 @@ import { McpConfigEngine } from "../../mcp/McpConfigEngine.ts";
 import { make as makeProcessRunner } from "../../processRunner.ts";
 import { SubagentResourceGovernor } from "../../resourceProtection/SubagentResourceGovernor.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { readTranscript } from "../../speech/providerRecording.ts";
 import { makeChatGptTextGeneration } from "../../textGeneration/ChatGptTextGeneration.ts";
 import * as WorkspaceContext from "../../workspace/WorkspaceContext.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
@@ -194,12 +196,29 @@ export const ChatGptDriver: ProviderDriver<ChatGptSettings, ChatGptDriverEnv> = 
       driverKind: DRIVER_KIND,
       instanceId,
     });
-    const stampIdentity = withInstanceIdentity({
+    const stampInstance = withInstanceIdentity({
       instanceId,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
+    const stampIdentity: typeof stampInstance = (draft) => ({
+      ...stampInstance(draft),
+      voiceInput: { transcription: draft.auth.status === "authenticated" },
+    });
+    const speechProvider = displayName ?? "ChatGPT";
+    const transcribeAudio: NonNullable<ProviderInstance["transcribeAudio"]> = (wav) =>
+      subscriptionTransport.transcribe(wav).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderSpeechError({
+              provider: speechProvider,
+              reason: cause._tag === "ChatGptAuthenticationError" ? "signed-out" : "unavailable",
+              cause,
+            }),
+        ),
+        Effect.flatMap((response) => readTranscript(speechProvider, response)),
+      );
     const checkProvider = checkChatGptProviderStatus(effectiveConfig, authBroker, transport).pipe(
       Effect.map(stampIdentity),
     );
@@ -301,6 +320,7 @@ export const ChatGptDriver: ProviderDriver<ChatGptSettings, ChatGptDriverEnv> = 
         reason: "Conversation history is already stored by T3 Code.",
       }),
       textGeneration: makeChatGptTextGeneration(subscriptionTransport),
+      transcribeAudio,
       authentication,
     } satisfies ProviderInstance;
   }),

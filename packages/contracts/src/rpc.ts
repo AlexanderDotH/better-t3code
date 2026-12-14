@@ -582,6 +582,8 @@ import {
   AgentAppPrepareUploadInput,
   AgentAppPrepareUploadResult,
   AgentAppPrepareDownloadResult,
+  AgentAppPrepareExportInput,
+  AgentAppPrepareExportResult,
   AgentAppSetPreferencesInput,
   AgentAppStartAgentInput,
   AgentAppStartAgentResult,
@@ -595,6 +597,13 @@ import {
   AgentAppRecord,
   AgentAppSaveRecordInput,
 } from "./agentApps.ts";
+import {
+  AgentAppArchiveCommandInput,
+  AgentAppArchiveQueryInput,
+  AgentArchiveError,
+  ArchiveCommandResult,
+  ArchiveQueryResult,
+} from "./agentArchive.ts";
 import {
   ProjectKnowledgeDeleteNoteInput,
   ProjectKnowledgeDeleteNoteResult,
@@ -792,6 +801,8 @@ export const WS_METHODS = {
   agentAppsRequest: AGENT_APPS_WS_METHODS.request,
   agentAppsPrepareUpload: AGENT_APPS_WS_METHODS.prepareUpload,
   agentAppsPrepareDownload: AGENT_APPS_WS_METHODS.prepareDownload,
+  agentAppsPrepareExport: AGENT_APPS_WS_METHODS.prepareExport,
+  agentAppsImportContents: AGENT_APPS_WS_METHODS.importContents,
   agentAppsSetPreferences: AGENT_APPS_WS_METHODS.setPreferences,
   agentAppsCancelAgent: AGENT_APPS_WS_METHODS.cancelAgent,
   agentAppsStartAgent: AGENT_APPS_WS_METHODS.startAgent,
@@ -801,6 +812,8 @@ export const WS_METHODS = {
   agentAppsDeleteRecord: AGENT_APPS_WS_METHODS.deleteRecord,
   agentAppsDataInfo: AGENT_APPS_WS_METHODS.dataInfo,
   agentAppsClearData: AGENT_APPS_WS_METHODS.clearData,
+  agentAppsArchiveQuery: AGENT_APPS_WS_METHODS.archiveQuery,
+  agentAppsArchiveCommand: AGENT_APPS_WS_METHODS.archiveCommand,
   projectKnowledgeFind: "projectKnowledge.find",
   projectKnowledgePlace: "projectKnowledge.place",
   projectKnowledgeMap: "projectKnowledge.map",
@@ -3679,6 +3692,16 @@ const WsAgentAppsPrepareDownloadRpc = Rpc.make(WS_METHODS.agentAppsPrepareDownlo
   success: AgentAppPrepareDownloadResult,
   error: AgentAppRpcError,
 });
+const WsAgentAppsPrepareExportRpc = Rpc.make(WS_METHODS.agentAppsPrepareExport, {
+  payload: AgentAppPrepareExportInput,
+  success: AgentAppPrepareExportResult,
+  error: AgentAppRpcError,
+});
+/** Moves the entries and files of an uploaded export into an app that has none, and removes the upload. */
+const WsAgentAppsImportContentsRpc = Rpc.make(WS_METHODS.agentAppsImportContents, {
+  payload: AgentAppFileInput,
+  error: AgentAppRpcError,
+});
 const WsAgentAppsSetPreferencesRpc = Rpc.make(WS_METHODS.agentAppsSetPreferences, {
   payload: AgentAppSetPreferencesInput,
   error: AgentAppRpcError,
@@ -3720,6 +3743,17 @@ const WsAgentAppsDataInfoRpc = Rpc.make(WS_METHODS.agentAppsDataInfo, {
 const WsAgentAppsClearDataRpc = Rpc.make(WS_METHODS.agentAppsClearData, {
   payload: AgentAppIdInput,
   error: AgentAppRpcError,
+});
+const AgentArchiveRpcError = Schema.Union([AgentArchiveError, EnvironmentAuthorizationError]);
+const WsAgentAppsArchiveQueryRpc = Rpc.make(WS_METHODS.agentAppsArchiveQuery, {
+  payload: AgentAppArchiveQueryInput,
+  success: ArchiveQueryResult,
+  error: AgentArchiveRpcError,
+});
+const WsAgentAppsArchiveCommandRpc = Rpc.make(WS_METHODS.agentAppsArchiveCommand, {
+  payload: AgentAppArchiveCommandInput,
+  success: ArchiveCommandResult,
+  error: AgentArchiveRpcError,
 });
 const ProjectKnowledgeRpcError = Schema.Union([
   ProjectKnowledgeError,
@@ -3870,6 +3904,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentAppsRequestRpc,
   WsAgentAppsPrepareUploadRpc,
   WsAgentAppsPrepareDownloadRpc,
+  WsAgentAppsPrepareExportRpc,
+  WsAgentAppsImportContentsRpc,
   WsAgentAppsSetPreferencesRpc,
   WsAgentAppsCancelAgentRpc,
   WsAgentAppsStartAgentRpc,
@@ -3879,6 +3915,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsAgentAppsDeleteRecordRpc,
   WsAgentAppsDataInfoRpc,
   WsAgentAppsClearDataRpc,
+  WsAgentAppsArchiveQueryRpc,
+  WsAgentAppsArchiveCommandRpc,
   WsProjectKnowledgeFindRpc,
   WsProjectKnowledgePlaceRpc,
   WsProjectKnowledgeMapRpc,

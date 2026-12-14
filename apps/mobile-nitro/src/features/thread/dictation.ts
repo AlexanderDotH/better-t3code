@@ -13,10 +13,11 @@ const IDLE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: n
 export type Dictation = {
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
+  readonly busyElsewhere: boolean;
   readonly elapsedSeconds: number;
   readonly levels: ReadonlyArray<number>;
   readonly start: () => void;
-  readonly stop: () => void;
+  readonly stop: (onComplete?: () => void) => void;
   readonly cancel: () => void;
 };
 
@@ -51,6 +52,7 @@ export function useDictation(draft: {
   return {
     state,
     isAvailable,
+    busyElsewhere: global.isBusy && !isOwner,
     elapsedSeconds: isOwner ? global.elapsedSeconds : 0,
     levels: isOwner ? global.levels : [],
     start: () => {
@@ -73,7 +75,10 @@ export function useDictation(draft: {
         },
       });
     },
-    stop: () => globalVoiceSession.stop(),
+    stop: (onComplete) => {
+      if (globalVoiceSession.getSnapshot().ownerKey === draft.ownerKey)
+        globalVoiceSession.stop(onComplete);
+    },
     cancel: () => globalVoiceSession.cancel(draft.ownerKey),
   };
 }

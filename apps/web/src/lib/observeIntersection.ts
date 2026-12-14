@@ -4,6 +4,8 @@ export interface ObserveIntersectionOptions {
   /** A scroll container to intersect with instead of the viewport. */
   readonly root?: Element | null;
   readonly rootMargin?: string;
+  /** Like `rootMargin`, for the scroll containers between the root and the element. */
+  readonly scrollMargin?: string;
   readonly threshold?: number;
 }
 
@@ -72,7 +74,7 @@ export function observeIntersection(
 ): () => void {
   if (typeof IntersectionObserver === "undefined") return () => {};
   const root = options.root ?? null;
-  const key = `${options.rootMargin ?? ""}|${options.threshold ?? 0}`;
+  const key = `${options.rootMargin ?? ""}|${options.scrollMargin ?? ""}|${options.threshold ?? 0}`;
   const observersForRoot = root === null ? viewportObservers : observersFor(root);
   let shared = observersForRoot.get(key);
   if (!shared) {
@@ -82,6 +84,7 @@ export function observeIntersection(
       observer: new IntersectionObserver((entries) => deliver(created, entries), {
         ...(root === null ? {} : { root }),
         ...(options.rootMargin === undefined ? {} : { rootMargin: options.rootMargin }),
+        ...(options.scrollMargin === undefined ? {} : { scrollMargin: options.scrollMargin }),
         ...(options.threshold === undefined ? {} : { threshold: options.threshold }),
       }),
     };

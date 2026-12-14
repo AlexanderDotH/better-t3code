@@ -19,7 +19,7 @@ export function useNativeChatPresentationMotion(input: {
   readonly presentedFeed: readonly PendingThreadFeedEntry[];
   readonly checkpointsByMessage: ReadonlyMap<string, OrchestrationCheckpointSummary>;
 }) {
-  const { chatPresentation } = useAppearancePreferences();
+  const { chatPresentation, presentationAnimationSpeed } = useAppearancePreferences();
   const { data: connection } = useEnvironmentQuery(
     environmentCatalog.stateAtom(input.environmentId),
   );
@@ -139,6 +139,7 @@ export function useNativeChatPresentationMotion(input: {
       motion: {
         betterT3: chatPresentation.variant === "better-t3",
         enabled,
+        speed: presentationAnimationSpeed,
         resetKey,
         claim: (id: string, now: number) => {
           // Child layout effects can claim before the feed's layout effect runs.
@@ -150,6 +151,7 @@ export function useNativeChatPresentationMotion(input: {
     };
   }, [
     chatPresentation,
+    presentationAnimationSpeed,
     enabled,
     input.checkpointsByMessage,
     input.feed,

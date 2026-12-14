@@ -3,10 +3,14 @@ import * as Effect from "effect/Effect";
 import type * as NodeStream from "node:stream";
 import * as Yauzl from "yauzl";
 
-/** Closing the scope closes the archive. */
+/**
+ * Closing the scope closes the archive. With `rawNames` an entry's `fileNameRaw` is neither decoded
+ * nor checked, so the caller must do both and never use it as a path.
+ */
 export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
   archivePath: string,
   makeError: (detail: string, cause: unknown) => E,
+  options: { readonly rawNames?: boolean } = {},
 ) {
   const opened = yield* Effect.acquireRelease(
     Effect.callback<
@@ -19,7 +23,13 @@ export const openZipArchive = Effect.fn("zipArchive.open")(function* <E>(
     >((resume) => {
       Yauzl.open(
         archivePath,
-        { lazyEntries: true, autoClose: false, validateEntrySizes: true, strictFileNames: true },
+        {
+          lazyEntries: true,
+          autoClose: false,
+          validateEntrySizes: true,
+          strictFileNames: true,
+          decodeStrings: options.rawNames !== true,
+        },
         (error, zip) => {
           if (error || !zip) {
             resume(Effect.fail(makeError("Could not open the verified archive.", error)));

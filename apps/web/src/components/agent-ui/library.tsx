@@ -12,9 +12,19 @@ import {
   AGENT_UI_COMPONENTS,
   AGENT_UI_FUNCTIONS,
 } from "@t3tools/shared/agentUiLibrary";
-import { isAgentThreadButton } from "@t3tools/shared/agentUiTools";
-import { useGT } from "gt-react";
-import { ChartNoAxesCombinedIcon, ChevronDownIcon, ImageIcon, UploadIcon } from "lucide-react";
+import {
+  agentUiSelectOptions,
+  isAgentThreadButton,
+  plainFenceMarkdown,
+} from "@t3tools/shared/agentUiTools";
+import { T } from "gt-react";
+import {
+  ChartNoAxesCombinedIcon,
+  ChevronDownIcon,
+  DownloadIcon,
+  ImageIcon,
+  UploadIcon,
+} from "lucide-react";
 import {
   createContext,
   lazy,
@@ -22,7 +32,6 @@ import {
   use,
   useEffect,
   useId,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -31,6 +40,15 @@ import type * as z from "zod";
 import ChatMarkdown from "../ChatMarkdown";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "../ui/alert-dialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -47,8 +65,18 @@ import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { useRenderedAppearance } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
+import type { MarkdownExtensions } from "../../markdown/wordsHast";
 import { isMicroMotionActive } from "../../microMotion";
-import { AgentUiUploaderContext } from "./context";
+import { AgentUiFileUpload, ProgressBar } from "./AgentUiFileUpload";
+import { ArchiveGallery } from "./ArchiveGallery";
+import { ArchiveMedia } from "./ArchiveMedia";
+import { ArchiveMessages, ArchiveSources } from "./ArchiveMessages";
+import {
+  AgentUiDownloaderContext,
+  AgentUiInertMarkdownContext,
+  AgentUiMediaContext,
+  AgentUiPressContext,
+} from "./context";
 
 /** Set by AgentUiView: how links open and why `@ToAssistant` cannot send right now. */
 export interface AgentUiActionHost {
@@ -147,6 +175,8 @@ const AgentUiButton: Renderers["Button"] = ({ props }) => {
   const formName = useFormName();
   const streaming = useIsStreaming();
   const { continueDisabledReason } = use(AgentUiActionHostContext);
+  const onPress = use(AgentUiPressContext);
+  const [isConfirming, setIsConfirming] = useState(false);
   // The schema also admits OpenUI's legacy action objects; the parser emits action plans.
   const action = props.action as Parameters<typeof triggerAction>[2];
   if (isAgentThreadButton(action)) return null;
@@ -154,25 +184,52 @@ const AgentUiButton: Renderers["Button"] = ({ props }) => {
   const continues =
     plan?.steps === undefined || plan.steps.some((step) => step.type === "continue_conversation");
   const blockedReason = continues ? continueDisabledReason : null;
+  const variant =
+    props.variant === "secondary"
+      ? "outline"
+      : props.variant === "destructive"
+        ? "destructive"
+        : "default";
+  const run = () => {
+    onPress?.();
+    void triggerAction(props.label, formName, action);
+  };
   const button = (
     <Button
       type="button"
       size="sm"
-      variant={
-        props.variant === "secondary"
-          ? "outline"
-          : props.variant === "destructive"
-            ? "destructive"
-            : "default"
-      }
+      variant={variant}
+      data-agent-ui-primary={variant === "default" ? "" : undefined}
       disabled={streaming || blockedReason !== null}
-      onClick={() => void triggerAction(props.label, formName, action)}
+      onClick={() => (props.confirm ? setIsConfirming(true) : run())}
     >
       {props.label}
     </Button>
   );
   return blockedReason === null ? (
-    <span className="inline-flex self-start">{button}</span>
+    <span className="inline-flex self-start">
+      {button}
+      {props.confirm ? (
+        <AlertDialog open={isConfirming} onOpenChange={setIsConfirming}>
+          <AlertDialogPopup>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{props.label}</AlertDialogTitle>
+              <AlertDialogDescription className="whitespace-pre-line">
+                {props.confirm}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="outline" />}>
+                <T>Cancel</T>
+              </AlertDialogClose>
+              <AlertDialogClose render={<Button variant={variant} />} onClick={run}>
+                {props.label}
+              </AlertDialogClose>
+            </AlertDialogFooter>
+          </AlertDialogPopup>
+        </AlertDialog>
+      ) : null}
+    </span>
   ) : (
     <SharedTooltipTrigger
       label={blockedReason}
@@ -185,15 +242,23 @@ const AgentUiButton: Renderers["Button"] = ({ props }) => {
 
 const AgentUiTabs: Renderers["Tabs"] = ({ props, renderNode }) => {
   const sections = (props.sections ?? []).filter((section) => section?.props);
-  const [selected, setSelected] = useState(0);
-  const current = sections[Math.min(selected, sections.length - 1)];
+  const [position, setPosition] = useState(0);
+  const open = useStateField("", props.value);
+  const bound = open.isReactive
+    ? sections.findIndex((section) => section.props.title === open.value)
+    : position;
+  const selected = Math.max(0, Math.min(bound, sections.length - 1));
+  const current = sections[selected];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <ToggleGroup
         variant="segmented"
-        value={[String(Math.min(selected, sections.length - 1))]}
+        className="max-w-full flex-wrap"
+        value={[String(selected)]}
         onValueChange={(next) => {
-          if (next[0] !== undefined) setSelected(Number(next[0]));
+          const index = Number(next[0] ?? selected);
+          if (open.isReactive) open.setValue(sections[index]?.props.title ?? "");
+          else setPosition(index);
         }}
       >
         {sections.map((section, index) => (
@@ -253,8 +318,8 @@ const AgentUiSelect: Renderers["Select"] = ({ props }) => {
   const id = useId();
   const field = useStateField(props.name, props.value);
   const streaming = useIsStreaming();
-  const options = props.options ?? [];
-  const value = typeof field.value === "string" ? field.value : (options[0] ?? "");
+  const options = agentUiSelectOptions(props.options);
+  const value = typeof field.value === "string" ? field.value : (options[0]?.value ?? "");
   return (
     <div className="flex flex-col gap-1.5">
       <FieldLabel id={id} label={props.label} />
@@ -266,8 +331,8 @@ const AgentUiSelect: Renderers["Select"] = ({ props }) => {
         onChange={(event) => field.setValue(event.target.value)}
       >
         {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </NativeSelect>
@@ -309,48 +374,98 @@ const AgentUiSwitch: Renderers["Switch"] = ({ props }) => {
   );
 };
 
-const AgentUiFileUpload: Renderers["FileUpload"] = ({ props }) => {
-  const gt = useGT();
-  const upload = use(AgentUiUploaderContext);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<string | null>(null);
+const FileUploadRenderer: Renderers["FileUpload"] = ({ props }) => {
+  const field = useStateField("", props.value);
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={upload === null}
-          className="min-w-0 max-w-full"
-          onClick={() => inputRef.current?.click()}
-        >
-          <UploadIcon />
-          <span className="truncate">{props.label}</span>
-        </Button>
-        {status ? <span className="text-muted-foreground text-xs">{status}</span> : null}
-      </div>
-      {upload === null ? (
-        <span className="text-muted-foreground text-xs">{gt`Save this app to attach files.`}</span>
-      ) : null}
-      <input
-        ref={inputRef}
-        type="file"
-        hidden
-        accept={props.accept}
-        onChange={async (event) => {
-          const file = event.target.files?.[0];
-          event.target.value = "";
-          if (!file || upload === null) return;
-          setStatus(gt`Uploading ${{ name: file.name }}…`);
-          const failed = await upload(file).then(
-            () => false,
-            () => true,
-          );
-          setStatus(failed ? gt`Could not attach ${{ name: file.name }}.` : file.name);
+    <AgentUiFileUpload
+      label={props.label}
+      accept={props.accept}
+      isDropZone={props.drop === true}
+      fileName={field.isReactive && typeof field.value === "string" ? field.value : ""}
+      onAttached={(name) => {
+        if (field.isReactive) field.setValue(name);
+      }}
+    />
+  );
+};
+
+const FileDownloadRenderer: Renderers["FileDownload"] = ({ props }) => {
+  const download = use(AgentUiDownloaderContext);
+  const [isPreparing, setIsPreparing] = useState(false);
+  if (!props.name) return null;
+  return (
+    <span className="inline-flex self-start">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={download === null || isPreparing}
+        onClick={() => {
+          if (download === null) return;
+          setIsPreparing(true);
+          void download(props.name).finally(() => setIsPreparing(false));
         }}
-      />
-    </div>
+      >
+        <DownloadIcon />
+        {props.label || props.name}
+      </Button>
+    </span>
+  );
+};
+
+const MediaRenderer: Renderers["Media"] = ({ props }) => {
+  const source = use(AgentUiMediaContext);
+  if (!props.mediaId) return null;
+  return source === null ? (
+    <span className="text-muted-foreground text-xs">{props.alt}</span>
+  ) : (
+    <ArchiveMedia
+      key={props.mediaId}
+      mediaId={props.mediaId}
+      kind={props.kind}
+      alt={props.alt ?? ""}
+      size={props.size}
+    />
+  );
+};
+
+const MessagesRenderer: Renderers["Messages"] = ({ props }) => {
+  const selected = useStateField("", props.selected);
+  const media = useStateField("", props.media);
+  return (
+    <ArchiveMessages
+      answer={props.items}
+      selected={typeof selected.value === "number" ? selected.value : null}
+      onOpenMedia={media.isReactive ? (mediaId) => media.setValue(mediaId) : null}
+    />
+  );
+};
+
+const GalleryRenderer: Renderers["Gallery"] = ({ props }) => {
+  const media = useStateField("", props.media);
+  return (
+    <ArchiveGallery
+      answer={props.items}
+      onOpenMedia={media.isReactive ? (mediaId) => media.setValue(mediaId) : null}
+    />
+  );
+};
+
+const SourcesRenderer: Renderers["Sources"] = ({ props }) => {
+  const target = useStateField("", props.target);
+  const tab = useStateField("", props.tab);
+  return (
+    <ArchiveSources
+      items={props.items}
+      onSelect={
+        target.isReactive
+          ? ({ messageId }) => {
+              target.setValue(messageId);
+              if (tab.isReactive && props.tabName) tab.setValue(props.tabName);
+            }
+          : null
+      }
+    />
   );
 };
 
@@ -388,6 +503,23 @@ const AgentUiChart: Renderers["Chart"] = ({ props }) => {
   );
 };
 
+const INERT: MarkdownExtensions = { inert: true };
+
+const MarkdownRenderer: Renderers["Markdown"] = ({ props }) => {
+  const isInert = use(AgentUiInertMarkdownContext);
+  const text = typeof props.text === "string" ? props.text : "";
+  return isInert ? (
+    <ChatMarkdown
+      text={plainFenceMarkdown(text)}
+      cwd={undefined}
+      parseRawHtml={false}
+      extensions={INERT}
+    />
+  ) : (
+    <ChatMarkdown text={text} cwd={undefined} />
+  );
+};
+
 const renderers: Renderers = {
   Stack: ({ props, renderNode }) => (
     <div className={cn("flex min-w-0 flex-col", GAP[props.gap ?? "m"])}>
@@ -395,7 +527,7 @@ const renderers: Renderers = {
     </div>
   ),
   Row: ({ props, renderNode }) => (
-    <div className={cn("flex min-w-0 flex-wrap items-center", GAP[props.gap ?? "m"])}>
+    <div className={cn("flex min-w-0 flex-wrap items-center *:self-center", GAP[props.gap ?? "m"])}>
       {renderNode(props.children)}
     </div>
   ),
@@ -438,9 +570,7 @@ const renderers: Renderers = {
   Text: ({ props }) => (
     <p className={cn("text-sm", props.tone === "muted" && "text-muted-foreground")}>{props.text}</p>
   ),
-  Markdown: ({ props }) => (
-    <ChatMarkdown text={typeof props.text === "string" ? props.text : ""} cwd={undefined} />
-  ),
+  Markdown: MarkdownRenderer,
   Badge: ({ props }) => (
     <Badge
       className="self-start"
@@ -528,10 +658,24 @@ const renderers: Renderers = {
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => event.preventDefault()}
+        // Enter in a field presses the form's own button, as a submit would.
+        onKeyDown={(event) => {
+          const field = event.target;
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (!(field instanceof HTMLInputElement) || field.type === "checkbox") return;
+          const [first] = event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            "[data-agent-ui-form-buttons] button",
+          );
+          if (first?.dataset.agentUiPrimary === undefined) return;
+          event.preventDefault();
+          first.click();
+        }}
         aria-label={props.name}
       >
         {renderNode(props.fields)}
-        <div className="flex flex-wrap gap-2">{renderNode(props.buttons)}</div>
+        <div data-agent-ui-form-buttons="" className="flex flex-wrap gap-2">
+          {renderNode(props.buttons)}
+        </div>
       </form>
     </FormNameContext>
   ),
@@ -540,29 +684,7 @@ const renderers: Renderers = {
   Select: AgentUiSelect,
   Checkbox: AgentUiCheckbox,
   Switch: AgentUiSwitch,
-  Progress: ({ props }) => {
-    const value = Math.max(0, Math.min(100, Number(props.value) || 0));
-    return (
-      <div className="flex flex-col gap-1">
-        {props.label ? (
-          <div className="flex justify-between text-muted-foreground text-xs">
-            <span>{props.label}</span>
-            <span className="tabular-nums">{Math.round(value)}%</span>
-          </div>
-        ) : null}
-        <div
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={value}
-          aria-label={props.label}
-          className="h-1.5 overflow-hidden rounded-full bg-input"
-        >
-          <div className="h-full rounded-full bg-primary" style={{ width: `${value}%` }} />
-        </div>
-      </div>
-    );
-  },
+  Progress: ({ props }) => <ProgressBar value={props.value} label={props.label} />,
   Alert: ({ props }) => (
     <Alert variant={props.variant ?? "info"}>
       {props.title ? <AlertTitle>{props.title}</AlertTitle> : null}
@@ -570,7 +692,12 @@ const renderers: Renderers = {
     </Alert>
   ),
   Chart: AgentUiChart,
-  FileUpload: AgentUiFileUpload,
+  FileUpload: FileUploadRenderer,
+  FileDownload: FileDownloadRenderer,
+  Media: MediaRenderer,
+  Messages: MessagesRenderer,
+  Gallery: GalleryRenderer,
+  Sources: SourcesRenderer,
   Empty: ({ props }) => (
     <Empty size="compact">
       <EmptyHeader>
@@ -612,10 +739,22 @@ export function createPreviewLibrary() {
       </span>
     ),
     Chart: () => <ChartNoAxesCombinedIcon className="h-16 w-full text-muted-foreground" />,
+    Media: ({ props }) => (
+      <span className="flex items-center gap-2 text-muted-foreground text-sm">
+        <ImageIcon className="size-4" />
+        {props.alt}
+      </span>
+    ),
     FileUpload: ({ props }) => (
       <span className="flex items-center gap-2 text-sm">
         <UploadIcon className="size-4" />
         {props.label}
+      </span>
+    ),
+    FileDownload: ({ props }) => (
+      <span className="flex items-center gap-2 text-sm">
+        <DownloadIcon className="size-4" />
+        {props.label || props.name}
       </span>
     ),
   });

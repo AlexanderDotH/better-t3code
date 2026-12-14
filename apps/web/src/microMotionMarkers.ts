@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { isMicroMotionActive } from "./microMotion";
 
 const EASE_DRAWER = "cubic-bezier(0.32, 0.72, 0, 1)";
@@ -113,7 +114,12 @@ export function observeActiveMarker(
     if (lost.length !== 1 || gained.length !== 1 || !from || !to) return;
     if (!from.isConnected || !isMicroMotionActive()) return;
     running?.cancel();
-    running = slideActiveMarker(from, to, duration, layered ? container : null);
+    running = slideActiveMarker(
+      from,
+      to,
+      animationDuration("micro", duration),
+      layered ? container : null,
+    );
   });
   observer.observe(container, {
     subtree: true,
@@ -162,7 +168,7 @@ export function attachHoverMarker(
       marker.className = markerClassName;
       marker.style.zIndex = "-1";
       marker.style.opacity = "0";
-      marker.style.transition = `translate ${HOVER_GLIDE_MS}ms ${EASE_DRAWER}, opacity ${HOVER_FADE_MS}ms`;
+      marker.style.transition = `translate calc(${HOVER_GLIDE_MS}ms / var(--micro-motion-speed, 1)) ${EASE_DRAWER}, opacity calc(${HOVER_FADE_MS}ms / var(--micro-motion-speed, 1))`;
       container.prepend(marker);
     }
     const current = marker;

@@ -23,6 +23,9 @@ export function buildBetterT3FeatureSearchItems(
         category: translate(`settings.betterT3.tab.${subgroup.categoryId}`),
         searchTerms: [
           translate(subgroup.titleMessageId),
+          ...(subgroup.id === "animations"
+            ? ["speed tempo Geschwindigkeit vitesse Animationsgeschwindigkeit"]
+            : []),
           ...(feature.descriptor.id === "chat.presentation"
             ? CHAT_VISUAL_MODES.map((mode) => translate(`settings.chatVisuals.${mode}`))
             : []),
