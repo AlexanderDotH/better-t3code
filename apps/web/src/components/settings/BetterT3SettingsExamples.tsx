@@ -43,57 +43,50 @@ function MessageLines() {
 
 function AgentDisplayExample({ native, translate }: { native: boolean; translate: Translate }) {
   return (
-    <PreviewWindow
-      title={translate("settings.betterT3.preview.agent.workflow")}
-      translate={translate}
-    >
-      {native ? (
-        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)] gap-2">
-          <MessageLines />
-          <div className="space-y-1 border-l border-border/70 pl-2">
-            {(
-              [
-                "settings.betterT3.preview.agent.planner",
-                "settings.betterT3.preview.agent.reviewer",
-              ] as const
-            ).map((key) => (
-              <div className="flex items-center gap-1 text-3xs" key={key}>
-                <BotIcon className="size-3 shrink-0 text-primary" />
-                <span className="truncate">{translate(key)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <div className="grid min-h-20 items-center">
-          <div className="col-start-1 row-start-1 space-y-2">
-            <MessageLines />
-            <MessageLines />
-          </div>
-          <div className="col-start-1 row-start-1 grid w-fit max-w-3/5 gap-1 rounded-md border border-border/65 bg-popover/90 p-1.5 text-3xs shadow-xs backdrop-blur-xs">
-            <div className="flex items-center gap-1.5">
+    <PreviewWindow title={translate("settings.betterT3.tab.chat")} translate={translate}>
+      <div className={cn("space-y-2", native ? "w-3/5" : "ms-auto w-4/5")}>
+        <MessageLines />
+        <MessageLines />
+      </div>
+      <div
+        className={cn(
+          "absolute top-0 grid w-fit max-w-3/5 gap-0.5 rounded-md border border-border/65 bg-popover p-1.5 text-3xs leading-3 shadow-xs",
+          native ? "end-0" : "start-0",
+        )}
+      >
+        <div className="flex items-center gap-1.5">
+          {native ? (
+            <>
+              <GitBranchIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+              <span>main</span>
+            </>
+          ) : (
+            <>
               <BotIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
               <span className="truncate">{translate("chat.agent.heading")}</span>
-            </div>
-            <div className="flex items-center gap-1.5 ps-2 text-muted-foreground">
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />
-              <span className="truncate">
-                {translate("settings.betterT3.preview.agent.planner")}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 border-t border-border/65 pt-1">
-              <ArchiveIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-              <span className="truncate">{translate("chat.agent.history")}</span>
-            </div>
-            <div className="flex items-center gap-1.5 ps-2 text-muted-foreground">
-              <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
-              <span className="truncate">
-                {translate("settings.betterT3.preview.agent.reviewer")}
-              </span>
-            </div>
-          </div>
+            </>
+          )}
         </div>
-      )}
+        <div
+          className={cn(
+            "flex items-center gap-1.5 text-muted-foreground",
+            native ? "border-t border-border/65 pt-0.5" : "ps-2",
+          )}
+        >
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />
+          <span className="truncate">{translate("settings.betterT3.preview.agent.planner")}</span>
+        </div>
+        {!native && (
+          <div className="flex items-center gap-1.5 border-t border-border/65 pt-0.5">
+            <ArchiveIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            <span className="truncate">{translate("chat.agent.history")}</span>
+          </div>
+        )}
+        <div className={cn("flex items-center gap-1.5 text-muted-foreground", !native && "ps-2")}>
+          <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-success" />
+          <span className="truncate">{translate("settings.betterT3.preview.agent.reviewer")}</span>
+        </div>
+      </div>
     </PreviewWindow>
   );
 }

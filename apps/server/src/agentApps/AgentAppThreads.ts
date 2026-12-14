@@ -3,10 +3,12 @@ import {
   AgentAppAgentStartError,
   type AgentAppAgentStatus,
   type AgentAppAgentStatusResult,
+  type ModelSelection,
   type OrchestrationV2ThreadShell,
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
+import { canWorkForApps } from "@t3tools/shared/agentUiTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
@@ -30,6 +32,8 @@ export class AgentAppThreads extends Context.Service<
     readonly prepare: (input: {
       readonly projectId: ProjectId;
       readonly prompt: string;
+      /** The agent the user chose for the app. */
+      readonly modelSelection?: ModelSelection | undefined;
     }) => Effect.Effect<Effect.Effect<string, AgentAppAgentStartError>, AgentAppAgentStartError>;
     readonly status: (threadId: ThreadId) => Effect.Effect<AgentAppAgentStatusResult>;
   }
@@ -98,33 +102,35 @@ export const makeAgentAppThreads = Effect.gen(function* () {
       // The defaults the composer starts a new thread with in this project.
       const projectSettings = resolveProjectSettings(settings, input.projectId, project).settings;
       const available = yield* providers.getProviders;
-      const modelSelection = resolveNewThreadModelSelection({
-        defaultSelection: projectSettings.defaultModelSelection,
-        fallbackSelection: projectSettings.fallbackModelSelection,
-        providers: available,
-        settings: projectSettings,
-        projectId: input.projectId,
-        now: DateTime.toEpochMillis(yield* DateTime.now),
-      }).selection;
+      const modelSelection =
+        input.modelSelection ??
+        resolveNewThreadModelSelection({
+          defaultSelection: projectSettings.defaultModelSelection,
+          fallbackSelection: projectSettings.fallbackModelSelection,
+          providers: available,
+          settings: projectSettings,
+          projectId: input.projectId,
+          now: DateTime.toEpochMillis(yield* DateTime.now),
+        }).selection;
       if (modelSelection === null) {
         return yield* launchFailed("The project has no default model. Choose one in Settings.");
       }
       const driver = available.find(
         (provider) => provider.instanceId === modelSelection.instanceId,
       )?.driver;
-      if (driver !== "codex" && driver !== "claudeAgent") {
-        return yield* launchFailed("Choose a Codex or Claude model for this project's app jobs.");
+      if (!canWorkForApps(driver)) {
+        return yield* launchFailed("Choose a Codex or Claude model as this app's agent.");
       }
       const run = generation.runAgentApp;
       if (!run) return yield* launchFailed("This server cannot run background app jobs.");
-      // Project settings select the model. Never inherit a chat's workspace or runtime mode.
+      // Never inherit a chat's workspace or runtime mode.
       return fs.makeTempDirectoryScoped({ prefix: "t3-app-job-" }).pipe(
         Effect.flatMap((cwd) =>
           run({ cwd, projectId: input.projectId, modelSelection, prompt: input.prompt }),
         ),
         Effect.scoped,
         Effect.mapError(() =>
-          launchFailed("The app job failed. Check the project's provider and usage limits."),
+          launchFailed("The app job failed. Check its agent and usage limits, or choose another."),
         ),
       );
     }),

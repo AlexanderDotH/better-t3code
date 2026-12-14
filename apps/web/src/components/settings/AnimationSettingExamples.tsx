@@ -1,5 +1,6 @@
 import {
   FirstMessageTransition,
+  type AnimationCategory,
   type BetterT3FeatureControlStateV1,
   type BetterT3FeatureId,
 } from "@t3tools/contracts";
@@ -17,6 +18,8 @@ import {
 } from "react";
 
 import { useClientSettings, updateClientSettings } from "../../hooks/useSettings";
+import { animationDuration } from "../../animationSpeed";
+import { AnimationSpeedControl } from "./AnimationSpeedControl";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import {
@@ -81,7 +84,7 @@ function AnimationExampleFrame(
   props: ExampleProps & {
     readonly caption: string;
     readonly children: ReactNode;
-    readonly example: string;
+    readonly example: AnimationCategory;
     readonly replayKey?: string;
     readonly onPlay: () => void;
   },
@@ -89,24 +92,35 @@ function AnimationExampleFrame(
   const gt = useGT();
   const play = useStableCallback(props.onPlay);
   const previousEnabledRef = useRef(props.enabled);
-  const { enabled, replayKey } = props;
+  const { enabled } = props;
+  const speed = useClientSettings((settings) => settings.animationSpeeds[props.example]);
+  const replayKey = `${props.replayKey ?? ""}:${speed}`;
   const previousKeyRef = useRef(replayKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching on or changing the style plays the example once
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Replay once after enabling or changing the style or speed.
   useEffect(() => {
     if (previousEnabledRef.current === enabled && previousKeyRef.current === replayKey) return;
     previousKeyRef.current = replayKey;
     previousEnabledRef.current = enabled;
-    if (!enabled) return;
+    if (!enabled || props.disabled) return;
     // The root motion flags and the components that read them update after this effect.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(play);
     });
     return () => cancelAnimationFrame(frame);
-  }, [enabled, play, replayKey]);
+  }, [enabled, play, props.disabled, replayKey]);
   const offCaption = gt`Switched off, the same change happens without animation.`;
   return (
-    <div className="mx-auto mt-3 w-full max-w-md pb-3" data-animation-example={props.example}>
-      <div className={cn("relative mx-auto h-28 max-w-80", props.disabled && "opacity-50")}>
+    <div
+      className="mx-auto mt-3 w-full max-w-md pb-3"
+      data-animation-example={props.example === "scrollbar" ? "smooth-scrollbar" : props.example}
+    >
+      <AnimationSpeedControl
+        category={props.example}
+        disabled={props.disabled || !enabled}
+        label={props.label}
+        speed={speed}
+      />
+      <div className={cn("relative mx-auto mt-3 h-28 max-w-80", props.disabled && "opacity-50")}>
         <div
           aria-hidden="true"
           className="h-full overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs"
@@ -206,6 +220,15 @@ function MicroAnimationsExample(props: ExampleProps) {
 const SEND_PAUSE_MS = 320;
 
 function LargeTransitionsExample(props: ExampleProps) {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-x-6">
+      <SendExample {...props} first={false} />
+      <SendExample {...props} first />
+    </div>
+  );
+}
+
+function SendExample(props: ExampleProps & { readonly first: boolean }) {
   const gt = useGT();
   const draftKey = `settings-example:${useId()}`;
   const timers = useExampleTimers();
@@ -213,22 +236,20 @@ function LargeTransitionsExample(props: ExampleProps) {
   const [sentId, setSentId] = useState<string | null>(null);
   const message = gt`Fix the login bug`;
   const style = useClientSettings((settings) => settings.firstMessageTransition);
-  const title = gt`First message transition`;
+  const title = props.first ? gt`First message transition` : gt`Sending in an existing chat`;
   const labels = {
     lift: gt`Lift off`,
     fold: gt({ context: "first message animation" })`Fold`,
     wave: gt`Word wave`,
   };
   const { transitionGroupRef, composerAnchorRef, captureComposerRect } =
-    useDraftHeroLayoutTransition(sentId === null, false, 0);
+    useDraftHeroLayoutTransition(props.first && sentId === null, false, 0);
   const send = () => {
     roundRef.current += 1;
     const messageId = `${draftKey}:${roundRef.current}`;
-    const first = captureFirstMessage(draftKey, style);
-    if (first) {
-      captureComposerRect(first);
-      flySentMessage(draftKey, messageId, first);
-    }
+    const first = props.first ? captureFirstMessage(draftKey, style) : null;
+    if (first) captureComposerRect(first);
+    flySentMessage(draftKey, messageId, first);
     setSentId(messageId);
   };
   const play = () => {
@@ -238,40 +259,47 @@ function LargeTransitionsExample(props: ExampleProps) {
       return;
     }
     setSentId(null);
-    timers.after(SEND_PAUSE_MS, send);
+    timers.after(animationDuration(props.first ? "large" : "send", SEND_PAUSE_MS), send);
   };
   return (
-    <>
-      <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+    <div className="flex min-w-0 flex-col">
+      <div className="mt-3 flex flex-1 flex-wrap items-center justify-center gap-2">
         <span className="text-xs font-medium">{title}</span>
-        <ToggleGroup
-          aria-label={title}
-          disabled={props.disabled || !props.enabled}
-          value={[style]}
-          onValueChange={(values) => {
-            const next = FirstMessageTransition.literals.find((value) => value === values[0]);
-            if (next) void updateClientSettings({ firstMessageTransition: next });
-          }}
-        >
-          {FirstMessageTransition.literals.map((value) => (
-            <Toggle key={value} value={value}>
-              {labels[value]}
-            </Toggle>
-          ))}
-        </ToggleGroup>
+        {props.first && (
+          <ToggleGroup
+            aria-label={title}
+            disabled={props.disabled || !props.enabled}
+            value={[style]}
+            onValueChange={(values) => {
+              const next = FirstMessageTransition.literals.find((value) => value === values[0]);
+              if (next) void updateClientSettings({ firstMessageTransition: next });
+            }}
+          >
+            {FirstMessageTransition.literals.map((value) => (
+              <Toggle key={value} value={value}>
+                {labels[value]}
+              </Toggle>
+            ))}
+          </ToggleGroup>
+        )}
       </div>
       <AnimationExampleFrame
         {...props}
-        label={labels[style]}
-        caption={gt`Click the preview to replay the transition.`}
-        example="large"
+        label={title}
+        caption={
+          props.first
+            ? gt`This speed also applies to other large transitions.`
+            : gt`Click the preview to replay the transition.`
+        }
+        example={props.first ? "large" : "send"}
         onPlay={play}
-        replayKey={style}
+        replayKey={props.first ? style : "send"}
       >
         <div className="flex h-full flex-col justify-between p-2.5 text-xs">
+          {!props.first && <PlaceholderLine className="mt-1 w-2/5" />}
           <div className="flex min-h-6 justify-end" data-message-id={sentId ?? undefined}>
             {sentId === null ? (
-              <PlaceholderLine className="mx-auto mt-3 w-1/2" />
+              props.first && <PlaceholderLine className="mx-auto mt-3 w-1/2" />
             ) : (
               <span
                 className="rounded-2xl bg-message px-2.5 py-1 text-message-foreground"
@@ -281,7 +309,10 @@ function LargeTransitionsExample(props: ExampleProps) {
               </span>
             )}
           </div>
-          <div ref={transitionGroupRef} className={sentId === null ? "mb-5" : undefined}>
+          <div
+            ref={transitionGroupRef}
+            className={props.first && sentId === null ? "mb-5" : undefined}
+          >
             <div
               ref={composerAnchorRef}
               data-chat-composer-surface="true"
@@ -305,7 +336,7 @@ function LargeTransitionsExample(props: ExampleProps) {
           </div>
         </div>
       </AnimationExampleFrame>
-    </>
+    </div>
   );
 }
 
@@ -325,7 +356,7 @@ function SmoothScrollbarExample(props: ExampleProps) {
     <AnimationExampleFrame
       {...props}
       caption={gt`The scrollbar thumb glides to its new position.`}
-      example="smooth-scrollbar"
+      example="scrollbar"
       onPlay={play}
     >
       <div className="relative h-full">
@@ -381,7 +412,7 @@ function MessageAnimationExample(props: ExampleProps) {
     const animate = props.enabled;
     setPlayback((current) => ({ round: current.round + 1, shown: 0, animate }));
     for (const shown of [1, 2, 3]) {
-      timers.after(shown * PRESENTATION_STEP_MS - 180, () =>
+      timers.after(animationDuration("presentation", shown * PRESENTATION_STEP_MS - 180), () =>
         setPlayback((current) => ({ ...current, shown })),
       );
     }
@@ -455,7 +486,7 @@ function StreamingAnimationExample(props: ExampleProps) {
     timers.clear();
     setStream((current) => ({ id: current.id + 1, chunks: 0, streaming: true }));
     for (let chunks = 1; chunks <= STREAM_CHUNKS; chunks += 1) {
-      timers.after(chunks * STREAM_CHUNK_MS, () =>
+      timers.after(animationDuration("streaming", chunks * STREAM_CHUNK_MS), () =>
         setStream((current) => ({ ...current, chunks, streaming: chunks < STREAM_CHUNKS })),
       );
     }

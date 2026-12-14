@@ -124,9 +124,11 @@ export function ThreadGuestShareBar(props: {
       >
         {expiredAt === share.expiresAt
           ? m(msg("Guest link expired"))
-          : share.guestName === null
-            ? m(msg("Guest link active"))
-            : m(msg`${{ guestName: share.guestName }} is a guest`)}
+          : share.readOnly
+            ? m(msg("Read only"))
+            : share.guestName === null
+              ? m(msg("Guest link active"))
+              : m(msg`${{ guestName: share.guestName }} is a guest`)}
       </Text>
       <Button
         label={m(msg("Stop sharing"))}

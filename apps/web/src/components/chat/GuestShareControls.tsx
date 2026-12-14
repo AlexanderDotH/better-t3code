@@ -36,6 +36,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { type ChatFileAttachment, isImageAttachment } from "../../types";
 import { buildExpandedImagePreview, type ExpandedImagePreview } from "./ExpandedImagePreview";
@@ -62,7 +63,7 @@ export function GuestShareDialogHost() {
 type CreateState =
   | { readonly status: "idle" }
   | { readonly status: "creating" }
-  | { readonly status: "created"; readonly url: string }
+  | { readonly status: "created"; readonly url: string; readonly readOnly: boolean }
   | { readonly status: "failed"; readonly message: string };
 
 function GuestShareDialog({
@@ -88,15 +89,21 @@ function GuestShareDialog({
     },
   });
   const [state, setState] = useState<CreateState>({ status: "idle" });
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const readOnly = choice ?? activeShare?.readOnly ?? false;
 
   const create = async () => {
     setState({ status: "creating" });
     const result = await createGuestShare({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId },
+      input: readOnly ? { readOnlyThreadId: threadRef.threadId } : { threadId: threadRef.threadId },
     });
     if (result._tag === "Success") {
-      setState({ status: "created", url: result.value.url });
+      setState({
+        status: "created",
+        url: result.value.url,
+        readOnly: result.value.share.readOnly === true,
+      });
       return;
     }
     if (isAtomCommandInterrupted(result)) {
@@ -125,11 +132,32 @@ function GuestShareDialog({
           <DialogDescription>
             <T>
               The guest sees the thread as you do, including command output and the agent&apos;s
-              reasoning. Each message they send waits for you.
+              reasoning.
             </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
+          {state.status === "created" ? (
+            <p className="mb-3 text-sm font-medium">
+              {state.readOnly ? gt`Read only` : gt`Suggest messages for approval`}
+            </p>
+          ) : (
+            <RadioGroup
+              aria-label={gt`Guest access`}
+              value={readOnly ? "read" : "suggest"}
+              disabled={state.status === "creating"}
+              onValueChange={(value) => setChoice(value === "read")}
+            >
+              <label className="flex items-center gap-2 text-sm">
+                <Radio value="read" />
+                {gt`Read only`}
+              </label>
+              <label className="mb-3 flex items-center gap-2 text-sm">
+                <Radio value="suggest" />
+                {gt`Suggest messages for approval`}
+              </label>
+            </RadioGroup>
+          )}
           {state.status === "created" ? (
             <div className="flex items-center gap-2">
               <Input
@@ -235,6 +263,7 @@ function GuestShareStatus({ share }: { readonly share: ThreadGuestShare }) {
       {share.guestName !== null
         ? gt`${{ guestName: share.guestName }} is a guest`
         : gt`Guest link active`}
+      {share.readOnly ? ` · ${gt`Read only`}` : null}
     </span>
   );
 }

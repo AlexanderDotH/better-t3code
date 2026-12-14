@@ -3,6 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Atom from "effect/reactivity/Atom";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -10,6 +11,9 @@ import {
   EnvironmentId,
   type EnvironmentSpeechModel,
   type ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
@@ -20,6 +24,7 @@ import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIn
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
+import { toastManager } from "../components/ui/toast";
 import type { AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
 import { startAssemblyAiStreamingTranscription } from "../lib/assemblyAiStreamingTranscription";
 import {
@@ -101,6 +106,9 @@ vi.mock("../state/environments", () => ({
         }
       : null,
 }));
+vi.mock("../state/server", () => ({
+  providersIgnoringCheckedAtAtom: () => Atom.make([]),
+}));
 vi.mock("../hooks/useSettings", () => ({
   updateClientSettings: vi.fn(),
   getClientSettings: () => ({ ...DEFAULT_CLIENT_SETTINGS, ...mocks.settings }),
@@ -181,6 +189,11 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
       };
     }),
   ),
+  transcribeProviderPcm: (prepared: PreparedConnection, instanceId: string) =>
+    Effect.sync(() => {
+      mocks.transcribeCalls.push(`${instanceId} via ${prepared.environmentId}`);
+      return { text: "dictated" };
+    }),
   postProcessEnvironmentTranscript: (
     prepared: PreparedConnection,
     transcript: string,
@@ -197,7 +210,21 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
 vi.mock("./appleSpeech", () => ({
   useAppleSpeechLocales: () => (mocks.appleSpeech ? ["en-US"] : []),
 }));
-vi.mock("./browserVoiceInput", () => ({
+vi.mock("./browserPcmCapture", () => ({
+  createBrowserPcmCapture: (_input: unknown, prepare: () => Promise<unknown>) => ({
+    recorder: {
+      uri: "data:application/octet-stream;base64,AAAAAAAAAAA=",
+      prepareToRecordAsync: async () => {},
+      record() {},
+      stop: async () => {},
+    },
+    transcriber: { prepare },
+    cancelRecording() {},
+    deleteRecording() {},
+  }),
+}));
+vi.mock("./browserVoiceInput", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./browserVoiceInput")>()),
   createAppleSpeechVoiceInputPlatform: (
     input: Omit<Parameters<typeof createBrowserVoiceInputPlatform>[0], "prepared">,
   ) => mockPlatform("apple-speech", input),
@@ -287,6 +314,15 @@ function setDestination(environmentId: string | null) {
   );
 }
 
+function setChatProviderVoice(enabled: boolean, assemblyAiFallback = false) {
+  mocks.settings = {
+    betterT3Device: {
+      ...DEFAULT_CLIENT_SETTINGS.betterT3Device,
+      flags: { "voice.chatProvider": enabled, "voice.assemblyAiFallback": assemblyAiFallback },
+    },
+  };
+}
+
 function Probe(props: {
   readonly projectId?: string;
   readonly projectName?: string;
@@ -295,9 +331,11 @@ function Probe(props: {
   readonly ownerKey?: string;
   readonly persistent?: boolean;
   readonly assemblyAi?: AssemblyAiVoiceInput | undefined;
+  readonly chat?: Parameters<typeof useEnvironmentSpeechInput>[0]["chat"];
 }) {
   const value = useEnvironmentSpeechInput({
     assemblyAi: props.assemblyAi,
+    chat: props.chat,
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
@@ -352,7 +390,8 @@ it.each([["nothing is configured", {}]])(
     expect(mocks.voice.available).toBe(true);
     await act(() => mocks.voice.start());
     expect(screen.router?.state.location).toMatchObject({
-      pathname: "/settings/voice",
+      pathname: "/settings/better-t3",
+      search: { category: "voice" },
       hash: "voice-transcription-destination",
     });
     expectNoAudioSent();
@@ -764,4 +803,129 @@ it("routes to AssemblyAI whenever it is the chosen method, also after switching 
   expect(mocks.voice.state.phase).toBe("recording");
   expect(vi.mocked(startAssemblyAiStreamingTranscription)).toHaveBeenCalledTimes(3);
   expect([...mocks.microphoneRequests, ...mocks.transcribeCalls]).toEqual([]);
+});
+
+const chatWith = (
+  instanceId: string,
+  voiceInput: ServerProvider["voiceInput"],
+  attachRecording: (recording: File) => Promise<boolean> = async () => true,
+) => ({
+  provider: {
+    instanceId: ProviderInstanceId.make(instanceId),
+    driver: ProviderDriverKind.make(instanceId),
+    displayName: instanceId,
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [
+      {
+        slug: "hears",
+        name: "Hears",
+        isCustom: false,
+        capabilities: { inputModalities: ["text", "audio"] },
+      },
+    ],
+    slashCommands: [],
+    skills: [],
+    ...(voiceInput ? { voiceInput } : {}),
+  } satisfies ServerProvider,
+  model: "hears",
+  attachRecording,
+});
+
+it("sends a dictation to the chat's provider, and to none after switching to one without voice", async () => {
+  setup({ destination: "env-a" });
+  setChatProviderVoice(true);
+  chooseTranscriptCleanup(true);
+  // The app always mounts the global indicator, which holds on to a recording that failed.
+  const view = (chat: ReturnType<typeof chatWith>) => (
+    <>
+      <Probe chat={chat} persistent />
+      <GlobalVoiceInputIndicator />
+    </>
+  );
+  const codex = view(chatWith("codex", { transcription: true }));
+  await using screen = await render(codex);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.transcribeCalls).toEqual([`codex via ${THREAD_ENV}`]);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", { start: 8, end: 8 });
+  expect(mocks.cleanupCalls).toEqual([]);
+
+  await act(() => mocks.voice.start());
+  await screen.rerender(view(chatWith("claude", undefined)));
+  expect(mocks.voice.state.phase).toBe("recording");
+  await act(() => mocks.voice.stop());
+  expect(mocks.voice.state).toMatchObject({ phase: "error", errorAction: "retry" });
+  expect(mocks.transcribeCalls).toHaveLength(1);
+
+  await screen.rerender(codex);
+  await act(() => mocks.voice.start());
+  expect(mocks.committed).toHaveBeenCalledTimes(2);
+
+  // Turning the switch off ends its consent, and the stored destination applies again.
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  const sent = [...mocks.transcribeCalls];
+  setChatProviderVoice(false);
+  await screen.rerender(view(chatWith("codex", { transcription: true })));
+  await act(() => mocks.voice.stop());
+  expect(mocks.transcribeCalls).toEqual(sent);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.transcribeCalls).toEqual([...sent, "env-a"]);
+});
+
+it("adds the recording itself for a model that hears audio, before a queued send", async () => {
+  setup();
+  setChatProviderVoice(true);
+  const attachRecording = vi.fn(async (_recording: File) => {
+    mocks.draft = "[Voice recording]";
+    return true;
+  });
+  const codex = chatWith("codex", { audioMessages: true, transcription: true }, attachRecording);
+  await using _ = await render(<Probe chat={codex} />);
+  const submit = vi.fn();
+  await act(() => mocks.voice.start());
+  await act(async () => mocks.voice.submitAfterDictation(submit));
+  await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("[Voice recording]"));
+  expect(attachRecording.mock.calls[0]?.[0]).toMatchObject({ type: "audio/wav", size: 48 });
+  expect(mocks.transcribeCalls).toEqual([]);
+  expect(mocks.committed).not.toHaveBeenCalled();
+});
+
+it("asks AssemblyAI to stand in for a provider without voice only when allowed", async () => {
+  setup();
+  vi.mocked(toastManager.add).mockClear();
+  const streaming = vi.mocked(startAssemblyAiStreamingTranscription);
+  streaming.mockImplementation(async () => ({
+    stop: async () => ({ transcript: "dictated" }),
+    cancel: () => {},
+  }));
+  const assemblyAi: AssemblyAiVoiceInput = {
+    createToken: async () => {
+      throw new Error("The fake recorder must not request a token");
+    },
+    transformTranscript: async (text) => ({ text, references: [] }),
+    commitReferences: () => {},
+    warn: () => {},
+  };
+  const view = () => <Probe chat={chatWith("claude", undefined)} assemblyAi={assemblyAi} />;
+  setChatProviderVoice(true);
+  await using screen = await render(view());
+  expect(mocks.voice.available).toBe(true);
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(streaming).not.toHaveBeenCalled();
+  expect(toastManager.add).toHaveBeenCalledOnce();
+
+  setChatProviderVoice(true, true);
+  await screen.rerender(view());
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  expect(streaming).toHaveBeenCalledOnce();
+  expectNoAudioSent();
 });

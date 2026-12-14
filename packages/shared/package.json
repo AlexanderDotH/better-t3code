@@ -20,6 +20,10 @@
       "types": "./src/extensionArchive.ts",
       "import": "./src/extensionArchive.ts"
     },
+    "./agentAppPermissionsCopy": {
+      "types": "./src/agentAppPermissionsCopy.ts",
+      "import": "./src/agentAppPermissionsCopy.ts"
+    },
     "./agentUi": {
       "types": "./src/agentUi.ts",
       "import": "./src/agentUi.ts"
@@ -31,6 +35,10 @@
     "./agentUiTools": {
       "types": "./src/agentUiTools.ts",
       "import": "./src/agentUiTools.ts"
+    },
+    "./agentUiArchiveList": {
+      "types": "./src/agentUiArchiveList.ts",
+      "import": "./src/agentUiArchiveList.ts"
     },
     "./markdownFileIcon": {
       "types": "./src/markdownFileIcon.ts",

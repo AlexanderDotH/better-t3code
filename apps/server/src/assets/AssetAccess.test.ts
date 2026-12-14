@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import {
   AssetAccessError,
   AssetCreateUrlInput,
+  EventId,
   AssetPreviewTypeValidationError,
   SOURCE_CONTROL_MEDIA_ASSET,
   ThreadId,
@@ -17,6 +18,8 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
+import * as Stream from "effect/Stream";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -30,6 +33,8 @@ import * as AssetSigner from "./AssetSigner.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ViewedImageSnapshots from "./ViewedImageSnapshots.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
@@ -794,6 +799,56 @@ describe("AssetAccess", () => {
           yield* fs.rename(savedPath, filePath);
         }
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("keeps a viewed screenshot that disappears before the first preview request", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped();
+      const filePath = path.join(root, "mid.png");
+      yield* fs.writeFile(filePath, screenshotPng);
+      const { threadId } = screenshotItem;
+      const drained = yield* Deferred.make<void>();
+      const event = {
+        id: EventId.make("image-view"),
+        threadId,
+        occurredAt: screenshotItem.updatedAt,
+        type: "turn-item.updated" as const,
+        payload: {
+          ...screenshotItem,
+          toolName: "view_image",
+          input: { path: filePath },
+          output: null,
+          viewedImagePath: filePath,
+        },
+      };
+      yield* Layer.build(
+        ViewedImageSnapshots.layer.pipe(
+          Layer.provide(
+            Layer.mock(Orchestrator.OrchestratorV2)({
+              streamDomainEvents: Stream.make(event).pipe(
+                Stream.ensuring(Deferred.succeed(drained, undefined)),
+              ),
+            }),
+          ),
+          Layer.provide(Layer.mock(ProjectStore.ProjectStoreV2)({})),
+        ),
+      );
+      yield* Deferred.await(drained);
+      yield* fs.remove(filePath);
+      const resource = { _tag: "media-file" as const, threadId, path: filePath };
+      const issued = yield* issueAssetUrl({ resource });
+      const [token, name] = issued.relativeUrl.slice(ASSET_ROUTE_PREFIX.length + 1).split("/");
+      const asset = yield* resolveAsset(token!, name!);
+      if (asset?.kind !== "file") throw new Error("Missing screenshot");
+      expect(Buffer.from(yield* fs.readFile(asset.path))).toEqual(Buffer.from(screenshotPng));
+      expect(
+        (yield* Effect.flip(
+          issueAssetUrl({ resource: { ...resource, threadId: ThreadId.make("other-thread") } }),
+        ))._tag,
+      ).toBe("AssetWorkspaceAssetNotFoundError");
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("keeps showing chat media after its original file is deleted", () =>

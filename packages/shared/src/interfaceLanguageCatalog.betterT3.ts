@@ -405,14 +405,14 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
   ],
   "settings.betterT3.preview.example": ["Example", "Beispiel", "Exemple"],
   "settings.betterT3.preview.examples.agents.panel": [
-    "Native Agents panel",
-    "Natives Agents-Panel",
-    "Panneau Agents natif",
+    "Thread details on the right",
+    "Chatdetails rechts",
+    "Détails de la discussion à droite",
   ],
   "settings.betterT3.preview.examples.agents.floating": [
-    "Floating agents list",
-    "Schwebende Agentenliste",
-    "Liste flottante des agents",
+    "Floating list on the left",
+    "Schwebende Liste links",
+    "Liste flottante à gauche",
   ],
   "settings.betterT3.preview.examples.context.title": [
     "Model context",
@@ -1017,9 +1017,9 @@ const featureLabels = {
   "chat.replyPresentation": ["Show replies", "Antworten anzeigen", "Afficher les réponses"],
   "agent.generalSubagents": ["General subagents", "Allgemeine Subagents", "Sous-agents généraux"],
   "agent.nativeSubagentDisplay": [
-    "Native T3 Code subagent display",
-    "Native T3-Code-Subagent-Anzeige",
-    "Affichage natif des sous-agents T3 Code",
+    "Subagent display",
+    "Anzeige der Subagenten",
+    "Affichage des sous-agents",
   ],
   "agent.projectCoordination": [
     "Project-agent coordination",
@@ -1098,6 +1098,16 @@ const featureLabels = {
     "Chat-Portabilität",
     "Portabilité des discussions",
   ],
+  "voice.chatProvider": [
+    "Use the chat’s provider for voice input",
+    "Spracheingabe über den Anbieter des Chats",
+    "Saisie vocale par le fournisseur de la discussion",
+  ],
+  "voice.assemblyAiFallback": [
+    "Fall back to AssemblyAI",
+    "Auf AssemblyAI ausweichen",
+    "Recourir à AssemblyAI",
+  ],
   "voice.assemblyAi": ["AssemblyAI dictation", "AssemblyAI-Diktat", "Dictée AssemblyAI"],
   "voice.outputLanguage": [
     "Voice-output language",
@@ -1156,6 +1166,21 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Review Codex, Claude Code, OpenCode, and other harness sessions before adding or updating T3 Code chats. Nothing syncs until you choose Sync selected.",
     "Prüfe Sitzungen von Codex, Claude Code, OpenCode und anderen Harnesses, bevor T3-Code-Chats hinzugefügt oder aktualisiert werden. Erst „Auswahl synchronisieren“ startet die Synchronisierung.",
     "Examinez les sessions Codex, Claude Code, OpenCode et autres avant d’ajouter ou de mettre à jour les discussions T3 Code. Rien n’est synchronisé avant de choisir « Synchroniser la sélection ».",
+  ],
+  "voice.chatProvider": [
+    "Send audio to the chat model if it accepts recordings. Otherwise, its provider transcribes it. Comments use the first provider that can transcribe.",
+    "Wenn das Modell Audio versteht, bekommt es die Aufnahme direkt. Sonst transkribiert der Anbieter sie. Für Kommentare übernimmt das der erste Anbieter mit Transkription.",
+    "Si le modèle accepte l’audio, il reçoit l’enregistrement. Sinon, son fournisseur le transcrit. Pour les commentaires, le premier fournisseur compatible s’en charge.",
+  ],
+  "voice.assemblyAiFallback": [
+    "Send recordings to AssemblyAI only when the chat’s provider has no voice input. Requires an API key.",
+    "Sende Aufnahmen nur dann an AssemblyAI, wenn der Anbieter keine Spracheingabe unterstützt. Dafür brauchst du einen API-Schlüssel.",
+    "Envoyer les enregistrements à AssemblyAI uniquement si le fournisseur ne prend pas en charge la saisie vocale. Une clé API est requise.",
+  ],
+  "voice.assemblyAi": [
+    "Allow this environment to stream recordings to AssemblyAI for live transcription.",
+    "Erlaube dieser Umgebung, Aufnahmen zur Live-Transkription an AssemblyAI zu senden.",
+    "Autoriser cet environnement à envoyer les enregistrements à AssemblyAI pour les transcrire en direct.",
   ],
   "voice.transcriptPortability": [
     "Copy the complete Markdown transcript of one chat.",
@@ -1238,9 +1263,9 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Permet à l’agent de déléguer des tâches ciblées à des sous-agents parallèles et d’afficher leur progression.",
   ],
   "agent.nativeSubagentDisplay": [
-    "Use the native Agents panel and chat summaries. Turn this off to see agents and their history beside the chat.",
-    "Zeigt das native Agents-Panel und Zusammenfassungen im Chat. Schalte die Option aus, um die Agenten und ihren Verlauf neben dem Chat zu sehen.",
-    "Affiche le panneau Agents natif et les résumés dans la discussion. Désactivez cette option pour afficher les agents et leur historique à côté de la discussion.",
+    "Show active and previous subagents in a floating list at the top left of the chat or in thread details at the top right.",
+    "Zeige aktive und frühere Subagenten oben links in einer schwebenden Liste oder oben rechts in den Chatdetails.",
+    "Affichez les sous-agents actifs et précédents dans une liste flottante en haut à gauche ou dans les détails de la discussion en haut à droite.",
   ],
   "agent.reasoningVisibility": [
     "Hide thinking traces, show them in chat or at the top of the response, or follow live thoughts in the Working dialog.",

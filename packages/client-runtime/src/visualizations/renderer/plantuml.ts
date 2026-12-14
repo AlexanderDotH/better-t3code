@@ -16,7 +16,8 @@ export async function renderDiagram(request: VisualizationRenderRequest): Promis
     return true;
   };
   const appearance = resolveVisualizationDiagramAppearance(request.theme, request.appearance);
-  // Set the canvas after root styles, which also supply the default node background.
+  // Set the canvas after root styles, which also supply the default node background. It stays clear
+  // so that the card behind the diagram shows, also as macOS glass.
   const defaults = `<style>
 root {
 BackgroundColor ${appearance.surface}
@@ -30,7 +31,7 @@ arrow {
 LineColor ${appearance.mutedForeground}
 }
 </style>
-skinparam backgroundColor ${appearance.background}
+skinparam backgroundColor transparent
 `;
   const source = request.source.replace(/(^\s*@start\w+[^\n]*\n)/, (header) => header + defaults);
   const svg = await new Promise<string>((resolve, reject) => {

@@ -66,6 +66,8 @@ import {
 } from "./ProjectSettingsPanel.logic";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
+import { ProjectSpeechSettings } from "./ProjectSpeechSettings";
+import { useSearchableSetting } from "./settingsSearch";
 import { ProjectMemorySettingsController } from "./ProjectMemorySettingsController";
 import { ProjectCheckpointControls } from "./ProjectCheckpointControls";
 import {
@@ -281,6 +283,7 @@ function ProjectDetail({
   hasOtherMembers: boolean;
 }) {
   const gt = useGT();
+  const setting = useSearchableSetting();
   const navigate = useNavigate({ from: "/settings" });
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
@@ -780,6 +783,20 @@ function ProjectDetail({
               }
             />
           </SettingsGroup>
+          <SettingsSection
+            {...setting("project-speech-context")}
+            description={gt`Index project names and technical terms to help AssemblyAI recognize them during dictation.`}
+          >
+            {group.memberProjects.map((member) => (
+              <ProjectSpeechSettings
+                key={member.physicalProjectKey}
+                project={member}
+                connected={
+                  environmentById.get(member.environmentId)?.connection.phase === "connected"
+                }
+              />
+            ))}
+          </SettingsSection>
           {group.memberProjects.map((member) => (
             <ProjectMemorySettingsController
               key={member.physicalProjectKey}

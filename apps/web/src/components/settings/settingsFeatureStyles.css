@@ -2,15 +2,6 @@
   font-size: 9px;
 }
 
-@utility voice-input-project-title {
-  font-size: 13px;
-  letter-spacing: -0.01em;
-}
-
-@utility voice-input-environment-title {
-  letter-spacing: 0.08em;
-}
-
 @utility provider-auth-device-code {
   letter-spacing: 0.16em;
 }

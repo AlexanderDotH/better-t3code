@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { flushSync } from "react-dom";
 
 import { isLargeMotionActive } from "./largeMotion";
@@ -43,7 +44,7 @@ export function revealThemeChange(apply: () => void, origin: ThemeRevealOrigin |
       root.animate(
         { clipPath: [`circle(0px ${at})`, `circle(${radius}px ${at})`] },
         {
-          duration: DURATION_MS,
+          duration: animationDuration("large", DURATION_MS),
           easing: "cubic-bezier(0.4, 0, 0.2, 1)",
           pseudoElement: "::view-transition-new(root)",
         },

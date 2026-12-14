@@ -8,7 +8,7 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { ProviderTextGeneration } from "./textGeneration.ts";
+import type { AgentAppGenerationInput, ProviderTextGeneration } from "./textGeneration.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -42,6 +42,10 @@ export interface Request<S extends Schema.Top> {
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  /** App jobs only; see AgentAppGenerationInput. */
+  readonly agentApp?:
+    | Pick<AgentAppGenerationInput, "imagePaths" | "webSearch" | "exactModel">
+    | undefined;
   /** Bounds the model's answer; a runner that times it itself excludes its provider's startup. */
   readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
@@ -78,6 +82,11 @@ export const agentAppRunner =
         input.prompt,
       outputSchema: Schema.Struct({ text: Schema.String }),
       investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.cwd },
+      agentApp: {
+        imagePaths: input.imagePaths,
+        webSearch: input.webSearch,
+        exactModel: input.exactModel,
+      },
     }).pipe(Effect.map((result) => result.text));
 
 export const withoutInvestigation =

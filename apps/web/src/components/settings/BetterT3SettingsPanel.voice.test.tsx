@@ -23,21 +23,6 @@ const fixture = vi.hoisted(() => ({
     { environmentId: "local", label: "Local" },
     { environmentId: "remote", label: "Remote" },
   ],
-
-  projects: [
-    {
-      environmentId: "local",
-      id: "local-project",
-      title: "Local project",
-      workspaceRoot: "/local",
-    },
-    {
-      environmentId: "remote",
-      id: "remote-project",
-      title: "Remote project",
-      workspaceRoot: "/remote",
-    },
-  ],
 }));
 vi.mock("gt-react", async (original) => {
   const actual = await original<typeof import("gt-react")>();
@@ -63,10 +48,6 @@ vi.mock("../../state/environments", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/environments")>()),
   useEnvironments: () => ({ environments: fixture.environments }),
 }));
-vi.mock("../../state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/entities")>()),
-  useProjects: () => fixture.projects,
-}));
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: () => fixture.saveSettings,
 }));
@@ -75,13 +56,13 @@ vi.mock("../../state/server", async (importOriginal) => {
   return {
     serverEnvironment: {
       ...actual.serverEnvironment,
-      projectSpeechProfilesQuery: fixture.profilesQuery,
+      projectSpeechProfileQuery: fixture.profilesQuery,
     },
   };
 });
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: () => ({
-    data: { profiles: [] },
+    data: null,
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -117,7 +98,7 @@ import { VoiceInputSettings } from "./VoiceInputSettings";
 
 const translate = createInterfaceTranslator({ language: "en", locale: "en-US" }).message;
 
-it("shows each voice setting once and keeps credentials, models, and projects in the selected environment", async () => {
+it("keeps voice credentials and models in the selected environment without loading project profiles", async () => {
   installMemoryStorage();
   window.localStorage.clear();
   fixture.updateSettings.mockClear();
@@ -177,6 +158,8 @@ it("shows each voice setting once and keeps credentials, models, and projects in
       ),
     ).toHaveLength(1);
     for (const featureId of [
+      "voice.chatProvider",
+      "voice.assemblyAiFallback",
       "voice.assemblyAi",
       "voice.outputLanguage",
       "voice.credentials",
@@ -192,12 +175,6 @@ it("shows each voice setting once and keeps credentials, models, and projects in
     const keyInput = () =>
       renderer!.root.findAllByType("input").find((node) => node.props.type === "password")!;
     expect(keyInput().props.value).toBe("remote-key");
-    expect(JSON.stringify(renderer!.toJSON())).toContain("Remote project");
-    expect(JSON.stringify(renderer!.toJSON())).not.toContain("Local project");
-    expect(fixture.profilesQuery).toHaveBeenCalled();
-    expect(
-      fixture.profilesQuery.mock.calls.every(([request]) => request.environmentId === "remote"),
-    ).toBe(true);
 
     await act(async () => {
       await keyInput().props.onChange({ target: { value: "updated-remote-key" } });
@@ -252,9 +229,6 @@ it("shows each voice setting once and keeps credentials, models, and projects in
     });
     expect(JSON.stringify(renderer!.toJSON())).toContain("saved-remote-model");
     expect(JSON.stringify(renderer!.toJSON())).toContain("Unavailable");
-    expect(
-      fixture.profilesQuery.mock.calls.every(([request]) => request.environmentId === "remote"),
-    ).toBe(true);
     await act(async () => {
       await keyInput().props.onChange({ target: { value: "unsaved-remote-draft" } });
     });
@@ -263,15 +237,11 @@ it("shows each voice setting once and keeps credentials, models, and projects in
     });
     expect(keyInput().props.value).toBe("local-key");
     expect(JSON.stringify(renderer!.toJSON())).not.toContain("saved-remote-model");
-    expect(JSON.stringify(renderer!.toJSON())).toContain("Local project");
-    expect(JSON.stringify(renderer!.toJSON())).not.toContain("Remote project");
-    expect(fixture.profilesQuery).toHaveBeenLastCalledWith({ environmentId: "local", input: {} });
 
-    const requestsBeforeDisabled = fixture.profilesQuery.mock.calls.length;
     await act(async () => {
       await renderer!.update(content("local", true));
     });
-    expect(fixture.profilesQuery).toHaveBeenCalledTimes(requestsBeforeDisabled);
+    expect(fixture.profilesQuery).not.toHaveBeenCalled();
     expect(keyInput().props.disabled).toBe(true);
     expect(
       renderer!.root.findByProps({ "aria-label": "Voice translation model" }).props.disabled,

@@ -1,3 +1,4 @@
+import { animationSpeed } from "~/animationSpeed";
 import { observeResize } from "~/lib/observeResize";
 import { isMicroMotionActive } from "~/microMotion";
 
@@ -157,19 +158,22 @@ function startSwap(element: HTMLElement, host: Host, pane: HTMLElement, kind: Co
   Object.assign(pane.style, { position: "absolute", insetInline: "0", bottom: "0" });
 
   const fadeFrom = snapshot.handoff?.kind === kind ? snapshot.handoff.opacity : 0;
+  const speed = animationSpeed("micro");
+  const duration = DURATION_MS / speed;
+  const delay = FADE_IN_DELAY_MS / speed;
   const resize = element.animate(
     { height: [`${String(snapshot.height)}px`, `${String(to)}px`] },
-    { duration: DURATION_MS, easing: EASING, fill: "forwards" },
+    { duration, easing: EASING, fill: "forwards" },
   );
   const fadeOut = snapshot.ghost.animate(
     { opacity: [snapshot.opacity, 0] },
-    { duration: FADE_OUT_MS, easing: "ease-out", fill: "forwards" },
+    { duration: FADE_OUT_MS / speed, easing: "ease-out", fill: "forwards" },
   );
   const fadeIn = pane.animate(
     { opacity: [fadeFrom, 1] },
     {
-      duration: DURATION_MS - FADE_IN_DELAY_MS,
-      delay: FADE_IN_DELAY_MS,
+      duration: duration - delay,
+      delay,
       easing: "ease-out",
       fill: "backwards",
     },
@@ -199,7 +203,7 @@ function startSwap(element: HTMLElement, host: Host, pane: HTMLElement, kind: Co
   host.swap = swap;
   const armTimeout = () => {
     window.clearTimeout(timeout);
-    const remaining = DURATION_MS - Number(resize.currentTime ?? 0);
+    const remaining = duration - Number(resize.currentTime ?? 0);
     timeout = window.setTimeout(swap.finish, Math.max(0, remaining) + CLEANUP_BUFFER_MS);
   };
   armTimeout();

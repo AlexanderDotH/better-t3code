@@ -152,6 +152,70 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         }),
     ),
   );
+  it.effect("gives an app job no tools without web search", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { text: "answer" } }),
+        expectedTools: "",
+        argsMustNotContain: "WebSearch",
+      },
+      (generation) =>
+        Effect.gen(function* () {
+          const input = {
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Describe",
+            modelSelection: reviewGuideInput.modelSelection,
+            webSearch: false,
+          };
+          expect(yield* generation.runAgentApp(input)).toBe("answer");
+        }),
+    ),
+  );
+  it.effect.each([
+    { failure: "pictures it cannot read", status: undefined, reason: "images-unsupported" },
+    { failure: "a used up plan", status: 429, reason: "rate-limited" },
+    { failure: "an unknown model", status: 404, reason: "model-unavailable" },
+    { failure: "a missing sign-in", status: 401, reason: "entitlement" },
+  ])("sends an app job's pictures and says when it stopped at $failure", ({ reason, status }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-app-pictures-" });
+      const picture = path.join(root, "picture.png");
+      yield* fs.writeFileString(picture, "picture");
+      const refused = yield* withFakeClaudeEnv(
+        status === undefined
+          ? {
+              // A second run without the pictures would get this answer.
+              output: JSON.stringify({ structured_output: { text: "answer" } }),
+              imageRejection: "This model does not support image input.",
+            }
+          : {
+              output: JSON.stringify({
+                type: "result",
+                is_error: true,
+                api_error_status: status,
+                result: "Refused",
+              }),
+              exitCode: 1,
+              stdinMustContain: '"type":"image"',
+            },
+        (generation) =>
+          generation
+            .runAgentApp({
+              cwd: process.cwd(),
+              projectId: ProjectId.make("app-project"),
+              prompt: "Describe",
+              modelSelection: reviewGuideInput.modelSelection,
+              webSearch: false,
+              imagePaths: [picture],
+            })
+            .pipe(Effect.flip),
+      );
+      expect(refused.reason).toBe(reason);
+    }),
+  );
   it.effect("gives a review guide the user's settings without their pre-approved tools", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

@@ -167,10 +167,10 @@ describe("adaptive streaming timing", () => {
 
   it("uses the fast-output budget at 180 graphemes per second", () => {
     expect(calculateStreamingTextMotionTiming(180, 4)).toEqual({
-      durationMs: 150,
-      staggerWindowMs: 12,
-      staggerStepMs: 4,
-      revealDeadlineMs: 162,
+      durationMs: 180,
+      staggerWindowMs: 24,
+      staggerStepMs: 8,
+      revealDeadlineMs: 204,
     });
   });
 
@@ -178,10 +178,10 @@ describe("adaptive streaming timing", () => {
     const timing = calculateStreamingTextMotionTiming(100, 2);
 
     expect(timing).toEqual({
-      durationMs: 255,
-      staggerWindowMs: 14,
-      staggerStepMs: 14,
-      revealDeadlineMs: 269,
+      durationMs: 270,
+      staggerWindowMs: 16,
+      staggerStepMs: 16,
+      revealDeadlineMs: 286,
     });
     expect(timing.revealDeadlineMs).toBeLessThanOrEqual(MAX_STREAMING_TEXT_MOTION_REVEAL_MS);
   });
@@ -220,12 +220,12 @@ describe("adaptive streaming timing", () => {
       previousRate: burst.smoothedRate,
     });
     expect(burst.frame!.durationMs).toBeLessThan(sparse.frame!.durationMs);
-    expect(burst.frame!.revealDeadlineMs).toBeLessThan(sparse.frame!.revealDeadlineMs);
+    expect(burst.frame!.staggerWindowMs).toBeGreaterThan(sparse.frame!.staggerWindowMs);
     expect(sparseAgain.frame!.durationMs).toBeGreaterThan(burst.frame!.durationMs);
     expect(sparseAgain.frame!.durationMs).toBe(sparse.frame!.durationMs);
   });
 
-  it("tracks arrival cadence and clears a buffered paragraph quickly after a pause", () => {
+  it("keeps buffered paragraphs visibly staggered within the same reveal budget", () => {
     const append = detectStreamingTextAppend("", "hello")!;
     const slow = createStreamingTextMotionFrame({
       append,
@@ -247,7 +247,7 @@ describe("adaptive streaming timing", () => {
     });
     expect(fast.frame!.durationMs).toBeLessThan(slow.frame!.durationMs);
     expect(buffered.frame!.revealDeadlineMs).toBeLessThan(slow.frame!.revealDeadlineMs);
-    expect(buffered.frame!.revealDeadlineMs).toBeLessThan(250);
+    expect(buffered.frame!.staggerWindowMs).toBe(270);
     for (const rate of [0, 20, 50, 100, 180, 5_000]) {
       for (const count of [1, 4, 16, 64, 512]) {
         expect(
@@ -531,7 +531,15 @@ describe("streaming motion commit lifecycle", () => {
       nowMs: 101,
       text: "First final",
     });
-    expect(finalAppend.frames.at(-1)).toMatchObject({ sourceStart: 5, sourceEnd: 11 });
+    const first = finalAppend.frames[0]!;
+    const last = finalAppend.frames.at(-1)!;
+    expect(last).toMatchObject({ sourceStart: 5, sourceEnd: 11 });
+    expect(getStreamingTextMotionDelayMs(last, 0, 101)).toBeGreaterThanOrEqual(
+      getStreamingTextMotionDelayMs(first, first.graphemeCount - 1, 101),
+    );
+    expect(last.startedAtMs + last.revealDeadlineMs - 101).toBeLessThanOrEqual(
+      MAX_STREAMING_TEXT_MOTION_REVEAL_MS,
+    );
     expect(
       advanceStreamingTextMotionCommit(finalAppend, {
         ...input,
@@ -697,6 +705,33 @@ describe("streaming motion commit lifecycle", () => {
     expect(afterFinalDeadline.frames).toHaveLength(0);
   });
 
+  it("bounds queued reveals when switching from half to double speed mid-stream", () => {
+    const input = {
+      animateInitialStreamChunk: true,
+      isStreaming: true,
+      isVisible: true,
+      streamId: "message-1",
+      text: "a".repeat(80),
+      nowMs: 100,
+    };
+    const slow = advanceStreamingTextMotionCommit(null, { ...input, speed: 0.5 });
+    const slowFrame = slow.frames[0]!;
+    expect(slowFrame.staggerWindowMs).toBeGreaterThan(MAX_STREAMING_TEXT_MOTION_REVEAL_MS);
+    const nowMs = input.nowMs + 10;
+    const fast = advanceStreamingTextMotionCommit(slow, {
+      ...input,
+      speed: 2,
+      text: input.text + "next",
+      nowMs,
+    });
+    const next = fast.frames[1]!;
+    expect(next.durationMs).toBeGreaterThan(0);
+    expect(next.startedAtMs + next.revealDeadlineMs - nowMs).toBeLessThanOrEqual(
+      MAX_STREAMING_TEXT_MOTION_REVEAL_MS / 2,
+    );
+    expect(fast.frames[0]).toBe(slowFrame);
+  });
+
   it("supersedes unfinished motion when a later delta completes its grapheme", () => {
     const hydrated = advanceStreamingTextMotionCommit(null, {
       animateInitialStreamChunk: false,
@@ -799,7 +834,7 @@ describe("streaming motion commit lifecycle", () => {
     });
   });
 
-  it("keeps one-grapheme initial batches slow while larger batches finish faster", () => {
+  it("shortens each fade while staggering larger initial batches", () => {
     const oneGrapheme = advanceStreamingTextMotionCommit(null, {
       animateInitialStreamChunk: true,
       isStreaming: true,
@@ -819,8 +854,9 @@ describe("streaming motion commit lifecycle", () => {
 
     expect(oneGrapheme.frames[0]?.durationMs).toBe(360);
     expect(manyGraphemes.frames[0]?.durationMs).toBeLessThan(360);
-    expect(manyGraphemes.frames[0]?.revealDeadlineMs).toBeLessThan(
-      oneGrapheme.frames[0]!.revealDeadlineMs,
+    expect(manyGraphemes.frames[0]?.staggerWindowMs).toBeGreaterThan(0);
+    expect(manyGraphemes.frames[0]?.revealDeadlineMs).toBeLessThanOrEqual(
+      MAX_STREAMING_TEXT_MOTION_REVEAL_MS,
     );
   });
 

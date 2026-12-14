@@ -502,6 +502,7 @@ export function ComposerDictationPrimaryAction({
   readonly disabled?: boolean;
   readonly onStart: () => void;
   readonly onConfirm: () => void;
+  readonly secondary?: boolean;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
@@ -519,7 +520,7 @@ export function ComposerDictationPrimaryAction({
         icon="checkmark"
         loading={!props.presentation.confirmationEnabled}
         onPress={props.onConfirm}
-        variant="primary"
+        variant={props.secondary ? "secondary" : "primary"}
       />
     );
   }

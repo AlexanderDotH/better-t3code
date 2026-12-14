@@ -91,20 +91,15 @@ function assertSvg(svg: string) {
 function assertAppearance(svg: string) {
   const document = assertSvg(sanitizeVisualizationSvg(svg));
   const output = document.documentElement.outerHTML.toLowerCase();
-  expect(output).toContain(appearance.background);
   expect(output).toContain(appearance.foreground);
   expect(output).toContain(appearance.fontFamily.toLowerCase());
   expect(output).toMatch(/font-size\s*[:=]\s*["']?14(?:\.0+)?(?:px)?\b/);
-  if (document.documentElement.id.startsWith("t3-diagram-")) {
-    expect(document.documentElement.style.backgroundColor).toBe("");
-  } else if (document.documentElement.style.backgroundColor) {
-    expect(document.documentElement.style.backgroundColor).toBe("rgb(16, 28, 44)");
-  } else {
-    const canvasColors = [
-      ...document.querySelectorAll("svg > rect, rect.background, .graph > polygon"),
-    ].map((element) => element.getAttribute("fill")?.toLowerCase());
-    expect(canvasColors).toContain(appearance.background);
-  }
+  // The card behind the diagram stays visible. Only an export gets a canvas.
+  expect(document.documentElement.style.backgroundColor).toBe("");
+  const canvasColors = [
+    ...document.querySelectorAll("svg > rect, rect.background, .graph > polygon"),
+  ].map((element) => element.getAttribute("fill")?.toLowerCase());
+  expect(canvasColors).not.toContain(appearance.background);
   return document;
 }
 

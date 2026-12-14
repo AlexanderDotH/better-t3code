@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { isLargeMotionActive } from "~/largeMotion";
 import { createFlightGhost, flyGhost } from "./ghostFlight";
 
@@ -29,7 +30,7 @@ export function flyToRightPanelTab(source: HTMLElement): void {
     flyGhost({
       ghost,
       from: { x: from.left, y: from.top },
-      durationMs: FLIGHT_DURATION_MS,
+      durationMs: animationDuration("large", FLIGHT_DURATION_MS),
       fadeFrom: FADE_FROM,
       getTarget: () => {
         if (!tab.isConnected) return null;

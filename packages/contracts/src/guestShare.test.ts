@@ -1,7 +1,19 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { GuestRedeemRequest } from "./guestShare.ts";
+import { ThreadId } from "./baseSchemas.ts";
+import { GuestRedeemRequest, GuestShareCreateInput } from "./guestShare.ts";
+
+const encode = Schema.encodeSync(GuestShareCreateInput);
+const decode = Schema.decodeUnknownSync(GuestShareCreateInput);
+const decodeLegacy = Schema.decodeUnknownSync(Schema.Struct({ threadId: ThreadId }));
+
+it("supports legacy guest links without letting older hosts issue read-only links as writable", () => {
+  const threadId = ThreadId.make("compatibility");
+  expect(() => decodeLegacy(encode({ readOnlyThreadId: threadId }))).toThrow();
+  expect(decode({ threadId })).toEqual({ threadId });
+  expect(decodeLegacy(encode({ threadId }))).toEqual({ threadId });
+});
 
 const isRedeem = Schema.is(GuestRedeemRequest);
 

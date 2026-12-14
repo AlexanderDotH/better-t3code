@@ -1,9 +1,11 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AGENT_UI_RECORDS_VERSION, agentAppInitialState } from "@t3tools/shared/agentUiTools";
 import type { AgentAppId, AgentAppManifest, EnvironmentId } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import * as Option from "effect/Option";
 import { useGT } from "gt-react-native";
 import { lazy, Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Platform, View } from "react-native";
@@ -18,10 +20,16 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { agentAppsAtom, agentAppsEnvironment, agentAppsListedAtom } from "../../state/agentApps";
 import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
 import { agentUiStateStore } from "../agent-ui/agentUiLogic";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { agentAppErrorFix, agentAppErrorText, createAgentAppTools } from "./agentApps.logic";
-import { pickAndUploadAgentAppFile } from "./agentAppUpload";
+import {
+  agentAppErrorFix,
+  agentAppErrorText,
+  createAgentAppArchive,
+  createAgentAppTools,
+} from "./agentApps.logic";
+import { downloadAgentAppFile, pickAndUploadAgentAppFile } from "./agentAppUpload";
 
 // Loads OpenUI and its zod schemas only when an app opens.
 const AgentUiView = lazy(() =>
@@ -86,6 +94,20 @@ export function useAgentApp(environmentId: EnvironmentId, appId: AgentAppId) {
   };
 }
 
+/** Tells the files of a document that the screen around it has scrolled. */
+function createScrollSource() {
+  const listeners = new Set<() => void>();
+  return {
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    notify: () => {
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
 interface ToolError {
   readonly text: string;
   readonly fix: ReturnType<typeof agentAppErrorFix>;
@@ -100,6 +122,8 @@ export function AgentAppRouteScreen(props: Props) {
     useNavigation<NativeStackNavigationProp<{ SettingsAgentAppManage: AgentAppRouteParams }>>();
   const app = useAgentApp(environmentId, appId);
   const [toolError, setToolError] = useState<ToolError | null>(null);
+  const [archiveError, setArchiveError] = useState<ToolError | null>(null);
+  const [scroll] = useState(createScrollSource);
   const [generation, setGeneration] = useState(0);
   const stateKey = `app:${environmentId}:${appId}`;
   const title =
@@ -113,7 +137,7 @@ export function AgentAppRouteScreen(props: Props) {
   const jobs = app.summary?.jobs ?? [];
   const running = jobs.filter((job) => job.status === "running").length;
 
-  const [tools] = useState(() => {
+  const [{ tools, archive }] = useState(() => {
     const fail = (error: unknown): never => {
       const text = agentAppErrorText(error);
       setToolError({ text, fix: agentAppErrorFix(error) });
@@ -122,22 +146,63 @@ export function AgentAppRouteScreen(props: Props) {
     const version = () =>
       registry.get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
         .agentAppsVersion ?? 0;
-    return createAgentAppTools({
+    const ask = async <W, A, E>(
+      command: Parameters<typeof runAtomCommand<W, A, E>>[1],
+      input: W,
+    ): Promise<A> => {
+      const result = await runAtomCommand(registry, command, input, { reportFailure: false });
+      if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      return result.value;
+    };
+    const archive = createAgentAppArchive({
+      appId,
+      environmentId,
+      commands: agentAppsEnvironment,
+      version,
+      ask,
+      fail,
+      onFailure: (error) =>
+        setArchiveError((shown) => {
+          if (error === null) return null;
+          const text = agentAppErrorText(error);
+          return shown?.text === text ? shown : { text, fix: agentAppErrorFix(error) };
+        }),
+      resolveUrl: (relativeUrl) => {
+        const connection = registry.get(
+          environmentSession.preparedConnectionValueAtom(environmentId),
+        );
+        return Option.isNone(connection)
+          ? null
+          : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
+      },
+    });
+    const tools = createAgentAppTools({
       appId,
       environmentId,
       commands: agentAppsEnvironment,
       supportsJobs: () => version() >= 3,
       supportsRecords: () => version() >= AGENT_UI_RECORDS_VERSION,
       fail,
-      call: async (command, input) => {
-        const result = await runAtomCommand(registry, command, input, { reportFailure: false });
-        return result._tag === "Failure" ? fail(squashAtomCommandFailure(result)) : result.value;
-      },
+      call: (command, input) => ask(command, input).catch(fail),
     });
+    return {
+      archive,
+      tools: {
+        ...tools,
+        archive: archive.tools.archive,
+        archive_do: (args: Record<string, unknown>) => {
+          setToolError(null);
+          return archive.tools.archive_do(args);
+        },
+      },
+    };
   });
+  const shownError = toolError ?? archiveError;
 
   const reload = () => {
+    archive.refresh();
     setToolError(null);
+    setArchiveError(null);
     setGeneration(generation + 1);
   };
   const managed = useRef(false);
@@ -150,9 +215,11 @@ export function AgentAppRouteScreen(props: Props) {
     useCallback(() => {
       if (!managed.current) return;
       managed.current = false;
+      archive.refresh();
       setToolError(null);
+      setArchiveError(null);
       setGeneration((value) => value + 1);
-    }, []),
+    }, [archive]),
   );
 
   const notice = !app.connected
@@ -170,6 +237,9 @@ export function AgentAppRouteScreen(props: Props) {
         contentContainerClassName="gap-4"
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+        scrollEventThrottle={200}
+        onScroll={scroll.notify}
+        onMomentumScrollEnd={scroll.notify}
       >
         {notice ? (
           <Text className="py-10 text-center text-sm text-foreground-muted">{notice}</Text>
@@ -276,16 +346,18 @@ export function AgentAppRouteScreen(props: Props) {
                 ) : null}
               </View>
             ))}
-            {toolError ? (
+            {shownError ? (
               <View className="gap-2">
-                <ErrorBanner message={toolError.text} />
-                {toolError.fix ? (
+                <ErrorBanner message={shownError.text} />
+                {shownError.fix ? (
                   <View className="self-start">
                     <Button
                       label={
-                        toolError.fix === "credentials"
+                        shownError.fix === "credentials"
                           ? gt`Add credentials`
-                          : gt({ context: "verb, opens an app's settings" })`Manage`
+                          : shownError.fix === "permissions"
+                            ? gt`Open permissions`
+                            : gt({ context: "verb, opens an app's settings" })`Manage`
                       }
                       tone="secondary"
                       size="compact"
@@ -309,16 +381,27 @@ export function AgentAppRouteScreen(props: Props) {
                   )}
                   onStateUpdate={(state) => agentUiStateStore.write(stateKey, state)}
                   tools={tools}
-                  uploader={async (options) => {
-                    const name = await pickAndUploadAgentAppFile(
+                  media={archive.media}
+                  scroll={scroll.subscribe}
+                  onPress={archive.refresh}
+                  inertMarkdown={app.manifest.permissions.includes("archive")}
+                  uploader={(options) =>
+                    pickAndUploadAgentAppFile(registry, environmentId, appId, options)
+                  }
+                  downloader={(name) =>
+                    downloadAgentAppFile(
                       registry,
                       environmentId,
                       appId,
-                      options,
-                    );
-                    if (name !== null) reload();
-                    return name;
-                  }}
+                      {
+                        name,
+                        mimeType: /\.zip$/i.test(name)
+                          ? "application/zip"
+                          : "application/octet-stream",
+                      },
+                      new AbortController().signal,
+                    )
+                  }
                   continueDisabledReason={gt`Buttons that talk to the agent work in apps on web and desktop.`}
                 />
               </Suspense>

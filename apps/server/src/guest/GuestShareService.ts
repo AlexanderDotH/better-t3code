@@ -103,6 +103,7 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
       "inactive",
       "used",
       "busy",
+      "read_only",
       "stale_page",
       "unavailable",
       "rejected",
@@ -120,15 +121,17 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
 }
 
 const guestFailureReason = (cause: unknown): GuestShareAccessError["reason"] =>
-  cause === GUEST_FAILURE.inactive
-    ? "inactive"
-    : cause === GUEST_FAILURE.used
-      ? "used"
-      : cause === GUEST_FAILURE.busy
-        ? "busy"
-        : cause === GUEST_FAILURE.filesBusy
-          ? "files_busy"
-          : "rejected";
+  cause === GUEST_FAILURE.read_only
+    ? "read_only"
+    : cause === GUEST_FAILURE.inactive
+      ? "inactive"
+      : cause === GUEST_FAILURE.used
+        ? "used"
+        : cause === GUEST_FAILURE.busy
+          ? "busy"
+          : cause === GUEST_FAILURE.filesBusy
+            ? "files_busy"
+            : "rejected";
 
 const SessionClaims = Schema.Struct({
   kind: Schema.Literal("session"),
@@ -153,8 +156,11 @@ export class GuestShareService extends Context.Service<
       { readonly token: string; readonly shareId: GuestShareId },
       GuestShareAccessError
     >;
-    /** Succeeds while the session can still open its share. */
-    readonly check: (session: string) => Effect.Effect<void, GuestShareAccessError>;
+    /** Check submission rights before reading an upload body. */
+    readonly check: (
+      session: string,
+      action?: "submit",
+    ) => Effect.Effect<void, GuestShareAccessError>;
     /** Stores the guest's files as the thread's attachments and records the message with them. */
     readonly submit: (
       session: string,
@@ -354,6 +360,8 @@ const make = Effect.gen(function* () {
   });
 
   const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
+    const readOnly = "readOnlyThreadId" in input;
+    const threadId = readOnly ? input.readOnlyThreadId : input.threadId;
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
     }
@@ -368,14 +376,15 @@ const make = Effect.gen(function* () {
       .dispatch({
         type: "thread.guest-share.open",
         commandId: yield* commandId("open"),
-        threadId: input.threadId,
+        threadId,
+        ...(readOnly ? { readOnly: true } : {}),
         shareId,
         host,
         expiresAt,
       })
       .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
     const { thread } = yield* orchestrator
-      .getThreadRecords(input.threadId, [])
+      .getThreadRecords(threadId, [])
       .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* new GuestShareCreateError({ reason: "changed" });
@@ -399,8 +408,20 @@ const make = Effect.gen(function* () {
     return { token, shareId: share.id };
   });
 
-  const check = Effect.fn("GuestShareService.check")(function* (session: string) {
-    yield* authorize(session, "session");
+  const authorizeSubmission = Effect.fn("GuestShareService.authorizeSubmission")(function* (
+    session: string,
+  ) {
+    const access = yield* authorize(session, "session");
+    if (access.share.readOnly) return yield* new GuestShareAccessError({ reason: "read_only" });
+    return access;
+  });
+
+  const check = Effect.fn("GuestShareService.check")(function* (
+    session: string,
+    action?: "submit",
+  ) {
+    if (action === "submit") yield* authorizeSubmission(session);
+    else yield* authorize(session, "session");
   });
 
   const uploadFailed = new GuestShareAccessError({ reason: "rejected" });
@@ -474,7 +495,7 @@ const make = Effect.gen(function* () {
     request: GuestSubmitRequest,
     uploads: ReadonlyArray<GuestUpload>,
   ) {
-    const { thread, share } = yield* authorize(session, "session");
+    const { thread, share } = yield* authorizeSubmission(session);
     if (request.shareId !== share.id) {
       return yield* new GuestShareAccessError({ reason: "stale_page" });
     }

@@ -1,8 +1,41 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { fetchAgentSummary, isFetchAgent, subagentDetailPreview } from "./subagentDisplay.js";
+import {
+  fetchAgentSummary,
+  isFetchAgent,
+  subagentDetailPreview,
+  subagentReportParts,
+} from "./subagentDisplay.js";
 
 describe("subagentDetailPreview", () => {
+  it("keeps report structure and emphasis without exposing link or image targets", () => {
+    const result = [
+      "### Aufnahmeliste für `apps/mobile`",
+      "",
+      "**Ohne Testverbindung**",
+      "",
+      "- [Einstellungen](https://example.test/a_(b)) öffnen",
+      "- ![Vorschau](https://example.test/preview.png)",
+    ].join("\n");
+    const parts = subagentReportParts(result);
+    expect(parts).toContainEqual({ text: "Aufnahmeliste für ", strong: true });
+    expect(parts).toContainEqual({ text: "apps/mobile", strong: true, code: true });
+    expect(parts).toContainEqual({ text: "Ohne Testverbindung", strong: true });
+    expect(subagentDetailPreview({ status: "completed", result })).toBe(
+      "Aufnahmeliste für apps/mobile · Ohne Testverbindung · Einstellungen öffnen · Vorschau",
+    );
+  });
+
+  it("preserves literal Markdown in code, globs and identifiers", () => {
+    expect(
+      subagentDetailPreview({
+        status: "running",
+        progress: "Checking `**raw**` in src/**/foo_bar.ts",
+      }),
+    ).toBe("Checking **raw** in src/**/foo_bar.ts");
+    expect(subagentReportParts("Child task ended with status failed")).toEqual([]);
+  });
+
   it("prefers progress for live work and results for settled work", () => {
     const details = { progress: "Reading files", result: "Found two\n  problems" };
     expect(subagentDetailPreview({ ...details, status: "running" })).toBe("Reading files");

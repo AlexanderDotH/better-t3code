@@ -38,6 +38,12 @@ Turn on **Settings → Appearance → Render math** (per device) to render LaTeX
 
 ## Motion
 
+On web and desktop, open **Settings → Better T3 → Appearance → Animations** to adjust each animation from **0.5×** to **2×**. Release a slider to preview its speed. The reset button restores **1×** for that animation.
+
+To speed up sending messages in an ongoing conversation, adjust **Sending in an existing chat** under **Large transitions**. The first message in a new chat shares its speed with other large transitions, such as opening images.
+
+On mobile, open **Settings → Better T3 → Appearance** to change the speed of message animations in the Better T3 chat layout. The speed is saved on that device.
+
 Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
 
 ## Custom themes

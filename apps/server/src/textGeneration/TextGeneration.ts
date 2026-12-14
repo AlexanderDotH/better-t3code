@@ -160,9 +160,12 @@ export const make = Effect.gen(function* () {
         limited ||
         !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId))
     ) {
+      const resetsAt = Date.parse(limited?.resetsAt ?? "");
       return yield* new TextGenerationError({
         operation,
         detail: "The project model is unavailable for app jobs.",
+        reason: limited ? "rate-limited" : "entitlement",
+        ...(Number.isFinite(resetsAt) ? { retryAt: resetsAt } : {}),
       });
     }
     if (unusable || limited) {
@@ -211,7 +214,13 @@ export const make = Effect.gen(function* () {
         snapshots.find((provider) => provider.instanceId === selection.instanceId)?.usageLimits,
         now,
       );
-      if (detail !== null) return yield* new TextGenerationError({ operation, detail });
+      if (detail !== null) {
+        return yield* new TextGenerationError({
+          operation,
+          detail,
+          ...(operation === "runAgentApp" ? { reason: "rate-limited" as const } : {}),
+        });
+      }
     }
     return yield* installationGate.execute(
       selection.instanceId,

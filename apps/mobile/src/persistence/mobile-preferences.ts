@@ -1,5 +1,5 @@
 import { resolveInterfaceLocaleSyncRecord } from "@t3tools/client-runtime/interface-language-sync";
-import { ReadAloudSettings } from "@t3tools/contracts";
+import { AnimationSpeed, ReadAloudSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -74,6 +74,7 @@ const decodeChatVisualModeSyncRecord = Schema.decodeUnknownOption(ChatVisualMode
 const decodeChatVisualModeSyncRecordV2 = Schema.decodeUnknownOption(ChatVisualModeSyncRecordV2);
 const decodeInterfaceLanguageSyncRecord = Schema.decodeUnknownOption(InterfaceLanguageSyncRecord);
 const decodeInterfaceLocaleSyncRecordV1 = Schema.decodeUnknownOption(InterfaceLocaleSyncRecordV1);
+const isAnimationSpeed = Schema.is(AnimationSpeed);
 const decodeBetterT3SettingsV1 = Schema.decodeUnknownOption(BetterT3SettingsV1);
 const decodeReplyPresentation = Schema.decodeUnknownOption(ReplyPresentation);
 const decodeChecklistExpansion = Schema.decodeUnknownOption(
@@ -183,6 +184,7 @@ export interface Preferences {
   readonly usagePacingWorkdayHours?: 8 | 24;
   /** Device-local Better T3 registry values, including clean/existing migration provenance. */
   readonly betterT3Device?: BetterT3SettingsV1Type;
+  readonly presentationAnimationSpeed?: number;
   /** Project groups showing their settled chats in a grouped thread list. */
   readonly openSettledProjectGroups?: readonly string[];
   readonly boringThreadListEnabled?: boolean;
@@ -612,6 +614,9 @@ export function sanitizeMobilePreferences(
   }
   if (parsed.usagePacingWorkdayHours === 8 || parsed.usagePacingWorkdayHours === 24) {
     preferences.usagePacingWorkdayHours = parsed.usagePacingWorkdayHours;
+  }
+  if (isAnimationSpeed(parsed.presentationAnimationSpeed)) {
+    preferences.presentationAnimationSpeed = parsed.presentationAnimationSpeed;
   }
   const betterT3Device = decodeBetterT3SettingsV1(parsed.betterT3Device);
   if (Option.isSome(betterT3Device)) {

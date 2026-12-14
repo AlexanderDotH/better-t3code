@@ -34,6 +34,25 @@ function makeStorage(initial: Readonly<Record<string, string>>) {
 }
 
 describe("mobile connection catalog storage", () => {
+  it.effect("keeps a newer catalog intact when an older app reads or updates it", () =>
+    Effect.gen(function* () {
+      const saved = JSON.stringify({ schemaVersion: 2, targets: [{ label: "Paired Mac" }] });
+      const legacy = JSON.stringify({ connections: [] });
+      const memory = makeStorage({
+        [CONNECTION_CATALOG_KEY]: saved,
+        [LEGACY_CONNECTIONS_KEY]: legacy,
+      });
+      const catalog = yield* make().pipe(
+        Effect.provideService(MobileSecureStorage.MobileSecureStorage, memory.storage),
+      );
+
+      expect(yield* Effect.isFailure(catalog.read)).toBe(true);
+      expect(yield* Effect.isFailure(catalog.update((document) => document))).toBe(true);
+      expect(memory.values.get(CONNECTION_CATALOG_KEY)).toBe(saved);
+      expect(memory.values.get(LEGACY_CONNECTIONS_KEY)).toBe(legacy);
+    }),
+  );
+
   it.effect("falls back to valid legacy data when the current catalog is corrupt", () =>
     Effect.gen(function* () {
       const memory = makeStorage({

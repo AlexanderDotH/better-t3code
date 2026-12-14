@@ -4,6 +4,8 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { useClientSettings } from "../../hooks/useSettings";
+import { AnimationSpeedControl } from "./AnimationSpeedControl";
 import {
   WorkspaceCardDeck,
   type WorkspaceDeckCardDefinition,
@@ -99,7 +101,9 @@ export function CardSwitchStyleExample(props: {
   const gt = useGT();
   const deckRef = useRef<HTMLDivElement | null>(null);
   const nextDirectionRef = useRef<"next" | "previous">("next");
-  const previousStyleRef = useRef(props.motionStyle);
+  const speed = useClientSettings((settings) => settings.animationSpeeds.cards);
+  const replayKey = `${props.motionStyle}:${speed}`;
+  const previousKeyRef = useRef(replayKey);
   const [activeCard, setActiveCard] = useState<ExampleCardId>("chat");
   const copy = cardSwitchStyleCopy(gt, props.motionStyle);
 
@@ -114,15 +118,21 @@ export function CardSwitchStyleExample(props: {
   };
 
   const { disabled, motionStyle } = props;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- picking a style plays it once, after the deck has the new style
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Replay after the deck has the new style or speed.
   useEffect(() => {
-    if (previousStyleRef.current === motionStyle) return;
-    previousStyleRef.current = motionStyle;
+    if (previousKeyRef.current === replayKey) return;
+    previousKeyRef.current = replayKey;
     if (!disabled) play();
-  }, [disabled, motionStyle, play]);
+  }, [disabled, replayKey, play]);
 
   return (
     <div className="mx-auto mt-3 w-full max-w-md pb-3" data-card-switch-style-example={motionStyle}>
+      <AnimationSpeedControl
+        category="cards"
+        disabled={disabled}
+        label={props.translate("betterT3.chat.cardSwitchStyle.label")}
+        speed={speed}
+      />
       <div className={cn("relative mx-auto h-43 max-w-80 pt-10", disabled && "opacity-50")}>
         <div aria-hidden="true" inert ref={deckRef}>
           <WorkspaceCardDeck

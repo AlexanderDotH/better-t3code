@@ -9,7 +9,7 @@ import type { EnvironmentId, ThreadGuestShare, ThreadId } from "@t3tools/contrac
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import { useMemo, useState } from "react";
-import { Platform, ScrollView, Share, View } from "react-native";
+import { Platform, Pressable, ScrollView, Share, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
@@ -17,6 +17,7 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
+import { RadioIndicator } from "../../components/ui/RadioIndicator";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { useDeadlinePassed } from "../../lib/clock";
@@ -56,6 +57,8 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
     guestShare === null ? null : Date.parse(guestShare.expiresAt),
   );
   const activeShare = shareExpired ? null : guestShare;
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const readOnly = choice ?? activeShare?.readOnly ?? false;
   const hasPendingMessages =
     guestShare?.messages.some((message) => message.status === "pending") ?? false;
   // From the thread list the detail loads only now; until it does, an active link is unknown and a
@@ -88,7 +91,10 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
       return;
     }
     setState({ status: "creating" });
-    const result = await createGuestShare({ environmentId, input: { threadId } });
+    const result = await createGuestShare({
+      environmentId,
+      input: readOnly ? { readOnlyThreadId: threadId } : { threadId },
+    });
     if (result._tag === "Success") {
       setState({ status: "created", url: result.value.url, share: result.value.share });
       return;
@@ -151,6 +157,9 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
               </Text>
             </View>
             <Text className="px-1 text-xs text-foreground-muted">
+              {createdLink.share.readOnly ? gt`Read only` : gt`Suggest messages for approval`}
+            </Text>
+            <Text className="px-1 text-xs text-foreground-muted">
               <T>Send it to one person. It works once and expires in 24 hours.</T>
             </Text>
           </View>
@@ -187,9 +196,26 @@ export function ThreadGuestShareSheet({ route }: StaticScreenProps<GuestShareTar
             <Text className="min-w-0 flex-1 text-sm leading-normal text-foreground-secondary">
               <T>
                 The guest sees the thread as you do, including command output and the agent's
-                reasoning. Each message they send waits for you.
+                reasoning.
               </T>
             </Text>
+          </View>
+          <View className="rounded-2xl border border-border bg-card">
+            {[true, false].map((value) => (
+              <Pressable
+                key={String(value)}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: readOnly === value, disabled: creating }}
+                disabled={creating}
+                onPress={() => setChoice(value)}
+                className="min-h-14 flex-row items-center gap-3 px-4 py-3"
+              >
+                <RadioIndicator selected={readOnly === value} />
+                <Text className="min-w-0 flex-1 text-sm text-foreground">
+                  {value ? gt`Read only` : gt`Suggest messages for approval`}
+                </Text>
+              </Pressable>
+            ))}
           </View>
           <View className="gap-1.5">
             {!threadLoaded ? (

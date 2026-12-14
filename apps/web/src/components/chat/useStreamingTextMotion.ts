@@ -1,7 +1,9 @@
+import { animationSpeed } from "~/animationSpeed";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
+  continueStreamingTextMotion,
   createStreamingTextMotionFrame,
   detectStreamingTextAppend,
   MAX_STREAMING_TEXT_MOTION_GRAPHEMES,
@@ -19,6 +21,7 @@ export interface UseStreamingTextMotionOptions {
 export interface StreamingTextMotionCommitInput extends UseStreamingTextMotionOptions {
   readonly isVisible: boolean;
   readonly nowMs: number;
+  readonly speed?: number;
 }
 
 export interface StreamingTextMotionCommitState {
@@ -84,6 +87,7 @@ export function advanceStreamingTextMotionCommit(
     generation,
     previousRate: previous.smoothedRate,
     startedAtMs: input.nowMs,
+    speed: input.speed ?? 1,
   });
   const activeFrames = clearCompletedStreamingTextMotionSequence(
     previous,
@@ -101,7 +105,7 @@ export function advanceStreamingTextMotionCommit(
     frames:
       result.frame === null
         ? activeFrames
-        : appendStreamingTextMotionFrame(activeFrames, result.frame),
+        : appendStreamingTextMotionFrame(activeFrames, result.frame, input.speed ?? 1),
   };
 }
 
@@ -152,6 +156,7 @@ export function useStreamingTextMotion({
       animateInitialStreamChunk,
       isVisible: canAnimateStreamingMotion(),
       nowMs,
+      speed: animationSpeed("streaming"),
     });
     committedRef.current = next;
     publishFrames(next, nowMs);
@@ -233,6 +238,7 @@ function startStreamingTextMotionCommit(
           generation,
           previousRate: undefined,
           startedAtMs: input.nowMs,
+          speed: input.speed ?? 1,
         });
 
   return {
@@ -269,6 +275,7 @@ function resetStreamingTextMotionCommit(
 function appendStreamingTextMotionFrame(
   frames: readonly StreamingTextMotionFrame[],
   nextFrame: StreamingTextMotionFrame,
+  speed: number,
 ): readonly StreamingTextMotionFrame[] {
   const activeGraphemeCount = frames.reduce(
     (total, frame) => total + frame.graphemeCount,
@@ -277,7 +284,8 @@ function appendStreamingTextMotionFrame(
   if (activeGraphemeCount > MAX_STREAMING_TEXT_MOTION_GRAPHEMES) {
     return [nextFrame];
   }
-  return [...frames, nextFrame];
+  const last = frames.at(-1);
+  return [...frames, last ? continueStreamingTextMotion(last, nextFrame, speed) : nextFrame];
 }
 
 function isRepeatedCommit(

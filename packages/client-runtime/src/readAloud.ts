@@ -270,7 +270,7 @@ export function createEnvironmentReadAloud(options: {
   const connected = (environmentId: EnvironmentId | null) => {
     const prepared = environmentId ? options.connection(environmentId) : null;
     if (!prepared)
-      throw new Error("Connect to the read-aloud environment selected in Settings → Voice.");
+      throw new Error("Connect to the read-aloud environment selected in Voice settings.");
     return prepared;
   };
   return {
@@ -287,7 +287,7 @@ export function createEnvironmentReadAloud(options: {
       from: number | undefined,
     ) => {
       const { provider } = settings;
-      if (provider === "off") throw new Error("Enable read aloud in Settings → Voice.");
+      if (provider === "off") throw new Error("Enable read aloud in Voice settings.");
       if (provider === "system") throw new Error("System voices are read on this device.");
       const prepared = connected(settings.environmentId);
       let pending = catalogs.get(signal);

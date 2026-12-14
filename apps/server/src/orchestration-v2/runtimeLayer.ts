@@ -1,4 +1,5 @@
 import * as ProjectAgentMessageDelivery from "../projectAgent/ProjectAgentMessageDelivery.ts";
+import * as ViewedImageSnapshots from "../assets/ViewedImageSnapshots.ts";
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -457,6 +458,9 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
+  ViewedImageSnapshots.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, ProjectStore.layer)),
+  ),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),

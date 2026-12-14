@@ -7,6 +7,7 @@ import { T, useGT } from "gt-react";
 import {
   AppWindowIcon,
   ArrowUpRightIcon,
+  DownloadIcon,
   EllipsisIcon,
   MessageSquareIcon,
   MessageSquarePlusIcon,
@@ -16,6 +17,7 @@ import {
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
+import { AGENT_APP_ZIP_VERSION } from "@t3tools/shared/agentUiTools";
 import { useState } from "react";
 
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -29,6 +31,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { Skeleton } from "../ui/skeleton";
+import { AgentAppExportDialog } from "./AgentAppExportDialog";
 import { AgentAppDeleteDialog, AgentAppManageDialog } from "./AgentAppManageDialog";
 import { AgentAppPreview } from "./AgentAppPreview";
 import { useAgentAppManifest } from "./useAgentApp";
@@ -45,7 +48,7 @@ export function AgentAppCard({
   onEdit: (environmentId: EnvironmentId, manifest: AgentAppManifest) => Promise<void>;
 }) {
   const gt = useGT();
-  const [dialog, setDialog] = useState<"manage" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"manage" | "export" | "delete" | null>(null);
   const [visibility, setVisibility] = useState<"waiting" | "visible" | "hidden">(() =>
     typeof IntersectionObserver === "undefined" ? "visible" : "waiting",
   );
@@ -57,7 +60,10 @@ export function AgentAppCard({
   const preference = useAtomCommand(agentAppsEnvironment.setPreferences);
   const writable = useAtomValue(agentAppsEnvironment.setPreferences.permissionAtom(environmentId));
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const canOrganize = writable && (config?.environment.capabilities.agentAppsVersion ?? 0) >= 3;
+  const version = config?.environment.capabilities.agentAppsVersion ?? 0;
+  const canOrganize = writable && version >= 3;
+  const canExport = version >= AGENT_APP_ZIP_VERSION;
+  const exportLabel = gt({ context: "verb, saves an app as a ZIP file" })`Export`;
   const pinLabel = app.pinned ? gt`Unpin from sidebar` : gt`Pin to sidebar`;
   const starLabel = app.favorite ? gt`Remove from favorites` : gt`Add to favorites`;
   const togglePin = () =>
@@ -81,6 +87,7 @@ export function AgentAppCard({
           label: gt({ context: "verb, opens an app's settings" })`Manage`,
           separatorBefore: true,
         },
+        ...(canExport ? [{ id: "export", label: exportLabel }] : []),
         ...(canDelete ? [{ id: "delete", label: gt`Delete app`, destructive: true }] : []),
       ],
       { x: event.clientX, y: event.clientY },
@@ -88,7 +95,9 @@ export function AgentAppCard({
     );
     if (clicked === "pin") togglePin();
     else if (clicked === "favorite") toggleStar();
-    else if (clicked === "manage" || clicked === "delete") setDialog(clicked);
+    else if (clicked === "manage" || clicked === "export" || clicked === "delete") {
+      setDialog(clicked);
+    }
   };
   const closeDialog = () => setDialog(null);
   const edit = () => {
@@ -191,6 +200,12 @@ export function AgentAppCard({
                     <T>Edit in chat</T>
                   </MenuItem>
                 ) : null}
+                {canExport ? (
+                  <MenuItem onClick={() => setDialog("export")}>
+                    <DownloadIcon />
+                    {exportLabel}
+                  </MenuItem>
+                ) : null}
                 <MenuSeparator />
                 <MenuItem
                   variant="destructive"
@@ -246,6 +261,13 @@ export function AgentAppCard({
           open
           onOpenChange={closeDialog}
           onDeleted={closeDialog}
+        />
+      ) : dialog === "export" ? (
+        <AgentAppExportDialog
+          environmentId={environmentId}
+          app={app}
+          open
+          onOpenChange={closeDialog}
         />
       ) : dialog === "delete" ? (
         <AgentAppDeleteDialog

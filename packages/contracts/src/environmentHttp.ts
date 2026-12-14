@@ -80,6 +80,7 @@ import {
   OpenRouterSignInRequest,
   OpenRouterSignInStatus,
   OpenRouterSignInStatusRequest,
+  ProviderSpeechError,
   EnvironmentSpeechAccelerationRequest,
   EnvironmentSpeechModelLinkRequest,
   EnvironmentSpeechModelRequest,
@@ -92,6 +93,7 @@ import {
   EnvironmentSpeechTranscriptionResult,
 } from "./speech.ts";
 import { PeerLinkClientPairingCredential, PeerLinkClientPairingRequest } from "./peerLink.ts";
+import { ProviderInstanceId } from "./providerInstance.ts";
 import { SecretReference } from "./secretReference.ts";
 import {
   OrchestrationV2ShellHttpSnapshot,
@@ -1039,6 +1041,22 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
         ...EnvironmentScopedOperationErrors,
         EnvironmentRequestInvalidError,
         CloudSpeechError,
+      ],
+    })
+      .middleware(EnvironmentVoiceBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    // The provider instance's own speech service, on that instance's sign-in.
+    HttpApiEndpoint.post("transcribeProvider", "/api/voice/provider/:instanceId/transcribe", {
+      headers: OptionalBearerHeaders,
+      params: Schema.Struct({ instanceId: ProviderInstanceId }),
+      payload: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      success: EnvironmentSpeechTranscriptionResult,
+      error: [
+        ...EnvironmentScopedOperationErrors,
+        EnvironmentRequestInvalidError,
+        ProviderSpeechError,
       ],
     })
       .middleware(EnvironmentVoiceBodyLimit)

@@ -22,7 +22,7 @@ import { HttpRouter } from "effect/http";
 
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import { buildBoundedThreadStreamSnapshot } from "../orchestration-v2/ThreadStream.ts";
-import { GuestShareService } from "./GuestShareService.ts";
+import { GuestShareAccessError, GuestShareService } from "./GuestShareService.ts";
 import * as GuestHttp from "./http.ts";
 
 const decodeGuestStreamEvent = Schema.decodeUnknownSync(
@@ -32,6 +32,43 @@ const decodeHistoryPage = Schema.decodeUnknownSync(
   Schema.toCodecJson(OrchestrationV2ThreadHistoryPage),
 );
 const decodeTurnItem = Schema.decodeUnknownEffect(OrchestrationV2TurnItem);
+
+it.effect("refuses a read-only guest before parsing a message or its attachments", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const shareId = GuestShareId.make("read-only");
+      const app = GuestHttp.layer.pipe(
+        Layer.provideMerge(
+          Layer.mock(GuestShareService)({
+            check: (session, action) =>
+              session === "visitor" && action === "submit"
+                ? Effect.fail(new GuestShareAccessError({ reason: "read_only" }))
+                : Effect.void,
+          }),
+        ),
+        Layer.provideMerge(
+          Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layerDigest),
+        ),
+      );
+      const { handler, dispose } = HttpRouter.toWebHandler(app, { disableLogger: true });
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      const response = yield* Effect.promise(() =>
+        handler(
+          new Request(
+            `http://localhost${GUEST_ROUTE_PREFIX}/messages?${GUEST_SHARE_PARAM}=${shareId}`,
+            {
+              method: "POST",
+              headers: { cookie: `${guestSessionCookieName(shareId)}=visitor` },
+              body: "invalid",
+            },
+          ),
+        ),
+      );
+      assert.strictEqual(response.status, 403);
+      assert.include(yield* Effect.promise(() => response.text()), "read_only");
+    }),
+  ),
+);
 
 it.effect("negotiates compact guest SSE snapshots and history pages on the wire", () =>
   Effect.scoped(

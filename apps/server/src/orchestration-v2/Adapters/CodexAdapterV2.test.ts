@@ -6,6 +6,7 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ChatAttachmentId,
   CommandId,
   CheckpointId,
   CodexSettings,
@@ -1868,6 +1869,84 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         awaitTerminal: (count: number) => changes.until(() => terminalEvents().length >= count),
       };
     });
+
+  // Codex drops audio without an error when the model cannot hear it.
+  it.effect.each([
+    { inputModalities: ["text", "image", "audio"], expected: ["text", "localAudio"] },
+    { inputModalities: ["text", "image"], expected: ["text"] },
+  ])("sends a voice recording as $expected to a model taking $inputModalities", (row) =>
+    Effect.gen(function* () {
+      const sent = yield* Deferred.make<ReadonlyArray<{ readonly type: string }>>();
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "voice-recording",
+          entries: codexReplayPreamble({
+            nativeThreadId: "voice-thread",
+            nativeTurnId: "voice-turn",
+            prompt: "",
+          }),
+        }),
+        undefined,
+        (method, params) =>
+          method === "turn/start"
+            ? Deferred.succeed(sent, (params as CodexSchema.V2TurnStartParams).input).pipe(
+                Effect.andThen(Effect.never),
+              )
+            : Effect.void,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        Effect.succeed([
+          {
+            slug: CODEX_TEST_MODEL_SELECTION.model,
+            name: "Model",
+            isCustom: false,
+            capabilities: { inputModalities: row.inputModalities },
+          },
+        ]),
+      );
+      const turn = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("attempt-voice-recording"),
+        text: "",
+      });
+      yield* harness.runtime
+        .startTurn({
+          ...turn,
+          message: {
+            ...turn.message,
+            attachments: [
+              {
+                type: "file",
+                id: ChatAttachmentId.make("voice-recording-0001"),
+                name: "Voice recording.wav",
+                mimeType: "audio/wav",
+                sizeBytes: 44,
+              },
+            ],
+          },
+        })
+        .pipe(Effect.forkScoped);
+      assert.deepEqual(
+        (yield* Deferred.await(sent)).map((item) => item.type),
+        row.expected,
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
 
   it.effect.each([
     { serverName: "t3-code", asked: true, expected: { own: true } },

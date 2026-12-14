@@ -6,6 +6,7 @@ import {
   ComposerSpeechButton,
   ComposerSpeechRecordingPill,
 } from "~/components/chat/ComposerSpeechButton";
+import { LiveTranscript } from "~/components/chat/LiveTranscript";
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useDictationShortcut } from "./useDictationShortcut";
@@ -74,13 +75,12 @@ export function TextFieldSpeechControls({
   return (
     <>
       {speech.preview ? (
-        <p
-          role="status"
-          className="order-first max-h-24 w-full overflow-y-auto rounded-lg border border-border/60 bg-muted/30 px-2.5 py-1.5 text-sm break-words whitespace-pre-wrap"
-        >
-          {speech.preview.committed}
-          <span className="text-muted-foreground">{speech.preview.tentative}</span>
-        </p>
+        // column-reverse keeps the newest words in view; the inner div restores reading order.
+        <div className="order-first flex max-h-24 w-full flex-col-reverse overflow-y-auto text-sm leading-relaxed break-words whitespace-pre-wrap">
+          <div>
+            <LiveTranscript text={speech.preview} />
+          </div>
+        </div>
       ) : null}
       <ComposerSpeechRecordingPill
         size="compact"

@@ -1528,6 +1528,14 @@ type CodexSteerUpdate = Extract<
   { readonly type: "steer.updated" }
 >;
 
+type CodexMessageInput = Pick<
+  ProviderAdapter.ProviderAdapterV2TurnInput,
+  "message" | "modelSelection"
+>;
+
+const isCodexAudioMimeType = (mimeType: string) =>
+  /^audio\/(?:wav|x-wav|wave|mpeg|mp3)(?:;|$)/i.test(mimeType);
+
 interface ActiveCodexTurnContext {
   firstTokenAt?: DateTime.Utc;
   promptPending?: boolean;
@@ -4611,12 +4619,28 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           },
         );
 
+        // A model that cannot hear drops the audio without an error, so it only gets the file's path.
+        const codexAudioItems = Effect.fn("CodexAdapterV2.codexAudioItems")(function* (
+          turnInput: CodexMessageInput,
+        ) {
+          const paths = turnInput.message.attachments.flatMap((attachment) => {
+            if (attachment.type !== "file" || !isCodexAudioMimeType(attachment.mimeType)) return [];
+            const path = resolveAttachmentPath({
+              attachmentsDir: serverConfig.attachmentsDir,
+              attachment,
+            });
+            return path === null ? [] : [path];
+          });
+          if (paths.length === 0 || adapterOptions.models === undefined) return [];
+          const models = yield* adapterOptions.models;
+          const hears = models
+            .find((model) => model.slug === turnInput.modelSelection.model)
+            ?.capabilities?.inputModalities?.includes("audio");
+          return hears ? paths.map((path) => ({ type: "localAudio" as const, path })) : [];
+        });
+
         const toCodexInput = Effect.fn("CodexAdapterV2.toCodexInput")(function* (
-          turnInput: Pick<
-            | ProviderAdapter.ProviderAdapterV2TurnInput
-            | ProviderAdapter.ProviderAdapterV2SteerInput,
-            "message"
-          >,
+          turnInput: CodexMessageInput,
         ) {
           const inputItems: Array<CodexSchema.V2TurnStartParams__UserInput> = [];
           const text = yield* providerMessageTextWithAttachmentPaths({
@@ -4640,7 +4664,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             resolveCodexAttachment,
             { concurrency: 1 },
           );
-          inputItems.push(...attachmentItems);
+          inputItems.push(...attachmentItems, ...(yield* codexAudioItems(turnInput)));
           if (inputItems.length === 0) {
             return yield* toProtocolError("Turn requires non-empty text or attachments.");
           }
@@ -9665,7 +9689,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               }
 
               yield* applyServiceTier(threadId, turnInput.modelSelection);
-              const codexInput = yield* toCodexInput(turnInput);
+              const codexInput = yield* toCodexInput({
+                message: turnInput.message,
+                modelSelection: turnInput.modelSelection ?? activeTurn.input.modelSelection,
+              });
               // turn/steer takes no additionalContext, so notes the thread has not been sent go
               // as quoted user input, the way restoreAdditionalContext resends them.
               const sentContext = (yield* Ref.get(additionalContextByThread)).get(threadId);

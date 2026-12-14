@@ -1,4 +1,9 @@
-import { EnvironmentId, VoiceTranscriptionDestination } from "@t3tools/contracts";
+import {
+  type BetterT3SettingsV1,
+  EnvironmentId,
+  resolveBetterT3FeatureFlag,
+  VoiceTranscriptionDestination,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 import { randomUUID } from "../lib/utils";
@@ -9,6 +14,7 @@ import {
   useLocalStorage,
   writeLocalStorageValue,
 } from "../hooks/useLocalStorage";
+import { getClientSettings } from "../hooks/useSettings";
 
 // Separate keys: a stale window saving ordinary preferences must not restore either grant.
 const AUDIO_KEY = "t3code:voice-audio-grant:v1";
@@ -90,8 +96,23 @@ export function pendingCloudAudioChoice(
   };
 }
 
+/**
+ * The Better T3 switches that hand recordings to a chat's provider are their own consent and
+ * override the stored destination. Null while they are off.
+ */
+export function chatProviderVoice(settings: BetterT3SettingsV1) {
+  if (!resolveBetterT3FeatureFlag(settings, "voice.chatProvider")) return null;
+  const assemblyAiFallback = resolveBetterT3FeatureFlag(settings, "voice.assemblyAiFallback");
+  return {
+    assemblyAiFallback,
+    grantId: assemblyAiFallback ? "chat-provider+assembly-ai" : "chat-provider",
+  };
+}
+const readChatProviderGrant = () => chatProviderVoice(getClientSettings().betterT3Device)?.grantId;
+
 // Bind this recording to this act of consent, even if the user later reselects the same destination.
 export function bindAudioGrant(id: string) {
+  if (readChatProviderGrant() === id) return () => readChatProviderGrant() === id;
   try {
     let cachedRaw: string | null = null;
     let choice: AudioChoice = null;

@@ -11,6 +11,15 @@ import {
   isActiveSubagentStatus,
   projectedSubagentsToRuntime,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import { subagentThreadTarget } from "@t3tools/client-runtime/state/thread-subagents";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { useNavigate } from "@tanstack/react-router";
+import { useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
+import { openLinkedThreadRead } from "../lib/sideChatPane";
+import { useHiddenThreadKeys, useReopenedRemoteTasks } from "../state/entities";
+import { readEnvironment } from "../state/environments";
+import { useLinkedEnvironments } from "../state/peerLinks";
+import type { TimelineRowSharedState } from "./chat/timelineRowContext";
 import { isFetchAgent } from "@t3tools/client-runtime/state/subagent-display";
 import { FetchAgentDialog } from "./chat/FetchAgentDialog";
 import { useState } from "react";
@@ -33,13 +42,36 @@ export function ThreadSubagents({
   readonly threadRef: ScopedThreadRef;
   readonly subagents: ReadonlyArray<OrchestrationV2Subagent>;
   readonly providersByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<ServerProvider>>;
-  readonly onOpenThread?: (threadId: ThreadId) => void;
+  readonly onOpenThread?: TimelineRowSharedState["onOpenThread"];
   readonly markdownCwd?: string | undefined;
   readonly timestampFormat: TimestampFormat;
   readonly streamingMotionEnabled?: boolean;
 }) {
   const [selectedId, setSelectedId] = useState<SubagentId | null>(null);
-  const runtimeAgents = projectedSubagentsToRuntime(subagents);
+  const navigate = useNavigate();
+  const trigger = useSideThreadTrigger();
+  const reopened = useReopenedRemoteTasks(threadRef);
+  const hidden = useHiddenThreadKeys();
+  const links = useLinkedEnvironments(
+    subagents.some((agent) => agent.remoteChild) ? threadRef.environmentId : null,
+  );
+  const visible = subagents.filter((agent) => {
+    const child =
+      agent.remoteChild ??
+      (agent.childThreadId && {
+        threadId: agent.childThreadId,
+        environmentId: threadRef.environmentId,
+      });
+    return !child || !hidden.has(threadKey(child));
+  });
+  const runtimeAgents = projectedSubagentsToRuntime(
+    visible.map((agent) =>
+      reopened.has(agent.id)
+        ? { ...agent, status: "running" as const, completedAt: null, startedAt: null }
+        : agent,
+    ),
+  );
+  const runtimeById = new Map(runtimeAgents.map((agent) => [agent.id, agent]));
   const sourcesById = new Map<string, OrchestrationV2Subagent>(
     subagents.map((agent) => [agent.id, agent]),
   );
@@ -62,7 +94,7 @@ export function ThreadSubagents({
       providerDriver: driver,
     };
   });
-  const selected = runtimeAgents.find((agent) => agent.id === selectedId);
+  const selected = selectedId === null ? undefined : runtimeById.get(selectedId);
   const fetch = selected && isFetchAgent(sourcesById.get(selected.id));
   const detail = selected && !fetch ? runtimeSubagentTranscript(selected) : null;
 
@@ -73,11 +105,45 @@ export function ThreadSubagents({
         providersBySubagent={providersBySubagent}
         hasActiveAgents={runtimeAgents.some((agent) => isActiveSubagentStatus(agent.status))}
         selectedSubagentId={selectedId}
-        onSelectSubagent={(id) => {
-          const agent = runtimeAgents.find((candidate) => candidate.id === id);
-          if (agent?.childThreadId && onOpenThread && !isFetchAgent(sourcesById.get(id)))
-            onOpenThread(ThreadId.make(agent.childThreadId));
-          else setSelectedId(id);
+        triggerForAgent={(id) => {
+          const agent = runtimeById.get(id);
+          const source = sourcesById.get(id);
+          if (
+            !agent ||
+            !onOpenThread ||
+            isFetchAgent(source) ||
+            (!agent.childThreadId && !source?.remoteChild)
+          )
+            return { onClick: () => setSelectedId(id) };
+          return trigger((intent) => {
+            const target = subagentThreadTarget(
+              source ?? {
+                childThreadId: agent.childThreadId ? ThreadId.make(agent.childThreadId) : null,
+              },
+              threadRef.environmentId,
+              (environmentId) => {
+                const environment = readEnvironment(environmentId);
+                return environment
+                  ? { connected: environment.connection.phase === "connected" }
+                  : undefined;
+              },
+              (environmentId) => links.has(environmentId),
+            );
+            if (!target) return;
+            if (target.linked) {
+              openLinkedThreadRead({
+                panelRef: threadRef,
+                target: {
+                  environmentId: target.environmentId,
+                  threadId: target.threadId,
+                  ...target.linked,
+                  title: agent.title,
+                },
+                intent,
+                navigate,
+              });
+            } else onOpenThread(target.threadId, target.environmentId, intent);
+          });
         }}
       />
       {fetch ? (
@@ -89,7 +155,7 @@ export function ThreadSubagents({
         />
       ) : (
         <SubagentTranscriptDialog
-          open={selectedId !== null}
+          open={selected !== undefined}
           onOpenChange={(open) => {
             if (!open) setSelectedId(null);
           }}

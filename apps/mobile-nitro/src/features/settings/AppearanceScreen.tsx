@@ -11,7 +11,6 @@ import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
 
 import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
-import { t3Platform } from "../../platform/native.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import {
   BASE_FONT_SIZE_STEP,
@@ -564,7 +563,6 @@ export function AppearanceScreen() {
   const themeIds = { light: preferences.lightThemeId, dark: preferences.darkThemeId };
   const androidNavStyle: AndroidNavigationStyle = resolveAndroidNavigationStyle(
     preferences.androidNavigationStyle,
-    Platform.OS === "android" ? t3Platform().deviceManufacturer() : null,
   );
   const { appearance } = typography;
 

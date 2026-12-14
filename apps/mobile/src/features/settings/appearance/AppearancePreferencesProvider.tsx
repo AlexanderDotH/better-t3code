@@ -26,7 +26,6 @@ import {
 } from "react";
 import { AccessibilityInfo, AppState, Appearance, Platform, useColorScheme } from "react-native";
 
-import { manufacturer } from "expo-device";
 import {
   resolveAndroidNavigationStyle,
   type AndroidNavigationStyle,
@@ -121,6 +120,7 @@ interface AppearancePreferencesContextValue {
   readonly chatVisualMode: ChatVisualMode;
   readonly chatPresentation: ReturnType<typeof resolveChatPresentation>;
   readonly presentationMotion: boolean;
+  readonly presentationAnimationSpeed: number;
   readonly setPresentationMotion: (value: boolean) => void;
   readonly setChatVisualMode: (value: ChatVisualMode) => void;
   readonly chatVisualModeSyncStatus: {
@@ -292,6 +292,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       subscription.remove();
     };
   }, []);
+  const presentationAnimationSpeed = storedPreferences?.presentationAnimationSpeed ?? 1;
   const presentationMotion = resolveBetterT3FeatureFlag(
     storedPreferences?.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
     "chat.presentationMotion",
@@ -313,8 +314,6 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
   );
   const androidNavigationStyle = resolveAndroidNavigationStyle(
     storedPreferences?.androidNavigationStyle,
-    manufacturer,
-    process.env.EXPO_PUBLIC_T3_FLOATING_TABS === "1",
   );
   const themeMode = normalizeMobileThemeMode(storedPreferences?.themeMode);
   const themeAppearance = themeMode === "system" ? systemColorScheme : themeMode;
@@ -492,6 +491,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       chatVisualMode: chatVisualModeSync.mode,
       chatPresentation,
       presentationMotion,
+      presentationAnimationSpeed,
       setPresentationMotion,
       setChatVisualMode: chatVisualModeSync.setMode,
       chatVisualModeSyncStatus: {
@@ -517,6 +517,7 @@ export function AppearancePreferencesProvider(props: { readonly children: ReactN
       chatVisualModeSync,
       chatPresentation,
       presentationMotion,
+      presentationAnimationSpeed,
       setPresentationMotion,
       projectThreadPreviewSync,
       interfaceLanguage,

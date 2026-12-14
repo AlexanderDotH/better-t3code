@@ -226,7 +226,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       Missing on older servers, so clients hide harness sync controls. */
   harnessChatSyncVersion: Schema.optionalKey(PositiveInt),
   /** Saved agent apps (`agentApps.*`). Missing on older servers, so clients hide them.
-      Version 4 adds stored records. Version 3 adds background jobs, pins and favorites.
+      Version 5 adds permissions and the archive. Version 4 adds stored records. Version 3 adds background jobs, pins and favorites.
       Version 2 adds large-file upload and download, ranged text reads, `saveAs`, and agents;
       on version 1 clients upload only through `agentApps.uploadFile` and hide the rest. */
   agentAppsVersion: Schema.optionalKey(PositiveInt),

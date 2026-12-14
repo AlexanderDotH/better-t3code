@@ -4,6 +4,7 @@ import {
   getEnvironmentSpeechModels,
   getEnvironmentSpeechStatus,
   getSpeechModelDownloadOutcome,
+  resolveProviderVoiceRoute,
   selectEnvironmentSpeechModel,
   voiceInputBlocksSubmission,
 } from "@t3tools/client-runtime/voice-input";
@@ -14,8 +15,10 @@ import type {
   EnvironmentSpeechModel,
   EnvironmentSpeechStatus,
   ProjectId,
+  ServerProvider,
   SpeechBenchmarkTier,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
 import { useNavigate } from "@tanstack/react-router";
@@ -32,15 +35,17 @@ import {
   useEnvironmentSettings,
 } from "../hooks/useSettings";
 import { useEnvironment } from "../state/environments";
+import { providersIgnoringCheckedAtAtom } from "../state/server";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
-import { useAudioChoice } from "./voiceConsent";
+import { chatProviderVoice, useAudioChoice } from "./voiceConsent";
 import type { AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
 import {
   IDLE_VOICE_STATE,
   presentVoiceOwner,
+  useActiveDraftVoiceSession,
   useRetainedVoiceInputSession,
   useVoiceInputSessionActivity,
   useVoiceInputSessionSnapshot,
@@ -82,6 +87,19 @@ type DraftInput = {
 
 type HookInput = {
   readonly assemblyAi?: AssemblyAiVoiceInput | null | undefined;
+  /**
+   * The provider and model this draft goes to, for when providers handle voice. Editors without a
+   * chat leave it out and use the first provider on their environment that can transcribe.
+   */
+  readonly chat?:
+    | {
+        readonly provider: ServerProvider | null;
+        /** Null when the draft goes to several models at once. */
+        readonly model: string | null;
+        /** Adds a recording for the model to hear; null while the draft cannot take files. */
+        readonly attachRecording: ((recording: File) => Promise<boolean>) | null;
+      }
+    | undefined;
   /** The draft's own environment. Optional transcript cleanup runs there, never on the audio destination. */
   readonly environmentId: EnvironmentId;
   /** The draft's project: its vocabulary on that environment and its name become recognition hints. */
@@ -113,22 +131,24 @@ type HookInput = {
     | {
         readonly readStoredText: () => string | null;
         readonly commitStoredText: (text: string) => void;
+        readonly attachStoredRecording?: (recording: File) => Promise<boolean>;
         readonly open: () => void;
       }
     | undefined;
 };
 
 /**
- * Microphone audio leaves this device only for the environment the person chose in
- * Voice settings. Nothing is inferred from the primary or the draft's environment, and
- * the recording is abandoned the moment that choice changes or its connection drops.
- * Apple Speech ("device") keeps audio on this Mac and needs no environment.
+ * Audio leaves this device only for the destination chosen in Voice settings, and a recording is
+ * abandoned when that choice changes or its connection drops. "device" keeps it on this Mac.
+ * Better T3 can override the choice and send audio to whatever the draft already talks to.
  */
 export function useVoiceTranscriptionDestination() {
   const gt = useGT();
   const hydrated = useClientSettingsHydrated();
   const choice = useAudioChoice();
-  const grant = choice === "off" ? null : choice;
+  const betterT3Device = useClientSettings((settings) => settings.betterT3Device);
+  const providerVoice = (hydrated && chatProviderVoice(betterT3Device)) || undefined;
+  const grant = providerVoice || choice === "off" ? null : choice;
   const appleSpeechAvailable = useAppleSpeechLocales().length > 0;
   const device = hydrated && grant?.destination.kind === "device";
   const assemblyAiEnvironmentId =
@@ -151,20 +171,23 @@ export function useVoiceTranscriptionDestination() {
       provider ? "cloudVoiceTranscription" : "voiceTranscription"
     ] === true;
   return {
-    ...(hydrated && choice === null ? { offerFirstRunSetup: true } : {}),
+    ...(hydrated && choice === null && !providerVoice ? { offerFirstRunSetup: true } : {}),
     environmentId,
     ...(device ? { device: true, onDevice: appleSpeechAvailable } : {}),
     ...(assemblyAiEnvironmentId ? { assemblyAiEnvironmentId } : {}),
+    ...(providerVoice ? { providerVoice } : {}),
     ...(provider ? { cloudProvider: provider } : {}),
     ...(model ? { cloudModel: model } : {}),
-    grantId: grant?.id ?? null,
+    grantId: providerVoice?.grantId ?? grant?.id ?? null,
     label: device
       ? APPLE_SPEECH_LABEL
       : assemblyAiEnvironmentId
         ? ASSEMBLY_AI_LABEL
-        : provider && environment
-          ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
-          : (environment?.label ?? null),
+        : providerVoice
+          ? gt`Chat’s provider`
+          : provider && environment
+            ? gt`${{ provider: CLOUD_SPEECH_LABELS[provider] }} via ${{ environment: environment.label }}`
+            : (environment?.label ?? null),
     prepared: supported && canDictate ? connection : null,
   };
 }
@@ -174,10 +197,30 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const destination = useVoiceTranscriptionDestination();
   const prepared = destination.prepared;
   const onDevice = destination.onDevice === true;
+  const providers = useAtomValue(providersIgnoringCheckedAtAtom(input.environmentId));
+  const voiceProvider = input.chat
+    ? input.chat.provider
+    : (providers.find((candidate) => candidate.enabled && candidate.voiceInput?.transcription) ??
+      null);
+  const route = destination.providerVoice
+    ? resolveProviderVoiceRoute({
+        provider: voiceProvider,
+        model: input.chat?.model,
+        acceptsRecordings: input.chat?.attachRecording != null,
+        assemblyAiFallback:
+          destination.providerVoice.assemblyAiFallback && input.assemblyAi != null,
+      })
+    : null;
+  const provider =
+    voiceProvider && (route === "audio-message" || route === "transcription")
+      ? { route, instanceId: voiceProvider.instanceId }
+      : null;
   // Until a method is chosen, a configured AssemblyAI streams through the draft's own environment.
-  const assemblyAiEnvironmentId = destination.offerFirstRunSetup
-    ? input.environmentId
-    : destination.assemblyAiEnvironmentId;
+  // The same environment is asked when it stands in for a provider without voice input.
+  const assemblyAiEnvironmentId =
+    destination.offerFirstRunSetup || route === "assembly-ai"
+      ? input.environmentId
+      : destination.assemblyAiEnvironmentId;
   const assemblyAi = input.assemblyAi != null && assemblyAiEnvironmentId !== undefined;
   const grantId = assemblyAi
     ? (destination.grantId ?? `assembly-ai:${input.environmentId}`)
@@ -187,9 +230,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const draftCapabilities = useEnvironment(input.environmentId)?.serverConfig?.environment
     .capabilities;
   const originatingConnection = Option.getOrNull(usePreparedConnection(input.environmentId));
-  const canCleanUp = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
+  const canOperateDraft = useEnvironmentScope(input.environmentId, AuthOrchestrationOperateScope);
   const cleanupPrepared =
-    canCleanUp &&
+    canOperateDraft &&
     (draftCapabilities?.voiceTranscription || draftCapabilities?.cloudVoiceTranscription)
       ? originatingConnection
       : null;
@@ -218,27 +261,40 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     setSetup(INITIAL_SETUP);
   }
 
-  const session = useRetainedVoiceInputSession({
+  const retainedSession = useRetainedVoiceInputSession({
     assemblyAi,
     assemblyAiEnvironmentId: assemblyAi ? assemblyAiEnvironmentId : undefined,
+    provider: provider !== null,
     prepared,
     grantId,
     onDevice,
     cloudProvider,
     cloudModel,
   });
+  const activeSession = useActiveDraftVoiceSession(input.ownerKey);
+  const session = activeSession?.ownerKey === input.ownerKey ? activeSession : retainedSession;
   const snapshot = useVoiceInputSessionSnapshot(session);
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const activity = useVoiceInputSessionActivity(session, input.ownerKey);
   const state = owns ? snapshot.state : IDLE_VOICE_STATE;
   // One microphone: another draft's recording leaves this editor without voice input until it ends.
-  const busyElsewhere = !owns && voiceInputBlocksSubmission(snapshot.state);
+  const busyElsewhere =
+    !owns && (activeSession !== null || voiceInputBlocksSubmission(snapshot.state));
 
   const startRequestRef = useRef(0);
-  const latestRef = useRef({ input, clientSettings, cleanupPrepared, projectWords, session });
+  const latest = {
+    input,
+    clientSettings,
+    cleanupPrepared,
+    projectWords,
+    session,
+    provider,
+    connection: originatingConnection,
+  };
+  const latestRef = useRef(latest);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed props before an async completion can read them through the session
   useLayoutEffect(() => {
-    latestRef.current = { input, clientSettings, cleanupPrepared, projectWords, session };
+    latestRef.current = latest;
   });
   const mountedRef = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons this editor's pending work, and a recording that cannot outlive it, on unmount or a destination change
@@ -335,6 +391,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         cleanup: current.input.cleanup !== false,
         cleanupPrepared: current.cleanupPrepared,
         assemblyAi: current.input.assemblyAi,
+        provider: current.provider,
+        connection: current.connection,
       };
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.
@@ -360,6 +418,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         if (latestRef.current.input.disabled) return;
         latestRef.current.input.commitDraft(text, selection);
       },
+      attachRecording: async (recording) =>
+        (await (live()
+          ? latestRef.current.input.chat?.attachRecording?.(recording)
+          : persistent?.attachStoredRecording?.(recording))) ?? false,
       readContext: () => (live() ? readContext() : startContext),
     };
   });
@@ -409,13 +471,41 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     if (latestRef.current.input.disabled || (setup.open && setup.downloading)) return;
     if (!grantId) {
       if (destination.offerFirstRunSetup && latestRef.current.input.offerSetup !== false)
-        await navigate({ to: "/settings/voice", hash: "voice-transcription-destination" });
+        await navigate({
+          to: "/settings/better-t3",
+          search: { category: "voice" },
+          hash: "voice-transcription-destination",
+        });
+      return;
+    }
+    if (destination.providerVoice && route === null) {
+      toastManager.add({
+        type: "info",
+        title: voiceProvider
+          ? m(
+              msg`${{ provider: voiceProvider.displayName ?? voiceProvider.driver }} has no voice input for this model`,
+            )
+          : m(msg("Select a provider first")),
+        description: destination.providerVoice.assemblyAiFallback
+          ? m(msg("Add an AssemblyAI key so the fallback can step in, or choose another model."))
+          : m(msg("Turn on the AssemblyAI fallback, or choose another model.")),
+        actionProps: {
+          children: m(msg("Voice settings")),
+          onClick: () =>
+            void navigate({
+              to: "/settings/better-t3",
+              search: { environment: latestRef.current.input.environmentId },
+              hash: "voice.assemblyAiFallback",
+              hashScrollIntoView: false,
+            }),
+        },
+      });
       return;
     }
     if (!session || voiceInputBlocksSubmission(session.state)) return;
     const request = ++startRequestRef.current;
     const owner = latestRef.current.input.ownerKey;
-    if (assemblyAi || onDevice) {
+    if (assemblyAi || provider || onDevice) {
       await session.start(createTarget());
       return;
     }
@@ -534,14 +624,21 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
   });
 
+  // In a chat the button stays even without a voice route: starting explains what is missing.
+  const providerReady =
+    canOperateDraft &&
+    originatingConnection !== null &&
+    (route !== null || input.chat !== undefined);
   const destinationReady =
     assemblyAi ||
-    (grantId === null
-      ? Boolean(destination.offerFirstRunSetup) && input.offerSetup !== false
-      : onDevice ||
-        (prepared !== null &&
-          (cloudProvider !== undefined ||
-            (status?.prepared === prepared && status.value?.supported !== false))));
+    (destination.providerVoice
+      ? providerReady
+      : grantId === null
+        ? Boolean(destination.offerFirstRunSetup) && input.offerSetup !== false
+        : onDevice ||
+          (prepared !== null &&
+            (cloudProvider !== undefined ||
+              (status?.prepared === prepared && status.value?.supported !== false))));
   return {
     available:
       destinationReady &&
@@ -575,8 +672,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       },
     },
     state,
+    // The words stay on screen until the finished transcript takes their place.
     preview:
-      state.phase === "recording" || state.phase === "transcribing" ? activity.preview : null,
+      activity.preview && state.phase !== "idle" && state.phase !== "error"
+        ? (activity.preview.committed + activity.preview.tentative).trim() || null
+        : null,
     level: activity.level,
     waveform: activity.waveform,
     recordingStartedAt: owns ? snapshot.recordingStartedAt : null,

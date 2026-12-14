@@ -1,5 +1,4 @@
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as HttpRouter from "effect/http/HttpRouter";
@@ -65,16 +64,15 @@ export const layerDownloadRoute = HttpRouter.add(
     const token = yield* tokenAfter(AGENT_APP_DOWNLOAD_ROUTE_PREFIX);
     if (Option.isNone(token)) return HttpServerResponse.text("Not Found", { status: 404 });
     const apps = yield* AgentApps;
-    const fs = yield* FileSystem.FileSystem;
     const opened = yield* Effect.option(apps.openDownload(token.value));
     if (Option.isNone(opened)) return HttpServerResponse.text("Not Found", { status: 404 });
-    const { file, path } = opened.value;
-    return HttpServerResponse.stream(fs.stream(path), {
+    const { body, mimeType, name, sizeBytes } = opened.value;
+    return HttpServerResponse.stream(body, {
       status: 200,
-      contentType: file.mimeType,
-      contentLength: file.sizeBytes,
+      contentType: mimeType,
+      ...(sizeBytes === null ? {} : { contentLength: sizeBytes }),
       headers: {
-        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(name)}`,
         "cache-control": "private, no-store",
         "x-content-type-options": "nosniff",
         // App files are user and remote content; never let one run on this origin.

@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   type AnimationEvent,
@@ -49,7 +50,6 @@ import {
 import { useWorkspaceCardDeckRetainedState } from "./useWorkspaceCardDeckRetainedState";
 
 const TRANSITION_FALLBACK_SLACK_MS = 120;
-const COLLAPSE_FALLBACK_MS = SURFACE_MORPH_EXIT_DURATION_MS + 60;
 const PEEK_CONTENT_SELECTOR = ".workspace-card-deck__peek-content";
 const PEEK_TRIGGER_SELECTOR = "[data-workspace-card-peek-trigger]";
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -232,7 +232,10 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
       finishCollapse();
       return;
     }
-    const fallback = window.setTimeout(finishCollapse, COLLAPSE_FALLBACK_MS);
+    const fallback = window.setTimeout(
+      finishCollapse,
+      animationDuration("cards", SURFACE_MORPH_EXIT_DURATION_MS) + 60,
+    );
     return () => window.clearTimeout(fallback);
   }, [collapsingCard, finishCollapse, input.prefersReducedMotion, input.selectionMode]);
 
@@ -359,7 +362,8 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
     if (transition === null) return;
     const fallback = window.setTimeout(
       () => finishTransition(transition.token),
-      workspaceDeckMotionDurationMs(input.motionStyle) + TRANSITION_FALLBACK_SLACK_MS,
+      animationDuration("cards", workspaceDeckMotionDurationMs(input.motionStyle)) +
+        TRANSITION_FALLBACK_SLACK_MS,
     );
     return () => window.clearTimeout(fallback);
   }, [finishTransition, input.motionStyle, transition]);
@@ -423,10 +427,11 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
 
     cleanupActiveMorph();
     try {
-      const options = { duration: plan.durationMs, easing: "linear", fill: "both" } as const;
+      const durationMs = animationDuration("cards", plan.durationMs);
+      const options = { duration: durationMs, easing: "linear", fill: "both" } as const;
       const incomingProxy = createWorkspaceDeckMotionProxy({
         behindFrom: null,
-        durationMs: plan.durationMs,
+        durationMs,
         from: sourcePeek.appearance,
         ghost: capture.incomingLabelGhost,
         host: incomingHost,
@@ -438,7 +443,7 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
       // The outgoing frame sits in the layer above the card's content, so it can cover it.
       const outgoingProxy = createWorkspaceDeckMotionProxy({
         behindFrom: plan.outgoingBehindFrom,
-        durationMs: plan.durationMs,
+        durationMs,
         from: capture.active.appearance,
         ghost: capture.outgoingGhost,
         host: incomingFront,
@@ -605,7 +610,10 @@ export function useWorkspaceCardDeckMorphLifecycle<CardId extends string>(input:
       : previousSnapshot;
     cleanupExpansionMorph();
     const opening = input.expandedCard === changedCard;
-    const duration = opening ? SURFACE_MORPH_SECONDARY_DURATION_MS : SURFACE_MORPH_EXIT_DURATION_MS;
+    const duration = animationDuration(
+      "cards",
+      opening ? SURFACE_MORPH_SECONDARY_DURATION_MS : SURFACE_MORPH_EXIT_DURATION_MS,
+    );
     const descriptor = buildSurfaceMorphDescriptor({
       durationMs: duration,
       from: fromSnapshot.geometry,

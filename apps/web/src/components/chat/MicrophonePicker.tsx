@@ -17,18 +17,26 @@ import {
   assemblyAiMicrophoneOrder,
   microphoneOrder,
   preferMicrophone,
+  rememberMicrophones,
   preferredMicrophone,
 } from "../../speech/microphoneOrder";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
-export function MicrophonePicker({
+export function MicrophonePicker(props: { active?: boolean; assemblyAi?: boolean }) {
+  return useMicrophonePicker(props).picker;
+}
+
+export function useMicrophonePicker({
   active = true,
   assemblyAi = false,
+  manageOrder = false,
 }: {
   active?: boolean;
   assemblyAi?: boolean;
+  manageOrder?: boolean;
 }) {
   const gt = useGT();
+  const manageAccess = assemblyAi || manageOrder;
   const id = useId();
   const order = useClientSettings(assemblyAi ? assemblyAiMicrophoneOrder : microphoneOrder);
   const [microphones, setMicrophones] = useState<BrowserMicrophone[]>([]);
@@ -57,7 +65,7 @@ export function MicrophonePicker({
     const granted =
       stream !== undefined ||
       !hidden ||
-      (assemblyAi && (await desktop?.checkSystemPermission?.("microphone").catch(() => false)));
+      (manageAccess && (await desktop?.checkSystemPermission?.("microphone").catch(() => false)));
     if (requestId !== microphoneRefreshId.current) return;
 
     if (stream && !inputs.length) {
@@ -73,6 +81,7 @@ export function MicrophonePicker({
       setMicrophoneError(m(msg("Couldn’t list microphones. The system default still works.")));
     } else {
       setMicrophones(inputs);
+      if (manageOrder) updateMicrophoneOrder((order) => rememberMicrophones(order, inputs));
       setMicrophoneError(null);
     }
     setListing(false);
@@ -128,7 +137,7 @@ export function MicrophonePicker({
     selectedEntry.kind === "device" && selectedMicrophone
       ? selectedDevice?.label || selectedEntry.label || gt`Saved microphone`
       : gt`System default`;
-  return (
+  const picker = (
     <section className="space-y-2 text-sm">
       <label className="sr-only" htmlFor={id}>
         <T>Microphone</T>
@@ -184,7 +193,7 @@ export function MicrophonePicker({
           <RefreshCwIcon className="size-3.5" />
         </Button>
       </div>
-      {assemblyAi && access === "blocked" ? (
+      {manageAccess && access === "blocked" ? (
         <>
           <p role="alert" className="text-xs text-muted-foreground">
             <T>Enable microphone access for this app in System Settings, then reopen the app.</T>
@@ -204,7 +213,7 @@ export function MicrophonePicker({
           {requesting ? gt`Opening microphone…` : <T>Allow microphone access</T>}
         </Button>
       ) : null}
-      {assemblyAi && access === "granted" && !microphones.length && !requesting ? (
+      {manageAccess && access === "granted" && !microphones.length && !requesting ? (
         <>
           <p role="status" className="text-xs text-muted-foreground">
             <T>Microphone access granted. Only the system default is available.</T>
@@ -227,4 +236,5 @@ export function MicrophonePicker({
       ) : null}
     </section>
   );
+  return { picker, microphones, selectedMicrophone, refreshMicrophones };
 }

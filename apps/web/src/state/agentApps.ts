@@ -1,4 +1,5 @@
 import { createAgentAppsEnvironmentAtoms } from "@t3tools/client-runtime/state/agent-apps";
+import { AGENT_APP_ZIP_VERSION } from "@t3tools/shared/agentUiTools";
 import type { AgentAppId, AgentAppSummary, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -43,6 +44,22 @@ export const agentAppCatalogAtom = Atom.make((get) => {
 export const agentAppsAtom = Atom.map(agentAppCatalogAtom, (catalog) => catalog.apps).pipe(
   Atom.withEquality(sameApps),
   Atom.withLabel("web-agent-apps"),
+);
+
+/** Environments that can take over an app somebody exported. */
+export const agentAppImportTargetsAtom = Atom.make((get) =>
+  [...get(environmentServerConfigsAtom)].flatMap(([environmentId, config]) =>
+    (config.environment.capabilities.agentAppsVersion ?? 0) >= AGENT_APP_ZIP_VERSION &&
+    get(agentAppsEnvironment.save.permissionAtom(environmentId))
+      ? [environmentId]
+      : [],
+  ),
+).pipe(
+  Atom.withEquality(
+    (left: ReadonlyArray<EnvironmentId>, right: ReadonlyArray<EnvironmentId>) =>
+      left.length === right.length && left.every((id, index) => id === right[index]),
+  ),
+  Atom.withLabel("web-agent-app-import-targets"),
 );
 
 /** Whether the environment's app list has arrived, so a missing app reads as deleted. */

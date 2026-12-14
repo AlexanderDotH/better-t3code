@@ -124,6 +124,40 @@ const MEDIA_EDGE_CLASS_NAME =
 const BUBBLE_CHIP_CLASS_NAME =
   "[&_[data-slot=context-chip]]:[--context-chip-message-ink:var(--context-chip-message)]";
 
+/** A recording takes the height of one line of message text, so its bubble matches a short reply. */
+const AUDIO_LIST_CLASS_NAME =
+  "flex max-w-full flex-col gap-1 text-sm *:flex *:min-h-6 *:items-center";
+
+/** A recording that is still sending shows the player's loading state, so it keeps its place. */
+function UserAudioAttachment({
+  file,
+  variant,
+}: {
+  readonly file: ChatFileAttachment;
+  readonly variant: "chip" | "bubble";
+}) {
+  const ctx = use(TimelineRowCtx);
+  return (
+    <InlineAudioPreview
+      name={file.name}
+      variant={variant}
+      {...(file.downloadable === false
+        ? {}
+        : {
+            environmentId: ctx.activeThreadEnvironmentId,
+            resource: {
+              _tag: "attachment" as const,
+              attachmentId: file.id,
+              fileName: file.name,
+              mimeType: file.mimeType,
+              disposition: "inline" as const,
+            },
+            onOpen: () => ctx.onFileOpen(file),
+          })}
+    />
+  );
+}
+
 function UserFileCard({
   file,
   copyMarkdown,
@@ -566,9 +600,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const userImages = (messageWithPreviews.attachments ?? []).filter(isImageAttachment);
   const userFiles = (row.message.attachments ?? []).filter(isFileAttachment);
   const userVideos = userFiles.filter(isVideoAttachment);
-  const userAudio = userFiles.filter(
-    (file) => file.downloadable !== false && filePreviewKind(file) === "audio",
-  );
+  const userAudio = userFiles.filter((file) => filePreviewKind(file) === "audio");
   const otherUserFiles = userFiles.filter(
     (file) => !isVideoAttachment(file) && !userAudio.includes(file),
   );
@@ -687,6 +719,21 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
         ? ""
         : reference.label,
     ).trim() === "";
+  // Recordings play from the attachments, so their references leave no gap in the text.
+  const bodyText =
+    userAudio.length === 0
+      ? resolvedContext.text
+      : replaceComposerContextReferences(resolvedContext.text, (reference) =>
+          attachmentReferences.some(
+            (attached) =>
+              attached.contextId === reference.contextId &&
+              userAudio.some((file) => file.id === attached.attachmentId),
+          )
+            ? ""
+            : reference.source,
+        ).trim();
+  const bodyBlank = bodyText.trim() === "";
+  const bodyHidden = editor === null && (fileCardsOnly || bodyBlank);
   const audioOnly =
     !bubbleAttachments &&
     !folded &&
@@ -694,15 +741,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     userAudio.length > 0 &&
     regularImages.length + userVideos.length + otherUserFiles.length + unknownAttachments.length ===
       0 &&
-    replaceComposerContextReferences(resolvedContext.text, (reference) =>
-      attachmentReferences.some(
-        (attached) =>
-          attached.contextId === reference.contextId &&
-          userAudio.some((file) => file.id === attached.attachmentId),
-      )
-        ? ""
-        : reference.label,
-    ).trim() === "";
+    bodyBlank;
   const plainText = replaceComposerContextReferences(
     resolvedContext.text,
     (reference) => reference.label,
@@ -798,8 +837,6 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   };
   const renderContextReference = (reference: ChatMarkdownContextReference) => {
     const record = asKnownContextRecord(resolvedContext.recordsById.get(reference.contextId));
-    if (record?.kind === "file" && userAudio.some((file) => file.id === record.attachmentId))
-      return null;
     const annotationImage =
       record?.kind === "preview-annotation"
         ? (annotationImages.get(record.contextId) ?? null)
@@ -1058,27 +1095,14 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       unknownAttachments.length > 0) ? (
       <ChatSizeMotion>
         <div
-          className="better-chat-attachments"
+          className={cn("better-chat-attachments", !bodyHidden && "mt-3")}
           data-message-attachments
           onCopyCapture={onBodyCopyCapture}
         >
           {userAudio.length > 0 ? (
-            <div className="flex max-w-full flex-col gap-1">
+            <div className={AUDIO_LIST_CLASS_NAME}>
               {userAudio.map((file) => (
-                <InlineAudioPreview
-                  key={file.id}
-                  name={file.name}
-                  variant="chip"
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  resource={{
-                    _tag: "attachment",
-                    attachmentId: file.id,
-                    fileName: file.name,
-                    mimeType: file.mimeType,
-                    disposition: "inline",
-                  }}
-                  onOpen={() => ctx.onFileOpen(file)}
-                />
+                <UserAudioAttachment key={file.id} file={file} variant="chip" />
               ))}
             </div>
           ) : null}
@@ -1215,21 +1239,12 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           >
             {!mediaAboveText && !bubbleAttachments && mediaBlock}
             {userAudio.length > 0 && !bubbleAttachments ? (
-              <div className={cn("flex max-w-full flex-col gap-1", !audioOnly && "mb-2")}>
+              <div className={cn(AUDIO_LIST_CLASS_NAME, "not-last:mb-2")}>
                 {userAudio.map((file) => (
-                  <InlineAudioPreview
+                  <UserAudioAttachment
                     key={file.id}
-                    name={file.name}
+                    file={file}
                     variant={audioOnly ? "bubble" : "chip"}
-                    environmentId={ctx.activeThreadEnvironmentId}
-                    resource={{
-                      _tag: "attachment",
-                      attachmentId: file.id,
-                      fileName: file.name,
-                      mimeType: file.mimeType,
-                      disposition: "inline",
-                    }}
-                    onOpen={() => ctx.onFileOpen(file)}
                   />
                 ))}
               </div>
@@ -1332,13 +1347,13 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 ))}
               </div>
             ) : null}
-            {editor === null && (fileCardsOnly || audioOnly) ? null : (
+            {bodyHidden ? null : (
               <div onCopyCapture={editor === null ? onBodyCopyCapture : undefined}>
                 <ChatSizeMotion>
                   {editor ?? (
                     <CollapsibleUserMessageBody
                       messageId={row.message.id}
-                      text={resolvedContext.text}
+                      text={bodyText}
                       renderContextReference={renderContextReference}
                       skills={ctx.skills}
                       markdownCwd={ctx.markdownCwd}

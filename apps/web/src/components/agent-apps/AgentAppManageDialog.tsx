@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  AgentAppPermission,
   ProjectId,
   type AgentAppDataInfo,
   type AgentAppFile,
@@ -9,7 +10,14 @@ import {
   type AgentAppSummary,
   type EnvironmentId,
 } from "@t3tools/contracts";
-import { AGENT_UI_RECORDS_VERSION } from "@t3tools/shared/agentUiTools";
+import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
+import {
+  AGENT_APP_ZIP_VERSION,
+  AGENT_UI_ARCHIVE_VERSION,
+  AGENT_UI_RECORDS_VERSION,
+  agentAppModelNames,
+  agentAppUsesArchive,
+} from "@t3tools/shared/agentUiTools";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { DownloadIcon, GlobeIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -44,6 +52,8 @@ import { Label } from "../ui/label";
 import { NativeSelect } from "../ui/select";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
+import { AgentAppAgentField } from "./AgentAppAgentPicker";
+import { AgentAppExportDialog } from "./AgentAppExportDialog";
 import { agentAppErrorText } from "./agentApps.logic";
 import { agentAppsVersion, downloadAgentAppFile, uploadAgentAppFile } from "./agentAppUpload";
 
@@ -430,7 +440,8 @@ function StoredDataSection({
     toastManager.add({ type: "success", title: gt`Stored data cleared` });
     onCleared?.();
   };
-  const stored = info !== null && info.collections.length > 0;
+  // An archive counts in the size, but is not a collection.
+  const stored = info !== null && (info.collections.length > 0 || info.sizeBytes > 0);
 
   return (
     <section className="flex flex-col gap-2">
@@ -461,7 +472,7 @@ function StoredDataSection({
           {error}
         </p>
       ) : null}
-      {stored ? (
+      {stored && info.collections.length === 0 ? null : stored ? (
         <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
           {info.collections.map((collection) => (
             <li key={collection.name} className="flex items-center gap-3 px-3 py-1.5 text-sm">
@@ -506,6 +517,70 @@ function StoredDataSection({
   );
 }
 
+/** Each permission in plain words, with a switch that gives or withdraws it. */
+function PermissionsSection({
+  permissions,
+  models,
+  disabled,
+  onChange,
+}: {
+  readonly permissions: ReadonlyArray<AgentAppPermission>;
+  readonly models: ReadonlyArray<string>;
+  readonly disabled: boolean;
+  readonly onChange: (permissions: ReadonlyArray<AgentAppPermission>, allowed: boolean) => void;
+}) {
+  const m = useMessages();
+  const archiveAllowed = permissions.includes("archive");
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium text-sm">
+        <T>Permissions</T>
+      </h3>
+      {AgentAppPermission.literals.map((permission) => {
+        const { title, detail } = agentAppPermissionText(permission, m);
+        const id = `agent-app-permission-${permission}`;
+        return (
+          <div key={permission} className="flex items-start gap-2">
+            <Switch
+              id={id}
+              aria-describedby={`${id}-detail`}
+              checked={permissions.includes(permission)}
+              disabled={disabled || (permission !== "archive" && !archiveAllowed)}
+              onCheckedChange={(checked) =>
+                onChange(
+                  AgentAppPermission.literals.filter((other) =>
+                    other === permission ? checked : permissions.includes(other),
+                  ),
+                  checked,
+                )
+              }
+            />
+            <span className="flex flex-col gap-0.5">
+              <Label htmlFor={id}>{title}</Label>
+              <span id={`${id}-detail`} className="text-muted-foreground text-xs">
+                {detail}
+              </span>
+            </span>
+          </div>
+        );
+      })}
+      <p className="text-muted-foreground text-xs">
+        {models.length > 0 ? (
+          <>
+            <T>
+              AI model: <Var>{models.join(", ")}</Var>.
+            </T>{" "}
+          </>
+        ) : null}
+        <T>
+          Withdrawing a permission stops the work that needs it. What is already stored stays until
+          you clear the data.
+        </T>
+      </p>
+    </section>
+  );
+}
+
 function ManageForm({
   environmentId,
   app,
@@ -532,14 +607,16 @@ function ManageForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const changed = name.trim() !== app.name || description.trim() !== app.description;
 
-  /** Saves the stored document with these changes; `agents` is always sent, as the server keeps an omitted one. */
+  /** Saves the stored document with these changes; the server keeps an omitted permission list. */
   const saveApp = async (
     patch: {
       readonly name?: string;
       readonly description?: string;
       readonly agents?: boolean;
+      readonly permissions?: ReadonlyArray<AgentAppPermission>;
       readonly agentProjectId?: ProjectId | null;
     },
     successTitle: string,
@@ -557,6 +634,7 @@ function ManageForm({
         hosts: manifest.hosts,
         credentials: manifest.credentials,
         agents: patch.agents ?? app.agents === true,
+        ...(patch.permissions === undefined ? {} : { permissions: patch.permissions }),
         ...(patch.agentProjectId === undefined ? {} : { agentProjectId: patch.agentProjectId }),
         ...(manifest.sourceThreadId === undefined
           ? {}
@@ -698,6 +776,23 @@ function ManageForm({
               </>
             )}
           </section>
+          {agentAppsVersion(environmentId) >= AGENT_UI_ARCHIVE_VERSION &&
+          (app.permissions.length > 0 ||
+            (manifest !== null && agentAppUsesArchive(manifest.document))) ? (
+            <PermissionsSection
+              permissions={app.permissions}
+              models={
+                manifest === null ? [] : agentAppModelNames(manifest.document, app.agentModel)
+              }
+              disabled={!canWrite || busy || manifest === null}
+              onChange={(permissions, allowed) =>
+                void saveApp(
+                  { permissions },
+                  allowed ? gt`Permission given` : gt`Permission withdrawn`,
+                )
+              }
+            />
+          ) : null}
           {agentsSupported ? (
             <section className="flex flex-col gap-2">
               <h3 className="font-medium text-sm">
@@ -721,8 +816,8 @@ function ManageForm({
                   </Label>
                   <span className="text-muted-foreground text-xs">
                     <T>
-                      Background jobs use the project’s model and web search. They cannot open chats
-                      or read project files.
+                      Background jobs can search the web. They cannot open chats or read project
+                      files.
                     </T>
                   </span>
                 </span>
@@ -759,6 +854,7 @@ function ManageForm({
                   ))}
                 </NativeSelect>
               </div>
+              <AgentAppAgentField environmentId={environmentId} app={app} manifest={manifest} />
             </section>
           ) : null}
           {agentAppsVersion(environmentId) >= AGENT_UI_RECORDS_VERSION ? (
@@ -787,10 +883,22 @@ function ManageForm({
         >
           <T>Delete app</T>
         </Button>
+        {agentAppsVersion(environmentId) >= AGENT_APP_ZIP_VERSION ? (
+          <Button type="button" variant="outline" onClick={() => setIsExporting(true)}>
+            <DownloadIcon />
+            {gt({ context: "verb, saves an app as a ZIP file" })`Export`}
+          </Button>
+        ) : null}
         <DialogClose render={<Button type="button" variant="outline" />}>
           <T>Done</T>
         </DialogClose>
       </DialogFooter>
+      <AgentAppExportDialog
+        environmentId={environmentId}
+        app={app}
+        open={isExporting}
+        onOpenChange={setIsExporting}
+      />
       <AgentAppDeleteDialog
         environmentId={environmentId}
         app={app}

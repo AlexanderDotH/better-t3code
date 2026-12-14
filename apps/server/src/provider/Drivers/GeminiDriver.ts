@@ -74,6 +74,7 @@ const withInstanceIdentity =
     ...(input.displayName ? { displayName: input.displayName } : {}),
     ...(input.accentColor ? { accentColor: input.accentColor } : {}),
     continuation: { groupKey: input.continuationGroupKey },
+    voiceInput: { audioMessages: true },
   });
 
 export const GeminiDriver: ProviderDriver<GeminiSettings, GeminiDriverEnv> = {

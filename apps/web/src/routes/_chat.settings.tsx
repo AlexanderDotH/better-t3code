@@ -1,5 +1,12 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { Outlet, createFileRoute, redirect, useLocation, useRouter } from "@tanstack/react-router";
+import {
+  Outlet,
+  createFileRoute,
+  redirect,
+  useLocation,
+  useMatches,
+  useRouter,
+} from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { RotateCcwIcon } from "lucide-react";
@@ -184,6 +191,12 @@ function SettingsContentLayout() {
 
 function SettingsRouteLayout() {
   const rawSearch = Route.useSearch();
+  const voicePage = useMatches({
+    select: (matches) => {
+      const match = matches.at(-1);
+      return match?.routeId === "/_chat/settings/better-t3" && match.search.category === "voice";
+    },
+  });
   const navigate = Route.useNavigate();
   const router = useRouter();
   const pathname = useRenderedSettingsPathname();
@@ -195,14 +208,15 @@ function SettingsRouteLayout() {
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools"
       }
-      deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
+      deviceOnly={!voicePage && SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {
         // Send every axis so retain middleware recognizes "all" as an explicit target.
         void navigate({
           // Read at call time: subscribing would hand every scope consumer a new context value on
           // each click. A pending navigation's target wins over the page still on screen.
           to: router.state.location.pathname,
-          search: () => ({
+          search: (previous) => ({
+            ...(voicePage ? previous : {}),
             project: next.project,
             machine: next.machine,
             checkout: next.checkout,

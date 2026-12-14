@@ -162,6 +162,35 @@ function mapPosition(before: string, text: string, position: number, suffixFirst
   return text.length - suffix;
 }
 
+/** The spaces a transcript needs to join the words on either side of where it lands. */
+export function transcriptSpacing(
+  text: string,
+  position: number,
+  transcript: string,
+  locale: string,
+): { readonly before: "" | " "; readonly after: "" | " " } {
+  const language = locale.split(/[-_]/)[0]!.toLowerCase();
+  if (WORD_SPACELESS_LANGUAGES.has(language)) return { before: "", after: "" };
+  const auto = language === "auto";
+  let leftBase = position;
+  while (leftBase > 0 && /\p{M}/u.test(text[leftBase - 1]!)) leftBase -= 1;
+  const left = text.slice(Math.max(0, leftBase - 2), position);
+  const right = text.slice(position, position + 2);
+  const leftEdge = auto
+    ? /(?:[\p{Script=Latin}0-9]\p{M}*|[.!?,:;)\]}'"])$/u
+    : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
+  const rightEdge = auto ? /^[\p{Script=Latin}0-9([{'"]/u : /^[\p{L}\p{M}\p{N}([{'"]/u;
+  const leftNeedsBoundary =
+    (!auto || /^[\p{Script=Latin}\p{N}]/u.test(transcript)) &&
+    leftEdge.test(left) &&
+    (!right || /^\s/.test(right));
+  const rightNeedsBoundary =
+    (!auto || /[\p{Script=Latin}\p{N}]\p{M}*$/u.test(transcript)) &&
+    rightEdge.test(right) &&
+    (!left || /\s$/.test(left));
+  return { before: leftNeedsBoundary ? " " : "", after: rightNeedsBoundary ? " " : "" };
+}
+
 export function resolveTranscriptCommit(
   captured: VoiceDraftSnapshot,
   current: VoiceDraftSnapshot | null,
@@ -188,29 +217,8 @@ export function resolveTranscriptCommit(
         mapPosition(captured.text, text, captured.selection.end, true),
       );
   const start = unchanged ? captured.selection.start : end;
-  const isEmptySelection = start === end;
-  const language = locale.split(/[-_]/)[0]!.toLowerCase();
-  let insertion = replacement;
-  if (isEmptySelection && !WORD_SPACELESS_LANGUAGES.has(language)) {
-    const auto = language === "auto";
-    let leftBase = start;
-    while (leftBase > 0 && /\p{M}/u.test(text[leftBase - 1]!)) leftBase -= 1;
-    const left = text.slice(Math.max(0, leftBase - 2), start);
-    const right = text.slice(start, start + 2);
-    const leftEdge = auto
-      ? /(?:[\p{Script=Latin}0-9]\p{M}*|[.!?,:;)\]}'"])$/u
-      : /(?:\p{L}|\p{M}|\p{N}|[.!?,:;)\]}'"])$/u;
-    const rightEdge = auto ? /^[\p{Script=Latin}0-9([{'"]/u : /^[\p{L}\p{M}\p{N}([{'"]/u;
-    const leftNeedsBoundary =
-      (!auto || /^[\p{Script=Latin}\p{N}]/u.test(replacement)) &&
-      leftEdge.test(left) &&
-      (!right || /^\s/.test(right));
-    const rightNeedsBoundary =
-      (!auto || /[\p{Script=Latin}\p{N}]\p{M}*$/u.test(replacement)) &&
-      rightEdge.test(right) &&
-      (!left || /\s$/.test(left));
-    insertion = `${leftNeedsBoundary ? " " : ""}${replacement}${rightNeedsBoundary ? " " : ""}`;
-  }
+  const spacing = start === end ? transcriptSpacing(text, start, replacement, locale) : null;
+  const insertion = spacing ? spacing.before + replacement + spacing.after : replacement;
 
   const result = replaceTextRange(text, start, end, insertion);
   return {
@@ -610,7 +618,7 @@ export class VoiceInputController {
 
       const signal = this.transcriptionAbortController.signal;
       const capturedDraft = this.capturedDraft;
-      let transcript: string;
+      let transcript: string | null;
       try {
         const live = this.liveTranscription ? await this.liveTranscription : null;
         if (live && "error" in live) throw live.error;
@@ -641,6 +649,11 @@ export class VoiceInputController {
         return;
       }
       if (!this.isCurrent(operationToken)) return;
+      if (transcript === null) {
+        this.setState(IDLE_STATE);
+        onComplete?.();
+        return;
+      }
 
       const postProcessingAbortController = new AbortController();
       const cleanup =

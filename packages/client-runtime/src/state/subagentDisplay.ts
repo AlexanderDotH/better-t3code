@@ -7,7 +7,9 @@ import type {
 } from "@t3tools/contracts";
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { fileDisplayName } from "@t3tools/shared/path";
+import { parseMarkdownWithMath } from "@t3tools/shared/markdownMath";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
+import type { Nodes } from "mdast";
 import { resolveModelShortName } from "../providerClients.ts";
 import { isTerminalSubagentStatus } from "./subagentRuntime.ts";
 import { mFallback, msg, plural, part } from "gt-i18n";
@@ -152,54 +154,110 @@ export function resolveSubagentMetadata(
   return { modelLabel, modelSlug: slug ?? model ?? null, workspace };
 }
 
-export function subagentDetailPreview(input: {
+type SubagentDetails = {
   readonly status: OrchestrationV2TurnItemStatus;
   readonly result?: string | null | undefined;
   readonly progress?: string | null | undefined;
-}): string | null {
+};
+
+export function subagentDetailSource(input: SubagentDetails) {
   const terminal = isTerminalSubagentStatus(input.status);
   const preferred = terminal ? input.result : input.progress;
   const fallback = terminal ? input.progress : input.result;
-  const detail = preferred?.trimStart() || fallback?.trimStart() || "";
-  if (detail.length <= 280) return detail.trimEnd().replace(/\s+/gu, " ") || null;
-  const whitespace = /\s+/uy;
+  return preferred?.trimStart() || fallback?.trimStart() || null;
+}
+
+export function subagentDetailPreview(input: SubagentDetails): string | null {
+  const detail = subagentCardDetail(subagentDetailSource(input));
+  return detail && truncateDetail(detail);
+}
+
+function truncateDetail(detail: string): string {
+  if (detail.length <= 280) return detail;
   const characters: string[] = [];
   let units = 0;
-  for (let index = 0; index < detail.length;) {
-    whitespace.lastIndex = index;
-    const gap = whitespace.exec(detail);
-    if (gap) {
-      index += gap[0].length;
-      if (index === detail.length) break;
-      if (characters.length > 0) {
-        if (units + 1 > 280) {
-          return `${trimCutPrefix(characters.join(""), " ")}…`;
-        }
-        characters.push(" ");
-        units += 1;
-      }
-    }
-    const character = String.fromCodePoint(detail.codePointAt(index) ?? 0);
-    index += character.length;
-    if (units + character.length > 280) {
-      const end = characters.length;
-      characters.push(character);
-      const cut = graphemeCutIndex(characters, end);
-      return `${trimCutPrefix(characters.slice(0, cut).join(""), characters[cut] ?? "")}…`;
-    }
+  for (const character of detail) {
     characters.push(character);
     units += character.length;
+    if (units > 280) break;
   }
-  return characters.join("") || null;
+  const cut = graphemeCutIndex(characters, characters.length - 1);
+  return `${trimCutPrefix(characters.slice(0, cut).join(""), characters[cut] ?? "")}…`;
+}
+
+interface ReportStyle {
+  readonly strong?: boolean;
+  readonly emphasis?: boolean;
+  readonly code?: boolean;
+  readonly deleted?: boolean;
+}
+
+type SubagentReportPart = ReportStyle & { readonly text: string };
+
+/** The whole row opens the agent. Keep labels and alt text, never nested links or media. */
+export function subagentReportParts(detail: string | null | undefined): SubagentReportPart[] {
+  // Allow inline delimiters and link destinations to close without parsing an entire report.
+  const source = detail
+    ?.trimStart()
+    .slice(0, 2_048)
+    .replace(/[\uD800-\uDBFF]$/, "")
+    .trimEnd();
+  if (!source || /^Child task ended with status\b/i.test(source)) return [];
+  if (!/[\n\r#*`~_[<>&\\]|^(?:[-+]|\d+[.)])\s/.test(source)) {
+    return [{ text: source.replace(/\s+/g, " ") }];
+  }
+
+  const parts: SubagentReportPart[] = [];
+  let separate = false;
+  function append(text: string, style: ReportStyle) {
+    if (!text) return;
+    if (separate && parts.length) parts.push({ text: " · " });
+    separate = false;
+    parts.push({ text: text.replace(/\s+/g, " "), ...style });
+  }
+  function visit(node: Nodes, style: ReportStyle) {
+    switch (node.type) {
+      case "text":
+      case "inlineMath":
+      case "math":
+        return append(node.value, style);
+      case "code":
+      case "inlineCode":
+        return append(node.value, { ...style, code: true });
+      case "image":
+      case "imageReference":
+        return append(node.alt ?? "", style);
+      case "break":
+        return append(" ", style);
+      case "definition":
+      case "footnoteDefinition":
+        return;
+    }
+    if (!("children" in node)) return;
+    if (node.type === "heading" || node.type === "strong") style = { ...style, strong: true };
+    if (node.type === "emphasis") style = { ...style, emphasis: true };
+    if (node.type === "delete") style = { ...style, deleted: true };
+    const blocks =
+      node.type === "root" ||
+      node.type === "list" ||
+      node.type === "listItem" ||
+      node.type === "blockquote" ||
+      node.type === "table" ||
+      node.type === "tableRow";
+    for (const child of node.children) {
+      if (blocks) separate = true;
+      visit(child, style);
+    }
+  }
+  visit(parseMarkdownWithMath(source), {});
+  return parts;
 }
 
 export function subagentCardDetail(detail: string | null | undefined): string | null {
-  if (!detail || /^Child task ended with status\b/i.test(detail)) return null;
   return (
-    detail
-      .replace(/!?\[([^\]]+)\]\((?:\\.|[^\\()]|\((?:\\.|[^\\()])*\))*\)/g, "$1")
-      .replace(/`/g, "")
-      .replace(/^[ \t]*[-*][ \t]+/gm, "")
+    subagentReportParts(detail)
+      .map((part) => part.text)
+      .join("")
       .replace(/\s+/g, " ")
       .trim() || null
   );
@@ -225,9 +283,7 @@ export function isFetchAgent(
   );
 }
 
-type FetchDetails = Parameters<typeof subagentDetailPreview>[0];
-
-export function fetchAgentSummary(agent: FetchDetails): string | null {
+export function fetchAgentSummary(agent: SubagentDetails): string | null {
   const raw = isTerminalSubagentStatus(agent.status)
     ? agent.result?.trim() || agent.progress
     : agent.progress?.trim() || agent.result;
@@ -248,7 +304,7 @@ export function fetchAgentSummary(agent: FetchDetails): string | null {
       line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/u, "").replaceAll("**", ""),
     );
     if (!text) continue;
-    const preview = subagentDetailPreview({ status: "completed", result: text });
+    const preview = truncateDetail(text);
     if (preview) findings.add(preview);
     if (findings.size === 3) break;
   }
@@ -275,7 +331,11 @@ export function subagentStatusLabel(status: OrchestrationV2TurnItemStatus, resol
   }
 }
 
-export function fetchAgentAlert(agent: FetchDetails, resolve: M, elapsed?: string | null): string {
+export function fetchAgentAlert(
+  agent: SubagentDetails,
+  resolve: M,
+  elapsed?: string | null,
+): string {
   const status = subagentStatusLabel(agent.status, resolve);
   return [[status, elapsed].filter(Boolean).join(" · "), fetchAgentSummary(agent)]
     .filter(Boolean)

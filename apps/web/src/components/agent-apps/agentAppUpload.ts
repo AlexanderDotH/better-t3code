@@ -3,7 +3,9 @@ import {
   AGENT_APP_MAX_FILES,
   AGENT_APP_RPC_UPLOAD_MAX_BYTES,
   AGENT_APP_TOTAL_FILE_MAX_BYTES,
+  type AgentAppExport,
   type AgentAppId,
+  type AgentAppPrepareExportInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
@@ -11,7 +13,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { msg } from "gt-react";
 
 import { formatBytes } from "../../lib/formatBytes";
-import { m } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../i18n/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { agentAppsEnvironment } from "../../state/agentApps";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -115,6 +117,7 @@ async function uploadOverHttp(input: {
     ? resolveAssetUrl(connection.httpBaseUrl, prepared.value.relativeUrl)
     : null;
   if (url === null) return m(msg("This environment is not connected."));
+  if (input.signal.aborted) return m(msg("Upload cancelled"));
   const xhr = new XMLHttpRequest();
   return new Promise<string | null>((resolve) => {
     xhr.open(prepared.value.method, url, true);
@@ -139,27 +142,41 @@ async function uploadOverHttp(input: {
   });
 }
 
-/**
- * Uploads a file to an app with a progress toast that can cancel it; refuses one over the limits
- * before sending anything. Resolves true when the file was stored.
- */
+/** Uploads a file to an app; refuses one over the limits before sending anything. Null when stored. */
+export async function sendAgentAppFile(input: {
+  readonly environmentId: EnvironmentId;
+  readonly appId: AgentAppId;
+  readonly file: File;
+  readonly signal: AbortSignal;
+  readonly onProgress: (percent: number) => void;
+}): Promise<string | null> {
+  const { environmentId, appId, file, signal, onProgress } = input;
+  if (agentAppsVersion(environmentId) < 2) return uploadOverRpc(environmentId, appId, file);
+  if (file.size > AGENT_APP_LARGE_FILE_MAX_BYTES) {
+    return m(msg`Apps take files up to ${{ limit: formatBytes(AGENT_APP_LARGE_FILE_MAX_BYTES) }}.`);
+  }
+  let shownPercent = -1;
+  return uploadOverHttp({
+    environmentId,
+    appId,
+    file,
+    signal,
+    onProgress: (sent) => {
+      const percent = file.size === 0 ? 100 : Math.floor((sent / file.size) * 100);
+      if (percent === shownPercent) return;
+      shownPercent = percent;
+      onProgress(percent);
+    },
+  });
+}
+
+/** Uploads a file to an app with a progress toast that can cancel it. True when it was stored. */
 export async function uploadAgentAppFile(
   environmentId: EnvironmentId,
   appId: AgentAppId,
   file: File,
 ): Promise<boolean> {
   const name = file.name;
-  const http = agentAppsVersion(environmentId) >= 2;
-  if (http && file.size > AGENT_APP_LARGE_FILE_MAX_BYTES) {
-    toastManager.add({
-      type: "error",
-      title: m(msg`${{ name }} is too large`),
-      description: m(
-        msg`Apps take files up to ${{ limit: formatBytes(AGENT_APP_LARGE_FILE_MAX_BYTES) }}.`,
-      ),
-    });
-    return false;
-  }
   const controller = new AbortController();
   const total = formatBytes(file.size);
   const toastId = toastManager.add({
@@ -169,23 +186,14 @@ export async function uploadAgentAppFile(
     timeout: 0,
     actionProps: { children: m(msg("Cancel")), onClick: () => controller.abort() },
   });
-  let shownPercent = -1;
-  const failure = http
-    ? await uploadOverHttp({
-        environmentId,
-        appId,
-        file,
-        signal: controller.signal,
-        onProgress: (sent) => {
-          const percent = file.size === 0 ? 100 : Math.floor((sent / file.size) * 100);
-          if (percent === shownPercent) return;
-          shownPercent = percent;
-          toastManager.update(toastId, {
-            description: m(msg`${{ percent }}% of ${{ total }}`),
-          });
-        },
-      })
-    : await uploadOverRpc(environmentId, appId, file);
+  const failure = await sendAgentAppFile({
+    environmentId,
+    appId,
+    file,
+    signal: controller.signal,
+    onProgress: (percent) =>
+      toastManager.update(toastId, { description: m(msg`${{ percent }}% of ${{ total }}`) }),
+  });
   toastManager.update(
     toastId,
     failure === null
@@ -209,6 +217,19 @@ export async function uploadAgentAppFile(
   return failure === null;
 }
 
+/** Saves what a short-lived link of the environment sends. False when there is no connection to it. */
+function saveFromEnvironment(environmentId: EnvironmentId, relativeUrl: string, name: string) {
+  const connection = readPreparedConnection(environmentId);
+  const url = connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
+  if (url === null) return false;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.rel = "noopener";
+  link.click();
+  return true;
+}
+
 /** Downloads an app file through a short-lived link (version 2 environments). */
 export async function downloadAgentAppFile(
   environmentId: EnvironmentId,
@@ -219,24 +240,102 @@ export async function downloadAgentAppFile(
     environmentId,
     input: { id: appId, name },
   });
-  const connection = readPreparedConnection(environmentId);
-  const url =
-    prepared._tag === "Success" && connection
-      ? resolveAssetUrl(connection.httpBaseUrl, prepared.value.relativeUrl)
-      : null;
-  if (url === null) {
-    toastManager.add({
-      type: "error",
-      title: m(msg`Could not download ${{ name }}`),
-      ...(prepared._tag === "Failure"
-        ? { description: agentAppErrorText(squashAtomCommandFailure(prepared)) }
-        : {}),
-    });
+  if (
+    prepared._tag === "Success" &&
+    saveFromEnvironment(environmentId, prepared.value.relativeUrl, name)
+  ) {
     return;
   }
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.rel = "noopener";
-  link.click();
+  toastManager.add({
+    type: "error",
+    title: m(msg`Could not download ${{ name }}`),
+    ...(prepared._tag === "Failure"
+      ? { description: agentAppErrorText(squashAtomCommandFailure(prepared)) }
+      : {}),
+  });
+}
+
+/** Downloads an app as a ZIP file. Why that did not start, else null. */
+export async function exportAgentApp(
+  environmentId: EnvironmentId,
+  appId: AgentAppId,
+  include: Omit<AgentAppPrepareExportInput, "id">,
+  resolve: MessageResolver,
+): Promise<string | null> {
+  const prepared = await run(agentAppsEnvironment.prepareExport, {
+    environmentId,
+    input: { id: appId, ...include },
+  });
+  if (prepared._tag === "Failure") {
+    return agentAppErrorText(squashAtomCommandFailure(prepared), resolve);
+  }
+  const { fileName: name, relativeUrl } = prepared.value;
+  if (!saveFromEnvironment(environmentId, relativeUrl, name)) {
+    return resolve(msg("This environment is not connected."));
+  }
+  toastManager.add({ type: "success", title: resolve(msg`Downloading ${{ name }}`) });
+  return null;
+}
+
+/** Uploads an exported app's file and has the environment take over the entries and files in it. */
+async function importAgentAppContents(input: Parameters<typeof sendAgentAppFile>[0]) {
+  const failure = await sendAgentAppFile(input);
+  if (failure !== null || input.signal.aborted) return failure;
+  const { appId, environmentId, file } = input;
+  const result = await run(agentAppsEnvironment.importContents, {
+    environmentId,
+    input: { id: appId, name: file.name },
+  });
+  return result._tag === "Failure" ? agentAppErrorText(squashAtomCommandFailure(result)) : null;
+}
+
+/** Adds an exported app with the entries and files in its ZIP file, or leaves nothing of it behind. */
+export async function importAgentApp(input: {
+  readonly environmentId: EnvironmentId;
+  readonly app: AgentAppExport;
+  readonly file: File;
+  readonly signal: AbortSignal;
+  readonly onProgress: (percent: number) => void;
+}): Promise<{ readonly appId: AgentAppId } | { readonly failure: string }> {
+  const { app, environmentId, onProgress, signal } = input;
+  const { name, description, document, hosts, agents, permissions, credentials, contents } = app;
+  const saved = await run(agentAppsEnvironment.save, {
+    environmentId,
+    input: { name, description, document, hosts, agents, permissions, credentials },
+  });
+  if (saved._tag === "Failure") {
+    return { failure: agentAppErrorText(squashAtomCommandFailure(saved)) };
+  }
+  const appId = saved.value.id;
+  let failure: string | null = null;
+  if (contents.records + contents.files > 0 && !signal.aborted) {
+    // The user may have given the file a name an app cannot store. The upload only lives for the import.
+    const file = new File([input.file], "import.zip", { type: "application/zip" });
+    failure = await importAgentAppContents({ environmentId, appId, file, signal, onProgress });
+  }
+  if (failure === null && !signal.aborted) return { appId };
+  await run(agentAppsEnvironment.delete, { environmentId, input: { id: appId } });
+  return { failure: failure ?? m(msg("Import cancelled")) };
+}
+
+/** Brings the archive of an imported app into it. The app then shows what it holds and asks to confirm. */
+export async function uploadAgentAppArchive(
+  environmentId: EnvironmentId,
+  appId: AgentAppId,
+  file: File,
+): Promise<void> {
+  if (!(await uploadAgentAppFile(environmentId, appId, file))) return;
+  const result = await run(agentAppsEnvironment.archiveCommand, {
+    environmentId,
+    input: {
+      id: appId,
+      command: { action: "preview", file: file.name.slice(0, 120), people: [] },
+    },
+  });
+  if (result._tag === "Success") return;
+  toastManager.add({
+    type: "error",
+    title: m(msg`Could not read ${{ name: file.name }}`),
+    description: agentAppErrorText(squashAtomCommandFailure(result)),
+  });
 }

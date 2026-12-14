@@ -428,7 +428,7 @@ function NameForm({
         <T context="verb, join a shared thread">Join</T>
       </Button>
       <p className="text-xs text-muted-foreground">
-        <T>The owner sees your name and approves each message before the agent gets it.</T>
+        <T>The owner will see your name when you join.</T>
       </p>
     </form>
   );
@@ -436,7 +436,7 @@ function NameForm({
 
 /** The owner's timeline, read-only, with the guest's own messages and composer below it. */
 function GuestThread({
-  view: { shareId, title, expiresAt, messages, model },
+  view: { shareId, title, expiresAt, messages, model, readOnly },
   projection,
   awaitingRowIds,
   historyControls,
@@ -491,7 +491,13 @@ function GuestThread({
         >
           {({ scrollToEnd }) => (
             <div className={cn(LANE, "shrink-0 pb-4")}>
-              <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
+              {readOnly ? (
+                <p className="text-center text-sm text-muted-foreground">
+                  <T>Read only</T>
+                </p>
+              ) : (
+                <GuestComposer shareId={shareId} model={model} onSent={scrollToEnd} />
+              )}
             </div>
           )}
         </ReadOnlyThreadTimeline>
@@ -773,7 +779,7 @@ function GuestComposer({
             {error}
           </p>
         ) : (
-          <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          <p className="min-w-0 flex-1 text-xs text-muted-foreground">
             <T>The owner approves each message</T>
           </p>
         )}

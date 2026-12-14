@@ -22,7 +22,11 @@ import {
 } from "@t3tools/contracts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import { splitReadAloudSpans } from "@t3tools/shared/read-aloud";
-import { cloudSpeechLanguages, effectiveSpeechLanguage } from "@t3tools/shared/speech";
+import {
+  cloudSpeechLanguages,
+  effectiveSpeechLanguage,
+  encodeSpeechWav,
+} from "@t3tools/shared/speech";
 import * as Context from "effect/Context";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -40,6 +44,7 @@ import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
 import { alignedWords, mp3Duration, type CharacterAlignment } from "./synthesisTimings.ts";
+import { OPENAI_TRANSCRIPTION } from "./providerRecording.ts";
 
 const isSynthesisError = Schema.is(SpeechSynthesisError);
 
@@ -131,7 +136,7 @@ const decodeElevenLabsVoices = Schema.decodeUnknownEffect(
 );
 
 const endpoints = {
-  openai: { url: "https://api.openai.com/v1/audio/transcriptions", model: "gpt-transcribe" },
+  openai: OPENAI_TRANSCRIPTION,
   xai: { url: "https://api.x.ai/v1/stt", model: "grok-voice-transcribe-2.0" },
   openrouter: { url: "https://openrouter.ai/api/v1/audio/transcriptions" },
   elevenlabs: { url: "https://api.elevenlabs.io/v1/speech-to-text", model: "scribe_v3" },
@@ -211,31 +216,6 @@ export type SpeechSynthesisPart =
 const CLOUD_SYNTHESIS_TEXT_LIMIT = 1000;
 const XAI_SPEECH_RATE = 24_000;
 const SYNTHESIS_STALL_TIMEOUT = "30 seconds";
-
-function wave(samples: Float32Array) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const tag = (at: number, value: string) =>
-    new Uint8Array(buffer, at, 4).set(new TextEncoder().encode(value));
-  tag(0, "RIFF");
-  view.setUint32(4, buffer.byteLength - 8, true);
-  tag(8, "WAVE");
-  tag(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 16_000, true);
-  view.setUint32(28, 32_000, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  tag(36, "data");
-  view.setUint32(40, buffer.byteLength - 44, true);
-  for (let index = 0; index < samples.length; index++) {
-    const sample = samples[index]!;
-    view.setInt16(44 + index * 2, Math.round(sample * (sample < 0 ? 32768 : 32767)), true);
-  }
-  return buffer;
-}
 
 function elevenLabsAudioBody(
   audio: ArrayBuffer,
@@ -825,7 +805,7 @@ export const layer = Layer.effect(
           source,
           (reason, cause) => new CloudSpeechError({ provider, reason, cause }),
         );
-        const audio = wave(samples);
+        const audio = encodeSpeechWav(samples);
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           authorize(provider, key),
           provider === "openrouter"

@@ -96,7 +96,7 @@ export function VoiceInputErrorPill(props: {
           onClick={() => {
             if (openSettings) {
               props.onDismiss();
-              void navigate({ to: "/settings/voice" });
+              void navigate({ to: "/settings/better-t3", search: { category: "voice" } });
             } else {
               props.onRetry();
             }

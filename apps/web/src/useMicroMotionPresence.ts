@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { useEffect, useState } from "react";
 
 import { isMicroMotionActive } from "./microMotion";
@@ -17,7 +18,7 @@ export function useMicroMotionPresence(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Unmount after the CSS exit transition; the timer is cleared on reappear or unmount.
   useEffect(() => {
     if (!leaving) return;
-    const timeout = window.setTimeout(() => setLeaving(false), exitMs);
+    const timeout = window.setTimeout(() => setLeaving(false), animationDuration("micro", exitMs));
     return () => window.clearTimeout(timeout);
   }, [exitMs, leaving]);
 

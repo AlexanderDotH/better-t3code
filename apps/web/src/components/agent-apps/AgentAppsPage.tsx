@@ -12,13 +12,21 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Alert, AlertDescription, AlertAction } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { SidebarInset } from "../ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { AgentAppCard } from "./AgentAppCard";
+import { AgentAppImport } from "./AgentAppImport";
 import { groupAgentAppsByEnvironment } from "./agentApps.logic";
 import { useEditAgentAppInChat } from "./useAgentApp";
 
@@ -112,6 +120,9 @@ export function AgentAppsPage() {
                     </T>
                   </EmptyDescription>
                 </EmptyHeader>
+                <EmptyContent>
+                  <AgentAppImport />
+                </EmptyContent>
               </Empty>
             ) : (
               <>
@@ -132,6 +143,7 @@ export function AgentAppsPage() {
                       />
                       {gt`Favorites`}
                     </Button>
+                    <AgentAppImport />
                     <div className="min-w-0 flex-1 sm:w-64">
                       <InputGroup>
                         <InputGroupAddon>

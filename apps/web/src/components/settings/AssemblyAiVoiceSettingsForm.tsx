@@ -66,7 +66,9 @@ export function AssemblyAiVoiceSettingsForm({
 
   function group(groupId: BetterT3SettingsSubgroupId, children: ReactNode) {
     return grouped ? (
-      <BetterT3SettingsSubgroup groupId={groupId}>{children}</BetterT3SettingsSubgroup>
+      <BetterT3SettingsSubgroup groupId={groupId} collapsible>
+        {children}
+      </BetterT3SettingsSubgroup>
     ) : (
       children
     );

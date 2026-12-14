@@ -179,7 +179,7 @@ export function workflowMemberDetail(
   member: Pick<RuntimeSubagent, "status" | "progress" | "result" | "error">,
 ) {
   return {
-    detail: subagentCardDetail(subagentDetailPreview(member)),
+    detail: subagentDetailPreview(member),
     error: member.status === "failed" ? subagentCardDetail(member.error) : null,
   };
 }

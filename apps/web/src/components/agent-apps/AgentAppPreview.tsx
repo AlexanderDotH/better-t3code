@@ -26,7 +26,7 @@ export function AgentAppPreview({
     <RenderErrorBoundary resetKeys={[document]} fallback={fallback}>
       <div
         className={cn(
-          "absolute -bottom-1 overflow-hidden border border-border/80 border-b-0 bg-background shadow-md/10 micro:transition-transform micro:duration-200 micro:ease-drawer micro:group-hover/app:-translate-y-1",
+          "absolute -bottom-1 overflow-hidden border border-border/80 border-b-0 bg-background shadow-md/10 micro:transition-transform micro:micro-duration-200 micro:ease-drawer micro:group-hover/app:-translate-y-1",
           thumbnail ? "inset-x-2.5 top-2.5 rounded-t-md" : "inset-x-5 top-5 rounded-t-lg",
         )}
       >

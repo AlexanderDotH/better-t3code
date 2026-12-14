@@ -3,17 +3,24 @@ import { AGENT_APP_DOCUMENT_MAX_CHARS, type AgentAppId } from "@t3tools/contract
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AppWindowIcon, BotIcon, GlobeIcon, KeyRoundIcon, TriangleAlertIcon } from "lucide-react";
+import { AppWindowIcon, BotIcon, TriangleAlertIcon } from "lucide-react";
 import { use, useState } from "react";
 
 import { agentAppEditThreads, agentAppsAtom, agentAppsEnvironment } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
+import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
+import { AGENT_UI_ARCHIVE_VERSION, agentAppModelNames } from "@t3tools/shared/agentUiTools";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AgentUiChatHostContext, type AgentAppSaveSlotProps } from "../agent-ui/context";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
+import {
+  AgentAppCredentialList,
+  AgentAppHostList,
+  AgentAppPermissionList,
+} from "./AgentAppPermissions";
 import { agentAppApprovalChanges, agentAppErrorText, findSameAgentApp } from "./agentApps.logic";
 
 const dismissedBlocks = new Set<string>();
@@ -60,6 +67,49 @@ function AgentAppOpenAction({ block }: AgentAppSaveSlotProps) {
   );
 }
 
+/** What an update would newly allow, or else how its approvals differ. */
+function ApprovalChanges({
+  changes,
+}: {
+  readonly changes: ReturnType<typeof agentAppApprovalChanges>;
+}) {
+  const m = useMessages();
+  const added = changes.addedPermissions.map(
+    (permission) => agentAppPermissionText(permission, m).title,
+  );
+  const notices = [
+    added.length > 0 ? (
+      <T key="permissions">
+        This version newly asks for permission: <Var>{added.join(", ")}</Var>. Updating allows it.
+      </T>
+    ) : null,
+    changes.agentsAdded ? (
+      <T key="agents">This version newly asks to start AI agents. Updating allows it.</T>
+    ) : null,
+    changes.addedHosts.length > 0 ? (
+      <T key="hosts">
+        This version adds hosts: <Var>{changes.addedHosts.join(", ")}</Var>. Updating allows
+        requests to them.
+      </T>
+    ) : null,
+  ].filter((notice) => notice !== null);
+  if (notices.length === 0 && changes.removedHosts.length > 0) {
+    notices.push(
+      <T key="removed">
+        This version no longer contacts <Var>{changes.removedHosts.join(", ")}</Var>.
+      </T>,
+    );
+  } else if (notices.length === 0 && changes.credentialsChanged) {
+    notices.push(<T key="credentials">This version asks for different credentials.</T>);
+  }
+  return notices.map((notice) => (
+    <p key={notice.key} className="flex items-start gap-1.5 text-warning-foreground text-xs">
+      <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+      <span>{notice}</span>
+    </p>
+  ));
+}
+
 function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
   const gt = useGT();
   const m = useMessages();
@@ -84,11 +134,12 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
 
   if (dismissed || environmentId === null) return null;
 
-  const supported = config?.environment.capabilities.agentAppsVersion !== undefined;
+  const neededVersion =
+    block.permissions.length > 0 ? AGENT_UI_ARCHIVE_VERSION : block.agents ? 3 : 1;
   const unavailable =
     config === null
       ? gt`Connect to this environment to save the app.`
-      : !supported || (block.agents && (config.environment.capabilities.agentAppsVersion ?? 0) < 3)
+      : (config.environment.capabilities.agentAppsVersion ?? 0) < neededVersion
         ? gt`Update T3 Code on this environment to save apps.`
         : !canSave
           ? gt`Your session on this environment cannot save apps.`
@@ -126,6 +177,7 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
         document: block.document,
         hosts: [...block.hosts],
         agents: block.agents,
+        permissions: [...block.permissions],
         credentials: block.credentials.map(({ name, label }) => ({ name, label })),
         ...(threadId === null ? {} : { sourceThreadId: threadId }),
       },
@@ -176,24 +228,11 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
           )}
         </span>
       </div>
-      {block.hosts.length > 0 && (
-        <div className="order-last flex w-full flex-col gap-1">
-          <span className="text-muted-foreground text-xs">
-            <T>It may send requests, with your credentials, only to:</T>
-          </span>
-          <ul className="flex flex-wrap gap-1.5" aria-label={gt`Allowed hosts`}>
-            {block.hosts.map((hostName) => (
-              <li
-                key={hostName}
-                className="flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5 font-medium font-mono text-foreground text-sm"
-              >
-                <GlobeIcon aria-hidden className="size-3.5 text-muted-foreground" />
-                {hostName}
-              </li>
-            ))}
-          </ul>
+      {block.hosts.length > 0 ? (
+        <div className="order-last w-full">
+          <AgentAppHostList hosts={block.hosts} />
         </div>
-      )}
+      ) : null}
       {block.agents ? (
         <p className="order-last flex w-full items-start gap-1.5 rounded-md border border-warning/40 px-2 py-1.5 text-xs">
           <BotIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -207,48 +246,19 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
           )}
         </p>
       ) : null}
-      {block.credentials.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-muted-foreground text-xs">
-            <T>Credentials it asks for, stored on the environment:</T>
-          </span>
-          <ul className="flex flex-col gap-0.5">
-            {block.credentials.map((credential) => (
-              <li key={credential.name} className="flex items-center gap-1.5 text-sm">
-                <KeyRoundIcon aria-hidden className="size-3.5 text-muted-foreground" />
-                <span className="font-mono text-xs">{credential.name}</span>
-                {credential.label !== credential.name ? (
-                  <span className="text-muted-foreground">{credential.label}</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+      {block.permissions.length > 0 ? (
+        <div className="order-last w-full">
+          <AgentAppPermissionList
+            permissions={block.permissions}
+            added={changes && !savedNow ? changes.addedPermissions : []}
+            models={agentAppModelNames(block.document, existing?.agentModel)}
+          />
         </div>
       ) : null}
-      {changes &&
-      !savedNow &&
-      (changes.agentsAdded ||
-        changes.addedHosts.length > 0 ||
-        changes.removedHosts.length > 0 ||
-        changes.credentialsChanged) ? (
-        <p className="flex items-start gap-1.5 text-warning-foreground text-xs">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
-          {changes.agentsAdded ? (
-            <T>This version newly asks to start AI agents. Updating allows it.</T>
-          ) : changes.addedHosts.length > 0 ? (
-            <T>
-              This version adds hosts: <Var>{changes.addedHosts.join(", ")}</Var>. Updating allows
-              requests to them.
-            </T>
-          ) : changes.removedHosts.length > 0 ? (
-            <T>
-              This version no longer contacts <Var>{changes.removedHosts.join(", ")}</Var>.
-            </T>
-          ) : (
-            <T>This version asks for different credentials.</T>
-          )}
-        </p>
+      {block.credentials.length > 0 ? (
+        <AgentAppCredentialList credentials={block.credentials} />
       ) : null}
+      {changes && !savedNow ? <ApprovalChanges changes={changes} /> : null}
       {unavailable ? <p className="text-muted-foreground text-xs">{unavailable}</p> : null}
       {error ? (
         <p aria-live="polite" className="text-destructive-foreground text-xs">

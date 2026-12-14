@@ -64,6 +64,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
   const editor =
     ctx.editingMessage?.messageId === row.message.id ? ctx.editingMessage.content : null;
   const isStreaming = Boolean(row.message.streaming);
+  const streamProps = {
+    isStreaming,
+    streamId: `${ctx.routeThreadKey}:${row.id}`,
+    animateInitialStreamChunk: ctx.canAnimateInitialText?.(row.id) === true,
+    streamingMotionEnabled: ctx.streamingMotionEnabled !== false,
+    streamingBlockMotionEnabled: !better,
+  };
   const audioAttachments = (row.message.attachments ?? []).filter(isAudioAttachment);
   const liveMetrics = Boolean(
     isStreaming && row.message.runId && ctx.responseMetrics?.has(row.message.runId),
@@ -120,7 +127,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                     : []
                 }
                 threadRef={ctx.threadRef ?? undefined}
-                isStreaming={Boolean(row.message.streaming)}
+                {...streamProps}
                 streamingId={row.message.id}
                 messageId={row.message.id}
                 lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
@@ -242,14 +249,8 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
                 className={better ? "text-message-foreground" : ""}
                 cwd={ctx.markdownCwd}
                 threadRef={ctx.threadRef ?? undefined}
-                isStreaming={isStreaming}
-                streamId={`${ctx.routeThreadKey}:${row.id}`}
+                {...streamProps}
                 messageId={row.message.id}
-                animateInitialStreamChunk={
-                  better ? ctx.canAnimateInitialText?.(row.id) === true : isStreaming
-                }
-                streamingMotionEnabled={ctx.streamingMotionEnabled !== false}
-                streamingBlockMotionEnabled={!better}
                 lineBreaks={shouldPreserveAssistantLineBreaks(messageText)}
                 skills={ctx.skills}
                 headingLevelOffset={MESSAGE_HEADING_LEVEL}

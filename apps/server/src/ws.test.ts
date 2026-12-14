@@ -220,6 +220,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
 import { Extensions } from "./extensions/Extensions.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
+import * as AgentArchive from "./agentArchive/AgentArchive.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -1748,6 +1749,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(ThreadAiSearch.ThreadAiSearch)({}),
   Layer.mock(Extensions)({}),
   Layer.mock(AgentApps.AgentApps)({}),
+  Layer.mock(AgentArchive.AgentArchive)({ prepareRemoval: () => Effect.void }),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),

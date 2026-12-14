@@ -54,6 +54,9 @@ import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
 import * as Extensions from "./extensions/Extensions.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
+import * as AgentArchive from "./agentArchive/AgentArchive.ts";
+import * as AgentArchiveHttp from "./agentArchive/AgentArchiveHttp.ts";
+import * as ArchiveDatabase from "./agentArchive/ArchiveDatabase.ts";
 import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
 import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
 import * as ForkWorkspaceRuntime from "./forkRuntime/ForkWorkspaceRuntime.ts";
@@ -813,7 +816,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ),
   layerThreadPullRequestWorker,
   OnePasswordVault.layer,
-  AgentApps.layer.pipe(Layer.provide(ServerSecretStore.layer)),
+  // Both use the one ArchiveDatabase, so deleting an app closes the archive its jobs work on.
+  AgentArchive.layer.pipe(
+    Layer.provideMerge(AgentApps.layer),
+    Layer.provide(ArchiveDatabase.layer),
+    Layer.provide(ServerSecretStore.layer),
+  ),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -1020,6 +1028,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     AgentAppsHttp.layerUploadRoute,
     AgentAppsHttp.layerDownloadRoute,
+    AgentArchiveHttp.layerMediaRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,

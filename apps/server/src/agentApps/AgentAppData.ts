@@ -11,11 +11,12 @@ import {
   AgentAppTooLargeError,
   type AgentAppDataInfo,
   type AgentAppListRecordsInput,
-  type AgentAppRecord,
-  type AgentAppSaveRecordInput,
+  AgentAppRecord,
+  AgentAppSaveRecordInput,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 const PAGE_BYTES = 4096;
 const SQLITE_FULL = 13;
@@ -55,12 +56,16 @@ const failure = (cause: unknown) =>
           reason: `The app's stored records could not be used: ${cause instanceof Error ? cause.message : String(cause)}`,
         });
 
+const prepareDatabase = (database: NodeSqlite.DatabaseSync) => {
+  database.exec(`PRAGMA max_page_count = ${AGENT_APP_DATA_MAX_BYTES / PAGE_BYTES}`);
+  database.exec(SCHEMA);
+};
+
 /** Opens read-write even to read: only then can SQLite roll back a write a crash cut short. */
 const withDatabase = <A>(file: string, use: (database: NodeSqlite.DatabaseSync) => A): A => {
   const database = new NodeSqlite.DatabaseSync(file);
   try {
-    database.exec(`PRAGMA max_page_count = ${AGENT_APP_DATA_MAX_BYTES / PAGE_BYTES}`);
-    database.exec(SCHEMA);
+    prepareDatabase(database);
     return use(database);
   } finally {
     database.close();
@@ -83,6 +88,13 @@ const write = <A>(file: string, use: (database: NodeSqlite.DatabaseSync) => A) =
     },
     catch: failure,
   });
+
+/** A document may save a record it read, which carries the record's own columns beside its fields. */
+const withoutOwnColumns = (data: object) => {
+  const fields = { ...data } as Record<string, unknown>;
+  for (const own of Object.keys(OWN_COLUMNS)) delete fields[own];
+  return fields;
+};
 
 const toRecord = (row: Record<string, unknown>): AgentAppRecord => ({
   id: row.id as string,
@@ -135,13 +147,12 @@ export const saveRecord = (
     const previous = database
       .prepare("SELECT data FROM records WHERE collection = ? AND id = ?")
       .get(input.collection, input.recordId);
-    const data = {
-      ...(previous === undefined ? {} : (JSON.parse(previous.data as string) as object)),
-      ...input.data,
-    } as Record<string, unknown>;
-    // A document may save a record it read, which carries these beside its fields.
-    for (const own of Object.keys(OWN_COLUMNS)) delete data[own];
-    const json = JSON.stringify(data);
+    const json = JSON.stringify(
+      withoutOwnColumns({
+        ...(previous === undefined ? {} : (JSON.parse(previous.data as string) as object)),
+        ...input.data,
+      }),
+    );
     if (json.length > AGENT_APP_RECORD_MAX_CHARS) {
       throw tooLarge(
         `A record can hold at most ${AGENT_APP_RECORD_MAX_CHARS.toLocaleString("en-US")} characters.`,
@@ -178,3 +189,78 @@ export const dataInfo = (file: string) =>
       .map((row) => ({ name: row.collection as string, count: Number(row.count) })),
     sizeBytes: NodeFS.statSync(file).size,
   }));
+
+const EXPORT_CHARS = 256 * 1024;
+const ExportedRecord = Schema.fromJsonString(
+  Schema.Struct({
+    ...AgentAppRecord.fields,
+    collection: AgentAppSaveRecordInput.fields.collection,
+  }),
+);
+const decodeExportedRecord = Schema.decodeUnknownSync(ExportedRecord);
+
+/** Every record as a line of JSON, oldest first. Reads in batches, so a large app never blocks the server. */
+export const exportRecords = async function* (file: string): AsyncGenerator<Uint8Array> {
+  let after = 0;
+  while (NodeFS.existsSync(file)) {
+    const lines = withDatabase(file, (database) => {
+      const rows = database
+        .prepare("SELECT rowid, * FROM records WHERE rowid > ? ORDER BY rowid")
+        .iterate(after);
+      const batch: string[] = [];
+      let chars = 0;
+      for (const { rowid, collection, id, data, created_at, updated_at } of rows) {
+        const own = JSON.stringify({
+          collection,
+          id,
+          createdAt: created_at,
+          updatedAt: updated_at,
+        });
+        batch.push(`${own.slice(0, -1)},"data":${data as string}}\n`);
+        after = rowid as number;
+        chars += (data as string).length;
+        if (chars > EXPORT_CHARS) break;
+      }
+      return batch;
+    });
+    if (lines.length === 0) return;
+    yield Buffer.from(lines.join(""));
+  }
+};
+
+/** Fills a database that does not exist yet with exported records. */
+export const importRecords = Effect.fn("AgentAppData.importRecords")(function* (
+  file: string,
+  batches: Stream.Stream<ReadonlyArray<string>, AgentAppInvalidError>,
+  unreadable: () => AgentAppInvalidError,
+) {
+  const attempt = (run: () => void) =>
+    Effect.try({
+      try: run,
+      catch: (cause) => {
+        const error = failure(cause);
+        return isTooLarge(error) ? error : unreadable();
+      },
+    });
+  NodeFS.closeSync(NodeFS.openSync(file, "wx", 0o600));
+  const database = yield* Effect.acquireRelease(
+    Effect.sync(() => new NodeSqlite.DatabaseSync(file)),
+    (opened) => Effect.sync(() => opened.close()),
+  );
+  prepareDatabase(database);
+  const insert = database.prepare(
+    "INSERT INTO records (collection, id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+  );
+  database.exec("BEGIN");
+  yield* Stream.runForEach(batches, (lines) =>
+    attempt(() => {
+      for (const line of lines) {
+        const { collection, createdAt, data, id, updatedAt } = decodeExportedRecord(line);
+        const json = JSON.stringify(withoutOwnColumns(data));
+        if (json.length > AGENT_APP_RECORD_MAX_CHARS) throw new Error("The record is too large.");
+        insert.run(collection, id, json, createdAt, updatedAt);
+      }
+    }).pipe(Effect.andThen(Effect.yieldNow)),
+  );
+  yield* attempt(() => database.exec("COMMIT"));
+}, Effect.scoped);

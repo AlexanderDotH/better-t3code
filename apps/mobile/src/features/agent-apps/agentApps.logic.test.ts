@@ -12,6 +12,7 @@ import {
   agentAppErrorText,
   agentAppUploadRefusal,
   agentAppUploadStatusError,
+  createAgentAppArchive,
   createAgentAppTools,
   findSameAgentApp,
 } from "./agentApps.logic";
@@ -150,6 +151,59 @@ describe("agent app uploads", () => {
   });
 });
 
+describe("agent app archive", () => {
+  const denied = { _tag: "AgentArchiveError", code: "permission", reason: "Allow it in Manage." };
+  const setup = (version: number, answer: () => unknown) => {
+    const failures: unknown[] = [];
+    const archive = createAgentAppArchive({
+      appId: id,
+      environmentId: EnvironmentId.make("env"),
+      commands: {} as Parameters<typeof createAgentAppArchive>[0]["commands"],
+      version: () => version,
+      ask: async () => answer() as never,
+      fail: (error) => {
+        throw new Error(`shown: ${agentAppErrorText(error)}`);
+      },
+      onFailure: (error) => failures.push(error),
+      resolveUrl: (relativeUrl) => `https://env.example${relativeUrl}`,
+      now: () => 0,
+    });
+    return { archive, failures };
+  };
+
+  it("keeps a failed view in the document and reports it, but shows a failed action", async () => {
+    const { archive, failures } = setup(5, () => {
+      throw denied;
+    });
+    expect(await archive.tools.archive({ view: "chats" })).toEqual({
+      view: "error",
+      message: "Allow it in Manage.",
+    });
+    expect(failures).toEqual([denied]);
+    expect(agentAppErrorFix(denied)).toBe("permissions");
+    await expect(archive.tools.archive_do({ action: "cancel", importId: "i" })).rejects.toThrow(
+      "shown: Allow it in Manage.",
+    );
+  });
+
+  it("asks an older environment for nothing, and signs files on the environment's origin", async () => {
+    const old = setup(4, () => {
+      throw new Error("asked");
+    });
+    expect(await old.archive.tools.archive({ view: "chats" })).toMatchObject({
+      message: expect.stringContaining("Update T3 Code"),
+    });
+    const { archive } = setup(5, () => ({
+      view: "media-url",
+      relativeUrl: "/media/1",
+      mimeType: "image/png",
+      kind: "image",
+      expiresAt: 600_000,
+    }));
+    expect((await archive.media("m", "original")).url).toBe("https://env.example/media/1");
+  });
+});
+
 describe("saving agent apps", () => {
   const apps = [
     { id: AgentAppId.make("a"), name: "Weather", sourceThreadId: "thread-1" },
@@ -167,11 +221,16 @@ describe("saving agent apps", () => {
   it("reports what an update changes in the app's approvals", () => {
     expect(
       agentAppApprovalChanges(
-        { hosts: ["a.dev", "b.dev"], credentials: [{ name: "KEY", label: "Key" }] },
+        {
+          hosts: ["a.dev", "b.dev"],
+          credentials: [{ name: "KEY", label: "Key" }],
+          permissions: ["archive"],
+        },
         {
           hosts: ["b.dev", "c.dev"],
           credentials: [{ name: "KEY", label: "Renamed" }],
           agents: true,
+          permissions: ["archive", "media"],
         },
       ),
     ).toEqual({
@@ -179,17 +238,23 @@ describe("saving agent apps", () => {
       removedHosts: ["a.dev"],
       credentialsChanged: false,
       agentsAdded: true,
+      addedPermissions: ["media"],
     });
     expect(
       agentAppApprovalChanges(
-        { hosts: [], credentials: [], agents: true },
-        { hosts: [], credentials: [], agents: true },
+        { hosts: [], credentials: [], agents: true, permissions: [] },
+        { hosts: [], credentials: [], agents: true, permissions: [] },
       ).agentsAdded,
     ).toBe(false);
     expect(
       agentAppApprovalChanges(
-        { hosts: [], credentials: [] },
-        { hosts: [], credentials: [{ name: "KEY", label: "Key" }], agents: false },
+        { hosts: [], credentials: [], permissions: [] },
+        {
+          hosts: [],
+          credentials: [{ name: "KEY", label: "Key" }],
+          agents: false,
+          permissions: [],
+        },
       ).credentialsChanged,
     ).toBe(true);
   });

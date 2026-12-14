@@ -6,7 +6,12 @@ import {
 import { IdAllocatorV2 } from "@t3tools/provider-core/server/IdAllocator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ProviderHost } from "@t3tools/provider-core/server/ProviderHost";
-import { OpenAiSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
+import {
+  OpenAiSettings,
+  ProviderDriverKind,
+  ProviderSpeechError,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -22,6 +27,7 @@ import { McpConfigEngine } from "../../mcp/McpConfigEngine.ts";
 import { make as makeProcessRunner } from "../../processRunner.ts";
 import { SubagentResourceGovernor } from "../../resourceProtection/SubagentResourceGovernor.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { transcribeWithOpenAiKey } from "../../speech/providerRecording.ts";
 import { makeOpenAiTextGeneration } from "../../textGeneration/OpenAiTextGeneration.ts";
 import * as WorkspaceContext from "../../workspace/WorkspaceContext.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
@@ -160,12 +166,29 @@ export const OpenAiDriver: ProviderDriver<OpenAiSettings, OpenAiDriverEnv> = {
       driverKind: DRIVER_KIND,
       instanceId,
     });
-    const stampIdentity = withInstanceIdentity({
+    const stampInstance = withInstanceIdentity({
       instanceId,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
     });
+    const stampIdentity: typeof stampInstance = (draft) => ({
+      ...stampInstance(draft),
+      voiceInput: { transcription: draft.auth.status === "authenticated" },
+    });
+    const speechProvider = displayName ?? "OpenAI";
+    const httpClient = yield* HttpClient.HttpClient;
+    const transcribeAudio: NonNullable<ProviderInstance["transcribeAudio"]> = (wav) =>
+      credentialStore.resolve.pipe(
+        Effect.mapError(
+          (cause) =>
+            new ProviderSpeechError({ provider: speechProvider, reason: "signed-out", cause }),
+        ),
+        Effect.flatMap(({ apiKey }) =>
+          transcribeWithOpenAiKey({ provider: speechProvider, apiKey, wav }),
+        ),
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
     const checkProvider = checkOpenAiProviderStatus(effectiveConfig, {
       resolveCredential: credentialStore.resolveOption,
       listModels: transport.listModels,
@@ -246,6 +269,7 @@ export const OpenAiDriver: ProviderDriver<OpenAiSettings, OpenAiDriverEnv> = {
       }),
       textGeneration,
       authentication,
+      transcribeAudio,
     } satisfies ProviderInstance;
   }),
 };

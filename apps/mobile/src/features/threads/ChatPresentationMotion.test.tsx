@@ -92,29 +92,37 @@ function admission() {
   return registry;
 }
 
-it("runs one native entrance and cancels it immediately when presentation motion becomes unavailable", () => {
-  const registry = admission();
-  const render = (enabled: boolean) =>
-    act(() =>
-      root.render(
-        <ChatPresentationMotionContext value={{ betterT3: true, enabled, claim: registry.claim }}>
-          <ChatPresentationMotion motionId="message">Message</ChatPresentationMotion>
-        </ChatPresentationMotionContext>,
-      ),
-    );
-  render(true);
-  expect(native.timing).toHaveBeenCalledTimes(1);
-  expect(native.timing.mock.calls[0]?.[1]).toMatchObject({ duration: 320, reduceMotion: "system" });
-  expect(native.spring).toHaveBeenCalledOnce();
-  const springConfig = native.spring.mock.calls[0]?.[1];
-  expect(springConfig).toBeDefined();
-  expect(springConfig!.duration * 1.5).toBe(320);
-  const cancellations = native.cancel.mock.calls.length;
-  render(false);
-  expect(native.cancel.mock.calls.length).toBeGreaterThan(cancellations);
-  render(true);
-  expect(native.timing).toHaveBeenCalledTimes(1);
-});
+it.each([0.5, 1, 2])(
+  "keeps the native fade and spring in sync at %s× and cancels them when disabled",
+  (speed) => {
+    const registry = admission();
+    const render = (enabled: boolean) =>
+      act(() =>
+        root.render(
+          <ChatPresentationMotionContext
+            value={{ betterT3: true, enabled, speed, claim: registry.claim }}
+          >
+            <ChatPresentationMotion motionId="message">Message</ChatPresentationMotion>
+          </ChatPresentationMotionContext>,
+        ),
+      );
+    render(true);
+    expect(native.timing).toHaveBeenCalledTimes(1);
+    expect(native.timing.mock.calls[0]?.[1]).toMatchObject({
+      duration: 320 / speed,
+      reduceMotion: "system",
+    });
+    expect(native.spring).toHaveBeenCalledOnce();
+    const springConfig = native.spring.mock.calls[0]?.[1];
+    expect(springConfig).toBeDefined();
+    expect(springConfig!.duration * 1.5).toBe(320 / speed);
+    const cancellations = native.cancel.mock.calls.length;
+    render(false);
+    expect(native.cancel.mock.calls.length).toBeGreaterThan(cancellations);
+    render(true);
+    expect(native.timing).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("consumes overscan arrivals without replaying when the row becomes visible", () => {
   native.visible = false;

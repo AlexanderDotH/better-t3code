@@ -1,7 +1,7 @@
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
 import { msg, useGT, useMessages } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
+import { RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
   memo,
@@ -19,6 +19,7 @@ import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
+import { Button } from "../ui/button";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
 
@@ -196,6 +197,7 @@ export function ChatMarkdownImage(props: {
   readonly alt: string;
   readonly copyMarkdown: string | undefined;
   readonly standalone: boolean;
+  readonly onRetry?: (() => Promise<unknown>) | undefined;
   readonly className?: string | undefined;
   readonly style?: CSSProperties | undefined;
   /** The loading or unavailable frame's size, when it differs from the image's. */
@@ -211,6 +213,7 @@ export function ChatMarkdownImage(props: {
   const m = useMessages();
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [retryState, setRetryState] = useState<"idle" | "retrying" | "retried">("idle");
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
   const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
@@ -225,14 +228,24 @@ export function ChatMarkdownImage(props: {
       ...(props.originalUrl ? { originalUrl: props.originalUrl } : {}),
     });
   };
+  const retry = async () => {
+    if (!props.onRetry || retryState === "retrying") return;
+    setRetryState("retrying");
+    const renewed = await props.onRetry().catch(() => null);
+    if (renewed) setFailedSrc(null);
+    setRetryState("retried");
+  };
   const imageEvents = (loadingSrc: string) => ({
     onLoad: () => {
       setLoadedSrc(loadingSrc);
       setFailedSrc(null);
+      setRetryState("idle");
     },
     onError: () => {
       setFailedSrc(loadingSrc);
       setLoadedSrc(null);
+      // A lazy image may still have a URL signed for the original file after it moved.
+      if (retryState === "idle" && loadingSrc === props.src) void retry();
     },
   });
 
@@ -293,8 +306,19 @@ export function ChatMarkdownImage(props: {
           : { role: "status" as const, "aria-label": gt`Loading image` })}
       >
         {failed ? (
-          <span className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
+          <span className="flex size-full flex-col items-center justify-center gap-2 p-2 text-center text-xs text-muted-foreground">
             <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
+            {props.onRetry && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={retryState === "retrying"}
+                onClick={() => void retry()}
+              >
+                <RefreshCwIcon aria-hidden />
+                {retryState === "retrying" ? gt`Retrying…` : gt`Retry`}
+              </Button>
+            )}
           </span>
         ) : src !== null ? (
           <img
@@ -513,6 +537,11 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       alt={props.alt}
       copyMarkdown={props.copyMarkdown}
       standalone={props.standalone ?? true}
+      onRetry={
+        resource._tag === "media-file" && !missingFileAccess && !props.pending && !fallbackSrc
+          ? refreshAssetUrl
+          : undefined
+      }
       className={cn(
         props.framed === false ? undefined : CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME,
         props.className,

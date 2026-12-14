@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import { useEffect } from "react";
 import { createChatInteractionRipple } from "./chatInteractionRipple";
 
@@ -94,9 +95,10 @@ export function useChatInteractionMotion(
         hover ? 0.45 : 1,
       );
       canvas.hidden = false;
+      const duration = animationDuration("presentation", RIPPLE_DURATION_MS);
       const startedAt = performance.now();
       const paint = (now: number) => {
-        const progress = Math.min(1, (now - startedAt) / RIPPLE_DURATION_MS);
+        const progress = Math.min(1, (now - startedAt) / duration);
         renderer?.paint(progress);
         if (progress < 1) frame = requestAnimationFrame(paint);
         else stop();

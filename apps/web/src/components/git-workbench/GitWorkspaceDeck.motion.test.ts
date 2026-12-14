@@ -58,7 +58,7 @@ describe("Git workspace deck motion CSS repository policy", () => {
       );
       expect(gitCss).toMatch(/\.git-compact-card\s*\{[^}]*border-radius:\s*1\.375rem;/);
       expect(css).toMatch(
-        /\.workspace-card-deck__viewport\s*\{[^}]*transition:\s*height 200ms ease-out;/,
+        /\.workspace-card-deck__viewport\s*\{[^}]*transition:\s*height calc\(200ms \/ var\(--cards-motion-speed, 1\)\) ease-out;/,
       );
     }),
   );

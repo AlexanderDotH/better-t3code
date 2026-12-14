@@ -1,6 +1,9 @@
+import { SliderRow } from "../../components/ui/SliderRow";
 import { useGT } from "gt-react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
+  MIN_ANIMATION_SPEED,
+  MAX_ANIMATION_SPEED,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   BETTER_T3_FEATURE_REGISTRY,
@@ -581,6 +584,7 @@ function BetterT3SettingsPage(props: {
   const deviceSettings = devicePreferences?.betterT3Device
     ? devicePreferences.betterT3Device
     : DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1;
+  const speed = devicePreferences?.presentationAnimationSpeed ?? 1;
   const replyPresentation = devicePreferences?.replyPresentation ?? DEFAULT_REPLY_PRESENTATION;
   const environmentSettings =
     serverConfig?.settings.betterT3Environment ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1;
@@ -1011,11 +1015,13 @@ function BetterT3SettingsPage(props: {
     <AndroidScreenScaffold title={pageTitle}>
       <NativeStackScreenOptions options={{ title: pageTitle }} />
       <ScreenScaffoldScrollView>
-        <Text className="px-2 text-sm leading-normal text-foreground-muted">
-          {props.category === null
-            ? translator.message("settings.betterT3.description")
-            : translator.message(`settings.betterT3.category.${props.category}.description`)}
-        </Text>
+        {props.category !== "appearance" ? (
+          <Text className="px-2 text-sm leading-normal text-foreground-muted">
+            {props.category === null
+              ? translator.message("settings.betterT3.description")
+              : translator.message(`settings.betterT3.category.${props.category}.description`)}
+          </Text>
+        ) : null}
 
         {props.category === null ? (
           <>
@@ -1231,6 +1237,7 @@ function BetterT3SettingsPage(props: {
             group.controls.some((control) =>
               ["chat.sorting", "chat.settling", "workspace.gitWorkbench"].includes(control.id),
             ) ||
+            group.definition.id === "animations" ||
             group.definition.id === "context-display";
           return (
             <SettingsSection
@@ -1253,7 +1260,29 @@ function BetterT3SettingsPage(props: {
               {group.controls.map((control) => (
                 <Fragment key={control.id}>
                   {renderControl(control)}
+                  {control.id === "chat.presentationMotion" ? (
+                    <SliderRow
+                      icon="timer"
+                      label={gt`Speed`}
+                      valueLabel={`${translator.number(speed, { maximumFractionDigits: 1 })}×`}
+                      min={MIN_ANIMATION_SPEED}
+                      max={MAX_ANIMATION_SPEED}
+                      step={0.1}
+                      value={speed}
+                      disabled={
+                        !deviceAvailable ||
+                        control.availability.state !== "available" ||
+                        control.value !== true
+                      }
+                      onChange={(value) =>
+                        savePreferences({ presentationAnimationSpeed: Math.round(value * 10) / 10 })
+                      }
+                      minimumIcon="minus"
+                      maximumIcon="plus"
+                    />
+                  ) : null}
                   <BetterT3FeaturePreview
+                    speed={speed}
                     controls={[
                       {
                         id: control.id,

@@ -49,7 +49,6 @@ import { resolveAndroidNavigationStyle } from "./state/preferences.logic.ts";
 import { appAtomRegistry } from "./state/registry.ts";
 import { workspaceConnections } from "./state/threadList.ts";
 import { startThreadOutbox } from "./state/threadOutbox.ts";
-import { t3Platform } from "./platform/native.ts";
 import { androidSymbolIcons } from "./ui/icons/androidSymbols.ts";
 import { buildAndroidChromeConfigJson, useTheme } from "./ui/theme.ts";
 import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } from "./ui/uikit.ts";
@@ -212,8 +211,7 @@ function NativeChromeSync() {
   );
   useEffect(() => {
     try {
-      const manufacturer = t3Platform().deviceManufacturer();
-      const style = resolveAndroidNavigationStyle(navPreference, manufacturer);
+      const style = resolveAndroidNavigationStyle(navPreference);
       setAndroidNavigationStyle(
         buildAndroidChromeConfigJson({
           theme,

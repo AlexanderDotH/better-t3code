@@ -1,5 +1,15 @@
-import type { AgentAppCredentialSpec, AgentAppId } from "@t3tools/contracts";
+import {
+  AGENT_APP_DOCUMENT_MAX_CHARS,
+  AGENT_APP_EXPORT_ENTRY,
+  AGENT_APP_EXPORT_VERSION,
+  type AgentAppCredentialSpec,
+  AgentAppExport,
+  type AgentAppId,
+  type AgentAppPermission,
+} from "@t3tools/contracts";
 import { AGENT_APP_FENCE_LANGUAGE, type AgentAppBlock } from "@t3tools/shared/agentUi";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -34,14 +44,15 @@ export function findSameAgentApp<A extends SavedAppIdentity>(
   );
 }
 
-/** What an update would change in the app's approvals: hosts, keys, and starting agents. */
+/** What an update would change in the app's approvals: hosts, keys, agents and permissions. */
 export function agentAppApprovalChanges(
   saved: {
     readonly hosts: ReadonlyArray<string>;
     readonly credentials: ReadonlyArray<AgentAppCredentialSpec>;
     readonly agents?: boolean | undefined;
+    readonly permissions: ReadonlyArray<AgentAppPermission>;
   },
-  block: Pick<AgentAppBlock, "hosts" | "credentials" | "agents">,
+  block: Pick<AgentAppBlock, "hosts" | "credentials" | "agents" | "permissions">,
 ) {
   const savedHosts = new Set(saved.hosts);
   const nextHosts = new Set(block.hosts);
@@ -52,7 +63,37 @@ export function agentAppApprovalChanges(
     removedHosts: saved.hosts.filter((host) => !nextHosts.has(host)),
     credentialsChanged: savedNames.join("\n") !== nextNames.join("\n"),
     agentsAdded: block.agents && saved.agents !== true,
+    addedPermissions: block.permissions.filter(
+      (permission) => !saved.permissions.includes(permission),
+    ),
   };
+}
+
+const ZIP_FILE = 0x04034b50;
+const ZIP_HEAD_BYTES = 30;
+const decodeExport = Schema.decodeUnknownOption(Schema.fromJsonString(AgentAppExport));
+const decodeExportVersion = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ version: Schema.Number })),
+);
+
+/** Reads the app out of a ZIP file an app exported. It stands first and uncompressed, so nothing else is read. */
+export async function readExportedAgentApp(
+  file: Blob,
+): Promise<AgentAppExport | "newer" | "unreadable"> {
+  const head = new DataView(await file.slice(0, ZIP_HEAD_BYTES).arrayBuffer());
+  if (head.byteLength < ZIP_HEAD_BYTES || head.getUint32(0, true) !== ZIP_FILE) return "unreadable";
+  const isStored = head.getUint16(8, true) === 0;
+  const sizeBytes = head.getUint32(18, true);
+  if (!isStored || sizeBytes > AGENT_APP_DOCUMENT_MAX_CHARS * 8) return "unreadable";
+  const nameEnd = ZIP_HEAD_BYTES + head.getUint16(26, true);
+  if ((await file.slice(ZIP_HEAD_BYTES, nameEnd).text()) !== AGENT_APP_EXPORT_ENTRY) {
+    return "unreadable";
+  }
+  const start = nameEnd + head.getUint16(28, true);
+  const text = await file.slice(start, start + sizeBytes).text();
+  const version = Option.getOrNull(decodeExportVersion(text))?.version ?? 0;
+  if (version > AGENT_APP_EXPORT_VERSION) return "newer";
+  return Option.getOrElse(decodeExport(text), () => "unreadable" as const);
 }
 
 /** The `openui-app` block the agent wrote, rebuilt from a saved app, for "Edit in chat". */
@@ -72,6 +113,7 @@ export function agentAppBlockText(app: AgentAppBlock): string {
     );
   }
   if (app.agents) lines.push("agents: yes");
+  if (app.permissions.length > 0) lines.push(`permissions: ${app.permissions.join(", ")}`);
   let fence = "```";
   while (app.document.includes(fence)) fence += "`";
   return `${fence}${AGENT_APP_FENCE_LANGUAGE}\n${lines.join("\n")}\n---\n${app.document.trimEnd()}\n${fence}`;
@@ -91,7 +133,8 @@ export type AgentAppErrorTag =
   | "AgentAppHostNotAllowedError"
   | "AgentAppCredentialMissingError"
   | "AgentAppTooLargeError"
-  | "AgentAppRequestFailedError";
+  | "AgentAppRequestFailedError"
+  | "AgentArchiveError";
 
 function errorField(error: unknown, field: string): string {
   const value = (error as Record<string, unknown>)[field];
@@ -101,7 +144,9 @@ function errorField(error: unknown, field: string): string {
 export function agentAppErrorTag(error: unknown): AgentAppErrorTag | null {
   if (error === null || typeof error !== "object" || !("_tag" in error)) return null;
   const tag = String(error._tag);
-  return tag.startsWith("AgentApp") ? (tag as AgentAppErrorTag) : null;
+  return tag.startsWith("AgentApp") || tag === "AgentArchiveError"
+    ? (tag as AgentAppErrorTag)
+    : null;
 }
 
 /** The `code` of an `AgentAppAgentStartError`, else null. */
@@ -159,6 +204,7 @@ export function agentAppErrorText(error: unknown, resolve: MessageResolver = m):
     }
     case "AgentAppInvalidError":
     case "AgentAppTooLargeError":
+    case "AgentArchiveError":
       return errorField(error, "reason") || resolve(msg("The environment request failed."));
     default:
       return error instanceof Error && error.message

@@ -11,7 +11,7 @@ export const FIRST_MESSAGE_DURATION_MS = {
 // Launching the thread keeps the main thread busy for a few hundred milliseconds in the middle
 // of this transition. Every part therefore animates only transform or opacity, which the
 // compositor keeps running; one clip-path or size keyframe would move its whole effect back.
-const EASING = "cubic-bezier(.3, .15, .45, 1)";
+export const EASING = "cubic-bezier(.3, .15, .45, 1)";
 const REST = "translate3d(0, 0, 0)";
 const TEXT_MARK = "data-first-message-text";
 const BANNER = "[data-chat-composer-floating-bubble-host], [data-composer-banner-stack]";
@@ -39,6 +39,7 @@ interface OldComposer {
 
 export interface FirstMessageOrigin {
   readonly style: FirstMessageTransition;
+  readonly speed: number;
   readonly editor: HTMLElement;
   readonly text: DOMRect;
   readonly surface: DOMRect;
@@ -120,7 +121,7 @@ function animateWords(
   const colors = getComputedStyle(bubble);
   const surface = colors.getPropertyValue("--chat-surface") || colors.backgroundColor;
   copy.style.visibility = "hidden";
-  const stagger = Math.min(32, 192 / Math.max(1, chunks.length - 1));
+  const stagger = Math.min(32, 192 / Math.max(1, chunks.length - 1)) / origin.speed;
   for (const [i, { start, end, text }] of chunks.entries()) {
     const span = document.createElement("span");
     span.textContent = text;
@@ -141,7 +142,12 @@ function animateWords(
       (multiline ? origin.text.left - chunks[0]!.end.left : start.left - end.left) + drift.x;
     const dy = (multiline ? origin.text.top - chunks[0]!.end.top : start.top - end.top) + drift.y;
     const delay = (multiline ? i : chunks.length - i - 1) * stagger;
-    span.animate(arc(dx, dy), { duration: 460, easing: EASING, delay, fill: "backwards" });
+    span.animate(arc(dx, dy), {
+      duration: 460 / origin.speed,
+      easing: EASING,
+      delay,
+      fill: "backwards",
+    });
     if (dissolveMs) fade(span, 0, 1, 0, dissolveMs);
   }
   return true;
@@ -155,10 +161,10 @@ export function animateFirstMessage(
   offset: Offset,
   rewrapped: boolean,
 ) {
-  const duration = FIRST_MESSAGE_DURATION_MS[origin.style];
+  const duration = FIRST_MESSAGE_DURATION_MS[origin.style] / origin.speed;
   const drift = origin.old?.drift() ?? { x: 0, y: 0 };
   // Text that wraps differently in the bubble dissolves into its new lines instead of jumping.
-  const dissolveMs = rewrapped && origin.old ? 120 : 0;
+  const dissolveMs = rewrapped && origin.old ? 120 / origin.speed : 0;
   origin.old?.hideText(dissolveMs);
   const text = ghost.querySelector<HTMLElement>("[data-user-message-body]");
   if (dissolveMs && text) fade(text, 0, 1, 0, dissolveMs);
@@ -225,10 +231,10 @@ export function animateFirstMessage(
     easing: "cubic-bezier(.2, .7, .3, 1)",
   });
   // Opaque early: the text passes over the composer's own labels on its way up.
-  fade(surface, 0, 1, 0, 90);
+  fade(surface, 0, 1, 0, 90 / origin.speed);
 }
 
-export function dismissDraftHeadline(group: HTMLElement) {
+export function dismissDraftHeadline(group: HTMLElement, speed: number) {
   const title = group.querySelector<HTMLElement>("[data-draft-hero-headline]");
   if (!title || !title.animate) return;
   const { left, top } = title.getBoundingClientRect();
@@ -248,7 +254,7 @@ export function dismissDraftHeadline(group: HTMLElement) {
       { transform: "none", opacity: 1 },
       { transform: "translateY(-32px) scale(.95)", opacity: 0 },
     ],
-    { duration: 145, easing: "cubic-bezier(.15,.7,.25,1)", fill: "forwards" },
+    { duration: 145 / speed, easing: "cubic-bezier(.15,.7,.25,1)", fill: "forwards" },
   );
   const remove = () => copy.remove();
   void exit.finished.then(remove, remove);
@@ -287,6 +293,7 @@ function showOldComposer(
   rect: DOMRect,
   surface: DOMRect,
   keepBanner: boolean,
+  speed: number,
 ): OldComposer {
   copy.inert = true;
   copy.setAttribute("aria-hidden", "true");
@@ -334,7 +341,7 @@ function showOldComposer(
       // The bubble's own surface is opaque above it by then, so the card never thins out.
       leave(durationMs * 0.1, durationMs * 0.45);
     },
-    dismiss: () => leave(0, 140),
+    dismiss: () => leave(0, 140 / speed),
   };
 }
 
@@ -353,7 +360,7 @@ export function dockFirstComposer(
       overlay,
       measureComposerOcclusion(overlay, overlay.getBoundingClientRect().height),
     );
-  const duration = FIRST_MESSAGE_DURATION_MS[origin.style];
+  const duration = FIRST_MESSAGE_DURATION_MS[origin.style] / origin.speed;
   const options = { duration, easing: EASING };
   const x = previous.surface.left - next.surface.left;
   // A folded composer becomes the message, so a fresh one rises into the dock instead.
@@ -383,7 +390,13 @@ export function dockFirstComposer(
   }
   const copy = previous.copy;
   if (copy && previous.rect) {
-    origin.old = showOldComposer(copy, previous.rect, previous.surface, fold || crossesEditor);
+    origin.old = showOldComposer(
+      copy,
+      previous.rect,
+      previous.surface,
+      fold || crossesEditor,
+      origin.speed,
+    );
     if (!fold) {
       // In step with the docking composer below it, whose controls differ from the draft's.
       parts.push(copy.animate([{ transform: REST }, { transform: shift(-x, -y) }], options));

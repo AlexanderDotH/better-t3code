@@ -37,6 +37,7 @@ import {
   PROJECT_FAVICON_FALLBACK_MARKER,
 } from "@t3tools/shared/projectFavicon";
 import { isNetworkPath } from "@t3tools/shared/path";
+import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH, toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -431,10 +432,36 @@ const readImageDimensionsFromHeader = (filePath: string) =>
     Effect.orElseSucceed((): ImageDimensions | null => null),
   );
 
+export const snapshotViewedImage = Effect.fn("AssetAccess.snapshotViewedImage")(function* (
+  threadId: string,
+  requestedPath: string,
+) {
+  const path = yield* Path.Path;
+  if (
+    !path.isAbsolute(requestedPath) ||
+    isNetworkPath(requestedPath) ||
+    !isWorkspaceImagePreviewPath(requestedPath)
+  )
+    return;
+  const absolute = path.resolve(requestedPath);
+  const canonical = yield* resolveCanonicalFile(absolute);
+  if (!canonical || !isWorkspaceImagePreviewPath(canonical)) return;
+  const file = yield* openMediaFile(canonical);
+  if (!file) return;
+  const config = yield* ServerConfig.ServerConfig;
+  const snapshotPath = yield* mediaSnapshotPath({
+    attachmentsDir: config.attachmentsDir,
+    threadId,
+    requestedPath: absolute,
+  });
+  if (snapshotPath) yield* snapshotMediaFile({ sourcePath: canonical, snapshotPath, file });
+}, Effect.scoped);
+
 const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
   function* (input: {
     readonly requestedPath: string;
     readonly expectedCanonicalPath?: string;
+    readonly snapshotPath?: string | null;
     readonly workspaceRoot: string | undefined;
     readonly resource: AssetResource;
     readonly expiresAt: number;
@@ -479,6 +506,18 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
     }
     const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
     const opened = yield* openMediaFile(canonicalFile).pipe(
+      Effect.tap((file) =>
+        file && input.snapshotPath
+          ? snapshotMediaFile({
+              sourcePath: canonicalFile,
+              snapshotPath: input.snapshotPath,
+              file,
+            }).pipe(
+              Effect.tapError(() => Effect.logWarning("Failed to keep a copy of chat media.")),
+              Effect.ignore,
+            )
+          : Effect.void,
+      ),
       Effect.flatMap((file) =>
         file === null
           ? Effect.succeed(null)
@@ -695,21 +734,8 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
         workspaceRoot: input.workspaceRoot,
         resource: input.resource,
         expiresAt,
+        snapshotPath,
       }).pipe(
-        Effect.tap((result) =>
-          snapshotPath === null
-            ? Effect.void
-            : snapshotMediaFile({
-                sourcePath: result.claims.filePath,
-                snapshotPath,
-                fileRevision: result.fileRevision,
-              }).pipe(
-                Effect.tapError((cause) =>
-                  Effect.logWarning("Failed to keep a copy of chat media.", { cause }),
-                ),
-                Effect.ignore,
-              ),
-        ),
         Effect.catchTags({
           AssetWorkspaceAssetNotFoundError: (error) =>
             snapshotPath === null

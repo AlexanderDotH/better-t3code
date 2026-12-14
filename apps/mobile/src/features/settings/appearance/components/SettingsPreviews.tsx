@@ -146,6 +146,7 @@ export function ThreadListSettingsPreview(props: {
 }
 
 export function ChatPresentationSettingsPreview(props: {
+  readonly speed?: number;
   readonly mode: ChatVisualMode;
   readonly motion: boolean;
 }) {
@@ -169,10 +170,10 @@ export function ChatPresentationSettingsPreview(props: {
         {translator.message("mobile.prefs.preview")} · {translator.message("mobile.prefs.replay")}
       </Text>
       <Animated.View
-        key={`${props.mode}:${props.motion}:${reducedMotion}:${replay}`}
+        key={`${props.mode}:${props.motion}:${props.speed ?? 1}:${reducedMotion}:${replay}`}
         entering={
           presentation.presentationMotion
-            ? FadeIn.duration(240).reduceMotion(ReduceMotion.System)
+            ? FadeIn.duration(240 / (props.speed ?? 1)).reduceMotion(ReduceMotion.System)
             : undefined
         }
         className="gap-3 rounded-xl bg-screen p-3"

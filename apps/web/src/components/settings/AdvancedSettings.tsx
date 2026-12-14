@@ -2,6 +2,7 @@ import { T } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { cn } from "../../lib/utils";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { useSettingsSearchTargetId } from "./settingsLayout";
 
@@ -11,12 +12,23 @@ import { useSettingsSearchTargetId } from "./settingsLayout";
  */
 export function AdvancedSettings({
   targetIds,
+  label,
+  keepMounted,
+  defaultOpen = false,
   children,
 }: {
   readonly targetIds: ReadonlyArray<string>;
+  readonly label?: string;
+  readonly keepMounted?: boolean;
+  readonly defaultOpen?: boolean;
   readonly children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const [previousDefault, setPreviousDefault] = useState(defaultOpen);
+  if (previousDefault !== defaultOpen) {
+    setPreviousDefault(defaultOpen);
+    setOpen(defaultOpen);
+  }
   const searchTargetId = useSettingsSearchTargetId();
   const [seenSearchTargetId, setSeenSearchTargetId] = useState<string | null>(null);
   if (seenSearchTargetId !== searchTargetId) {
@@ -26,14 +38,21 @@ export function AdvancedSettings({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-1.5 rounded-b-xl px-3 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-panel-open:rounded-none sm:px-4">
+      <CollapsibleTrigger
+        className={cn(
+          "group flex min-h-10 w-full items-center gap-1.5 rounded-b-xl px-3 text-left font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-panel-open:rounded-none sm:px-4",
+          label
+            ? "text-sm text-foreground/90 hover:text-foreground"
+            : "text-xs text-muted-foreground hover:text-foreground",
+        )}
+      >
         <ChevronRightIcon
           aria-hidden
           className="size-3.5 shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
         />
-        <T>Advanced</T>
+        {label ?? <T>Advanced</T>}
       </CollapsibleTrigger>
-      <CollapsiblePanel>
+      <CollapsiblePanel keepMounted={keepMounted}>
         <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50">
           {children}
         </div>

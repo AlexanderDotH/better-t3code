@@ -11,6 +11,7 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { chatMotionTiming } from "../threads/chat-presentation-motion";
 import { ThreadListSettingsPreview } from "./appearance/components/SettingsPreviews";
 import { BetterT3PreviewFrame, PreviewReveal } from "./BetterT3PreviewFrame";
 
@@ -82,7 +83,10 @@ function ReasoningPreview(props: { readonly model: BetterT3SettingsPreviewModel 
   );
 }
 
-function ChatPreview(props: { readonly model: BetterT3SettingsPreviewModel }) {
+function ChatPreview(props: {
+  readonly speed: number;
+  readonly model: BetterT3SettingsPreviewModel;
+}) {
   const translator = useMobileInterfaceTranslator();
   const { chat } = props.model;
   return (
@@ -92,7 +96,10 @@ function ChatPreview(props: { readonly model: BetterT3SettingsPreviewModel }) {
           {translator.message("mobile.prefs.samplePrompt")}
         </Text>
       </View>
-      <PreviewReveal enabled={chat.presentation === "better-t3" && chat.presentationMotion}>
+      <PreviewReveal
+        duration={chatMotionTiming("response").duration / props.speed}
+        enabled={chat.presentation === "better-t3" && chat.presentationMotion}
+      >
         <View
           className={
             chat.presentation === "better-t3"
@@ -186,6 +193,7 @@ function CardsPreview(props: {
 }
 
 function FeatureScene(props: {
+  readonly speed: number;
   readonly featureId: BetterT3VisualFeatureId;
   readonly model: BetterT3SettingsPreviewModel;
   readonly value: unknown;
@@ -259,7 +267,7 @@ function FeatureScene(props: {
       return <SidebarPreview model={props.model} />;
     case "chat.presentation":
     case "chat.presentationMotion":
-      return <ChatPreview model={props.model} />;
+      return <ChatPreview model={props.model} speed={props.speed} />;
     case "chat.characterStreamingMotion":
       return (
         <View className="gap-3">
@@ -417,6 +425,7 @@ function FeatureScene(props: {
 }
 
 export function BetterT3FeaturePreview(props: {
+  readonly speed?: number;
   readonly group?: string;
   readonly model: BetterT3SettingsPreviewModel;
   readonly controls: ReadonlyArray<{ readonly id: BetterT3FeatureId; readonly value: unknown }>;
@@ -435,12 +444,13 @@ export function BetterT3FeaturePreview(props: {
           <BetterT3PreviewFrame
             key={featureId}
             label={translator.message(`betterT3.${featureId}.label`)}
-            animationKey={`${control.value}:${props.model.agent.animationKey}:${props.model.chat.animationKey}`}
+            animationKey={`${props.speed ?? 1}:${control.value}:${props.model.agent.animationKey}:${props.model.chat.animationKey}`}
             tall={featureId === "chat.presentation" || featureId === "chat.presentationMotion"}
             toggle={toggles}
           >
             {(expanded) => (
               <FeatureScene
+                speed={props.speed ?? 1}
                 featureId={featureId}
                 model={props.model}
                 value={control.value}

@@ -368,6 +368,7 @@ export function mapCodexModelCapabilities(
   return createModelCapabilities({
     optionDescriptors,
     ...(contextWindow ? { contextWindow } : {}),
+    ...(model.inputModalities ? { inputModalities: model.inputModalities } : {}),
   });
 }
 

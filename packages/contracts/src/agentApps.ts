@@ -4,10 +4,12 @@ import * as Schema from "effect/Schema";
 import {
   IsoDateTime,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 
 export const AGENT_APP_DOCUMENT_MAX_CHARS = 200_000;
 /** The cap of the base64 `agentApps.uploadFile` RPC; larger files go through `agentApps.prepareUpload`. */
@@ -58,6 +60,24 @@ const agentAppEditableFields = {
   credentials: Schema.Array(AgentAppCredentialSpec).check(Schema.isMaxLength(20)),
 };
 
+/**
+ * What the user allowed an app's archive to do. `archive` covers importing and reading it, `media` sending
+ * pictures, video frames and documents to the model, `transcription` sending audio to AssemblyAI, and
+ * `background` running confirmed work beyond the limits on agents.
+ */
+export const AgentAppPermission = Schema.Literals([
+  "archive",
+  "media",
+  "transcription",
+  "background",
+]);
+export type AgentAppPermission = typeof AgentAppPermission.Type;
+
+/** Absent on apps saved before archives existed, which may not keep one. */
+const AgentAppPermissions = Schema.Array(AgentAppPermission).pipe(
+  Schema.withDecodingDefault(Effect.succeed([])),
+);
+
 /** Absent on apps saved before agents existed, which may not start any. */
 const AgentAppAgentsAllowed = Schema.optional(Schema.Boolean).pipe(
   Schema.withDecodingDefault(Effect.succeed(false)),
@@ -67,7 +87,12 @@ const preferences = {
   pinned: Schema.optionalKey(Schema.Boolean),
   favorite: Schema.optionalKey(Schema.Boolean),
 };
-export const AgentAppSetPreferencesInput = Schema.Struct({ id: AgentAppId, ...preferences });
+export const AgentAppSetPreferencesInput = Schema.Struct({
+  id: AgentAppId,
+  ...preferences,
+  /** Omitted keeps the app's agent; null goes back to the default. */
+  agentModel: Schema.optionalKey(Schema.NullOr(ModelSelection)),
+});
 export type AgentAppSetPreferencesInput = typeof AgentAppSetPreferencesInput.Type;
 
 export const AgentAppManifest = Schema.Struct({
@@ -77,8 +102,11 @@ export const AgentAppManifest = Schema.Struct({
   sourceThreadId: Schema.optionalKey(ThreadId),
   /** The user allowed this app to start agents. */
   agents: AgentAppAgentsAllowed,
+  permissions: AgentAppPermissions,
   /** Where its agents run; else the project of `sourceThreadId`. */
   agentProjectId: Schema.optionalKey(ProjectId),
+  /** Does the app's AI work; else the project's default model, and for an archive the one it names. */
+  agentModel: Schema.optionalKey(ModelSelection),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
 });
@@ -110,7 +138,9 @@ export const AgentAppSummary = Schema.Struct({
   credentials: agentAppEditableFields.credentials,
   sourceThreadId: Schema.optionalKey(ThreadId),
   agents: AgentAppAgentsAllowed,
+  permissions: AgentAppPermissions,
   agentProjectId: Schema.optionalKey(ProjectId),
+  agentModel: Schema.optionalKey(ModelSelection),
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
   credentialStatus: Schema.Array(AgentAppCredentialStatus),
@@ -138,10 +168,53 @@ export const AgentAppSaveInput = Schema.Struct({
   sourceThreadId: Schema.optionalKey(ThreadId),
   /** Omitted keeps the app's current choice; a new app starts without agents. */
   agents: Schema.optionalKey(Schema.Boolean),
+  /** Omitted keeps the app's current permissions; a new app starts with none. */
+  permissions: Schema.optionalKey(Schema.Array(AgentAppPermission)),
   /** Omitted keeps the current project; null clears it. */
   agentProjectId: Schema.optionalKey(Schema.NullOr(ProjectId)),
 });
 export type AgentAppSaveInput = typeof AgentAppSaveInput.Type;
+
+export const AGENT_APP_EXPORT_VERSION = 1;
+/**
+ * The app itself, never with credential values. An exported ZIP file starts with it, under this name
+ * and uncompressed, so a client can read it without unpacking the rest.
+ */
+export const AGENT_APP_EXPORT_ENTRY = "t3-app.json";
+export const AgentAppExportContents = Schema.Struct({
+  archive: Schema.Boolean,
+  records: NonNegativeInt,
+  files: NonNegativeInt,
+});
+export type AgentAppExportContents = typeof AgentAppExportContents.Type;
+export const AgentAppExport = Schema.Struct({
+  format: Schema.Literal("t3-app"),
+  version: PositiveInt,
+  ...agentAppEditableFields,
+  agents: Schema.Boolean,
+  permissions: Schema.Array(AgentAppPermission),
+  /** What else the file holds. Absent in the first exports, which were all of archives. */
+  contents: AgentAppExportContents.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ archive: true, records: 0, files: 0 })),
+  ),
+});
+export type AgentAppExport = typeof AgentAppExport.Type;
+
+export const AgentAppPrepareExportInput = Schema.Struct({
+  id: AgentAppId,
+  /** The entries the app stored. */
+  records: Schema.Boolean,
+  files: Schema.Boolean,
+});
+export type AgentAppPrepareExportInput = typeof AgentAppPrepareExportInput.Type;
+
+/** The server writes the ZIP file while it is downloaded, and keeps none. */
+export const AgentAppPrepareExportResult = Schema.Struct({
+  relativeUrl: Schema.String,
+  fileName: Schema.String,
+  expiresAt: Schema.Number,
+});
+export type AgentAppPrepareExportResult = typeof AgentAppPrepareExportResult.Type;
 
 export const AgentAppSetCredentialInput = Schema.Struct({
   id: AgentAppId,
@@ -457,6 +530,8 @@ export const AGENT_APPS_WS_METHODS = {
   request: "agentApps.request",
   prepareUpload: "agentApps.prepareUpload",
   prepareDownload: "agentApps.prepareDownload",
+  prepareExport: "agentApps.prepareExport",
+  importContents: "agentApps.importContents",
   setPreferences: "agentApps.setPreferences",
   cancelAgent: "agentApps.cancelAgent",
   startAgent: "agentApps.startAgent",
@@ -466,4 +541,6 @@ export const AGENT_APPS_WS_METHODS = {
   deleteRecord: "agentApps.deleteRecord",
   dataInfo: "agentApps.dataInfo",
   clearData: "agentApps.clearData",
+  archiveQuery: "agentApps.archiveQuery",
+  archiveCommand: "agentApps.archiveCommand",
 } as const;

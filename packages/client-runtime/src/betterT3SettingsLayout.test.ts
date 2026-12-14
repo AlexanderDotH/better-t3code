@@ -90,7 +90,6 @@ describe("Better T3 settings layout", () => {
       ["usage-workday", "workday"],
       ["voice.credentials", "voice-access"],
       ["voice-cleanup-model", "voice-cleanup"],
-      ["project-speech-context", "voice-project-context"],
       ["one-password-vault", "one-password"],
     ] as const) {
       expect(getBetterT3SettingsSubgroupForTarget(target)?.id).toBe(owner);

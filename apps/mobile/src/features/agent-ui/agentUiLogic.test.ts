@@ -4,7 +4,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   agentUiActionContinues,
   agentUiActionTarget,
+  agentUiColumnWidths,
   agentUiContinueMessage,
+  agentUiInertMarkdown,
   createAgentUiStateStore,
   createBuildUpRegistry,
 } from "./agentUiLogic";
@@ -16,6 +18,39 @@ const event = (overrides: Partial<ActionEvent>): ActionEvent =>
     humanFriendlyMessage: "",
     ...overrides,
   }) as ActionEvent;
+
+describe("agent UI content", () => {
+  it("leaves nothing in an answer about private data that could load or open", () => {
+    const text = agentUiInertMarkdown(
+      [
+        "See [the chat](https://a.example/?q=secret) and ![a photo](https://a.example/p.png).",
+        "![ref][x] ![nested ![a](u)](https://a.example/n.png)",
+        "[x]: https://a.example/x.png",
+        '<video src="https://a.example/v.mp4"></video>',
+        "```mermaid",
+        "a < b",
+        "```",
+      ].join("\n"),
+    );
+    expect(text).toContain("See the chat and a photo.");
+    expect(text).not.toMatch(/(?<!\\)!\[|<video|```mermaid/);
+    expect(text).toContain("!\\[ref]");
+    expect(text).toContain("a < b");
+  });
+
+  it("gives a table column the width of its longest cell, within limits", () => {
+    const [short, long, button] = agentUiColumnWidths(
+      ["No.", "Text"],
+      [
+        [1, "x".repeat(200), { type: "element", props: { label: "Open" } }],
+        [null, "y", { type: "element", props: { children: [] } }],
+      ],
+    );
+    expect(short).toBe(64);
+    expect(long).toBe(240);
+    expect(button).toBeGreaterThan(150);
+  });
+});
 
 describe("agent UI actions", () => {
   it("sends the button text, its context and the form values", () => {

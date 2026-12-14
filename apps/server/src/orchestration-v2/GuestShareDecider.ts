@@ -27,6 +27,7 @@ export type GuestShareCommand = Extract<
 
 /** Failures a guest may be told about. Any other dispatch failure reaches them as "rejected". */
 export const GUEST_FAILURE = {
+  read_only: "This guest link is read-only.",
   inactive: "This guest link is no longer active.",
   used: "This guest link was already used.",
   busy: "Wait for the owner to answer your earlier messages.",
@@ -118,6 +119,7 @@ export function decideGuestShareCommand(input: {
       }
       return withShare({
         id: command.shareId,
+        ...(command.readOnly ? { readOnly: true } : {}),
         host: command.host,
         createdAt: DateTime.formatIso(now),
         expiresAt: command.expiresAt,
@@ -143,6 +145,7 @@ export function decideGuestShareCommand(input: {
       ) {
         return Result.fail(GUEST_FAILURE.inactive);
       }
+      if (share.readOnly) return Result.fail(GUEST_FAILURE.read_only);
       if (
         share.messages.filter((message) => message.status === "pending").length >=
         GUEST_PENDING_MESSAGE_LIMIT

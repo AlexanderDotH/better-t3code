@@ -151,6 +151,7 @@ import * as ThreadManagementService from "../src/orchestration-v2/ThreadManageme
 import * as ThreadAiSearch from "../src/orchestration-v2/ThreadAiSearch.ts";
 import { Extensions } from "../src/extensions/Extensions.ts";
 import * as AgentApps from "../src/agentApps/AgentApps.ts";
+import * as AgentArchive from "../src/agentArchive/AgentArchive.ts";
 import * as ThreadSearch from "../src/orchestration-v2/ThreadSearch.ts";
 import * as ThreadViewers from "../src/orchestration-v2/ThreadViewers.ts";
 import * as PeerClientPairing from "../src/peer/PeerClientPairing.ts";
@@ -1456,6 +1457,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadAiSearch.ThreadAiSearch)({}),
         Layer.mock(Extensions)({}),
         Layer.mock(AgentApps.AgentApps)({}),
+        Layer.mock(AgentArchive.AgentArchive)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(UsageService.UsageService)({}),
         Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),

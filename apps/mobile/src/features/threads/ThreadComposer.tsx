@@ -121,6 +121,9 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { AndroidComposerActions } from "./AndroidComposerActions";
+import { useStableCallback } from "../../lib/useStableCallback";
+import { openSettings as openSettingsPage } from "../settings/settings-navigation";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import {
   ComposerAttachmentStrip,
@@ -139,6 +142,7 @@ import {
 import { fileRoutePathSegments } from "../files/filePath";
 import {
   ComposerActionButton,
+  useComposerButtonSizing,
   ComposerInlineControl,
   ComposerToolbarRow,
 } from "../../components/ComposerToolbar";
@@ -743,21 +747,33 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     },
     onChangeSelection: composerMenu.onSelectionChange,
   });
-  const isSubmissionLocked =
+  const nonVoiceLocked =
     props.interactionLocked === true ||
     queuedEdit?.saving === true ||
-    voiceInput.blocksSubmission ||
     improvingPrompt ||
     replies.sending ||
     activeHarness !== null;
+  const isSubmissionLocked = nonVoiceLocked || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     voiceInput.elapsedSeconds,
     messages,
   );
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
-  const isExpanded = isFocused || settingsSheetPresentation.keepsComposerExpanded;
-  const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
+  const android = Platform.OS === "android";
+  const [toolsFor, setToolsFor] = useState<string | null>(null);
+  const showTools = android && toolsFor === composerDraftKey;
+  const openVoiceSettings = () => {
+    Keyboard.dismiss();
+    openSettingsPage(navigation, "SettingsVoice");
+  };
+  const isExpanded = android || isFocused || settingsSheetPresentation.keepsComposerExpanded;
+  const chrome = useComposerChrome();
+  const usesLargeControls = android || chrome.usesLargeControls;
+  const { height: controlHeight } = useComposerButtonSizing(
+    usesLargeControls ? "large" : "regular",
+  );
+  const surfacePaddingVertical = android ? 5 : chrome.paddingVertical;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
   const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
   // Animate only while typing; a thread switch or restored draft lands in place.
@@ -765,9 +781,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     bodyText,
     draftMessage,
     Platform.OS === "ios" && isFocused,
+    android,
   );
-  const showsCompactDictation = isVoiceInputPresented;
-  const isToolbarVisible = isVoiceInputPresented;
+  const liveTranscript = isVoiceInputPresented ? voiceInput.partialTranscript?.trim() : undefined;
   const {
     startRef: dictationStartRef,
     finishRef: dictationFinishRef,
@@ -792,13 +808,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.sendBlockedReason ??
     (pendingPastedTextAttachmentCount > 0 ? gt`Attaching pasted text` : null) ??
     attachmentBlockReason;
-  const canSend =
+  const sendAllowed =
     (props.canOperateThread || props.connectionState !== "connected") &&
-    hasContent &&
     !contextImports[composerDraftKey] &&
-    !isSubmissionLocked &&
+    !nonVoiceLocked &&
     sendBlockedReason === null &&
     !modelUnavailable;
+  const canSend = sendAllowed && hasContent && !voiceInput.blocksSubmission;
 
   // A pending sheet presentation or focus restore has no composer left to act on.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- disposes the pending settings sheet presentation and focus restore on unmount
@@ -844,19 +860,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     settingsSheetPresentation.onEditorFocusChange(false);
     onEditorFocusChange?.(false);
   };
-  const handleSend = async (followUp?: ActiveTurnComposerAction) => {
-    if (isSubmissionLocked || sendBlockedReason !== null) return;
+  const handleSend = async (followUp?: ActiveTurnComposerAction, dictated = false) => {
+    if (!sendAllowed || voiceInput.isActive()) return;
     // Sending now would leave a still-converting pasted image out of the turn, so wait for it.
     if (nativeImageSubmit.deferSend(followUp)) return;
     if (pendingPastedTextAttachmentCountRef.current > 0) return;
-    if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
+    const text = dictated ? getComposerDraftSnapshot(composerDraftKey).text : draftMessage;
+    if (usageLimitsOffered && isUsageLimitsCommand(text) && draftAttachments.length === 0) {
       if (openUsageLimits()) onChangeDraftMessage("");
       return;
     }
     const threadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
     if (inFlightThreadIdsRef.current.has(threadKey)) return;
     inFlightThreadIdsRef.current.add(threadKey);
-    await inputRef.current?.flushPendingInput();
+    // A completed dictation is already in the store. The native editor can still show the old text.
+    if (!dictated) await inputRef.current?.flushPendingInput();
     const draftAtSend = getComposerDraftSnapshot(composerDraftKey);
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
@@ -902,6 +920,27 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => void handleSend(followUp),
   });
+
+  const sendDictatedDraft = useStableCallback(
+    (key: string, generation: number, followUp?: ActiveTurnComposerAction) => {
+      if (
+        key !== composerDraftKey ||
+        readResetGeneration() !== generation ||
+        !sourceFocused.current ||
+        !navigation.isFocused() ||
+        props.hidden ||
+        !getComposerDraftSnapshot(key).text.trim()
+      )
+        return;
+      void handleSend(followUp, true);
+    },
+  );
+  const canSendDictation = sendAllowed && pendingNativeImageCount === 0;
+  const finishAndSend = (followUp?: ActiveTurnComposerAction) => {
+    if (!canSendDictation || voiceInput.state.phase !== "recording") return;
+    const generation = readResetGeneration();
+    void voiceInput.stop(() => sendDictatedDraft(composerDraftKey, generation, followUp));
+  };
 
   const lockedProviderInstanceId = props.canSwitchProvider
     ? undefined
@@ -1072,6 +1111,119 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     ) : null;
 
+  const showDraftActions =
+    !draft.messageReply &&
+    !queuedEdit &&
+    props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined;
+  const attachmentButton = (
+    <ComposerAttachmentButton
+      size={usesLargeControls ? "large" : "regular"}
+      disabled={isSubmissionLocked}
+      supportsFiles={props.serverConfig !== null}
+      onPickMedia={props.onPickDraftMedia}
+      onPickFiles={props.onPickDraftFiles}
+    />
+  );
+  const tools = (
+    <>
+      {android ? modelControl : null}
+      {compactControl}
+      {contextMeterEnabled && contextSnapshot && !props.isDraft ? (
+        <ThreadContextMeter snapshot={contextSnapshot} showRing />
+      ) : null}
+      {fetchToggleOffered ? (
+        <ComposerInlineControl
+          size={usesLargeControls ? "large" : "regular"}
+          accessibilityLabel={translator.message(
+            fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
+          )}
+          label={translator.message(
+            fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
+          )}
+          icon="magnifyingglass"
+          iconOnly
+          selected={fetchEnabled}
+          showChevron={false}
+          disabled={isSubmissionLocked || !AsyncResult.isSuccess(preferencesResult)}
+          onPress={() => savePreferences({ experimentalFetch: !fetchEnabled })}
+        />
+      ) : null}
+      {!draft.messageReply &&
+      (props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined ||
+        composerMode !== "default") ? (
+        <ComposerModeControl
+          mode={composerMode}
+          disabled={isSubmissionLocked}
+          iconOnly={!android}
+          size={usesLargeControls ? "large" : "regular"}
+          onChange={setComposerMode}
+          unavailable={unavailableModes}
+        />
+      ) : null}
+      {android ? null : modelControl}
+    </>
+  );
+  const primaryActions = (
+    <>
+      {voiceInput.canRestoreOriginal ? (
+        <ComposerActionButton
+          size={usesLargeControls ? "large" : "regular"}
+          accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
+          icon="arrow.uturn.backward"
+          variant="secondary"
+          disabled={isSubmissionLocked}
+          onPress={voiceInput.restoreOriginal}
+        />
+      ) : null}
+      {android && !voiceInput.isAvailable ? (
+        <ComposerActionButton
+          size="large"
+          accessibilityLabel={gt`Set up dictation`}
+          icon="mic"
+          variant="secondary"
+          disabled={isSubmissionLocked || voiceInput.busyElsewhere}
+          onPress={openVoiceSettings}
+        />
+      ) : (
+        <ComposerDictationStartAction
+          ref={dictationStartRef}
+          size={usesLargeControls ? "large" : "regular"}
+          state={voiceInput.state}
+          isAvailable={voiceInput.isAvailable}
+          disabled={isSubmissionLocked}
+          onStart={voiceInput.start}
+          onCancel={voiceInput.cancel}
+        />
+      )}
+      {showStopAction ? (
+        <ComposerActionButton
+          size={usesLargeControls ? "large" : "regular"}
+          accessibilityLabel={gt`Stop agent`}
+          icon="stop.fill"
+          variant="danger"
+          disabled={!props.canOperateThread}
+          onPress={props.onStopThread}
+        />
+      ) : showResumeAction ? (
+        <ComposerActionButton
+          size={usesLargeControls ? "large" : "regular"}
+          accessibilityLabel={gt`Resume thread`}
+          icon="play"
+          disabled={!props.canOperateThread || resumingQueue}
+          onPress={() => void handleResumeQueue()}
+        />
+      ) : (
+        <SendActionButton
+          size={usesLargeControls ? "large" : "regular"}
+          accessibilityLabel={sendBlockedReason ?? sendLabel}
+          presentation={sendPresentation}
+          disabled={!canSend}
+          onSend={handleSend}
+        />
+      )}
+    </>
+  );
+
   return (
     <Animated.View
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
@@ -1224,11 +1376,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             }
           />
         ) : null}
-        {!draft.messageReply &&
-        !queuedEdit &&
-        props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined ? (
-          <View className="flex-row items-center justify-end">
-            {canImprovePrompt && draftMessage.trim() ? (
+        {showTools || (!android && showDraftActions) ? (
+          <View className="flex-row flex-wrap items-center justify-end">
+            {showTools ? (
+              <Button
+                tone="text"
+                label={gt`Voice`}
+                disabled={isSubmissionLocked}
+                onPress={openVoiceSettings}
+              />
+            ) : null}
+            {showDraftActions && canImprovePrompt && draftMessage.trim() ? (
               <Button
                 tone="text"
                 label={translator.message("mobile.thread.improvePrompt")}
@@ -1236,12 +1394,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 onPress={() => void improveDraft()}
               />
             ) : null}
-            <Button
-              tone="text"
-              label={gt`Drafts`}
-              disabled={isSubmissionLocked}
-              onPress={() => setDraftLibraryOpen(true)}
-            />
+            {showDraftActions ? (
+              <Button
+                tone="text"
+                label={gt`Drafts`}
+                disabled={isSubmissionLocked}
+                onPress={() => setDraftLibraryOpen(true)}
+              />
+            ) : null}
           </View>
         ) : null}
         {!isSubmissionLocked &&
@@ -1300,13 +1460,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             error={voiceInput.state.phase === "error" ? voiceInput.state.error : null}
             onDismiss={voiceInput.cancel}
           />
-          {voiceInput.partialTranscript ? (
-            <Text className="px-4 pb-11 pt-2 text-sm text-foreground-muted" numberOfLines={3}>
-              {voiceInput.partialTranscript}
+          {liveTranscript ? (
+            <Text
+              className="text-sm text-foreground-muted"
+              style={{ marginHorizontal: 22, marginTop: 8, marginBottom: 4 }}
+              numberOfLines={1}
+              ellipsizeMode="head"
+            >
+              {liveTranscript}
             </Text>
           ) : null}
-          {isExpanded ? editingAttachments : null}
-          {attachmentBlockReason !== null ? (
+          {isExpanded && !isVoiceInputPresented ? editingAttachments : null}
+          {!isVoiceInputPresented && attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
                 name="exclamationmark.triangle"
@@ -1323,48 +1488,50 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             </View>
           ) : null}
           <View
+            style={isVoiceInputPresented ? { height: controlHeight } : undefined}
             onLayout={(event) => {
               compactEditor.onRowLayout(event);
               setCompactRowWidth(event.nativeEvent.layout.width);
             }}
           >
             <ComposerDictationDraftContent
-              className="flex-row items-end"
+              className={android ? "flex-col" : "flex-row items-end"}
               compact
-              hidden={showsCompactDictation}
+              hidden={isVoiceInputPresented}
             >
-              <ComposerAttachmentButton
-                size={usesLargeControls ? "large" : "regular"}
-                disabled={isSubmissionLocked}
-                supportsFiles={props.serverConfig !== null}
-                onPickMedia={props.onPickDraftMedia}
-                onPickFiles={props.onPickDraftFiles}
-              />
+              {android ? null : (
+                <>
+                  {attachmentButton}
+                  <Animated.View
+                    className="min-w-0 flex-1"
+                    onLayout={compactEditor.onEditorLayout}
+                    style={[
+                      {
+                        minWidth:
+                          compactEditor.isExpanded ||
+                          stripAttachments.length > 0 ||
+                          compactControl !== null
+                            ? 0
+                            : INLINE_EDITOR_MIN_WIDTH,
+                      },
+                      compactEditor.containerStyle,
+                      compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
+                    ]}
+                  ></Animated.View>
+                </>
+              )}
+              {/* Keep the native editor mounted when switching between writing and tools. */}
               <Animated.View
-                className="min-w-0 flex-1"
-                onLayout={compactEditor.onEditorLayout}
-                style={[
-                  {
-                    minWidth:
-                      compactEditor.isExpanded ||
-                      stripAttachments.length > 0 ||
-                      compactControl !== null
-                        ? 0
-                        : INLINE_EDITOR_MIN_WIDTH,
-                  },
-                  compactEditor.containerStyle,
-                  compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
-                ]}
-              ></Animated.View>
-              {/* TalkBack orders siblings by position; outside this row the editor reads after Send. */}
-              <Animated.View
-                style={[
-                  compactEditor.editorStyle,
-                  // iOS destroys a view under display: none; the editor would lose its focus and caret.
-                  Platform.OS === "android" && showsCompactDictation
-                    ? { display: "none" }
-                    : undefined,
-                ]}
+                style={
+                  android
+                    ? isVoiceInputPresented
+                      ? { display: "none" }
+                      : {
+                          height: compactEditor.editorHeight,
+                          marginHorizontal: 22,
+                        }
+                    : compactEditor.editorStyle
+                }
               >
                 <ComposerEditor
                   hidden={props.hidden}
@@ -1525,117 +1692,50 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   ) : null}
                 </View>
               ) : null}
-              <View
-                className="min-w-0 shrink flex-row items-center"
-                style={
-                  compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
-                }
-              >
-                <Animated.View
-                  key={compactEditor.isExpanded ? "expanded" : "compact"}
-                  className="min-w-0 shrink flex-row items-center"
-                  entering={compactEditor.toolbarControlsEntering}
-                >
-                  {compactControl}
-                  {contextMeterEnabled && contextSnapshot && !props.isDraft ? (
-                    <ThreadContextMeter snapshot={contextSnapshot} showRing />
-                  ) : null}
-                  {fetchToggleOffered ? (
-                    <ComposerInlineControl
-                      size={usesLargeControls ? "large" : "regular"}
-                      accessibilityLabel={translator.message(
-                        fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
-                      )}
-                      label={translator.message(
-                        fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
-                      )}
-                      icon="magnifyingglass"
-                      iconOnly
-                      selected={fetchEnabled}
-                      showChevron={false}
-                      disabled={isSubmissionLocked || !AsyncResult.isSuccess(preferencesResult)}
-                      onPress={() => savePreferences({ experimentalFetch: !fetchEnabled })}
-                    />
-                  ) : null}
-                  {!draft.messageReply &&
-                  (props.serverConfig?.environment.capabilities.agentWorkflowVersion !==
-                    undefined ||
-                    composerMode !== "default") ? (
-                    <ComposerModeControl
-                      mode={composerMode}
-                      disabled={isSubmissionLocked}
-                      iconOnly
-                      size={usesLargeControls ? "large" : "regular"}
-                      onChange={setComposerMode}
-                      unavailable={unavailableModes}
-                    />
-                  ) : null}
-                  {modelControl}
-                </Animated.View>
-                {voiceInput.canRestoreOriginal ? (
-                  <ComposerActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
-                    icon="arrow.uturn.backward"
-                    variant="secondary"
-                    disabled={isSubmissionLocked}
-                    onPress={voiceInput.restoreOriginal}
-                  />
-                ) : null}
-                <ComposerDictationStartAction
-                  ref={dictationStartRef}
-                  size={usesLargeControls ? "large" : "regular"}
-                  state={voiceInput.state}
-                  isAvailable={voiceInput.isAvailable}
-                  disabled={isSubmissionLocked}
-                  onStart={voiceInput.start}
-                  onCancel={voiceInput.cancel}
+              {android ? (
+                <AndroidComposerActions
+                  expanded={showTools}
+                  toggle={() => setToolsFor(showTools ? null : composerDraftKey)}
+                  attachments={attachmentButton}
+                  primary={primaryActions}
+                  tools={tools}
                 />
-                {showStopAction ? (
-                  <ComposerActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Stop agent`}
-                    icon="stop.fill"
-                    variant="danger"
-                    disabled={!props.canOperateThread}
-                    onPress={props.onStopThread}
-                  />
-                ) : showResumeAction ? (
-                  <ComposerActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={gt`Resume thread`}
-                    icon="play"
-                    disabled={!props.canOperateThread || resumingQueue}
-                    onPress={() => void handleResumeQueue()}
-                  />
-                ) : (
-                  <SendActionButton
-                    size={usesLargeControls ? "large" : "regular"}
-                    accessibilityLabel={sendBlockedReason ?? sendLabel}
-                    presentation={sendPresentation}
-                    disabled={!canSend}
-                    onSend={handleSend}
-                  />
-                )}
-              </View>
+              ) : (
+                <View
+                  className="min-w-0 shrink flex-row items-center"
+                  style={
+                    compactEditor.isExpanded ? { flex: 1, justifyContent: "flex-end" } : undefined
+                  }
+                >
+                  <Animated.View
+                    key={compactEditor.isExpanded ? "expanded" : "compact"}
+                    className="min-w-0 shrink flex-row items-center"
+                    entering={compactEditor.toolbarControlsEntering}
+                  >
+                    {tools}
+                  </Animated.View>
+                  {primaryActions}
+                </View>
+              )}
             </ComposerDictationDraftContent>
           </View>
           <Animated.View
-            accessibilityElementsHidden={!isToolbarVisible}
+            accessibilityElementsHidden={!isVoiceInputPresented}
             collapsable={false}
-            importantForAccessibility={isToolbarVisible ? "auto" : "no-hide-descendants"}
-            pointerEvents={isToolbarVisible ? "auto" : "none"}
+            importantForAccessibility={isVoiceInputPresented ? "auto" : "no-hide-descendants"}
+            pointerEvents={isVoiceInputPresented ? "auto" : "none"}
             style={{ position: "absolute", bottom: surfacePaddingVertical, left: 0, right: 0 }}
           >
             <ComposerDictationToolbar
+              height={controlHeight}
               showsDictation={isVoiceInputPresented}
               onShown={focusFinish}
               onHidden={focusStart}
-              visible={isToolbarVisible}
+              visible={isVoiceInputPresented}
             >
               <ComposerToolbarRow
                 paddingBottom={0}
-                paddingHorizontal={0}
+                paddingHorizontal={android ? 6 : 0}
                 paddingTop={0}
                 style={{ gap: 0 }}
               >
@@ -1659,10 +1759,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     isAvailable={voiceInput.isAvailable}
                     disabled={isSubmissionLocked}
                     onStart={voiceInput.start}
-                    onConfirm={voiceInput.stop}
+                    secondary={android}
+                    onConfirm={() => void voiceInput.stop()}
                     onCancel={voiceInput.cancel}
                   />
-                  {showStopAction ? (
+                  {android && voiceInput.state.phase === "recording" ? (
+                    <SendActionButton
+                      size="large"
+                      accessibilityLabel={sendBlockedReason ?? gt`Finish dictation and send`}
+                      presentation={sendPresentation}
+                      disabled={!canSendDictation}
+                      onSend={finishAndSend}
+                    />
+                  ) : showStopAction ? (
                     <ComposerActionButton
                       size={usesLargeControls ? "large" : "regular"}
                       accessibilityLabel={gt`Stop agent`}

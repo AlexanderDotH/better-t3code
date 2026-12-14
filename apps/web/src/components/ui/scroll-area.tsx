@@ -114,7 +114,7 @@ function ScrollBar({
       {...props}
     >
       <ScrollAreaPrimitive.Thumb
-        className="relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)] smooth-scrollbar:not-active:transition-[background-color,transform] smooth-scrollbar:not-active:duration-180 smooth-scrollbar:not-active:ease-out"
+        className="relative flex-1 rounded-full bg-[var(--app-scrollbar-thumb)] transition-colors hover:bg-[var(--app-scrollbar-thumb-hover)] smooth-scrollbar:not-active:transition-[background-color,transform] smooth-scrollbar:not-active:scrollbar-duration-180 smooth-scrollbar:not-active:ease-out"
         data-slot="scroll-area-thumb"
       />
     </ScrollAreaPrimitive.Scrollbar>

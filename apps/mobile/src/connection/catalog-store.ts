@@ -43,6 +43,9 @@ function catalogError(operation: keyof typeof CATALOG_ERROR_MESSAGES, cause: unk
 const ConnectionCatalogDocumentJson = Schema.fromJsonString(ConnectionCatalogDocument);
 const decodeConnectionCatalogDocument = Schema.decodeEffect(ConnectionCatalogDocumentJson);
 const encodeConnectionCatalogDocument = Schema.encodeEffect(ConnectionCatalogDocumentJson);
+const decodeCatalogHeader = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ schemaVersion: Schema.Int })),
+);
 
 const decodeCatalog = Effect.fn("mobile.connectionStorage.decodeCatalog")(function* (raw: string) {
   return yield* decodeConnectionCatalogDocument(raw).pipe(
@@ -106,12 +109,22 @@ export const make = Effect.fn("mobile.connectionStorage.makeCatalogStore")(funct
     let catalog: ConnectionCatalogDocumentType;
     if (raw !== null && raw.trim() !== "") {
       catalog = yield* decodeCatalog(raw).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Discarding corrupt mobile connection catalog", error).pipe(
+        Effect.catch((error) => {
+          // A downgrade must not replace a newer app's pairings with the legacy catalog.
+          const header = decodeCatalogHeader(raw);
+          if (
+            Option.isSome(header) &&
+            header.value.schemaVersion > EMPTY_CONNECTION_CATALOG_DOCUMENT.schemaVersion
+          ) {
+            return Effect.fail(
+              catalogError("decode", `schemaVersion ${header.value.schemaVersion}`),
+            );
+          }
+          return Effect.logWarning("Discarding corrupt mobile connection catalog", error).pipe(
             Effect.andThen(deleteItem(CONNECTION_CATALOG_KEY)),
             Effect.andThen(loadLegacyCatalog()),
-          ),
-        ),
+          );
+        }),
       );
     } else {
       catalog = yield* loadLegacyCatalog();

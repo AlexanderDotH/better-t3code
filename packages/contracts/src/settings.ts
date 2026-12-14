@@ -504,6 +504,23 @@ export const CardSwitchStyle = Schema.Literals(["ride", "stack", "spring", "draw
 export type CardSwitchStyle = typeof CardSwitchStyle.Type;
 const DEFAULT_CARD_SWITCH_STYLE: CardSwitchStyle = "ride";
 
+export const MIN_ANIMATION_SPEED = 0.5;
+export const MAX_ANIMATION_SPEED = 2;
+export const AnimationSpeed = Schema.Number.check(
+  Schema.isBetween({ minimum: MIN_ANIMATION_SPEED, maximum: MAX_ANIMATION_SPEED }),
+);
+const DefaultAnimationSpeed = AnimationSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1)));
+const AnimationSpeeds = Schema.Struct({
+  micro: DefaultAnimationSpeed,
+  large: DefaultAnimationSpeed,
+  send: DefaultAnimationSpeed,
+  scrollbar: DefaultAnimationSpeed,
+  presentation: DefaultAnimationSpeed,
+  streaming: DefaultAnimationSpeed,
+  cards: DefaultAnimationSpeed,
+});
+export type AnimationCategory = keyof typeof AnimationSpeeds.Type;
+
 export const FirstMessageTransition = Schema.Literals(["lift", "fold", "wave"]);
 export type FirstMessageTransition = typeof FirstMessageTransition.Type;
 
@@ -593,6 +610,7 @@ export const ClientSettingsSchema = Schema.Struct({
   cardSwitchStyle: CardSwitchStyle.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CARD_SWITCH_STYLE)),
   ),
+  animationSpeeds: AnimationSpeeds.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   microAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   largeTransitions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   firstMessageTransition: FirstMessageTransition.pipe(
@@ -3392,6 +3410,7 @@ export const ClientSettingsPatch = Schema.Struct({
   chatWidth: Schema.optionalKey(ChatWidth),
   replyPresentation: Schema.optionalKey(ReplyPresentation),
   cardSwitchStyle: Schema.optionalKey(CardSwitchStyle),
+  animationSpeeds: Schema.optionalKey(AnimationSpeeds),
   microAnimations: Schema.optionalKey(Schema.Boolean),
   largeTransitions: Schema.optionalKey(Schema.Boolean),
   firstMessageTransition: Schema.optionalKey(FirstMessageTransition),

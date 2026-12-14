@@ -327,7 +327,7 @@ export const make = Effect.gen(function* () {
       agentUiVersion: 1,
       projectSettingsVersion: 1,
       harnessChatSyncVersion: 1,
-      agentAppsVersion: 4,
+      agentAppsVersion: 8,
       projectKnowledgeVersion: 2,
       decisionModelsVersion: 1,
       contextCompactionVersion: 1,

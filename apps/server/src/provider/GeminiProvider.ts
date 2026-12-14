@@ -150,6 +150,8 @@ export function createGeminiModelCapabilities(slug: string, model?: Model): Mode
 
   return createModelCapabilities({
     optionDescriptors,
+    // Every Gemini model hears audio; the API also lists others, such as Gemma, which do not.
+    ...(slug.startsWith("gemini-") ? { inputModalities: ["text", "image", "audio"] } : {}),
     ...(model?.inputTokenLimit && model.inputTokenLimit > 0
       ? {
           contextWindow: {

@@ -125,6 +125,8 @@ describe("Better T3 feature registry", () => {
       "chat.threadSearchKey",
       "chat.classicBubbleOnly",
       "chat.shiftClickShowLess",
+      "voice.chatProvider",
+      "voice.assemblyAiFallback",
     ] as const) {
       expect(
         BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === featureId)?.availability.surfaces,

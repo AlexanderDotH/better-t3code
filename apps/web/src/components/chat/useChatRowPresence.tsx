@@ -1,3 +1,4 @@
+import { animationDuration } from "~/animationSpeed";
 import {
   createContext,
   useContext,
@@ -10,13 +11,17 @@ import {
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 const DURATION_MS = 220;
-const RETAIN_MS = DURATION_MS + 40;
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 type RowMotion = { entering: ReadonlySet<string>; exiting: ReadonlySet<string> };
 export const ChatRowMotionContext = createContext<RowMotion>({
   entering: EMPTY_IDS,
   exiting: EMPTY_IDS,
 });
+
+/** Rows that only report that the agent is busy. They come and go at the end of the list. */
+export function isStatusRow(row: MessagesTimelineRow) {
+  return row.kind === "thinking" || row.kind === "working";
+}
 
 function mergeExitingRows(
   previous: readonly MessagesTimelineRow[],
@@ -91,20 +96,24 @@ export function useChatRowPresence(
             row.expanded !== prior.expanded
           );
         });
-      const transient = (row: MessagesTimelineRow) =>
-        row.kind === "thinking" || row.kind === "working";
       const statusChanged =
         !reset &&
-        (source.some((row) => transient(row) && !previousById.has(row.id)) ||
-          stored.source.some((row) => transient(row) && !nextIds.has(row.id)));
+        (source.some((row) => isStatusRow(row) && !previousById.has(row.id)) ||
+          stored.source.some((row) => isStatusRow(row) && !nextIds.has(row.id)));
       const changed = foldChanged || statusChanged;
       const retain = !reset && (changed || stored.deadline > 0);
+      const last = source.at(-1);
+      const replaced = last !== undefined && !previousById.has(last.id);
       // Rows a fold closes leave at once, as a closing detail panel does (see ChatDetailPanel).
+      // So does a status row with new content in its place: the list would scroll both ways.
       const exiting = retain
         ? new Set(
             stored.rows
               .filter(
-                (row) => !nextIds.has(row.id) && (transient(row) || stored.exiting.has(row.id)),
+                (row) =>
+                  !replaced &&
+                  !nextIds.has(row.id) &&
+                  (isStatusRow(row) || stored.exiting.has(row.id)),
               )
               .map((row) => row.id),
           )
@@ -116,7 +125,7 @@ export function useChatRowPresence(
                 (row) =>
                   stored.exiting.has(row.id) ||
                   (stored.entering.has(row.id) && stored.deadline > 0) ||
-                  (!previousById.has(row.id) && (foldChanged || transient(row))),
+                  (!previousById.has(row.id) && (foldChanged || isStatusRow(row))),
               )
               .map((row) => row.id),
           )
@@ -152,7 +161,7 @@ export function useChatRowPresence(
               }
             : current,
         ),
-      RETAIN_MS,
+      animationDuration("presentation", DURATION_MS) + 40,
     );
     return () => clearTimeout(timer);
   }, [deadline]);
@@ -161,10 +170,13 @@ export function useChatRowPresence(
 
 export function ChatTimelineRowMotion({
   id,
+  status = false,
   children,
   className,
 }: {
   id: string;
+  /** A status row takes its height at once, so the list follows it in one scroll. */
+  status?: boolean;
   children: ReactNode;
   className: string;
 }) {
@@ -193,17 +205,22 @@ export function ChatTimelineRowMotion({
       if (exiting) element.style.height = "0px";
       return;
     }
+    const height = [
+      `${interrupted ?? (entering ? 0 : bounds.height)}px`,
+      `${exiting ? 0 : bounds.height}px`,
+    ];
     element.style.removeProperty("height");
     element.style.overflow = "clip";
     const next = element.animate(
       {
-        height: [
-          `${interrupted ?? (entering ? 0 : bounds.height)}px`,
-          `${exiting ? 0 : bounds.height}px`,
-        ],
+        ...(status && !exiting ? {} : { height }),
         opacity: exiting ? [1, 0] : [0, 1],
       },
-      { duration: DURATION_MS, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "both" },
+      {
+        duration: animationDuration("presentation", DURATION_MS),
+        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        fill: "both",
+      },
     );
     animation.current = next;
     next.onfinish = () => {
@@ -212,7 +229,7 @@ export function ChatTimelineRowMotion({
       animation.current = null;
       element.style.removeProperty("overflow");
     };
-  }, [entering, exiting]);
+  }, [entering, exiting, status]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep rows mounted until their DOM exit animations finish.
   useEffect(() => () => animation.current?.cancel(), []);
   return (

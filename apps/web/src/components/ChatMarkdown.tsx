@@ -7,6 +7,7 @@ import {
   normalizeVisualizationFormat,
 } from "@t3tools/client-runtime/visualizations/model";
 import { useBetterT3DeviceFeature } from "../hooks/useBetterT3Feature";
+import { segmentStreamingTextGraphemes } from "./chat/streamingTextMotion";
 import { useStreamingTextMotion } from "./chat/useStreamingTextMotion";
 import {
   StreamingTextRenderContext,
@@ -2524,11 +2525,19 @@ function ChatMarkdown({
   const motionBlocks = markdownBlockOffsets(blocks).map(({ source, start, end }) => {
     const frames = motion.frames
       .filter((frame) => frame.sourceEnd > start && frame.sourceStart < end)
-      .map((frame) => ({
-        ...frame,
-        sourceStart: Math.max(0, frame.sourceStart - start),
-        sourceEnd: Math.min(source.length, frame.sourceEnd - start),
-      }));
+      .map((frame) => {
+        // Markdown blocks have local offsets but share a single reveal timeline.
+        const skipped =
+          start > frame.sourceStart
+            ? segmentStreamingTextGraphemes(text.slice(frame.sourceStart, start)).length
+            : 0;
+        return {
+          ...frame,
+          startedAtMs: frame.startedAtMs + skipped * frame.staggerStepMs,
+          sourceStart: Math.max(0, frame.sourceStart - start),
+          sourceEnd: Math.min(source.length, frame.sourceEnd - start),
+        };
+      });
     return {
       source,
       start,

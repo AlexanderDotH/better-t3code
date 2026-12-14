@@ -1,6 +1,9 @@
 import type { ServerProvider, SubagentId } from "@t3tools/contracts";
 import type { OrchestrationSubagentSummary } from "@t3tools/contracts/legacy";
-import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import {
+  formatSubagentDisplayTitle,
+  subagentCardDetail,
+} from "@t3tools/client-runtime/state/subagent-display";
 import { useMessages } from "gt-react";
 import { ArchiveIcon, PlusIcon } from "lucide-react";
 import {
@@ -9,6 +12,7 @@ import {
   useId,
   useState,
   type AnimationEvent as ReactAnimationEvent,
+  type DOMAttributes,
 } from "react";
 
 import { cn } from "~/lib/utils";
@@ -38,7 +42,7 @@ export interface ChatAgentStackProps {
   readonly providersBySubagent: ReadonlyMap<SubagentId, ServerProvider>;
   readonly hasActiveAgents: boolean;
   readonly selectedSubagentId: SubagentId | null;
-  readonly onSelectSubagent: (subagentId: SubagentId) => void;
+  readonly triggerForAgent: (subagentId: SubagentId) => DOMAttributes<HTMLButtonElement>;
 }
 
 const ARCHIVED_AGENT_RENDER_PAGE_SIZE = 12;
@@ -61,10 +65,11 @@ export const ChatAgentStack = memo(function ChatAgentStack({
   providersBySubagent,
   hasActiveAgents,
   selectedSubagentId,
-  onSelectSubagent,
+  triggerForAgent,
 }: ChatAgentStackProps) {
   const translate = useInterfaceTranslator().message;
   const lifecycle = useSubagentLifecycleStack(subagents);
+  const canvas = useChatCanvas();
   const contentId = useId();
   const [agentsExpanded, setAgentsExpanded] = useState(true);
   const expanded = !hasActiveAgents || agentsExpanded;
@@ -78,6 +83,11 @@ export const ChatAgentStack = memo(function ChatAgentStack({
   return (
     <section
       aria-label={heading}
+      style={{
+        marginTop: canvas?.detailsCardTopInset,
+        width:
+          expanded && canvas ? `clamp(11rem, ${canvas.layout.chat.left - 32}px, 15rem)` : undefined,
+      }}
       className={cn(
         "absolute start-3 top-3 z-30 flex max-h-[min(16rem,40%)] max-w-[min(15rem,45%)] flex-col overflow-hidden rounded-xl border border-border/65 bg-popover p-1 shadow-md/10 supports-backdrop-filter:bg-popover/90 backdrop-blur-xs sm:start-5 sm:top-5",
         expanded ? "w-[min(15rem,45%)]" : "w-fit",
@@ -95,17 +105,20 @@ export const ChatAgentStack = memo(function ChatAgentStack({
       <div
         id={contentId}
         hidden={!expanded}
-        className="@container/agent-stack min-h-0 overflow-y-auto overscroll-contain"
+        className="@container/agent-stack grid min-h-0 grid-cols-1"
       >
         {hasActiveAgents ? (
-          <ul className="m-0 list-none p-0" aria-label={translate("chat.agent.activeRecentAria")}>
+          <ul
+            className="m-0 list-none overflow-y-auto overscroll-contain p-0"
+            aria-label={translate("chat.agent.activeRecentAria")}
+          >
             {lifecycle.visible.map((entry) => (
               <PresenceAgentItem
                 key={entry.agent.id}
                 entry={entry}
                 provider={providersBySubagent.get(entry.agent.id)}
                 selected={entry.agent.id === selectedSubagentId}
-                onSelectSubagent={onSelectSubagent}
+                triggerForAgent={triggerForAgent}
                 onCompletePhase={lifecycle.completePhase}
               />
             ))}
@@ -116,7 +129,7 @@ export const ChatAgentStack = memo(function ChatAgentStack({
           providersBySubagent={providersBySubagent}
           separated={hasActiveAgents}
           selectedSubagentId={selectedSubagentId}
-          onSelectSubagent={onSelectSubagent}
+          triggerForAgent={triggerForAgent}
         />
       </div>
     </section>
@@ -127,13 +140,13 @@ function PresenceAgentItem({
   entry,
   provider,
   selected,
-  onSelectSubagent,
+  triggerForAgent,
   onCompletePhase,
 }: {
   readonly entry: SubagentPresenceEntry;
   readonly provider: ServerProvider | undefined;
   readonly selected: boolean;
-  readonly onSelectSubagent: (subagentId: SubagentId) => void;
+  readonly triggerForAgent: ChatAgentStackProps["triggerForAgent"];
   readonly onCompletePhase: (subagentId: SubagentId, phase: SubagentPresenceEntry["phase"]) => void;
 }) {
   const completeCollapsingPhase = (event: ReactAnimationEvent<HTMLLIElement>) => {
@@ -163,7 +176,7 @@ function PresenceAgentItem({
         provider={provider}
         selected={selected}
         presence={entry.phase}
-        onSelectSubagent={onSelectSubagent}
+        triggerForAgent={triggerForAgent}
         onAnimationEnd={completeRowPhase}
       />
     </li>
@@ -175,14 +188,14 @@ function ChatAgentRow({
   provider,
   selected,
   presence,
-  onSelectSubagent,
+  triggerForAgent,
   onAnimationEnd,
 }: {
   readonly agent: OrchestrationSubagentSummary;
   readonly provider: ServerProvider | undefined;
   readonly selected: boolean;
   readonly presence?: SubagentPresenceEntry["phase"];
-  readonly onSelectSubagent: (subagentId: SubagentId) => void;
+  readonly triggerForAgent: ChatAgentStackProps["triggerForAgent"];
   readonly onAnimationEnd?: (event: ReactAnimationEvent<HTMLDivElement>) => void;
 }) {
   const name = resolveSubagentDisplayName(agent);
@@ -190,11 +203,12 @@ function ChatAgentRow({
   const m = useMessages();
   const status = resolveSubagentStatusPresentation(agent, m);
   const statusLabel =
-    agent.status === "unavailable" ? status.label : threadRelationshipStatusLabel(agent.status);
+    agent.status === "unavailable" ? status.label : threadRelationshipStatusLabel(agent.status, m);
+  const activity = subagentCardDetail(status.activity);
   const tooltip = [
     status.label,
-    status.activity !== status.label ? status.activity : null,
-    status.detail,
+    activity !== status.label ? activity : null,
+    subagentCardDetail(status.detail),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -213,10 +227,10 @@ function ChatAgentRow({
             <ThreadDetailsControl
               size="sm"
               variant="ghost"
-              aria-label={`${name}, ${status.label}: ${status.activity}`}
+              aria-label={`${name}, ${tooltip}`}
               aria-pressed={selected}
               data-subagent-id={agent.id}
-              onClick={() => onSelectSubagent(agent.id)}
+              {...triggerForAgent(agent.id)}
             />
           }
         >
@@ -252,13 +266,13 @@ function ArchivedAgentSection({
   providersBySubagent,
   separated,
   selectedSubagentId,
-  onSelectSubagent,
+  triggerForAgent,
 }: {
   readonly agents: ReadonlyArray<OrchestrationSubagentSummary>;
   readonly providersBySubagent: ReadonlyMap<SubagentId, ServerProvider>;
   readonly separated: boolean;
   readonly selectedSubagentId: SubagentId | null;
-  readonly onSelectSubagent: (subagentId: SubagentId) => void;
+  readonly triggerForAgent: ChatAgentStackProps["triggerForAgent"];
 }) {
   const translate = useInterfaceTranslator().message;
   const historyId = useId();
@@ -295,16 +309,18 @@ function ArchivedAgentSection({
   }
 
   return (
-    <div className={separated ? "border-t border-border/65" : undefined}>
-      <ThreadLineageGroupToggle
-        label={translate("chat.agent.history")}
-        icon={ArchiveIcon}
-        count={agents.length}
-        controls={historyId}
-        expanded={open}
-        onToggle={() => setOpen(!open)}
-      />
-      <div id={historyId} hidden={!open}>
+    <>
+      <div className={cn("flex", separated && "border-t border-border/65")}>
+        <ThreadLineageGroupToggle
+          label={translate("chat.agent.history")}
+          icon={ArchiveIcon}
+          count={agents.length}
+          controls={historyId}
+          expanded={open}
+          onToggle={() => setOpen(!open)}
+        />
+      </div>
+      <div id={historyId} hidden={!open} className="overflow-y-auto overscroll-contain">
         {open ? (
           <>
             <ul className="m-0 list-none p-0" aria-label={translate("chat.agent.archivedAria")}>
@@ -314,7 +330,7 @@ function ArchivedAgentSection({
                     agent={agent}
                     provider={providersBySubagent.get(agent.id)}
                     selected={agent.id === selectedSubagentId}
-                    onSelectSubagent={onSelectSubagent}
+                    triggerForAgent={triggerForAgent}
                   />
                 </li>
               ))}
@@ -335,6 +351,6 @@ function ArchivedAgentSection({
           </>
         ) : null}
       </div>
-    </div>
+    </>
   );
 }

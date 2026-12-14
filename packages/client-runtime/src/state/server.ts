@@ -2674,10 +2674,9 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:speech:list-project-profiles",
       tag: WS_METHODS.speechListProjectProfiles,
     }),
-    projectSpeechProfilesQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:speech:project-profiles-query",
-      tag: WS_METHODS.speechListProjectProfiles,
-      staleTimeMs: 0,
+    projectSpeechProfileQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:speech:project-profile-query",
+      tag: WS_METHODS.speechGetProjectProfile,
     }),
     learnedSpeechVocabularyQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:speech:learned-vocabulary-query",

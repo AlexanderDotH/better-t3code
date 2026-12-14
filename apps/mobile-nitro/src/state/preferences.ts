@@ -52,8 +52,7 @@ let changedBeforeLoad = false;
 function applyAndroidNav(preference: Preferences["androidNavigationStyle"]): void {
   if (Platform.OS !== "android") return;
   try {
-    const manufacturer = t3Platform().deviceManufacturer();
-    setAndroidNavigationStyle(resolveAndroidNavigationStyle(preference, manufacturer));
+    setAndroidNavigationStyle(resolveAndroidNavigationStyle(preference));
   } catch {
     // Non-fatal on stub or non-Android runtimes.
   }

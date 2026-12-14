@@ -440,6 +440,7 @@ export const TextGenerationModelFailureReason = Schema.Literals([
   "model-unavailable",
   "entitlement",
   "rate-limited",
+  "images-unsupported",
 ]);
 export type TextGenerationModelFailureReason = typeof TextGenerationModelFailureReason.Type;
 

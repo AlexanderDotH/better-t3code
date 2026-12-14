@@ -12,7 +12,7 @@ import { useGT } from "gt-react";
 import { useVoiceTranscriptionDestination } from "../../speech/useEnvironmentSpeechInput";
 import {
   type VoiceInputSession,
-  useActiveAssemblyAiVoiceSession,
+  useActiveDraftVoiceSession,
   useRetainedVoiceInputSession,
   useVoiceInputSessionActivity,
   useVoiceInputSessionSnapshot,
@@ -28,22 +28,24 @@ import { ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 export function GlobalVoiceInputIndicator({ hidden = false }: { hidden?: boolean }) {
   const gt = useGT();
   const destination = useVoiceTranscriptionDestination();
-  const chosenSession = useRetainedVoiceInputSession(destination);
-  const assemblyAiSession = useActiveAssemblyAiVoiceSession();
-  const assemblyAiStillChosen =
-    destination.offerFirstRunSetup === true ||
-    assemblyAiSession?.key.grantId === destination.grantId;
+  const chosenSession = useRetainedVoiceInputSession({
+    ...destination,
+    provider: destination.providerVoice !== undefined,
+  });
+  const activeSession = useActiveDraftVoiceSession();
+  const activeStillChosen =
+    destination.offerFirstRunSetup === true || activeSession?.key.grantId === destination.grantId;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels a recording if its destination was switched while its editor was detached
   useEffect(() => {
-    if (!assemblyAiStillChosen) assemblyAiSession?.cancel();
-  }, [assemblyAiSession, assemblyAiStillChosen]);
-  const guard = assemblyAiSession?.key.assemblyAiEnvironmentId ? (
+    if (!activeStillChosen) activeSession?.cancel();
+  }, [activeSession, activeStillChosen]);
+  const guard = activeSession?.key.assemblyAiEnvironmentId ? (
     <AssemblyAiRecordingGuard
-      session={assemblyAiSession}
-      environmentId={assemblyAiSession.key.assemblyAiEnvironmentId}
+      session={activeSession}
+      environmentId={activeSession.key.assemblyAiEnvironmentId}
     />
   ) : null;
-  const session = chosenSession ?? assemblyAiSession;
+  const session = activeSession ?? chosenSession;
   const { state, target, recordingStartedAt } = useVoiceInputSessionSnapshot(session);
   const presented = useVoiceOwnerPresented(target?.ownerKey ?? null);
   const { level, waveform } = useVoiceInputSessionActivity(

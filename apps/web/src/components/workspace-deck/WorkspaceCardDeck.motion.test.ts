@@ -168,10 +168,10 @@ describe("workspace card deck CSS repository motion policy", () => {
       expect(css).toMatch(/\.workspace-card-deck\s*\{[^}]*padding-block:\s*2rem;/);
       expect(css).toMatch(/\.workspace-card-deck__peeks\s*\{[^}]*inset-block:\s*2rem;/);
       expect(css).toMatch(
-        /\.workspace-card-deck__viewport\s*\{[^}]*height:\s*var\(--workspace-card-deck-compact-height\);[^}]*transition:\s*height 200ms ease-out;/,
+        /\.workspace-card-deck__viewport\s*\{[^}]*height:\s*var\(--workspace-card-deck-compact-height\);[^}]*transition:\s*height calc\(200ms \/ var\(--cards-motion-speed, 1\)\) ease-out;/,
       );
       expect(css).toMatch(
-        /\.workspace-card-deck__viewport\[data-expanded="true"\]\s*\{[^}]*transition:\s*height 420ms[^;]*;/,
+        /\.workspace-card-deck__viewport\[data-expanded="true"\]\s*\{[^}]*transition:\s*height calc\(420ms \/ var\(--cards-motion-speed, 1\)\)[^;]*;/,
       );
       expect(css).toMatch(
         /\.workspace-card-deck__viewport\[data-height-ready="true"\]:not\(\[data-expanded="true"\]\)\s+\.workspace-card-deck__intrinsic\s*\{[^}]*display:\s*grid;[^}]*height:\s*100%;/,
@@ -218,7 +218,7 @@ describe("workspace card deck CSS repository motion policy", () => {
         /\.workspace-card-deck\[data-deck-collapsing\]\s*\{[^}]*pointer-events:\s*none;/,
       );
       expect(css).toMatch(
-        /\.workspace-card-deck__viewport\[data-collapsing="true"\]\s*\{[^}]*transition:\s*height 360ms[^;]*;[^}]*will-change:\s*height;/,
+        /\.workspace-card-deck__viewport\[data-collapsing="true"\]\s*\{[^}]*transition:\s*height calc\(360ms \/ var\(--cards-motion-speed, 1\)\)[^;]*;[^}]*will-change:\s*height;/,
       );
       expect(css).not.toMatch(
         /\.workspace-card-deck\[data-deck-collapsing\][^{]*\{[^}]*animation:/,
@@ -236,8 +236,12 @@ describe("workspace card deck CSS repository motion policy", () => {
       expect(css).toMatch(
         /\[data-deck-motion="fallback"\]\[data-deck-transition="backward"\]\s*\{[^}]*--workspace-card-carousel-in-y:\s*-100%;[^}]*--workspace-card-carousel-out-y:\s*100%;/,
       );
-      expect(css).toMatch(/workspace-card-carousel-in 420ms[^;]*both/);
-      expect(css).toMatch(/workspace-card-carousel-out 420ms[^;]*both/);
+      expect(css).toMatch(
+        /workspace-card-carousel-in calc\(420ms \/ var\(--cards-motion-speed, 1\)\)[^;]*both/,
+      );
+      expect(css).toMatch(
+        /workspace-card-carousel-out calc\(420ms \/ var\(--cards-motion-speed, 1\)\)[^;]*both/,
+      );
     }),
   );
 

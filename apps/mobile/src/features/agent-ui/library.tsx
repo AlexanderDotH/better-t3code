@@ -1,6 +1,7 @@
 import {
   createLibrary,
   FormNameContext,
+  useDataSources,
   useFormName,
   useIsStreaming,
   useStateField,
@@ -13,9 +14,9 @@ import {
   AGENT_UI_COMPONENTS,
   AGENT_UI_FUNCTIONS,
 } from "@t3tools/shared/agentUiLibrary";
-import { isAgentThreadButton } from "@t3tools/shared/agentUiTools";
+import { agentUiSelectOptions, isAgentThreadButton } from "@t3tools/shared/agentUiTools";
 import { useGT } from "gt-react-native";
-import { use, useState, type ReactNode } from "react";
+import { lazy, Suspense, use, useState, type ReactNode } from "react";
 import {
   Image,
   Pressable,
@@ -29,13 +30,42 @@ import Animated, { Keyframe, ReduceMotion } from "react-native-reanimated";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { Menu } from "../../components/ui/Menu";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
 import { MobileEnrichedMarkdownText } from "../../native/EnrichedMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
-import { agentUiActionContinues, agentUiBuildUp, isSafeImageSource } from "./agentUiLogic";
-import { AgentUiActionHostContext, AgentUiBuildUpContext, AgentUiUploaderContext } from "./context";
+import {
+  agentUiActionContinues,
+  agentUiBuildUp,
+  agentUiColumnWidths,
+  agentUiInertMarkdown,
+  isSafeImageSource,
+} from "./agentUiLogic";
+import {
+  AgentUiActionHostContext,
+  AgentUiBuildUpContext,
+  AgentUiInertMarkdownContext,
+  AgentUiMediaContext,
+  AgentUiPressContext,
+  AgentUiDownloaderContext,
+  AgentUiUploaderContext,
+} from "./context";
+
+// Only apps with an archive need the list, the players and the file viewer.
+const ArchiveMedia = lazy(() =>
+  import("./ArchiveMedia").then((module) => ({ default: module.ArchiveMedia })),
+);
+const ArchiveGallery = lazy(() =>
+  import("./ArchiveGallery").then((module) => ({ default: module.ArchiveGallery })),
+);
+const ArchiveMessages = lazy(() =>
+  import("./ArchiveMessages").then((module) => ({ default: module.ArchiveMessages })),
+);
+const ArchiveSources = lazy(() =>
+  import("./ArchiveMessages").then((module) => ({ default: module.ArchiveSources })),
+);
 
 type Definitions = typeof AGENT_UI_COMPONENTS;
 type Renderers = {
@@ -93,11 +123,13 @@ function FieldLabel(props: { readonly label: string | undefined }) {
 const AgentUiMarkdown: Renderers["Markdown"] = ({ props }) => {
   const textStyle = useMarkdownPreviewStyles().nativeTextStyle;
   const { openUrl } = use(AgentUiActionHostContext);
+  const isInert = use(AgentUiInertMarkdownContext);
+  const text = typeof props.text === "string" ? props.text : "";
   return (
     <MobileEnrichedMarkdownText
-      markdown={props.text ?? ""}
+      markdown={isInert ? agentUiInertMarkdown(text) : text}
       textStyle={textStyle}
-      onLinkPress={openUrl}
+      onLinkPress={isInert ? () => undefined : openUrl}
       marginBottom={0}
     />
   );
@@ -108,10 +140,15 @@ const AgentUiButton: Renderers["Button"] = ({ props }) => {
   const formName = useFormName();
   const streaming = useIsStreaming();
   const { continueDisabledReason } = use(AgentUiActionHostContext);
+  const onPress = use(AgentUiPressContext);
   // The schema also admits OpenUI's legacy action objects; the parser emits action plans.
   const action = props.action as Parameters<typeof triggerAction>[2];
   if (isAgentThreadButton(action)) return null;
   const blockedReason = agentUiActionContinues(action) ? continueDisabledReason : null;
+  const run = () => {
+    onPress?.();
+    void triggerAction(props.label ?? "", formName, action);
+  };
   return (
     <View className="gap-1 self-start">
       <Button
@@ -126,7 +163,17 @@ const AgentUiButton: Renderers["Button"] = ({ props }) => {
         }
         disabled={streaming || blockedReason !== null}
         accessibilityHint={blockedReason ?? undefined}
-        onPress={() => void triggerAction(props.label ?? "", formName, action)}
+        onPress={() =>
+          props.confirm
+            ? Dialog.confirm({
+                title: props.label ?? "",
+                message: props.confirm,
+                confirmText: props.label ?? "",
+                destructive: props.variant === "destructive",
+                onConfirm: run,
+              })
+            : run()
+        }
       />
       {blockedReason !== null && !streaming ? (
         <Text className="text-xs text-foreground-muted">{blockedReason}</Text>
@@ -155,8 +202,12 @@ const AgentUiTabs: Renderers["Tabs"] = ({ props, renderNode }) => {
     (section): section is { props: { title: string; children: unknown } } =>
       typeof section === "object" && section !== null && "props" in section,
   );
-  const [selected, setSelected] = useState(0);
-  const index = Math.min(selected, sections.length - 1);
+  const [position, setPosition] = useState(0);
+  const open = useStateField("", props.value);
+  const bound = open.isReactive
+    ? sections.findIndex((section) => section.props.title === open.value)
+    : position;
+  const index = Math.max(0, Math.min(bound, sections.length - 1));
   const current = sections[index];
   return (
     <View className="gap-3">
@@ -168,7 +219,9 @@ const AgentUiTabs: Renderers["Tabs"] = ({ props, renderNode }) => {
               key={sectionIndex}
               accessibilityRole="tab"
               accessibilityState={{ selected: sectionIndex === index }}
-              onPress={() => setSelected(sectionIndex)}
+              onPress={() =>
+                open.isReactive ? open.setValue(section.props.title) : setPosition(sectionIndex)
+              }
               className={cn(
                 "min-h-8 justify-center rounded-md px-3",
                 sectionIndex === index && "bg-card",
@@ -271,8 +324,8 @@ const AgentUiTextarea: Renderers["Textarea"] = ({ props }) => {
 const AgentUiSelect: Renderers["Select"] = ({ props }) => {
   const field = useStateField(props.name, props.value);
   const streaming = useIsStreaming();
-  const options = props.options ?? [];
-  const value = typeof field.value === "string" ? field.value : (options[0] ?? "");
+  const options = agentUiSelectOptions(props.options);
+  const value = typeof field.value === "string" ? field.value : (options[0]?.value ?? "");
   return (
     <View className="gap-1.5">
       <FieldLabel label={props.label} />
@@ -282,9 +335,9 @@ const AgentUiSelect: Renderers["Select"] = ({ props }) => {
         accessibilityLabel={props.label ?? props.name}
         title={props.label}
         actions={options.map((option) => ({
-          id: option,
-          title: option,
-          state: option === value ? ("on" as const) : ("off" as const),
+          id: option.value,
+          title: option.label,
+          state: option.value === value ? ("on" as const) : ("off" as const),
         }))}
         onPressAction={({ nativeEvent }) => {
           if (!streaming) field.setValue(nativeEvent.event);
@@ -292,7 +345,7 @@ const AgentUiSelect: Renderers["Select"] = ({ props }) => {
       >
         <View className="min-h-10 flex-row items-center justify-between gap-2 rounded-lg border border-input-border bg-input px-3">
           <Text className="flex-1 text-base text-foreground" numberOfLines={1}>
-            {value}
+            {options.find((option) => option.value === value)?.label ?? value}
           </Text>
           <SymbolView
             name="chevron.down"
@@ -355,8 +408,49 @@ const AgentUiSwitch: Renderers["Switch"] = ({ props }) => {
   );
 };
 
+const FILE_TOOLS = new Set(["files", "file_text"]);
+
+/** Runs the document's queries over its files again, and no others: the rest of the page stays. */
+function useRefreshFileQueries() {
+  const queries = useDataSources()?.queries ?? {};
+  const trigger = useTriggerAction();
+  return () => {
+    const steps = Object.entries(queries).flatMap(([statementId, { toolName }]) =>
+      toolName !== undefined && FILE_TOOLS.has(toolName)
+        ? [{ type: "run" as const, statementId, refType: "query" as const }]
+        : [],
+    );
+    if (steps.length > 0) void trigger("", undefined, { steps });
+  };
+}
+
+const AgentUiFileDownload: Renderers["FileDownload"] = ({ props }) => {
+  const download = use(AgentUiDownloaderContext);
+  const [isLoading, setIsLoading] = useState(false);
+  if (!props.name) return null;
+  return (
+    <View className="self-start">
+      <Button
+        label={props.label || props.name}
+        icon="tray.and.arrow.down"
+        tone="secondary"
+        size="compact"
+        loading={isLoading}
+        disabled={download === null || isLoading}
+        onPress={() => {
+          if (download === null) return;
+          setIsLoading(true);
+          void download(props.name).finally(() => setIsLoading(false));
+        }}
+      />
+    </View>
+  );
+};
+
 const AgentUiFileUpload: Renderers["FileUpload"] = ({ props }) => {
   const gt = useGT();
+  const refresh = useRefreshFileQueries();
+  const attached = useStateField("", props.value);
   const upload = use(AgentUiUploaderContext);
   const [status, setStatus] = useState<string | null>(null);
   const [transfer, setTransfer] = useState<{
@@ -375,7 +469,11 @@ const AgentUiFileUpload: Renderers["FileUpload"] = ({ props }) => {
     setTransfer(null);
     if (controller.signal.aborted) setStatus(gt`Upload cancelled.`);
     else if (name === undefined) setStatus(gt`Could not attach the file.`);
-    else if (name !== null) setStatus(name);
+    else if (name !== null) {
+      setStatus(name);
+      if (attached.isReactive) attached.setValue(name);
+      refresh();
+    }
   };
   return (
     <View className="gap-1.5 self-start">
@@ -409,6 +507,70 @@ const AgentUiFileUpload: Renderers["FileUpload"] = ({ props }) => {
         <Text className="text-xs text-foreground-muted">{gt`Save this app to attach files.`}</Text>
       ) : null}
     </View>
+  );
+};
+
+const AgentUiMedia: Renderers["Media"] = ({ props }) => {
+  const source = use(AgentUiMediaContext);
+  if (!props.mediaId) return null;
+  return source === null ? (
+    <Text className="text-xs text-foreground-muted">{props.alt}</Text>
+  ) : (
+    <Suspense fallback={null}>
+      <ArchiveMedia
+        key={props.mediaId}
+        mediaId={props.mediaId}
+        kind={props.kind}
+        alt={props.alt ?? ""}
+        size={props.size}
+      />
+    </Suspense>
+  );
+};
+
+const AgentUiMessages: Renderers["Messages"] = ({ props }) => {
+  const selected = useStateField("", props.selected);
+  const media = useStateField("", props.media);
+  return (
+    <Suspense fallback={null}>
+      <ArchiveMessages
+        answer={props.items}
+        selected={typeof selected.value === "number" ? selected.value : null}
+        onOpenMedia={media.isReactive ? (mediaId) => media.setValue(mediaId) : null}
+      />
+    </Suspense>
+  );
+};
+
+const AgentUiGallery: Renderers["Gallery"] = ({ props }) => {
+  const media = useStateField("", props.media);
+  return (
+    <Suspense fallback={null}>
+      <ArchiveGallery
+        answer={props.items}
+        onOpenMedia={media.isReactive ? (mediaId) => media.setValue(mediaId) : null}
+      />
+    </Suspense>
+  );
+};
+
+const AgentUiSources: Renderers["Sources"] = ({ props }) => {
+  const target = useStateField("", props.target);
+  const tab = useStateField("", props.tab);
+  return (
+    <Suspense fallback={null}>
+      <ArchiveSources
+        items={props.items}
+        onSelect={
+          target.isReactive
+            ? ({ messageId }) => {
+                target.setValue(messageId);
+                if (tab.isReactive && props.tabName) tab.setValue(props.tabName);
+              }
+            : null
+        }
+      />
+    </Suspense>
   );
 };
 
@@ -561,26 +723,32 @@ const renderers: Renderers = {
   ),
   Table: ({ props, renderNode }) => {
     const columns = props.columns ?? [];
+    const rows = (props.rows ?? []).map(list);
+    const widths = agentUiColumnWidths(columns, rows);
     return (
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View className="rounded-lg border border-border-subtle">
           <View className="flex-row border-b border-border-subtle bg-subtle">
             {columns.map((column, index) => (
               // oxlint-disable-next-line react/no-array-index-key -- generated items have no identity besides position
-              <View key={index} className="w-32 px-2 py-1.5">
+              <View key={index} className="px-2 py-1.5" style={{ width: widths[index] }}>
                 <Text className="text-xs font-t3-medium text-foreground-secondary">{column}</Text>
               </View>
             ))}
           </View>
-          {(props.rows ?? []).map((row, rowIndex) => (
+          {rows.map((row, rowIndex) => (
             <View
               // oxlint-disable-next-line react/no-array-index-key -- generated items have no identity besides position
               key={rowIndex}
               className="flex-row border-b border-border-subtle"
             >
-              {list(row).map((value, cellIndex) => (
-                // oxlint-disable-next-line react/no-array-index-key -- generated items have no identity besides position
-                <View key={cellIndex} className="w-32 px-2 py-1.5">
+              {row.map((value, cellIndex) => (
+                <View
+                  // oxlint-disable-next-line react/no-array-index-key -- generated items have no identity besides position
+                  key={cellIndex}
+                  className="px-2 py-1.5"
+                  style={{ width: widths[cellIndex] }}
+                >
                   {cell(value, renderNode)}
                 </View>
               ))}
@@ -676,6 +844,11 @@ const renderers: Renderers = {
   },
   Chart: AgentUiChart,
   FileUpload: AgentUiFileUpload,
+  FileDownload: AgentUiFileDownload,
+  Media: AgentUiMedia,
+  Messages: AgentUiMessages,
+  Gallery: AgentUiGallery,
+  Sources: AgentUiSources,
   Empty: ({ props }) => (
     <View className="items-center gap-1 px-4 py-6">
       <Text className="text-center text-sm font-t3-medium text-foreground">{props.title}</Text>

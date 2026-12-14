@@ -15,6 +15,7 @@ import * as DesktopClientSettings from "./DesktopClientSettings.ts";
 
 const clientSettings: ClientSettings = {
   ...DEFAULT_CLIENT_SETTINGS,
+  animationSpeeds: { ...DEFAULT_CLIENT_SETTINGS.animationSpeeds, send: 2, streaming: 0.5 },
   betterT3Device: {
     ...DEFAULT_CLIENT_SETTINGS.betterT3Device,
     flags: {

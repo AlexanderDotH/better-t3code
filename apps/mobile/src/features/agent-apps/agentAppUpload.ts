@@ -1,6 +1,11 @@
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { AgentAppFile, AgentAppId, EnvironmentId } from "@t3tools/contracts";
+import type {
+  AgentAppFile,
+  AgentAppId,
+  AgentAppPrepareExportInput,
+  EnvironmentId,
+} from "@t3tools/contracts";
 import type { AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { msg } from "gt-react-native";
@@ -182,7 +187,32 @@ export async function pickAndUploadAgentAppFile(
   }
 }
 
-/** Version 2: downloads an app file to a temporary copy and opens the share sheet to save it. */
+/** Fetches what a prepared link sends into a temporary copy and opens the share sheet to save it. */
+async function shareFromEnvironment(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+  relativeUrl: string,
+  file: Pick<AgentAppFile, "name" | "mimeType">,
+  signal: AbortSignal,
+): Promise<void> {
+  const connection = registry.get(environmentSession.preparedConnectionValueAtom(environmentId));
+  const url = Option.isNone(connection)
+    ? null
+    : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
+  if (url === null) {
+    Dialog.alert(m(msg("The environment is not connected.")));
+    return;
+  }
+  const { downloadAndShareAttachment } = await import("../../lib/attachmentDownload");
+  await downloadAndShareAttachment({ url, attachment: file, signal }).catch((error: unknown) =>
+    Dialog.alert(
+      m(msg`Could not download ${{ name: file.name }}`),
+      error instanceof Error ? error.message : undefined,
+    ),
+  );
+}
+
+/** Version 2: opens the share sheet for an app file. */
 export async function downloadAgentAppFile(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,
@@ -203,19 +233,30 @@ export async function downloadAgentAppFile(
     );
     return;
   }
-  const connection = registry.get(environmentSession.preparedConnectionValueAtom(environmentId));
-  const url = Option.isNone(connection)
-    ? null
-    : resolveAssetUrl(connection.value.httpBaseUrl, result.value.relativeUrl);
-  if (url === null) {
-    Dialog.alert(m(msg("The environment is not connected.")));
+  await shareFromEnvironment(registry, environmentId, result.value.relativeUrl, file, signal);
+}
+
+/** Opens the share sheet for an app's ZIP file, with the stored entries and files as chosen. */
+export async function exportAgentApp(
+  registry: AtomRegistry.AtomRegistry,
+  environmentId: EnvironmentId,
+  input: AgentAppPrepareExportInput,
+  signal: AbortSignal,
+): Promise<void> {
+  const result = await runAtomCommand(
+    registry,
+    agentAppsEnvironment.prepareExport,
+    { environmentId, input },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") {
+    Dialog.alert(
+      m(msg("Could not export the app")),
+      agentAppErrorText(squashAtomCommandFailure(result)),
+    );
     return;
   }
-  const { downloadAndShareAttachment } = await import("../../lib/attachmentDownload");
-  await downloadAndShareAttachment({ url, attachment: file, signal }).catch((error: unknown) =>
-    Dialog.alert(
-      m(msg`Could not download ${{ name: file.name }}`),
-      error instanceof Error ? error.message : undefined,
-    ),
-  );
+  const { fileName, relativeUrl } = result.value;
+  const file = { name: fileName, mimeType: "application/zip" };
+  await shareFromEnvironment(registry, environmentId, relativeUrl, file, signal);
 }
