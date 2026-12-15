@@ -28,6 +28,7 @@ import {
 } from "./OpenAiCompatibleProtocol.ts";
 
 const REQUEST_TIMEOUT = "30 seconds";
+// Also covers the wait for headers: endpoints can hold them until the model's first token.
 const STREAM_IDLE_TIMEOUT = "5 minutes";
 const PROBE_TIMEOUT = "2 seconds";
 const NATIVE_PROBE_TIMEOUT = "750 millis";
@@ -313,7 +314,7 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
       (effect, operation, _body?: unknown) =>
         effect.pipe(
           Effect.timeoutOrElse({
-            duration: REQUEST_TIMEOUT,
+            duration: operation === "models" ? REQUEST_TIMEOUT : STREAM_IDLE_TIMEOUT,
             orElse: () => Effect.fail(timeoutError(operation)),
           }),
         ),

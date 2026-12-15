@@ -466,8 +466,12 @@ describe("OpenAI-compatible transport", () => {
           .streamRound({ ...round, signal: controller.signal })
           .pipe(Stream.runCollect, Effect.result, Effect.forkChild);
         yield* Deferred.await(started);
-        if (timeout) yield* TestClock.adjust("30 seconds");
-        else controller.abort();
+        if (timeout) {
+          // A slow first token holds the headers back well past the catalog's 30 seconds.
+          yield* TestClock.adjust("4 minutes");
+          expect(requestSignal?.aborted).toBe(false);
+          yield* TestClock.adjust("1 minute");
+        } else controller.abort();
         const completion = yield* Fiber.join(result);
         expect(completion).toMatchObject(
           timeout
