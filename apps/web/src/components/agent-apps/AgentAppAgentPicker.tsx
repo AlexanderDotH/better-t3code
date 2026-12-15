@@ -15,15 +15,21 @@ import {
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
 
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
 import { agentAppsEnvironment } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import type { ComposerControlSize } from "../chat/ComposerControl";
+import {
+  ComposerEffortColumn,
+  ComposerPickerFooter,
+  describeComposerEffort,
+} from "../chat/ComposerModelEffort";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
-import { TraitsPicker } from "../chat/TraitsPicker";
+import type { TraitsSelectionInput } from "../chat/TraitsPicker";
 import { scheduledTaskDefaultModel } from "../settings/scheduledTasksSettings.logic";
 import { SETTINGS_PICKER_TRIGGER_CLASSNAME } from "../settings/settingsLayout";
 import { Button } from "../ui/button";
@@ -37,8 +43,9 @@ interface AppAgentProps {
 }
 
 /** The agent that works for an app now: the user's choice, or the app's own default. */
-function useAppAgent({ environmentId, app, manifest }: AppAgentProps) {
+function useAppAgent({ environmentId, app, manifest }: AppAgentProps, size: ComposerControlSize) {
   const m = useMessages();
+  const effortDisplay = useClientSettings((settings) => settings.effortDisplay);
   const config = useAtomValue(serverEnvironment.configValueAtom(environmentId));
   const settings = useEnvironmentSettings(environmentId);
   const projects = useProjects();
@@ -80,12 +87,27 @@ function useAppAgent({ environmentId, app, manifest }: AppAgentProps) {
       });
     }
   };
+  const entry = entries.find((candidate) => candidate.instanceId === instanceId);
+  // Effort and speed, written straight into the app's choice like the composer writes a draft.
+  const traits: TraitsSelectionInput | null =
+    selection === null || entry === undefined
+      ? null
+      : {
+          provider: entry.driverKind,
+          instanceId: selection.instanceId,
+          models: entry.models,
+          model: selection.model,
+          modelOptions: selection.options ?? [],
+          allowPromptInjectedEffort: false,
+          allowAutoReasoning: false,
+          onModelOptionsChange: (options) =>
+            void choose(createModelSelection(selection.instanceId, selection.model, options)),
+        };
+  const effort = describeComposerEffort(traits, effortDisplay, size, m);
   return {
     choose,
-    selection,
     isChosen: app.agentModel !== undefined,
     disabled: !canChoose,
-    entry: entries.find((entry) => entry.instanceId === instanceId),
     picker: {
       environmentId,
       activeInstanceId: instanceId,
@@ -103,6 +125,11 @@ function useAppAgent({ environmentId, app, manifest }: AppAgentProps) {
       disabled: !canChoose,
       onInstanceModelChange: (nextInstanceId, model) =>
         void choose(pickModelSelection(selection, nextInstanceId, model)),
+      size,
+      triggerSuffix: effort.suffix,
+      triggerDetail: effort.detail,
+      effortColumn: <ComposerEffortColumn traits={traits} />,
+      footer: <ComposerPickerFooter traits={traits} />,
     } satisfies React.ComponentProps<typeof ProviderModelPicker>,
   };
 }
@@ -110,12 +137,11 @@ function useAppAgent({ environmentId, app, manifest }: AppAgentProps) {
 /** Switches an app's agent from its title bar, for example when a plan's usage is used up. */
 export function AgentAppAgentPicker(props: AppAgentProps) {
   const gt = useGT();
-  const agent = useAppAgent(props);
+  const agent = useAppAgent(props, "xs");
   if (agent === null) return null;
   return (
     <ProviderModelPicker
       {...agent.picker}
-      size="xs"
       popupAlign="end"
       placeholder={gt`Choose agent`}
       triggerAriaLabel={gt`Agent of this app`}
@@ -126,9 +152,9 @@ export function AgentAppAgentPicker(props: AppAgentProps) {
 
 export function AgentAppAgentField(props: AppAgentProps) {
   const gt = useGT();
-  const agent = useAppAgent(props);
+  const agent = useAppAgent(props, "sm");
   if (agent === null) return null;
-  const { choose, disabled, entry, isChosen, picker, selection } = agent;
+  const { choose, disabled, isChosen, picker } = agent;
   return (
     <div className="grid gap-1.5">
       <span className="font-medium text-sm">
@@ -141,20 +167,6 @@ export function AgentAppAgentField(props: AppAgentProps) {
           triggerAriaLabel={gt`Agent of this app`}
           triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
         />
-        {selection !== null && entry !== undefined ? (
-          <TraitsPicker
-            provider={entry.driverKind}
-            models={entry.models}
-            model={selection.model}
-            modelOptions={selection.options ?? []}
-            allowPromptInjectedEffort={false}
-            disabled={disabled}
-            triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
-            onModelOptionsChange={(options) =>
-              void choose(createModelSelection(selection.instanceId, selection.model, options))
-            }
-          />
-        ) : null}
         {isChosen ? (
           <Button
             type="button"

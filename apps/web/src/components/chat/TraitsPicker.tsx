@@ -353,6 +353,8 @@ export interface TraitsMenuContentProps {
   autoReasoningEffort?: string | null | undefined;
   hideContextWindow?: boolean | undefined;
   allowPromptInjectedEffort?: boolean;
+  /** Auto lets T3 pick the effort per turn, which only threads do. */
+  allowAutoReasoning?: boolean;
   includePlanAgent?: boolean | undefined;
   triggerClassName?: string;
 }
@@ -370,6 +372,7 @@ export function useTraitsSelection({
   modelOptions,
   reportedModelSelection,
   allowPromptInjectedEffort = true,
+  allowAutoReasoning = true,
   autoReasoningEffort,
   hideContextWindow,
   includePlanAgent,
@@ -421,7 +424,7 @@ export function useTraitsSelection({
   return {
     ...selected,
     canUseAutoReasoning: (descriptor: Extract<ProviderOptionDescriptor, { type: "select" }>) =>
-      shouldOfferAutoReasoning(provider, descriptor),
+      allowAutoReasoning && shouldOfferAutoReasoning(provider, descriptor),
     autoReasoningLabel: translate("chat.traits.auto"),
     autoReasoningDescription: translate("chat.traits.autoDescription"),
     /** The option a select shows, where an Ultrathink prompt owns the primary select. */

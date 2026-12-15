@@ -283,9 +283,6 @@ it("toggles Daybreak while preserving other options and disables it on unsupport
             setOptions(savedOptions);
           },
         }}
-        runtimeMode="full-access"
-        runtimeModeOptions={[]}
-        onRuntimeModeChange={() => {}}
       />
     );
   }
