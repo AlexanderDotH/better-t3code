@@ -181,6 +181,8 @@ export const VcsCreateWorktreeInput = Schema.Struct({
   newRefName: Schema.optional(GitRefName),
   baseRefName: Schema.optional(GitRefName),
   path: Schema.NullOr(NonBlankString),
+  /** The thread that moves into the worktree; the project's setup script runs for it. */
+  threadId: Schema.optional(ThreadId),
 });
 export type VcsCreateWorktreeInput = typeof VcsCreateWorktreeInput.Type;
 

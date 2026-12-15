@@ -257,6 +257,8 @@ function selectOpenCodeRuntimeTextGeneration(
   v2: Effect.Success<ReturnType<typeof OpenCode2TextGeneration.make>>,
 ): ProviderTextGeneration {
   return {
+    runAgentApp: (input) =>
+      byOpenCodeRuntime(resolve, { v1: v1.runAgentApp(input), v2: v2.runAgentApp(input) }),
     summarizeContext: (input) =>
       byOpenCodeRuntime(resolve, {
         v1: v1.summarizeContext(input),

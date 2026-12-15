@@ -19,6 +19,24 @@ import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 
 const GENERATION_TIMEOUT = "3 minutes";
 
+interface OpenCodePermissionRule {
+  readonly permission: string;
+  readonly pattern: string;
+  readonly action: "allow" | "deny" | "ask";
+}
+
+// OpenCode Zen refuses free-model requests that carry no tools, so keep read.
+const GENERATION_PERMISSION: ReadonlyArray<OpenCodePermissionRule> = [
+  { permission: "*", pattern: "*", action: "deny" },
+  { permission: "read", pattern: "*", action: "allow" },
+];
+
+/** Keeps read declared for OpenCode Zen, but only inside the job's own empty folder. */
+const agentAppPermission = (cwd: string): ReadonlyArray<OpenCodePermissionRule> => [
+  { permission: "*", pattern: "*", action: "deny" },
+  { permission: "read", pattern: `${cwd.replace(/[\\/]+$/, "")}/*`, action: "allow" },
+];
+
 const OpenCodeTextGenerationOperation = Schema.Literals([
   "generateCommitMessage",
   "generatePrContent",
@@ -198,8 +216,22 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
   const openCodeRuntime = yield* OpenCodeRuntime.OpenCodeRuntime;
   const serverOwner = yield* OpenCodeServerOwner.OpenCodeServerOwner;
 
-  const runOpenCodeJson = Effect.fn("runOpenCodeJson")(function* <S extends Schema.Top>(
-    input: TextGenerationOperations.Request<S>,
+  const runOpenCodeText = Effect.fn("runOpenCodeText")(function* (
+    input: Pick<
+      TextGenerationOperations.Request<Schema.Top>,
+      | "operation"
+      | "cwd"
+      | "prompt"
+      | "promptWithImages"
+      | "modelSelection"
+      | "attachments"
+      | "responseTimeout"
+    >,
+    access: {
+      readonly permission: ReadonlyArray<OpenCodePermissionRule>;
+      /** A user-defined OpenCode agent can bring its own tools and permissions. */
+      readonly allowAgent: boolean;
+    },
   ) {
     const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(input.modelSelection.model);
     if (!parsedModel) {
@@ -241,11 +273,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
             client.session.create(
               {
                 title: `T3 Code ${input.operation}`,
-                // OpenCode Zen refuses free-model requests that carry no tools, so keep read.
-                permission: [
-                  { permission: "*", pattern: "*", action: "deny" },
-                  { permission: "read", pattern: "*", action: "allow" },
-                ],
+                permission: [...access.permission],
               },
               { signal },
             ),
@@ -267,7 +295,9 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
             client.session.delete({ sessionID: session.data.id }, { signal }),
           ).pipe(Effect.timeout("5 seconds"), Effect.ignore({ log: "Warn" })),
         );
-        const selectedAgent = getModelSelectionStringOptionValue(input.modelSelection, "agent");
+        const selectedAgent = access.allowAgent
+          ? getModelSelectionStringOptionValue(input.modelSelection, "agent")
+          : undefined;
         const selectedVariant = yield* OpenCodeRuntime.resolveOpenCodeVariant(
           client,
           parsedModel,
@@ -408,7 +438,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         : serverOwner.withServer(runAgainstServer);
     const rawOutput = yield* serverOutput.pipe(
       Effect.timeoutOrElse({
-        duration: GENERATION_TIMEOUT,
+        duration: input.responseTimeout ?? GENERATION_TIMEOUT,
         orElse: () =>
           Effect.fail(
             new TextGenerationError({
@@ -429,11 +459,26 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
       }),
     );
 
-    return yield* TextGenerationOperations.decodeJsonReply(input, "OpenCode", rawOutput);
+    return rawOutput;
   });
 
-  return TextGenerationOperations.fromRunner(
-    "OpenCodeTextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", runOpenCodeJson),
-  );
+  const runOpenCodeJson: TextGenerationOperations.Runner = (input) =>
+    runOpenCodeText(input, { permission: GENERATION_PERMISSION, allowAgent: true }).pipe(
+      Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
+    );
+
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "OpenCodeTextGeneration",
+      TextGenerationOperations.withoutInvestigation("OpenCode", runOpenCodeJson),
+    ),
+    // Rests on OpenCode's permissions: everything is denied but reading inside the job's empty
+    // folder, and the user's own agents, which can bring tools and permissions, are not used.
+    runAgentApp: TextGenerationOperations.plainAgentAppRunner((request) =>
+      runOpenCodeText(request, {
+        permission: agentAppPermission(request.cwd),
+        allowAgent: false,
+      }),
+    ),
+  };
 });

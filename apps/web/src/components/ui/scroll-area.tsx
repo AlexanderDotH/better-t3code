@@ -28,6 +28,7 @@ function ScrollArea({
   hideScrollbars = false,
   chainVerticalScroll = false,
   observeContent = false,
+  verticalOnly = false,
   radius = "inherit",
   viewportTabIndex,
   focusRing = true,
@@ -39,6 +40,8 @@ function ScrollArea({
   hideScrollbars?: boolean;
   chainVerticalScroll?: boolean;
   observeContent?: boolean;
+  /** For content that wraps to the width it gets, so a sideways scrollbar is never right. */
+  verticalOnly?: boolean;
   radius?: "inherit" | "none";
   viewportTabIndex?: number;
   /**
@@ -65,6 +68,7 @@ function ScrollArea({
           : { tabIndex: viewportTabIndex })}
         className={cn(
           "h-full max-h-[inherit] overflow-auto overscroll-contain rounded-[inherit] outline-none data-has-overflow-x:overscroll-x-contain",
+          verticalOnly && "overflow-x-hidden",
           focusRing &&
             "transition-shadow focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
           chainVerticalScroll && "overscroll-y-auto",
@@ -90,8 +94,12 @@ function ScrollArea({
       {!hideScrollbars && (
         <>
           <ScrollBar orientation="vertical" />
-          <ScrollBar orientation="horizontal" />
-          <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
+          {!verticalOnly && (
+            <>
+              <ScrollBar orientation="horizontal" />
+              <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
+            </>
+          )}
         </>
       )}
     </ScrollAreaPrimitive.Root>

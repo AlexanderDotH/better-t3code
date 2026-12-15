@@ -124,6 +124,7 @@ export const removeSnapshot = Effect.fn("snapshotRemoval.removeSnapshot")(functi
     const reports = sqlite.prepare("SELECT id FROM reports WHERE snapshot_id = ?").all(snapshotId);
     for (const report of reports) indexSearch(sqlite, "report", report.id as string, "");
     sqlite.prepare("DELETE FROM reports WHERE snapshot_id = ?").run(snapshotId);
+    sqlite.prepare("DELETE FROM readings WHERE snapshot_id = ?").run(snapshotId);
     sqlite.prepare("DELETE FROM issues WHERE snapshot_id = ?").run(snapshotId);
     sqlite.prepare("DELETE FROM meta WHERE key = ?").run(`plan:${snapshotId}`);
     sqlite.prepare("UPDATE chats SET snapshot_id = NULL WHERE snapshot_id = ?").run(snapshotId);

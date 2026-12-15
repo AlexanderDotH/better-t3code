@@ -205,9 +205,7 @@ function ThreadLineageGroup<Row extends LineageRow>(props: {
           }}
         >
           <BotIcon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-          <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-            {props.label}
-          </span>
+          <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "flex-1")}>{props.label}</span>
           {failedCount > 0 ? (
             <SectionHeaderStatus>
               <T>
@@ -382,7 +380,7 @@ function RemoteSubagentRow(props: {
   const opener = useLinkedThreadOpener(props.parentRef, remoteChild, title);
   const trigger = useSideThreadTrigger();
   return (
-    <li className="group relative flex h-8 items-center rounded-lg">
+    <li className="group relative flex min-h-8 items-center rounded-lg">
       <Tooltip>
         <TooltipTrigger
           delay={200}
@@ -404,7 +402,7 @@ function RemoteSubagentRow(props: {
             status={status}
           />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+            <span className="line-clamp-2 text-left text-sm font-medium leading-4 wrap-anywhere text-foreground/85">
               {title}
             </span>
           </span>
@@ -490,7 +488,7 @@ function DelegatedFromRow(props: {
     });
   };
   return (
-    <li className="group relative flex h-8 items-center rounded-lg">
+    <li className="group relative flex min-h-8 items-center rounded-lg">
       <Tooltip>
         <TooltipTrigger
           delay={200}
@@ -513,7 +511,7 @@ function DelegatedFromRow(props: {
             status={null}
           />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+            <span className="line-clamp-2 text-left text-sm font-medium leading-4 wrap-anywhere text-foreground/85">
               {title}
             </span>
           </span>
@@ -1019,7 +1017,7 @@ export function ThreadRelationshipsPanel(props: {
           status={rowStatus}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-left text-sm font-medium leading-4 text-foreground/85">
+          <span className="line-clamp-2 text-left text-sm font-medium leading-4 wrap-anywhere text-foreground/85">
             {threadTitle}
           </span>
         </span>
@@ -1102,7 +1100,7 @@ export function ThreadRelationshipsPanel(props: {
       );
     }
     return (
-      <li key={threadId} className="group relative flex h-8 items-center rounded-lg">
+      <li key={threadId} className="group relative flex min-h-8 items-center rounded-lg">
         {isMergeTarget ? (
           <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
             <Tooltip>

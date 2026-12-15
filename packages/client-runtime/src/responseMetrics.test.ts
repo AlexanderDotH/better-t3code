@@ -78,9 +78,9 @@ describe("response metrics", () => {
       "300 Tokens",
       "Context 1,300 / 2,000 (65%)",
     ]);
-    expect(metrics?.speed.tooltip).toContain("including tool waits");
+    expect(metrics?.speed.tooltip).toContain("without tool runs");
     expect(metrics?.firstToken.tooltip).toContain("provider turn start");
-    expect(metrics?.output.tooltip).toContain("whole turn, including reasoning");
+    expect(metrics?.output.tooltip).toContain("including reasoning and tool calls");
     expect(metrics?.context.tooltip).toContain("Latest context tokens used");
   });
 
@@ -158,6 +158,62 @@ describe("response metrics", () => {
     );
     expect(final?.speed.text).toBe("150 tok/s");
     expect(final?.output.text).toBe("300 Tokens");
+  });
+
+  it("divides by generation time and shows the largest of reported and estimated output", () => {
+    const partial = {
+      usageStatus: "partial" as const,
+      usageScope: "main_agent" as const,
+      outputTokens: 500,
+      hasSubagents: false,
+    };
+    const settled = formatResponseMetrics(
+      {
+        responseDurationMs: 60_000,
+        generationDurationMs: 10_000,
+        estimatedOutputTokens: 400,
+        tokenUsage: partial,
+      },
+      translator,
+    );
+    expect(settled?.speed.text).toBe("≥ 50 tok/s");
+    expect(settled?.output.text).toBe("≥ 500 Tokens");
+    expect(
+      formatResponseMetrics(
+        { responseDurationMs: 60_000, generationDurationMs: 10_000, estimatedOutputTokens: 800 },
+        translator,
+      )?.output.text,
+    ).toBe("≈ 800 Tokens");
+    expect(
+      formatResponseMetrics({ ...snapshot, generationDurationMs: 1000 }, translator)?.speed.text,
+    ).toBe("300 tok/s");
+
+    // A live rate pairs the server's tokens and generation time from the same update.
+    const live = formatResponseMetrics(
+      {
+        liveStartedAt: 0,
+        generationDurationMs: 4000,
+        estimatedOutputTokens: 200,
+        tokenUsage: { ...partial, outputTokens: 100 },
+        outputCharacters: 4000,
+      },
+      translator,
+      { nowMs: 60_000 },
+    );
+    expect(live?.speed.text).toBe("≈ 50 tok/s");
+    expect(live?.output.text).toBe("≈ 1,000 Tokens");
+  });
+
+  it("declines sub-token rates that come from uncounted output", () => {
+    expect(
+      formatResponseMetrics({ responseDurationMs: 140_000, estimatedOutputTokens: 28 }, translator)
+        ?.speed.text,
+    ).toBe("– tok/s");
+    expect(
+      formatResponseMetrics({ liveStartedAt: 0, generationDurationMs: 3430 }, translator, {
+        nowMs: 5000,
+      })?.speed.text,
+    ).toBe("– tok/s");
   });
 
   it("omits absent snapshots and uses en dashes for missing measurements", () => {
@@ -261,7 +317,7 @@ it("uses the run's provider attempt and retains reported latency without borrowi
     type: "assistant_message" as const,
     threadId: run.threadId,
     runId: run.id,
-    nodeId: providerTurn.nodeId,
+    nodeId: NodeId.make("reply-node"),
     providerThreadId: providerTurn.providerThreadId,
     providerTurnId: providerTurn.id,
     nativeItemRef: null,
@@ -298,12 +354,14 @@ it("uses the run's provider attempt and retains reported latency without borrowi
         providerTurnId: providerTurn.id,
         messageId: MessageId.make("quiet"),
       },
+      { type: "command_execution", providerTurnId: providerTurn.id, input: "x".repeat(40) },
+      { type: "dynamic_tool", providerTurnId: providerTurn.id, input: { path: "a" } },
     ],
   }).get(run.id);
   expect(running?.liveStartedAt).toBe(DateTime.toEpochMillis(v2Now));
   expect(running?.tokenUsage?.outputTokens).toBe(30);
   expect(running?.tokenUsage?.usageStatus).toBe("partial");
   expect(running?.contextUsedTokens).toBe(100);
-  expect(running?.outputCharacters).toBe(600);
+  expect(running?.outputCharacters).toBe(600 + 40 + '{"path":"a"}'.length);
   expect(running?.outputCharactersByMessageId?.get(output.messageId)).toBe(200);
 });

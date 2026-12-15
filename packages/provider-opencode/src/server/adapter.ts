@@ -265,8 +265,8 @@ function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumula
 function accumulateOpenCodeStepUsage(
   accumulator: OpenCodeTurnTokenUsageAccumulator,
   part: OpenCodeStepUsage,
-): void {
-  if (accumulator.partIds.has(part.id)) return;
+): boolean {
+  if (accumulator.partIds.has(part.id)) return false;
   accumulator.partIds.add(part.id);
   accumulator.inputTokens += part.tokens.input + part.tokens.cache.read + part.tokens.cache.write;
   accumulator.cachedInputTokens += part.tokens.cache.read;
@@ -274,6 +274,7 @@ function accumulateOpenCodeStepUsage(
   accumulator.outputTokens += part.tokens.output + part.tokens.reasoning;
   accumulator.reasoningTokens += part.tokens.reasoning;
   accumulator.lastStep = part;
+  return true;
 }
 
 // The last step's prompt plus output is the context the next request starts from.
@@ -1433,6 +1434,28 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           completedAt: DateTime.Utc | null,
           promptDropped = false,
         ) => {
+          const turnTokenUsage =
+            turn.usage.partIds.size === 0
+              ? {
+                  usageScope: "main_agent" as const,
+                  usageStatus: "unavailable" as const,
+                  hasSubagents: turn.usage.hasSubagents,
+                }
+              : {
+                  usageScope: "main_agent" as const,
+                  usageStatus:
+                    status === "completed" &&
+                    turn.usage.complete &&
+                    turn.usage.unresolvedStepsByMessageId.size === 0
+                      ? ("complete" as const)
+                      : ("partial" as const),
+                  inputTokens: turn.usage.inputTokens,
+                  cachedInputTokens: turn.usage.cachedInputTokens,
+                  cacheCreationTokens: turn.usage.cacheCreationTokens,
+                  outputTokens: turn.usage.outputTokens,
+                  reasoningTokens: turn.usage.reasoningTokens,
+                  hasSubagents: turn.usage.hasSubagents,
+                };
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
             nativeTurnRef:
@@ -1443,30 +1466,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             completedAt,
             ...(promptDropped ? { promptDropped: true } : {}),
             ...(completedAt === null
-              ? {}
+              ? turn.usage.partIds.size === 0
+                ? {}
+                : { turnTokenUsage }
               : {
-                  turnTokenUsage:
-                    turn.usage.partIds.size === 0
-                      ? {
-                          usageScope: "main_agent" as const,
-                          usageStatus: "unavailable" as const,
-                          hasSubagents: turn.usage.hasSubagents,
-                        }
-                      : {
-                          usageScope: "main_agent" as const,
-                          usageStatus:
-                            status === "completed" &&
-                            turn.usage.complete &&
-                            turn.usage.unresolvedStepsByMessageId.size === 0
-                              ? ("complete" as const)
-                              : ("partial" as const),
-                          inputTokens: turn.usage.inputTokens,
-                          cachedInputTokens: turn.usage.cachedInputTokens,
-                          cacheCreationTokens: turn.usage.cacheCreationTokens,
-                          outputTokens: turn.usage.outputTokens,
-                          reasoningTokens: turn.usage.reasoningTokens,
-                          hasSubagents: turn.usage.hasSubagents,
-                        },
+                  turnTokenUsage,
                   ...openCodeContextUsage(
                     turn.usage.lastStep,
                     variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
@@ -2910,8 +2914,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (part.type === "step-finish") {
             const usage = turn.usage;
             const ownership = usage.assistantOwnershipByMessageId.get(part.messageID);
-            if (ownership === "owned") accumulateOpenCodeStepUsage(usage, part);
-            else if (
+            if (ownership === "owned") {
+              if (accumulateOpenCodeStepUsage(usage, part)) {
+                yield* emitProviderTurn(state, turn, "running", null);
+              }
+            } else if (
               ownership === "unknown" ||
               (ownership === undefined && !state.messageRoles.has(part.messageID))
             ) {

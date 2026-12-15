@@ -9,6 +9,7 @@ import {
   type ThreadId,
   TurnId,
 } from "@t3tools/contracts";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -40,6 +41,10 @@ import type {
   OpenAiCompatibleRoundEvent,
   OpenAiCompatibleToolDefinition,
 } from "./OpenAiCompatibleProtocol.ts";
+import {
+  OPENAI_COMPATIBLE_PROFILES,
+  type OpenAiCompatibleDriverKind,
+} from "./OpenAiCompatibleProfile.ts";
 import type { OpenAiCompatibleTransport } from "./OpenAiCompatibleTransport.ts";
 
 const RESUME_VERSION = 1;
@@ -70,7 +75,7 @@ const HistoryItem = Schema.Union([
 const NonNegativeInteger = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0));
 const PersistedHistory = Schema.Struct({
   schemaVersion: Schema.Literal(RESUME_VERSION),
-  driverKind: Schema.Literals(["openaiCompatible", "lmstudio"]),
+  driverKind: Schema.Literals(["openaiCompatible", "lmstudio", "fireworks"]),
   instanceId: Schema.String,
   baseUrl: Schema.String,
   sessionId: Schema.String,
@@ -92,7 +97,7 @@ const decodeToolArguments = Schema.decodeUnknownSync(
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export interface OpenAiCompatibleAdapterOptions {
-  readonly driverKind: "openaiCompatible" | "lmstudio";
+  readonly driverKind: OpenAiCompatibleDriverKind;
   readonly instanceId: ProviderInstanceId;
   readonly transport: OpenAiCompatibleTransport;
   readonly harness: NativeProviderHarness;
@@ -180,6 +185,7 @@ function nonNegativeInteger(value: number | undefined): number {
 
 function normalizeRoundEvent(
   event: OpenAiCompatibleRoundEvent,
+  routerModel: string | undefined,
 ): NativeProviderRoundEvent<OpenAiCompatibleHistoryItem, AdapterToolCall> {
   if (event.type !== "completed") return event;
   const toolCalls: Array<AdapterToolCall> = [];
@@ -207,6 +213,7 @@ function normalizeRoundEvent(
     ...(event.assistantText === undefined ? {} : { assistantText: event.assistantText }),
     ...(event.reasoningText === undefined ? {} : { reasoningText: event.reasoningText }),
     ...(event.stopReason === undefined ? {} : { stopReason: event.stopReason }),
+    ...(routerModel === undefined || event.model === routerModel ? {} : { model: event.model }),
     ...(event.usage === undefined
       ? {}
       : {
@@ -251,8 +258,9 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
   options: OpenAiCompatibleAdapterOptions,
 ) {
   const { instanceId, driverKind } = options;
+  const profile = OPENAI_COMPATIBLE_PROFILES[driverKind];
   const provider = ProviderDriverKind.make(driverKind);
-  const name = driverKind === "lmstudio" ? "LM Studio" : "OpenAI Compatible";
+  const name = profile.displayName;
   const requestError = (method: string, detail: string, cause?: unknown) =>
     new ProviderAdapterRequestError({
       provider,
@@ -264,7 +272,7 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
   return yield* makeNativeProviderAdapter<
     OpenAiCompatibleHistoryItem,
     undefined,
-    string,
+    { readonly instructions: string; readonly reasoningEffort?: string },
     OpenAiCompatibleToolDefinition,
     AdapterToolCall
   >({
@@ -323,6 +331,20 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
           : session.session.model,
       );
       if (!resolution.ok) return yield* requestError("session/prompt", resolution.issue);
+      const reasoningEffort =
+        profile.reasoningEfforts.length > 0 && input.modelSelection?.instanceId === instanceId
+          ? getModelSelectionStringOptionValue(input.modelSelection, "reasoningEffort")
+          : undefined;
+      if (
+        reasoningEffort !== undefined &&
+        !profile.reasoningEfforts.some((effort) => effort.id === reasoningEffort)
+      ) {
+        return yield* new ProviderAdapterValidationError({
+          provider,
+          operation: "sendTurn",
+          issue: `Reasoning effort '${reasoningEffort}' is not available for ${name}.`,
+        });
+      }
       if ((input.attachments?.length ?? 0) > 0) {
         return yield* new ProviderAdapterValidationError({
           provider,
@@ -362,20 +384,29 @@ export const makeOpenAiCompatibleAdapter = Effect.fn("makeOpenAiCompatibleAdapte
           description,
           parameters: inputSchema,
         })),
-        protocol: systemInstructions(context),
+        protocol: {
+          instructions: systemInstructions(context),
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        },
       };
     }),
     streamRound: ({ session, plan, signal }) =>
       options.transport
         .streamRound({
           model: plan.model,
-          instructions: plan.protocol,
+          ...plan.protocol,
+          ...(profile.chatCompletions.promptCacheKey ? { promptCacheKey: session.sessionId } : {}),
           history: session.history,
           tools: plan.toolDeclarations,
           signal,
         })
         .pipe(
-          Stream.map(normalizeRoundEvent),
+          Stream.map((event) =>
+            normalizeRoundEvent(
+              event,
+              profile.pinnedModels.find((model) => model.router && model.id === plan.model)?.id,
+            ),
+          ),
           Stream.mapError((cause) =>
             requestError(
               `${options.transport.protocol}/stream`,

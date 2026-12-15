@@ -111,6 +111,7 @@ describe("Auto Reasoning evaluation model settings", () => {
       "gemini",
       "chatgpt",
       "openrouter",
+      "fireworks",
       "openai",
     ]) {
       expect(

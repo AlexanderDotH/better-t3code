@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
 import {
+  decodeFireworksServerlessModelCatalog,
   decodeLmStudioModelCatalog,
   decodeOpenAiCompatibleModelCatalog,
   mergeOpenAiCompatibleCustomModels,
@@ -91,6 +92,62 @@ describe("OpenAI-compatible model catalogs", () => {
         toolCapabilities: { tools: true },
       });
       expect(models[1]).toMatchObject({ loaded: true, outputModalities: ["embedding"] });
+    }),
+  );
+
+  it.effect("reads the Fireworks plan catalog by usage identifier and skips embeddings", () =>
+    Effect.gen(function* () {
+      const models = yield* decodeFireworksServerlessModelCatalog({
+        object: "list",
+        data: [
+          {
+            id: "firerouter/auto",
+            object: "model",
+            kind: "router",
+            usage_identifier: "auto",
+            aliases: ["firerouter/auto"],
+            display_name: "FireRouter Auto",
+            description: "Routes each request to a model selected by FireRouter.",
+            pricing_mode: "selected_model",
+            owned_by: "fireworks",
+            created: 1790634780,
+          },
+          { id: "accounts/fireworks/models/embed", kind: "EMBEDDING_MODEL" },
+          {
+            id: "accounts/fireworks/models/coder",
+            context_length: 262144,
+            supports_tools: false,
+          },
+          { id: "accounts/fireworks/models/base", usage_identifier: " ", supports_chat: false },
+        ],
+      });
+      expect(models).toEqual([
+        {
+          id: "auto",
+          name: "FireRouter Auto",
+          description: "Routes each request to a model selected by FireRouter.",
+          toolCapabilities: {},
+          isCustom: false,
+          isVerified: true,
+        },
+        {
+          id: "accounts/fireworks/models/coder",
+          name: "accounts/fireworks/models/coder",
+          contextWindowTokens: 262144,
+          toolCapabilities: { tools: false },
+          incompatibilityReason: expect.stringContaining("tool calling"),
+          isCustom: false,
+          isVerified: true,
+        },
+        {
+          id: "accounts/fireworks/models/base",
+          name: "accounts/fireworks/models/base",
+          toolCapabilities: {},
+          incompatibilityReason: expect.stringContaining("text responses"),
+          isCustom: false,
+          isVerified: true,
+        },
+      ]);
     }),
   );
 

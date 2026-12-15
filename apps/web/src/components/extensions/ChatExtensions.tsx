@@ -33,7 +33,7 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { cn, newMessageId } from "~/lib/utils";
 import { ensureLocalApi } from "~/localApi";
-import { readThreadShell } from "~/state/entities";
+import { readThreadShell, useProject } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { registerCommands } from "~/shortcuts/dispatcher";
@@ -59,11 +59,20 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuShortcut, MenuTrigger } from "../ui/menu";
+import {
+  Menu,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuShortcut,
+  MenuTrigger,
+} from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
-import { ExtensionInfo } from "./ExtensionInfo";
+import { ExtensionTrustDialog } from "./ExtensionTrustDialog";
 import { ExtensionView, type ExtensionActionReply } from "./ExtensionView";
 import {
   registerChatExtensionHandler,
@@ -76,14 +85,14 @@ import {
 type Active = ReturnType<typeof useThreadExtensions>["active"][number];
 const isExtensionsError = Schema.is(ExtensionsError);
 
-function Steps({ status }: { status: ExtensionStatus }) {
+function Steps({ status, wrap = false }: { status: ExtensionStatus; wrap?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className={cn("inline-flex items-center gap-1", wrap && "flex-wrap")}>
       {status.steps?.map((step) => (
         <span
           key={step.label}
           className={cn(
-            "rounded px-1 text-3xs font-medium tabular-nums",
+            "max-w-full rounded px-1 text-3xs font-medium tabular-nums wrap-anywhere",
             step.state === "done"
               ? "bg-success/10 text-success-foreground"
               : step.state === "active"
@@ -118,13 +127,13 @@ export function ChatExtensionDetails({ thread }: { thread: ScopedThreadRef }) {
               onClick={() => requestChatExtension(thread, pkg)}
             >
               <BlocksIcon />
-              <span className="min-w-0 flex-1 truncate text-start">
+              <span className="line-clamp-2 min-w-0 flex-1 text-start leading-4.5 wrap-anywhere">
                 {status.title || pkg.manifest.title}
               </span>
               <ChevronRightIcon />
             </ThreadDetailsControl>
             <div className="space-y-1 px-2.5 text-xs text-muted-foreground">
-              <Steps status={status} />
+              <Steps status={status} wrap />
               <p className="line-clamp-3 whitespace-pre-wrap wrap-anywhere">
                 {status.error ?? status.detail}
               </p>
@@ -207,14 +216,19 @@ export function ChatExtensionsHost({
   const gt = useGT();
   const navigate = useNavigate();
   const environment = useEnvironment(environmentId);
-  const { available, list, active } = useThreadExtensions(thread);
+  const { available, list, active, projectRef } = useThreadExtensions(thread);
+  const project = useProject(projectRef);
+  const projectName =
+    projectRef && (project?.isScratch ? gt`No project` : (project?.title ?? projectRef.projectId));
   const command = useExtensionsCommand(environmentId);
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
   const [draft, setDraft] = useState<{ digest: string; action: string; text: string } | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [review, setReview] = useState<ExtensionPackage | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const requestTrust = (pkg: ExtensionPackage) => {
+    setMenuOpen(false);
     setReviewError(null);
     setReview(pkg);
   };
@@ -285,6 +299,7 @@ export function ChatExtensionsHost({
       {
         op: enabled ? "activate" : "deactivate",
         threadId,
+        ...(projectRef ? { projectId: projectRef.projectId } : {}),
         name: pkg.name,
         digest: pkg.digest,
       },
@@ -468,7 +483,7 @@ export function ChatExtensionsHost({
               </Button>
             </div>
           )}
-          <Menu>
+          <Menu open={menuOpen} onOpenChange={setMenuOpen}>
             <MenuTrigger
               render={
                 <Button
@@ -483,36 +498,43 @@ export function ChatExtensionsHost({
             </MenuTrigger>
             <MenuPopup align="end">
               {list.error && <MenuItem onClick={list.refresh}>{gt`Retry`}</MenuItem>}
-              {list.data?.packages.map((pkg) => {
-                const status = list.data?.statuses.find((item) => item.name === pkg.name);
-                const isActive = status?.active && status.trusted;
-                return (
-                  <div key={pkg.name} className="flex items-center gap-2 pe-2">
-                    <div className="flex-1">
-                      <MenuItem
-                        onClick={() => {
-                          if (isActive) open(pkg);
-                          else if (status?.trusted) void activate(pkg, true);
-                          else requestTrust(pkg);
+              <MenuGroup>
+                {projectName !== null && !!list.data?.packages.length && (
+                  <MenuGroupLabel>
+                    <span className="block max-w-56 wrap-anywhere">{gt`For all chats in “${{ project: projectName }}”`}</span>
+                  </MenuGroupLabel>
+                )}
+                {list.data?.packages.map((pkg) => {
+                  const status = list.data?.statuses.find((item) => item.name === pkg.name);
+                  const isActive = status?.active && status.trusted;
+                  return (
+                    <div key={pkg.name} className="flex items-center gap-2 pe-2">
+                      <div className="flex-1">
+                        <MenuItem
+                          onClick={() => {
+                            if (isActive) open(pkg);
+                            else if (status?.trusted) void activate(pkg, true);
+                            else requestTrust(pkg);
+                          }}
+                        >
+                          {pkg.manifest.title}
+                          {isActive && <ChevronRightIcon />}
+                        </MenuItem>
+                      </div>
+                      <Switch
+                        size="sm"
+                        aria-label={pkg.manifest.title}
+                        checked={!!isActive}
+                        disabled={busy}
+                        onCheckedChange={(next) => {
+                          if (next && !status?.trusted) requestTrust(pkg);
+                          else void activate(pkg, next);
                         }}
-                      >
-                        {pkg.manifest.title}
-                        {isActive && <ChevronRightIcon />}
-                      </MenuItem>
+                      />
                     </div>
-                    <Switch
-                      size="sm"
-                      aria-label={pkg.manifest.title}
-                      checked={!!isActive}
-                      disabled={busy}
-                      onCheckedChange={(next) => {
-                        if (next && !status?.trusted) requestTrust(pkg);
-                        else void activate(pkg, next);
-                      }}
-                    />
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </MenuGroup>
               {!!list.data?.packages.length && <MenuSeparator />}
               <MenuItem
                 onClick={() =>
@@ -527,46 +549,15 @@ export function ChatExtensionsHost({
         </>
       )}
       {review && (
-        <Dialog
-          open
-          onOpenChange={(value) => {
-            if (!busy && !value) setReview(null);
-          }}
-        >
-          <DialogPopup>
-            <DialogHeader>
-              <DialogTitle>{gt`Trust ${{ name: review.manifest.title }}?`}</DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <ExtensionInfo pkg={review} environment={label} trust />
-            </DialogPanel>
-            <DialogFooter>
-              {reviewError && (
-                <p
-                  role="alert"
-                  className="w-full text-sm wrap-anywhere text-destructive-foreground"
-                >
-                  {reviewError}
-                </p>
-              )}
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => setReview(null)}
-              >{gt`Cancel`}</Button>
-              <Button disabled={busy} aria-busy={busy} onClick={() => void activate(review, true)}>
-                {busy ? (
-                  <>
-                    <Spinner aria-hidden />
-                    {gt`Enabling…`}
-                  </>
-                ) : (
-                  gt`Trust and enable in this chat`
-                )}
-              </Button>
-            </DialogFooter>
-          </DialogPopup>
-        </Dialog>
+        <ExtensionTrustDialog
+          pkg={review}
+          environment={label}
+          project={projectName}
+          busy={busy}
+          error={reviewError}
+          close={() => setReview(null)}
+          confirm={() => void activate(review, true)}
+        />
       )}
       {current && (
         <ExtensionDialog
@@ -584,6 +575,7 @@ export function ChatExtensionsHost({
           invoke={(action, args) => invoke(current.pkg, action, args)}
           output={output?.digest === current.pkg.digest ? output.value : undefined}
           disable={() => void activate(current.pkg, false)}
+          projectScoped={!!projectRef}
           onTerminal={() => {
             setSelected(null);
             onTerminal();
@@ -672,6 +664,7 @@ function ExtensionDialog({
   output,
   invoke,
   disable,
+  projectScoped,
   refresh,
 }: {
   item: Active;
@@ -686,6 +679,7 @@ function ExtensionDialog({
     args: Record<string, unknown>,
   ) => Promise<ExtensionActionReply | null>;
   disable: () => void;
+  projectScoped: boolean;
   refresh: () => void;
 }) {
   const gt = useGT();
@@ -783,11 +777,9 @@ function ExtensionDialog({
   );
   const actions = (
     <>
-      <Button
-        size="sm"
-        variant="ghost-destructive"
-        onClick={disable}
-      >{gt`Disable in this chat`}</Button>
+      <Button size="sm" variant="ghost-destructive" onClick={disable}>
+        {projectScoped ? gt`Disable in this project` : gt`Disable in this chat`}
+      </Button>
       <Button size="sm" variant="outline" disabled={status.busy} onClick={refresh}>
         <RefreshCwIcon />
         {gt`Refresh`}

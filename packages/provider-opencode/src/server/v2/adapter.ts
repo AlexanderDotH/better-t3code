@@ -3221,7 +3221,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           turn.usage.cacheWrite += tokens.cache.write;
           turn.usage.output += tokens.output + tokens.reasoning;
           turn.usage.reasoning += tokens.reasoning;
-          return;
+          turn.providerTurn = {
+            ...turn.providerTurn,
+            turnTokenUsage: turnTokenUsage(turn, turn.providerTurn.status),
+          };
+          return yield* emitProviderTurn(turn, turn.providerTurn);
         }
         case "session.retry.scheduled":
           return yield* updateRetry(state, turn, event.data, event.data.at - event.created);

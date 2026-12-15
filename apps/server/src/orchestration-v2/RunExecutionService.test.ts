@@ -3704,6 +3704,9 @@ function backgroundTurnItemEvent(
       ordinal,
       type,
       status,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: DateTime.makeUnsafe("2026-07-21T12:00:00.000Z"),
     },
   } as ProviderAdapter.ProviderAdapterV2Event;
 }

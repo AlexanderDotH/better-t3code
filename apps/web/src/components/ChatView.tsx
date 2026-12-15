@@ -152,6 +152,7 @@ import {
   deriveProviderSubagentStatus,
   deriveProviderExtensionStatuses,
   deriveReportedModelSelection,
+  deriveRoutedModel,
   deriveResumableRunId,
   formatModelSelectionEffort,
   deriveRunlessWorkStartedAt,
@@ -342,6 +343,7 @@ import {
   useComposerDraftStore,
   DraftId,
 } from "../composerDraftStore";
+import { useChatWorktreeMoveBranch } from "../chatWorktreeMoveStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -744,6 +746,7 @@ export default function ChatView(props: ChatViewProps) {
   const reportedModelSelection = serverProjection
     ? deriveReportedModelSelection(serverProjection)
     : null;
+  const routedModel = serverProjection ? deriveRoutedModel(serverProjection) : null;
   const threadStatus = useThreadStatus(routeThreadDetailRef);
   const threadSyncError = useThreadError(routeThreadDetailRef);
   const threadSyncPhase = resolveThreadSyncPhase({
@@ -2104,6 +2107,7 @@ export default function ChatView(props: ChatViewProps) {
     // Include optimistic sends to retire the row before the server echo.
     userMessages: timelineMessages.filter((message) => message.role === "user"),
   });
+  const isMovingToWorktree = useChatWorktreeMoveBranch(activeThreadRef) !== null;
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
@@ -4751,6 +4755,7 @@ export default function ChatView(props: ChatViewProps) {
                     restingControlsHost={restingComposerControlsHost}
                     canOperateThread={canOperateThread}
                     reportedModelSelection={reportedModelSelection}
+                    routedModel={routedModel}
                     multipleModelSelections={multipleModelSelections}
                     supportsMultipleModels={
                       serverConfig?.environment.capabilities.requiredWorktreeBootstrap === true
@@ -4809,7 +4814,7 @@ export default function ChatView(props: ChatViewProps) {
                                 ? gt`Sending feedback`
                                 : threadDetailLoading
                                   ? gt`Messages loading`
-                                  : worktreeSetupBlocksSend
+                                  : worktreeSetupBlocksSend || isMovingToWorktree
                                     ? gt`Preparing worktree`
                                     : projectCloneSendBlockReason)))
                     }

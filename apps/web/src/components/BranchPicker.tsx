@@ -3,6 +3,7 @@ import type { VcsRef } from "@t3tools/contracts";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { T, useGT } from "gt-react";
+import { MessageSquareIcon } from "lucide-react";
 
 import { MiddleTruncate } from "./ui/middle-truncate";
 import { cn } from "../lib/utils";
@@ -36,6 +37,7 @@ export function BranchPicker({
   isLoadingRefs = false,
   notice,
   originControl,
+  onlyThisChatControl,
   popupProps,
   renderItem,
   getItemType,
@@ -56,6 +58,9 @@ export function BranchPicker({
   isLoadingRefs?: boolean;
   notice?: string | null | undefined;
   originControl?: { checked: boolean; onCheckedChange: (checked: boolean) => void } | undefined;
+  onlyThisChatControl?:
+    | { checked: boolean; onCheckedChange: (checked: boolean) => void }
+    | undefined;
   popupProps: Omit<ComponentProps<typeof ComboboxPopup>, "children">;
   renderItem: (value: string, index: number) => ReactNode;
   getItemType?: ((value: string) => string) | undefined;
@@ -64,6 +69,7 @@ export function BranchPicker({
   const gt = useGT();
   const highlightedValueRef = useRef<string | null>(null);
   const startFromOriginSwitchId = useId();
+  const onlyThisChatSwitchId = useId();
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) highlightedValueRef.current = null;
     onOpenChange(nextOpen);
@@ -192,6 +198,40 @@ export function BranchPicker({
                     branch if that remote branch is missing.
                   </T>
                 </>
+              }
+              className="max-w-72 whitespace-normal"
+            />
+          ) : null}
+          {onlyThisChatControl ? (
+            <SharedTooltipTrigger
+              render={
+                <label
+                  htmlFor={onlyThisChatSwitchId}
+                  className="flex cursor-pointer items-center justify-between gap-3 border-t border-border/60 px-3 py-2 text-xs"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground">
+                    <MessageSquareIcon aria-hidden="true" className="size-3 shrink-0" />
+                    <span className="truncate">
+                      <T>Only for this chat</T>
+                    </span>
+                  </span>
+                  <Switch
+                    id={onlyThisChatSwitchId}
+                    checked={onlyThisChatControl.checked}
+                    size="sm"
+                    aria-label={gt`Change the branch only for this chat`}
+                    onCheckedChange={(checked) =>
+                      onlyThisChatControl.onCheckedChange(Boolean(checked))
+                    }
+                  />
+                </label>
+              }
+              label={
+                <T>
+                  Opens the branch in its own worktree for this chat. Other chats and the project
+                  folder keep their branch, and uncommitted changes stay where they are. When off,
+                  the branch changes for every chat in this checkout.
+                </T>
               }
               className="max-w-72 whitespace-normal"
             />

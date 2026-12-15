@@ -32,6 +32,10 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
     </button>
   ),
 }));
+vi.mock("./onlyThisChatBranch", () => ({
+  useOnlyThisChatBranch: () => ({ moveFor: () => null, moveBlocked: false }),
+  OnlyThisChatBranchSection: () => null,
+}));
 vi.mock("./gitSheetComponents", () => ({ SheetActionButton: () => null }));
 vi.mock("../../../state/entities", () => ({}));
 vi.mock("../../../state/threads", () => ({}));

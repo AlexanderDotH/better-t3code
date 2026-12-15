@@ -59,6 +59,7 @@ export interface Request<S extends Schema.Top> {
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
+const AGENT_APP_RESPONSE_TIMEOUT = "15 minutes";
 
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
@@ -70,6 +71,10 @@ export type Runner = <S extends Schema.Top>(
   request: Request<S>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
 
+const AGENT_APP_PROMPT_PREFIX =
+  "Return the entire answer as the text field. Preserve the requested format inside that string, including any JSON. Do not wrap JSON in Markdown.\n\n";
+const AgentAppOutput = Schema.Struct({ text: Schema.String });
+
 export const agentAppRunner =
   (run: Runner): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
   (input) =>
@@ -77,16 +82,75 @@ export const agentAppRunner =
       operation: "runAgentApp",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      prompt:
-        "Return the entire answer as the text field. Preserve the requested format inside that string, including any JSON. Do not wrap JSON in Markdown.\n\n" +
-        input.prompt,
-      outputSchema: Schema.Struct({ text: Schema.String }),
+      prompt: AGENT_APP_PROMPT_PREFIX + input.prompt,
+      outputSchema: AgentAppOutput,
       investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.cwd },
       agentApp: {
         imagePaths: input.imagePaths,
         webSearch: input.webSearch,
         exactModel: input.exactModel,
       },
+    }).pipe(Effect.map((result) => result.text));
+
+/** One app job's request to a runner that answers in plain text. */
+export interface AgentAppTextRequest {
+  readonly operation: "runAgentApp";
+  readonly cwd: string;
+  readonly prompt: string;
+  readonly modelSelection: ModelSelection;
+  /** Replaces the runner's usual, shorter limit on the answer. */
+  readonly responseTimeout: `${number} ${Duration.Unit}`;
+}
+
+/**
+ * App jobs for a runner that sends one request without tools: their prompts can come from an
+ * imported app, so only opt in a runner that can never reach a shell, files or MCP servers. Web
+ * search is left out, the model is the one selected, and pictures fail so callers set them aside.
+ * `answer` returns the model's reply as it is; app prompts often ask for JSON, so no wrapper.
+ */
+export const plainAgentAppRunner =
+  (
+    answer: (request: AgentAppTextRequest) => Effect.Effect<string, TextGenerationError>,
+  ): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
+  (input) =>
+    input.imagePaths !== undefined && input.imagePaths.length > 0
+      ? Effect.fail(
+          new TextGenerationError({
+            operation: "runAgentApp",
+            detail: "This provider cannot look at pictures in app jobs.",
+            reason: "images-unsupported",
+          }),
+        )
+      : answer({
+          operation: "runAgentApp",
+          cwd: input.cwd,
+          modelSelection: input.modelSelection,
+          prompt: input.prompt,
+          responseTimeout: AGENT_APP_RESPONSE_TIMEOUT,
+        }).pipe(
+          Effect.map((text) => text.trim()),
+          Effect.filterOrFail(
+            (text) => text.length > 0,
+            () =>
+              new TextGenerationError({
+                operation: "runAgentApp",
+                detail: "The model returned no answer.",
+              }),
+          ),
+        );
+
+/** For a runner whose provider enforces the output schema, so the answer arrives wrapped. */
+export const schemaAgentAppAnswer =
+  (
+    run: (
+      request: Request<typeof AgentAppOutput>,
+    ) => Effect.Effect<typeof AgentAppOutput.Type, TextGenerationError>,
+  ) =>
+  (request: AgentAppTextRequest) =>
+    run({
+      ...request,
+      prompt: `Answer with one JSON object of the form {"text": "<the entire answer>"}. Put the whole answer into that string in the format the request below asks for, including any JSON, escaped as a JSON string. Do not wrap it in Markdown.\n\n${request.prompt}`,
+      outputSchema: AgentAppOutput,
     }).pipe(Effect.map((result) => result.text));
 
 export const withoutInvestigation =

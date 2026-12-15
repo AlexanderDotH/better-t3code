@@ -1751,7 +1751,7 @@ const make = Effect.gen(function* () {
         const next = yield* normalizeServerSettings(persisted.settings);
         const endpointRemovals: SecretChange[] = [];
         for (const [instanceId, instance] of Object.entries(current.providerInstances)) {
-          if (instance.driver !== "openaiCompatible" && instance.driver !== "lmstudio") continue;
+          if (!["openaiCompatible", "lmstudio", "fireworks"].includes(instance.driver)) continue;
           const replacement = next.providerInstances[ProviderInstanceId.make(instanceId)];
           if (
             replacement?.driver === instance.driver &&

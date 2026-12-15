@@ -3,6 +3,7 @@ import { type GeminiSettings, type ModelSelection, TextGenerationError } from "@
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -27,6 +28,8 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
+  plainAgentAppRunner,
+  schemaAgentAppAnswer,
   threadSearchOperations,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -58,6 +61,7 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
       prompt,
       outputSchemaJson,
       modelSelection,
+      timeout,
     }: {
       operation:
         | "decisionGeneration"
@@ -74,11 +78,14 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
         | "summarizeContext"
         | "planFetchExploration"
         | "planThreadSearch"
-        | "rankThreadSearch";
+        | "rankThreadSearch"
+        | "runAgentApp";
       cwd: string;
       prompt: string;
       outputSchemaJson: S;
       modelSelection: ModelSelection;
+      /** Replaces the usual limit, for app jobs. */
+      timeout?: `${number} ${Duration.Unit}` | undefined;
     }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
       if (!settings.enabled) {
         return yield* new TextGenerationError({
@@ -118,7 +125,7 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
             cause,
           }),
       }).pipe(
-        Effect.timeoutOption(GEMINI_TEXT_GENERATION_TIMEOUT_MS),
+        Effect.timeoutOption(timeout ?? GEMINI_TEXT_GENERATION_TIMEOUT_MS),
         Effect.flatMap(
           Option.match({
             onNone: () =>
@@ -342,6 +349,19 @@ export const makeGeminiTextGeneration = Effect.fn("makeGeminiTextGeneration")((
   return Effect.succeed({
     ...threadSearchOperations("GeminiTextGeneration", (request) =>
       runGeminiJson({ ...request, outputSchemaJson: request.outputSchema }),
+    ),
+    // One generateContent request without tools; responseJsonSchema enforces the wrapper.
+    runAgentApp: plainAgentAppRunner(
+      schemaAgentAppAnswer((request) =>
+        runGeminiJson({
+          operation: "runAgentApp",
+          cwd: request.cwd,
+          prompt: request.prompt,
+          outputSchemaJson: request.outputSchema,
+          modelSelection: request.modelSelection,
+          timeout: request.responseTimeout,
+        }),
+      ),
     ),
     decisionGeneration,
     generateTranscriptionPostProcessing: Effect.fn(

@@ -708,7 +708,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
             ? gt({ context: "keep full history instead of compacting" })`Keep`
             : gt({ context: "verb, compact history before sending" })`Compact`}
         </span>
-        <span className="text-muted-foreground">{compactTokens}</span>
+        <span className="text-muted-foreground @max-[420px]/composer-surface:hidden">
+          {compactTokens}
+        </span>
       </SharedTooltipTrigger>
       {children}
       {submit}

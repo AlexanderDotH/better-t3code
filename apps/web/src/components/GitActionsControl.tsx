@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
+import { useFormattingLocale } from "../i18n/I18nProvider";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { subscribeGitActionsControl, type GitCommitOutcome } from "./gitActionsControlBus";
@@ -383,12 +384,12 @@ function GitActionProgressButtonContent({
       aria-live="polite"
       className={cn(
         "grid min-w-0 flex-1 items-center",
-        "grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[1.125rem] gap-x-3",
+        "grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[minmax(1.125rem,auto)] gap-x-3",
       )}
       role="status"
     >
       <Spinner aria-hidden="true" className="row-start-1 -mx-0.5 shrink-0" />
-      <p className={cn("row-start-1 min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+      <p className={cn("row-start-1 text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
         {progress.status}
       </p>
       <GitActionElapsedTime
@@ -424,13 +425,11 @@ function GitActionSuccessButtonContent({ success }: { success: InlineGitActionSu
   return (
     <div
       aria-live="polite"
-      className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[1.125rem] items-center gap-x-3"
+      className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] grid-rows-[minmax(1.125rem,auto)] items-center gap-x-3"
       role="status"
     >
       <CheckIcon aria-hidden="true" className="size-3.5 shrink-0 text-success" />
-      <p className={cn("min-w-0 truncate text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
-        {success.title}
-      </p>
+      <p className={cn("text-left", THREAD_DETAILS_PANEL_LABEL_CLASS)}>{success.title}</p>
       <div
         className={cn(
           "col-start-2 grid min-w-0 transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
@@ -1124,6 +1123,7 @@ function CheckoutGitActionsControl({
     changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
   );
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
+  const formattingLocale = useFormattingLocale();
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
   const changesBaseLabel = resolvedChangesTotals
     ? resolvedChangesTotals.baseRef === null
@@ -1834,7 +1834,7 @@ function CheckoutGitActionsControl({
                 <span
                   className={cn(
                     "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-                    cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+                    cn("not-sr-only ml-0", THREAD_DETAILS_PANEL_LABEL_CLASS),
                   )}
                 >
                   {quickAction.label}
@@ -1867,7 +1867,7 @@ function CheckoutGitActionsControl({
               <span
                 className={cn(
                   "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-                  cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+                  cn("not-sr-only ml-0", THREAD_DETAILS_PANEL_LABEL_CLASS),
                 )}
               >
                 {quickAction.label}
@@ -1935,25 +1935,22 @@ function CheckoutGitActionsControl({
             }
           >
             <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-              <span className="shrink-0">
-                <T>Changes</T>
+            {/* The counts take their own line once they no longer fit beside the label. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+              <span className="min-w-0 leading-4.5 wrap-anywhere">
+                <span className="me-1.5 inline-block">
+                  <T>Changes</T>
+                </span>
+                {changesBaseLabel ? (
+                  <span className="inline-block font-normal text-muted-foreground">
+                    {changesBaseLabel}
+                  </span>
+                ) : null}
               </span>
-              {changesBaseLabel ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span className="pointer-events-auto min-w-0 truncate font-normal text-muted-foreground" />
-                  }
-                  label={changesBaseLabel}
-                  className="max-w-96 break-words"
-                >
-                  {changesBaseLabel}
-                </SharedTooltipTrigger>
-              ) : null}
               <span
                 role="group"
                 aria-label={gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`}
-                className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums"
+                className="flex shrink-0 items-baseline gap-2 font-mono leading-4.5 tabular-nums"
               >
                 <span
                   aria-hidden="true"
@@ -1963,7 +1960,10 @@ function CheckoutGitActionsControl({
                       : "text-muted-foreground"
                   }
                 >
-                  +<RollingNumber text={formatShortDiffCount(changesTotals.insertions)} />
+                  +
+                  <RollingNumber
+                    text={formatShortDiffCount(changesTotals.insertions, formattingLocale)}
+                  />
                 </span>
                 <span
                   aria-hidden="true"
@@ -1973,7 +1973,10 @@ function CheckoutGitActionsControl({
                       : "text-muted-foreground"
                   }
                 >
-                  -<RollingNumber text={formatShortDiffCount(changesTotals.deletions)} />
+                  -
+                  <RollingNumber
+                    text={formatShortDiffCount(changesTotals.deletions, formattingLocale)}
+                  />
                 </span>
               </span>
             </span>
@@ -1985,6 +1988,10 @@ function CheckoutGitActionsControl({
                 breakdown={changesBreakdown}
                 total={{ additions: changesTotals.insertions, deletions: changesTotals.deletions }}
               />
+            </TooltipPopup>
+          ) : Math.max(changesTotals.insertions, changesTotals.deletions) >= 1000 ? (
+            <TooltipPopup side="bottom">
+              {`+${formatDiffCount(changesTotals.insertions)} -${formatDiffCount(changesTotals.deletions)}`}
             </TooltipPopup>
           ) : null}
         </Tooltip>

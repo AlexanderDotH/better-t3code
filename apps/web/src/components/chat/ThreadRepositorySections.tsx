@@ -25,6 +25,7 @@ import { ChevronRightIcon, FolderGitIcon, PinOffIcon, PlusIcon } from "lucide-re
 import { msg, T, useGT } from "gt-react";
 import { memo, useState } from "react";
 
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
@@ -89,6 +90,7 @@ const RepositorySection = memo(function RepositorySection(props: {
     }),
   );
   const summary = repositorySectionSummary(status.data);
+  const formattingLocale = useFormattingLocale();
   const expandable = props.showActions || props.removable;
   const expanded = props.expanded && expandable;
   const bodyId = `thread-repository-${props.sectionKey}`;
@@ -122,17 +124,19 @@ const RepositorySection = memo(function RepositorySection(props: {
           )}
           aria-hidden
         />
-        <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-          <span className="max-w-2/3 shrink-0 truncate">{props.name}</span>
-          <span className="min-w-0 truncate font-normal text-muted-foreground">
-            {summary === null
-              ? (status.error ?? "")
-              : !summary.isRepository
-                ? gt`Not a Git repository`
-                : (summary.branch ?? gt`Detached HEAD`)}
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
+          <span className="min-w-0 leading-4.5 wrap-anywhere">
+            <span className="me-1.5 inline-block">{props.name}</span>
+            <span className="inline-block font-normal text-muted-foreground">
+              {summary === null
+                ? (status.error ?? "")
+                : !summary.isRepository
+                  ? gt`Not a Git repository`
+                  : (summary.branch ?? gt`Detached HEAD`)}
+            </span>
           </span>
-          {summary?.isRepository ? (
-            <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums">
+          {summary?.isRepository && (summary.pullRequest || summary.changedFiles > 0) ? (
+            <span className="flex shrink-0 items-baseline gap-2 font-mono leading-4.5 tabular-nums">
               {summary.pullRequest ? (
                 <span className="font-sans font-normal text-muted-foreground">
                   #{summary.pullRequest.number}
@@ -148,13 +152,19 @@ const RepositorySection = memo(function RepositorySection(props: {
                     />
                   }
                   label={`+${formatDiffCount(summary.insertions)} -${formatDiffCount(summary.deletions)}`}
-                  disabled={Math.max(summary.insertions, summary.deletions) < 1_000_000}
+                  disabled={Math.max(summary.insertions, summary.deletions) < 1000}
                 >
                   <span aria-hidden="true" className="text-diff-addition-foreground">
-                    +<RollingNumber text={formatShortDiffCount(summary.insertions)} />
+                    +
+                    <RollingNumber
+                      text={formatShortDiffCount(summary.insertions, formattingLocale)}
+                    />
                   </span>
                   <span aria-hidden="true" className="text-diff-deletion-foreground">
-                    -<RollingNumber text={formatShortDiffCount(summary.deletions)} />
+                    -
+                    <RollingNumber
+                      text={formatShortDiffCount(summary.deletions, formattingLocale)}
+                    />
                   </span>
                 </SharedTooltipTrigger>
               ) : null}

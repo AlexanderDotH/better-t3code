@@ -6,7 +6,6 @@ import {
   type TextGenerationError,
 } from "@t3tools/contracts";
 import { toJsonSchemaObject } from "@t3tools/provider-core/server/textGenerationUtils";
-import { canWorkForApps } from "@t3tools/shared/agentUiTools";
 import { createModelSelection } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
@@ -79,7 +78,7 @@ const pickProvider = (
     return Effect.fail(
       blocked(
         settings.agent === undefined
-          ? "No Codex or Claude provider is on for the app's project. Turn one on in Settings → Providers, then retry."
+          ? "No provider that can run app jobs is on for the app's project. Turn one on in Settings → Providers, then retry."
           : "The agent chosen for this app is off or was removed. Choose another one for the app.",
       ),
     );
@@ -199,7 +198,7 @@ const make = Effect.gen(function* () {
     );
     const providers = (yield* registry.getProviders).filter(
       (provider) =>
-        canWorkForApps(provider.driver) &&
+        provider.supportsAgentApps === true &&
         provider.enabled &&
         (settings.agent === undefined || provider.instanceId === settings.agent.instanceId) &&
         resolveProjectProviderInstanceEnabled(serverSettings, projectId, provider.instanceId),

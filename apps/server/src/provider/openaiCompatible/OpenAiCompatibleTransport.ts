@@ -7,11 +7,16 @@ import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import {
+  decodeFireworksServerlessModelCatalog,
   decodeLmStudioModelCatalog,
   decodeOpenAiCompatibleModelCatalog,
   OpenAiCompatibleModelCatalogError,
   type OpenAiCompatibleCatalogModel,
 } from "./OpenAiCompatibleModelCatalog.ts";
+import {
+  FIREWORKS_SERVERLESS_MODELS_URL,
+  type OpenAiCompatibleProfile,
+} from "./OpenAiCompatibleProfile.ts";
 import {
   buildOpenAiCompatibleChatCompletionRequest,
   buildOpenAiCompatibleResponsesRequest,
@@ -64,6 +69,9 @@ export class OpenAiCompatibleHttpError extends Schema.TaggedError<OpenAiCompatib
       "network",
       "invalid-request",
       "service-unavailable",
+      "model-not-allowed",
+      "payment-required",
+      "account-suspended",
       "http",
     ]),
     status: Schema.optionalKey(Schema.Number),
@@ -101,6 +109,7 @@ const timeoutError = (operation: OpenAiCompatibleHttpError["operation"]) =>
 const requireSuccess = Effect.fn("OpenAiCompatibleTransport.requireSuccess")(function* (
   operation: OpenAiCompatibleHttpError["operation"],
   response: HttpClientResponse.HttpClientResponse,
+  planErrors: boolean,
 ): Effect.fn.Return<
   HttpClientResponse.HttpClientResponse,
   | OpenAiCompatibleAuthenticationError
@@ -114,23 +123,40 @@ const requireSuccess = Effect.fn("OpenAiCompatibleTransport.requireSuccess")(fun
       message: "The endpoint redirected the request. Configure its final API base URL instead.",
     });
   }
-  if (status === 401 || status === 403) {
+  if (status === 401 || (status === 403 && !planErrors)) {
     return yield* new OpenAiCompatibleAuthenticationError({
       status,
       message: "The endpoint requires an API key or rejected the configured key.",
     });
   }
-  const details =
-    operation !== "models" && [400, 404, 422].includes(status)
+  const { details, upstreamMessage } =
+    operation !== "models" && ([400, 404, 422].includes(status) || (planErrors && status === 403))
       ? yield* decodeErrorBody(response).pipe(
           Effect.map(({ error }) =>
-            typeof error === "string" ? error : [error.code, error.param, error.message].join(" "),
+            typeof error === "string"
+              ? { details: error, upstreamMessage: error }
+              : {
+                  details: [error.code, error.param, error.message].join(" "),
+                  upstreamMessage: error.message ?? "",
+                },
           ),
-          Effect.orElseSucceed(() => ""),
+          Effect.orElseSucceed(() => ({ details: "", upstreamMessage: "" })),
         )
-      : "";
+      : { details: "", upstreamMessage: "" };
+  const planCategory = !planErrors
+    ? undefined
+    : status === 403
+      ? operation === "models"
+        ? "catalog-not-found"
+        : "model-not-allowed"
+      : status === 402
+        ? "payment-required"
+        : status === 412
+          ? "account-suspended"
+          : undefined;
   const category =
-    operation === "models" && (status === 404 || status === 405)
+    planCategory ??
+    (operation === "models" && (status === 404 || status === 405)
       ? "catalog-not-found"
       : /(?:model[_ -]not[_ -]found|unknown[_ -]model|model.*(?:not found|does not exist|not loaded))/i.test(
             details,
@@ -153,7 +179,7 @@ const requireSuccess = Effect.fn("OpenAiCompatibleTransport.requireSuccess")(fun
                     ? "invalid-request"
                     : status >= 500
                       ? "service-unavailable"
-                      : "http";
+                      : "http");
   const messages: Record<OpenAiCompatibleHttpError["category"], string> = {
     "catalog-not-found": "The endpoint does not expose a model catalog. Enter a model ID manually.",
     "protocol-not-supported":
@@ -166,6 +192,16 @@ const requireSuccess = Effect.fn("OpenAiCompatibleTransport.requireSuccess")(fun
     network: "The endpoint could not be reached.",
     "invalid-request": "The endpoint rejected the request parameters.",
     "service-unavailable": "The endpoint service is unavailable.",
+    // Only the Fireworks profile enables planErrors, so these name its plans.
+    "model-not-allowed": [
+      "Your Fireworks plan does not include this model. Choose Nexus Auto (auto) or a model your plan includes.",
+      upstreamMessage.trim().slice(0, 300),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    "payment-required":
+      "Fireworks requires credits or an active plan for this request. Check billing on fireworks.ai.",
+    "account-suspended": "The Fireworks account is suspended. Check the account on fireworks.ai.",
     http: `The endpoint returned HTTP ${status}.`,
   };
   const retryAfter = response.headers["retry-after"];
@@ -202,6 +238,7 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
       Option.Option<Redacted.Redacted<string>>,
       OpenAiCompatibleAuthenticationError
     >;
+    readonly profile?: OpenAiCompatibleProfile;
   }): Effect.fn.Return<
     OpenAiCompatibleTransport,
     OpenAiCompatibleTransportSecurityError,
@@ -216,6 +253,8 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
     });
     const httpClient = yield* HttpClient.HttpClient;
     const protocol = input.protocol ?? "chat-completions";
+    const serverlessCatalog = input.profile?.catalog === "fireworks-serverless";
+    const planErrors = input.profile?.planErrors === true;
     const execute = Effect.fn("OpenAiCompatibleTransport.execute")(
       function* (
         operation: OpenAiCompatibleHttpError["operation"],
@@ -229,7 +268,9 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
         const key = yield* input.resolveApiKey;
         let request =
           operation === "models"
-            ? HttpClientRequest.get(`${baseUrl}/models`)
+            ? HttpClientRequest.get(
+                serverlessCatalog ? FIREWORKS_SERVERLESS_MODELS_URL : `${baseUrl}/models`,
+              )
             : HttpClientRequest.post(
                 `${baseUrl}/${operation === "responses" ? "responses" : "chat/completions"}`,
               );
@@ -267,7 +308,7 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
               }),
           ),
         );
-        return yield* requireSuccess(operation, response);
+        return yield* requireSuccess(operation, response, planErrors);
       },
       (effect, operation, _body?: unknown) =>
         effect.pipe(
@@ -289,7 +330,11 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
           ),
         ),
       ),
-      Effect.flatMap(decodeOpenAiCompatibleModelCatalog),
+      Effect.flatMap(
+        serverlessCatalog
+          ? decodeFireworksServerlessModelCatalog
+          : decodeOpenAiCompatibleModelCatalog,
+      ),
       Effect.timeoutOrElse({
         duration: REQUEST_TIMEOUT,
         orElse: () => Effect.fail(timeoutError("models")),
@@ -305,7 +350,7 @@ export const makeOpenAiCompatibleTransport = Effect.fn("makeOpenAiCompatibleTran
             protocol,
             responses
               ? buildOpenAiCompatibleResponsesRequest(round)
-              : buildOpenAiCompatibleChatCompletionRequest(round),
+              : buildOpenAiCompatibleChatCompletionRequest(round, input.profile?.chatCompletions),
           ).pipe(
             Effect.map((response) => {
               const bytes = response.stream.pipe(

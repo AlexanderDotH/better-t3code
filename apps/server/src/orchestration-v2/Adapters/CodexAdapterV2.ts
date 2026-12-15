@@ -33,6 +33,7 @@ import {
   getCodexTurnAccumulator,
   accumulateCodexTurnTokenUsage,
   completeCodexTurnTokenUsage,
+  runningCodexTurnTokenUsage,
   type CodexTurnTokenUsageState,
 } from "../../provider/CodexTurnTokenUsage.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
@@ -5989,16 +5990,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const contextLimit = payload.tokenUsage.modelContextWindow;
             if (contextLimit != null && payload.tokenUsage.last.totalTokens >= contextLimit)
               contextFullThreads.add(payload.threadId);
-            accumulateCodexTurnTokenUsage(
-              usageStateForThread(payload.threadId),
-              payload.turnId,
-              payload.tokenUsage,
-            );
+            const usageState = usageStateForThread(payload.threadId);
+            accumulateCodexTurnTokenUsage(usageState, payload.turnId, payload.tokenUsage);
             const context = yield* awaitActiveTurn(payload.turnId);
             if (context === undefined) {
               return;
             }
             const now = yield* DateTime.now;
+            const turnTokenUsage = runningCodexTurnTokenUsage(usageState, payload.turnId);
             if (context.subagent !== null) {
               const total = payload.tokenUsage.total;
               context.subagent.task = {
@@ -6040,6 +6039,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   payload.tokenUsage,
                   DateTime.formatIso(now),
                 ),
+                ...(turnTokenUsage === undefined ? {} : { turnTokenUsage }),
               },
             });
           }).pipe(Effect.orDie),

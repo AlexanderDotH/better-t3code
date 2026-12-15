@@ -62,36 +62,85 @@ describe("OpenAI-compatible Chat Completions", () => {
     ).not.toHaveProperty("tools");
   });
 
+  it("replays reasoning and sends effort, cache key and usage request when enabled", () => {
+    expect(
+      buildOpenAiCompatibleChatCompletionRequest(
+        {
+          model: "auto",
+          instructions: "",
+          history: [
+            {
+              type: "assistant",
+              content: "",
+              reasoning: "plan the read",
+              toolCalls: [{ id: "call-1", name: "read_file", arguments: "{}" }],
+            },
+            { type: "tool", callId: "call-1", content: "contents" },
+          ],
+          tools: [],
+          reasoningEffort: "high",
+          promptCacheKey: "thread-1",
+        },
+        { replayReasoning: true, streamUsage: true },
+      ),
+    ).toEqual({
+      model: "auto",
+      messages: [
+        {
+          role: "assistant",
+          content: null,
+          reasoning_content: "plan the read",
+          tool_calls: [
+            { id: "call-1", type: "function", function: { name: "read_file", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", tool_call_id: "call-1", content: "contents" },
+      ],
+      stream: true,
+      stream_options: { include_usage: true },
+      reasoning_effort: "high",
+      prompt_cache_key: "thread-1",
+    });
+  });
+
   it.effect("assembles indexed fragmented function calls, UTF-8 text, reasoning and usage", () =>
     Effect.gen(function* () {
-      const events = yield* decodeOpenAiCompatibleChatCompletionSse(
-        sseBytes([
-          '{"choices":[{"index":0,"delta":{"reasoning_content":"think","content":"hé","tool_calls":[{"index":1,"id":"call-b","type":"function","function":{"name":"list_files","arguments":"{}"}},{"index":0,"id":"call-","function":{"name":"read_","arguments":"{\\"pa"}}]}}]}',
-          '{"choices":[{"index":0,"delta":{"content":"llo","tool_calls":[{"index":0,"id":"a","function":{"name":"file","arguments":"th\\":\\"a\\"}"}},{"index":1,"function":{"name":null}}]},"finish_reason":"tool_calls"}]}',
-          '{"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}}}',
-          "[DONE]",
-        ]),
-        "manual/model",
-      ).pipe(Stream.runCollect);
-      expect(events).toContainEqual({ type: "contentDelta", kind: "reasoning", delta: "think" });
-      expect(events.at(-1)).toMatchObject({
-        type: "completed",
-        model: "manual/model",
-        assistantText: "héllo",
-        reasoningText: "think",
-        stopReason: "tool_calls",
-        toolCalls: [
-          { sourceId: "call-a", name: "read_file", arguments: '{"path":"a"}' },
-          { sourceId: "call-b", name: "list_files", arguments: "{}" },
-        ],
-        usage: {
-          inputTokens: 10,
-          outputTokens: 5,
-          totalTokens: 15,
-          cachedInputTokens: 3,
-          reasoningTokens: 2,
-        },
-      });
+      const usage =
+        '"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15,"prompt_tokens_details":{"cached_tokens":3},"completion_tokens_details":{"reasoning_tokens":2}';
+      // Fireworks sends usage after the finish chunk on an empty choice, with billing extras.
+      for (const usageFrame of [
+        `{"choices":[],${usage}}}`,
+        `{"choices":[{"index":0,"delta":{}}],${usage},"cost":0.001,"cost_details":{"input":0.0005}}}`,
+      ]) {
+        const events = yield* decodeOpenAiCompatibleChatCompletionSse(
+          sseBytes([
+            '{"choices":[{"index":0,"delta":{"reasoning_content":"think","content":"hé","tool_calls":[{"index":1,"id":"call-b","type":"function","function":{"name":"list_files","arguments":"{}"}},{"index":0,"id":"call-","function":{"name":"read_","arguments":"{\\"pa"}}]}}]}',
+            '{"choices":[{"index":0,"delta":{"content":"llo","tool_calls":[{"index":0,"id":"a","function":{"name":"file","arguments":"th\\":\\"a\\"}"}},{"index":1,"function":{"name":null}}]},"finish_reason":"tool_calls"}]}',
+            usageFrame,
+            "[DONE]",
+          ]),
+          "manual/model",
+        ).pipe(Stream.runCollect);
+        expect(events).toContainEqual({ type: "contentDelta", kind: "reasoning", delta: "think" });
+        expect(events.at(-1)).toMatchObject({
+          type: "completed",
+          model: "manual/model",
+          assistantText: "héllo",
+          reasoningText: "think",
+          stopReason: "tool_calls",
+          toolCalls: [
+            { sourceId: "call-a", name: "read_file", arguments: '{"path":"a"}' },
+            { sourceId: "call-b", name: "list_files", arguments: "{}" },
+          ],
+          usage: {
+            inputTokens: 10,
+            outputTokens: 5,
+            totalTokens: 15,
+            cachedInputTokens: 3,
+            reasoningTokens: 2,
+          },
+        });
+      }
     }),
   );
 

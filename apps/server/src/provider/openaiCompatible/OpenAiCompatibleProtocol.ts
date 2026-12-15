@@ -43,6 +43,8 @@ export interface OpenAiCompatibleRoundRequest {
   readonly instructions: string;
   readonly history: ReadonlyArray<OpenAiCompatibleHistoryItem>;
   readonly tools: ReadonlyArray<OpenAiCompatibleToolDefinition>;
+  readonly reasoningEffort?: string;
+  readonly promptCacheKey?: string;
   readonly signal?: AbortSignal;
 }
 
@@ -82,7 +84,10 @@ export class OpenAiCompatibleProtocolError extends Schema.TaggedError<OpenAiComp
   { message: Schema.String },
 ) {}
 
-export function buildOpenAiCompatibleChatCompletionRequest(request: OpenAiCompatibleRoundRequest) {
+export function buildOpenAiCompatibleChatCompletionRequest(
+  request: OpenAiCompatibleRoundRequest,
+  options?: { readonly replayReasoning?: boolean; readonly streamUsage?: boolean },
+) {
   const messages: Array<unknown> = [];
   if (request.instructions.trim()) messages.push({ role: "system", content: request.instructions });
   for (const item of request.history) {
@@ -97,6 +102,9 @@ export function buildOpenAiCompatibleChatCompletionRequest(request: OpenAiCompat
         messages.push({
           role: "assistant",
           content: item.content || null,
+          ...(options?.replayReasoning && item.reasoning
+            ? { reasoning_content: item.reasoning }
+            : {}),
           ...(item.toolCalls?.length
             ? {
                 tool_calls: item.toolCalls.map((call) => ({
@@ -114,6 +122,9 @@ export function buildOpenAiCompatibleChatCompletionRequest(request: OpenAiCompat
     model: request.model,
     messages,
     stream: true,
+    ...(options?.streamUsage ? { stream_options: { include_usage: true } } : {}),
+    ...(request.reasoningEffort ? { reasoning_effort: request.reasoningEffort } : {}),
+    ...(request.promptCacheKey ? { prompt_cache_key: request.promptCacheKey } : {}),
     ...(request.tools.length === 0
       ? {}
       : {

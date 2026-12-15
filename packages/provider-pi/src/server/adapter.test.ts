@@ -3142,7 +3142,7 @@ describe("PiAdapterV2", () => {
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
-  it.effect("reports cached input as a share of input in live and completed token usage", () =>
+  it.effect("reports cached input as a share of input and sums turn usage per message", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
       fake.queueState({
@@ -3173,11 +3173,24 @@ describe("PiAdapterV2", () => {
       yield* fake.emit({ type: "response", command: "prompt", success: true });
       yield* fake.emit({ type: "agent_start" });
       yield* fake.emit({ type: "message_start", message: { role: "assistant" } });
+      // Usage on deltas stays local; each finished message reports once.
       yield* fake.emit({
         type: "message_update",
         usage: { ...usage, totalTokens: 50_791 },
         assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "ok" },
       });
+      const endMessage = (output: number) =>
+        fake.emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            provider: "anthropic",
+            model: "large",
+            stopReason: "stop",
+            usage: { ...usage, output, reasoning: 20, totalTokens: 50_791 },
+          },
+        });
+      yield* endMessage(123);
       const live = yield* takeEvent(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.tokenUsage !== undefined,
@@ -3186,15 +3199,26 @@ describe("PiAdapterV2", () => {
         live.type === "provider_turn.updated" ? live.providerTurn.tokenUsage : undefined,
         { inputTokens: 50_668, cachedInputTokens: 40_101 },
       );
+      assert.deepInclude(
+        live.type === "provider_turn.updated" ? live.providerTurn.turnTokenUsage : undefined,
+        { usageStatus: "partial", outputTokens: 123, reasoningTokens: 20 },
+      );
+      yield* endMessage(7);
       yield* fake.emit({ type: "agent_settled" });
       const completed = yield* takeEvent(
         (event) =>
           event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
       );
-      assert.deepInclude(
-        completed.type === "provider_turn.updated" ? completed.providerTurn.tokenUsage : undefined,
-        { inputTokens: 50_668, cachedInputTokens: 40_101 },
-      );
+      const final = completed.type === "provider_turn.updated" ? completed.providerTurn : undefined;
+      assert.deepInclude(final?.tokenUsage, { inputTokens: 50_668, cachedInputTokens: 40_101 });
+      assert.deepInclude(final?.turnTokenUsage, {
+        usageStatus: "complete",
+        inputTokens: 101_336,
+        cachedInputTokens: 80_202,
+        cacheCreationTokens: 21_122,
+        outputTokens: 130,
+        reasoningTokens: 40,
+      });
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

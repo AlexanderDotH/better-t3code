@@ -815,10 +815,7 @@ function ManageForm({
                     <T>Allow this app to start AI agents</T>
                   </Label>
                   <span className="text-muted-foreground text-xs">
-                    <T>
-                      Background jobs can search the web. They cannot open chats or read project
-                      files.
-                    </T>
+                    <T>Background jobs cannot open chats or read project files.</T>
                   </span>
                 </span>
               </div>

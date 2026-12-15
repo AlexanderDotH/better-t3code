@@ -207,7 +207,9 @@ function normalizedUsage(usage: GenerateContentResponseUsageMetadata) {
     usedTokens: nonNegativeInteger(usage.totalTokenCount),
     inputTokens: nonNegativeInteger(usage.promptTokenCount),
     cachedInputTokens: nonNegativeInteger(usage.cachedContentTokenCount),
-    outputTokens: nonNegativeInteger(usage.candidatesTokenCount),
+    // Gemini counts thoughts apart from candidates; other providers include reasoning in output.
+    outputTokens:
+      nonNegativeInteger(usage.candidatesTokenCount) + nonNegativeInteger(usage.thoughtsTokenCount),
     reasoningOutputTokens: nonNegativeInteger(usage.thoughtsTokenCount),
     raw: usage,
   };

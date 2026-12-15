@@ -4,11 +4,15 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
-import { OpenAiCompatibleCredentialStoreError } from "./OpenAiCompatibleCredentialStore.ts";
+import {
+  OpenAiCompatibleCredentialStoreError,
+  type OpenAiCompatibleResolvedCredential,
+} from "./OpenAiCompatibleCredentialStore.ts";
 import {
   decodeOpenAiCompatibleModelCatalog,
   OpenAiCompatibleModelCatalogError,
 } from "./OpenAiCompatibleModelCatalog.ts";
+import { FIREWORKS_BASE_URL, OPENAI_COMPATIBLE_PROFILES } from "./OpenAiCompatibleProfile.ts";
 import { checkOpenAiCompatibleProviderStatus } from "./OpenAiCompatibleProvider.ts";
 import {
   OpenAiCompatibleAuthenticationError,
@@ -25,8 +29,39 @@ const SETTINGS = {
 
 const dependencies = {
   displayName: "LM Studio",
-  resolveCredential: Effect.succeed(Option.none<Redacted.Redacted<string>>()),
+  resolveCredential: Effect.succeed(Option.none<OpenAiCompatibleResolvedCredential>()),
   listModels: decodeOpenAiCompatibleModelCatalog({ data: [{ id: SETTINGS.defaultModel }] }),
+};
+
+const FIREWORKS_SETTINGS = {
+  ...SETTINGS,
+  baseUrl: FIREWORKS_BASE_URL,
+  defaultModel: "auto",
+} as const satisfies OpenAiCompatibleSettings;
+
+const fireworks = {
+  displayName: "Fireworks",
+  profile: OPENAI_COMPATIBLE_PROFILES.fireworks,
+  resolveCredential: Effect.succeedSome<OpenAiCompatibleResolvedCredential>({
+    apiKey: Redacted.make("fw_test_key"),
+    source: "stored",
+  }),
+  listModels: Effect.succeed([
+    {
+      id: "auto",
+      name: "FireRouter Auto",
+      toolCapabilities: {},
+      isCustom: false,
+      isVerified: true,
+    },
+    {
+      id: "glm-5p3",
+      name: "GLM 5.3",
+      toolCapabilities: { tools: true },
+      isCustom: false,
+      isVerified: true,
+    },
+  ]),
 };
 
 describe("OpenAI-compatible provider status", () => {
@@ -194,7 +229,10 @@ describe("OpenAI-compatible provider status", () => {
 
         const rejected = yield* checkOpenAiCompatibleProviderStatus(SETTINGS, {
           ...dependencies,
-          resolveCredential: Effect.succeedSome(Redacted.make("saved-secret")),
+          resolveCredential: Effect.succeedSome<OpenAiCompatibleResolvedCredential>({
+            apiKey: Redacted.make("saved-secret"),
+            source: "stored",
+          }),
           listModels: Effect.fail(
             new OpenAiCompatibleAuthenticationError({ status: 403, message: "saved-secret" }),
           ),
@@ -205,6 +243,106 @@ describe("OpenAI-compatible provider status", () => {
         });
         expect(rejected.message).not.toContain("saved-secret");
       }),
+  );
+
+  it.effect("asks for a Fireworks key without probing while still listing Nexus Auto", () =>
+    Effect.gen(function* () {
+      const snapshot = yield* checkOpenAiCompatibleProviderStatus(FIREWORKS_SETTINGS, {
+        ...fireworks,
+        resolveCredential: Effect.succeedNone,
+        listModels: Effect.die("Fireworks must not be probed without an API key"),
+      });
+      expect(snapshot).toMatchObject({
+        status: "warning",
+        message: "Add your Fireworks API key in provider settings.",
+        auth: {
+          status: "unauthenticated",
+          type: "api-key",
+          capabilities: { canDisconnect: false, credential: { placeholder: "fw_…" } },
+        },
+        models: [{ slug: "auto", name: "Nexus Auto", isDefault: true, isSelectable: true }],
+      });
+    }),
+  );
+
+  it.effect("lists Nexus Auto first with reasoning efforts and keeps it on plan errors", () =>
+    Effect.gen(function* () {
+      const ready = yield* checkOpenAiCompatibleProviderStatus(FIREWORKS_SETTINGS, fireworks);
+      expect(ready).toMatchObject({
+        status: "ready",
+        auth: { status: "authenticated", type: "api-key", label: "API key saved" },
+        models: [
+          { slug: "auto", name: "Nexus Auto", isDefault: true, isVerified: true },
+          { slug: "glm-5p3", name: "GLM 5.3" },
+        ],
+      });
+      expect(ready.models).toHaveLength(2);
+      expect(ready.models[0]?.capabilities?.contextWindow?.maxTokens).toBe(1_048_575);
+      for (const model of ready.models) {
+        expect(model.capabilities?.optionDescriptors).toEqual([
+          {
+            id: "reasoningEffort",
+            label: "Reasoning",
+            type: "select",
+            options: OPENAI_COMPATIBLE_PROFILES.fireworks.reasoningEfforts,
+          },
+        ]);
+      }
+
+      const forbiddenCatalog = yield* checkOpenAiCompatibleProviderStatus(FIREWORKS_SETTINGS, {
+        ...fireworks,
+        listModels: Effect.fail(
+          new OpenAiCompatibleHttpError({
+            operation: "models",
+            category: "catalog-not-found",
+            status: 403,
+            message: "Forbidden",
+          }),
+        ),
+      });
+      expect(forbiddenCatalog).toMatchObject({
+        status: "ready",
+        auth: { status: "authenticated" },
+        message: "Fireworks did not return a model list for this key. Nexus Auto is available.",
+        models: [{ slug: "auto", isDefault: true }],
+      });
+
+      const unpaid = yield* checkOpenAiCompatibleProviderStatus(FIREWORKS_SETTINGS, {
+        ...fireworks,
+        listModels: Effect.fail(
+          new OpenAiCompatibleHttpError({
+            operation: "models",
+            category: "payment-required",
+            status: 402,
+            message: "Fireworks needs credits or an active plan for this API key.",
+          }),
+        ),
+      });
+      expect(unpaid).toMatchObject({
+        status: "error",
+        message: "Fireworks needs credits or an active plan for this API key.",
+        models: [{ slug: "auto" }],
+      });
+
+      const rejectedEnvironmentKey = yield* checkOpenAiCompatibleProviderStatus(
+        FIREWORKS_SETTINGS,
+        {
+          ...fireworks,
+          resolveCredential: Effect.succeedSome<OpenAiCompatibleResolvedCredential>({
+            apiKey: Redacted.make("fw_test_key"),
+            source: "environment",
+          }),
+          listModels: Effect.fail(
+            new OpenAiCompatibleAuthenticationError({ status: 401, message: "fw_test_key" }),
+          ),
+        },
+      );
+      expect(rejectedEnvironmentKey).toMatchObject({
+        status: "error",
+        auth: { status: "unauthenticated", capabilities: { canDisconnect: false } },
+        message: "Fireworks rejected the API key from FIREWORKS_API_KEY.",
+      });
+    }),
   );
 
   it.effect("does not probe when secure credential storage fails", () =>

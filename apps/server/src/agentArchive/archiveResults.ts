@@ -33,10 +33,11 @@ export const archiveJobFailure = (error: AgentArchiveError): ArchiveJobFailure =
   });
 
 /** A line for a later model call with the messages behind it. */
-export interface Note {
-  readonly text: string;
-  readonly ids: ReadonlyArray<number>;
-}
+export const Note = Schema.Struct({ text: Schema.String, ids: Schema.Array(Schema.Number) });
+export type Note = typeof Note.Type;
+
+export const notesSize = (notes: ReadonlyArray<Note>) =>
+  notes.reduce((sum, { text }) => sum + text.length, 0);
 
 export interface SectionResult {
   readonly id: string;
@@ -186,17 +187,3 @@ export const isOutdated = (
   ready: ReadonlySet<string>,
 ): boolean =>
   contentOf(row.inputHash) !== unit.contentHash || row.detail.missing.some((id) => ready.has(id));
-
-/** Everything a unit can read: analysed sections and periods that fit their sections. */
-export const readyParts = (
-  units: ReadonlyArray<InsightUnit>,
-  rows: ReadonlyMap<string, ReportRow>,
-  analysed: ReadonlySet<string>,
-): ReadonlySet<string> =>
-  new Set([
-    ...analysed,
-    ...units.flatMap((unit) => {
-      const row = unit.kind === "period" ? rows.get(unit.key) : undefined;
-      return row !== undefined && contentOf(row.inputHash) === unit.contentHash ? [unit.key] : [];
-    }),
-  ]);

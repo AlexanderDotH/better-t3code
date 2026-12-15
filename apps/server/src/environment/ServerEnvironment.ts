@@ -314,7 +314,7 @@ export const make = Effect.gen(function* () {
       mcpWorkspaceVersion: 1,
       ...(serverSettings.managedPolicy?.limits?.extensions === false
         ? {}
-        : { betterT3ExtensionsVersion: 2 }),
+        : { betterT3ExtensionsVersion: 3 }),
       extensionStoreVersion: 1,
       agentWorkflowVersion: 1,
       threadRetry: true,
@@ -327,7 +327,7 @@ export const make = Effect.gen(function* () {
       agentUiVersion: 1,
       projectSettingsVersion: 1,
       harnessChatSyncVersion: 1,
-      agentAppsVersion: 8,
+      agentAppsVersion: 9,
       projectKnowledgeVersion: 2,
       decisionModelsVersion: 1,
       contextCompactionVersion: 1,

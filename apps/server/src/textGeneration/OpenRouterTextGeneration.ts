@@ -7,6 +7,7 @@ import {
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -26,6 +27,7 @@ import {
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
 import {
+  plainAgentAppRunner,
   threadSearchOperations,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -78,21 +80,21 @@ type TextGenerationOperation =
   | "summarizeContext"
   | "planFetchExploration"
   | "planThreadSearch"
-  | "rankThreadSearch";
+  | "rankThreadSearch"
+  | "runAgentApp";
 
 export function makeOpenRouterTextGeneration(
   settings: OpenRouterSettings,
   complete: OpenRouterTextCompletion,
   options?: OpenRouterTextGenerationOptions,
 ): TextGeneration.TextGeneration["Service"] {
-  const runJson = Effect.fn("OpenRouterTextGeneration.runJson")(function* <
-    S extends Schema.Top,
-  >(input: {
+  const completeText = Effect.fn("OpenRouterTextGeneration.completeText")(function* (input: {
     readonly operation: TextGenerationOperation;
+    readonly instructions: string;
     readonly prompt: string;
-    readonly outputSchema: S;
     readonly modelSelection: ModelSelection;
-  }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+    readonly timeout?: `${number} ${Duration.Unit}` | undefined;
+  }) {
     if (!settings.enabled) {
       return yield* new TextGenerationError({
         operation: input.operation,
@@ -130,8 +132,7 @@ export function makeOpenRouterTextGeneration(
     );
     const completion = yield* complete({
       model,
-      instructions:
-        "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+      instructions: input.instructions,
       prompt: input.prompt,
       ...(isOpenRouterReasoningEffort(reasoningEffort) ? { reasoningEffort } : {}),
     }).pipe(
@@ -142,7 +143,7 @@ export function makeOpenRouterTextGeneration(
             detail: "OpenRouter text generation request failed.",
           }),
       ),
-      Effect.timeoutOption(OPENROUTER_TEXT_GENERATION_TIMEOUT_MS),
+      Effect.timeoutOption(input.timeout ?? OPENROUTER_TEXT_GENERATION_TIMEOUT_MS),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -156,7 +157,23 @@ export function makeOpenRouterTextGeneration(
         }),
       ),
     );
-    if (!completion.text.trim()) {
+    return completion.text;
+  });
+
+  const runJson = Effect.fn("OpenRouterTextGeneration.runJson")(function* <
+    S extends Schema.Top,
+  >(input: {
+    readonly operation: TextGenerationOperation;
+    readonly prompt: string;
+    readonly outputSchema: S;
+    readonly modelSelection: ModelSelection;
+  }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+    const text = yield* completeText({
+      ...input,
+      instructions:
+        "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+    });
+    if (!text.trim()) {
       return yield* new TextGenerationError({
         operation: input.operation,
         detail: "OpenRouter returned no completed structured output.",
@@ -164,7 +181,7 @@ export function makeOpenRouterTextGeneration(
     }
     // oxlint-disable-next-line t3code/no-inline-schema-compile -- Each operation supplies a distinct output schema.
     return yield* Schema.decodeEffect(Schema.fromJsonString(input.outputSchema))(
-      extractJsonObject(completion.text),
+      extractJsonObject(text),
     ).pipe(
       Effect.mapError(
         () =>
@@ -187,6 +204,16 @@ export function makeOpenRouterTextGeneration(
 
   return {
     ...threadSearchOperations("OpenRouterTextGeneration", runJson),
+    // One chat completion; the driver's completion sends no tools.
+    runAgentApp: plainAgentAppRunner((request) =>
+      completeText({
+        operation: "runAgentApp",
+        instructions: "Answer exactly in the format the request asks for.",
+        prompt: request.prompt,
+        modelSelection: request.modelSelection,
+        timeout: request.responseTimeout,
+      }),
+    ),
     decisionGeneration,
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenRouterTextGeneration.generateTranscriptionPostProcessing",

@@ -41,6 +41,7 @@ const codex = (id: string, models: ReadonlyArray<string>, change: Partial<Server
     models: models.map((slug) => ({ slug, name: slug, isCustom: false, capabilities: null })),
     slashCommands: [],
     skills: [],
+    supportsAgentApps: true,
     ...change,
   }) satisfies ServerProvider;
 
@@ -154,6 +155,11 @@ it.effect.each<{
   outcome: string;
 }>([
   { name: "no provider that can work for apps", providers: [], outcome: "blocked" },
+  {
+    name: "a provider that cannot run app jobs",
+    providers: [codex("codex", ["gpt-wanted"], { supportsAgentApps: false })],
+    outcome: "blocked",
+  },
   {
     name: "a provider that is off",
     providers: [codex("codex", ["gpt-wanted"], { enabled: false })],

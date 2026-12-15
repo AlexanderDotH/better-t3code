@@ -3,6 +3,7 @@ import { type ModelSelection, TextGenerationError } from "@t3tools/contracts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,6 +24,7 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
+  plainAgentAppRunner,
   threadSearchOperations,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -62,28 +64,31 @@ function outputTextFromItems(items: ReadonlyArray<unknown>): string {
 export const makeChatGptTextGeneration = (
   transport: ChatGptSubscriptionTransport,
 ): TextGeneration.TextGeneration["Service"] => {
-  const runJson = Effect.fn("ChatGptTextGeneration.runJson")(
-    function* <S extends Schema.Top>(input: {
-      readonly operation:
-        | "decisionGeneration"
-        | "decideAutoReasoning"
-        | "generateCommitMessage"
-        | "generatePrContent"
-        | "generateBranchName"
-        | "generateThreadMetadata"
-        | "generateTranscriptionPostProcessing"
-        | "generateThreadTitle"
-        | "translateTranscriptToEnglish"
-        | "improvePrompt"
-        | "reviewPlanParallelism"
-        | "summarizeContext"
-        | "planFetchExploration"
-        | "planThreadSearch"
-        | "rankThreadSearch";
+  type Operation =
+    | "decisionGeneration"
+    | "decideAutoReasoning"
+    | "generateCommitMessage"
+    | "generatePrContent"
+    | "generateBranchName"
+    | "generateThreadMetadata"
+    | "generateTranscriptionPostProcessing"
+    | "generateThreadTitle"
+    | "translateTranscriptToEnglish"
+    | "improvePrompt"
+    | "reviewPlanParallelism"
+    | "summarizeContext"
+    | "planFetchExploration"
+    | "planThreadSearch"
+    | "rankThreadSearch"
+    | "runAgentApp";
+  const completeText = Effect.fn("ChatGptTextGeneration.completeText")(
+    function* (input: {
+      readonly operation: Operation;
+      readonly instructions: string;
       readonly prompt: string;
-      readonly outputSchema: S;
       readonly modelSelection: ModelSelection;
-    }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+      readonly timeout?: `${number} ${Duration.Unit}` | undefined;
+    }) {
       const reasoningEffort = getModelSelectionStringOptionValue(
         input.modelSelection,
         "reasoningEffort",
@@ -92,8 +97,7 @@ export const makeChatGptTextGeneration = (
       const state = yield* transport
         .streamResponse({
           model: input.modelSelection.model,
-          instructions:
-            "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+          instructions: input.instructions,
           input: [
             {
               type: "message",
@@ -138,7 +142,7 @@ export const makeChatGptTextGeneration = (
                 cause,
               }),
           ),
-          Effect.timeoutOption(CHATGPT_TEXT_GENERATION_TIMEOUT_MS),
+          Effect.timeoutOption(input.timeout ?? CHATGPT_TEXT_GENERATION_TIMEOUT_MS),
           Effect.flatMap(
             Option.match({
               onNone: () =>
@@ -164,19 +168,7 @@ export const makeChatGptTextGeneration = (
           detail: "ChatGPT returned no completed structured output.",
         });
       }
-      // oxlint-disable-next-line t3code/no-inline-schema-compile -- Each operation supplies a distinct output schema.
-      return yield* Schema.decodeEffect(Schema.fromJsonString(input.outputSchema))(
-        extractJsonObject(state.text),
-      ).pipe(
-        Effect.mapError(
-          (cause) =>
-            new TextGenerationError({
-              operation: input.operation,
-              detail: "ChatGPT returned invalid structured output.",
-              cause,
-            }),
-        ),
-      );
+      return state.text;
     },
     (effect, input) =>
       effect.pipe(
@@ -191,9 +183,46 @@ export const makeChatGptTextGeneration = (
         ),
       ),
   );
+  const runJson = Effect.fn("ChatGptTextGeneration.runJson")(function* <
+    S extends Schema.Top,
+  >(input: {
+    readonly operation: Operation;
+    readonly prompt: string;
+    readonly outputSchema: S;
+    readonly modelSelection: ModelSelection;
+  }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+    const text = yield* completeText({
+      ...input,
+      instructions:
+        "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+    });
+    // oxlint-disable-next-line t3code/no-inline-schema-compile -- Each operation supplies a distinct output schema.
+    return yield* Schema.decodeEffect(Schema.fromJsonString(input.outputSchema))(
+      extractJsonObject(text),
+    ).pipe(
+      Effect.mapError(
+        (cause) =>
+          new TextGenerationError({
+            operation: input.operation,
+            detail: "ChatGPT returned invalid structured output.",
+            cause,
+          }),
+      ),
+    );
+  });
 
   return {
     ...threadSearchOperations("ChatGptTextGeneration", runJson),
+    // One Responses request with no tools.
+    runAgentApp: plainAgentAppRunner((request) =>
+      completeText({
+        operation: "runAgentApp",
+        instructions: "Answer exactly in the format the request asks for.",
+        prompt: request.prompt,
+        modelSelection: request.modelSelection,
+        timeout: request.responseTimeout,
+      }),
+    ),
     generateTranscriptionPostProcessing: Effect.fn(
       "ChatGptTextGeneration.generateTranscriptionPostProcessing",
     )((input) =>

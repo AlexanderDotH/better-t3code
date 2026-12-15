@@ -1,4 +1,5 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import type { BranchSelectionTarget } from "@t3tools/client-runtime/branch-target";
 import { resolveChangeRequestLinkTarget } from "@t3tools/client-runtime/change-request-links";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -121,6 +122,8 @@ export function useThreadGit(threadRef: ScopedThreadRef) {
   return {
     target,
     shell,
+    /** Several tracked repositories share a task folder instead of one worktree. */
+    tracksRepositories: (project?.trackedFolders?.length ?? 0) > 0,
     status,
     statusError,
     refreshStatusQuery,
@@ -323,6 +326,48 @@ export function createThreadWorktree(
         worktreePath: result.value.worktree.path,
       });
       return AsyncResult.isFailure(sync) ? AsyncResult.failure(sync.cause) : result;
+    },
+    { changesThreadBranch: true },
+  );
+}
+
+/** Moves only the thread: into the checkout the branch already has, or into a new worktree. */
+export function moveThreadToBranch(
+  target: ThreadGitTarget,
+  branch: string,
+  selection: BranchSelectionTarget,
+) {
+  return mutate(
+    target,
+    selection.createsWorktree ? "create_worktree" : "switch_ref",
+    selection.createsWorktree ? m(msg("Creating worktree")) : m(msg("Switching branch")),
+    async () => {
+      let next = { refName: branch, path: selection.nextWorktreePath };
+      if (selection.createsWorktree) {
+        const result = await runAtomCommand(
+          appAtomRegistry,
+          vcsEnvironment.createWorktree,
+          {
+            environmentId: target.environmentId,
+            input: {
+              cwd: target.workspaceRoot,
+              refName: branch,
+              path: null,
+              threadId: target.threadId,
+            },
+          },
+          { reportFailure: false },
+        );
+        if (AsyncResult.isFailure(result)) return AsyncResult.failure(result.cause);
+        next = result.value.worktree;
+      }
+      const sync = await syncThreadBranch(target, next.path ?? target.workspaceRoot, {
+        branch: next.refName,
+        worktreePath: next.path,
+      });
+      return AsyncResult.isFailure(sync)
+        ? AsyncResult.failure(sync.cause)
+        : AsyncResult.success(next);
     },
     { changesThreadBranch: true },
   );

@@ -367,6 +367,10 @@ export const ArchiveReport = Schema.Struct({
   to: Schema.NullOr(LocalTime),
   /** Older than the newest analysed content of the snapshot. */
   outdated: Schema.Boolean,
+  /** While it is being written: how many parts of the chat were read for it. Older servers omit it. */
+  reading: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ done: NonNegativeInt, total: NonNegativeInt })),
+  ),
   updatedAt: Text,
 });
 export type ArchiveReport = typeof ArchiveReport.Type;
@@ -546,6 +550,12 @@ export const ArchiveCommand = Schema.Union([
     /** `cancel` stops what is left; `retry` queues failed, blocked and cancelled work again. */
     control: Schema.Literals(["pause", "resume", "cancel", "retry"]),
     kind: Schema.optionalKey(ArchiveJobKind),
+  }),
+  /** Reads the chat again for one report, or for all, and replaces them once they are written. */
+  Schema.Struct({
+    action: Schema.Literal("rewrite-reports"),
+    reportId: Schema.optionalKey(Text),
+    ...snapshot,
   }),
   Schema.Struct({
     action: Schema.Literal("ask"),

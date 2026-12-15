@@ -472,9 +472,13 @@ const snapshotInstanceKey = (provider: ServerProvider): ProviderInstanceId => {
   return provider.instanceId;
 };
 
-// Only the adapter knows whether it can run Deep Plans, so clients learn it through the snapshot.
-const withDeepPlanning = (instance: ProviderInstance, provider: ServerProvider) =>
-  Effect.suspend(() => instance.orchestrationAdapter.getCapabilities()).pipe(
+// Only the adapter knows whether it can run Deep Plans or app jobs, so clients learn it through the snapshot.
+const withInstanceCapabilities = (instance: ProviderInstance, snapshot: ServerProvider) => {
+  const provider: ServerProvider =
+    instance.textGeneration.runAgentApp === undefined
+      ? snapshot
+      : { ...snapshot, supportsAgentApps: true };
+  return Effect.suspend(() => instance.orchestrationAdapter.getCapabilities()).pipe(
     Effect.map((capabilities): ServerProvider =>
       capabilities.deepPlan?.supported === true
         ? {
@@ -485,19 +489,20 @@ const withDeepPlanning = (instance: ProviderInstance, provider: ServerProvider) 
     ),
     Effect.catchCause(() => Effect.succeed(provider)),
   );
+};
 
 // Rebuilt instances have new PubSubs; capture their fresh closures instead of a closed source.
 const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource => ({
   instanceId: instance.instanceId,
   driverKind: instance.driverKind,
   getSnapshot: instance.snapshot.getSnapshot.pipe(
-    Effect.flatMap((provider) => withDeepPlanning(instance, provider)),
+    Effect.flatMap((provider) => withInstanceCapabilities(instance, provider)),
   ),
   refresh: instance.snapshot.refresh.pipe(
-    Effect.flatMap((provider) => withDeepPlanning(instance, provider)),
+    Effect.flatMap((provider) => withInstanceCapabilities(instance, provider)),
   ),
   streamChanges: instance.snapshot.streamChanges.pipe(
-    Stream.mapEffect((provider) => withDeepPlanning(instance, provider)),
+    Stream.mapEffect((provider) => withInstanceCapabilities(instance, provider)),
   ),
 });
 

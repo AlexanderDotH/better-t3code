@@ -133,6 +133,8 @@ export type NativeProviderRoundEvent<HistoryItem, ToolCall extends NativeProvide
       readonly reasoningText?: string;
       readonly usage?: NativeProviderUsage;
       readonly stopReason?: string | null;
+      /** The model that answered, when a router picked one other than the requested model. */
+      readonly model?: string;
     }
   | { readonly type: "failed"; readonly message: string };
 

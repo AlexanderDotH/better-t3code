@@ -107,9 +107,31 @@ Use a manual Base URL for a host outside that range, an IPv6 LAN address, or a c
 Discovery checks model catalogs without sending API keys or generating responses. It does not
 start servers or load models.
 
+## Fireworks
+
+Use the **Fireworks** provider to run Fireworks models, including a Fireworks Nexus plan, with an
+API key. T3 Code runs the agent itself, so tools, approvals, MCP servers, and plan mode work as they
+do for OpenAI Compatible above.
+
+Create a key at [nexus.fireworks.ai](https://nexus.fireworks.ai) under **Settings → API keys**, or
+in your account on [fireworks.ai](https://fireworks.ai). Add the **Fireworks** provider and paste
+the key (it starts with `fw_`) in its account controls. You can instead set `FIREWORKS_API_KEY` in
+the instance's environment variables and mark it sensitive. A saved key takes precedence over the
+variable.
+
+The **Default model** is **Nexus Auto** (`auto`), which lets Fireworks pick a model for each
+request. The model picker lists the models Fireworks offers your key; enter another model ID under
+**Custom models** if it is missing. Nexus Pro and Team keys only include Nexus Auto and the Claude
+and GPT models Fireworks lists for the plan. Any other model ID fails with a plan error that names
+the model; switch back to Nexus Auto. Errors about credits or a suspended account also come from
+Fireworks and are fixed in your Fireworks account.
+
+Choose the **Reasoning** effort, from Low to Max, in the model options. Conversations are text
+only; image and audio attachments are not supported.
+
 ## Tools and existing conversations
 
-ChatGPT, OpenAI, OpenRouter, OpenAI Compatible, and LM Studio support configured
+ChatGPT, OpenAI, OpenRouter, OpenAI Compatible, LM Studio, and Fireworks support configured
 [MCP servers](./mcp-servers.md). Gemini currently does not expose that integration. Each provider only
 offers the tools and model options its current connection supports.
 

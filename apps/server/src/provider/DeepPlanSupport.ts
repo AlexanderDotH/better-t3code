@@ -13,6 +13,7 @@ export const DEEP_PLAN_PROVIDER_SUPPORT = {
   openrouter: { supported: true, readOnlyPlan: "harness" },
   openaiCompatible: { supported: true, readOnlyPlan: "harness" },
   lmstudio: { supported: true, readOnlyPlan: "harness" },
+  fireworks: { supported: true, readOnlyPlan: "harness" },
   opencode: {
     supported: false,
     reason: "OpenCode does not guarantee a read-only planning agent with the Deep Plan toolkit.",

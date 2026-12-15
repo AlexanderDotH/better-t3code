@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
@@ -162,6 +162,35 @@ describe("OpenAiTextGeneration", () => {
       expect(requests[0]?.prompt).toContain("between 2 and 8");
       expect(requests[1]?.prompt).toContain("between 1 and 6 workers");
       expect(requests.every((request) => request.reasoningEffort === "high")).toBe(true);
+    }),
+  );
+
+  it.effect("answers app jobs in one request and refuses pictures instead of dropping them", () =>
+    Effect.gen(function* () {
+      const requests: Array<Parameters<OpenAiTextCompletion>[0]> = [];
+      const complete: OpenAiTextCompletion = (request) =>
+        Effect.sync(() => {
+          requests.push(request);
+          return { text: '{"text":"{\\"rows\\":[]}"}' };
+        });
+      const textGeneration = makeOpenAiTextGeneration({ enabled: true }, complete);
+      const input = {
+        cwd: "/tmp/job",
+        projectId: ProjectId.make("project"),
+        modelSelection: selection,
+        prompt: "List the rows as JSON.",
+      };
+
+      expect(yield* textGeneration.runAgentApp!(input)).toBe('{"rows":[]}');
+      expect(
+        yield* Effect.flip(textGeneration.runAgentApp!({ ...input, imagePaths: ["/tmp/a.png"] })),
+      ).toMatchObject({ reason: "images-unsupported" });
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toMatchObject({
+        model: selection.model,
+        responseFormat: { name: "agent_app" },
+      });
+      expect(requests[0]?.prompt).toContain("List the rows as JSON.");
     }),
   );
 

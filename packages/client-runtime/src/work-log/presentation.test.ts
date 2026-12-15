@@ -202,6 +202,19 @@ describe("workEntriesViewedImages", () => {
       ]),
     ).toEqual([{ path: "/repo/b.png", pending: false }]);
   });
+
+  it("leaves out an image the user attached, which its message already shows", () => {
+    expect(
+      workEntriesViewedImages([
+        read(
+          "attachment",
+          "/home/me/.t3/userdata/attachments/d0d8f8ca-2046-47c2-938b-d25cca3de52f-802d8524-c021-4ec1-a7aa-09589626665e.png",
+          "completed",
+        ),
+        read("workspace", "/repo/attachments/screenshot.png", "completed"),
+      ]),
+    ).toEqual([{ path: "/repo/attachments/screenshot.png", pending: false }]);
+  });
 });
 
 describe("summarizeToolGroup read counts", () => {

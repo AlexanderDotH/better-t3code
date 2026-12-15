@@ -34,6 +34,7 @@ import {
   groundSection,
   periodPrompt,
   ReportAnswer,
+  REPORT_NOTES_CHARS,
   reportPrompt,
   reportPurpose,
   SectionAnswer,
@@ -50,16 +51,28 @@ import {
   type ArchiveJobRequest,
 } from "./ArchiveJobs.ts";
 import * as ArchiveModel from "./ArchiveModel.ts";
+import {
+  dropFindings,
+  keepFindings,
+  makePartReader,
+  PARTS_MAX,
+  passageLines,
+  partHeading,
+  planParts,
+  readFindings,
+  storeFindings,
+  taskKey,
+} from "./archiveReading.ts";
 import * as ArchiveReads from "./ArchiveReads.ts";
 import {
   analysedSections,
   archiveJobFailure,
   currentSections,
   isOutdated,
-  type Note,
+  Note,
+  notesSize,
   readReportRows,
   readSectionResults,
-  readyParts,
   type ReportRow,
 } from "./archiveResults.ts";
 import {
@@ -91,6 +104,11 @@ export class ArchiveInsights extends Context.Service<
       appId: string,
       snapshotId?: string,
     ) => Effect.Effect<ReadonlyArray<ArchiveReport>, AgentArchiveError>;
+    /** Writes one report or all of them again. Nothing else in the analysis is repeated. */
+    readonly rewriteReports: (
+      appId: string,
+      input: { readonly snapshotId?: string; readonly reportId?: string },
+    ) => Effect.Effect<void, AgentArchiveError>;
     readonly chats: (appId: string) => Effect.Effect<ReadonlyArray<ArchiveChat>, AgentArchiveError>;
     readonly chat: (
       appId: string,
@@ -126,10 +144,21 @@ const nowIso = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
 const PLAN_PAGE = 2_000;
 
-/** What each report reads of the sections. `changes` reads the periods instead. */
+/** What every part of the chat is read for. */
+const taskOf = ({ reportKind, ref, person }: InsightUnit, { people }: ArchiveSettings): string =>
+  reportKind === "period"
+    ? `A summary of ${ref} of this chat: what happened, the mood and where it turned, closeness, conflicts and how they ended, and what each person needed.`
+    : reportPurpose(reportKind, people.find(({ key }) => key === person)?.name ?? null);
+
+/** Parts of the chat that all reports together read at once. */
+const REPORT_READS = 8;
+/** The original passages a report is written with, on top of its notes. */
+const PASSAGE_CHARS = 100_000;
+
+/** The notes of a section each report uses where the chat is too long to be read as a whole. */
 const REPORT_FACETS: Readonly<Record<Exclude<ReportKind, "profile">, ReadonlyArray<Facet>>> = {
   topics: ["topics", "events"],
-  changes: ["mood"],
+  changes: ["mood", "events"],
   affection: ["affection", "humour", "mood"],
   conflict: ["conflict", "reconciliation"],
   needs: ["needs", "behaviour"],
@@ -246,22 +275,25 @@ const packNotes = (notes: ReadonlyArray<Note>): ReadonlyArray<ReadonlyArray<Note
   return parts;
 };
 
-const notesSize = (notes: ReadonlyArray<Note>) =>
-  notes.reduce((sum, { text }) => sum + text.length, 0);
-
-const CondenseCheckpoint = Schema.Struct({
-  parts: Schema.Record(
-    Schema.String,
-    Schema.Array(Schema.Struct({ text: Schema.String, ids: Schema.Array(Schema.Number) })),
-  ),
+/** Saved after every model call. `reports` shows how many parts of `total` are read. */
+const ReportCheckpoint = Schema.Struct({
+  total: Schema.Number,
+  done: Schema.Number,
+  condensed: Schema.Record(Schema.String, Schema.Array(Note)),
 });
-const decodeCondenseCheckpoint = Schema.decodeUnknownOption(CondenseCheckpoint);
+type ReportCheckpoint = typeof ReportCheckpoint.Type;
+interface ReportProgress {
+  current: ReportCheckpoint;
+  readonly save: (change: Partial<ReportCheckpoint>) => Effect.Effect<void, ArchiveJobFailure>;
+}
+const decodeReportCheckpoint = Schema.decodeUnknownOption(ReportCheckpoint);
 
 /** Handlers for `plan`, `section`, `period`, `report` and `chat`. */
 export const makeInsightJobHandlers = Effect.gen(function* () {
   const database = yield* ArchiveDatabase.ArchiveDatabase;
   const model = yield* ArchiveModel.ArchiveModel;
   const chat = yield* makeChatJobHandler;
+  const readParts = yield* makePartReader(REPORT_READS);
 
   const use = <A>(appId: string, run: (sqlite: Sqlite) => A) =>
     database.use(appId, run).pipe(Effect.mapError(archiveJobFailure));
@@ -355,7 +387,7 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
     const outdated = yield* use(appId, (sqlite) => {
       const units = unitsOf(snapshotId, sections, settings);
       const rows = reportsByKey(sqlite, snapshotId);
-      const ready = readyParts(units, rows, analysedSections(sqlite, sections));
+      const ready = analysedSections(sqlite, sections);
       return requeue(
         sqlite,
         units
@@ -452,20 +484,17 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
     context: ArchiveJobContext,
     purpose: string,
     all: ReadonlyArray<Note>,
+    progress: ReportProgress,
   ) {
     const { appId, settings } = context;
     const names = new Map(settings.people.map(({ key, name }) => [key, name]));
-    const done = {
-      ...Option.getOrElse(decodeCondenseCheckpoint(context.job.checkpoint), () => ({ parts: {} }))
-        .parts,
-    } as Record<string, ReadonlyArray<Note>>;
     let notes = all;
-    while (notesSize(notes) > CALL_DATA_CHARS) {
+    while (notesSize(notes) > REPORT_NOTES_CHARS) {
       const condensed: Array<Note> = [];
       for (const [index, part] of packNotes(notes).entries()) {
         const lines = part.map(({ text }) => text);
         const key = hashSettings([purpose, lines]);
-        let result = done[key];
+        let result = progress.current.condensed[key];
         if (result === undefined) {
           const answer = yield* model.json({
             appId,
@@ -482,8 +511,7 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
             room -= text.length;
             return room < 0 ? [] : [{ text, ids: grounded.messages }];
           });
-          done[key] = result;
-          yield* context.saveCheckpoint({ parts: done });
+          yield* progress.save({ condensed: { ...progress.current.condensed, [key]: result } });
         }
         condensed.push({ text: `## Part ${index + 1}`, ids: [] }, ...result);
       }
@@ -492,29 +520,23 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
     return notes;
   });
 
-  const gather = (
+  /** What the stored analyses of these sections say about a report, oldest first. */
+  const sectionNotes = (
     sqlite: Sqlite,
     unit: InsightUnit,
-    settings: ArchiveSettings,
-    rows: ReadonlyMap<string, ReportRow>,
-  ) => {
-    const names = new Map(settings.people.map(({ key, name }) => [key, name]));
-    const results = readSectionResults(sqlite, unit.sections, names);
-    const before = readSectionResults(sqlite, unit.before, names).flatMap(
-      ({ heading, summary }): ReadonlyArray<Note> => [
-        { text: heading, ids: [] },
-        { text: summary, ids: [] },
-      ],
-    );
-    const notes = results.flatMap((result): ReadonlyArray<Note> => {
+    sections: ReadonlyArray<PlannedSection>,
+    names: ReadonlyMap<string, string>,
+  ): ReadonlyArray<Note> =>
+    readSectionResults(sqlite, sections, names).flatMap((result) => {
+      const { reportKind } = unit;
       const own =
-        unit.reportKind === "period"
+        reportKind === "period"
           ? [
               { text: result.summary, ids: [] },
               ...result.claims.map(({ note }) => note),
               ...result.quotes.map(({ note }) => note),
             ]
-          : unit.reportKind === "profile"
+          : reportKind === "profile"
             ? [
                 ...result.claims
                   .filter(({ claim }) => claim.person === unit.person)
@@ -523,86 +545,147 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
                   .filter(({ person }) => person === unit.person)
                   .map(({ note }) => note),
               ]
-            : unit.reportKind === "changes"
-              ? []
-              : result.claims
-                  .filter(({ claim }) =>
-                    (
-                      REPORT_FACETS[
-                        unit.reportKind as keyof typeof REPORT_FACETS
-                      ] as ReadonlyArray<string>
-                    ).includes(claim.facet),
-                  )
-                  .map(({ note }) => note);
+            : result.claims
+                .filter(({ claim }) =>
+                  (REPORT_FACETS[reportKind] as ReadonlyArray<string>).includes(claim.facet),
+                )
+                .map(({ note }) => note);
       return own.length === 0 ? [] : [{ text: result.heading, ids: [] }, ...own];
     });
-    const periods = unit.periods.flatMap((key): ReadonlyArray<Note> => {
-      const row = rows.get(key);
-      if (row === undefined) return [];
-      return [
-        { text: `## ${row.title}`, ids: [] },
-        { text: row.body, ids: [] },
-        ...[...row.detail.evidence, ...row.detail.counterEvidence].map(({ claim, messages }) => ({
-          text: `${claim} (${messages.map((id) => `#${id}`).join(", ")})`,
-          ids: messages,
-        })),
-      ];
+
+  /**
+   * The material for one report. Every part of the chat is read as a whole for exactly this report. Of
+   * a chat longer than that allows, the parts with most to say are read and the others give the notes
+   * of their sections.
+   */
+  const study = Effect.fnUntraced(function* (
+    context: ArchiveJobContext,
+    snapshotId: string,
+    sections: ReadonlyArray<PlannedSection>,
+    unit: InsightUnit,
+    task: string,
+    progress: ReportProgress,
+  ) {
+    const { appId, settings } = context;
+    const names = new Map(settings.people.map(({ key, name }) => [key, name]));
+    const parts = yield* planParts(database, appId, snapshotId, unit.sections).pipe(
+      Effect.mapError(archiveJobFailure),
+    );
+    const stored = yield* use(appId, (sqlite) =>
+      parts.length <= PARTS_MAX
+        ? []
+        : parts
+            .map((part) => ({ part, notes: sectionNotes(sqlite, unit, part.sections, names) }))
+            .toSorted((a, b) => b.notes.length - a.notes.length)
+            .slice(PARTS_MAX),
+    );
+    const skipped = new Set(stored.map(({ part }) => part));
+    const chosen = parts.filter((part) => !skipped.has(part));
+
+    const taskId = taskKey(task, settings);
+    const findings = yield* readParts({
+      appId,
+      settings,
+      snapshotId,
+      sections,
+      parts: chosen,
+      total: parts.length,
+      task,
+      notesChars: REPORT_NOTES_CHARS,
+      known: yield* use(appId, (sqlite) => readFindings(sqlite, taskId)),
+      save: Effect.fnUntraced(function* ({ findings: found, done, latest }) {
+        if (latest !== null) {
+          yield* use(appId, (sqlite) =>
+            storeFindings(sqlite, {
+              task: taskId,
+              snapshotId,
+              key: latest,
+              findings: found[latest]!,
+            }),
+          );
+        }
+        yield* progress.save({ done, total: chosen.length });
+      }),
     });
-    return { notes: [...notes, ...periods], before, analysed: results.length };
-  };
+    yield* transaction(appId, (sqlite) =>
+      keepFindings(sqlite, { task: taskId, snapshotId, keys: findings.map(({ key }) => key) }),
+    );
+
+    const all = [...findings, ...stored]
+      .toSorted((a, b) => a.part.number - b.part.number)
+      .flatMap(({ part, notes }): ReadonlyArray<Note> =>
+        notes.length === 0 ? [] : [{ text: partHeading(part, parts.length), ids: [] }, ...notes],
+      );
+    const notes = yield* condense(context, task, all, progress);
+    // The best passage of every part comes before the second best of any.
+    const wanted = findings
+      .flatMap(({ passages }) => passages.map((id, rank) => ({ id, rank })))
+      .toSorted((a, b) => a.rank - b.rank)
+      .map(({ id }) => id);
+    const passages = yield* use(appId, (sqlite) =>
+      passageLines(sqlite, snapshotId, wanted, PASSAGE_CHARS),
+    );
+    return { notes, passages, unread: stored.flatMap(({ part }) => part.sections) };
+  });
 
   /** False when there is nothing left to write for: the snapshot or the person is gone. */
-  const writeReport = Effect.fnUntraced(function* (context: ArchiveJobContext, snapshotId: string) {
+  const writeReport = Effect.fnUntraced(function* (
+    context: ArchiveJobContext,
+    snapshotId: string,
+    progress: ReportProgress,
+  ) {
     const { appId, job, settings } = context;
     const sections = yield* currentSections(database, appId, snapshotId).pipe(
       Effect.mapError(archiveJobFailure),
     );
-    const units = sections === null ? [] : unitsOf(snapshotId, sections, settings);
-    const unit = units.find(({ key }) => key === job.key);
-    if (unit === undefined) return false;
+    const unit =
+      sections === null
+        ? undefined
+        : unitsOf(snapshotId, sections, settings).find(({ key }) => key === job.key);
+    if (sections === null || unit === undefined) return false;
 
+    const { reportKind } = unit;
+    const personName = settings.people.find(({ key }) => key === unit.person)?.name ?? null;
+    const material = yield* study(
+      context,
+      snapshotId,
+      sections,
+      unit,
+      taskOf(unit, settings),
+      progress,
+    );
+    const notes = material.notes.map(({ text }) => text);
+    const passages = material.passages.lines;
     const input = yield* use(appId, (sqlite) => {
-      const rows = reportsByKey(sqlite, snapshotId);
-      const ready = readyParts(units, rows, analysedSections(sqlite, sections ?? []));
+      const ready = analysedSections(sqlite, sections);
+      const missingOf = (parts: ReadonlyArray<PlannedSection>) =>
+        parts.map(({ id }) => id).filter((id) => !ready.has(id));
       return {
-        ...gather(sqlite, unit, settings, rows),
-        missing: [
-          ...[...unit.sections, ...unit.before].map(({ id }) => id),
-          ...unit.periods,
-        ].filter((id) => !ready.has(id)),
+        before: readSectionResults(sqlite, unit.before, new Map()).flatMap(
+          ({ heading, summary }) => [heading, summary],
+        ),
+        unread: missingOf(material.unread),
+        missing: missingOf([...material.unread, ...unit.before]),
       };
     });
-    if (input.analysed === 0) {
-      return yield* new ArchiveJobFailure({
-        outcome: "failed",
-        reason:
-          "No part of the chat this report reads could be analysed. Retry the failed sections first, then the reports.",
-      });
-    }
-
-    const personName = settings.people.find(({ key }) => key === unit.person)?.name ?? null;
-    const own = new Set(unit.sections.map(({ id }) => id));
-    const missing = input.missing.filter((id) => own.has(id)).length;
+    const missing = input.unread.length;
     let answer: ReportAnswer;
-    let notes: ReadonlyArray<Note>;
     let title: string;
-    if (unit.reportKind === "period") {
-      notes = yield* condense(context, `A summary of ${unit.ref} of this chat.`, input.notes);
+    if (reportKind === "period") {
       answer = yield* model.json({
         appId,
         settings,
         prompt: periodPrompt(settings, {
           period: unit.ref,
-          notes: notes.map(({ text }) => text),
-          before: input.before.map(({ text }) => text),
+          notes,
+          passages,
+          before: input.before,
           missing,
         }),
         schema: ReportAnswer,
       });
       title = [periodTitle(unit.ref), answer.title.trim()].filter((part) => part !== "").join(": ");
     } else {
-      const { reportKind } = unit;
-      notes = yield* condense(context, reportPurpose(reportKind, personName), input.notes);
       const statistics = yield* readStatistics(database, appId, snapshotId).pipe(
         Effect.mapError(archiveJobFailure),
       );
@@ -612,7 +695,8 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
         prompt: reportPrompt(settings, {
           kind: reportKind,
           personName,
-          notes: notes.map(({ text }) => text),
+          notes,
+          passages,
           statistics: statisticsLines(statistics),
           missing,
         }),
@@ -624,7 +708,7 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
           : answer.title.trim() || wordsFor(settings.language).titles[reportKind];
     }
 
-    const shown = new Set(notes.flatMap(({ ids }) => ids));
+    const shown = new Set([...material.notes.flatMap(({ ids }) => ids), ...material.passages.ids]);
     const { body, ...detail } = composeReport(answer, shown, settings.language);
     const updatedAt = yield* nowIso;
     return yield* transaction(appId, (sqlite) =>
@@ -643,7 +727,18 @@ export const makeInsightJobHandlers = Effect.gen(function* () {
   const report: ArchiveJobHandler = Effect.fn("ArchiveInsights.report")(function* (context) {
     const { snapshotId } = context.job;
     if (snapshotId === null) return;
-    while (yield* writeReport(context, snapshotId)) {
+    const progress: ReportProgress = {
+      current: Option.getOrElse(decodeReportCheckpoint(context.job.checkpoint), () => ({
+        total: 0,
+        done: 0,
+        condensed: {},
+      })),
+      save: (change) => {
+        progress.current = { ...progress.current, ...change };
+        return context.saveCheckpoint(progress.current);
+      },
+    };
+    while (yield* writeReport(context, snapshotId, progress)) {
       if (!(yield* enqueueOutdated(context, snapshotId))) return;
     }
   });
@@ -831,16 +926,25 @@ const make = Effect.gen(function* () {
         const rows = reportsByKey(sqlite, snapshotId);
         return {
           rows,
-          ready: readyParts(units, rows, analysedSections(sqlite, sections)),
+          ready: analysedSections(sqlite, sections),
           states: new Map(
             prepared(
               sqlite,
-              "SELECT key, state, updated_at FROM jobs WHERE snapshot_id = ? AND kind IN ('period', 'report')",
+              `SELECT key, state, updated_at, json_extract(checkpoint, '$.total') AS total,
+                 json_extract(checkpoint, '$.done') AS done
+               FROM jobs WHERE snapshot_id = ? AND kind IN ('period', 'report')`,
             )
               .all(snapshotId)
               .map((row) => [
                 row.key as string,
-                { state: row.state as ArchiveJobState, updatedAt: row.updated_at as string },
+                {
+                  state: row.state as ArchiveJobState,
+                  updatedAt: row.updated_at as string,
+                  reading:
+                    row.total === null
+                      ? null
+                      : { done: row.done as number, total: row.total as number },
+                },
               ]),
           ),
         };
@@ -881,11 +985,50 @@ const make = Effect.gen(function* () {
           from: row?.fromAt ?? unit.sections[0]!.fromAt,
           to: row?.toAt ?? unit.sections.at(-1)!.toAt,
           outdated: row !== undefined && isOutdated(unit, row, stored.ready),
+          reading: job?.reading ?? null,
           updatedAt: row?.updatedAt ?? job?.updatedAt ?? "",
         };
       });
     },
   );
+
+  const rewriteReports: ArchiveInsights["Service"]["rewriteReports"] = Effect.fn(
+    "ArchiveInsights.rewriteReports",
+  )(function* (appId, { snapshotId: wanted, reportId }) {
+    if (!(yield* database.exists(appId))) return yield* nothingImported();
+    const { snapshotId, settings } = yield* database.use(appId, (sqlite) => ({
+      snapshotId: resolveSnapshot(sqlite, wanted)?.id,
+      settings: readSettings(sqlite),
+    }));
+    if (snapshotId === undefined || settings === null) return yield* nothingImported();
+    const sections = yield* currentSections(database, appId, snapshotId);
+    const units = unitsOf(snapshotId, sections ?? [], settings).filter(
+      ({ key }) => reportId === undefined || key === reportId,
+    );
+    if (units.length === 0) {
+      return yield* new AgentArchiveError({
+        code: "not-found",
+        reason: "There is no such report yet. Wait until the analysis gets to the reports.",
+      });
+    }
+    const open = yield* database.use(
+      appId,
+      (sqlite) =>
+        new Set(
+          prepared(sqlite, "SELECT key FROM jobs WHERE state IN ('queued', 'running')")
+            .all()
+            .map((row) => row.key as string),
+        ),
+    );
+    const closed = units.filter(({ key }) => !open.has(key));
+    yield* database.transaction(appId, (sqlite) => {
+      for (const unit of closed) dropFindings(sqlite, taskKey(taskOf(unit, settings), settings));
+    });
+    yield* jobs.enqueue(
+      appId,
+      closed.map((unit) => ({ ...unitJob(snapshotId, unit, settings), force: true })),
+    );
+  });
 
   const chats: ArchiveInsights["Service"]["chats"] = Effect.fn("ArchiveInsights.chats")(
     function* (appId) {
@@ -1042,6 +1185,7 @@ const make = Effect.gen(function* () {
   return ArchiveInsights.of({
     overview,
     reports,
+    rewriteReports,
     chats,
     chat,
     ask,

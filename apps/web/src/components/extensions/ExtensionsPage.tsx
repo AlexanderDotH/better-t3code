@@ -21,6 +21,7 @@ import {
   GitBranchIcon,
   CheckIcon,
   DownloadIcon,
+  FolderIcon,
   GlobeIcon,
   MessageSquareIcon,
   PlusIcon,
@@ -63,6 +64,7 @@ import { SidebarInset } from "../ui/sidebar";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { ChatExtensionsHost } from "./ChatExtensions";
+import { ExtensionProjects } from "./ExtensionProjects";
 import { GitSources } from "./GitSources";
 import { ExtensionFiltersBar } from "./ExtensionFiltersBar";
 import {
@@ -84,7 +86,7 @@ export function ExtensionsPage() {
   const [picked, setPicked] = useState<string | undefined>();
   const target = picked ?? search.environment ?? primary ?? environments[0]?.environmentId;
   const environment = environments.find((item) => item.environmentId === target);
-  const { supported, allowed, disabled, gitEnabled } = useExtensionsAccess(
+  const { supported, allowed, disabled, gitEnabled, projectScoped } = useExtensionsAccess(
     environment?.environmentId ?? null,
   );
   const viewing = !!(search.thread && search.view && search.environment === target);
@@ -167,6 +169,7 @@ export function ExtensionsPage() {
                 {environment && supported && allowed ? (
                   <Gallery
                     gitEnabled={gitEnabled}
+                    projectScoped={projectScoped}
                     local={local}
                     key={environment.environmentId}
                     environmentId={environment.environmentId}
@@ -206,11 +209,13 @@ export function ExtensionsPage() {
 
 function Gallery({
   gitEnabled,
+  projectScoped,
   environmentId,
   label,
   local,
 }: {
   gitEnabled: boolean;
+  projectScoped: boolean;
   environmentId: EnvironmentId;
   label: string;
   local: ReturnType<typeof useArchiveImport>;
@@ -292,7 +297,9 @@ function Gallery({
           ? gt`Local archive`
           : input.source;
       const confirmed = await requestConfirmDialog(
-        gt`Switch ${{ name: previous.name }} from ${{ from: oldLabel }} to ${{ to: newLabel ?? "" }}? This resets settings and disables the extension in every chat.`,
+        projectScoped
+          ? gt`Switch ${{ name: previous.name }} from ${{ from: oldLabel }} to ${{ to: newLabel ?? "" }}? This resets settings and disables the extension everywhere.`
+          : gt`Switch ${{ name: previous.name }} from ${{ from: oldLabel }} to ${{ to: newLabel ?? "" }}? This resets settings and disables the extension in every chat.`,
         { variant: "destructive" },
       );
       if (!confirmed) {
@@ -312,7 +319,9 @@ function Gallery({
       toastManager.add({
         type: "success",
         title: gt`Installed on ${{ environment: label }}`,
-        description: gt`Enable the extension in a chat to start using it.`,
+        description: projectScoped
+          ? gt`Enable the extension in a project to start using it.`
+          : gt`Enable the extension in a chat to start using it.`,
       });
       setFilters({});
       setTab("installed");
@@ -600,6 +609,7 @@ function Gallery({
           install={change}
           local={local}
           label={label}
+          projectScoped={projectScoped}
           installed={list.data?.packages}
         />
       )}
@@ -611,6 +621,7 @@ function Gallery({
           previous={installed.find((item) => item.name === selected.name)}
           environmentId={environmentId}
           label={label}
+          projectScoped={projectScoped}
           installed={current}
           latest={latest(selected)}
           status={statusOf(selected)}
@@ -675,6 +686,11 @@ function PackageCard({
         <span className="ms-auto flex items-center gap-1">
           {status?.error ? (
             <Badge variant="error">{gt`Error`}</Badge>
+          ) : status?.projects?.length ? (
+            <>
+              <FolderIcon className="size-3.5" />
+              {status.projects.length}
+            </>
           ) : status?.threads.length ? (
             <>
               <MessageSquareIcon className="size-3.5" />
@@ -689,6 +705,7 @@ function PackageCard({
 }
 
 type Modify = {
+  projectScoped: boolean;
   close: () => void;
   busy: boolean;
   change: (input: ExtensionsCommand) => Promise<void>;
@@ -699,10 +716,9 @@ function ImportDialog({
   install,
   local,
   label,
+  projectScoped,
   installed,
-}: {
-  close: () => void;
-  busy: boolean;
+}: Pick<Modify, "close" | "busy" | "projectScoped"> & {
   install: Modify["change"];
   local: ReturnType<typeof useArchiveImport>;
   label: string;
@@ -753,10 +769,23 @@ function ImportDialog({
                     <p
                       role="alert"
                       className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-sm text-warning-foreground"
-                    >{gt`This replaces version ${{ version: previous.version }} and disables the extension in all chats.`}</p>
+                    >
+                      {projectScoped
+                        ? gt`This replaces version ${{ version: previous.version }} and disables the extension everywhere.`
+                        : gt`This replaces version ${{ version: previous.version }} and disables the extension in all chats.`}
+                    </p>
                   )}
-                  <ExtensionInfo pkg={review.pkg} environment={label} trust />
-                  <p className="text-xs text-muted-foreground">{gt`The package stays inactive until you enable it in a chat.`}</p>
+                  <ExtensionInfo
+                    pkg={review.pkg}
+                    environment={label}
+                    trust
+                    projectScoped={projectScoped}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {projectScoped
+                      ? gt`The package stays inactive until you enable it in a project.`
+                      : gt`The package stays inactive until you enable it in a chat.`}
+                  </p>
                 </>
               ) : (
                 <span role="status" className="text-sm text-muted-foreground">{gt`Loading…`}</span>
@@ -838,6 +867,7 @@ function PackageDialog({
   status,
   environmentId,
   label,
+  projectScoped,
   close,
   busy,
   change,
@@ -971,7 +1001,16 @@ function PackageDialog({
               {status?.error && (
                 <p className="text-sm wrap-anywhere text-destructive-foreground">{status.error}</p>
               )}
-              {installed && (
+              {installed && projectScoped && (
+                <ExtensionProjects
+                  environmentId={environmentId}
+                  environment={label}
+                  pkg={installed}
+                  status={status}
+                  disabled={busy}
+                />
+              )}
+              {installed && (!projectScoped || !!status?.threads.length) && (
                 <div>
                   <h3 className="mb-1 text-sm font-medium">{gt`Active chats`}</h3>
                   {status?.threads.length ? (
@@ -1011,12 +1050,14 @@ function PackageDialog({
                   {gt`Uninstall`}
                 </Button>
               )}
-              {!!status?.threads.length && (
+              {!!(status?.projects?.length || status?.threads.length) && (
                 <Button
                   variant="outline"
                   disabled={busy}
                   onClick={() => void change({ op: "deactivate", name: pkg.name })}
-                >{gt`Disable in all chats`}</Button>
+                >
+                  {status.projects?.length ? gt`Disable everywhere` : gt`Disable in all chats`}
+                </Button>
               )}
               {canInstall && (
                 <Button

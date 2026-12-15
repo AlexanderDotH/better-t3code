@@ -16,6 +16,7 @@ import {
   OpenAiCompatibleCredentialStoreError,
   type OpenAiCompatibleCredentialStore,
 } from "./OpenAiCompatibleCredentialStore.ts";
+import { OPENAI_COMPATIBLE_PROFILES } from "./OpenAiCompatibleProfile.ts";
 import {
   OpenAiCompatibleAuthenticationError,
   OpenAiCompatibleHttpError,
@@ -24,12 +25,18 @@ import {
 const INSTANCE_ID = ProviderInstanceId.make("endpoint_personal");
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-function makeStore(initial?: string) {
+function makeStore(initial?: string, environmentKey?: string) {
   let key = initial;
   const store: OpenAiCompatibleCredentialStore = {
     instanceId: INSTANCE_ID,
     baseUrl: "http://localhost:1234/v1",
     readStored: Effect.sync(() => Option.map(Option.fromNullishOr(key), Redacted.make)),
+    resolve: Effect.sync(() =>
+      Option.map(Option.fromNullishOr(key ?? environmentKey), (value) => ({
+        apiKey: Redacted.make(value),
+        source: key === undefined ? "environment" : "stored",
+      })),
+    ),
     setStored: (value) =>
       Effect.sync(() => {
         key = value;
@@ -192,6 +199,90 @@ describe("OpenAiCompatibleAuthentication", () => {
         status: "unknown",
         type: "api-key-optional",
         label: "No API key",
+        capabilities: { canDisconnect: false },
+      });
+    }),
+  );
+
+  it.effect("requires a Fireworks key and surfaces plan errors without saving the key", () =>
+    Effect.gen(function* () {
+      const profile = OPENAI_COMPATIBLE_PROFILES.fireworks;
+      const memory = makeStore();
+      const paymentRequired = makeAuthentication(memory.store, {
+        profile,
+        validateCredential: () =>
+          Effect.fail(
+            new OpenAiCompatibleHttpError({
+              operation: "models",
+              category: "payment-required",
+              status: 402,
+              message: "Fireworks needs credits or an active plan for this API key.",
+            }),
+          ),
+      });
+      expect(
+        yield* Effect.flip(
+          paymentRequired.setCredential!({ instanceId: INSTANCE_ID, credential: "fw_test_key" }),
+        ),
+      ).toMatchObject({
+        code: "unknown",
+        reason: "Fireworks needs credits or an active plan for this API key.",
+        retryable: false,
+      });
+      expect(memory.getKey()).toBeUndefined();
+
+      const forbiddenCatalog = makeAuthentication(memory.store, {
+        profile,
+        validateCredential: () =>
+          Effect.fail(
+            new OpenAiCompatibleHttpError({
+              operation: "models",
+              category: "catalog-not-found",
+              status: 403,
+              message: "Forbidden",
+            }),
+          ),
+      });
+      const saved = yield* forbiddenCatalog.setCredential!({
+        instanceId: INSTANCE_ID,
+        credential: "fw_test_key",
+      });
+      expect(memory.getKey()).toBe("fw_test_key");
+      expect(saved.auth).toEqual({
+        status: "authenticated",
+        type: "api-key",
+        label: "API key saved",
+        capabilities: {
+          flows: [],
+          canDisconnect: true,
+          credential: { kind: "api-key", label: "API key", placeholder: "fw_…" },
+        },
+      });
+    }),
+  );
+
+  it.effect("falls back to the environment key after removing a stored Fireworks key", () =>
+    Effect.gen(function* () {
+      const profile = OPENAI_COMPATIBLE_PROFILES.fireworks;
+      const withEnvironment = makeStore("fw_stored_key", "fw_environment_key");
+      const environment = yield* makeAuthentication(withEnvironment.store, {
+        profile,
+      }).disconnect!({ instanceId: INSTANCE_ID });
+      expect(withEnvironment.getKey()).toBeUndefined();
+      expect(environment.auth).toMatchObject({
+        status: "authenticated",
+        type: "api-key",
+        label: "FIREWORKS_API_KEY",
+        capabilities: { canDisconnect: false },
+      });
+
+      const storedOnly = makeStore("fw_stored_key");
+      const signedOut = yield* makeAuthentication(storedOnly.store, {
+        profile,
+      }).disconnect!({ instanceId: INSTANCE_ID });
+      expect(signedOut.auth).toMatchObject({
+        status: "unauthenticated",
+        type: "api-key",
         capabilities: { canDisconnect: false },
       });
     }),

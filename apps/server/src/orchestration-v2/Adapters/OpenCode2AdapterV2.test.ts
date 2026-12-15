@@ -4114,24 +4114,26 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         event("session.execution.succeeded", { sessionID: SESSION }),
       ]);
       const turn = yield* runtime.events.pipe(
-        Stream.filter(
-          (event) =>
-            event.type === "provider_turn.updated" && event.providerTurn.completedAt !== null,
-        ),
-        Stream.runHead,
+        Stream.filter((event) => event.type === "provider_turn.updated"),
+        Stream.takeUntil((event) => event.providerTurn.completedAt !== null),
+        Stream.runCollect,
         Effect.forkScoped,
       );
       yield* runtime.startTurn(turnInput(thread));
-      const settled = Option.getOrUndefined(yield* Fiber.join(turn));
-      assert.deepInclude(
-        settled?.type === "provider_turn.updated" ? settled.providerTurn.turnTokenUsage : undefined,
-        {
-          inputTokens: 1200 + 300 + 2500,
-          cachedInputTokens: 300,
-          cacheCreationTokens: 2500,
-          outputTokens: 40,
-        },
-      );
+      const updates = yield* Fiber.join(turn);
+      const usage = {
+        inputTokens: 1200 + 300 + 2500,
+        cachedInputTokens: 300,
+        cacheCreationTokens: 2500,
+        outputTokens: 40,
+      };
+      assert.deepInclude(updates.at(-1)?.providerTurn.turnTokenUsage, usage);
+      // The step end already carries the running total, before the turn settles.
+      const live = updates.filter((update) => update.providerTurn.completedAt === null);
+      assert.deepInclude(live.at(-1)?.providerTurn.turnTokenUsage, {
+        ...usage,
+        usageStatus: "partial",
+      });
     }),
   );
 

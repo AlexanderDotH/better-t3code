@@ -1,12 +1,12 @@
 import { makeContextSummarizer } from "./ContextSummaryGeneration.ts";
 import {
-  type LmStudioSettings,
   type ModelSelection,
   type OpenAiCompatibleSettings,
   TextGenerationError,
 } from "@t3tools/contracts";
 import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -15,6 +15,7 @@ import {
   resolveOpenAiCompatibleModel,
   type OpenAiCompatibleAdapterOptions,
 } from "../provider/openaiCompatible/OpenAiCompatibleAdapter.ts";
+import { OPENAI_COMPATIBLE_PROFILES } from "../provider/openaiCompatible/OpenAiCompatibleProfile.ts";
 import { completeOpenAiCompatibleText } from "../provider/openaiCompatible/OpenAiCompatibleTransport.ts";
 import { makePromptedDecisionProviderFromStructuredOutput } from "../decisionGeneration/PromptedDecisionGeneration.ts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
@@ -30,6 +31,7 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
+  plainAgentAppRunner,
   threadSearchOperations,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -45,18 +47,17 @@ const TEXT_GENERATION_TIMEOUT_MS = 180_000;
 type TextGenerationOperation = keyof TextGeneration.TextGeneration["Service"];
 
 export function makeOpenAiCompatibleTextGeneration(
-  settings: OpenAiCompatibleSettings | LmStudioSettings,
+  settings: OpenAiCompatibleSettings,
   options: Pick<OpenAiCompatibleAdapterOptions, "driverKind" | "instanceId" | "transport">,
 ): TextGeneration.TextGeneration["Service"] {
-  const name = options.driverKind === "lmstudio" ? "LM Studio" : "OpenAI Compatible";
-  const runJson = Effect.fn("OpenAiCompatibleTextGeneration.runJson")(function* <
-    S extends Schema.Top,
-  >(input: {
+  const name = OPENAI_COMPATIBLE_PROFILES[options.driverKind].displayName;
+  const completeText = Effect.fn("OpenAiCompatibleTextGeneration.completeText")(function* (input: {
     readonly operation: TextGenerationOperation;
+    readonly instructions: string;
     readonly prompt: string;
-    readonly outputSchema: S;
     readonly modelSelection: ModelSelection;
-  }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+    readonly timeout?: `${number} ${Duration.Unit}` | undefined;
+  }) {
     const resolution = resolveOpenAiCompatibleModel(
       settings,
       input.modelSelection.instanceId === options.instanceId
@@ -69,11 +70,9 @@ export function makeOpenAiCompatibleTextGeneration(
         detail: resolution.issue,
       });
     }
-    // Generic endpoints do not reliably advertise structured-output support; validate JSON locally.
     const completion = yield* completeOpenAiCompatibleText(options.transport, {
       model: resolution.model,
-      instructions:
-        "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+      instructions: input.instructions,
       history: [{ type: "user", content: input.prompt }],
       tools: [],
     }).pipe(
@@ -84,7 +83,7 @@ export function makeOpenAiCompatibleTextGeneration(
             detail: `${name} text generation request failed: ${cause.message}`,
           }),
       ),
-      Effect.timeoutOption(TEXT_GENERATION_TIMEOUT_MS),
+      Effect.timeoutOption(input.timeout ?? TEXT_GENERATION_TIMEOUT_MS),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -98,7 +97,24 @@ export function makeOpenAiCompatibleTextGeneration(
         }),
       ),
     );
-    if (!completion.text.trim()) {
+    return completion.text;
+  });
+
+  const runJson = Effect.fn("OpenAiCompatibleTextGeneration.runJson")(function* <
+    S extends Schema.Top,
+  >(input: {
+    readonly operation: TextGenerationOperation;
+    readonly prompt: string;
+    readonly outputSchema: S;
+    readonly modelSelection: ModelSelection;
+  }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
+    // Generic endpoints do not reliably advertise structured-output support; validate JSON locally.
+    const text = yield* completeText({
+      ...input,
+      instructions:
+        "Return exactly one JSON object matching the requested shape. Do not use markdown fences or explanatory text.",
+    });
+    if (!text.trim()) {
       return yield* new TextGenerationError({
         operation: input.operation,
         detail: `${name} returned no completed structured output.`,
@@ -106,7 +122,7 @@ export function makeOpenAiCompatibleTextGeneration(
     }
     // oxlint-disable-next-line t3code/no-inline-schema-compile -- Each operation supplies a distinct output schema.
     return yield* Schema.decodeEffect(Schema.fromJsonString(input.outputSchema))(
-      extractJsonObject(completion.text),
+      extractJsonObject(text),
     ).pipe(
       Effect.mapError(
         () =>
@@ -120,6 +136,16 @@ export function makeOpenAiCompatibleTextGeneration(
 
   return {
     ...threadSearchOperations("OpenAiCompatibleTextGeneration", runJson),
+    // One chat completion; completeOpenAiCompatibleText sends no tools and refuses tool calls.
+    runAgentApp: plainAgentAppRunner((request) =>
+      completeText({
+        operation: "runAgentApp",
+        instructions: "Answer exactly in the format the request asks for.",
+        prompt: request.prompt,
+        modelSelection: request.modelSelection,
+        timeout: request.responseTimeout,
+      }),
+    ),
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenAiCompatibleTextGeneration.generateTranscriptionPostProcessing",
     )((input) =>

@@ -22,6 +22,7 @@ import { makeArchiveExports } from "./ArchiveExports.ts";
 import { makeArchiveImports } from "./ArchiveImports.ts";
 import { type ArchiveJobRequest, ArchiveJobs } from "./ArchiveJobs.ts";
 import { ArchiveModel } from "./ArchiveModel.ts";
+import { storeFindings } from "./archiveReading.ts";
 import { chatZip } from "./testUtils/chatZip.ts";
 
 const APP = "chat-app";
@@ -132,7 +133,7 @@ const serve = (
         expect(left).toBeNull();
         return { preview, snapshot: snapshots[0]!, jobs: enqueued.map((job) => job.key) };
       });
-    const count = (table: "messages" | "media" | "snapshots" | "search" | "issues") =>
+    const count = (table: "messages" | "media" | "snapshots" | "search" | "issues" | "readings") =>
       real.use(APP, (sqlite) => sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n);
     const exported = (options: { readonly chats: boolean }) =>
       Effect.gen(function* () {
@@ -274,6 +275,12 @@ it.effect(
           )
           .run(planId),
       );
+      yield* server.database.use(APP, (sqlite) => {
+        const findings = { notes: [{ text: "They plan.", ids: [6] }], passages: [] };
+        const { snapshotId } = long;
+        storeFindings(sqlite, { task: "topics", snapshotId, key: "part", findings });
+      });
+      expect(yield* server.count("readings")).toBe(1);
       server.enqueued.length = 0;
       yield* server.imports.deleteSnapshot(APP, long.snapshotId);
       expect(server.enqueued.map((job) => job.key)).toEqual(["forget:t1"]);
@@ -282,7 +289,8 @@ it.effect(
         yield* server.count("messages"),
         yield* server.count("media"),
         yield* server.count("search"),
-      ]).toEqual([5, 1, 4]);
+        yield* server.count("readings"),
+      ]).toEqual([5, 1, 4, 0]);
 
       yield* server.store("c.zip", android(CHAT));
       const ids = yield* server.database.use(APP, (sqlite) =>

@@ -1,4 +1,9 @@
-import { LmStudioSettings, OpenAiCompatibleSettings, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  FireworksSettings,
+  LmStudioSettings,
+  OpenAiCompatibleSettings,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 import {
   makeAlreadyLocalProviderHistorySync,
   makeInstanceHistorySyncSource,
@@ -6,6 +11,7 @@ import {
 } from "@t3tools/provider-core/server/ProviderHistorySync";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -33,6 +39,10 @@ import { makeOpenAiCompatibleAdapter } from "../openaiCompatible/OpenAiCompatibl
 import { makeOpenAiCompatibleAuthentication } from "../openaiCompatible/OpenAiCompatibleAuthentication.ts";
 import { makeOpenAiCompatibleCredentialStore } from "../openaiCompatible/OpenAiCompatibleCredentialStore.ts";
 import {
+  OPENAI_COMPATIBLE_PROFILES,
+  type OpenAiCompatibleProfile,
+} from "../openaiCompatible/OpenAiCompatibleProfile.ts";
+import {
   checkOpenAiCompatibleProviderStatus,
   makePendingOpenAiCompatibleProvider,
 } from "../openaiCompatible/OpenAiCompatibleProvider.ts";
@@ -44,12 +54,15 @@ import type { OpenAiDriverEnv } from "./OpenAiDriver.ts";
 
 export type OpenAiCompatibleDriverEnv = OpenAiDriverEnv;
 
-function makeOpenAiCompatibleDriver(input: {
-  readonly driverKind: "openaiCompatible" | "lmstudio";
-  readonly displayName: string;
-  readonly configSchema: Schema.Codec<OpenAiCompatibleSettings, unknown>;
-}): ProviderDriver<OpenAiCompatibleSettings, OpenAiCompatibleDriverEnv> {
-  const driverKind = ProviderDriverKind.make(input.driverKind);
+type EndpointConfig = FireworksSettings &
+  Partial<Pick<OpenAiCompatibleSettings, "baseUrl" | "protocol">>;
+
+function makeOpenAiCompatibleDriver<Config extends EndpointConfig>(input: {
+  readonly profile: OpenAiCompatibleProfile;
+  readonly configSchema: Schema.Codec<Config, unknown>;
+}): ProviderDriver<Config, OpenAiCompatibleDriverEnv> {
+  const { profile } = input;
+  const driverKind = ProviderDriverKind.make(profile.driverKind);
   const decodeSettings = Schema.decodeSync(input.configSchema);
   const maintenance = makeManualOnlyProviderMaintenanceCapabilities({
     provider: driverKind,
@@ -58,7 +71,7 @@ function makeOpenAiCompatibleDriver(input: {
 
   return {
     driverKind,
-    metadata: { displayName: input.displayName, supportsMultipleInstances: true },
+    metadata: { displayName: profile.displayName, supportsMultipleInstances: true },
     configSchema: input.configSchema,
     defaultConfig: () => decodeSettings({}),
     create: Effect.fn("OpenAiCompatibleDriver.create")(
@@ -69,15 +82,28 @@ function makeOpenAiCompatibleDriver(input: {
         const toolEnvironment = nativeHarnessCommandEnvironment(
           yield* mergeProviderInstanceEnvironment(environment, yield* HostProcess.Environment),
         );
-        const effectiveConfig = { ...config, enabled };
+        const endpointConfig: OpenAiCompatibleSettings = profile.fixedBaseUrl
+          ? { ...config, baseUrl: profile.fixedBaseUrl, protocol: "chat-completions" }
+          : {
+              ...config,
+              baseUrl: config.baseUrl ?? "",
+              protocol: config.protocol ?? "chat-completions",
+            };
+        const effectiveConfig = { ...endpointConfig, enabled };
         const credentialStore = yield* makeOpenAiCompatibleCredentialStore({
           instanceId,
-          baseUrl: config.baseUrl,
+          baseUrl: endpointConfig.baseUrl,
+          environment,
+          ...(profile.apiKeyEnvironmentVariable === undefined
+            ? {}
+            : { apiKeyEnvironmentVariable: profile.apiKeyEnvironmentVariable }),
         });
         const transport = yield* makeOpenAiCompatibleTransport({
           baseUrl: credentialStore.baseUrl,
-          protocol: config.protocol,
-          resolveApiKey: credentialStore.readStored.pipe(
+          protocol: endpointConfig.protocol,
+          profile,
+          resolveApiKey: credentialStore.resolve.pipe(
+            Effect.map(Option.map((credential) => credential.apiKey)),
             Effect.mapError(
               () =>
                 new OpenAiCompatibleAuthenticationError({
@@ -97,7 +123,7 @@ function makeOpenAiCompatibleDriver(input: {
           releaseThread: mcpTools.releaseThread,
         });
         const adapter = yield* makeOpenAiCompatibleAdapter(effectiveConfig, {
-          driverKind: input.driverKind,
+          driverKind: profile.driverKind,
           instanceId,
           environment: toolEnvironment,
           transport,
@@ -128,12 +154,13 @@ function makeOpenAiCompatibleDriver(input: {
           streamSettings: Stream.empty,
           haveSettingsChanged: () => false,
           initialSnapshot: (settings) =>
-            makePendingOpenAiCompatibleProvider(settings, input.displayName).pipe(
+            makePendingOpenAiCompatibleProvider(settings, profile.displayName, profile).pipe(
               Effect.map(stampIdentity),
             ),
           checkProvider: checkOpenAiCompatibleProviderStatus(effectiveConfig, {
-            displayName: input.displayName,
-            resolveCredential: credentialStore.readStored,
+            displayName: profile.displayName,
+            profile,
+            resolveCredential: credentialStore.resolve,
             listModels: transport.listModels,
           }).pipe(Effect.map(stampIdentity)),
         });
@@ -141,9 +168,11 @@ function makeOpenAiCompatibleDriver(input: {
           scope: yield* Scope.Scope,
           instanceId,
           credentialStore,
+          profile,
           validateCredential: (apiKey) =>
             makeOpenAiCompatibleTransport({
               baseUrl: credentialStore.baseUrl,
+              profile,
               resolveApiKey: Effect.succeedSome(apiKey),
             }).pipe(
               Effect.flatMap((candidate) => candidate.listModels),
@@ -168,13 +197,13 @@ function makeOpenAiCompatibleDriver(input: {
               driverKind: driverKind,
               instanceId,
               continuationKey: continuationIdentity.continuationKey,
-              displayName: displayName ?? input.displayName,
+              displayName: displayName ?? profile.displayName,
               capabilities: NO_PROVIDER_HISTORY_SYNC_CAPABILITIES,
             }),
             reason: "Conversation history is already stored by T3 Code.",
           }),
           textGeneration: makeOpenAiCompatibleTextGeneration(effectiveConfig, {
-            driverKind: input.driverKind,
+            driverKind: profile.driverKind,
             instanceId,
             transport,
           }),
@@ -188,7 +217,7 @@ function makeOpenAiCompatibleDriver(input: {
               new ProviderDriverError({
                 driver: driverKind,
                 instanceId,
-                detail: `Failed to build ${input.displayName} provider instance.`,
+                detail: `Failed to build ${profile.displayName} provider instance.`,
                 cause,
               }),
           ),
@@ -198,13 +227,16 @@ function makeOpenAiCompatibleDriver(input: {
 }
 
 export const OpenAiCompatibleDriver = makeOpenAiCompatibleDriver({
-  driverKind: "openaiCompatible",
-  displayName: "OpenAI Compatible",
+  profile: OPENAI_COMPATIBLE_PROFILES.openaiCompatible,
   configSchema: OpenAiCompatibleSettings,
 });
 
 export const LmStudioDriver = makeOpenAiCompatibleDriver({
-  driverKind: "lmstudio",
-  displayName: "LM Studio",
+  profile: OPENAI_COMPATIBLE_PROFILES.lmstudio,
   configSchema: LmStudioSettings,
+});
+
+export const FireworksDriver = makeOpenAiCompatibleDriver({
+  profile: OPENAI_COMPATIBLE_PROFILES.fireworks,
+  configSchema: FireworksSettings,
 });

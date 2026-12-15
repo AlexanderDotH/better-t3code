@@ -23,10 +23,16 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import * as WorkspaceContext from "../../workspace/WorkspaceContext.ts";
 import * as WorkspaceFileSystem from "../../workspace/WorkspaceFileSystem.ts";
 
-import { LmStudioDriver, OpenAiCompatibleDriver } from "./OpenAiCompatibleDriver.ts";
+import { FIREWORKS_SERVERLESS_MODELS_URL } from "../openaiCompatible/OpenAiCompatibleProfile.ts";
+import {
+  FireworksDriver,
+  LmStudioDriver,
+  OpenAiCompatibleDriver,
+} from "./OpenAiCompatibleDriver.ts";
 
 const decodeCompatibleSettings = Schema.decodeSync(OpenAiCompatibleDriver.configSchema);
 const decodeStudioSettings = Schema.decodeSync(LmStudioDriver.configSchema);
+const decodeFireworksSettings = Schema.decodeSync(FireworksDriver.configSchema);
 
 const testLayer = Layer.mergeAll(
   IdAllocator.layer,
@@ -72,7 +78,60 @@ describe("OpenAI-compatible endpoint drivers", () => {
         defaultModel: "Example/Model:Q4_K_M",
       });
     }
+    expect(FireworksDriver.driverKind).toBe("fireworks");
+    expect(FireworksDriver.metadata).toEqual({
+      displayName: "Fireworks",
+      supportsMultipleInstances: true,
+    });
+    const fireworksDefaults = { enabled: false, defaultModel: "auto", customModels: [] };
+    expect(FireworksDriver.defaultConfig()).toEqual(fireworksDefaults);
+    expect(decodeFireworksSettings({})).toEqual(fireworksDefaults);
   });
+
+  it.effect("checks the Fireworks plan catalog with the instance environment key", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const requests: Array<{ url: string; authorization: string | undefined }> = [];
+        const client = HttpClient.make((request) => {
+          requests.push({ url: request.url, authorization: request.headers.authorization });
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              Response.json({
+                object: "list",
+                data: [
+                  {
+                    id: "firerouter/auto",
+                    kind: "router",
+                    usage_identifier: "auto",
+                    display_name: "FireRouter Auto",
+                  },
+                ],
+              }),
+            ),
+          );
+        });
+        const instance = yield* FireworksDriver.create({
+          instanceId: ProviderInstanceId.make("fireworks"),
+          displayName: undefined,
+          enabled: true,
+          environment: [{ name: "FIREWORKS_API_KEY", value: "fw_test_key", sensitive: true }],
+          config: FireworksDriver.defaultConfig(),
+        }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+        expect(yield* instance.snapshot.refresh).toMatchObject({
+          driver: "fireworks",
+          status: "ready",
+          auth: { status: "authenticated", capabilities: { canDisconnect: false } },
+        });
+        expect(new Set(requests.map(({ url }) => url))).toEqual(
+          new Set([FIREWORKS_SERVERLESS_MODELS_URL]),
+        );
+        expect(new Set(requests.map(({ authorization }) => authorization))).toEqual(
+          new Set(["Bearer fw_test_key"]),
+        );
+      }),
+    ).pipe(Effect.provide(testLayer)),
+  );
 
   it.effect("periodically checks only enabled, saved endpoints", () =>
     Effect.scoped(

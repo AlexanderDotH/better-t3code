@@ -23,6 +23,7 @@ import {
   canResumeThread,
   deriveLatestThreadRun,
   deriveReportedModelSelection,
+  deriveRoutedModel,
   deriveResumableRunId,
   deriveThreadActivityRun,
   deriveThreadRuntime,
@@ -477,6 +478,34 @@ describe("provider-reported model selection", () => {
         ],
       }),
     ).toBeNull();
+  });
+
+  it("names the model a router answered with only for a provider's router models", () => {
+    const turn = (ordinal: number, model?: string) => ({
+      id: ProviderTurnId.make(`turn-${ordinal}`),
+      providerThreadId: providerThread.id,
+      nodeId: NodeId.make(`node-${ordinal}`),
+      runAttemptId: null,
+      nativeTurnRef: null,
+      ordinal,
+      status: "completed" as const,
+      startedAt: now,
+      completedAt: now,
+      ...(model === undefined ? {} : { model }),
+    });
+    const routed = {
+      ...projection,
+      thread: { ...projection.thread, modelSelection: { ...selected, model: "auto" } },
+      providerThreads: [{ ...providerThread, driver: ProviderDriverKind.make("fireworks") }],
+      providerTurns: [turn(1, "glm-5p3"), turn(2, "glm-5p3-flash"), turn(3)],
+    };
+    expect(deriveRoutedModel(routed)).toEqual({
+      instanceId: selected.instanceId,
+      model: "auto",
+      routedModel: "glm-5p3-flash",
+    });
+    expect(deriveRoutedModel({ ...routed, providerThreads: [providerThread] })).toBeNull();
+    expect(deriveRoutedModel({ ...routed, providerTurns: [turn(1)] })).toBeNull();
   });
 
   it("uses the matching Auto run's saved effort and diagnostic while keeping pending or different runs separate", () => {

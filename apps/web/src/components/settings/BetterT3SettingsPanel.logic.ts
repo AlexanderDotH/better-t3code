@@ -53,6 +53,7 @@ export const ADDITIONAL_BETTER_T3_PROVIDER_DRIVERS = [
   ProviderDriverKind.make("openai"),
   ProviderDriverKind.make("openaiCompatible"),
   ProviderDriverKind.make("lmstudio"),
+  ProviderDriverKind.make("fireworks"),
 ] as const satisfies ReadonlyArray<ProviderDriverKind>;
 
 const additionalProviderDrivers = new Set<ProviderDriverKind>(

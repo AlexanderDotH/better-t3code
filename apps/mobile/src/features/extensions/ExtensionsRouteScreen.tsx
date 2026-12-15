@@ -42,6 +42,7 @@ import { useWorkspaceEnvironments } from "../../state/workspace";
 import { useOpenLinkedThread } from "../threads/useOpenLinkedThread";
 
 import { CatalogFilters, packageSource, Selector } from "./CatalogFilters";
+import { ExtensionProjects } from "./ExtensionProjects";
 import { GitSources } from "./GitSources";
 
 type Tab = "discover" | "installed" | "sources";
@@ -457,6 +458,8 @@ function Discover({
               {...(installedTab && session.environmentId
                 ? {
                     environmentId: session.environmentId,
+                    projectScoped: session.projectScoped,
+                    label: session.label ?? session.environmentId,
                     status: session.data?.statuses.find((item) => item.name === pkg.name),
                   }
                 : {})}
@@ -474,6 +477,8 @@ function PackageCard({
   previous,
   status,
   environmentId,
+  projectScoped = false,
+  label = "",
   installed,
   run,
   busy,
@@ -483,12 +488,15 @@ function PackageCard({
   previous?: ExtensionPackage | undefined;
   status?: ExtensionStatus | undefined;
   environmentId?: EnvironmentId;
+  projectScoped?: boolean;
+  label?: string;
   installed: boolean;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const [purge, setPurge] = useState(false);
   const name = pkg.name;
+  const everywhere = !!status?.projects?.length;
   const [selectedVersion, setSelectedVersion] = useState<string>();
   const selected = releases.find((r) => r.version === selectedVersion) ?? pkg;
   const versions = [...new Set([pkg.version, ...releases.map((r) => r.version)])];
@@ -630,28 +638,40 @@ function PackageCard({
                   onPress={() => install(update)}
                 />
               ) : null}
+              {projectScoped ? (
+                <ExtensionProjects
+                  environmentId={environmentId}
+                  label={label}
+                  pkg={pkg}
+                  status={status}
+                  run={run}
+                  busy={busy}
+                />
+              ) : null}
               {status?.threads.length ? (
                 <>
                   <Text className="font-t3-medium">{gt`Active chats`}</Text>
                   {status.threads.map((threadId) => (
                     <ActiveChat key={threadId} environmentId={environmentId} threadId={threadId} />
                   ))}
-                  <Button
-                    label={gt`Deactivate in all chats`}
-                    disabled={busy}
-                    onPress={() =>
-                      Dialog.confirm({
-                        title: gt`Deactivate in all chats?`,
-                        message: pkg.manifest.title,
-                        confirmText: gt`Deactivate`,
-                        onConfirm: () => void run({ op: "deactivate", name }),
-                      })
-                    }
-                  />
                 </>
-              ) : (
+              ) : projectScoped ? null : (
                 <Text>{gt`Activate this extension from a chat’s menu.`}</Text>
               )}
+              {everywhere || status?.threads.length ? (
+                <Button
+                  label={everywhere ? gt`Deactivate everywhere` : gt`Deactivate in all chats`}
+                  disabled={busy}
+                  onPress={() =>
+                    Dialog.confirm({
+                      title: everywhere ? gt`Deactivate everywhere?` : gt`Deactivate in all chats?`,
+                      message: pkg.manifest.title,
+                      confirmText: gt`Deactivate`,
+                      onConfirm: () => void run({ op: "deactivate", name }),
+                    })
+                  }
+                />
+              ) : null}
               <ListToggleRow
                 label={gt`Delete settings on removal`}
                 value={purge}

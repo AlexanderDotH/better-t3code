@@ -4,6 +4,7 @@ import { sanitizeBranchFragment, sanitizeFeatureBranchName } from "@t3tools/shar
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,6 +25,8 @@ import {
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";
 import {
+  plainAgentAppRunner,
+  schemaAgentAppAnswer,
   threadSearchOperations,
   TranscriptionPostProcessingOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
@@ -82,7 +85,8 @@ type TextGenerationOperation =
   | "summarizeContext"
   | "planFetchExploration"
   | "planThreadSearch"
-  | "rankThreadSearch";
+  | "rankThreadSearch"
+  | "runAgentApp";
 
 const responseFormatName: Record<TextGenerationOperation, string> = {
   decisionGeneration: "decision_generation",
@@ -100,6 +104,7 @@ const responseFormatName: Record<TextGenerationOperation, string> = {
   planFetchExploration: "fetch_exploration_plan",
   planThreadSearch: "thread_search_plan",
   rankThreadSearch: "thread_search_rank",
+  runAgentApp: "agent_app",
 };
 
 function safeRetryAt(now: number, retryAfterSeconds: number | undefined): number | undefined {
@@ -165,6 +170,8 @@ export function makeOpenAiTextGeneration(
     readonly prompt: string;
     readonly outputSchema: S;
     readonly modelSelection: ModelSelection;
+    /** Replaces the usual limit, for app jobs. */
+    readonly timeout?: `${number} ${Duration.Unit}` | undefined;
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
     if (!settings.enabled) {
       return yield* new TextGenerationError({
@@ -209,7 +216,7 @@ export function makeOpenAiTextGeneration(
       ...(isOpenAiReasoningEffort(reasoningEffort) ? { reasoningEffort } : {}),
     }).pipe(
       Effect.catch((cause) => mapCompletionError(input.operation, cause)),
-      Effect.timeoutOption(OPENAI_TEXT_GENERATION_TIMEOUT_MS),
+      Effect.timeoutOption(input.timeout ?? OPENAI_TEXT_GENERATION_TIMEOUT_MS),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -245,6 +252,18 @@ export function makeOpenAiTextGeneration(
 
   return {
     ...threadSearchOperations("OpenAiTextGeneration", runJson),
+    // One Responses request without tools (see the driver); a strict schema enforces the wrapper.
+    runAgentApp: plainAgentAppRunner(
+      schemaAgentAppAnswer((request) =>
+        runJson({
+          operation: "runAgentApp",
+          prompt: request.prompt,
+          outputSchema: request.outputSchema,
+          modelSelection: request.modelSelection,
+          timeout: request.responseTimeout,
+        }),
+      ),
+    ),
     generateTranscriptionPostProcessing: Effect.fn(
       "OpenAiTextGeneration.generateTranscriptionPostProcessing",
     )((input) =>

@@ -1571,9 +1571,13 @@ it.layer(
       ),
     );
 
-    it.effect("advertises Deep Planning from each adapter's capabilities", () =>
+    it.effect("advertises Deep Planning and app jobs from each instance's capabilities", () =>
       Effect.gen(function* () {
-        const makeInstance = (id: string, deepPlan: { supported: boolean }) => {
+        const makeInstance = (
+          id: string,
+          deepPlan: { supported: boolean },
+          textGeneration: Partial<ProviderInstance["textGeneration"]> = {},
+        ) => {
           const provider = {
             instanceId: ProviderInstanceId.make(id),
             driver: ProviderDriverKind.make("codex"),
@@ -1612,10 +1616,14 @@ it.layer(
             orchestrationAdapter: {
               getCapabilities: () => Effect.succeed({ deepPlan }),
             } as unknown as ProviderInstance["orchestrationAdapter"],
-            textGeneration: {} as ProviderInstance["textGeneration"],
+            textGeneration: textGeneration as ProviderInstance["textGeneration"],
           } satisfies ProviderInstance;
         };
-        const supported = makeInstance("codex-supported", { supported: true });
+        const supported = makeInstance(
+          "codex-supported",
+          { supported: true },
+          { runAgentApp: () => Effect.succeed("") },
+        );
         const unsupported = makeInstance("codex-unsupported", { supported: false });
         const layerInstanceRegistry = Layer.succeed(
           ProviderInstanceRegistry.ProviderInstanceRegistry,
@@ -1639,6 +1647,13 @@ it.layer(
           assert.strictEqual(
             providers.find((item) => item.instanceId === unsupported.instanceId)?.deepPlanning,
             undefined,
+          );
+          assert.deepStrictEqual(
+            [supported, unsupported].map(
+              ({ instanceId }) =>
+                providers.find((item) => item.instanceId === instanceId)?.supportsAgentApps,
+            ),
+            [true, undefined],
           );
         }).pipe(
           Effect.provide(

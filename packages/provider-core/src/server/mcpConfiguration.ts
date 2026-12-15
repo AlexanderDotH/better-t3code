@@ -195,6 +195,7 @@ const MANAGED_MCP_CONFIGURATION_DRIVERS = new Set([
   "openrouter",
   "openaiCompatible",
   "lmstudio",
+  "fireworks",
 ]);
 
 export function supportsManagedMcpConfiguration(driver: string | undefined): boolean {

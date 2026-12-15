@@ -63,7 +63,7 @@ function useAppAgent({ environmentId, app, manifest }: AppAgentProps, size: Comp
     projects.find((entry) => entry.environmentId === environmentId && entry.id === projectId) ??
     null;
   const entries = providerInstanceEntriesFor(config.providers, settings, projectId).filter(
-    (entry) => entry.enabled && canWorkForApps(entry.driverKind),
+    (entry) => entry.enabled && canWorkForApps(entry.snapshot, version),
   );
   const [documentModel] = manifest === null ? [] : agentAppModelNames(manifest.document);
   const documentEntry = entries.find((entry) =>
@@ -181,8 +181,9 @@ export function AgentAppAgentField(props: AppAgentProps) {
       </div>
       <p className="text-muted-foreground text-xs">
         <T>
-          This Codex or Claude model does the app’s AI work, and what the app sends goes to its
-          provider. Files it cannot read are set aside until you choose one that can.
+          This model does the app’s AI work, and what the app sends goes to its provider. Only Codex
+          and Claude can search the web. Files it cannot read are set aside until you choose one
+          that can.
         </T>
       </p>
     </div>

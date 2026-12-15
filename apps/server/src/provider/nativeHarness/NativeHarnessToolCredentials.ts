@@ -5,6 +5,7 @@ const PROVIDER_CREDENTIAL_ENVIRONMENT_KEYS = [
   "GEMINI_API_KEY",
   "ANTHROPIC_API_KEY",
   "OPENROUTER_API_KEY",
+  "FIREWORKS_API_KEY",
 ] as const;
 
 export function nativeHarnessCommandEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

@@ -67,7 +67,7 @@ it("explains each metric on keyboard focus and closes with Escape", async () => 
 
   await act(() => screen.rerender(<ResponseMetricsDetails snapshot={snapshot} />));
   const explanations = [
-    "including tool waits",
+    "without tool runs",
     "provider turn start",
     "including reasoning",
     "Latest context tokens",
@@ -100,7 +100,7 @@ it("opens the hovered label's own tooltip", async () => {
   await act(() => vi.advanceTimersByTimeAsync(600));
 
   expect(popup()?.textContent).toContain("including reasoning");
-  expect(popup()?.textContent).not.toContain("including tool waits");
+  expect(popup()?.textContent).not.toContain("without tool runs");
 });
 
 it("keeps missing fields visible as en dashes", async () => {

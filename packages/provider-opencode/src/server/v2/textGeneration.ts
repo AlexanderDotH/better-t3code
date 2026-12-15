@@ -28,7 +28,16 @@ type Outcome =
 
 const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   connection: OpenCode2Server.OpenCode2Connection,
-  input: TextGenerationOperations.Request<Schema.Top>,
+  input: Pick<
+    TextGenerationOperations.Request<Schema.Top>,
+    | "operation"
+    | "cwd"
+    | "prompt"
+    | "promptWithImages"
+    | "modelSelection"
+    | "attachments"
+    | "responseTimeout"
+  >,
 ) {
   const { resolveAttachmentPath } = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -153,7 +162,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   });
   const result = yield* generate.pipe(
     Effect.timeoutOrElse({
-      duration: GENERATION_TIMEOUT,
+      duration: input.responseTimeout ?? GENERATION_TIMEOUT,
       orElse: () =>
         (sessionId === undefined
           ? Effect.void
@@ -188,7 +197,7 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
   const server = yield* OpenCode2Server.OpenCode2Server;
   const host = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
-  const run: TextGenerationOperations.Runner = (input) =>
+  const runText = (input: Parameters<typeof runOnServer>[1]) =>
     server
       .withConnection((connection) => runOnServer(connection, input))
       .pipe(
@@ -203,10 +212,18 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
                 cause,
               }),
         ),
-        Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
       );
-  return TextGenerationOperations.fromRunner(
-    "OpenCode2TextGeneration",
-    TextGenerationOperations.withoutInvestigation("OpenCode", run),
-  );
+  const run: TextGenerationOperations.Runner = (input) =>
+    runText(input).pipe(
+      Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
+    );
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "OpenCode2TextGeneration",
+      TextGenerationOperations.withoutInvestigation("OpenCode", run),
+    ),
+    // Rests on OpenCode's permissions: the session asks for every action and each request is
+    // rejected above, so no tool runs. No agent is chosen and no files are attached.
+    runAgentApp: TextGenerationOperations.plainAgentAppRunner(runText),
+  };
 });

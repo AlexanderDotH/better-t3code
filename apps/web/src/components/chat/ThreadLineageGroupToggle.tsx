@@ -29,9 +29,7 @@ export function ThreadLineageGroupToggle({
   return (
     <ThreadDetailsControl aria-expanded={expanded} aria-controls={controls} onClick={onToggle}>
       <Icon aria-hidden className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-      <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "min-w-0 flex-1 truncate")}>
-        {label}
-      </span>
+      <span className={cn(THREAD_DETAILS_PANEL_LABEL_CLASS, "flex-1")}>{label}</span>
       {status}
       {expanded ? null : (
         <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">

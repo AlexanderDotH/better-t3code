@@ -92,6 +92,10 @@
       "types": "./src/diffFileOrder.ts",
       "default": "./src/diffFileOrder.ts"
     },
+    "./branch-target": {
+      "types": "./src/branchTarget.ts",
+      "default": "./src/branchTarget.ts"
+    },
     "./handoff": {
       "types": "./src/handoff.ts",
       "default": "./src/handoff.ts"

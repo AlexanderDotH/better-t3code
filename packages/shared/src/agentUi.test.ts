@@ -146,6 +146,9 @@ describe("archive documents", () => {
     expect(validate("agents: yes", read)).toContain("archive needs archive in the `permissions:`");
     expect(validate("permissions: archive", ask)).toContain("ask needs background");
     expect(validate("permissions: archive, background", ask)).toBe("Valid.");
+    const rewrite =
+      'go = Mutation("archive_do", {action: "rewrite-reports"})\nt = Button("Go", Action([@Run(go)]))';
+    expect(validate("permissions: archive", rewrite)).toContain("needs background");
     const queue = (control: string) =>
       validate(
         "permissions: archive",

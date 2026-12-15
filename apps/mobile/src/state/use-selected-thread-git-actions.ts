@@ -1,4 +1,5 @@
 import { useAtomMount } from "@effect/atom-react";
+import type { BranchSelectionTarget } from "@t3tools/client-runtime/branch-target";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 
 import { EnvironmentProject, EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -379,6 +380,42 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     );
   };
 
+  /** Moves only the thread: into the checkout the branch already has, or into a new worktree. */
+  const onMoveSelectedThreadToBranch = async (branch: string, target: BranchSelectionTarget) => {
+    if (!followsThreadBranch) return null;
+    return runSelectedThreadGitMutation(
+      target.createsWorktree ? "create_worktree" : "switch_ref",
+      target.createsWorktree ? m(msg("Creating worktree")) : m(msg("Switching branch")),
+      async ({ thread, project }) => {
+        let next = { refName: branch, path: target.nextWorktreePath };
+        if (target.createsWorktree) {
+          const result = await createWorktree({
+            environmentId: thread.environmentId,
+            input: {
+              cwd: project.workspaceRoot,
+              refName: branch,
+              path: null,
+              threadId: thread.id,
+            },
+          });
+          if (AsyncResult.isFailure(result)) {
+            return AsyncResult.failure(result.cause);
+          }
+          next = result.value.worktree;
+        }
+        const syncResult = await syncSelectedThreadBranchState({
+          thread,
+          cwd: next.path ?? project.workspaceRoot,
+          nextThreadState: { branch: next.refName, worktreePath: next.path },
+        });
+        return AsyncResult.isFailure(syncResult)
+          ? AsyncResult.failure(syncResult.cause)
+          : AsyncResult.success(next);
+      },
+      { changesThreadBranch: true },
+    );
+  };
+
   const onPullSelectedThreadBranch = async () => {
     await runSelectedThreadGitMutation(
       "pull",
@@ -462,6 +499,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     onCheckoutSelectedThreadBranch,
     onCreateSelectedThreadBranch,
     onCreateSelectedThreadWorktree,
+    onMoveSelectedThreadToBranch,
     onPullSelectedThreadBranch,
     onRunSelectedThreadGitAction,
   };

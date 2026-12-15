@@ -39,7 +39,6 @@ import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { Menu } from "../../components/ui/Menu";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
-import type { ModelOption } from "../../lib/modelOptions";
 import { agentAppsEnvironment } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
@@ -715,7 +714,7 @@ function AgentsSection(props: {
   return (
     <ListSection
       title={gt`Agents`}
-      footer={gt`Background jobs can search the web. They cannot open chats or read project files.`}
+      footer={gt`Background jobs cannot open chats or read project files.`}
     >
       <ListToggleRow
         label={gt`Allow this app to start agents`}
@@ -752,9 +751,7 @@ function AgentsSection(props: {
   );
 }
 
-const worksForApps = (option: ModelOption) => canWorkForApps(option.providerDriver);
-
-/** Which Codex or Claude model does the app's AI work. */
+/** Which model does the app's AI work. */
 function AgentModelSection(props: {
   readonly environmentId: EnvironmentId;
   readonly summary: AgentAppSummary;
@@ -780,7 +777,7 @@ function AgentModelSection(props: {
   return (
     <ListSection
       title={gt({ context: "label, the AI agent that works for an app" })`Agent`}
-      footer={gt`This Codex or Claude model does the app’s AI work, and what the app sends goes to its provider. Files it cannot read are set aside until you choose one that can.`}
+      footer={gt`This model does the app’s AI work, and what the app sends goes to its provider. Only Codex and Claude can search the web. Files it cannot read are set aside until you choose one that can.`}
     >
       <ListActionRow
         label={current === null ? defaultLabel : modelSelectionLabel(config, current, m)}
@@ -796,7 +793,12 @@ function AgentModelSection(props: {
         visible={isOpen}
         disabled={!canChoose}
         projectId={summary.agentProjectId ?? sourceThread?.projectId ?? null}
-        optionPredicate={worksForApps}
+        optionPredicate={(option) =>
+          canWorkForApps(
+            config.providers.find((provider) => provider.instanceId === option.providerKey),
+            config.environment.capabilities.agentAppsVersion ?? 0,
+          )
+        }
         onClose={() => setIsOpen(false)}
         onSelect={async (agentModel) => {
           const result = await setPreferences({

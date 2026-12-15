@@ -1110,6 +1110,22 @@ export const make = Effect.gen(function* () {
     Stream.runForEach(() => gitCore.clearWorktreeCheckoutCache),
     Effect.forkScoped,
   );
+  const runSetupScript = (input: {
+    readonly threadId: ThreadId;
+    readonly projectCwd: string;
+    readonly worktreePath: string;
+  }) =>
+    projectSetupScriptRunner.runForThread(input).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("GitManager worktree setup script failed", {
+          threadId: input.threadId,
+          worktreePath: input.worktreePath,
+          cause,
+        }),
+      ),
+      Effect.asVoid,
+    );
+
   const createWorktree: GitManager["Service"]["createWorktree"] = Effect.fn(
     "GitManager.createWorktree",
   )(function* (input, options) {
@@ -1127,6 +1143,13 @@ export const make = Effect.gen(function* () {
     });
     if (input.newRefName && input.baseRefName) {
       yield* shareBranchBase(input.cwd, input.newRefName);
+    }
+    if (input.threadId) {
+      yield* runSetupScript({
+        threadId: input.threadId,
+        projectCwd: input.cwd,
+        worktreePath: result.worktree.path,
+      });
     }
     return result;
   });
@@ -4130,26 +4153,10 @@ export const make = Effect.gen(function* () {
   const preparePullRequestThread: GitManager["Service"]["preparePullRequestThread"] = Effect.fn(
     "preparePullRequestThread",
   )(function* (input) {
-    const maybeRunSetupScript = (worktreePath: string) => {
-      if (!input.threadId) {
-        return Effect.void;
-      }
-      return projectSetupScriptRunner
-        .runForThread({
-          threadId: input.threadId,
-          projectCwd: input.cwd,
-          worktreePath,
-        })
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("GitManager.preparePullRequestThread setup script failed", {
-              threadId: input.threadId,
-              worktreePath,
-              cause: error,
-            }).pipe(Effect.asVoid),
-          ),
-        );
-    };
+    const maybeRunSetupScript = (worktreePath: string) =>
+      input.threadId
+        ? runSetupScript({ threadId: input.threadId, projectCwd: input.cwd, worktreePath })
+        : Effect.void;
     return yield* Effect.gen(function* () {
       const normalizedReference = normalizePullRequestReference(input.reference);
       const provider = yield* changeRequestProvider(input.cwd, normalizedReference);

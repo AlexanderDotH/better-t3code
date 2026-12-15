@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "name": "better-t3-context-pack",
+  "title": "Context Pack",
+  "description": "Tells each chat where the knowledge about its repository is: related repositories, documentation, sources and your open Jira issues.",
+  "publisher": "Better T3 Code",
+  "category": "Productivity",
+  "tags": ["context", "knowledge", "jira", "git"]
+}

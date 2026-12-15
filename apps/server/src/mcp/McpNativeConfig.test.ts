@@ -243,6 +243,7 @@ it.layer(NodeServices.layer)("native MCP configuration discovery", (it) => {
           "antigravity",
           "openaiCompatible",
           "lmstudio",
+          "fireworks",
         ]) {
           const provider = {
             instanceId: ProviderInstanceId.make(driver),

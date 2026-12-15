@@ -10,6 +10,11 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 
+import {
+  FIREWORKS_BASE_URL,
+  FIREWORKS_SERVERLESS_MODELS_URL,
+  OPENAI_COMPATIBLE_PROFILES,
+} from "./OpenAiCompatibleProfile.ts";
 import { makeOpenAiCompatibleTransport } from "./OpenAiCompatibleTransport.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -23,6 +28,12 @@ const makeTransport = (client: HttpClient.HttpClient) =>
   makeOpenAiCompatibleTransport({
     baseUrl: BASE_URL,
     resolveApiKey: Effect.succeedNone,
+  }).pipe(Effect.provideService(HttpClient.HttpClient, client));
+const makeFireworksTransport = (client: HttpClient.HttpClient) =>
+  makeOpenAiCompatibleTransport({
+    baseUrl: FIREWORKS_BASE_URL,
+    resolveApiKey: Effect.succeedSome(Redacted.make("fw_test_key")),
+    profile: OPENAI_COMPATIBLE_PROFILES.fireworks,
   }).pipe(Effect.provideService(HttpClient.HttpClient, client));
 
 describe("OpenAI-compatible transport", () => {
@@ -226,6 +237,121 @@ describe("OpenAI-compatible transport", () => {
           expect(encodeJson(error)).not.toContain("secret-key");
         }
       }),
+  );
+
+  it.effect("reads the Fireworks plan catalog and sends its chat extras", () =>
+    Effect.gen(function* () {
+      const requests: Array<{ url: string; authorization?: string; body: unknown }> = [];
+      const transport = yield* makeFireworksTransport(
+        HttpClient.make((request) => {
+          const body = request.body._tag === "Uint8Array" ? request.body.body : undefined;
+          requests.push({
+            url: request.url,
+            ...(request.headers.authorization === undefined
+              ? {}
+              : { authorization: request.headers.authorization }),
+            body: body && JSON.parse(new TextDecoder().decode(body)),
+          });
+          return Effect.succeed(
+            HttpClientResponse.fromWeb(
+              request,
+              request.method === "GET"
+                ? Response.json({
+                    object: "list",
+                    data: [
+                      {
+                        id: "firerouter/auto",
+                        object: "model",
+                        kind: "router",
+                        usage_identifier: "auto",
+                        aliases: ["firerouter/auto"],
+                        display_name: "FireRouter Auto",
+                        pricing_mode: "selected_model",
+                      },
+                    ],
+                  })
+                : new Response(completedFrames),
+            ),
+          );
+        }),
+      );
+      expect(yield* transport.listModels).toMatchObject([{ id: "auto", name: "FireRouter Auto" }]);
+      yield* transport
+        .streamRound({
+          ...round,
+          model: "auto",
+          history: [{ type: "assistant", content: "", reasoning: "think" }],
+          reasoningEffort: "max",
+          promptCacheKey: "thread-1",
+        })
+        .pipe(Stream.runCollect);
+
+      expect(requests).toMatchObject([
+        { url: FIREWORKS_SERVERLESS_MODELS_URL, authorization: "Bearer fw_test_key" },
+        {
+          url: `${FIREWORKS_BASE_URL}/chat/completions`,
+          authorization: "Bearer fw_test_key",
+          body: {
+            model: "auto",
+            messages: [{ role: "assistant", reasoning_content: "think" }],
+            stream_options: { include_usage: true },
+            reasoning_effort: "max",
+            prompt_cache_key: "thread-1",
+          },
+        },
+      ]);
+    }),
+  );
+
+  it.effect("maps Fireworks plan and billing statuses without treating them as rejected keys", () =>
+    Effect.gen(function* () {
+      const cases = [
+        {
+          operation: "chat",
+          status: 403,
+          body: {
+            error: {
+              message:
+                'Your Nexus plan includes the Nexus router (firerouter, nexus or auto) and Claude and GPT models. Model "glm-5p3" is not included.',
+              param: "model",
+              code: "FORBIDDEN",
+              type: "error",
+            },
+          },
+          expected: {
+            category: "model-not-allowed",
+            message:
+              'Your Fireworks plan does not include this model. Choose Nexus Auto (auto) or a model your plan includes. Your Nexus plan includes the Nexus router (firerouter, nexus or auto) and Claude and GPT models. Model "glm-5p3" is not included.',
+          },
+        },
+        { operation: "models", status: 403, expected: { category: "catalog-not-found" } },
+        { operation: "chat", status: 402, expected: { category: "payment-required" } },
+        { operation: "models", status: 412, expected: { category: "account-suspended" } },
+        {
+          operation: "chat",
+          status: 401,
+          expected: { _tag: "OpenAiCompatibleAuthenticationError" },
+        },
+      ];
+      for (const { operation, status, body, expected } of cases) {
+        const transport = yield* makeFireworksTransport(
+          HttpClient.make((request) =>
+            Effect.succeed(
+              HttpClientResponse.fromWeb(
+                request,
+                Response.json(body ?? { error: "secret-key" }, { status }),
+              ),
+            ),
+          ),
+        );
+        const error =
+          operation === "models"
+            ? yield* Effect.flip(transport.listModels)
+            : yield* transport.streamRound(round).pipe(Stream.runCollect, Effect.flip);
+        expect(error).toMatchObject({ status, ...expected });
+        expect(encodeJson(error)).not.toContain("secret-key");
+      }
+    }),
   );
 
   it.effect(

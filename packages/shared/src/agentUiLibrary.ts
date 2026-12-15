@@ -520,7 +520,7 @@ form = Form("add", [Input("title", "Title", "", "text", $title)], [Button("Add",
 const ARCHIVE_POINTER =
   'Chat archives: an app can import a WhatsApp export, have it analyzed and answer questions with sources. Read action "archive" first.';
 const ARCHIVE = `A saved app can import WhatsApp chat exports (ZIP) into an archive of its own on this environment, let an AI model and AssemblyAI analyze it, and answer questions about it with sources.
-Header: \`permissions: archive\`, plus, comma-separated, what the app uses. media: pictures, video frames and documents go to the model. transcription: audio goes to AssemblyAI in the EU; also declare \`credentials: ${AGENT_ARCHIVE_TRANSCRIPTION_CREDENTIAL} (AssemblyAI key)\`. background: needed for confirm, ask, and queue resume and retry. The user approves each one. Work without its permission is skipped, the rest goes on.
+Header: \`permissions: archive\`, plus, comma-separated, what the app uses. media: pictures, video frames and documents go to the model. transcription: audio goes to AssemblyAI in the EU; also declare \`credentials: ${AGENT_ARCHIVE_TRANSCRIPTION_CREDENTIAL} (AssemblyAI key)\`. background: needed for confirm, rewrite-reports, ask, and queue resume and retry. The user approves each one. Work without its permission is skipped, the rest goes on.
 Read with \`x = Query("archive", {view: "...", ...}, {view: "loading"}, 5)\`. Empty members are left out, so bind them to $state. x.view is "loading" before the first answer, "error" (with x.message) when it failed, and x is null while view, mediaId, chatId, from or to is empty; use that to skip a Query on a hidden tab. Poll every 3 to 10 seconds: while nothing runs T3 Code answers from the last result and asks again every 15 seconds. Optional members are marked ?; without snapshotId the newest import counts. Pages take offset? and limit? (at most ${AGENT_ARCHIVE_PAGE_MAX}) and return total, offset and items.
 - imports → current (null or {importId, fileName, status, percent, error, preview, snapshotId}), snapshots [{snapshotId, number, fileName, createdAt, firstAt, lastAt, entries, mediaCount, added, unchanged, missing}], export (null or {status, percent, fileName, error}; status: running, completed, failed). status: extracting, parsing, review, importing, completed, failed, cancelled. preview: {platform, firstAt, lastAt, entries, systemEntries, senders [{sender, count, person}], media [{kind, count, bytes}], references, referencesResolved, omittedMedia, missingFiles, missingFileCount, unparsedLines, newEntries, knownEntries, newMedia, knownMedia, external {model, transcription, images, videos, documents, transcriptionBytes}}; external is what confirming sends out. preview.archive {createdAt, snapshots, described, transcribed, sections, reports, chats} is there only for a file \`export\` wrote: it comes analyzed, senders is empty, and external counts what is still missing.
 - overview {snapshotId?} → snapshot (null without an import), snapshotCount, messages, systemEntries, activeDays, people [{person, name, messages, words, media, audio, started, medianReplyMinutes}], media [{kind, count, bytes}], months [{month, name, messages}], hours [{hour, name, messages}], queue
@@ -528,7 +528,7 @@ Read with \`x = Query("archive", {view: "...", ...}, {view: "loading"}, 5)\`. Em
 - media {snapshotId?, kind?, person?, query?, offset?, limit?} → items [{mediaId, name, kind, mimeType, sizeBytes, durationMs, references, firstAt, firstMessageId, senderName, analysisState, transcriptState, error, summary}]. kind: image, sticker, video, audio, document, contact, other. States: none, queued, running, done, failed, blocked, cancelled.
 - media-item {mediaId, snapshotId?} → media: the fields above and analysis {summary, description, observations, interpretations, unreadable, visibleText, conversation, timeline [{startMs, endMs, description}], gaps, model}, transcript {text, language, segments [{startMs, endMs, text}], providerDeleted}, extractedText, sources; each null until there is one. Media shows the file itself; media-url is what it uses.
 - queue → queue {paused, total, done, queued, running, failed, blocked, cancelled, percent, waitingUntil, waitingReason, kinds [{kind, total, done, queued, running, failed, blocked, cancelled}], problems [{kind, state, reason, count}]}
-- reports {snapshotId?} → reports [{reportId, kind, title, person, state, body (Markdown), evidence [{claim, sources}], counterEvidence, uncertainties, from, to, outdated, updatedAt}]
+- reports {snapshotId?} → reports [{reportId, kind, title, person, state, body (Markdown), evidence [{claim, sources}], counterEvidence, uncertainties, from, to, outdated, reading (null or {done, total}: parts of the chat read for it so far), updatedAt}]
 - chats → chats [{chatId, title, snapshotId, snapshotNumber, messageCount, createdAt, updatedAt}]
 - chat {chatId} → chat, pending, messages [{chatMessageId, role, text (Markdown), state, progress, error, sources, createdAt}]
 - compare {from, to, change?, offset?, limit?} → counts {added, unchanged, missing}, items [{change, message}]; from and to are snapshotIds
@@ -537,12 +537,13 @@ Change with \`m = Mutation("archive_do", {action: "...", ...})\`, then @Run the 
 - preview {file, people}: unpacks an attached file and reads it; sends nothing. people: [{key, name, match}]; match words suggest who a sender is
 - assign {importId, sender, person}: person is a key of people, or null
 - detect-format {importId, settings}: when no entries were found; sends only the shape of the first lines
-- confirm {importId, settings}: stores the import and starts the analysis. settings: {model, language, people, instructions, reasoningEffort?}; instructions are your rules for judging the conversation. model is the default: in Manage the user can give the app any Codex or Claude model instead. Before it, show preview.external and name the app's model and AssemblyAI in the Button's confirm text
+- confirm {importId, settings}: stores the import and starts the analysis. settings: {model, language, people, instructions, reasoningEffort?}; instructions are your rules for judging the conversation. model is the default: in Manage the user can give the app another model instead. Before it, show preview.external and name the app's model and AssemblyAI in the Button's confirm text
 - cancel {importId}; delete-snapshot {snapshotId}
 - export {chats?}: writes the whole archive with media, results and this app into one ZIP among the app's files, unencrypted; chats true adds the questions and answers. Offer it with FileDownload(imports.export.fileName) once completed. preview and confirm take that ZIP into an empty archive, also in another person's T3 Code, where "Import app" on the Apps page sets up app and archive at once
 - cancel-export: stops it, or clears how the last one ended
 - queue {control, kind?}: control is pause, resume, cancel or retry
-- ask {question, chatId?, snapshotId?}: answers appear in the chat view; without chatId it starts a chat, so keep m.data.chatId in $state
+- rewrite-reports {reportId?, snapshotId?}: writes one report again, or all without reportId. Each one reads the whole chat for itself, part by part, which takes minutes and a lot of the plan's usage: say so in the Button's confirm text. The old text stays until the new one is done
+- ask {question, chatId?, snapshotId?}: answers appear in the chat view; without chatId it starts a chat, so keep m.data.chatId in $state. Questions about patterns, reasons or people make the model read the whole chat, so an answer can take minutes; show the message's progress
 - stop-answer {chatId}; rename-chat {chatId, title}; delete-chat {chatId}
 Components:
 ${componentSignaturesOf(true).join("\n")}
@@ -673,6 +674,7 @@ function archiveErrors(
       const stops = controls?.every((control) => control === "pause" || control === "cancel");
       if (
         name === "confirm" ||
+        name === "rewrite-reports" ||
         name === "ask" ||
         (name === "queue" && tool === "archive_do" && !stops)
       ) {

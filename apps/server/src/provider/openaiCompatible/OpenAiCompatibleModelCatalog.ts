@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 
 const optionalString = Schema.optionalKey(Schema.NullOr(Schema.String));
 const optionalNumber = Schema.optionalKey(Schema.NullOr(Schema.Number));
+const optionalBoolean = Schema.optionalKey(Schema.NullOr(Schema.Boolean));
 const capabilities = Schema.Union([
   Schema.Array(Schema.String),
   Schema.Struct({
@@ -51,6 +52,24 @@ const decodeLmStudioCatalog = Schema.decodeUnknownEffect(
   }),
 );
 
+const decodeFireworksServerlessCatalog = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    data: Schema.Array(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        usage_identifier: optionalString,
+        display_name: optionalString,
+        description: optionalString,
+        kind: optionalString,
+        context_length: optionalNumber,
+        supports_tools: optionalBoolean,
+        supports_chat: optionalBoolean,
+      }),
+    ),
+  }),
+);
+const TEXT_RESPONSES_REQUIRED = "This model does not produce text responses required by T3 Code.";
+
 export interface OpenAiCompatibleCatalogModel {
   readonly id: string;
   readonly name: string;
@@ -96,7 +115,7 @@ function normalizeModel(raw: typeof catalogModel.Type): OpenAiCompatibleCatalogM
     inputModalities !== undefined && !inputModalities.includes("text")
       ? "This model does not accept text input required by T3 Code."
       : outputModalities !== undefined && !outputModalities.includes("text")
-        ? "This model does not produce text responses required by T3 Code."
+        ? TEXT_RESPONSES_REQUIRED
         : tools === false
           ? "This model does not support the tool calling required by T3 Code."
           : undefined;
@@ -166,6 +185,37 @@ export const decodeLmStudioModelCatalog = Effect.fn("decodeLmStudioModelCatalog"
         ? {}
         : { loaded: model.loaded_instances.length > 0 }),
     })),
+  );
+});
+
+export const decodeFireworksServerlessModelCatalog = Effect.fn(
+  "decodeFireworksServerlessModelCatalog",
+)(function* (input: unknown) {
+  const catalog = yield* decodeFireworksServerlessCatalog(input).pipe(
+    Effect.mapError(
+      () =>
+        new OpenAiCompatibleModelCatalogError({
+          message: "The Fireworks model catalog schema is invalid.",
+        }),
+    ),
+  );
+  return uniqueModels(
+    catalog.data
+      .filter((model) => !/embedding/i.test(model.kind ?? ""))
+      .map((model) => {
+        const normalized = normalizeModel({
+          id: model.usage_identifier?.trim() || model.id,
+          name: model.display_name ?? null,
+          description: model.description ?? null,
+          context_length: model.context_length ?? null,
+          ...(model.supports_tools == null
+            ? {}
+            : { capabilities: { trained_for_tool_use: model.supports_tools } }),
+        });
+        return model.supports_chat === false
+          ? { ...normalized, incompatibilityReason: TEXT_RESPONSES_REQUIRED }
+          : normalized;
+      }),
   );
 });
 

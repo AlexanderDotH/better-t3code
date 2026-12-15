@@ -130,6 +130,10 @@ CREATE TABLE IF NOT EXISTS reports (
   title TEXT NOT NULL, input_hash TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}',
   from_at TEXT, to_at TEXT, updated_at TEXT NOT NULL
 );
+-- What a report found in one part of the chat, so a newer export only has its new parts read.
+CREATE TABLE IF NOT EXISTS readings (
+  key TEXT PRIMARY KEY, task TEXT NOT NULL, snapshot_id TEXT NOT NULL REFERENCES snapshots(id), findings TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS jobs (
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, lane TEXT NOT NULL, stage INTEGER NOT NULL,

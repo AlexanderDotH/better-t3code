@@ -3440,6 +3440,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const secrets = yield* ServerSecretStore.ServerSecretStore;
       const first = ProviderInstanceId.make("local_endpoint");
       const second = ProviderInstanceId.make("studio_endpoint");
+      const hosted = ProviderInstanceId.make("fireworks_endpoint");
+      const fireworks = ProviderDriverKind.make("fireworks");
       yield* serverSettings.updateSettings({
         providerInstances: {
           [first]: {
@@ -3448,9 +3450,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             config: {},
           },
           [second]: { driver: ProviderDriverKind.make("lmstudio"), enabled: true, config: {} },
+          [hosted]: { driver: fireworks, enabled: true, config: {} },
         },
       });
-      for (const instanceId of [first, second]) {
+      for (const instanceId of [first, second, hosted]) {
         yield* secrets.set(
           openAiCompatibleApiKeySecretName(instanceId),
           new TextEncoder().encode("instance-secret"),
@@ -3464,9 +3467,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             enabled: false,
             config: {},
           },
+          [hosted]: { driver: fireworks, enabled: true, config: { defaultModel: "glm-5p3" } },
         },
       });
       assert.isTrue(Option.isSome(yield* secrets.get(openAiCompatibleApiKeySecretName(first))));
+      assert.isTrue(Option.isSome(yield* secrets.get(openAiCompatibleApiKeySecretName(hosted))));
 
       yield* serverSettings.modifySettings((settings) => {
         const { [first]: _removed, ...providerInstances } = settings.providerInstances;
@@ -3476,9 +3481,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.isTrue(Option.isSome(yield* secrets.get(openAiCompatibleApiKeySecretName(second))));
 
       yield* serverSettings.updateSettings({
-        providerInstances: { [second]: { driver: ProviderDriverKind.make("openaiCompatible") } },
+        providerInstances: {
+          [second]: { driver: ProviderDriverKind.make("openaiCompatible") },
+          [hosted]: { driver: ProviderDriverKind.make("openrouter") },
+        },
       });
       assert.isTrue(Option.isNone(yield* secrets.get(openAiCompatibleApiKeySecretName(second))));
+      assert.isTrue(Option.isNone(yield* secrets.get(openAiCompatibleApiKeySecretName(hosted))));
     }).pipe(Effect.provide(layerServerSettings())),
   );
 

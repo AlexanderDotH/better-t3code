@@ -9,6 +9,7 @@ import {
   completeCodexTurnTokenUsage,
   getCodexTurnAccumulator,
   makeCodexTurnTokenUsageState,
+  runningCodexTurnTokenUsage,
 } from "./CodexTurnTokenUsage.ts";
 
 const breakdown = (input: number, cached: number, output: number) => ({
@@ -29,8 +30,14 @@ describe("billable native turn usage", () => {
     const state = makeCodexTurnTokenUsageState();
     state.activeTurnId = "turn";
     const first = update(breakdown(1010, 505, 102), breakdown(10, 5, 2));
+    expect(runningCodexTurnTokenUsage(state, "turn")).toBeUndefined();
     accumulateCodexTurnTokenUsage(state, "turn", first);
     accumulateCodexTurnTokenUsage(state, "turn", first);
+    expect(runningCodexTurnTokenUsage(state, "turn")).toMatchObject({
+      usageStatus: "partial",
+      inputTokens: 10,
+      outputTokens: 2,
+    });
     accumulateCodexTurnTokenUsage(
       state,
       "turn",

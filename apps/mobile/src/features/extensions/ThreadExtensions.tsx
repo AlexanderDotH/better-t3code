@@ -270,6 +270,8 @@ function ExtensionPanel({
   const [working, setWorking] = useState(false);
   const [input, setInput] = useState<{ action: string; json: string } | null>(null);
   const { name, digest, manifest } = pkg;
+  const { project } = session;
+  const target = project ? { projectId: project.id } : {};
   const send = async (input: ExtensionsCommand) => {
     setError(null);
     const response = await session.run({ ...input, name, digest });
@@ -333,14 +335,23 @@ function ExtensionPanel({
             <Text key={permission}>{permission}</Text>
           ))}
           <Text>{gt`This package can run programs, read files and change data with the full access of the server user on ${{ host: session.label ?? "" }}. Only activate packages you trust.`}</Text>
+          {project ? (
+            <Text>{gt`This enables the extension in all current and future chats in “${{ project: project.name }}”, including scheduled ones.`}</Text>
+          ) : null}
           <Button
             tone="primary"
             fullWidth
             disabled={busy}
             label={
-              status?.trusted ? gt`Activate in this chat` : gt`Trust this version and activate`
+              project
+                ? status?.trusted
+                  ? gt`Activate in this project`
+                  : gt`Trust and activate in this project`
+                : status?.trusted
+                  ? gt`Activate in this chat`
+                  : gt`Trust this version and activate`
             }
-            onPress={() => perform({ op: "activate" })}
+            onPress={() => perform({ op: "activate", ...target })}
           />
         </>
       ) : (
@@ -493,9 +504,9 @@ function ExtensionPanel({
             />
             <Button
               tone="text"
-              label={gt`Deactivate`}
+              label={project ? gt`Deactivate in this project` : gt`Deactivate`}
               disabled={working}
-              onPress={() => perform({ op: "deactivate" })}
+              onPress={() => perform({ op: "deactivate", ...target })}
             />
           </View>
         </>

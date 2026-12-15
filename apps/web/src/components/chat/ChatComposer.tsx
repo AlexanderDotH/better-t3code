@@ -6,6 +6,7 @@ import {
   getProviderInteractionMode,
 } from "@t3tools/client-runtime/deep-planning";
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { RoutedModel } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveBetterT3FeatureFlag, type ProviderInteractionMode } from "@t3tools/contracts";
 import { resolvePlanImplementationSuggestion } from "@t3tools/client-runtime/plan-implementation";
 import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
@@ -581,6 +582,7 @@ export interface ChatComposerProps {
   activeProjectDefaultModelSelection: ModelSelection | null | undefined;
   activeThreadModelSelection: ModelSelection | null | undefined;
   reportedModelSelection?: ModelSelection | null;
+  routedModel?: RoutedModel | null;
   activeProjectId: ProjectId | null;
   projectName?: string | undefined;
 
@@ -755,6 +757,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     activeProjectDefaultModelSelection,
     activeThreadModelSelection,
     reportedModelSelection,
+    routedModel,
     activeProjectId,
     projectName,
     compactThreadUnavailable,
@@ -3228,6 +3231,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         selectedProviderModels={selectedProviderModels}
         composerModelOptions={composerModelOptions}
         reportedModelSelection={reportedModelSelection}
+        routedModel={routedModel}
         promptUltrathink={promptUltrathink}
         onPromptEdit={editPromptFromTraitsStable}
         compatibleRuntimeMode={compatibleRuntimeMode}
@@ -5135,6 +5139,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     data-chat-composer-footer-controls="true"
                     className={cn(
                       "relative flex min-w-0 flex-1 items-center justify-end gap-0.5",
+                      // Classic sizes this row by its content, which containment would collapse.
+                      !classicComposer && "@container/composer-controls",
                       dictationTakesFooter && "hidden",
                     )}
                   >

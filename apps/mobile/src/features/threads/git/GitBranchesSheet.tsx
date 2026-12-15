@@ -18,6 +18,7 @@ import { useSelectedThreadWorktree } from "../../../state/use-selected-thread-wo
 import { vcsEnvironment } from "../../../state/vcs";
 import { useRefreshBranchesOnFocus } from "../use-refresh-branches-on-focus";
 import { SheetActionButton } from "./gitSheetComponents";
+import { OnlyThisChatBranchSection, useOnlyThisChatBranch } from "./onlyThisChatBranch";
 
 type GitBranchesSheetProps = StaticScreenProps<{
   readonly environmentId: string;
@@ -68,6 +69,7 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
     worktreeBaseBranchOverride ?? (currentBranch === null ? "main" : currentBranch);
   const baseBranch = trimAsciiWhitespace(worktreeBaseBranch);
   const [worktreeBranchName, setWorktreeBranchName] = useState("");
+  const branchPicks = useOnlyThisChatBranch();
 
   const isThisCheckout = (branch: (typeof availableBranches)[number]) =>
     branch.current || branch.worktreePath === currentWorktreePath;
@@ -148,6 +150,8 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
         />
       </FormSection>
 
+      <OnlyThisChatBranchSection branchPicks={branchPicks} disabled={!canChangeThreadBranch} />
+
       <ListSection
         title={gt`Existing branches`}
         footer={
@@ -159,7 +163,9 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
         }
       >
         {availableBranches.map((branch, index) => {
-          const disabled = disabledExistingBranches.has(branch.name);
+          const move = branchPicks.moveFor(branch);
+          const disabled =
+            move === null ? disabledExistingBranches.has(branch.name) : branchPicks.moveBlocked;
           const subtitle = branch.worktreePath
             ? isThisCheckout(branch)
               ? gt`Checked out in this thread`
@@ -177,7 +183,11 @@ export function GitBranchesSheet(_props: GitBranchesSheetProps) {
               separated={index > 0}
               disabled={!canChangeThreadBranch || busy || disabled}
               onPress={() => {
-                void gitActions.onCheckoutSelectedThreadBranch(branch.name).then((result) => {
+                const picked =
+                  move === null
+                    ? gitActions.onCheckoutSelectedThreadBranch(branch.name)
+                    : gitActions.onMoveSelectedThreadToBranch(branch.name, move);
+                void picked.then((result) => {
                   if (result === null || !navigation.isFocused()) return;
                   navigation.goBack();
                 });

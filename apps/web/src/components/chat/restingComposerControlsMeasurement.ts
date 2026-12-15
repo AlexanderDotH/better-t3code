@@ -37,9 +37,13 @@ function providerModelPickerNaturalWidth(picker: HTMLElement): number {
           ) - label.clientWidth,
         )
       : 0;
+  // The effort beside the name gives way first, so its cut-off text counts too.
+  let hiddenEffortWidth = 0;
+  for (const word of picker.querySelectorAll<HTMLElement>("[data-composer-control-label]"))
+    hiddenEffortWidth += Math.max(0, word.scrollWidth - word.clientWidth);
   const maxWidth = Number.parseFloat(style.maxWidth);
   const naturalWidth = Math.min(
-    renderedWidth + hiddenLabelWidth,
+    renderedWidth + hiddenLabelWidth + hiddenEffortWidth,
     Number.isFinite(maxWidth) ? maxWidth : Number.POSITIVE_INFINITY,
   );
   return naturalWidth + elementInlineMarginWidth(picker);

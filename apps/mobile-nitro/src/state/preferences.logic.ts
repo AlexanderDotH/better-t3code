@@ -289,6 +289,8 @@ const Preferences = Schema.Struct({
   liveActivitiesEnabled: Schema.Boolean,
   /** Whether haptic ticks play while assistant replies stream in. */
   streamingHapticsEnabled: Schema.Boolean,
+  /** Picking a branch moves only the chat, into a worktree, instead of its shared checkout. */
+  branchPicksOnlyThisChat: Schema.Boolean,
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -334,6 +336,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   microphones: [],
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
+  branchPicksOnlyThisChat: false,
 };
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -516,6 +519,11 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Boolean,
       record.streamingHapticsEnabled,
       DEFAULT_PREFERENCES.streamingHapticsEnabled,
+    ),
+    branchPicksOnlyThisChat: fieldOr(
+      Schema.Boolean,
+      record.branchPicksOnlyThisChat,
+      DEFAULT_PREFERENCES.branchPicksOnlyThisChat,
     ),
   };
 }

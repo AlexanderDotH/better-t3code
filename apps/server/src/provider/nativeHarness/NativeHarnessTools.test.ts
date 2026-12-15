@@ -456,6 +456,7 @@ describe("NativeHarnessTools", () => {
         GEMINI_API_KEY: "gemini-secret",
         ANTHROPIC_API_KEY: "anthropic-secret",
         OPENROUTER_API_KEY: "openrouter-secret",
+        FIREWORKS_API_KEY: "fireworks-secret",
         PROJECT_TOKEN: "project-token",
       }),
     ).toEqual({ PATH: "/usr/bin", PROJECT_TOKEN: "project-token" });

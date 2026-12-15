@@ -8,7 +8,6 @@ import {
   type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
-import { canWorkForApps } from "@t3tools/shared/agentUiTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
@@ -107,7 +106,8 @@ export const makeAgentAppThreads = Effect.gen(function* () {
         resolveNewThreadModelSelection({
           defaultSelection: projectSettings.defaultModelSelection,
           fallbackSelection: projectSettings.fallbackModelSelection,
-          providers: available,
+          // A fallback that cannot run app jobs would fail where waiting for the limit would not.
+          providers: available.filter((provider) => provider.supportsAgentApps === true),
           settings: projectSettings,
           projectId: input.projectId,
           now: DateTime.toEpochMillis(yield* DateTime.now),
@@ -115,11 +115,13 @@ export const makeAgentAppThreads = Effect.gen(function* () {
       if (modelSelection === null) {
         return yield* launchFailed("The project has no default model. Choose one in Settings.");
       }
-      const driver = available.find(
-        (provider) => provider.instanceId === modelSelection.instanceId,
-      )?.driver;
-      if (!canWorkForApps(driver)) {
-        return yield* launchFailed("Choose a Codex or Claude model as this app's agent.");
+      const provider = available.find(
+        (candidate) => candidate.instanceId === modelSelection.instanceId,
+      );
+      if (provider?.supportsAgentApps !== true) {
+        return yield* launchFailed(
+          "This model cannot run app jobs. Choose another one as this app's agent.",
+        );
       }
       const run = generation.runAgentApp;
       if (!run) return yield* launchFailed("This server cannot run background app jobs.");
