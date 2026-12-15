@@ -285,9 +285,11 @@ export function ComposerControlsBar(props: {
         classic ? undefined : (
           <ComposerPickerFooter
             traits={traitsInput}
-            runtimeMode={compatibleRuntimeMode}
-            runtimeModeOptions={compatibleRuntimeModeOptions}
-            onRuntimeModeChange={handleRuntimeModeChange}
+            permissions={{
+              runtimeMode: compatibleRuntimeMode,
+              runtimeModeOptions: compatibleRuntimeModeOptions,
+              onRuntimeModeChange: handleRuntimeModeChange,
+            }}
           />
         )
       }
