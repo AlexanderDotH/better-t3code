@@ -208,10 +208,10 @@ export function ThreadAutomationsPanel(props: {
               }
               side="left"
             >
-              <span className="block truncate text-sm font-medium text-foreground/80">
+              <span className="line-clamp-2 text-sm/4.5 font-medium text-foreground/80 wrap-anywhere">
                 {task.title}
               </span>
-              <p className="truncate text-2xs text-muted-foreground">
+              <p className="text-2xs text-muted-foreground wrap-anywhere">
                 {taskScheduleLine(task, timestampFormat, tasksQuery.data?.timeZone, m)}
               </p>
             </SharedTooltipTrigger>

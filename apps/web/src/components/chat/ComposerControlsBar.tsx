@@ -60,6 +60,7 @@ export function ComposerControlsBar(props: {
   selectedProviderModels: ServerProvider["models"];
   composerModelOptions: ReturnType<typeof useComposerProviderModel>["composerModelOptions"];
   reportedModelSelection: ChatComposerProps["reportedModelSelection"];
+  routedModel: ChatComposerProps["routedModel"];
   promptUltrathink: PromptUltrathink;
   onPromptEdit: (edit: (prompt: string) => string) => void;
   effortDisplay: EffortDisplay;
@@ -117,6 +118,7 @@ export function ComposerControlsBar(props: {
     selectedProviderModels,
     composerModelOptions,
     reportedModelSelection,
+    routedModel,
     promptUltrathink,
     onPromptEdit,
     compatibleRuntimeMode,
@@ -271,6 +273,11 @@ export function ComposerControlsBar(props: {
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
       )}
+      triggerRoutedModel={
+        routedModel?.instanceId === selectedInstanceId && routedModel.model === selectedModel
+          ? routedModel.routedModel
+          : undefined
+      }
       triggerSuffix={classic ? undefined : effort.suffix}
       triggerDetail={classic ? null : effort.detail}
       {...(classic

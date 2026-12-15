@@ -69,7 +69,7 @@ export function MobileProviderModelsEditor(props: {
   const canEditCustomModels =
     props.canManage &&
     !!schema?.fields.customModels &&
-    !["openrouter", "openaiCompatible", "lmstudio", "antigravity"].includes(driver);
+    !["openrouter", "openaiCompatible", "lmstudio", "fireworks", "antigravity"].includes(driver);
   const models = useMemo(() => {
     const builtIn = props.provider.models.filter((model) => !model.isCustom);
     return [

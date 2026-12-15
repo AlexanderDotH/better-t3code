@@ -45,4 +45,4 @@ All paths must stay inside the package folder. Symlinks and submodules cannot su
 
 Private search keeps search terms off npm. Turn on **Include npm** to send a query to the public registry. Filter by repository, category, tag and installation status. Review the repository and commit before installing. If the catalog changes during review, refresh the selection.
 
-Only one source of a named package can be installed at once. Switching sources clears its settings and disables it in every chat. Updates stay tied to the installed source and require fresh approval. Enable the package in the intended chat after installation.
+Only one source of a named package can be installed at once. Switching sources clears its settings and turns it off in every project and chat. Updates stay tied to the installed source and require fresh approval. Enable the package in the intended project after installation.

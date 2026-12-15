@@ -5054,6 +5054,33 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
     );
 
+    it.effect.each(["mcp__t3-code__project_agent_send", "mcp__t3-code__project_agent_inbox"])(
+      "lets a planner coordinate with other chats through %s without an approval card",
+      (toolName) =>
+        Effect.gen(function* () {
+          const turn = yield* openPlanTurn("auto", "never");
+          const args = { acknowledgeThrough: 1 };
+          const { first } = yield* requestToolPermission(turn, toolName, args);
+          assert.equal(first.type, "decision");
+          if (first.type !== "decision") return;
+          assert.deepEqual(first.result, {
+            behavior: "allow",
+            updatedInput: args,
+            toolUseID: "tool-plan-write",
+          });
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(
+              IdAllocator.layer,
+              McpProviderSessions.layer,
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        ),
+    );
+
     it.effect.each([
       { grant: "active", toolName: "mcp__t3-code__deep_plan_review_verdict" },
       { grant: "stale", toolName: "mcp__t3-code__deep_plan_explore" },
@@ -9747,19 +9774,48 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           delta: { stop_reason: "end_turn", stop_sequence: null },
           usage: { input_tokens: null, output_tokens: 60 },
         }),
+        usageStreamFrame(
+          { type: "message_start", message: { id: "msg_subagent", usage: startUsage } },
+          "toolu_subagent",
+        ),
+        usageStreamFrame({
+          type: "message_start",
+          message: { id: "msg_next", usage: { input_tokens: 10, output_tokens: 3 } },
+        }),
+        usageStreamFrame({
+          type: "message_delta",
+          delta: { stop_reason: "end_turn", stop_sequence: null },
+          usage: { input_tokens: null, output_tokens: 7 },
+        }),
         makeResultFrame({ uuid: "00000000-0000-4000-8000-000000000683", result: "Done." }),
       ];
       for (const frame of frames) yield* Queue.offer(harness.sdkMessages, frame);
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "completed");
-      assert.deepEqual(reportedContextTokens(harness.events), [1_211, 1_230, 1_075, 400]);
+      assert.deepEqual(reportedContextTokens(harness.events), [1_211, 1_230, 1_075, 400, 13, 17]);
       assert.deepEqual(
         harness.events.flatMap((event) =>
           event.type === "provider_turn.updated" && event.providerTurn.tokenUsage
             ? [event.providerTurn.tokenUsage.autoCompactThreshold]
             : [],
         ),
-        [117_000, 117_000, 117_000, 117_000],
+        Array.from({ length: 6 }, () => 117_000),
+      );
+      // Each root message counts once at its latest output; subagent messages are excluded.
+      assert.deepEqual(
+        harness.events.flatMap((event) =>
+          event.type === "provider_turn.updated" &&
+          event.providerTurn.status === "running" &&
+          event.providerTurn.tokenUsage
+            ? [event.providerTurn.turnTokenUsage]
+            : [],
+        ),
+        [1, 20, 50, 50, 53, 57].map((outputTokens) => ({
+          usageStatus: "partial" as const,
+          usageScope: "main_agent" as const,
+          outputTokens,
+          hasSubagents: false,
+        })),
       );
     }).pipe(
       Effect.provide(

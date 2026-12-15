@@ -419,6 +419,20 @@ function mergeClaudeStreamUsage(
       0,
   };
 }
+// Usage frames repeat a message's growing output count, so keep its highest value.
+function recordClaudeRootOutputTokens(
+  context: { readonly rootOutputTokens: Map<string, number> },
+  messageId: string,
+  usage: ClaudeMessageUsage,
+): void {
+  const outputTokens = optionalClaudeUsageTokenCount(usage.output_tokens);
+  if (outputTokens === undefined) return;
+  context.rootOutputTokens.set(
+    messageId,
+    Math.max(outputTokens, context.rootOutputTokens.get(messageId) ?? 0),
+  );
+}
+
 export const CLAUDE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CLAUDE_PROVIDER);
 const CLAUDE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".tsx", ".ts", ".jsx"];
 // The SDK has no control-request deadline; the CLI waits up to 30 s per MCP server.
@@ -3095,6 +3109,15 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+
+// Claims and messages between a project's chats change nothing in the workspace, so Plan mode
+// and read-only sandboxes run them without an approval card.
+const CLAUDE_T3_AGENT_COORDINATION_TOOLS: ReadonlySet<string> = new Set([
+  "mcp__t3-code__project_agent_list",
+  "mcp__t3-code__project_agent_claim",
+  "mcp__t3-code__project_agent_send",
+  "mcp__t3-code__project_agent_inbox",
+]);
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -6060,6 +6083,8 @@ interface ActiveClaudeTurnContext {
   // Ledger growth of the steered segments; undefined once any segment's growth is unknown.
   steeredLedgerUsage: ClaudeLedgerUsage | undefined;
   readonly rootModels: Set<string>;
+  // Root assistant output by message id, the live turn total until the result reports usage.
+  readonly rootOutputTokens: Map<string, number>;
   readonly subagentsByTaskId: Map<string, ActiveClaudeSubagent>;
   readonly subagentsByToolUseId: Map<string, ActiveClaudeSubagent>;
   readonly promptUuid: string | null;
@@ -7772,6 +7797,20 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               startedAt: context.startedAt,
               completedAt: null,
               tokenUsage,
+              ...(context.rootOutputTokens.size === 0
+                ? {}
+                : {
+                    turnTokenUsage: {
+                      usageStatus: "partial",
+                      usageScope: "main_agent",
+                      outputTokens: [...context.rootOutputTokens.values()].reduce(
+                        (sum, tokens) => sum + tokens,
+                        0,
+                      ),
+                      hasSubagents:
+                        context.subagentsByTaskId.size > 0 || context.subagentsByToolUseId.size > 0,
+                    },
+                  }),
               ...(context.executedModel === undefined ? {} : { model: context.executedModel }),
             },
           });
@@ -12673,12 +12712,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               context.assistant.streamBlocks.clear();
               const usage: ClaudeMessageUsage = event.message.usage ?? {};
               context.streamUsage = { messageId: event.message.id, usage };
+              recordClaudeRootOutputTokens(context, event.message.id, usage);
               yield* emitContextUsage(context, usage, true);
             } else if (event.type === "message_delta") {
               const usage: typeof event.usage | null | undefined = event.usage;
               const stream = context.streamUsage;
               if (stream?.usage && usage != null) {
                 stream.usage = mergeClaudeStreamUsage(stream.usage, usage);
+                recordClaudeRootOutputTokens(context, stream.messageId, stream.usage);
                 yield* emitContextUsage(context, stream.usage);
               }
             } else if (
@@ -13152,6 +13193,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               message.message.model !== "<synthetic>"
             ) {
               const snapshotUsage = message.message.usage;
+              recordClaudeRootOutputTokens(context, message.message.id, snapshotUsage);
               const stream = context.streamUsage;
               if (stream === null || stream.messageId !== message.message.id) {
                 context.streamUsage = { messageId: message.message.id, usage: snapshotUsage };
@@ -14494,6 +14536,17 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             return {
               behavior: "deny",
               message: "Deep Plan reviewers can only read files and run shell checks.",
+              toolUseID: callbackOptions.toolUseID,
+            } satisfies PermissionResult;
+          }
+
+          if (
+            callbackOptions.matchedAskRule === undefined &&
+            CLAUDE_T3_AGENT_COORDINATION_TOOLS.has(toolName)
+          ) {
+            return {
+              behavior: "allow",
+              updatedInput: toolInput,
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
@@ -15939,6 +15992,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               steersClosed: false,
               steeredLedgerUsage: { inputTokens: 0, outputTokens: 0 },
               rootModels: new Set(),
+              rootOutputTokens: new Map(),
               subagentsByTaskId: new Map(),
               subagentsByToolUseId: new Map(),
               promptUuid,

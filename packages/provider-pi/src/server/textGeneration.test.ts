@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -109,6 +109,38 @@ it.effect("runs Pi offline, since the process is stopped as soon as it answers",
       launches.map((args) => args.filter((arg) => arg === "--offline")),
       [["--offline"]],
     );
+  }),
+);
+
+it.effect("runs app jobs in their own folder with Pi's tools and extensions off", () =>
+  Effect.gen(function* () {
+    const pi = yield* makeFakePi('{"sum": 5, "word": "ok"}');
+    const launches: Array<{ args: ReadonlyArray<string>; cwd: string | undefined }> = [];
+    const spawner = ChildProcessSpawner.make((command) => {
+      if (ChildProcess.isStandardCommand(command)) {
+        launches.push({ args: command.args.map(String), cwd: command.options.cwd });
+      }
+      return pi.spawner.spawn(command);
+    });
+    const textGeneration = yield* makePiTextGeneration(
+      { enabled: true, binaryPath: "pi", launchArgs: "--tools read", customModels: [] },
+      {},
+    ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+    const answer = yield* textGeneration.runAgentApp!({
+      cwd: "/tmp/t3-app-job",
+      projectId: ProjectId.make("project"),
+      modelSelection: createModelSelection(ProviderInstanceId.make("pi"), "default"),
+      prompt: "Answer",
+    });
+
+    assert.equal(answer, '{"sum": 5, "word": "ok"}');
+    assert.deepEqual(launches, [
+      {
+        args: ["--mode", "rpc", "--no-session", "--offline", "--no-extensions", "--no-tools"],
+        cwd: "/tmp/t3-app-job",
+      },
+    ]);
   }),
 );
 

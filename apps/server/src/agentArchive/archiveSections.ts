@@ -201,8 +201,8 @@ const MediaNotes = Schema.Struct({
 });
 const decodeMediaNotes = Schema.decodeUnknownOption(Schema.fromJsonString(MediaNotes));
 
-/** What a prompt says about a described medium. */
-const mediaNote = (analysis: unknown): string => {
+/** What a prompt says about a described medium. `brief` leaves out what can be seen beyond the summary. */
+const mediaNote = (analysis: unknown, brief = false): string => {
   const notes = Option.getOrNull(decodeMediaNotes(analysis));
   if (notes === null) return "";
   const summary = clip(notes.summary.trim(), NOTE_CHARS.summary);
@@ -210,7 +210,7 @@ const mediaNote = (analysis: unknown): string => {
   const visible = clip(notes.visibleText.trim(), NOTE_CHARS.visibleText);
   return [
     summary,
-    ...(description === "" || description === summary ? [] : [description]),
+    ...(brief || description === "" || description === summary ? [] : [description]),
     ...(visible === "" ? [] : [`Text in it: "${visible}"`]),
   ].join(" ");
 };
@@ -331,24 +331,34 @@ export const readTranscript = (
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
-const describeMedium = (message: TranscriptMessage, seenIn: number | undefined): string => {
+const describeMedium = (
+  message: TranscriptMessage,
+  seenIn: number | undefined,
+  brief: boolean,
+): string => {
   const kind = message.mediaKind ?? "file";
   if (message.mediaState !== "present") return ` [${kind}: not in the export]`;
   if (seenIn !== undefined) return ` [${kind}: the same file as in #${seenIn}]`;
   const transcript = message.transcript?.trim() ?? "";
   const parts = [
-    ...(message.analysis === null ? [] : [mediaNote(message.analysis)]),
+    ...(message.analysis === null ? [] : [mediaNote(message.analysis, brief)]),
     ...(transcript === "" ? [] : [`Transcript: "${clip(transcript, TRANSCRIPT_MAX_CHARS)}"`]),
   ].filter((part) => part !== "");
   return ` [${kind}: ${parts.length === 0 ? "content not analysed" : parts.join(" ")}]`;
 };
 
-/** One line per message, `#<message id> <time> <name>: <text>`, with a line before each new day. */
+/**
+ * One line per message, `#<message id> <time> <name>: <text>`, with a line before each new day. Calls
+ * that share `media` describe a file only where the reader meets it first.
+ */
 export const transcriptLines = (
   messages: ReadonlyArray<TranscriptMessage>,
+  {
+    brief = false,
+    media = new Map(),
+  }: { readonly brief?: boolean; readonly media?: Map<string, number> } = {},
 ): ReadonlyArray<string> => {
   const lines: Array<string> = [];
-  const media = new Map<string, number>();
   let day = "";
   for (const message of messages) {
     const date = message.sentAt.slice(0, 10);
@@ -364,7 +374,7 @@ export const transcriptLines = (
       `#${message.id} ${message.sentAt.slice(11, 16)} ${
         message.kind === "system" ? "(system)" : `${message.name}:`
       } ${clip(message.text, MESSAGE_MAX_CHARS)}${
-        message.mediaKind === null ? "" : describeMedium(message, seenIn)
+        message.mediaKind === null ? "" : describeMedium(message, seenIn, brief)
       }`,
     );
   }
@@ -475,13 +485,11 @@ export interface InsightUnit {
   readonly sections: ReadonlyArray<PlannedSection>;
   /** Periods only: the sections of the period before. */
   readonly before: ReadonlyArray<PlannedSection>;
-  /** Units this one reads. Their results are stored in `reports` under these keys. */
-  readonly periods: ReadonlyArray<string>;
 }
 
 /**
  * A period is a calendar quarter. A month holds four or five sections, too few to tell a change from
- * one bad week, while the thirteen weeks of a quarter still fit one model call.
+ * one bad week.
  */
 export const insightUnits = (
   snapshotId: string,
@@ -503,7 +511,6 @@ export const insightUnits = (
       contentHash: sha256(JSON.stringify([hashOf(own), hashOf(before)])),
       sections: own,
       before,
-      periods: [],
     };
   });
   const contentHash = sha256(JSON.stringify(hashOf(sections)));
@@ -518,7 +525,6 @@ export const insightUnits = (
       contentHash,
       sections,
       before: [],
-      periods: reportKind === "changes" ? periodUnits.map((unit) => unit.key) : [],
     };
   };
   return [

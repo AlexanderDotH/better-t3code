@@ -147,10 +147,17 @@ export function ComposerInteractionModeButton({
           size={size}
           opticalSize={size === "xs" || mode !== "default" ? "default" : "large"}
         />
-        <span data-composer-control-label className="sr-only sm:not-sr-only">
+        <span
+          data-composer-control-label
+          className="sr-only sm:not-sr-only @max-[18rem]/composer-controls:sr-only"
+        >
           {translate(option.label)}
         </span>
-        {onModeChange ? <ComposerControlChevron size={size} /> : null}
+        {onModeChange ? (
+          <span className="contents @max-[8.75rem]/composer-controls:hidden">
+            <ComposerControlChevron size={size} />
+          </span>
+        ) : null}
       </TooltipTrigger>
       <TooltipPopup side="top">
         {disabledReason && mode === "plan" ? `${description} · ${disabledReason}` : description}

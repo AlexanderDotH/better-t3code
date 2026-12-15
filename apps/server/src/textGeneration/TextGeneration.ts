@@ -237,7 +237,7 @@ export const make = Effect.gen(function* () {
           : Effect.fail(
               new TextGenerationError({
                 operation: "runAgentApp",
-                detail: "Choose a Codex or Claude model for this project's app jobs.",
+                detail: "This provider cannot run app jobs. Choose another model for the app.",
               }),
             ),
       ),

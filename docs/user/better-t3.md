@@ -31,8 +31,14 @@ Open **Extensions** next to **Apps** on web or desktop. On mobile, open **Extens
 Choose the environment that holds the project. Install from npm, a team catalog or a local package.
 In a saved chat, open **Chat extensions** in the header to activate or deactivate a package.
 
+This applies to the whole project: its existing chats and every chat that starts later, including
+scheduled ones. Subagents run without extensions, and other projects stay inactive until you enable
+the package there. If you enabled a package in single chats before, it stays limited to those chats.
+Deactivate it and activate it again to cover the project.
+
 Only enable packages you trust. They run with the server user's system access.
-Updates require another approval. New chats start with no active extensions.
+Updating a package deactivates it in every project and chat until you approve the new version.
+Uninstalling deactivates it everywhere too.
 
 ### Git stores
 
@@ -42,7 +48,8 @@ The store checks for changes hourly and keeps the last successful catalog if a r
 
 Use the source, category, tag and status filters to narrow the results. With Git sources,
 the search starts in private mode. Enable **Include npm** to send the search text to npm.
-Check the source before installation. Switching sources resets settings and disables the package in every chat.
+Check the source before installation. Switching sources resets settings and deactivates the package
+in every project and chat.
 
 ### Strivion
 
@@ -56,6 +63,37 @@ next step. Local gate changes appear automatically. Refresh the story to synchro
 Running checks alone does not pass G3. Review the proposed command and the consequences for Jira
 and Confluence before approving a write. G1, G2 and G4 still require the named reviewer in a terminal
 or Jira. The agent receives a short story and gate summary with ordinary messages.
+
+### Context Pack
+
+Context Pack tells each chat which repositories, documents and Jira project belong together, so that
+short prompts need less explaining. Install it from your Git store or a local archive and enable it
+in the projects that should use it.
+
+It reads `~/.t3/context/projects.json` on the project server. Create the file yourself or ask an agent to
+maintain it:
+
+```json
+{
+  "jiraEnv": "~/Projects/tools/.env",
+  "sources": ["Team wiki: https://wiki.example.com"],
+  "projects": [
+    {
+      "path": "~/Projects/shop",
+      "about": "Web shop for spare parts",
+      "jira": "SHOP",
+      "knowledge": [
+        { "path": "~/Projects/shop-docs", "start": "README.md", "has": "Contacts, decisions" }
+      ],
+      "related": ["~/Projects/shop-deployment"]
+    }
+  ]
+}
+```
+
+Only `path` is required. A project in a folder above the repositories gets the list of all of them.
+Set `jiraEnv` to a file with `JIRA_BASE_URL`, `JIRA_EMAIL` and `JIRA_API_TOKEN` to include the number,
+title and status of your open issues. Keep credentials out of the project file: agents read its content.
 
 ## Agent UI
 

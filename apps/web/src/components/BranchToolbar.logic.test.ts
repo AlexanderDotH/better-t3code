@@ -143,6 +143,7 @@ describe("resolveBranchSelectionTarget", () => {
       nextWorktreePath: "/repo",
       reuseExistingWorktree: true,
       staysInActiveCheckout: false,
+      createsWorktree: false,
     });
     expect(
       resolveBranchSelectionTarget({
@@ -158,6 +159,7 @@ describe("resolveBranchSelectionTarget", () => {
       nextWorktreePath: "/repo/.t3/worktrees/feature-b",
       reuseExistingWorktree: true,
       staysInActiveCheckout: false,
+      createsWorktree: false,
     });
   });
 
@@ -187,6 +189,7 @@ describe("resolveBranchSelectionTarget", () => {
         reuseExistingWorktree: true,
         // A ref listed in the thread's own checkout may be stale, so it is checked out, not assumed.
         staysInActiveCheckout: activeWorktreePath === null,
+        createsWorktree: false,
       });
     }
   });
@@ -206,6 +209,61 @@ describe("resolveBranchSelectionTarget", () => {
       nextWorktreePath: "/repo/.t3/worktrees/feature-a",
       reuseExistingWorktree: false,
       staysInActiveCheckout: true,
+      createsWorktree: false,
+    });
+  });
+
+  describe("only for this chat", () => {
+    const own = "/repo/.t3/worktrees/feature-a";
+    const pick = (
+      input: Pick<
+        Parameters<typeof resolveBranchSelectionTarget>[0],
+        "activeWorktreePath" | "activeWorktreeShared" | "refName"
+      >,
+    ) =>
+      resolveBranchSelectionTarget({
+        activeProjectCwd: "/repo",
+        activeProjectCheckoutRoot: "/repo",
+        onlyThisChat: true,
+        ...input,
+      });
+
+    it.each([
+      ["the project folder", { activeWorktreePath: null }],
+      ["a worktree other chats use", { activeWorktreePath: own, activeWorktreeShared: true }],
+    ])("gives a free branch its own worktree instead of switching %s", (_checkout, active) => {
+      for (const isDefault of [false, true]) {
+        expect(pick({ ...active, refName: { isDefault, worktreePath: null } })).toMatchObject({
+          createsWorktree: true,
+          reuseExistingWorktree: false,
+          staysInActiveCheckout: false,
+        });
+      }
+    });
+
+    it("switches a worktree the chat has to itself, also to the default branch", () => {
+      for (const isDefault of [false, true]) {
+        expect(
+          pick({ activeWorktreePath: own, refName: { isDefault, worktreePath: null } }),
+        ).toEqual({
+          checkoutCwd: own,
+          nextWorktreePath: own,
+          reuseExistingWorktree: false,
+          staysInActiveCheckout: true,
+          createsWorktree: false,
+        });
+      }
+    });
+
+    it("joins the checkout a branch already has", () => {
+      for (const [worktreePath, nextWorktreePath] of [
+        ["/repo", null],
+        ["/repo/.t3/worktrees/feature-b", "/repo/.t3/worktrees/feature-b"],
+      ] as const) {
+        expect(
+          pick({ activeWorktreePath: own, refName: { isDefault: false, worktreePath } }),
+        ).toMatchObject({ nextWorktreePath, reuseExistingWorktree: true, createsWorktree: false });
+      }
     });
   });
 });

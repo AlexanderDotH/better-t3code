@@ -39,18 +39,23 @@ export function useExtensionAccess(environmentId: EnvironmentId) {
     terminal &&
     operate &&
     permitted;
-  return { supported: version >= 1, gitSupported: version >= 2, allowed };
+  return {
+    supported: version >= 1,
+    gitSupported: version >= 2,
+    projectScoped: version >= 3,
+    allowed,
+  };
 }
 
 export function useExtensions(environmentId: EnvironmentId, threadId?: ThreadId) {
-  const { supported, gitSupported, allowed } = useExtensionAccess(environmentId);
+  const access = useExtensionAccess(environmentId);
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const subscription =
-    supported && allowed && focused && foreground
+    access.supported && access.allowed && focused && foreground
       ? extensions.list({ environmentId, input: threadId ? { threadId } : {} })
       : NO_EXTENSIONS;
-  return { supported, gitSupported, allowed, subscription };
+  return { ...access, subscription };
 }
 
 export async function sendExtensionCommand(

@@ -34,10 +34,12 @@ export function ExtensionInfo({
   pkg,
   environment,
   trust = false,
+  projectScoped = false,
 }: {
   pkg: ExtensionPackage;
   environment: string;
   trust?: boolean;
+  projectScoped?: boolean;
 }) {
   const gt = useGT();
   const source = usePackageSource(extensionSourceName(pkg));
@@ -82,7 +84,11 @@ export function ExtensionInfo({
           <div>
             <p className="font-medium">{gt`System access on ${{ environment }}`}</p>
             <p className="mt-1">{gt`This package runs with the server user’s permissions. It can access files, run programs and contact other services beyond the declared uses below.`}</p>
-            <p className="mt-2 text-xs">{gt`Only trust a package if you know its source. Other chats stay inactive until you enable it there.`}</p>
+            <p className="mt-2 text-xs">
+              {projectScoped
+                ? gt`Only trust a package if you know its source. Other projects stay inactive until you enable it there.`
+                : gt`Only trust a package if you know its source. Other chats stay inactive until you enable it there.`}
+            </p>
           </div>
         </div>
       )}

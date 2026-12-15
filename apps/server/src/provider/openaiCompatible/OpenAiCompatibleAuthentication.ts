@@ -5,26 +5,45 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type * as Scope from "effect/Scope";
 
 import type { ProviderAdapterError } from "../Errors.ts";
 import type { ProviderAuthenticationFacet } from "../Services/ProviderAuthentication.ts";
-import type { OpenAiCompatibleCredentialStore } from "./OpenAiCompatibleCredentialStore.ts";
+import type {
+  OpenAiCompatibleCredentialStore,
+  OpenAiCompatibleResolvedCredential,
+} from "./OpenAiCompatibleCredentialStore.ts";
+import type { OpenAiCompatibleProfile } from "./OpenAiCompatibleProfile.ts";
 import type { OpenAiCompatibleTransportError } from "./OpenAiCompatibleTransport.ts";
 
 export function openAiCompatibleAuth(input: {
   readonly hasCredential: boolean;
   readonly status?: ServerProviderAuth["status"];
+  readonly profile?: OpenAiCompatibleProfile | undefined;
+  readonly source?: OpenAiCompatibleResolvedCredential["source"] | undefined;
 }): ServerProviderAuth {
+  const requiresApiKey = input.profile?.requiresApiKey === true;
+  const fromEnvironment = input.hasCredential && input.source === "environment";
+  const placeholder = input.profile?.apiKeyPlaceholder;
+  const label = fromEnvironment
+    ? (input.profile?.apiKeyEnvironmentVariable ?? "Environment variable")
+    : input.hasCredential
+      ? "API key saved"
+      : requiresApiKey
+        ? undefined
+        : "No API key";
   return {
-    status: input.status ?? "unknown",
-    type: "api-key-optional",
-    label: input.hasCredential ? "API key saved" : "No API key",
+    status:
+      input.status ??
+      (!requiresApiKey ? "unknown" : input.hasCredential ? "authenticated" : "unauthenticated"),
+    type: requiresApiKey ? "api-key" : "api-key-optional",
+    ...(label ? { label } : {}),
     capabilities: {
       flows: [],
-      canDisconnect: input.hasCredential,
-      credential: { kind: "api-key", label: "API key" },
+      canDisconnect: input.hasCredential && !fromEnvironment,
+      credential: { kind: "api-key", label: "API key", ...(placeholder ? { placeholder } : {}) },
     },
   };
 }
@@ -38,7 +57,11 @@ export function makeOpenAiCompatibleAuthentication(input: {
   ) => Effect.Effect<unknown, OpenAiCompatibleTransportError>;
   readonly stopAll: Effect.Effect<void, ProviderAdapterError>;
   readonly refreshSnapshot: Effect.Effect<unknown>;
+  readonly profile?: OpenAiCompatibleProfile;
 }): ProviderAuthenticationFacet {
+  const { profile } = input;
+  const serviceName = profile?.fixedBaseUrl ? profile.displayName : undefined;
+
   const withinInstance = <A>(effect: Effect.Effect<A, ProviderAuthOperationError>) =>
     Effect.acquireUseRelease(Effect.forkIn(effect, input.scope), Fiber.join, Fiber.interrupt);
 
@@ -112,6 +135,12 @@ export function makeOpenAiCompatibleAuthentication(input: {
         if (error._tag === "OpenAiCompatibleHttpError" && error.category === "catalog-not-found") {
           return Effect.succeed(false);
         }
+        if (
+          error._tag === "OpenAiCompatibleHttpError" &&
+          ["model-not-allowed", "payment-required", "account-suspended"].includes(error.category)
+        ) {
+          return Effect.fail(operationError("set-credential", "unknown", error.message, false));
+        }
         const rejected = error._tag === "OpenAiCompatibleAuthenticationError";
         const retryable =
           error._tag === "OpenAiCompatibleHttpError" &&
@@ -121,8 +150,8 @@ export function makeOpenAiCompatibleAuthentication(input: {
             "set-credential",
             rejected ? "credential-invalid" : "unknown",
             rejected
-              ? "The configured endpoint rejected this API key."
-              : "The configured endpoint could not validate this API key.",
+              ? `${serviceName ?? "The configured endpoint"} rejected this API key.`
+              : `${serviceName ?? "The configured endpoint"} could not validate this API key.`,
             retryable,
           ),
         );
@@ -146,7 +175,10 @@ export function makeOpenAiCompatibleAuthentication(input: {
       instanceId: input.instanceId,
       auth: openAiCompatibleAuth({
         hasCredential: true,
-        status: verified ? "authenticated" : "unknown",
+        // A required key that the service did not reject is usable even without a model list.
+        status: verified || profile?.requiresApiKey ? "authenticated" : "unknown",
+        source: "stored",
+        profile,
       }),
     };
   });
@@ -166,8 +198,18 @@ export function makeOpenAiCompatibleAuthentication(input: {
         ),
       ),
     );
+    const remaining = yield* input.credentialStore.resolve.pipe(
+      Effect.orElseSucceed(() => Option.none<OpenAiCompatibleResolvedCredential>()),
+    );
     yield* refreshSnapshot;
-    return { instanceId: input.instanceId, auth: openAiCompatibleAuth({ hasCredential: false }) };
+    return {
+      instanceId: input.instanceId,
+      auth: openAiCompatibleAuth({
+        hasCredential: Option.isSome(remaining),
+        source: Option.getOrUndefined(remaining)?.source,
+        profile,
+      }),
+    };
   });
 
   return {

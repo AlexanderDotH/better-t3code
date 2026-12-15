@@ -19,6 +19,8 @@ export function ComposerModelControl(props: {
   readonly selection: ModelSelection | null;
   readonly provider: ProviderDriverKind | undefined;
   readonly reportedSelection?: ModelSelection | null | undefined;
+  /** The model a router answered with, shown after the selected model's name. */
+  readonly routedModel?: string | undefined;
   readonly autoReasoningEffort?: string | null;
   readonly prompt: string;
   readonly surfaceColor: string;
@@ -62,12 +64,16 @@ export function ComposerModelControl(props: {
         showBadge: badge.showBadge,
       })
     : null;
-  const shortLabel = props.modelOption?.shortName ?? label;
+  const modelShortLabel = props.modelOption?.shortName ?? label;
+  const shortLabel = props.routedModel
+    ? `${modelShortLabel} · ${props.routedModel}`
+    : modelShortLabel;
   return (
     <ComposerInlineControl
       accessibilityLabel={[
         gt`Model and reasoning settings`,
         label,
+        props.routedModel,
         badge?.showBadge ? badge.displayName : null,
         summary,
       ]

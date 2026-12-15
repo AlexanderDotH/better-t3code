@@ -1,6 +1,14 @@
-import { WS_METHODS, type ExtensionPackage } from "@t3tools/contracts";
+import {
+  WS_METHODS,
+  type EnvironmentId,
+  type ExtensionPackage,
+  type ExtensionStatus,
+  type ScopedProjectRef,
+} from "@t3tools/contracts";
 import type { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { scopeProjectRef } from "../environment/scoped.ts";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
@@ -19,6 +27,40 @@ export function createExtensionsEnvironmentAtoms<R, E>(
       tag: WS_METHODS.extensionsCommand,
     }),
   };
+}
+
+/**
+ * The project a chat's extension switch covers, or null where it covers only that chat: servers
+ * before extensions version 3, and subagent or reply chats, which project activation leaves out.
+ */
+export function extensionSwitchProject(
+  projectScoped: boolean,
+  thread: Pick<
+    EnvironmentThreadShell,
+    "environmentId" | "projectId" | "lineage" | "messageReply"
+  > | null,
+): ScopedProjectRef | null {
+  return projectScoped &&
+    thread &&
+    thread.lineage.relationshipToParent !== "subagent" &&
+    thread.messageReply === undefined
+    ? scopeProjectRef(thread.environmentId, thread.projectId)
+    : null;
+}
+
+/** An archived project is listed only while the extension is on there, so it can be turned off. */
+export function extensionProjects(
+  projects: ReadonlyArray<EnvironmentProject>,
+  environmentId: EnvironmentId,
+  status: ExtensionStatus | undefined,
+) {
+  const rows = projects.flatMap((project) => {
+    const active = status?.projects?.includes(project.id) === true;
+    return project.environmentId === environmentId && (active || project.archivedAt == null)
+      ? [{ project, active }]
+      : [];
+  });
+  return rows.sort((a, b) => a.project.title.localeCompare(b.project.title));
 }
 
 export function parseExtensionAction(

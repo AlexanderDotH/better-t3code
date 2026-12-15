@@ -406,8 +406,58 @@ export const ResponseMetricsSnapshot = Schema.Struct({
   tokenUsage: Schema.optional(TurnTokenUsage),
   contextUsedTokens: Schema.optional(NonNegativeInt),
   contextLimitTokens: Schema.optional(PositiveInt),
+  /** Time the model spent generating, without tool runs and waits for approvals or user input. */
+  generationDurationMs: Schema.optional(NonNegativeInt),
+  /** Output estimated from everything the provider streamed, tool calls included. */
+  estimatedOutputTokens: Schema.optional(NonNegativeInt),
 });
 export type ResponseMetricsSnapshot = typeof ResponseMetricsSnapshot.Type;
+
+export const ESTIMATED_CHARACTERS_PER_TOKEN = 4;
+
+/** The parts of a turn item the model wrote; quiet projections may omit streamed text. */
+export interface GeneratedTurnItemBody {
+  readonly type: string;
+  readonly text?: string | undefined;
+  readonly markdown?: string | undefined;
+  readonly input?: unknown;
+  readonly oldStr?: string | undefined;
+  readonly newStr?: string | undefined;
+  readonly diffStr?: string | undefined;
+  readonly patterns?: ReadonlyArray<string> | undefined;
+  readonly pattern?: string | undefined;
+  readonly prompt?: string | undefined;
+}
+
+/** Characters the model generated for a turn item: its text, or the input of a tool call. */
+export function generatedTurnItemCharacters(item: GeneratedTurnItemBody): number {
+  switch (item.type) {
+    case "assistant_message":
+    case "reasoning":
+      return item.text?.length ?? 0;
+    case "proposed_plan":
+      return item.markdown?.length ?? 0;
+    case "command_execution":
+    case "dynamic_tool":
+      return item.input === undefined || item.input === null
+        ? 0
+        : typeof item.input === "string"
+          ? item.input.length
+          : JSON.stringify(item.input).length;
+    case "file_change":
+      return item.oldStr !== undefined || item.newStr !== undefined
+        ? (item.oldStr?.length ?? 0) + (item.newStr?.length ?? 0)
+        : (item.diffStr?.length ?? 0);
+    case "web_search":
+      return item.patterns?.join(" ").length ?? 0;
+    case "file_search":
+      return item.pattern?.length ?? 0;
+    case "subagent":
+      return item.prompt?.length ?? 0;
+    default:
+      return 0;
+  }
+}
 
 const TurnCompletedPayload = Schema.Struct({
   state: RuntimeTurnState,

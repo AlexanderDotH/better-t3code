@@ -1,4 +1,8 @@
-import { normalizeAiEndpointBaseUrl, type ProviderInstanceId } from "@t3tools/contracts";
+import {
+  normalizeAiEndpointBaseUrl,
+  type ProviderInstanceEnvironment,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
@@ -25,11 +29,20 @@ export class OpenAiCompatibleCredentialStoreError extends Schema.TaggedError<Ope
   },
 ) {}
 
+export interface OpenAiCompatibleResolvedCredential {
+  readonly apiKey: Redacted.Redacted<string>;
+  readonly source: "stored" | "environment";
+}
+
 export interface OpenAiCompatibleCredentialStore {
   readonly instanceId: ProviderInstanceId;
   readonly baseUrl: string;
   readonly readStored: Effect.Effect<
     Option.Option<Redacted.Redacted<string>>,
+    OpenAiCompatibleCredentialStoreError
+  >;
+  readonly resolve: Effect.Effect<
+    Option.Option<OpenAiCompatibleResolvedCredential>,
     OpenAiCompatibleCredentialStoreError
   >;
   readonly setStored: (apiKey: string) => Effect.Effect<void, OpenAiCompatibleCredentialStoreError>;
@@ -38,6 +51,17 @@ export interface OpenAiCompatibleCredentialStore {
 
 export function openAiCompatibleApiKeySecretName(instanceId: ProviderInstanceId | string): string {
   return `provider-openai-compatible-api-key-${Buffer.from(instanceId, "utf8").toString("base64url")}`;
+}
+
+function environmentApiKey(
+  environment: ProviderInstanceEnvironment,
+  name: string | undefined,
+): Option.Option<Redacted.Redacted<string>> {
+  const configured = environment.find(
+    (variable) => variable.name === name && variable.sensitive,
+  )?.value;
+  const value = typeof configured === "string" ? configured.trim() : "";
+  return value ? Option.some(Redacted.make(value)) : Option.none();
 }
 
 const storeError = (
@@ -49,6 +73,8 @@ export const makeOpenAiCompatibleCredentialStore = Effect.fn("makeOpenAiCompatib
   function* (input: {
     readonly instanceId: ProviderInstanceId;
     readonly baseUrl: string;
+    readonly environment?: ProviderInstanceEnvironment;
+    readonly apiKeyEnvironmentVariable?: string;
   }): Effect.fn.Return<
     OpenAiCompatibleCredentialStore,
     OpenAiCompatibleCredentialStoreError,
@@ -61,6 +87,10 @@ export const makeOpenAiCompatibleCredentialStore = Effect.fn("makeOpenAiCompatib
         storeError("resolve", "Configure a valid endpoint base URL before using an API key."),
     });
     const secretName = openAiCompatibleApiKeySecretName(input.instanceId);
+    const environmentKey = environmentApiKey(
+      input.environment ?? [],
+      input.apiKeyEnvironmentVariable,
+    );
 
     const readStored = Effect.gen(function* () {
       const stored = yield* secrets.get(secretName);
@@ -71,6 +101,14 @@ export const makeOpenAiCompatibleCredentialStore = Effect.fn("makeOpenAiCompatib
         : Option.none<Redacted.Redacted<string>>();
     }).pipe(
       Effect.mapError(() => storeError("read", "Could not read the stored endpoint API key.")),
+    );
+
+    const resolve = Effect.map(
+      readStored,
+      (stored): Option.Option<OpenAiCompatibleResolvedCredential> =>
+        Option.isSome(stored)
+          ? Option.some({ apiKey: stored.value, source: "stored" })
+          : Option.map(environmentKey, (apiKey) => ({ apiKey, source: "environment" })),
     );
 
     const setStored: OpenAiCompatibleCredentialStore["setStored"] = Effect.fn(
@@ -104,6 +142,6 @@ export const makeOpenAiCompatibleCredentialStore = Effect.fn("makeOpenAiCompatib
         ),
       );
 
-    return { instanceId: input.instanceId, baseUrl, readStored, setStored, removeStored };
+    return { instanceId: input.instanceId, baseUrl, readStored, resolve, setStored, removeStored };
   },
 );

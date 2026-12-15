@@ -244,6 +244,14 @@ it.effect(
         AuthOrchestrationOperateScope,
       );
       yield* prepare.authorize(registry, env, { ...input, threadId: undefined });
+      const createWorktree = createCommandPermissions(runtime, WS_METHODS.vcsCreateWorktree);
+      const worktree = { cwd: "/repo", refName: "feature", path: null };
+      yield* createWorktree.authorize(registry, env, worktree);
+      expect(
+        (yield* createWorktree
+          .authorize(registry, env, { ...worktree, threadId: ThreadId.make("thread") })
+          .pipe(Effect.flip)).requiredScope,
+      ).toBe(AuthOrchestrationOperateScope);
       registry.set(
         sessions(env),
         AsyncResult.success({

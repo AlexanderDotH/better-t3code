@@ -1,22 +1,9 @@
+import { formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
 import { useGT } from "gt-react";
 import { memo } from "react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { RollingNumber } from "../RollingNumber";
-
-function formatCompactDiffCount(value: number, decimal: Intl.NumberFormat): string {
-  if (value < 1000) return String(value);
-  if (value < 999_500) {
-    const k = value / 1000;
-    return `${k < 10 ? decimal.format(Math.round(value / 100) / 10) : Math.round(k)}k`;
-  }
-  if (value < 999_500_000) {
-    const m = value / 1_000_000;
-    return `${m < 10 ? decimal.format(Math.round(value / 100_000) / 10) : Math.round(m)}m`;
-  }
-  const b = value / 1_000_000_000;
-  return `${b < 10 ? decimal.format(Math.round(value / 100_000_000) / 10) : Math.round(b)}b`;
-}
 
 export const DiffStatLabel = memo(function DiffStatLabel(props: {
   additions: number;
@@ -27,9 +14,9 @@ export const DiffStatLabel = memo(function DiffStatLabel(props: {
 }) {
   const { additions, deletions, className, layout = "aligned", rolling = false } = props;
   const gt = useGT();
-  const decimal = new Intl.NumberFormat(useFormattingLocale(), { maximumFractionDigits: 1 });
-  const additionsText = formatCompactDiffCount(additions, decimal);
-  const deletionsText = formatCompactDiffCount(deletions, decimal);
+  const locale = useFormattingLocale();
+  const additionsText = formatShortDiffCount(additions, locale);
+  const deletionsText = formatShortDiffCount(deletions, locale);
   return (
     <span
       role="group"

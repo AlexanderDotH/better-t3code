@@ -1028,6 +1028,20 @@ describe("OpenCodeAdapterV2", () => {
                 hasSubagents: false,
               },
         );
+        // Each owned step end refreshes the running total once.
+        const live = events.flatMap((event) =>
+          event.type === "provider_turn.updated" && event.providerTurn.completedAt === null
+            ? (event.providerTurn.turnTokenUsage ?? [])
+            : [],
+        );
+        if (ending === "unavailable") assert.equal(live.length, 0);
+        else {
+          assert.equal(live.length, 1);
+          assert.deepEqual(live[0], {
+            ...completed?.providerTurn.turnTokenUsage,
+            usageStatus: "partial",
+          });
+        }
         // The thread's context window reads tokenUsage: the last step's context fill.
         if (ending === "completed") {
           assert.equal(completed?.providerTurn.tokenUsage?.usedTokens, 22);

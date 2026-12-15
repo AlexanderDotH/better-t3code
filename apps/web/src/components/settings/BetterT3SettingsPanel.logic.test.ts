@@ -352,6 +352,7 @@ describe("partitionBetterT3ProviderRows", () => {
       "openai",
       "openaiCompatible",
       "lmstudio",
+      "fireworks",
     ].map((driver, index) => ({ id: index, driver: ProviderDriverKind.make(driver) }));
 
     expect(ADDITIONAL_BETTER_T3_PROVIDER_DRIVERS).toEqual([
@@ -361,10 +362,11 @@ describe("partitionBetterT3ProviderRows", () => {
       ProviderDriverKind.make("openai"),
       ProviderDriverKind.make("openaiCompatible"),
       ProviderDriverKind.make("lmstudio"),
+      ProviderDriverKind.make("fireworks"),
     ]);
     expect(partitionBetterT3ProviderRows(rows)).toEqual({
       core: [rows[0], rows[3]],
-      additional: [rows[1], rows[2], rows[4], rows[5], rows[6], rows[7]],
+      additional: [rows[1], rows[2], rows[4], rows[5], rows[6], rows[7], rows[8]],
     });
   });
 });

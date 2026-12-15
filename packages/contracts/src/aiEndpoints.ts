@@ -111,6 +111,29 @@ export const LmStudioSettings = makeProviderSettingsSchema(
 );
 export type LmStudioSettings = typeof LmStudioSettings.Type;
 
+export const FireworksSettings = makeProviderSettingsSchema(
+  {
+    enabled: endpointSettingsFields.enabled,
+    defaultModel: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("auto")),
+      Schema.annotateKey({
+        title: "Default model",
+        description:
+          "Nexus Auto (auto) picks a model for each request. Choose another model or enter its exact model ID.",
+        providerSettingsForm: {
+          control: "select",
+          options: { source: "models" },
+          allowCustomValue: true,
+          clearWhenEmpty: "persist",
+        },
+      }),
+    ),
+    customModels: endpointSettingsFields.customModels,
+  },
+  { order: ["defaultModel", "customModels"] },
+);
+export type FireworksSettings = typeof FireworksSettings.Type;
+
 export const AiEndpointDiscoveryInput = Schema.Struct({
   refresh: Schema.optionalKey(Schema.Boolean),
 });

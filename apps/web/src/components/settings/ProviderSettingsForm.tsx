@@ -403,7 +403,7 @@ function ProviderCommandArguments({
 }
 
 function readProviderConfigString(config: unknown, key: string, fallback = ""): string {
-  if (config === null || typeof config !== "object") return "";
+  if (config === null || typeof config !== "object") return fallback;
   const value = (config as Record<string, unknown>)[key];
   return typeof value === "string" ? value : fallback;
 }

@@ -132,6 +132,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onAddProvider?: () => void;
   getModelDisabledReason?: (instanceId: ProviderInstanceId, model: string) => string | null;
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string) => void;
+  /** The model a router answered with, shown after the selected model's name. */
+  triggerRoutedModel?: string | undefined;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
@@ -314,18 +316,28 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const allModelNames = selectedEntries
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
+  const routedModel =
+    selectedModel && !selectedEntries && props.triggerLabel === undefined
+      ? props.triggerRoutedModel
+      : undefined;
   const triggerTooltipContent = [
     props.triggerLabel ?? allModelNames ?? triggerLabel,
+    routedModel,
     props.triggerDetail,
     shortcutLabel,
   ]
     .filter(Boolean)
     .join(" · ");
 
-  const triggerText = props.triggerLabel ?? multipleLabel ?? triggerTitle;
+  const triggerText =
+    props.triggerLabel ??
+    multipleLabel ??
+    (routedModel ? `${triggerTitle} · ${routedModel}` : triggerTitle);
   const triggerTextProps = {
     className: cn(
-      "min-w-0 flex-1 overflow-hidden truncate",
+      "min-w-0 overflow-hidden truncate",
+      // Starts from its own width, so the effort beside it gives way first.
+      props.isComposerOwned && !classic ? "flex-auto" : "flex-1",
       // Long names such as "Fusion (Claude Opus 5.5 Medium + SWE-2 High)" would push the composer.
       props.isComposerOwned && "max-w-56",
     ),

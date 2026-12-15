@@ -178,6 +178,8 @@ const isThreadProject = Schema.is(ThreadProject);
 
 export interface Preferences {
   readonly composerUsageLimitsVisible?: boolean;
+  /** Picking a branch moves only the chat, into a worktree, instead of its shared checkout. */
+  readonly branchPicksOnlyThisChat?: boolean;
   readonly contextWindowMeterEnabled?: boolean;
   readonly responseMetricsEnabled?: boolean;
   readonly usagePacingEnabled?: boolean;
@@ -602,6 +604,9 @@ export function sanitizeMobilePreferences(
   }
   if (typeof parsed.composerUsageLimitsVisible === "boolean") {
     preferences.composerUsageLimitsVisible = parsed.composerUsageLimitsVisible;
+  }
+  if (typeof parsed.branchPicksOnlyThisChat === "boolean") {
+    preferences.branchPicksOnlyThisChat = parsed.branchPicksOnlyThisChat;
   }
   if (typeof parsed.responseMetricsEnabled === "boolean") {
     preferences.responseMetricsEnabled = parsed.responseMetricsEnabled;

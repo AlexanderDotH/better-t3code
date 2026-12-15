@@ -54,6 +54,10 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
     return null;
   },
 }));
+vi.mock("./onlyThisChatBranch", () => ({
+  useOnlyThisChatBranch: () => ({ moveFor: () => null, moveBlocked: false }),
+  OnlyThisChatBranchSection: () => null,
+}));
 vi.mock("./gitSheetComponents", () => ({
   SheetActionButton: (props: PressProps) => {
     useMounted(harness.buttons, props);

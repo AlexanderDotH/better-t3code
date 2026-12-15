@@ -576,6 +576,10 @@ it.live.each(["pooled", "exclusive"] as const)(
             Effect.forkScoped,
           );
         // The continuation starts from an async run.updated reaction, which drain alone does not await.
+        // The handoff's tool call also updates the first turn's metrics while that turn is running.
+        const firstTurnIds = (yield* orchestrator.getThreadProjection(threadId)).providerTurns.map(
+          (turn) => turn.id,
+        );
         const continuationRunning = yield* eventSink
           .stream({
             threadId,
@@ -585,7 +589,9 @@ it.live.each(["pooled", "exclusive"] as const)(
             Stream.map((stored) => stored.event),
             Stream.filter(
               (event) =>
-                event.type === "provider-turn.updated" && event.payload.status === "running",
+                event.type === "provider-turn.updated" &&
+                event.payload.status === "running" &&
+                !firstTurnIds.includes(event.payload.id),
             ),
             Stream.take(1),
             Stream.runDrain,

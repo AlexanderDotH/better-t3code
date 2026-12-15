@@ -33,6 +33,7 @@ import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ActionRow, FieldRow, Note, TextBlock, ToggleRow } from "../settings/controls.tsx";
 import { GitSources, type Run } from "./GitSources.tsx";
 import { CatalogFilters, packageSource } from "./CatalogFilters.tsx";
+import { confirmActivation, ExtensionProjects, useExtensionProject } from "./ExtensionProjects.tsx";
 import { pickExtensionArchive } from "./extensionFiles.ts";
 import { ExtensionControls } from "./ThreadExtensions.tsx";
 
@@ -104,6 +105,7 @@ function Gallery(props: Target) {
   const m = useMessages();
   const { thread, environmentId } = props;
   const access = useExtensions(environmentId, thread?.threadId);
+  const project = useExtensionProject(thread, access.projectScoped);
   const current = useAtomValue(access.subscription);
   const [tab, setTab] = useState<Tab>(thread ? "installed" : "discover");
   const [selected, setSelected] = useState(thread?.name);
@@ -162,6 +164,8 @@ function Gallery(props: Target) {
           {...props}
           pkg={selectedPackage}
           status={selectedStatus}
+          project={project}
+          projectScoped={access.projectScoped}
           run={run}
           working={working}
           close={installed}
@@ -201,9 +205,15 @@ function Gallery(props: Target) {
       ) : (
         <>
           <Note>
-            {thread
-              ? m(msg("Activate extensions for this chat only."))
-              : m(msg("Open Extensions in a chat to activate an installed package."))}
+            {project
+              ? m(
+                  msg`Extensions you activate apply to all chats in “${{ project: project.name }}”.`,
+                )
+              : thread
+                ? m(msg("Activate extensions for this chat only."))
+                : access.projectScoped
+                  ? m(msg("Open an installed package to activate it in a project."))
+                  : m(msg("Open Extensions in a chat to activate an installed package."))}
           </Note>
           {packages.length === 0 ? <Note>{m(msg("No extensions installed."))}</Note> : null}
           {access.gitSupported && packages.length > 0 ? (
@@ -333,36 +343,24 @@ function InstalledDetails(
   props: Target & {
     readonly pkg: ExtensionPackage;
     readonly status?: ExtensionStatus;
+    readonly project: ReturnType<typeof useExtensionProject>;
+    readonly projectScoped: boolean;
     readonly working: boolean;
     readonly run: Run;
     readonly close: () => void;
   },
 ) {
-  const { pkg, status, thread, working, run, label } = props;
+  const { pkg, status, thread, project, projectScoped, working, run, label } = props;
   const m = useMessages();
   const name = pkg.name;
+  const everywhere = !!status?.projects?.length;
+  const target = thread && {
+    threadId: thread.threadId,
+    ...(project ? { projectId: project.id } : {}),
+  };
   const activate = async () => {
-    if (!thread) return;
-    const message = [
-      name + "@" + pkg.version,
-      packageSource(pkg),
-      pkg.git?.url,
-      pkg.publisher,
-      pkg.digest,
-      ...pkg.manifest.permissions,
-      m(
-        msg`This package can run code with the full system permissions of the server user on ${{ label }}. Only activate packages you trust.`,
-      ),
-    ].join("\n");
-    if (
-      !(await confirmAction({
-        title: m(msg("Activate in this chat?")),
-        message,
-        actionTitle: m(msg("Activate")),
-      }))
-    )
-      return;
-    await run({ op: "activate", name, digest: pkg.digest, threadId: thread.threadId });
+    if (target && (await confirmActivation(m, pkg, label, project?.name)))
+      await run({ op: "activate", name, digest: pkg.digest, ...target });
   };
   return (
     <>
@@ -370,18 +368,20 @@ function InstalledDetails(
         <ExtensionControls threadRef={thread} pkg={pkg} status={status} />
       ) : null}
       <GroupedSection>
-        {thread ? (
+        {target ? (
           status?.active ? (
             <ActionRow
               icon="pause"
-              title={m(msg("Deactivate in this chat"))}
+              title={
+                project ? m(msg("Deactivate in this project")) : m(msg("Deactivate in this chat"))
+              }
               disabled={working}
-              onPress={() => void run({ op: "deactivate", name, threadId: thread.threadId })}
+              onPress={() => void run({ op: "deactivate", name, ...target })}
             />
           ) : (
             <ActionRow
               icon="play"
-              title={m(msg("Activate in this chat"))}
+              title={project ? m(msg("Activate in this project")) : m(msg("Activate in this chat"))}
               disabled={working}
               onPress={() => void activate()}
             />
@@ -392,19 +392,35 @@ function InstalledDetails(
         ) : null}
         <PackageDetails pkg={pkg} />
       </GroupedSection>
+      {projectScoped && !thread ? (
+        <ExtensionProjects
+          environmentId={props.environmentId}
+          label={label}
+          pkg={pkg}
+          status={status}
+          run={run}
+          working={working}
+        />
+      ) : null}
       {status?.threads.length ? (
         <GroupedSection title={m(msg("Active chats"))}>
           {status.threads.map((threadId) => (
             <ChatName key={threadId} threadRef={{ environmentId: props.environmentId, threadId }} />
           ))}
+        </GroupedSection>
+      ) : null}
+      {everywhere || status?.threads.length ? (
+        <GroupedSection>
           <ActionRow
             icon="pause"
-            title={m(msg("Deactivate in all chats"))}
+            title={everywhere ? m(msg("Deactivate everywhere")) : m(msg("Deactivate in all chats"))}
             disabled={working}
             onPress={async () => {
               if (
                 await confirmAction({
-                  title: m(msg("Deactivate in all chats?")),
+                  title: everywhere
+                    ? m(msg("Deactivate everywhere?"))
+                    : m(msg("Deactivate in all chats?")),
                   message: pkg.manifest.title,
                   actionTitle: m(msg("Deactivate")),
                 })

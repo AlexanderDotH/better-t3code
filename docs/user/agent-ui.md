@@ -42,11 +42,11 @@ Open **Manage** on an app to:
 - Enter its keys. They are stored on the environment that runs the app, the agent never sees them, and they are not shown again once saved. **Clear** removes a key.
 - Upload files the app reads, download them, or delete them. Files can be large (up to 2 GB each); a toast shows the upload's progress and lets you cancel it.
 - Allow or withdraw each permission of an app that keeps a [chat archive](#apps-that-archive-a-chat).
-- Allow background jobs, and choose their project and which Codex or Claude model works for the app. Turning off agents or changing their project cancels running jobs.
+- Allow background jobs, and choose their project and which model works for the app. Turning off agents or changing their project cancels running jobs.
 - See what the app has stored and how much space it takes. **Clear data** deletes all of it and keeps the app.
 - Delete the app together with its stored data, keys and files.
 
-Some apps start AI agents for you, for example to research a topic you type into a form. The question under such an app says so plainly, and saving allows it. Jobs run on the connected environment using Codex or Claude with web search. They have no chat, shell or project file access. You can switch apps or close the view while the environment stays online. Pick another model any time from the app's title bar, for example when your usage limit is reached; the next job uses it. The same picker sets effort and speed, such as **Fast** or **Ultrafast**, as in the composer. The app itself stays free of this activity: choose **Agents** next to **Manage** to see progress, cancel a job or view recent results. While jobs run, the button shows how many. If the server stops, unfinished jobs are marked as interrupted and do not restart automatically.
+Some apps start AI agents for you, for example to research a topic you type into a form. The question under such an app says so plainly, and saving allows it. Jobs run on the connected environment with the model you pick, for example from Codex, Claude, OpenAI, Gemini or OpenRouter. The picker leaves out providers that cannot run a job without tools, such as Antigravity. Only Codex and Claude search the web for a job. Jobs have no chat, shell or project file access. You can switch apps or close the view while the environment stays online. Pick another model any time from the app's title bar, for example when your usage limit is reached; the next job uses it. The same picker sets effort and speed, such as **Fast** or **Ultrafast**, as in the composer. The app itself stays free of this activity: choose **Agents** next to **Manage** to see progress, cancel a job or view recent results. While jobs run, the button shows how many. If the server stops, unfinished jobs are marked as interrupted and do not restart automatically.
 
 Each app stores up to 100 MB of entries, separate from every other app. Updating an app keeps what it has stored.
 
@@ -73,7 +73,7 @@ An app can take a chat you exported from WhatsApp, with its pictures, videos, vo
 In WhatsApp, export the chat with its media and save the ZIP file. Then:
 
 1. Save the app. The question under it lists what the app wants to read and what it sends to whom.
-2. If the app transcribes recordings, open **Manage** and enter your AssemblyAI key. The model runs with the provider settings of the project you made the app in. You can choose another project or another Codex or Claude model there.
+2. If the app transcribes recordings, open **Manage** and enter your AssemblyAI key. The model runs with the provider settings of the project you made the app in. You can choose another project or another model there.
 3. Drop the ZIP file on the app, or click the field to choose it.
 4. Check the preview: the number of messages and files, which sender is which person, and what goes to the model and to AssemblyAI.
 5. Confirm. Until then, nothing you imported is sent. The one exception is an unknown format you ask the app to detect: the model then sees the pattern of the first lines, with every letter as an x and every digit as a 9.
@@ -86,18 +86,26 @@ You can import a newer export of the same chat later. Messages and files that ar
 
 An archive app asks for up to four permissions:
 
-| Permission                                  | What it allows                                                                                                                                                                   |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Keep an archive of chat exports**         | Store the messages and files on the environment. Sends nothing.                                                                                                                  |
-| **Show pictures and files to the AI model** | Send pictures, frames of videos and documents to the model of the app.                                                                                                           |
-| **Transcribe recordings**                   | Send voice messages and the sound of videos to AssemblyAI in the EU.                                                                                                             |
-| **Analyze in the background**               | Send messages to the model of the app after you confirm an import or ask a question, and detect an unknown format when you ask for it. The usual limit on agents does not apply. |
+| Permission                                  | What it allows                                                                                                                                                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Keep an archive of chat exports**         | Store the messages and files on the environment. Sends nothing.                                                                                                                                              |
+| **Show pictures and files to the AI model** | Send pictures, frames of videos and documents to the model of the app.                                                                                                                                       |
+| **Transcribe recordings**                   | Send voice messages and the sound of videos to AssemblyAI in the EU.                                                                                                                                         |
+| **Analyze in the background**               | Send messages to the model of the app after you confirm an import, ask a question or have reports written again, and detect an unknown format when you ask for it. The usual limit on agents does not apply. |
 
 Once a transcript is stored, T3 Code asks AssemblyAI to delete its copy of the recording and the text. If AssemblyAI does not confirm that, the app lists the step as failed and you can retry it.
 
 If you withdraw one in **Manage**, only the work that needs it stops. What is already stored stays until you choose **Clear data**. When an update of the app asks for another permission, T3 Code points it out before you choose **Update**.
 
 Answers and reports are written by a model and can be wrong. Open their sources to read the messages they are based on.
+
+### How reports and answers read the chat
+
+For each report, the model reads every message, not only summaries. A long chat is split into parts, each part goes to the model as a whole, and the report is written from what was found in all of them, together with the most important passages in their original wording. Of a very long chat, from roughly 50,000 messages on, the model reads the parts that matter most for the report in full and uses short summaries of the rest. After you import a newer export, only the parts with new messages are read again.
+
+A question about a fact, such as when something was first mentioned, is answered from a search. A question about reasons, feelings or patterns makes the model read the chat in the same way, as a whole or the time you name, so the answer can take several minutes.
+
+Both use much more of your model account than a search. To have an existing report written this way, use the app's button for writing one report or all of them again. If it has none, choose **Edit in chat** and ask for one. The old text stays until the new one is ready.
 
 ### Pass an archive on
 

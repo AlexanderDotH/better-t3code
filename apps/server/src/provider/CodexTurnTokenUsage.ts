@@ -133,16 +133,11 @@ export function accumulateCodexTurnTokenUsage(
   }
 }
 
-/** `model` is the thread model Codex last reported, which a reroute replaces. */
-export function completeCodexTurnTokenUsage(
-  state: CodexTurnTokenUsageState,
-  turnId: string,
+function codexTurnTokenUsage(
+  usage: CodexTurnTokenUsageAccumulator | undefined,
   completed: boolean,
-  model?: string,
+  model: string | undefined,
 ): TurnTokenUsage {
-  const usage = state.byTurnId.get(turnId);
-  state.byTurnId.delete(turnId);
-  if (state.activeTurnId === turnId) state.activeTurnId = undefined;
   const models = model === undefined ? {} : { models: [model] };
   if (!usage?.observed) {
     return {
@@ -167,4 +162,26 @@ export function completeCodexTurnTokenUsage(
     hasSubagents: usage.hasSubagents,
     ...models,
   };
+}
+
+/** The live turn's usage so far, without ending it; undefined before any usage is observed. */
+export function runningCodexTurnTokenUsage(
+  state: CodexTurnTokenUsageState,
+  turnId: string,
+): TurnTokenUsage | undefined {
+  const usage = state.byTurnId.get(turnId);
+  return usage?.observed === true ? codexTurnTokenUsage(usage, false, undefined) : undefined;
+}
+
+/** `model` is the thread model Codex last reported, which a reroute replaces. */
+export function completeCodexTurnTokenUsage(
+  state: CodexTurnTokenUsageState,
+  turnId: string,
+  completed: boolean,
+  model?: string,
+): TurnTokenUsage {
+  const usage = state.byTurnId.get(turnId);
+  state.byTurnId.delete(turnId);
+  if (state.activeTurnId === turnId) state.activeTurnId = undefined;
+  return codexTurnTokenUsage(usage, completed, model);
 }

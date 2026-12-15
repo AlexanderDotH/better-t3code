@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { type OpenAiCompatibleSettings, ProviderInstanceId } from "@t3tools/contracts";
+import { type OpenAiCompatibleSettings, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -224,6 +224,28 @@ describe("OpenAiCompatibleTextGeneration", () => {
         expect(error.detail).toBe("OpenAI Compatible returned invalid structured output.");
         expect(error).not.toHaveProperty("cause");
       }
+    }),
+  );
+
+  it.effect("answers app jobs with the model's reply as it is, bare JSON or prose", () =>
+    Effect.gen(function* () {
+      const requests: Array<OpenAiCompatibleRoundRequest> = [];
+      const service = makeOpenAiCompatibleTextGeneration(SETTINGS, {
+        driverKind: "fireworks",
+        instanceId: INSTANCE,
+        transport: makeTransport(['{"sum": 5, "word": "ok"}', "Five, and ok."], requests),
+      });
+      const job = {
+        cwd: "/tmp/job",
+        projectId: ProjectId.make("project"),
+        modelSelection: INPUT.modelSelection,
+        prompt: 'Answer with this JSON and nothing else: {"sum": <2+3>, "word": "ok"}',
+      };
+
+      expect(yield* service.runAgentApp!(job)).toBe('{"sum": 5, "word": "ok"}');
+      expect(yield* service.runAgentApp!(job)).toBe("Five, and ok.");
+      expect(requests.map((request) => request.tools)).toEqual([[], []]);
+      expect(requests[0]?.history).toEqual([{ type: "user", content: job.prompt }]);
     }),
   );
 

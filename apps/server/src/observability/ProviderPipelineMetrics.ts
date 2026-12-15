@@ -16,6 +16,7 @@ const PROVIDERS = new Set([
   "openrouter",
   "openaiCompatible",
   "lmstudio",
+  "fireworks",
 ]);
 const DEFAULT_TRACE_SAMPLE_INTERVAL = 256;
 const DEFAULT_TRACE_LIMIT = 32;

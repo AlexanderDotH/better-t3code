@@ -54,6 +54,7 @@ import {
   type ThreadStructureRuntime,
   type ThreadStructureTurnItem,
 } from "./models.ts";
+import { getProviderClient } from "../providerClients.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
@@ -338,6 +339,37 @@ export function deriveReportedModelSelection(projection: ThreadStructure): Model
       candidate.providerInstanceId === projection.thread.modelSelection.instanceId,
   );
   return providerThread?.nativeMetadata?.modelSelection ?? null;
+}
+
+export interface RoutedModel {
+  readonly instanceId: ProviderInstanceId;
+  /** The selected router model. */
+  readonly model: string;
+  readonly routedModel: string;
+}
+
+/**
+ * The model a router, such as Fireworks' Nexus Auto, last answered with in this thread.
+ * Null for other models and before the first answer.
+ */
+export function deriveRoutedModel(
+  projection: Pick<ThreadStructure, "thread" | "providerThreads" | "providerTurns">,
+): RoutedModel | null {
+  const selected = projection.thread.modelSelection;
+  const providerThread = projection.providerThreads.find(
+    (candidate) =>
+      candidate.id === projection.thread.activeProviderThreadId &&
+      candidate.providerInstanceId === selected.instanceId,
+  );
+  if (!providerThread) return null;
+  if (!getProviderClient(providerThread.driver)?.routerModels?.includes(selected.model))
+    return null;
+  const routedModel = projection.providerTurns.findLast(
+    (turn) => turn.providerThreadId === providerThread.id && turn.model !== undefined,
+  )?.model;
+  return routedModel === undefined || routedModel === selected.model
+    ? null
+    : { instanceId: selected.instanceId, model: selected.model, routedModel };
 }
 
 export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [

@@ -46,6 +46,7 @@ describe("multi-provider model contracts", () => {
       pi: "Pi",
       acpRegistry: "ACP Registry",
       lmstudio: "LM Studio",
+      fireworks: "Fireworks",
       openaiCompatible: "OpenAI Compatible",
       [CODEX_DRIVER_KIND]: "Codex",
       [CLAUDE_DRIVER_KIND]: "Claude",

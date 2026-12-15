@@ -2058,7 +2058,10 @@ export const layer: Layer.Layer<
                 : Effect.gen(function* () {
                     const routed = yield* routeEvent(event);
                     if (!routed.accepted) return;
-                    for (const measured of trackResponseMetrics(routed.event)) {
+                    for (const measured of trackResponseMetrics(
+                      routed.event,
+                      DateTime.toEpochMillis(yield* DateTime.now),
+                    )) {
                       yield* ingestEvent({ accepted: true, event: measured });
                     }
                   }),

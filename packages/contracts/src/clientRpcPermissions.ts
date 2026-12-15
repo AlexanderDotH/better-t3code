@@ -1,5 +1,9 @@
 import * as Schema from "effect/Schema";
-import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./git.ts";
+import {
+  GitPreparePullRequestThreadInput,
+  GitRunStackedActionInput,
+  VcsCreateWorktreeInput,
+} from "./git.ts";
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
@@ -166,6 +170,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
+const decodeCreateWorktree = Schema.decodeUnknownSync(VcsCreateWorktreeInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
 const decodeLinkPairing = Schema.decodeUnknownSync(PeerLinkLinkPairingInput);
 
@@ -188,6 +193,11 @@ export function clientRpcRequiredScopes(
   if (method === WS_METHODS.gitPreparePullRequestThread && input !== undefined) {
     const payload = decodePrepareThread(input);
     if (payload.mode === "worktree" && payload.threadId !== undefined)
+      return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
+  }
+  // Naming a thread runs the project's setup script for it.
+  if (method === WS_METHODS.vcsCreateWorktree && input !== undefined) {
+    if (decodeCreateWorktree(input).threadId !== undefined)
       return [AuthSourceControlWriteScope, AuthOrchestrationOperateScope];
   }
   if (method === WS_METHODS.gitRunStackedAction && input !== undefined) {

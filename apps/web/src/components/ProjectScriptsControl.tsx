@@ -357,7 +357,7 @@ export default function ProjectScriptsControl({
             <span
               className={cn(
                 "sr-only @3xl/header-actions:not-sr-only @3xl/header-actions:ml-0.5",
-                isPanel && cn("not-sr-only ml-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+                isPanel && cn("not-sr-only ml-0", THREAD_DETAILS_PANEL_LABEL_CLASS),
               )}
             >
               {primaryScript.name}
@@ -422,7 +422,7 @@ export default function ProjectScriptsControl({
               onClick={() => openActionsMenu({ scripts: false, imports: true })}
             >
               <WrenchIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} />
-              <span className={cn("min-w-0 truncate", THREAD_DETAILS_PANEL_LABEL_CLASS)}>
+              <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
                 <T context="project actions menu">Actions</T>
               </span>
             </ThreadDetailsControl>

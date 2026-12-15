@@ -17,7 +17,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import { ArchiveAccess } from "./ArchiveAccess.ts";
 import { CHAT_TURNS_MAX, ChatStep } from "./ArchiveChatAgent.ts";
 import { ArchiveDatabase, indexSearch, makeArchiveDatabase } from "./ArchiveDatabase.ts";
-import { ReportAnswer, SectionAnswer } from "./archiveInsightPrompts.ts";
+import { ReadingAnswer, ReportAnswer, SectionAnswer } from "./archiveInsightPrompts.ts";
 import * as ArchiveInsights from "./ArchiveInsights.ts";
 import { ArchiveJobFailure, ArchiveJobHandlers, ArchiveJobs } from "./ArchiveJobs.ts";
 import * as ArchiveJobsModule from "./ArchiveJobs.ts";
@@ -54,17 +54,20 @@ type Answer = (prompt: string) => Effect.Effect<object, ArchiveJobFailure>;
 
 interface Script {
   section: Answer;
+  reading: Answer;
   report: Answer;
   chat: Answer;
 }
 
 const SCHEMAS: Readonly<Record<keyof Script, Schema.Top>> = {
   section: SectionAnswer,
+  reading: ReadingAnswer,
   report: ReportAnswer,
   chat: ChatStep,
 };
 const decoders = {
   section: Schema.decodeUnknownSync(SectionAnswer),
+  reading: Schema.decodeUnknownSync(ReadingAnswer),
   report: Schema.decodeUnknownSync(ReportAnswer),
   chat: Schema.decodeUnknownSync(ChatStep),
 };
@@ -91,6 +94,18 @@ const defaults = (): Script => ({
       { claim: "They will marry.", basis: "interpretation", person: null, messages: [99_999] },
     ],
   })),
+  reading: reply((prompt) => ({
+    findings: [
+      {
+        claim: "The lake stands for rest.",
+        basis: "interpretation",
+        person: "jonas",
+        messages: [firstId(prompt), 99_999],
+      },
+      { claim: "They are rich.", basis: "observation", person: null, messages: [99_999] },
+    ],
+    passages: [{ message: firstId(prompt), why: "It starts here." }],
+  })),
   report: reply((prompt) => ({
     title: "A title",
     paragraphs: [
@@ -115,7 +130,7 @@ const open = Effect.fnUntraced(function* (
   script: Script,
   granted: ReadonlyArray<AgentAppPermission>,
 ) {
-  const asked = { section: 0, report: 0, chat: 0 };
+  const asked = { section: 0, reading: 0, report: 0, chat: 0 };
   const prompts: Array<ArchiveModelRequest> = [];
   const layerPorts = Layer.mergeAll(
     Layer.effect(ArchiveDatabase, makeArchiveDatabase({ directory })),
@@ -133,7 +148,7 @@ const open = Effect.fnUntraced(function* (
     Layer.mock(ArchiveModel)({
       json: <S extends Schema.Top>(input: ArchiveModelRequest & { readonly schema: S }) =>
         Effect.suspend(() => {
-          const kind = (["section", "report", "chat"] as const).find(
+          const kind = (["section", "reading", "report", "chat"] as const).find(
             (name) => SCHEMAS[name] === input.schema,
           )!;
           asked[kind] += 1;
@@ -244,6 +259,18 @@ const chatOn = (firstId: number, ...days: ReadonlyArray<string>): ReadonlyArray<
 
 const CHAT = chatOn(100, "01-06", "02-10", "04-07");
 
+/** Eight long messages a week for twelve weeks of one quarter: more than two parts can hold. */
+const LONG_CHAT: ReadonlyArray<StoredMessage> = Array.from({ length: 96 }, (_, index) => {
+  const day = 5 + Math.floor(index / 8) * 7;
+  const [month, date] = day <= 31 ? ["01", day] : day <= 59 ? ["02", day - 31] : ["03", day - 59];
+  return {
+    id: 100 + index,
+    sentAt: `2026-${month}-${String(date).padStart(2, "0")}T10:0${index % 8}:00`,
+    person: index % 2 === 0 ? "mira" : "jonas",
+    text: `Message ${index} begins. ${"We should go to the lake again. ".repeat(168)}Message ${index} ends.`,
+  };
+});
+
 const scoped = <A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices | Scope.Scope>) =>
   effect.pipe(Effect.provide(NodeServices.layer));
 
@@ -254,12 +281,12 @@ it.effect("analyses only what a longer export or a late description changed", ()
       yield* importSnapshot(1, CHAT);
       yield* analyse(1);
       // Three weeks, then two quarters, five reports and a profile for each person.
-      expect(asked).toEqual({ section: 3, report: 9, chat: 0 });
+      expect(asked).toEqual({ section: 3, reading: 9, report: 9, chat: 0 });
 
       yield* importSnapshot(2, [...CHAT, ...chatOn(400, "04-14")]);
       yield* analyse(2);
       // One new week. The first quarter is taken over, everything that reads the new week is not.
-      expect(asked).toEqual({ section: 4, report: 17, chat: 0 });
+      expect(asked).toEqual({ section: 4, reading: 17, report: 17, chat: 0 });
 
       const outdated = insights
         .reports(APP)
@@ -275,11 +302,12 @@ it.effect("analyses only what a longer export or a late description changed", ()
       );
       expect(yield* outdated).toBe(9);
       yield* analyse(2);
-      expect(asked).toEqual({ section: 5, report: 26, chat: 0 });
+      // The second quarter is written again for its comparison, but its messages are known.
+      expect(asked).toEqual({ section: 5, reading: 25, report: 26, chat: 0 });
       expect(yield* outdated).toBe(0);
 
       yield* analyse(2);
-      expect(asked).toEqual({ section: 5, report: 26, chat: 0 });
+      expect(asked).toEqual({ section: 5, reading: 25, report: 26, chat: 0 });
     }),
   ),
 );
@@ -311,7 +339,7 @@ it.effect("stores only claims with messages of the snapshot as evidence", () =>
   ),
 );
 
-it.effect("writes reports again when a failed section has its result", () =>
+it.effect("writes the quarter after a failed section again when that has its result", () =>
   scoped(
     Effect.gen(function* () {
       const { importSnapshot, analyse, insights, jobs, script, asked } = yield* setup();
@@ -322,13 +350,74 @@ it.effect("writes reports again when a failed section has its result", () =>
           : section(prompt);
       yield* importSnapshot(1, CHAT);
       yield* analyse(1);
-      expect(asked).toEqual({ section: 3, report: 9, chat: 0 });
+      expect(asked).toEqual({ section: 3, reading: 9, report: 9, chat: 0 });
 
       script.section = section;
       yield* jobs.control(APP, { control: "retry" });
       yield* jobs.drain(APP);
-      expect(asked).toEqual({ section: 4, report: 18, chat: 0 });
+      // Every report read the messages themselves, so only the comparison needs the section.
+      expect(asked).toEqual({ section: 4, reading: 9, report: 10, chat: 0 });
       expect((yield* insights.reports(APP)).some(({ outdated }) => outdated)).toBe(false);
+    }),
+  ),
+);
+
+it.effect("gives every report the whole chat, one part a call, and reads no part twice", () =>
+  scoped(
+    Effect.gen(function* () {
+      const { importSnapshot, analyse, insights, jobs, script, asked, prompts } = yield* setup();
+      const { reading } = script;
+      script.reading = (prompt) =>
+        prompt.includes("You read part 3 of 3") && prompt.includes("profile of Mira")
+          ? Effect.fail(new ArchiveJobFailure({ outcome: "failed", reason: "Broken." }))
+          : reading(prompt);
+      yield* importSnapshot(1, LONG_CHAT);
+      yield* analyse(1);
+      // One quarter, five reports and two profiles, each with three parts; one of them broke off.
+      expect(asked).toMatchObject({ reading: 24, report: 7 });
+
+      script.reading = reading;
+      yield* jobs.control(APP, { control: "retry" });
+      yield* jobs.drain(APP);
+      expect(asked).toMatchObject({ reading: 25, report: 8 });
+
+      const texts = prompts.map(({ prompt }) => prompt);
+      const broken = texts.findIndex(
+        (text) => text.includes("You read part 3 of 3") && text.includes("profile of Mira"),
+      );
+      const readings = texts.filter(
+        (text, index) => text.startsWith("You read part") && index !== broken,
+      );
+      for (const { text } of LONG_CHAT) {
+        expect(readings.filter((prompt) => prompt.includes(text))).toHaveLength(8);
+      }
+      const written = texts.filter((text) => /^You (write|summarise) /.test(text));
+      expect(written).toHaveLength(8);
+      expect(written.every((text) => text.includes(LONG_CHAT[0]!.text))).toBe(true);
+      expect(written.every((text) => text.includes("The lake stands for rest."))).toBe(true);
+      expect(written.some((text) => text.includes("They are rich."))).toBe(false);
+
+      const [first] = yield* insights.reports(APP);
+      yield* insights.rewriteReports(APP, { reportId: first!.reportId });
+      yield* jobs.drain(APP);
+      expect(asked).toMatchObject({ reading: 28, report: 9 });
+      yield* insights.rewriteReports(APP, {});
+      yield* jobs.drain(APP);
+      expect(asked).toMatchObject({ section: 12, reading: 52, report: 17 });
+      expect(
+        yield* Effect.flip(insights.rewriteReports(APP, { reportId: "report:other" })),
+      ).toMatchObject({ code: "not-found" });
+
+      // A newer export with one more week: the first two parts are known, and so is the first quarter.
+      const later = LONG_CHAT.slice(0, 8).map((message, index) => ({
+        ...message,
+        id: 300 + index,
+        sentAt: message.sentAt.replace("2026-01-05", "2026-04-06"),
+      }));
+      yield* importSnapshot(2, [...LONG_CHAT, ...later]);
+      yield* analyse(2);
+      expect(asked).toMatchObject({ section: 13, reading: 60, report: 25 });
+      expect(prompts.at(-1)!.prompt).toContain("## Part 1 of 3");
     }),
   ),
 );
@@ -507,6 +596,66 @@ it.effect("goes on with a pending answer after a restart", () =>
         text: "At the lake [1].",
         sources: [{ messageId: 210 }],
       });
+    }),
+  ),
+);
+
+it.effect("studies the whole chat for a question and goes on with it after a restart", () =>
+  scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-insights-" });
+      const granted = ["archive", "background"] as const;
+      const secondStudy = yield* Deferred.make<void>();
+      const chatId = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const { reading, ...others } = defaults();
+          const before = yield* open(
+            directory,
+            {
+              ...others,
+              reading: (prompt) =>
+                prompt.includes("What do they avoid?")
+                  ? Deferred.succeed(secondStudy, undefined).pipe(Effect.andThen(Effect.never))
+                  : reading(prompt),
+              chat: reply(() =>
+                step([
+                  { tool: "study", text: "What does the lake mean to them?" },
+                  { tool: "study", text: "What do they avoid?", from: "2026-03-01" },
+                  { tool: "part", part: 2 },
+                  { tool: "part", part: 1 },
+                ]),
+              ),
+            },
+            granted,
+          );
+          yield* before.importSnapshot(1, LONG_CHAT);
+          yield* before.analyse(1);
+          const asked = yield* before.insights.ask(APP, { question: "Who are they?" });
+          yield* Deferred.await(secondStudy);
+          return asked.chatId;
+        }),
+      );
+
+      const after = yield* open(
+        directory,
+        { ...defaults(), chat: reply(() => step([], "It means rest [#100].")) },
+        granted,
+      );
+      yield* after.jobs.recover;
+      yield* after.jobs.drain(APP);
+      expect(after.asked).toEqual({ section: 0, reading: 2, report: 0, chat: 1 });
+      expect((yield* after.insights.chat(APP, chatId)).messages[1]).toMatchObject({
+        state: "done",
+        text: "It means rest [1].",
+        sources: [{ messageId: 100 }],
+      });
+
+      const { prompt } = after.prompts.at(-1)!;
+      expect(prompt.split("The lake stands for rest.")).toHaveLength(1 + 3 + 2);
+      expect(prompt).toContain("Not attached: one part a step.");
+      const whole = LONG_CHAT.filter(({ text }) => prompt.includes(text)).map(({ id }) => id);
+      expect(whole).toEqual(Array.from({ length: 40 }, (_, index) => 140 + index));
     }),
   ),
 );

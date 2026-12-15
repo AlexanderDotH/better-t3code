@@ -19,9 +19,9 @@ Export produces Cursor-compatible
 JSON. Shared definition edits affect every assigned account; account assignment changes affect only
 that account.
 
-Configured MCP servers are supported by Codex, Claude, Cursor, OpenCode, ChatGPT, OpenAI, and
-OpenRouter. Gemini, Grok, and Antigravity currently do not expose this integration. Choose a
-supported provider account when you need these tools.
+Configured MCP servers are supported by Codex, Claude, Cursor, OpenCode, ChatGPT, OpenAI,
+OpenRouter, OpenAI Compatible, LM Studio, and Fireworks. Gemini, Grok, and Antigravity currently do
+not expose this integration. Choose a supported provider account when you need these tools.
 
 ## Find and install servers
 

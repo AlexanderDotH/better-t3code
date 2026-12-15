@@ -44,6 +44,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { deriveRoutedModel } from "@t3tools/client-runtime/state/thread-execution";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -567,6 +568,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       states: uploadStates,
     });
   const currentModelSelection = props.selectedThread.modelSelection;
+  const routedModel = projection ? deriveRoutedModel(projection) : null;
+  const routedModelName =
+    routedModel !== null &&
+    routedModel.instanceId === currentModelSelection.instanceId &&
+    routedModel.model === currentModelSelection.model
+      ? routedModel.routedModel
+      : undefined;
   const modelUnavailable =
     props.connectionState === "connected" &&
     isModelSelectionUnavailable(
@@ -1073,6 +1081,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
+        routedModel={routedModelName}
         autoReasoningEffort={threadAutoReasoningEffort(
           currentModelSelection,
           projection?.runs.at(-1),

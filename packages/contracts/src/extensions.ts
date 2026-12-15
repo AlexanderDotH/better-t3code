@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { ThreadId } from "./baseSchemas.ts";
+import { ProjectId, ThreadId } from "./baseSchemas.ts";
 
 const short = Schema.String.check(Schema.isMaxLength(512));
 const args = Schema.Record(Schema.String, Schema.Unknown);
@@ -110,6 +110,7 @@ export const ExtensionStatus = Schema.Struct({
   active: Schema.Boolean,
   trusted: Schema.Boolean,
   threads: Schema.Array(ThreadId),
+  projects: Schema.optionalKey(Schema.Array(ProjectId)),
   error: Schema.optionalKey(Schema.String),
   progress: Schema.Array(Schema.String),
   busy: Schema.Boolean,
@@ -144,6 +145,8 @@ export const ExtensionsCommand = Schema.Struct({
     "reject",
   ]),
   threadId: Schema.optionalKey(ThreadId),
+  /** With `activate` or `deactivate`: every root chat in the project. Needs extensions version 3. */
+  projectId: Schema.optionalKey(ProjectId),
   name: Schema.optionalKey(short),
   digest: Schema.optionalKey(short),
   source: Schema.optionalKey(Schema.String),

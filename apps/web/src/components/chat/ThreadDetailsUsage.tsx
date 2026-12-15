@@ -410,7 +410,8 @@ export function UsageRow({
     "aria-describedby": description.length > 0 ? descriptionId : undefined,
     className: cn(
       "col-span-3 grid grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:data-popup-open:bg-white/[0.08]",
-      visibleDetails ? "min-h-6 gap-y-0.5 py-1" : "h-6",
+      "min-h-6",
+      visibleDetails && "gap-y-0.5 py-1",
       opensUsage
         ? "group cursor-pointer active:bg-black/[0.06] dark:active:bg-white/[0.12]"
         : "cursor-default",
@@ -423,7 +424,7 @@ export function UsageRow({
           opensUsage ? <Link to="/usage" {...rowProps} /> : <div tabIndex={0} {...rowProps} />
         }
       >
-        <span className="max-w-28 truncate text-muted-foreground group-hover:text-foreground">
+        <span className="max-w-28 wrap-break-word text-muted-foreground group-hover:text-foreground">
           {label}
         </span>
         {fill !== null ? (
@@ -455,7 +456,7 @@ export function UsageRow({
         <span
           className={cn(
             // Text-only rows span the bar column so they never widen the shared value column.
-            "text-end font-medium whitespace-nowrap tabular-nums",
+            "text-end font-medium text-balance tabular-nums",
             fill === null && "col-span-2",
             tone === "error"
               ? "text-error-foreground"

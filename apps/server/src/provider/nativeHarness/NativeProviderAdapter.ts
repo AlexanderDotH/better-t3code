@@ -461,6 +461,13 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
         let usageReceived = false;
         let usageComplete = true;
         let activeModel = request.modelSelection.model;
+        const cumulativeTurnTokenUsage = (usageStatus: "partial" | "complete") => ({
+          usageScope: "main_agent" as const,
+          usageStatus,
+          hasSubagents,
+          models: [activeModel],
+          ...turnUsage,
+        });
         let hasSubagents = false;
         let firstTokenAt: DateTime.Utc | undefined;
         let ordinal = 0;
@@ -737,13 +744,27 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
                   reasoningOutputTokens: complete.usage.reasoningOutputTokens,
                   updatedAt: DateTime.formatIso(yield* DateTime.now),
                 },
+                turnTokenUsage: cumulativeTurnTokenUsage("partial"),
               });
             }
+            const modelChanged =
+              complete.model !== undefined && complete.model !== providerTurn.model;
+            if (modelChanged)
+              providerTurn = Object.assign({}, providerTurn, { model: complete.model });
+            if (complete.usage || modelChanged) turns.set(turnId, providerTurn);
+            // The terminal provider_turn.updated carries the last round, so emit only between rounds.
             if (!complete.toolCalls.length) break;
+            if (complete.usage || modelChanged)
+              yield* emit({ type: "provider_turn.updated", driver, providerTurn });
             const results = yield* Effect.forEach(
               complete.toolCalls,
               Effect.fn("NativeProviderAdapter.operation")(function* (call) {
-                const base = baseItem(`tool:${ordinal}:${call.sourceId ?? call.name}`);
+                const toolStartedAt = yield* DateTime.now;
+                const base = {
+                  ...baseItem(`tool:${ordinal}:${call.sourceId ?? call.name}`),
+                  startedAt: toolStartedAt,
+                  updatedAt: toolStartedAt,
+                };
                 yield* emit({
                   type: "node.updated",
                   driver,
@@ -1083,13 +1104,7 @@ export const makeNativeProviderAdapter = Effect.fn("makeNativeProviderAdapter")(
                   yield* emit({ type: "provider_thread.updated", driver, providerThread: thread });
                 }
                 const turnTokenUsage = usageReceived
-                  ? {
-                      usageScope: "main_agent" as const,
-                      usageStatus: usageComplete ? ("complete" as const) : ("partial" as const),
-                      hasSubagents,
-                      models: [activeModel],
-                      ...turnUsage,
-                    }
+                  ? cumulativeTurnTokenUsage(usageComplete ? "complete" : "partial")
                   : undefined;
                 providerTurn = Object.assign({}, providerTurn, {
                   status,

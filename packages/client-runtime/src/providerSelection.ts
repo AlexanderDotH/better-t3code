@@ -28,6 +28,7 @@ const AUTO_REASONING_EVALUATION_DRIVER_KINDS: ReadonlySet<string> = new Set([
   "gemini",
   "chatgpt",
   "openrouter",
+  "fireworks",
   "openai",
 ]);
 

@@ -495,7 +495,27 @@ describe("CursorAdapterV2", () => {
       reason: "the token usage Cursor reported",
       // Cursor's inputTokens already include cache reads and writes.
       updates: [
+        {
+          type: "model-call-completed",
+          modelCallId: "call-1",
+          usage: {
+            inputTokens: 15_000,
+            outputTokens: 100,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 14_995,
+          },
+        },
         { type: "text-delta", text: "Done." },
+        {
+          type: "model-call-completed",
+          modelCallId: "call-2",
+          usage: {
+            inputTokens: 16_961,
+            outputTokens: 81,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 16_960,
+          },
+        },
         {
           type: "turn-ended",
           usage: {
@@ -644,6 +664,20 @@ describe("CursorAdapterV2", () => {
         assert(completedTurn?.type === "provider_turn.updated");
         assert.deepInclude(completedTurn.providerTurn.turnTokenUsage, usage);
         assert.deepInclude(completedTurn.providerTurn.tokenUsage, contextFill);
+        // Each finished model call refreshes the running total once.
+        const liveTurns = events.filter(
+          (event) =>
+            event.type === "provider_turn.updated" &&
+            event.providerTurn.completedAt === null &&
+            event.providerTurn.turnTokenUsage !== undefined,
+        );
+        assert.equal(liveTurns.length, 2);
+        const liveTurn = liveTurns.at(-1);
+        assert(liveTurn?.type === "provider_turn.updated");
+        assert.deepInclude(liveTurn.providerTurn.turnTokenUsage, {
+          ...usage,
+          usageStatus: "partial",
+        });
       }
     }).pipe(
       Effect.scoped,

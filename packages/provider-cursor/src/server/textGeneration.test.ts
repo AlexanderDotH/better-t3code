@@ -1,5 +1,5 @@
 import type { RunResult } from "@cursor/sdk";
-import { ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
+import { ProjectId, ProviderInstanceId, TextGenerationError } from "@t3tools/contracts";
 import { CursorSettings } from "../settings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -164,6 +164,28 @@ describe("CursorTextGeneration", () => {
           enableAgentRetries: true,
         },
       });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("answers app jobs with the reply as it is and sends no tools", () =>
+    Effect.gen(function* () {
+      cursorSdkMock.prompt
+        .mockResolvedValueOnce({ id: "app-json", status: "finished", result: '{"sum": 5}' })
+        .mockResolvedValueOnce({ id: "app-prose", status: "finished", result: "Five." });
+      const textGeneration = yield* makeCursorTextGeneration(cursorSettings, {
+        CURSOR_API_KEY: "test-cursor-key",
+      });
+      const job = {
+        cwd: "/tmp/job",
+        projectId: ProjectId.make("project"),
+        modelSelection: createModelSelection(ProviderInstanceId.make("cursor"), "auto"),
+        prompt: "Add 2 and 3.",
+      };
+
+      expect(yield* textGeneration.runAgentApp!(job)).toBe('{"sum": 5}');
+      expect(yield* textGeneration.runAgentApp!(job)).toBe("Five.");
+      expect(cursorSdkMock.create).toHaveBeenCalledTimes(2);
+      expect(cursorSdkMock.create.mock.calls[0]?.[0]).toMatchObject({ tools: [] });
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -26,6 +26,7 @@ function response(input: {
     readonly name: string;
     readonly args: Record<string, unknown>;
   };
+  readonly thoughtsTokenCount?: number;
 }): GenerateContentResponse {
   return Object.assign(new GenerateContentResponse(), {
     candidates: [
@@ -50,7 +51,8 @@ function response(input: {
     usageMetadata: {
       promptTokenCount: 10,
       candidatesTokenCount: 4,
-      totalTokenCount: 14,
+      thoughtsTokenCount: input.thoughtsTokenCount,
+      totalTokenCount: 14 + (input.thoughtsTokenCount ?? 0),
     },
   });
 }
@@ -142,6 +144,12 @@ it.layer(nativeProviderTestLayer)("Gemini V2 adapter", (it) => {
       );
       expect(executed).toBe(65);
       expect(requests).toHaveLength(66);
+      const turnUsages = events.flatMap((event) =>
+        event.type === "provider_turn.updated" ? [event.providerTurn.turnTokenUsage] : [],
+      );
+      expect(turnUsages).toHaveLength(67);
+      expect(turnUsages.at(-2)).toMatchObject({ usageStatus: "partial", outputTokens: 260 });
+      expect(turnUsages.at(-1)).toMatchObject({ usageStatus: "complete", outputTokens: 264 });
       expect(
         events.some(
           (event) =>
@@ -176,7 +184,7 @@ it.layer(nativeProviderTestLayer)("Gemini V2 adapter", (it) => {
               rounds: [
                 [
                   response({ text: "Analyzing...", thought: true }),
-                  response({ text: "Final answer." }),
+                  response({ text: "Final answer.", thoughtsTokenCount: 6 }),
                 ],
               ],
             }),
@@ -210,6 +218,11 @@ it.layer(nativeProviderTestLayer)("Gemini V2 adapter", (it) => {
             event.turnItem.text === "Analyzing...",
         ),
       ).toBe(true);
+      const finalTurn = events.findLast((event) => event.type === "provider_turn.updated");
+      expect(finalTurn?.type === "provider_turn.updated" && finalTurn.providerTurn).toMatchObject({
+        tokenUsage: { usedTokens: 20, outputTokens: 10, reasoningOutputTokens: 6 },
+        turnTokenUsage: { usageStatus: "complete", outputTokens: 10, reasoningTokens: 6 },
+      });
     }),
   );
 });

@@ -100,7 +100,7 @@ Open **Settings → Providers** (web or desktop), select the environment, and en
 - **Updates**: Click **Update now** on outdated provider cards (supports Homebrew, mise `latest`, npm/pnpm/Yarn/Bun/Volta/Vite+, or the CLI's own updater; update Nix, Chocolatey, or pinned mise installs manually).
 - **Multiple instances**: Add extra provider instances for separate accounts, API keys, or custom endpoints (mark secret env vars as sensitive).
 
-For ChatGPT, OpenAI, OpenRouter, Gemini, and OpenAI-compatible endpoints, see [Native providers](./providers-native.md).
+For ChatGPT, OpenAI, OpenRouter, Fireworks, Gemini, and OpenAI-compatible endpoints, see [Native providers](./providers-native.md).
 
 ### Provider check timeouts
 

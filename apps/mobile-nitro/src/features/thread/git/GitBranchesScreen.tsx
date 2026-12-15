@@ -1,5 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
+import {
+  isWorktreeUsedByOtherChats,
+  resolveBranchSelectionTarget,
+} from "@t3tools/client-runtime/branch-target";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { threadRuntimeHasInterruptibleRun } from "@t3tools/client-runtime/state/thread-execution";
 import { trimAsciiWhitespace, type VcsRef } from "@t3tools/contracts";
 import { sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { Atom, AsyncResult } from "effect/reactivity";
@@ -10,7 +15,9 @@ import { View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../../i18n/messages.ts";
 import type { DetailRoutes } from "../../../routes.ts";
+import { preferencesAtom, savePreferences } from "../../../state/preferences.ts";
 import { appAtomRegistry } from "../../../state/registry.ts";
+import { environmentThreadShells } from "../../../state/threads.ts";
 import { vcsEnvironment } from "../../../state/vcs.ts";
 import { Button } from "../../../ui/Button.tsx";
 import { GroupedSection } from "../../../ui/Grouped.tsx";
@@ -18,11 +25,12 @@ import { NavigationBar } from "../../../ui/NavigationBar.tsx";
 import { ScrollPage } from "../../../ui/ScrollPage.tsx";
 import { useTheme } from "../../../ui/theme.ts";
 import { dismissKeyboard } from "../../../ui/uikit.ts";
-import { ChoiceRow, FieldRow } from "../../settings/controls.tsx";
+import { ChoiceRow, FieldRow, ToggleRow } from "../../settings/controls.tsx";
 import {
   checkoutThreadBranch,
   createThreadBranch,
   createThreadWorktree,
+  moveThreadToBranch,
   returnToThread,
   useThreadGit,
 } from "./threadGit.ts";
@@ -99,6 +107,32 @@ export function GitBranchesScreen() {
   const baseBranch = trimAsciiWhitespace(worktreeBaseBranch);
   const [worktreeBranch, setWorktreeBranch] = useState("");
 
+  const onlyThisChat =
+    useAtomValue(preferencesAtom).branchPicksOnlyThisChat && !git.tracksRepositories;
+  const threads = useAtomValue(environmentThreadShells.threadShellsAtom);
+  const activeWorktreeShared =
+    onlyThisChat &&
+    target !== null &&
+    isWorktreeUsedByOtherChats({
+      threads: threads.filter((thread) => thread.environmentId === threadRef.environmentId),
+      threadId: threadRef.threadId,
+      worktreePath: target.worktreePath,
+    });
+  const turnRunning = threadRuntimeHasInterruptibleRun(git.shell?.runtime);
+  /** The checkout a pick moves the chat to; null when it switches the checkout the chat is in. */
+  const chatMove = (branch: VcsRef) => {
+    if (!onlyThisChat || target === null || branch.current || branch.worktreePath === cwd)
+      return null;
+    const selection = resolveBranchSelectionTarget({
+      activeProjectCwd: target.workspaceRoot,
+      activeWorktreePath: target.worktreePath,
+      onlyThisChat,
+      activeWorktreeShared,
+      refName: branch,
+    });
+    return selection.staysInActiveCheckout ? null : selection;
+  };
+
   const finish = (result: unknown) => {
     if (result !== null) returnToThread(navigation, threadRef);
   };
@@ -156,6 +190,29 @@ export function GitBranchesScreen() {
             }}
           />
         </View>
+        {git.tracksRepositories ? null : (
+          <GroupedSection
+            key="only-this-chat"
+            footer={
+              onlyThisChat && turnRunning
+                ? m(msg("Stop the current turn to switch worktrees."))
+                : m(
+                    msg(
+                      "Opens the branch in its own worktree for this chat. Other chats and the project folder keep their branch.",
+                    ),
+                  )
+            }
+          >
+            <ToggleRow
+              title={m(msg("Only for this chat"))}
+              value={onlyThisChat}
+              disabled={!git.canChangeBranch}
+              onChange={(branchPicksOnlyThisChat) =>
+                void savePreferences({ branchPicksOnlyThisChat })
+              }
+            />
+          </GroupedSection>
+        )}
         <GroupedSection
           key="existing"
           title={m(msg("Existing branches"))}
@@ -167,6 +224,7 @@ export function GitBranchesScreen() {
         >
           {branches.map((branch) => {
             const elsewhere = branch.worktreePath !== null && branch.worktreePath !== cwd;
+            const move = chatMove(branch);
             return (
               <ChoiceRow
                 key={branch.name}
@@ -181,10 +239,14 @@ export function GitBranchesScreen() {
                       : m(msg("Local branch"))
                 }
                 selected={branch.current}
-                disabled={!allowed || elsewhere}
+                disabled={!allowed || (move === null ? elsewhere : turnRunning)}
                 onPress={() => {
                   if (target === null) return;
-                  void checkoutThreadBranch(target, branch.name).then(finish);
+                  void (
+                    move === null
+                      ? checkoutThreadBranch(target, branch.name)
+                      : moveThreadToBranch(target, branch.name, move)
+                  ).then(finish);
                 }}
               />
             );

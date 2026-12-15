@@ -227,10 +227,14 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
     return apiKey;
   });
 
-  const runCursorJson: TextGenerationOperations.Runner = Effect.fn(
-    "CursorTextGeneration.runCursorJson",
-  )(
-    function* (input) {
+  const runCursor = Effect.fn("CursorTextGeneration.runCursor")(
+    function* <A, R>(
+      input: Pick<
+        TextGenerationOperations.Request<Schema.Top>,
+        "operation" | "prompt" | "modelSelection" | "responseTimeout"
+      >,
+      finish: (reply: string) => Effect.Effect<A, TextGenerationError, R>,
+    ) {
       const { operation, prompt, modelSelection } = input;
 
       const apiKey = yield* resolveCursorApiKey(operation);
@@ -310,7 +314,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
           });
         }
 
-        return yield* TextGenerationOperations.decodeJsonReply(input, "Cursor SDK", rawResult);
+        return yield* finish(rawResult);
       }).pipe(
         Effect.retry({
           times: 1,
@@ -319,7 +323,7 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
       );
       return yield* request.pipe(
         Effect.timeoutOrElse({
-          duration: CURSOR_TIMEOUT_MS,
+          duration: input.responseTimeout ?? CURSOR_TIMEOUT_MS,
           orElse: () =>
             Effect.fail(
               new TextGenerationError({
@@ -349,8 +353,19 @@ export const makeCursorTextGeneration = Effect.fn("makeCursorTextGeneration")(fu
     },
   );
 
-  return TextGenerationOperations.fromRunner(
-    "CursorTextGeneration",
-    TextGenerationOperations.withoutInvestigation("Cursor", runCursorJson),
-  );
+  const runCursorJson: TextGenerationOperations.Runner = (input) =>
+    runCursor(input, (reply) =>
+      TextGenerationOperations.decodeJsonReply(input, "Cursor SDK", reply),
+    );
+
+  return {
+    ...TextGenerationOperations.fromRunner(
+      "CursorTextGeneration",
+      TextGenerationOperations.withoutInvestigation("Cursor", runCursorJson),
+    ),
+    // `tools: []` leaves the agent no built-in tools, MCP or subagents; it can only answer in text.
+    runAgentApp: TextGenerationOperations.plainAgentAppRunner((request) =>
+      runCursor(request, Effect.succeed),
+    ),
+  };
 });

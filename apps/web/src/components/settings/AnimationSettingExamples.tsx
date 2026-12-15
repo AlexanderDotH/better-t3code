@@ -4,6 +4,7 @@ import {
   type BetterT3FeatureControlStateV1,
   type BetterT3FeatureId,
 } from "@t3tools/contracts";
+import { formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { useGT } from "gt-react";
 import { ArrowUpIcon, CheckIcon, ChevronRightIcon, CopyIcon, FileIcon } from "lucide-react";
@@ -21,6 +22,7 @@ import { useClientSettings, updateClientSettings } from "../../hooks/useSettings
 import { animationDuration } from "../../animationSpeed";
 import { AnimationSpeedControl } from "./AnimationSpeedControl";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { cn } from "../../lib/utils";
 import {
   chatPresentationAnimation,
@@ -165,7 +167,7 @@ function PlaceholderLine(props: { readonly className: string }) {
 
 const DIFF_STEPS = [
   [12, 3],
-  [47, 8],
+  [1240, 47],
   [9, 21],
 ] as const;
 
@@ -173,6 +175,7 @@ function MicroAnimationsExample(props: ExampleProps) {
   const gt = useGT();
   const [step, setStep] = useState(0);
   const [insertions, deletions] = DIFF_STEPS[step % DIFF_STEPS.length]!;
+  const formattingLocale = useFormattingLocale();
   const changed = step % 2 === 1;
   return (
     <AnimationExampleFrame
@@ -194,10 +197,10 @@ function MicroAnimationsExample(props: ExampleProps) {
           <span className="font-medium">{"App.tsx"}</span>
           <span className="ml-auto flex items-baseline gap-2 font-mono tabular-nums">
             <span className="text-diff-addition-foreground">
-              +<RollingNumber text={String(insertions)} />
+              +<RollingNumber text={formatShortDiffCount(insertions, formattingLocale)} />
             </span>
             <span className="text-diff-deletion-foreground">
-              -<RollingNumber text={String(deletions)} />
+              -<RollingNumber text={formatShortDiffCount(deletions, formattingLocale)} />
             </span>
           </span>
           <IconSwap swapKey={changed ? "check" : "copy"}>

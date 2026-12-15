@@ -561,9 +561,7 @@ export function ThreadDetailsPrRow({
       <span
         className={cn(
           "min-w-0 flex-1 text-left",
-          wrap
-            ? "line-clamp-2 whitespace-normal leading-4.5"
-            : cn("truncate", THREAD_DETAILS_PANEL_LABEL_CLASS),
+          wrap ? "line-clamp-2 whitespace-normal leading-4.5" : THREAD_DETAILS_PANEL_LABEL_CLASS,
         )}
       >
         {text}
@@ -578,7 +576,7 @@ export function ThreadDetailsPrRow({
       {detail !== null && (showChecks || trailingAction !== null || watching) ? (
         <div className="pb-1.5">
           {openRow(detail.title, "row", true)}
-          <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground">
+          <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground">
             <span aria-hidden className="me-1 shrink-0 tabular-nums">
               #{number}
             </span>

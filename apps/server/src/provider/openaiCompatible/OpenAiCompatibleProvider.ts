@@ -1,5 +1,6 @@
 import type {
   OpenAiCompatibleSettings,
+  ProviderOptionDescriptor,
   ServerProviderAuth,
   ServerProviderModel,
 } from "@t3tools/contracts";
@@ -9,24 +10,50 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
-import type * as Redacted from "effect/Redacted";
 
 import { buildServerProvider } from "@t3tools/provider-core/server/snapshotProbe";
 import { openAiCompatibleAuth } from "./OpenAiCompatibleAuthentication.ts";
-import type { OpenAiCompatibleCredentialStoreError } from "./OpenAiCompatibleCredentialStore.ts";
+import type {
+  OpenAiCompatibleCredentialStoreError,
+  OpenAiCompatibleResolvedCredential,
+} from "./OpenAiCompatibleCredentialStore.ts";
 import {
   mergeOpenAiCompatibleCustomModels,
   type OpenAiCompatibleCatalogModel,
 } from "./OpenAiCompatibleModelCatalog.ts";
+import type { OpenAiCompatibleProfile } from "./OpenAiCompatibleProfile.ts";
 import type { OpenAiCompatibleTransportError } from "./OpenAiCompatibleTransport.ts";
 
 function openAiCompatibleModelsFromCatalog(
   catalog: ReadonlyArray<OpenAiCompatibleCatalogModel>,
   settings: Pick<OpenAiCompatibleSettings, "defaultModel" | "customModels">,
+  profile: OpenAiCompatibleProfile | undefined,
 ): ReadonlyArray<ServerProviderModel> {
   const defaultModel = settings.defaultModel.trim();
-  return mergeOpenAiCompatibleCustomModels(catalog, [...settings.customModels, defaultModel]).map(
+  const pinned = (profile?.pinnedModels ?? []).map((model): OpenAiCompatibleCatalogModel => ({
+    toolCapabilities: {},
+    isCustom: false,
+    isVerified: true,
+    ...catalog.find((entry) => entry.id === model.id),
+    id: model.id,
+    name: model.name,
+    ...(model.description ? { description: model.description } : {}),
+    ...(model.contextWindowTokens ? { contextWindowTokens: model.contextWindowTokens } : {}),
+  }));
+  const listed = [...pinned, ...catalog];
+  const shortNames = new Map(
+    (profile?.pinnedModels ?? []).flatMap((model) =>
+      model.shortName ? [[model.id, model.shortName] as const] : [],
+    ),
+  );
+  const reasoningEfforts = profile?.reasoningEfforts ?? [];
+  const optionDescriptors: ReadonlyArray<ProviderOptionDescriptor> =
+    reasoningEfforts.length === 0
+      ? []
+      : [{ id: "reasoningEffort", label: "Reasoning", type: "select", options: reasoningEfforts }];
+  return mergeOpenAiCompatibleCustomModels(listed, [...settings.customModels, defaultModel]).map(
     (model) => {
+      const shortName = shortNames.get(model.id);
       const unavailableReason =
         model.incompatibilityReason ??
         (model.toolCapabilities.tools === false
@@ -35,13 +62,14 @@ function openAiCompatibleModelsFromCatalog(
       return {
         slug: model.id,
         name: model.name,
+        ...(shortName ? { shortName } : {}),
         ...(model.id === defaultModel && !unavailableReason ? { isDefault: true as const } : {}),
         isCustom: model.isCustom,
         isVerified: model.isVerified,
         isSelectable: unavailableReason === undefined,
         ...(unavailableReason ? { unavailableReason } : {}),
         capabilities: createModelCapabilities({
-          optionDescriptors: [],
+          optionDescriptors,
           inputModalities: ["text"],
           outputModalities: ["text"],
           ...(model.contextWindowTokens
@@ -68,7 +96,11 @@ function openAiCompatibleModelsFromCatalog(
 }
 
 export const makePendingOpenAiCompatibleProvider = Effect.fn("makePendingOpenAiCompatibleProvider")(
-  function* (settings: OpenAiCompatibleSettings, displayName: string) {
+  function* (
+    settings: OpenAiCompatibleSettings,
+    displayName: string,
+    profile?: OpenAiCompatibleProfile,
+  ) {
     return buildServerProvider({
       presentation: { displayName, showInteractionModeToggle: true },
       enabled: settings.enabled,
@@ -78,12 +110,14 @@ export const makePendingOpenAiCompatibleProvider = Effect.fn("makePendingOpenAiC
         installed: true,
         version: null,
         status: "warning",
-        auth: openAiCompatibleAuth({ hasCredential: false }),
+        auth: openAiCompatibleAuth({ hasCredential: false, status: "unknown", profile }),
         ...(settings.enabled
           ? {
-              message: settings.baseUrl.trim()
-                ? "Checking endpoint access and available models..."
-                : "Configure an endpoint base URL before starting turns.",
+              message: profile?.fixedBaseUrl
+                ? `Checking ${displayName} access and available models...`
+                : settings.baseUrl.trim()
+                  ? "Checking endpoint access and available models..."
+                  : "Configure an endpoint base URL before starting turns.",
             }
           : {}),
       },
@@ -97,18 +131,25 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
     dependencies: {
       readonly displayName: string;
       readonly resolveCredential: Effect.Effect<
-        Option.Option<Redacted.Redacted<string>>,
+        Option.Option<OpenAiCompatibleResolvedCredential>,
         OpenAiCompatibleCredentialStoreError
       >;
       readonly listModels: Effect.Effect<
         ReadonlyArray<OpenAiCompatibleCatalogModel>,
         OpenAiCompatibleTransportError
       >;
+      readonly profile?: OpenAiCompatibleProfile;
     },
   ) {
+    const { displayName, profile } = dependencies;
     if (!settings.enabled || !settings.baseUrl.trim()) {
-      return yield* makePendingOpenAiCompatibleProvider(settings, dependencies.displayName);
+      return yield* makePendingOpenAiCompatibleProvider(settings, displayName, profile);
     }
+    // Hosted services are named; "the endpoint" is a server the user configured.
+    const serviceName = profile?.fixedBaseUrl ? displayName : undefined;
+    const subject = serviceName ?? "The endpoint";
+    const modelsFromCatalog = (catalog: ReadonlyArray<OpenAiCompatibleCatalogModel>) =>
+      openAiCompatibleModelsFromCatalog(catalog, settings, profile);
     const checkedAt = DateTime.formatIso(yield* DateTime.now);
     const build = (input: {
       readonly status: "ready" | "warning" | "error";
@@ -118,7 +159,7 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
     }) =>
       buildServerProvider({
         presentation: {
-          displayName: dependencies.displayName,
+          displayName,
           showInteractionModeToggle: true,
           ...(input.status === "ready"
             ? {
@@ -143,11 +184,20 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
     if (Exit.isFailure(credentialExit)) {
       return build({
         status: "error",
-        auth: openAiCompatibleAuth({ hasCredential: false, status: "error" }),
+        auth: openAiCompatibleAuth({ hasCredential: false, status: "error", profile }),
         message: "The endpoint API key could not be read from secure storage.",
       });
     }
-    const hasCredential = Option.isSome(credentialExit.value);
+    const credential = Option.getOrUndefined(credentialExit.value);
+    const hasCredential = credential !== undefined;
+    if (!credential && profile?.requiresApiKey) {
+      return build({
+        status: "warning",
+        auth: openAiCompatibleAuth({ hasCredential: false, profile }),
+        models: modelsFromCatalog([]),
+        message: `Add your ${displayName} API key in provider settings.`,
+      });
+    }
     const catalogExit = yield* Effect.exit(dependencies.listModels);
     let catalog: ReadonlyArray<OpenAiCompatibleCatalogModel> = [];
     let catalogUnavailable = false;
@@ -159,29 +209,42 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
         catalogUnavailable = true;
       } else {
         const rejected = error?._tag === "OpenAiCompatibleAuthenticationError";
-        let message = "The endpoint returned an invalid or unsupported model response.";
+        let message = `${subject} returned an invalid or unsupported model response.`;
         if (rejected) {
-          message = hasCredential
-            ? "The endpoint rejected the saved API key. Replace or remove it in provider settings."
-            : "This endpoint requires an API key. Add it in provider settings.";
+          message = !credential
+            ? "This endpoint requires an API key. Add it in provider settings."
+            : credential.source === "environment"
+              ? `${displayName} rejected the API key from ${profile?.apiKeyEnvironmentVariable ?? "its environment variable"}.`
+              : `${subject} rejected the saved API key. Replace or remove it in provider settings.`;
         } else if (error?._tag === "OpenAiCompatibleHttpError") {
-          if (error.category === "network")
-            message =
-              "The endpoint could not be reached from this T3 environment. Check its base URL and server.";
+          if (
+            ["model-not-allowed", "payment-required", "account-suspended"].includes(error.category)
+          )
+            message = error.message;
+          else if (error.category === "network")
+            message = serviceName
+              ? `${serviceName} could not be reached from this T3 environment.`
+              : "The endpoint could not be reached from this T3 environment. Check its base URL and server.";
           else if (error.category === "timeout")
-            message = "The endpoint timed out while listing models.";
+            message = `${subject} timed out while listing models.`;
           else if (error.category === "rate-limit")
-            message = "The endpoint rate limited model discovery. Try refreshing later.";
+            message = `${subject} rate limited model discovery. Try refreshing later.`;
           else if (error.category === "service-unavailable")
-            message = "The endpoint server is temporarily unavailable.";
+            message = `${serviceName ?? "The endpoint server"} is temporarily unavailable.`;
         }
         return build({
           status: "error",
           auth: openAiCompatibleAuth({
             hasCredential,
-            status: rejected ? "unauthenticated" : "unknown",
+            source: credential?.source,
+            profile,
+            status: rejected
+              ? "unauthenticated"
+              : profile?.requiresApiKey
+                ? "authenticated"
+                : "unknown",
           }),
-          models: openAiCompatibleModelsFromCatalog([], settings),
+          models: modelsFromCatalog([]),
           message,
         });
       }
@@ -189,9 +252,14 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
 
     const auth = openAiCompatibleAuth({
       hasCredential,
-      status: hasCredential && !catalogUnavailable ? "authenticated" : "unknown",
+      source: credential?.source,
+      profile,
+      status:
+        hasCredential && (!catalogUnavailable || profile?.requiresApiKey)
+          ? "authenticated"
+          : "unknown",
     });
-    const models = openAiCompatibleModelsFromCatalog(catalog, settings);
+    const models = modelsFromCatalog(catalog);
     const defaultModel = settings.defaultModel.trim();
     if (models.length === 0) {
       return build({
@@ -235,8 +303,9 @@ export const checkOpenAiCompatibleProviderStatus = Effect.fn("checkOpenAiCompati
       models,
       ...(catalogUnavailable
         ? {
-            message:
-              "This endpoint does not provide a model list. Configured model IDs are available but unverified.",
+            message: profile?.pinnedModels[0]
+              ? `${displayName} did not return a model list for this key. ${profile.pinnedModels[0].name} is available.`
+              : "This endpoint does not provide a model list. Configured model IDs are available but unverified.",
           }
         : configuredDefault?.isVerified === false
           ? {

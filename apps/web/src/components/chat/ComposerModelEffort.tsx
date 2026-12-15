@@ -153,6 +153,8 @@ export function describeComposerEffort(
               modelSelection,
               traits.reportedModelSelection,
             ) ?? (reasoning.id === "thinking" ? reasoning.label : null));
+  // A narrow footer swaps a named level for its bars. Workflow levels have no bars of their own.
+  const narrowGlyph = word && glyph && !glyph.special ? glyph : null;
   const fast = display.speedLabel === "Fast" || display.speedLabel === "Ultrafast";
   const daybreak = visibility.daybreakDescriptor?.currentValue === true;
   // Agent modes stay in the picker.
@@ -170,16 +172,28 @@ export function describeComposerEffort(
     suffix: (
       <span
         className={cn(
-          "flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
+          // Gives way before the model name, so a narrow row shortens it instead of running into the next control.
+          "flex min-w-0 shrink-999 items-center gap-1.5 overflow-hidden @max-[11.5rem]/composer-controls:hidden text-muted-foreground group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
           // A word space after the model name: the regular trigger's gap is wider than one.
           size === "sm" && "-ms-0.5",
         )}
       >
         {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
+          <span
+            data-composer-control-label
+            className={cn(
+              "min-w-0 max-w-24 truncate",
+              narrowGlyph && "@max-[15.5rem]/composer-controls:hidden",
+            )}
+          >
             {word}
           </span>
-        ) : glyph ? (
+        ) : null}
+        {narrowGlyph ? (
+          <span className="hidden shrink-0 @max-[15.5rem]/composer-controls:flex">
+            <EffortGlyph count={narrowGlyph.count} filled={narrowGlyph.filled} size={size} />
+          </span>
+        ) : glyph && !word ? (
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
         {fast ? <FastBolt ultra={display.speedLabel === "Ultrafast"} /> : null}

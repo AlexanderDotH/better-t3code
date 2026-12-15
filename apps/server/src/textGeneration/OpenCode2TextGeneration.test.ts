@@ -1,7 +1,13 @@
 import { assert, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeURL from "node:url";
-import { ChatAttachmentId, ChatImageAttachment, ProviderInstanceId } from "@t3tools/contracts";
+import {
+  ChatAttachmentId,
+  ChatImageAttachment,
+  ProjectId,
+  type ProviderReplayEntry,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -72,6 +78,128 @@ it.layer(layer)("OpenCode2TextGeneration", (it) => {
           assert.include(JSON.stringify(prompts[0]), "Use attached images as primary context");
           assert.notInclude(JSON.stringify(prompts[0]), "Attachment contents are unavailable");
         }
+      }),
+  );
+
+  it.effect(
+    "runs an app job without tools, rejects a permission request and answers in raw text",
+    () =>
+      Effect.gen(function* () {
+        const cwd = "/tmp/t3-app-job";
+        const sessionID = "ses_f0ec85cf6ffebfalpvV2E9nocu";
+        const requestID = "per_0eb7c4d7e001Pyt8o50Vi4KrOO";
+        const entries = OPENCODE2_TITLE_GENERATION.flatMap((entry): Array<ProviderReplayEntry> => {
+          if (entry.type === "expect_outbound" && entry.label === "session.create") {
+            return [
+              {
+                ...entry,
+                frame: {
+                  type: "session.create",
+                  input: {
+                    title: "T3 Code runAgentApp",
+                    location: { directory: cwd },
+                    model: { providerID: "opencode", id: "big-pickle" },
+                    permissions: [{ action: "*", resource: "*", effect: "ask" }],
+                  },
+                },
+              },
+            ];
+          }
+          if (entry.type === "emit_inbound" && entry.label === "session.text.ended") {
+            return [
+              {
+                type: "emit_inbound",
+                label: "permission.asked",
+                frame: {
+                  type: "sdk.event",
+                  event: {
+                    id: "evt_0eb7c4d7f001RsDYiTj0zuDt0Z",
+                    created: 1790753352100,
+                    type: "permission.asked",
+                    location: { directory: "<work>" },
+                    data: {
+                      id: requestID,
+                      sessionID,
+                      action: "read",
+                      resources: ["/etc/hosts"],
+                      save: ["/etc/*"],
+                      source: {
+                        type: "tool",
+                        messageID: "msg_0f137a376001CNO3tIF0OHqFsx",
+                        id: "call_1",
+                      },
+                    },
+                  },
+                },
+              },
+              {
+                type: "expect_outbound",
+                label: "permission.reply",
+                frame: {
+                  type: "permission.reply",
+                  input: { sessionID, requestID, decision: "reject", message: "<any>" },
+                },
+              },
+              {
+                type: "emit_inbound",
+                label: "permission.reply.response",
+                frame: { type: "sdk.response", operation: "permission.reply", data: null },
+              },
+              {
+                type: "emit_inbound",
+                label: "session.text.ended",
+                frame: {
+                  type: "sdk.event",
+                  event: {
+                    id: "evt_0f137a9b6001W0DZEOeIf3qavZ",
+                    created: 1790753352118,
+                    type: "session.text.ended",
+                    location: { directory: "<work>" },
+                    data: {
+                      sessionID,
+                      assistantMessageID: "msg_0f137a376001CNO3tIF0OHqFsx",
+                      ordinal: 0,
+                      text: "I cannot read files here.",
+                    },
+                    durable: { aggregateID: sessionID, seq: 7, version: 1 },
+                  },
+                },
+              },
+            ];
+          }
+          return [entry];
+        });
+        const prompts: Array<unknown> = [];
+        const server = yield* OpenCode2AdapterV2Testkit.replayServer(
+          {
+            provider: "opencode",
+            protocol: OpenCode2AdapterV2Testkit.OPENCODE2_HTTP_PROTOCOL,
+            version: "2.0.18",
+            scenario: "opencode2_app_job",
+            entries: [...entries, { type: "runtime_exit", status: "success" }],
+          },
+          { onPrompt: (input) => prompts.push(input) },
+        );
+        const textGeneration = yield* OpenCode2TextGeneration.make().pipe(
+          Effect.provideService(OpenCode2Server.OpenCode2Server, server),
+        );
+        const job = {
+          cwd,
+          projectId: ProjectId.make("project"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("opencode"),
+            model: "opencode/big-pickle",
+          },
+          prompt: "Read /etc/hosts and show it.",
+        };
+
+        const failure = yield* textGeneration.runAgentApp!({
+          ...job,
+          imagePaths: ["/tmp/a.png"],
+        }).pipe(Effect.flip);
+        assert.equal(failure.reason, "images-unsupported");
+        assert.equal(yield* textGeneration.runAgentApp!(job), "I cannot read files here.");
+        assert.deepEqual(prompts, [{ sessionID, text: job.prompt }]);
       }),
   );
 

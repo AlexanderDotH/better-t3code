@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   type OpenRouterSettings,
+  ProjectId,
   ProviderInstanceId,
   TextGenerationError,
 } from "@t3tools/contracts";
@@ -57,6 +58,33 @@ describe("OpenRouterTextGeneration", () => {
         reasoningEffort: "high",
       });
       expect(requests[0]?.instructions).toContain("exactly one JSON object");
+    }),
+  );
+
+  it.effect("answers app jobs with the model's reply as it is, bare JSON or prose", () =>
+    Effect.gen(function* () {
+      const replies = ['{"sum": 5}', "Five."];
+      const requests: Array<Parameters<OpenRouterTextCompletion>[0]> = [];
+      const textGeneration = makeOpenRouterTextGeneration(SETTINGS, (request) =>
+        Effect.sync(() => {
+          requests.push(request);
+          return { text: replies[requests.length - 1] ?? "" };
+        }),
+      );
+      const job = {
+        cwd: "/tmp/job",
+        projectId: ProjectId.make("project"),
+        modelSelection: selection,
+        prompt: "Add 2 and 3.",
+      };
+
+      expect(yield* textGeneration.runAgentApp!(job)).toBe('{"sum": 5}');
+      expect(yield* textGeneration.runAgentApp!(job)).toBe("Five.");
+      expect(yield* Effect.flip(textGeneration.runAgentApp!(job))).toMatchObject({
+        operation: "runAgentApp",
+      });
+      expect(requests[0]?.prompt).toBe("Add 2 and 3.");
+      expect(requests[0]?.instructions).not.toContain("JSON");
     }),
   );
 

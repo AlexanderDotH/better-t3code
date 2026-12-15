@@ -1,0 +1,47 @@
+{
+  "name": "better-t3-context-pack",
+  "version": "1.0.0",
+  "description": "Tells each chat where the knowledge about its repository is: related repositories, documentation, sources and your open Jira issues.",
+  "keywords": [
+    "better-t3-extension"
+  ],
+  "author": "Better T3 Code",
+  "files": [
+    "index.mjs"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "betterT3": {
+    "apiVersion": 1,
+    "title": "Context Pack",
+    "preview": "Give short prompts. The chat already knows which repositories, documents and Jira issues belong to the project.",
+    "entry": "index.mjs",
+    "permissions": [
+      "Read the project map ~/.t3/context/projects.json and check that the paths it names exist",
+      "Read local Git metadata (checkout, worktree and remote address) and .dev-governance/binding.md",
+      "Read the Jira credentials file named in the project map",
+      "Query Jira for your own open issues in the linked project, at most every five minutes",
+      "Share project facts from the map and the key, title and status of your own open Jira issues with the chat's AI provider",
+      "Store the last Jira issue list for each project on this server"
+    ],
+    "contributes": [
+      "chat.header",
+      "chat.details",
+      "events",
+      "context",
+      "tools",
+      "storage"
+    ],
+    "actions": [
+      {
+        "id": "lookup",
+        "title": "Look up a project",
+        "kind": "read",
+        "agent": true,
+        "description": "Where knowledge about a repository is. Optional {project}: a name, path or Jira key returns purpose, knowledge repositories, related repositories and your open Jira issues. Without arguments: every mapped repository."
+      }
+    ]
+  }
+}

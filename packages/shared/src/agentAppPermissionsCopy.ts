@@ -23,7 +23,7 @@ const PERMISSION_COPY = {
   background: {
     title: msg("Analyze in the background"),
     detail: msg(
-      "After you confirm an import or ask a question, sends messages to the AI model this app uses, without the usual limit on agents.",
+      "After you confirm an import, ask a question or have reports written again, sends messages to the AI model this app uses, without the usual limit on agents.",
     ),
   },
 } satisfies Record<AgentAppPermission, { title: unknown; detail: unknown }>;

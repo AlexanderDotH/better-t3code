@@ -275,6 +275,7 @@ export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
 export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>> = {
   [ProviderDriverKind.make("openaiCompatible")]: "OpenAI Compatible",
   [ProviderDriverKind.make("lmstudio")]: "LM Studio",
+  [ProviderDriverKind.make("fireworks")]: "Fireworks",
   [ProviderDriverKind.make("antigravity")]: "Antigravity",
   [CODEX_DRIVER_KIND]: "Codex",
   [CLAUDE_DRIVER_KIND]: "Claude",

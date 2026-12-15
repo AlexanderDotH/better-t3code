@@ -25,9 +25,9 @@ export const composerInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Contexte {{context}}",
   ],
   "chat.responseMetrics.speedTooltip": [
-    "Average output tokens per second, including tool waits.",
-    "Durchschnittliche Ausgabetoken pro Sekunde, inklusive Tool-Wartezeiten.",
-    "Jetons de sortie par seconde en moyenne, attentes des outils comprises.",
+    "Average output tokens per second while the model was generating, without tool runs or waits for approvals and answers.",
+    "Durchschnittliche Ausgabetoken pro Sekunde, während das Modell generiert hat, ohne Tool-Läufe und Wartezeiten auf Freigaben oder Antworten.",
+    "Jetons de sortie par seconde en moyenne pendant la génération du modèle, hors exécution des outils et attente d’approbations ou de réponses.",
   ],
   "chat.responseMetrics.firstTokenTooltip": [
     "Time from provider turn start to the first received token.",
@@ -35,14 +35,14 @@ export const composerInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Délai entre le début du tour chez le fournisseur et le premier jeton reçu.",
   ],
   "chat.responseMetrics.outputTooltip": [
-    "Output tokens for the whole turn, including reasoning.",
-    "Ausgabetoken für den gesamten Turn, inklusive Denken.",
-    "Jetons de sortie pour tout le tour, raisonnement compris.",
+    "Output tokens for the whole turn, including reasoning and tool calls.",
+    "Ausgabetoken für den gesamten Turn, inklusive Denken und Tool-Aufrufen.",
+    "Jetons de sortie pour tout le tour, raisonnement et appels d’outils compris.",
   ],
   "chat.responseMetrics.estimatedTooltip": [
-    "Estimated from the received text. Provider token counts replace the estimate when available.",
-    "Aus dem empfangenen Text geschätzt. Sobald Tokenzahlen vom Provider vorliegen, ersetzen sie die Schätzung.",
-    "Estimation à partir du texte reçu. Les comptes du fournisseur la remplacent dès qu’ils sont disponibles.",
+    "Estimated from the received text and tool calls. Provider token counts replace the estimate when available.",
+    "Aus dem empfangenen Text und den Tool-Aufrufen geschätzt. Sobald Tokenzahlen vom Provider vorliegen, ersetzen sie die Schätzung.",
+    "Estimation à partir du texte reçu et des appels d’outils. Les comptes du fournisseur la remplacent dès qu’ils sont disponibles.",
   ],
   "chat.responseMetrics.contextTooltip": [
     "Latest context tokens used and the model’s context limit.",

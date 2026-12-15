@@ -620,6 +620,8 @@ export const ClientSettingsSchema = Schema.Struct({
   composerUsageLimitsVisible: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /** The branch picker moves only the chat, into a worktree, instead of its shared checkout. */
+  branchPicksOnlyThisChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   usagePacingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   usagePacingWorkdayHours: UsagePacingWorkdayHours.pipe(
     Schema.withDecodingDefault(Effect.succeed(8)),
@@ -1085,6 +1087,43 @@ export const CodexSettings = makeProviderSettingsSchema(
   },
 );
 export type CodexSettings = typeof CodexSettings.Type;
+
+export const DecepticonSettings = makeProviderSettingsSchema(
+  {
+    enabled: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    commandPath: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("decepticon-acp")),
+      Schema.annotateKey({
+        title: "Executable",
+        description: "The decepticon-acp ACP bridge command to launch.",
+        providerSettingsForm: { placeholder: "decepticon-acp", clearWhenEmpty: "omit" },
+      }),
+    ),
+    commandArgs: Schema.Array(Schema.String).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+    langgraphUrl: TrimmedString.pipe(
+      Schema.withDecodingDefault(Effect.succeed("")),
+      Schema.annotateKey({
+        title: "Decepticon API URL",
+        description: "Decepticon LangGraph server URL; passed to the bridge as DECEPTICON_API_URL.",
+        providerSettingsForm: { placeholder: "http://127.0.0.1:8123", clearWhenEmpty: "omit" },
+      }),
+    ),
+    customModels: Schema.Array(CustomModelSetting).pipe(
+      Schema.withDecodingDefault(Effect.succeed([])),
+      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
+    ),
+  },
+  {
+    order: ["commandPath", "langgraphUrl"],
+  },
+);
+export type DecepticonSettings = typeof DecepticonSettings.Type;
 
 export const ChatGptSettings = makeProviderSettingsSchema(
   {
@@ -2761,7 +2800,13 @@ const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new S
 );
 
 export const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean => {
-  if (driver === "grok" || driver === "openaiCompatible" || driver === "lmstudio") return false;
+  if (
+    driver === "grok" ||
+    driver === "openaiCompatible" ||
+    driver === "lmstudio" ||
+    driver === "fireworks"
+  )
+    return false;
   if (DEFAULT_DISABLED_PROVIDER_DRIVERS.has(driver)) return false;
   const legacyDefaults = DEFAULT_SERVER_SETTINGS.providers as Record<
     string,
@@ -3402,6 +3447,7 @@ export function requiredScopesForProjectMutation(
 
 export const ClientSettingsPatch = Schema.Struct({
   composerUsageLimitsVisible: Schema.optionalKey(Schema.Boolean),
+  branchPicksOnlyThisChat: Schema.optionalKey(Schema.Boolean),
   usagePacingEnabled: Schema.optionalKey(Schema.Boolean),
   usagePacingWorkdayHours: Schema.optionalKey(UsagePacingWorkdayHours),
   notificationMode: Schema.optionalKey(NotificationMode),

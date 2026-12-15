@@ -9,6 +9,7 @@ import {
   type ExtensionsCommand,
   type ExtensionsResult,
   type ExtensionsSnapshot,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -21,6 +22,7 @@ const State = Schema.Struct({
   name: Schema.String,
   digest: Schema.String,
   threads: Schema.Array(ThreadId),
+  projects: Schema.optionalKey(Schema.Array(ProjectId)),
   chat: Schema.Record(Schema.String, record),
   project: Schema.Record(Schema.String, record),
   global: record,
@@ -73,12 +75,20 @@ export class ExtensionHost {
   >();
   private readonly now: () => number;
   private readonly resolveScope: (id: ThreadId) => Promise<Scope>;
+  private readonly resolveProject: (id: ThreadId) => Promise<ProjectId | undefined>;
+  /** Every chat seen since startup. Chats can change project, so public entries look it up again. */
+  private readonly chatProjects = new Map<ThreadId, ProjectId | undefined>();
   private readonly stateFile: string;
   private pending = Promise.resolve();
   private initialized: Promise<void> | undefined;
   private closed = false;
   private readonly operations = new Map<string, { done: Promise<void>; explicit: boolean }>();
-  constructor(root: string, resolveScope: (id: ThreadId) => Promise<Scope>, now: () => number) {
+  constructor(
+    root: string,
+    resolveScope: (id: ThreadId) => Promise<Scope>,
+    resolveProject: (id: ThreadId) => Promise<ProjectId | undefined>,
+    now: () => number,
+  ) {
     this.now = now;
     this.packages = new ExtensionPackages(root, {
       now,
@@ -87,6 +97,7 @@ export class ExtensionHost {
     });
     this.stateFile = NodePath.join(root, "extensions.json");
     this.resolveScope = resolveScope;
+    this.resolveProject = resolveProject;
   }
   private async load() {
     const raw = await NodeFSP.readFile(this.stateFile, "utf8").catch(
@@ -124,45 +135,70 @@ export class ExtensionHost {
     await NodeFSP.rename(tmp, this.stateFile);
     this.states.set(next.name, next);
   }
+  private async locate(id: ThreadId) {
+    const project = await this.resolveProject(id);
+    this.chatProjects.set(id, project);
+    return project;
+  }
+  private async outside(project: ProjectId, threads: ReadonlyArray<ThreadId>) {
+    const located = await Promise.all(threads.map((id) => this.locate(id)));
+    return threads.filter((_, i) => located[i] !== project);
+  }
+  private covers(state: State, id: ThreadId) {
+    const project = this.chatProjects.get(id);
+    return state.threads.includes(id) || (state.projects ?? []).some((p) => p === project);
+  }
   private enabled(pkg: ExtensionPackage, id: ThreadId) {
     const state = this.states.get(pkg.name);
-    return !this.closed && state?.digest === pkg.digest && state.threads.includes(id);
+    return !this.closed && state?.digest === pkg.digest && this.covers(state, id);
   }
-  private active(id: ThreadId) {
-    return [...this.states.values()].some((s) => s.threads.includes(id));
+  private async active(id: ThreadId) {
+    const states = [...this.states.values()].filter((s) => s.threads.length || s.projects?.length);
+    if (!states.length) return false;
+    await this.locate(id);
+    return states.some((s) => this.covers(s, id));
   }
-  private reset(name: string, state: State, id?: ThreadId) {
-    for (const thread of id ? [id] : state.threads) {
+  private reset(name: string, state: State) {
+    for (const thread of this.chatProjects.keys()) {
+      if (this.covers(state, thread)) continue;
       const key = keyOf(name, thread);
       this.live.delete(key);
       this.proposals.delete(key);
       this.revisions.delete(key);
     }
-    if (!id || !state.threads.some((t) => t !== id)) {
+    if (!state.threads.length && !state.projects?.length) {
       this.runtime.stop(name);
       this.entries.delete(name);
     }
   }
   async snapshot(threadId?: ThreadId): Promise<ExtensionsSnapshot> {
     await this.ready();
+    if (threadId) await this.locate(threadId);
     const packages = await this.packages.list();
     const statuses = packages.map((pkg): ExtensionStatus => {
       const name = pkg.name;
       const state = this.states.get(name);
       const trusted = state?.digest === pkg.digest;
       const threads = trusted ? state.threads : [];
-      const active = threadId ? threads.includes(threadId) : threads.length > 0;
+      const projects = (trusted && state.projects) || [];
+      const active = threadId
+        ? trusted && this.covers(state, threadId)
+        : threads.length + projects.length > 0;
       const key = threadId ? keyOf(name, threadId) : null;
       const live = active && key ? this.live.get(key) : undefined;
       const proposal = active && key ? this.proposals.get(key) : undefined;
       const error = key
         ? live?.error
-        : threads.map((t) => this.live.get(keyOf(name, t))?.error).find(Boolean);
+        : [...this.chatProjects.keys()]
+            .filter((t) => trusted && this.covers(state, t))
+            .map((t) => this.live.get(keyOf(name, t))?.error)
+            .find(Boolean);
       return {
         name,
         active,
         trusted,
         threads,
+        projects,
         busy: false,
         progress: [],
         ...live,
@@ -203,7 +239,7 @@ export class ExtensionHost {
       if (watch) watch.count++;
       else {
         const timer = setInterval(() => {
-          if (this.active(id)) void this.event(id, "refresh").catch(() => undefined);
+          void this.event(id, "refresh").catch(() => undefined);
         }, 10000);
         timer.unref();
         this.watches.set(id, { count: 1, timer });
@@ -270,12 +306,22 @@ export class ExtensionHost {
         const item = input.op === "install" ? await this.packages.install(input) : undefined;
         const name = item?.name ?? requireName(input);
         const state = this.states.get(name) ?? fresh(name);
-        const id = input.op === "deactivate" ? input.threadId : undefined;
+        const off = input.op === "deactivate";
+        const id = off ? input.threadId : undefined;
+        const project = off ? input.projectId : undefined;
         const remove = input.op === "uninstall";
         const switching =
           item &&
           (input.replaceSource !== undefined ||
             (state.source !== undefined && state.source !== item.source));
+        if (id && !project) {
+          const home = await this.locate(id);
+          if (home && state.projects?.includes(home))
+            throw new Error(
+              "This extension is enabled for the whole project. Update this app, then turn it off for the project in Chat extensions.",
+            );
+        }
+        const threads = project ? await this.outside(project, state.threads) : state.threads;
         const next = switching
           ? { ...fresh(name), source: item.source }
           : remove && input.purge
@@ -283,42 +329,53 @@ export class ExtensionHost {
             : {
                 ...state,
                 ...(item ? { source: item.source } : {}),
-                threads: id ? state.threads.filter((t) => t !== id) : [],
-                digest: input.op === "deactivate" ? state.digest : "",
+                threads: id || project ? threads.filter((t) => t !== id) : [],
+                projects: id || project ? (state.projects ?? []).filter((p) => p !== project) : [],
+                digest: off ? state.digest : "",
               };
         await this.save(next);
-        this.reset(name, state, id);
+        this.reset(name, next);
         if (remove) await this.packages.uninstall(name);
         this.notify();
         return item ? { packages: [item] } : {};
       });
     }
     const id = input.threadId;
-    if (!id) throw new Error("Open a saved chat first.");
+    const project = input.op === "activate" ? input.projectId : undefined;
+    if (!id && !project) throw new Error("Open a saved chat first.");
     const name = requireName(input);
+    if (id) await this.locate(id);
     const pkg = (await this.packages.list()).find((item) => item.name === name);
     if (!pkg) throw new Error("This extension is not installed.");
     if (input.digest && input.digest !== pkg.digest)
       throw new Error("Review the installed extension version first.");
-    const key = keyOf(name, id);
     if (input.op === "activate") {
       if (pkg.digest !== input.digest)
         throw new Error("Review the installed extension version first.");
-      await this.resolveScope(id);
+      const scope = id && (await this.resolveScope(id));
+      if (scope && project && scope.projectId !== project)
+        throw new Error("This chat belongs to another project.");
       await this.serial(async () => {
         await this.packages.verify(name, pkg.digest);
         const state = this.states.get(name) ?? fresh(name);
-        const threads = state.digest === pkg.digest ? state.threads : [];
+        const trusted = state.digest === pkg.digest;
+        const threads = trusted ? state.threads : [];
+        const projects = (trusted && state.projects) || [];
         await this.save({
           ...state,
           source: pkg.source,
           digest: pkg.digest,
-          threads: [...new Set([...threads, id])],
+          threads: project
+            ? await this.outside(project, threads)
+            : [...new Set([...threads, ...(id ? [id] : [])])],
+          projects: project ? [...new Set([...projects, project])] : projects,
         });
         this.notify();
       });
-      return this.run(pkg, id, "open");
+      return id && this.enabled(pkg, id) ? this.run(pkg, id, "open") : {};
     }
+    if (!id) throw new Error("Open a saved chat first.");
+    const key = keyOf(name, id);
     if (!this.enabled(pkg, id)) throw new Error("This extension is not active in this chat.");
     if (input.op === "reject" || input.op === "approve") {
       if (input.op === "approve" && this.operations.get(key)?.explicit)
@@ -350,7 +407,7 @@ export class ExtensionHost {
   }
   async tools(id: ThreadId) {
     await this.ready();
-    if (!this.active(id)) return [];
+    if (!(await this.active(id))) return [];
     return (await this.packages.list())
       .filter((p) => this.enabled(p, id) && p.manifest.contributes.includes("tools"))
       .map((p) => ({
@@ -509,7 +566,7 @@ export class ExtensionHost {
       if (response.storage && event !== "context" && pkg.manifest.contributes.includes("storage")) {
         const changes = response.storage;
         await this.serial(async () => {
-          if (!this.enabled(pkg, id)) return;
+          if (!this.enabled(pkg, id)) throw new Error("Extension access revoked.");
           const current = this.states.get(name)!;
           const next = {
             ...current,
@@ -557,7 +614,7 @@ export class ExtensionHost {
   }
   async event(id: ThreadId, event: ExtensionRequest["event"]) {
     await this.ready();
-    if (!this.active(id)) return "";
+    if (!(await this.active(id))) return "";
     const items = (await this.packages.list()).filter(
       (pkg) =>
         this.enabled(pkg, id) &&

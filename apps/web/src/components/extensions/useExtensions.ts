@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { extensionSwitchProject } from "@t3tools/client-runtime/state/extensions";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -35,6 +36,7 @@ export function useExtensionsAccess(environmentId: EnvironmentId | null) {
   return {
     supported: version >= 1,
     gitEnabled: version >= 2,
+    projectScoped: version >= 3,
     disabled,
     allowed: terminal && operate && !disabled,
   };
@@ -75,7 +77,8 @@ export function useThreadExtensions(thread: ScopedThreadRef | null) {
       const status = list.data?.statuses.find((item) => item.name === pkg.name);
       return status?.active && status.trusted ? [{ pkg, status }] : [];
     }) ?? [];
-  return { list, available, active };
+  const projectRef = extensionSwitchProject(access.projectScoped, shell);
+  return { list, available, active, projectRef };
 }
 
 export function useExtensionCommands(thread: ScopedThreadRef | null) {

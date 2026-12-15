@@ -108,6 +108,7 @@ describe("provider pipeline measurements", () => {
       "chatgpt",
       "openaiCompatible",
       "lmstudio",
+      "fireworks",
       "personal-instance",
     ]) {
       metrics.recordDuration("provider_queue_wait", 1, provider);
@@ -118,6 +119,7 @@ describe("provider pipeline measurements", () => {
       "provider_queue_wait:chatgpt",
       "provider_queue_wait:openaiCompatible",
       "provider_queue_wait:lmstudio",
+      "provider_queue_wait:fireworks",
       "provider_queue_wait:unknown",
     ]);
   });

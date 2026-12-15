@@ -1075,6 +1075,8 @@ interface ActiveCursorTurn {
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
   /** What Cursor billed for this run, summed over its turn-ended updates. */
   usage: CursorTurnUsage | undefined;
+  /** Model calls since the latest turn-ended, whose usage that next turn-ended totals. */
+  callUsage: CursorTurnUsage | undefined;
 }
 
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
@@ -1114,6 +1116,30 @@ const addCursorTurnUsage = (
     cacheReadTokens: total.cacheReadTokens + usage.cacheReadTokens,
     cacheWriteTokens: total.cacheWriteTokens + usage.cacheWriteTokens,
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
+  };
+};
+
+const cursorTurnTokenUsage = (input: {
+  readonly context: ActiveCursorTurn;
+  readonly status: OrchestrationV2ProviderTurn["status"];
+  readonly completedAt: DateTime.Utc | null;
+}): Pick<OrchestrationV2ProviderTurn, "turnTokenUsage"> => {
+  const { usage: settled, callUsage } = input.context;
+  const usage = callUsage === undefined ? settled : addCursorTurnUsage(settled, callUsage);
+  if (usage === undefined) return {};
+  return {
+    turnTokenUsage: {
+      usageScope: "main_agent",
+      usageStatus:
+        input.completedAt !== null && input.status === "completed" ? "complete" : "partial",
+      // Cursor's inputTokens already include cache reads and writes.
+      inputTokens: usage.inputTokens,
+      cachedInputTokens: usage.cacheReadTokens,
+      cacheCreationTokens: usage.cacheWriteTokens,
+      outputTokens: usage.outputTokens,
+      ...(usage.reasoningTokens === undefined ? {} : { reasoningTokens: usage.reasoningTokens }),
+      hasSubagents: input.context.subagents.size > 0,
+    },
   };
 };
 
@@ -2542,9 +2568,11 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           }
           if (update.type === "turn-ended") {
             context.turnEnded = true;
-            if (update.usage !== undefined) {
-              context.usage = addCursorTurnUsage(context.usage, update.usage);
+            const endedUsage = update.usage ?? context.callUsage;
+            if (endedUsage !== undefined) {
+              context.usage = addCursorTurnUsage(context.usage, endedUsage);
             }
+            context.callUsage = undefined;
           } else if (
             update.type === "step-started" ||
             update.type === "user-message-appended" ||
@@ -2600,6 +2628,18 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             case "turn-ended":
               yield* completeAssistant(context);
               yield* completeReasoning(context);
+              return;
+            case "model-call-completed":
+              context.callUsage = addCursorTurnUsage(context.callUsage, update.usage);
+              yield* emitProviderEvent({
+                type: "provider_turn.updated",
+                driver: CursorAgentSdk.CURSOR_PROVIDER,
+                providerTurn: providerTurnPayload({
+                  context,
+                  status: "running",
+                  completedAt: null,
+                }),
+              });
               return;
             case "summary-completed":
               if (update.failed !== true) {
@@ -2682,23 +2722,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           completedAt: input.completedAt,
           ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
           ...(input.promptDropped === true ? { promptDropped: true as const } : {}),
-          ...(input.completedAt === null || input.context.usage === undefined
-            ? {}
-            : {
-                turnTokenUsage: {
-                  usageScope: "main_agent",
-                  usageStatus: input.status === "completed" ? "complete" : "partial",
-                  // Cursor's inputTokens already include cache reads and writes.
-                  inputTokens: input.context.usage.inputTokens,
-                  cachedInputTokens: input.context.usage.cacheReadTokens,
-                  cacheCreationTokens: input.context.usage.cacheWriteTokens,
-                  outputTokens: input.context.usage.outputTokens,
-                  ...(input.context.usage.reasoningTokens === undefined
-                    ? {}
-                    : { reasoningTokens: input.context.usage.reasoningTokens }),
-                  hasSubagents: input.context.subagents.size > 0,
-                },
-              }),
+          ...cursorTurnTokenUsage(input),
         });
 
         const finalizeTurn = Effect.fnUntraced(function* (input: {
@@ -3352,6 +3376,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               turnEnded: false,
               session: agent.session,
               usage: undefined,
+              callUsage: undefined,
             };
             yield* Ref.set(activeTurn, context);
             latestRunId = turnInput.runId;

@@ -7,6 +7,7 @@ import {
   type ExtensionsCommand,
   type ExtensionsResult,
   type ExtensionsSnapshot,
+  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -21,6 +22,7 @@ import { ServerConfig } from "../config.ts";
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import { isRootThread } from "../projectAgent/projectAgentThreads.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ExtensionHost } from "./Host.ts";
@@ -63,14 +65,24 @@ export const layer = Layer.effect(
     const projections = yield* ProjectionStoreV2;
     const { managedPolicy } = yield* ServerSettingsService;
     const disabled = managedPolicy?.limits?.extensions === false;
+    const requireProject = Effect.fn("Extensions.requireProject")(function* (id: ProjectId) {
+      const project = Option.getOrUndefined(yield* projects.get(id));
+      if (!project) return yield* new ExtensionsError({ message: "Project unavailable." });
+      return project;
+    });
+    const resolveProject = Effect.fn("Extensions.resolveProject")(function* (id: ThreadId) {
+      const thread = yield* projections.getThreadShell(id);
+      return thread && thread.deletedAt === null && !thread.linkOrigin && isRootThread(thread)
+        ? thread.projectId
+        : undefined;
+    });
     const resolve = Effect.fn("Extensions.resolve")(function* (id: ThreadId) {
       const thread = yield* projections.getThreadShell(id);
       if (!thread || thread.deletedAt !== null || thread.linkOrigin)
         return yield* new ExtensionsError({
           message: "Open a local, saved chat to use extensions.",
         });
-      const project = Option.getOrUndefined(yield* projects.get(thread.projectId));
-      if (!project) return yield* new ExtensionsError({ message: "Project unavailable." });
+      const project = yield* requireProject(thread.projectId);
       const cwd = thread.worktreePath ?? project.workspaceRoot;
       const git = yield* Effect.promise(() => checkout(cwd));
       return {
@@ -87,6 +99,7 @@ export const layer = Layer.effect(
     const host = new ExtensionHost(
       NodePath.join(config.stateDir, "extensions"),
       (id) => run(resolve(id)),
+      (id) => run(resolveProject(id)),
       () => clock.currentTimeMillisUnsafe(),
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => host.close()));
@@ -111,7 +124,10 @@ export const layer = Layer.effect(
       );
     }
     const command = Effect.fn("Extensions.command")((input: ExtensionsCommand, agent = false) =>
-      call(() => host.command(input, agent)),
+      call(async () => {
+        if (input.op === "activate" && input.projectId) await run(requireProject(input.projectId));
+        return host.command(input, agent);
+      }),
     );
     const subscribe = (id?: ThreadId) =>
       disabled

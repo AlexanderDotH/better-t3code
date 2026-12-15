@@ -1,6 +1,9 @@
 import * as DateTime from "effect/DateTime";
 import {
+  ESTIMATED_CHARACTERS_PER_TOKEN,
+  generatedTurnItemCharacters,
   ResponseMetricsSnapshot,
+  type GeneratedTurnItemBody,
   type MessageId,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -31,13 +34,22 @@ export interface ResponseMetrics extends ResponseMetricsSnapshot {
   readonly outputCharactersByMessageId?: ReadonlyMap<MessageId, number>;
 }
 
-const ESTIMATED_CHARACTERS_PER_TOKEN = 4;
-
 // Quiet projections omit streamed bodies; the message row supplies its live text.
-type ResponseMetricsTurnItem = Pick<OrchestrationV2TurnItem, "type" | "providerTurnId"> & {
-  readonly text?: string;
-  readonly messageId?: MessageId;
-};
+type ResponseMetricsTurnItem = GeneratedTurnItemBody &
+  Pick<OrchestrationV2TurnItem, "type" | "providerTurnId"> & {
+    readonly messageId?: MessageId;
+  };
+
+// Items are immutable and shared between projections; tool inputs are serialized once.
+const itemCharacters = new WeakMap<object, number>();
+function cachedItemCharacters(item: ResponseMetricsTurnItem) {
+  let characters = itemCharacters.get(item);
+  if (characters === undefined) {
+    characters = generatedTurnItemCharacters(item);
+    itemCharacters.set(item, characters);
+  }
+  return characters;
+}
 
 export function selectResponseMetrics(
   activities: ReadonlyArray<UsageActivity>,
@@ -73,23 +85,20 @@ export function selectV2ResponseMetrics<Item extends ResponseMetricsTurnItem>(
     if (previous === undefined || turn.ordinal > previous.ordinal)
       turnsByAttempt.set(turn.runAttemptId, turn);
   }
+  const measuredTurnIds = new Set([...turnsByAttempt.values()].map((turn) => turn.id));
   const outputByTurn = new Map<
     ProviderTurnId,
     { outputCharacters: number; outputCharactersByMessageId: Map<MessageId, number> }
   >();
   for (const item of projection.turnItems ?? []) {
-    if (
-      item.providerTurnId === null ||
-      item.text === undefined ||
-      (item.type !== "assistant_message" && item.type !== "reasoning")
-    )
-      continue;
+    if (item.providerTurnId === null || !measuredTurnIds.has(item.providerTurnId)) continue;
+    const characters = cachedItemCharacters(item);
+    if (characters === 0) continue;
     let output = outputByTurn.get(item.providerTurnId);
     if (output === undefined) {
       output = { outputCharacters: 0, outputCharactersByMessageId: new Map() };
       outputByTurn.set(item.providerTurnId, output);
     }
-    const characters = item.text.length;
     output.outputCharacters += characters;
     if (item.type === "assistant_message" && item.messageId !== undefined)
       output.outputCharactersByMessageId.set(item.messageId, characters);
@@ -136,6 +145,28 @@ export function selectV2ResponseMetrics<Item extends ResponseMetricsTurnItem>(
   return snapshots;
 }
 
+const PREFIX = { complete: "", partial: "≥ ", estimated: "≈ " } as const;
+
+/**
+ * Complete usage is exact; otherwise the largest of the reported lower bound and estimates.
+ * A reported lower bound alone may miss most of the output, so it gives no rate when settled.
+ */
+function outputCount(
+  usage: ResponseMetricsSnapshot["tokenUsage"],
+  estimates: ReadonlyArray<number | undefined>,
+): {
+  readonly kind: keyof typeof PREFIX;
+  readonly tokens: number | undefined;
+  readonly rated: boolean;
+} {
+  if (usage?.usageStatus === "complete")
+    return { kind: "complete", tokens: usage.outputTokens, rated: true };
+  const estimate = Math.max(0, ...estimates.filter((value) => value !== undefined));
+  return estimate > 0 && (usage?.outputTokens === undefined || estimate > usage.outputTokens)
+    ? { kind: "estimated", tokens: estimate, rated: true }
+    : { kind: "partial", tokens: usage?.outputTokens, rated: estimate > 0 };
+}
+
 export function formatResponseMetrics(
   snapshot: ResponseMetrics | null,
   translator: InterfaceTranslator,
@@ -149,7 +180,6 @@ export function formatResponseMetrics(
   const { message, number } = translator;
   const unavailable = "–";
   const usage = snapshot.tokenUsage;
-  const complete = usage?.usageStatus === "complete";
   const outputCharacters = Math.max(
     0,
     (snapshot.outputCharacters ?? 0) +
@@ -158,29 +188,35 @@ export function formatResponseMetrics(
         : options.message.text.length -
           (snapshot.outputCharactersByMessageId?.get(options.message.id) ?? 0)),
   );
-  const estimatedTokens =
+  const clientEstimate =
     outputCharacters > 0 ? Math.ceil(outputCharacters / ESTIMATED_CHARACTERS_PER_TOKEN) : undefined;
   const live = snapshot.liveStartedAt !== undefined;
-  const estimated =
-    !complete &&
-    estimatedTokens !== undefined &&
-    (usage?.outputTokens === undefined || (live && estimatedTokens > usage.outputTokens));
-  const outputTokens = estimated ? estimatedTokens : usage?.outputTokens;
-  const prefix = estimated ? "≈ " : complete ? "" : "≥ ";
-  const duration =
-    snapshot.liveStartedAt !== undefined && options.nowMs !== undefined
-      ? Math.max(0, options.nowMs - snapshot.liveStartedAt)
-      : snapshot.responseDurationMs;
-  const rate =
-    (complete || estimated || live) &&
-    outputTokens !== undefined &&
-    duration !== undefined &&
-    duration > 0
-      ? (outputTokens * 1000) / duration
+  const output = outputCount(usage, [snapshot.estimatedOutputTokens, clientEstimate]);
+  // The server measures generation time and its estimate at the same update, so a live rate
+  // pairs them rather than a ticking client estimate with a duration from an older update.
+  const measured =
+    snapshot.generationDurationMs === undefined
+      ? {
+          ...output,
+          duration:
+            snapshot.liveStartedAt !== undefined && options.nowMs !== undefined
+              ? Math.max(0, options.nowMs - snapshot.liveStartedAt)
+              : snapshot.responseDurationMs,
+        }
+      : {
+          ...outputCount(usage, [snapshot.estimatedOutputTokens]),
+          duration: snapshot.generationDurationMs,
+        };
+  const rawRate =
+    (measured.rated || live) &&
+    measured.tokens !== undefined &&
+    measured.duration !== undefined &&
+    measured.duration > 0
+      ? (measured.tokens * 1000) / measured.duration
       : null;
-  const estimateExplanation = estimated
-    ? ` ${message("chat.responseMetrics.estimatedTooltip")}`
-    : "";
+  // No model generates under one token a second; such a rate means output went uncounted.
+  const rate = rawRate !== null && rawRate < 1 && measured.kind !== "complete" ? null : rawRate;
+  const estimateExplanation = ` ${message("chat.responseMetrics.estimatedTooltip")}`;
   const timeToFirst = snapshot.timeToFirstTokenMs;
   const used = snapshot.contextUsedTokens;
   const limit = snapshot.contextLimitTokens;
@@ -202,9 +238,13 @@ export function formatResponseMetrics(
     speed: {
       text: message("chat.responseMetrics.speedInline", {
         speed:
-          rate === null ? unavailable : `${prefix}${number(rate, { maximumFractionDigits: 1 })}`,
+          rate === null
+            ? unavailable
+            : `${PREFIX[measured.kind]}${number(rate, { maximumFractionDigits: 1 })}`,
       }),
-      tooltip: message("chat.responseMetrics.speedTooltip") + estimateExplanation,
+      tooltip:
+        message("chat.responseMetrics.speedTooltip") +
+        (rate !== null && measured.kind === "estimated" ? estimateExplanation : ""),
     },
     firstToken: {
       text: message("chat.responseMetrics.firstTokenInline", {
@@ -219,9 +259,14 @@ export function formatResponseMetrics(
     },
     output: {
       text: message("chat.responseMetrics.outputInline", {
-        tokens: outputTokens === undefined ? unavailable : `${prefix}${number(outputTokens)}`,
+        tokens:
+          output.tokens === undefined
+            ? unavailable
+            : `${PREFIX[output.kind]}${number(output.tokens)}`,
       }),
-      tooltip: message("chat.responseMetrics.outputTooltip") + estimateExplanation,
+      tooltip:
+        message("chat.responseMetrics.outputTooltip") +
+        (output.kind === "estimated" ? estimateExplanation : ""),
     },
     context: {
       text: message("chat.responseMetrics.contextInline", { context }),

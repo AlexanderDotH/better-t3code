@@ -11,11 +11,14 @@ import type { ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { refSearchMatches, sanitizeNewRefName } from "@t3tools/shared/git";
-import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { m, type MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
 export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
+export {
+  isWorktreeUsedByOtherChats,
+  resolveBranchSelectionTarget,
+} from "@t3tools/client-runtime/branch-target";
 
 const isGitCommandError = Schema.is(GitCommandError);
 
@@ -351,53 +354,14 @@ export function resolveConfirmedSelectedRef(
   return checkedOut ? listedRef : { ...listedRef, worktreePath: null };
 }
 
-export function resolveBranchSelectionTarget(input: {
-  activeProjectCwd: string;
-  activeProjectCheckoutRoot?: string | undefined;
-  activeWorktreePath: string | null;
-  refName: Pick<VcsRef, "isDefault" | "worktreePath">;
-}): {
-  checkoutCwd: string;
-  nextWorktreePath: string | null;
-  reuseExistingWorktree: boolean;
-  staysInActiveCheckout: boolean;
-} {
-  const { activeProjectCwd, activeWorktreePath, refName } = input;
-
-  if (refName.worktreePath) {
-    // Until the project's checkout root loads, a checkout containing the project counts as its own.
-    const isProjectCheckout =
-      input.activeProjectCheckoutRoot === undefined
-        ? workspaceRelativeFilePath(activeProjectCwd, refName.worktreePath) !== null
-        : workspaceRelativeFilePath(input.activeProjectCheckoutRoot, refName.worktreePath) === ".";
-    const nextWorktreePath = isProjectCheckout ? null : refName.worktreePath;
-    return {
-      checkoutCwd: refName.worktreePath,
-      nextWorktreePath,
-      reuseExistingWorktree: true,
-      // Listed refs can predate a checkout made outside the picker, so only Git can confirm this one.
-      staysInActiveCheckout: nextWorktreePath === activeWorktreePath,
-    };
-  }
-
-  const nextWorktreePath =
-    activeWorktreePath !== null && refName.isDefault ? null : activeWorktreePath;
-
-  return {
-    checkoutCwd: nextWorktreePath ?? activeProjectCwd,
-    nextWorktreePath,
-    reuseExistingWorktree: false,
-    staysInActiveCheckout: nextWorktreePath === activeWorktreePath,
-  };
-}
-
 export function isWorktreeChangeBlocked(input: {
   runtime: ThreadStructureRuntime | null;
   currentWorktreePath: string | null;
   nextWorktreePath: string | null;
+  createsWorktree?: boolean | undefined;
 }): boolean {
   return (
-    input.nextWorktreePath !== input.currentWorktreePath &&
+    (input.createsWorktree === true || input.nextWorktreePath !== input.currentWorktreePath) &&
     deriveCanInterruptRunningThread(true, input.runtime)
   );
 }

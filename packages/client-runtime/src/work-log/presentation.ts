@@ -531,6 +531,11 @@ export function workEntriesViewedImagePaths(
   return workEntriesViewedImages(entries).flatMap(({ path, pending }) => (pending ? [] : path));
 }
 
+// A file the server stored for a message's attachment. The message already shows it, so an
+// agent reading it to see the image would only repeat it under the tool group.
+const STORED_CHAT_ATTACHMENT_PATH =
+  /(?:^|[\\/])attachments[\\/][a-z0-9_]+(?:-[a-z0-9_]+)*-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-[a-z0-9]{1,10})?\.[a-z0-9]{1,10}$/i;
+
 export interface ViewedImage {
   readonly path: string;
   /** Only running Reads opened it, so its file may not exist yet; show a placeholder, not a request. */
@@ -545,7 +550,7 @@ export function workEntriesViewedImages(
   for (const entry of entries) {
     if (entry.toolLifecycleStatus === "failed") continue;
     const path = viewedImagePathOf(entry);
-    if (path === null) continue;
+    if (path === null || STORED_CHAT_ATTACHMENT_PATH.test(path)) continue;
     const pending = entry.toolLifecycleStatus === "inProgress";
     pendingByPath.set(path, (pendingByPath.get(path) ?? true) && pending);
   }

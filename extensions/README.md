@@ -1,15 +1,17 @@
 # Better T3 Code extensions
 
-An extension is a self-contained npm package. Install it once on the environment that owns the project. Enable it separately in each saved chat.
+An extension is a self-contained npm package. Install it once on the environment that owns the project. Enable it once for each project that should use it.
 
 ## Install an extension
 
 1. Open **Extensions** next to **Apps** and select the target environment.
 2. Connect a [Git store](./STORE.md) under **Sources** or drop a local `.tgz` file onto the Extensions page.
 3. Review the permissions and choose **Install**. The browser only uploads local files after you confirm.
-4. Open **Chat extensions** in an existing chat and enable the package after reviewing its system access.
+4. Open **Chat extensions** in a chat of the project and enable the package after reviewing its system access.
 
-Better T3 Code starts with no extensions installed. [Strivion](./strivion) is available separately. The server never runs package installation scripts.
+Enabling applies to the whole project: its existing chats and every later one, including chats started by a schedule. Subagents run without extensions.
+
+Better T3 Code starts with no extensions installed. [Strivion](./strivion) and [Context Pack](./context-pack) are available separately. The server never runs package installation scripts.
 
 ## Trust and access
 
@@ -17,7 +19,7 @@ Review the package source, version and checksum before enabling it. An approved 
 
 T3 requires both terminal and orchestration operation permissions. Administrators can set `limits.extensions` to `false` in managed policy. The server then disables subscriptions, actions and agent context.
 
-Updating a package stops its previous process and clears activation. The new version needs approval. Uninstalling can keep or erase stored settings. Removing a package leaves any changes it already made to project files and external services in place.
+Updating a package stops its previous process and turns it off in every project and chat. The new version needs approval again. Switching sources and uninstalling also turn it off everywhere. Uninstalling can keep or erase stored settings. Removing a package leaves any changes it already made to project files and external services in place.
 
 ## Write a package
 
@@ -35,7 +37,9 @@ The `betterT3` manifest names the entry point, API version, title, permission de
 | `tools`                                        | Expose individual actions marked `agent: true` through the thread-bound `t3_extension` tool.                                 |
 | `storage`                                      | Return JSON records for the current chat, project or environment. Each supplied record replaces that scope for this package. |
 
-The handler receives the server-resolved working directory, branch, commit, linked Jira issues and stored state. One process can handle several chats. Use the thread ID for chat-specific caches. The host refreshes watched chats every ten seconds and reports checkout changes. The optional progress callback accepts short log lines. Never log credentials.
+The handler receives the server-resolved working directory, branch, commit, linked Jira issues and stored state. One process serves the chats of all enabled projects. Use the thread ID for chat-specific caches. The host refreshes watched chats every ten seconds and reports checkout changes. The optional progress callback accepts short log lines. Never log credentials.
+
+T3 passes on at most 3,000 characters of `context` per extension and drops a reply that takes longer than about 1.5 seconds. A running `refresh` delays `context` in the same chat. Answer both from a cache and do slow work in the background.
 
 Use `read` for lookups, `check` for checks, `local` for interactive UI actions and `write` for changes requiring approval. For a write, handle `prepare` without changing anything. Return a human-readable `confirmation` and a `fingerprint` of the data that determines the operation. T3 repeats preparation on approval. Recheck the fingerprint before applying the action. The request expires after five minutes. An agent cannot approve it.
 

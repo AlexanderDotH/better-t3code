@@ -1,6 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react-native";
-import { createExtensionsEnvironmentAtoms } from "@t3tools/client-runtime/state/extensions";
+import {
+  createExtensionsEnvironmentAtoms,
+  extensionSwitchProject,
+} from "@t3tools/client-runtime/state/extensions";
 import {
   AuthTerminalOperateScope,
   AuthOrchestrationOperateScope,
@@ -10,7 +13,7 @@ import {
 } from "@t3tools/contracts";
 
 import { connectionAtomRuntime } from "../connection/runtime";
-import { useEnvironmentServerConfig } from "./entities";
+import { useEnvironmentServerConfig, useProject, useQuietThreadShell } from "./entities";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "./query";
 import { useEnvironmentScope } from "./session";
 import { useAtomCommand } from "./use-atom-command";
@@ -36,6 +39,12 @@ export function useExtensions(environmentId: EnvironmentId | null, threadId?: Th
       ? extensions.list({ environmentId, input: threadId ? { threadId } : {} })
       : null,
   );
+  const projectScoped = version >= 3;
+  const shell = useQuietThreadShell(
+    projectScoped && environmentId && threadId ? { environmentId, threadId } : null,
+  );
+  const projectRef = extensionSwitchProject(projectScoped, shell);
+  const project = useProject(projectRef);
   const execute = useAtomCommand(extensions.command, { reportFailure: false });
   const run = async (input: ExtensionsCommand, signal?: AbortSignal) => {
     if (!environmentId || !enabled)
@@ -56,6 +65,12 @@ export function useExtensions(environmentId: EnvironmentId | null, threadId?: Th
     enabled,
     supported,
     supportsGit: version >= 2,
+    projectScoped,
+    /** What a switch in this chat covers; null where it covers only the chat. */
+    project: projectRef && {
+      id: projectRef.projectId,
+      name: project?.isScratch ? gt`No project` : (project?.title ?? projectRef.projectId),
+    },
     environmentId,
     threadId,
     label: config?.environment.label ?? environmentId,

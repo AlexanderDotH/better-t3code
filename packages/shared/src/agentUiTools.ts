@@ -29,6 +29,7 @@ import {
   type ArchiveMessage,
   type ArchiveQueryResult,
   type ArchiveSource,
+  type ServerProvider,
 } from "@t3tools/contracts";
 
 // How a document's tool calls map to `agentApps.*` inputs and back. Web and mobile both use these,
@@ -284,10 +285,18 @@ export const AGENT_UI_ARCHIVE_VERSION = 5;
 export const AGENT_APP_AGENT_CHOICE_VERSION = 6;
 /** The version of `agentAppsVersion` an environment needs to export apps as ZIP files and import them. */
 export const AGENT_APP_ZIP_VERSION = 8;
+/** The version of `agentAppsVersion` whose providers report `supportsAgentApps`. */
+const AGENT_APP_PROVIDER_FLAG_VERSION = 9;
 
-/** The agents that can work for an app without a session, tools or files. */
-export const canWorkForApps = (driver: string | undefined) =>
-  driver === "codex" || driver === "claudeAgent";
+/** Whether a provider on a server of this `agentAppsVersion` can run an app's jobs; older servers ran them only on Codex and Claude. */
+export const canWorkForApps = (
+  provider: Pick<ServerProvider, "driver" | "supportsAgentApps"> | undefined,
+  agentAppsVersion: number,
+) =>
+  provider !== undefined &&
+  (agentAppsVersion >= AGENT_APP_PROVIDER_FLAG_VERSION
+    ? provider.supportsAgentApps === true
+    : provider.driver === "codex" || provider.driver === "claudeAgent");
 
 export const agentAppUsesArchive = (document: string) => /"archive(?:_do)?"/.test(document);
 

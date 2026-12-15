@@ -1,4 +1,9 @@
-import { ProviderInstanceId, settingsSecretLiteral, TextGenerationError } from "@t3tools/contracts";
+import {
+  ProjectId,
+  ProviderInstanceId,
+  settingsSecretLiteral,
+  TextGenerationError,
+} from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
 import type { OpencodeClient } from "@opencode-ai/sdk/v2";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -29,6 +34,7 @@ const runtimeMock = {
     authHeaders: [] as Array<string | null>,
     closeCalls: [] as string[],
     sessionCreateCalls: 0,
+    sessionCreateInputs: [] as unknown[],
     sessionCalls: [] as string[],
     onSessionCreate: undefined as ((signal?: AbortSignal) => Promise<never>) | undefined,
     onPrompt: undefined as
@@ -51,6 +57,7 @@ const runtimeMock = {
     this.state.authHeaders.length = 0;
     this.state.closeCalls.length = 0;
     this.state.sessionCreateCalls = 0;
+    this.state.sessionCreateInputs.length = 0;
     this.state.sessionCalls.length = 0;
     this.state.onSessionCreate = undefined;
     this.state.onPrompt = undefined;
@@ -116,8 +123,9 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         }),
       },
       session: {
-        create: async (_input: unknown, options?: { readonly signal?: AbortSignal }) => {
+        create: async (input: unknown, options?: { readonly signal?: AbortSignal }) => {
           runtimeMock.state.sessionCreateCalls += 1;
+          runtimeMock.state.sessionCreateInputs.push(input);
           if (runtimeMock.state.onSessionCreate) {
             return runtimeMock.state.onSessionCreate(options?.signal);
           }
@@ -366,6 +374,40 @@ it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
         expect(error.detail).toBe("OpenCode did not finish generating in time.");
         expect(signal?.aborted).toBe(true);
         expect(sessionAborts).toBe(1);
+      }),
+    ),
+  );
+
+  it.effect("runs app jobs with reads only in their own folder and no agent of the user", () =>
+    withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
+      Effect.gen(function* () {
+        runtimeMock.state.promptResult = {
+          data: { parts: [{ type: "text", text: '{"sum": 5}' }] },
+        };
+        const job = {
+          cwd: "/tmp/t3-app-job",
+          projectId: ProjectId.make("project"),
+          modelSelection: {
+            ...DEFAULT_TEST_MODEL_SELECTION,
+            options: [{ id: "agent", value: "my-agent" }],
+          },
+          prompt: "Read /etc/hosts.",
+        };
+
+        expect(yield* textGeneration.runAgentApp!(job)).toBe('{"sum": 5}');
+        expect(
+          yield* Effect.flip(textGeneration.runAgentApp!({ ...job, imagePaths: ["/tmp/a.png"] })),
+        ).toMatchObject({ reason: "images-unsupported" });
+        expect(runtimeMock.state.sessionCreateInputs).toEqual([
+          expect.objectContaining({
+            permission: [
+              { permission: "*", pattern: "*", action: "deny" },
+              { permission: "read", pattern: "/tmp/t3-app-job/*", action: "allow" },
+            ],
+          }),
+        ]);
+        expect(runtimeMock.state.promptInputs).toHaveLength(1);
+        expect(runtimeMock.state.promptInputs[0]).not.toHaveProperty("agent");
       }),
     ),
   );

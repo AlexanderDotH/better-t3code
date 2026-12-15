@@ -257,6 +257,10 @@ export const make = Effect.gen(function* () {
           yield* forgetCancelled(id);
         }
         return {};
+      case "rewrite-reports":
+        yield* access.require(id, "background");
+        yield* insights.rewriteReports(id, command);
+        return {};
       case "ask":
         yield* access.require(id, "background");
         return yield* insights.ask(id, command);
