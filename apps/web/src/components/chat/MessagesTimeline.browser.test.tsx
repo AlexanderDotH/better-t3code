@@ -1513,7 +1513,8 @@ describe("MessagesTimeline messages", () => {
       ].filter((panel) => !panel.parentElement!.closest(".better-chat-detail-panel"));
     const rowCounts = () =>
       panels().map((panel) => panel.querySelectorAll("[data-work-entry-id]").length);
-    await vi.waitFor(() => expect(rowCounts()).toEqual([0, 0, 4, 4, 4]));
+    // A busy browser can hold the idle preload back for its full two seconds.
+    await vi.waitFor(() => expect(rowCounts()).toEqual([0, 0, 4, 4, 4]), { timeout: 5_000 });
     const panel = panels().at(-1)!;
     expect(panel.offsetHeight).toBe(0);
 
