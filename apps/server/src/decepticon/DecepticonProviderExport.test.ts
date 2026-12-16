@@ -1,0 +1,306 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it as effectIt } from "@effect/vitest";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  SecretProviderId,
+  type ProviderInstanceConfig,
+} from "@t3tools/contracts";
+import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import { describe, expect, it } from "vite-plus/test";
+
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import {
+  buildDecepticonProviderExport,
+  EXPORT_ENV_FILE,
+  EXPORT_MODELS_FILE,
+  exportDecepticonProviders,
+  formatEnvValue,
+  renderModelsFile,
+  renderProviderEnvFile,
+  resolveDecepticonHome,
+  type DecepticonProviderSource,
+} from "./DecepticonProviderExport.ts";
+
+const openAiSource = (
+  overrides: Partial<DecepticonProviderSource> = {},
+): DecepticonProviderSource => ({
+  instanceId: "openai-main",
+  driver: "openai",
+  enabled: true,
+  config: {},
+  environment: [{ name: "OPENAI_API_KEY", value: "sk-openai" }],
+  models: [{ slug: "gpt-5.2", name: "GPT-5.2" }],
+  ...overrides,
+});
+
+describe("buildDecepticonProviderExport", () => {
+  it("exports API-key providers with LiteLLM model ids", () => {
+    const exported = buildDecepticonProviderExport([
+      openAiSource(),
+      openAiSource({
+        instanceId: "openrouter",
+        driver: "openrouter",
+        environment: [{ name: "OPENROUTER_API_KEY", value: "or-key" }],
+        models: [{ slug: "anthropic/claude-sonnet-4.5", name: "Claude Sonnet 4.5" }],
+      }),
+      openAiSource({
+        instanceId: "fireworks",
+        driver: "fireworks",
+        environment: [{ name: "FIREWORKS_API_KEY", value: "fw-key" }],
+        models: [
+          { slug: "auto", name: "Nexus Auto" },
+          { slug: "accounts/fireworks/models/glm-5p3", name: "GLM 5.3" },
+        ],
+      }),
+      openAiSource({
+        instanceId: "gemini",
+        driver: "gemini",
+        environment: [{ name: "GEMINI_API_KEY", value: "gem-key" }],
+        models: [{ slug: "gemini-2.5-pro" }],
+      }),
+    ]);
+
+    expect(exported.env).toEqual({
+      FIREWORKS_API_KEY: "fw-key",
+      GEMINI_API_KEY: "gem-key",
+      GOOGLE_API_KEY: "gem-key",
+      OPENAI_API_KEY: "sk-openai",
+      OPENROUTER_API_KEY: "or-key",
+    });
+    expect(exported.models.map((entry) => entry.model)).toEqual([
+      "openai/gpt-5.2",
+      "openrouter/anthropic/claude-sonnet-4.5",
+      "fireworks_ai/accounts/fireworks/models/glm-5p3",
+      "gemini/gemini-2.5-pro",
+    ]);
+    expect(exported.models[0]).toMatchObject({ label: "GPT-5.2", driver: "openai" });
+  });
+
+  it("skips disabled providers and providers without a credential", () => {
+    const exported = buildDecepticonProviderExport([
+      openAiSource({ enabled: false }),
+      openAiSource({ environment: [] }),
+    ]);
+    expect(exported).toEqual({ env: {}, models: [], providers: [] });
+  });
+
+  it("skips agent-CLI providers that cannot serve raw chat completions", () => {
+    const exported = buildDecepticonProviderExport([
+      openAiSource({ instanceId: "claude", driver: "claudeAgent" }),
+      openAiSource({ instanceId: "codex", driver: "codex" }),
+    ]);
+    expect(exported.providers).toEqual([]);
+  });
+
+  it("exports OpenAI-compatible endpoints and LM Studio", () => {
+    const exported = buildDecepticonProviderExport([
+      openAiSource({
+        instanceId: "gateway",
+        driver: "openaiCompatible",
+        config: {
+          baseUrl: "https://llm.example/v1",
+          defaultModel: "qwen3-coder",
+          customModels: ["extra"],
+        },
+        environment: [{ name: "OPENAI_COMPATIBLE_API_KEY", value: "gw-key" }],
+        models: [],
+      }),
+      openAiSource({
+        instanceId: "lmstudio",
+        driver: "lmstudio",
+        config: { baseUrl: "http://127.0.0.1:1234/v1", defaultModel: "qwen3-30b" },
+        environment: [],
+        models: [],
+      }),
+    ]);
+
+    expect(exported.env).toEqual({
+      CUSTOM_OPENAI_API_BASE: "https://llm.example/v1",
+      CUSTOM_OPENAI_API_KEY: "gw-key",
+      LMSTUDIO_API_BASE: "http://127.0.0.1:1234/v1",
+      LMSTUDIO_API_KEY: "lm-studio",
+    });
+    expect(exported.models.map((entry) => entry.model)).toEqual([
+      "custom/qwen3-coder",
+      "custom/extra",
+      "lm_studio/qwen3-30b",
+    ]);
+  });
+});
+
+describe("renderProviderEnvFile", () => {
+  it("writes sorted env lines plus DECEPTICON_LITELLM_MODELS", () => {
+    const exported = buildDecepticonProviderExportForTest();
+    const rendered = renderProviderEnvFile(exported);
+    expect(rendered.split("\n")).toEqual([
+      "# Generated by T3 Code from the providers enabled in Settings -> Providers.",
+      "OPENAI_API_KEY=sk-openai",
+      "DECEPTICON_LITELLM_MODELS=openai/gpt-5.2",
+      "",
+    ]);
+  });
+
+  it("quotes values Compose's env_file parser would otherwise split", () => {
+    expect(formatEnvValue("https://llm.example/v1")).toBe("https://llm.example/v1");
+    expect(formatEnvValue("has space")).toBe('"has space"');
+  });
+
+  it("renders a model catalog without secrets", () => {
+    const rendered = renderModelsFile(buildDecepticonProviderExport([openAiSource()]));
+    expect(JSON.parse(rendered)).toMatchObject({
+      generatedBy: "t3-code",
+      version: 1,
+      models: [{ instanceId: "openai-main", driver: "openai", model: "openai/gpt-5.2" }],
+    });
+    expect(rendered).not.toContain("sk-openai");
+  });
+});
+
+describe("resolveDecepticonHome", () => {
+  it("prefers DECEPTICON_HOME over ~/.decepticon", () => {
+    const path = {
+      join: (...parts: ReadonlyArray<string>) => parts.join("/"),
+    } as unknown as Path.Path;
+    expect(
+      resolveDecepticonHome({
+        path,
+        home: "/home/alex",
+        environment: { DECEPTICON_HOME: "/srv/decepticon" },
+      }),
+    ).toBe("/srv/decepticon");
+    expect(resolveDecepticonHome({ path, home: "/home/alex", environment: {} })).toBe(
+      "/home/alex/.decepticon",
+    );
+  });
+});
+
+const buildDecepticonProviderExportForTest = () => buildDecepticonProviderExport([openAiSource()]);
+
+const makeInstance = (input: {
+  readonly instanceId: string;
+  readonly enabled: boolean;
+  readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string }>;
+}): ProviderInstance =>
+  ({
+    instanceId: ProviderInstanceId.make(input.instanceId),
+    enabled: input.enabled,
+    snapshot: { getSnapshot: Effect.succeed({ models: input.models }) },
+  }) as unknown as ProviderInstance;
+
+effectIt.layer(NodeServices.layer)("exportDecepticonProviders", (it) => {
+  const layersFor = (input: {
+    readonly syncProviders: boolean;
+    readonly instances: ReadonlyArray<ProviderInstance>;
+  }) =>
+    Layer.mergeAll(
+      ServerSettings.ServerSettingsService.layerTest({
+        providerInstances: {
+          [ProviderInstanceId.make("decepticon")]: {
+            driver: ProviderDriverKind.make("decepticon"),
+            enabled: true,
+            config: { syncProviders: input.syncProviders },
+          },
+          [ProviderInstanceId.make("openai-main")]: {
+            driver: ProviderDriverKind.make("openai"),
+            enabled: true,
+            environment: [
+              {
+                name: "OPENAI_API_KEY",
+                value: {
+                  provider: SecretProviderId.make("personal"),
+                  reference: "openai/api-key",
+                },
+                sensitive: true,
+              },
+            ],
+            config: {},
+          } satisfies ProviderInstanceConfig,
+        },
+      }),
+      Layer.mock(SecretResolver.SecretResolver)({
+        read: (references) => Effect.succeed(references.map(() => "sk-from-vault")),
+      }),
+      Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+        listInstances: Effect.succeed(input.instances),
+      }),
+    );
+
+  it.effect("writes the provider env and model catalog with mode 0600", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-decepticon-home-" });
+
+      yield* Effect.gen(function* () {
+        yield* exportDecepticonProviders({
+          settings: yield* ServerSettings.ServerSettingsService,
+          secrets: yield* SecretResolver.SecretResolver,
+          registry: yield* ProviderInstanceRegistry.ProviderInstanceRegistry,
+          fs,
+          path,
+          home,
+          environment: {},
+        });
+      }).pipe(
+        Effect.provide(
+          layersFor({
+            syncProviders: true,
+            instances: [
+              makeInstance({
+                instanceId: "openai-main",
+                enabled: true,
+                models: [{ slug: "gpt-5.2", name: "GPT-5.2" }],
+              }),
+            ],
+          }),
+        ),
+      );
+
+      const directory = path.join(home, ".decepticon");
+      const envFile = path.join(directory, EXPORT_ENV_FILE);
+      const modelsFile = path.join(directory, EXPORT_MODELS_FILE);
+      const envText = yield* fs.readFileString(envFile);
+      expect(envText).toContain("OPENAI_API_KEY=sk-from-vault");
+      expect(envText).toContain("DECEPTICON_LITELLM_MODELS=openai/gpt-5.2");
+      expect(JSON.parse(yield* fs.readFileString(modelsFile))).toMatchObject({
+        models: [{ instanceId: "openai-main", model: "openai/gpt-5.2" }],
+      });
+      const info = yield* fs.stat(envFile);
+      expect(info.mode & 0o777).toBe(0o600);
+    }),
+  );
+
+  it.effect("removes generated files when sync is turned off", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-decepticon-home-" });
+      const directory = path.join(home, ".decepticon");
+      yield* fs.makeDirectory(directory, { recursive: true });
+      yield* fs.writeFileString(path.join(directory, EXPORT_ENV_FILE), "stale");
+      yield* fs.writeFileString(path.join(directory, EXPORT_MODELS_FILE), "stale");
+
+      yield* Effect.gen(function* () {
+        yield* exportDecepticonProviders({
+          settings: yield* ServerSettings.ServerSettingsService,
+          secrets: yield* SecretResolver.SecretResolver,
+          registry: yield* ProviderInstanceRegistry.ProviderInstanceRegistry,
+          fs,
+          path,
+          home,
+          environment: {},
+        });
+      }).pipe(Effect.provide(layersFor({ syncProviders: false, instances: [] })));
+
+      expect(yield* fs.exists(path.join(directory, EXPORT_ENV_FILE))).toBe(false);
+      expect(yield* fs.exists(path.join(directory, EXPORT_MODELS_FILE))).toBe(false);
+    }),
+  );
+});

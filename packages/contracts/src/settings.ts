@@ -1114,13 +1114,22 @@ export const DecepticonSettings = makeProviderSettingsSchema(
         providerSettingsForm: { placeholder: "http://127.0.0.1:8123", clearWhenEmpty: "omit" },
       }),
     ),
+    syncProviders: Schema.Boolean.pipe(
+      Schema.withDecodingDefault(Effect.succeed(true)),
+      Schema.annotateKey({
+        title: "Use my T3 Code providers",
+        description:
+          "Write the model providers enabled in T3 Code to ~/.decepticon/t3-providers.env so Decepticon's agents can run on them.",
+        providerSettingsForm: { control: "switch" },
+      }),
+    ),
     customModels: Schema.Array(CustomModelSetting).pipe(
       Schema.withDecodingDefault(Effect.succeed([])),
       Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
     ),
   },
   {
-    order: ["commandPath", "langgraphUrl"],
+    order: ["commandPath", "langgraphUrl", "syncProviders"],
   },
 );
 export type DecepticonSettings = typeof DecepticonSettings.Type;
