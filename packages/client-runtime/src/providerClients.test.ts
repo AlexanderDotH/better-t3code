@@ -19,12 +19,3 @@ describe("provider client icons", () => {
     expect(getProviderClient("lmstudio")?.icon).toBe(getProviderClient("openaiCompatible")?.icon);
   });
 });
-
-describe("decepticon provider client", () => {
-  it("registers the decepticon entry with its label and settings schema", () => {
-    const client = getProviderClient("decepticon");
-    expect(client?.label).toBe("Decepticon");
-    expect(client?.modelFamilies).toEqual([]);
-    expect(client?.settingsSchema).toBeDefined();
-  });
-});

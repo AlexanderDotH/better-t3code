@@ -114,7 +114,6 @@ import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import * as OnePasswordVault from "./secrets/OnePasswordVault.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
-import * as DecepticonProviderExport from "./decepticon/DecepticonProviderExport.ts";
 import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts";
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
@@ -807,8 +806,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   GitWorkbenchLayer.layer,
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
-  // Exports the enabled T3 Code providers to ~/.decepticon/t3-providers.env for Decepticon.
-  DecepticonProviderExport.layer,
   HeldHooksWaker.layer,
   layerThreadSettlementWorker,
   layerIdleCompactionWorker,
