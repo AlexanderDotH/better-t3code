@@ -28,6 +28,17 @@ import { forkParked } from "../serverActivation.ts";
 import { ExtensionHost } from "./Host.ts";
 import { ExtensionModelGateway } from "./ModelGateway.ts";
 
+/** Suggested default Git extension catalog for this build. The user can remove it; it does not return. */
+const DEFAULT_GIT_EXTENSION_SOURCES = [
+  {
+    label: "Better T3 Extensions",
+    url: "https://github.com/AlexanderDotH/better-t3code-extensions.git",
+    directory: "packages",
+    autoSync: true,
+    paused: false,
+  },
+];
+
 export class Extensions extends Context.Service<
   Extensions,
   {
@@ -119,6 +130,12 @@ export const layer = Layer.effect(
           }),
       });
     if (!disabled) {
+      // Suggest the default catalog once. The user can remove it; the marker keeps it from returning.
+      yield* forkParked(
+        call(() => host.seedDefaultGitSources(DEFAULT_GIT_EXTENSION_SOURCES)).pipe(
+          Effect.catch(() => Effect.logWarning("Could not seed default extension sources.")),
+        ),
+      );
       // Each source becomes due one hour after its own refresh, independent of server startup.
       yield* forkParked(
         call(() => host.syncDue()).pipe(

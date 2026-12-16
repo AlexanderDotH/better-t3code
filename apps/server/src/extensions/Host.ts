@@ -9,6 +9,7 @@ import {
   type ExtensionsCommand,
   type ExtensionsResult,
   type ExtensionsSnapshot,
+  type GitExtensionSourceInput,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -358,6 +359,11 @@ export class ExtensionHost {
   }
   syncDue() {
     return this.packages.git.syncDue();
+  }
+  /** Seed suggested default Git catalogs once; a default the user removes never returns. */
+  async seedDefaultGitSources(defaults: readonly GitExtensionSourceInput[]) {
+    await this.ready();
+    await this.packages.git.ensureDefaults(defaults);
   }
   async command(input: ExtensionsCommand, agent = false): Promise<ExtensionsResult> {
     await this.ready();

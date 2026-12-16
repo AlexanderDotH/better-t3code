@@ -253,6 +253,52 @@ export class GitExtensionCatalog {
     if (sync) await this.#sync(id);
   }
 
+  /**
+   * Seed suggested default sources once. Every URL ever seeded is recorded in a marker file, so a
+   * source the user later removes never reappears. A failed seed still records its URL to avoid a
+   * retry loop on every start.
+   */
+  async ensureDefaults(defaults: readonly GitExtensionSourceInput[]) {
+    if (defaults.length === 0) return;
+    await this.#ready();
+    const markerPath = NodePath.join(this.#root, "seeded-defaults.json");
+    const seeded = new Set<string>();
+    try {
+      const parsed: unknown = JSON.parse(await NodeFSP.readFile(markerPath, "utf8"));
+      if (Array.isArray(parsed))
+        for (const url of parsed) if (typeof url === "string") seeded.add(url);
+    } catch {
+      // No marker yet, or an unreadable one: nothing has been seeded.
+    }
+    const existing = new Set([...this.#entries.values()].map((e) => e.source.url));
+    let changed = false;
+    for (const source of defaults) {
+      const url = source.url.trim();
+      if (seeded.has(url)) continue;
+      seeded.add(url);
+      changed = true;
+      if (existing.has(url)) continue;
+      try {
+        await this.save(source);
+      } catch {
+        // Keep the marker so a default that cannot be added is not retried on every start.
+      }
+    }
+    if (!changed) return;
+    await NodeFSP.mkdir(this.#root, { recursive: true, mode: 0o700 }).catch(() => undefined);
+    const tmp = NodePath.join(this.#root, ".seeded-" + NodeCrypto.randomUUID());
+    try {
+      await NodeFSP.writeFile(tmp, JSON.stringify([...seeded]), {
+        mode: 0o600,
+        flag: "wx",
+        flush: true,
+      });
+      await NodeFSP.rename(tmp, markerPath);
+    } catch {
+      await NodeFSP.rm(tmp, { force: true }).catch(() => undefined);
+    }
+  }
+
   async #retire(entry: Entry) {
     const id = entry.source.id;
     this.#dirty.delete(id);
