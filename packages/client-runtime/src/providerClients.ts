@@ -2,7 +2,6 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
-  DecepticonSettings,
   GeminiSettings,
   OpenAiSettings,
   OpenAiCompatibleSettings,
@@ -161,13 +160,6 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["Gemini "],
     acpRegistryAgentIds: ["antigravity-acp"],
     settingsSchema: AntigravitySettings,
-  },
-  {
-    driverKind: ProviderDriverKind.make("decepticon"),
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "Decepticon",
-    modelFamilies: [],
-    settingsSchema: DecepticonSettings,
   },
   kiroClient,
   museClient,

@@ -9,12 +9,6 @@ T3 Code negotiates ACP v2 preview when supported and falls back to ACP v1 automa
 - **From the ACP Registry**: Open **Settings → Providers → Add provider → Show more**, search for an agent compatible with your server, click **Add**, and complete sign-in. Registry agents are third-party code—review an agent's source and license before adding it.
 - **Local ACP command**: Under **Show more → Local ACP command**, enter the executable path/name, literal arguments (one per row—no shell expansion; e.g., `dsh` with `--profile` and `acp`), and a display name.
 
-## Decepticon
-
-Decepticon is available as a built-in provider in **Settings → Providers**. Enabling it launches the local `decepticon-acp` bridge on your T3 Code server and talks to it over ACP, so the bridge and its supporting stack must already be running on that machine—Docker with the Kali, Neo4j, and LiteLLM services. Point the provider at your LangGraph endpoint in its settings; if the bridge or its stack is not up, threads for Decepticon will not start.
-
-**Use my T3 Code providers** (on by default) exports the API-key providers you enabled in **Settings → Providers**—OpenAI, OpenRouter, Fireworks, Gemini, OpenAI-compatible endpoints, and LM Studio—to `~/.decepticon/t3-providers.env` (private to your user) and a model catalog at `~/.decepticon/t3-models.json`. Decepticon's compose stack loads that env file into its `litellm` and `langgraph` containers, registers every exported model in its dynamic LiteLLM config, and the bridge offers them as the session's model picker. Picking a model runs Decepticon's agents on it; the _Decepticon default (profile)_ entry keeps Decepticon's own `eco`/`max`/`test` model profile in charge. Turn the switch off to remove the generated files. Agent-CLI providers (Codex, Claude, Cursor, and similar) are not exported because they do not expose raw chat completions with tool calling.
-
 ## Installation and updates
 
 Registry agents run on your T3 Code server (including when accessed remotely) and install under `<t3-home>/tools/<agent-id>/<version>/` with SHA-256 verification when provided. T3 Code checks for Registry updates in the background and installs them on the next provider refresh. Set **Executable override** to use your own local binary instead.
