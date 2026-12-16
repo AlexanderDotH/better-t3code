@@ -80,6 +80,8 @@ export function supportsModelSelectionPurpose(
       return support.agent;
     case "text-generation":
       return support.textGeneration;
+    case "extension":
+      return support.textGeneration;
     case "decision":
       return support.decision !== "none";
     case "context-compaction":

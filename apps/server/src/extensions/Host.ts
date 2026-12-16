@@ -9,10 +9,12 @@ import {
   type ExtensionsCommand,
   type ExtensionsResult,
   type ExtensionsSnapshot,
+  type GitExtensionSourceInput,
   ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import type { ExtensionModelGateway } from "./ModelGateway.ts";
 import { ExtensionPackages } from "./Packages.ts";
 import { ExtensionRuntime } from "./Runtime.ts";
 
@@ -53,6 +55,15 @@ interface Proposal {
 const digest = (data: unknown) =>
   NodeCrypto.createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const keyOf = (pkg: string, thread: ThreadId) => JSON.stringify([pkg, thread]);
+const safeSegment = (value: string) => {
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value)) return value;
+  const cleaned = value
+    .replace(/[^A-Za-z0-9._-]+/g, "_")
+    .replace(/^[._-]+/, "_")
+    .slice(0, 48);
+  const hash = NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
+  return `${cleaned || "item"}-${hash}`;
+};
 const errorMessage = (e: unknown) =>
   e instanceof Error ? e.message.slice(0, 2048) : "Extension failed.";
 const requireName = (input: ExtensionsCommand) => {
@@ -79,6 +90,9 @@ export class ExtensionHost {
   /** Every chat seen since startup. Chats can change project, so public entries look it up again. */
   private readonly chatProjects = new Map<ThreadId, ProjectId | undefined>();
   private readonly stateFile: string;
+  private readonly dataRoot: string;
+  private readonly gateway: ExtensionModelGateway["Service"] | undefined;
+  private readonly modelTokens = new Map<string, { token: string; digest: string }>();
   private pending = Promise.resolve();
   private initialized: Promise<void> | undefined;
   private closed = false;
@@ -88,8 +102,14 @@ export class ExtensionHost {
     resolveScope: (id: ThreadId) => Promise<Scope>,
     resolveProject: (id: ThreadId) => Promise<ProjectId | undefined>,
     now: () => number,
+    options: {
+      readonly gateway?: ExtensionModelGateway["Service"] | undefined;
+      readonly dataRoot?: string | undefined;
+    } = {},
   ) {
     this.now = now;
+    this.dataRoot = options.dataRoot ?? NodePath.join(root, "data");
+    this.gateway = options.gateway;
     this.packages = new ExtensionPackages(root, {
       now,
       notify: () => this.notify(),
@@ -106,7 +126,18 @@ export class ExtensionHost {
         throw new Error("Cannot read extension preferences.");
       },
     );
-    for (const item of decode(raw)) this.states.set(item.name, item);
+    const items = decode(raw);
+    for (const item of items) this.states.set(item.name, item);
+    for (const item of items) {
+      // Without this field the file predates project activation, when a switch covered one chat.
+      if (item.projects || !item.threads.length) continue;
+      const located = await Promise.all(item.threads.map((id) => this.locate(id)));
+      await this.save({
+        ...item,
+        threads: item.threads.filter((_, i) => !located[i]),
+        projects: [...new Set(located.filter((id) => id !== undefined))],
+      });
+    }
   }
   private ready() {
     if (this.closed) throw new Error("Extension host is closed.");
@@ -170,6 +201,31 @@ export class ExtensionHost {
       this.runtime.stop(name);
       this.entries.delete(name);
     }
+    this.syncModelProjects(name);
+  }
+  private activeProjectsForState(state: State) {
+    const projects = new Set<ProjectId>(state.projects ?? []);
+    for (const thread of state.threads) {
+      const project = this.chatProjects.get(thread);
+      if (project) projects.add(project);
+    }
+    return [...projects];
+  }
+  /** Keep an already-minted token's project allowlist in step with activation changes. */
+  private syncModelProjects(name: string) {
+    const existing = this.modelTokens.get(name);
+    if (!existing) return;
+    const state = this.states.get(name);
+    if (!state || state.digest !== existing.digest) {
+      this.forgetModelToken(name);
+      return;
+    }
+    const projects = this.activeProjectsForState(state);
+    if (projects.length === 0) {
+      this.forgetModelToken(name);
+      return;
+    }
+    this.gateway?.setProjects(existing.token, projects);
   }
   async snapshot(threadId?: ThreadId): Promise<ExtensionsSnapshot> {
     await this.ready();
@@ -261,11 +317,53 @@ export class ExtensionHost {
     for (const watch of this.watches.values()) clearInterval(watch.timer);
     this.watches.clear();
     this.listeners.clear();
+    for (const name of this.modelTokens.keys()) this.forgetModelToken(name);
     this.packages.git.close();
     this.runtime.close();
   }
+  private forgetModelToken(name: string) {
+    const existing = this.modelTokens.get(name);
+    if (!existing) return;
+    this.modelTokens.delete(name);
+    this.gateway?.revoke(existing.token);
+  }
+  private async dataDir(name: string, projectId: string) {
+    const directory = NodePath.join(this.dataRoot, safeSegment(name), safeSegment(projectId));
+    await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
+    return directory;
+  }
+  /** Projects where the extension is currently active, plus the project asking right now. */
+  private activeProjects(name: string, projectId: ProjectId) {
+    const state = this.states.get(name);
+    const projects = new Set<ProjectId>(state ? this.activeProjectsForState(state) : []);
+    projects.add(projectId);
+    return [...projects];
+  }
+  /** The models permission is the gate: without it the extension receives neither variable. */
+  private modelEnvironment(pkg: ExtensionPackage, projectId: ProjectId) {
+    const existing = this.modelTokens.get(pkg.name);
+    if (!this.gateway || !pkg.manifest.permissions.includes("models")) {
+      this.forgetModelToken(pkg.name);
+      return {};
+    }
+    const projects = this.activeProjects(pkg.name, projectId);
+    let token = existing?.digest === pkg.digest ? existing.token : undefined;
+    if (token === undefined) {
+      if (existing) this.gateway.revoke(existing.token);
+      token = this.gateway.issue({ extension: pkg.name, digest: pkg.digest, projects });
+      this.modelTokens.set(pkg.name, { token, digest: pkg.digest });
+    } else {
+      this.gateway.setProjects(token, projects);
+    }
+    return { T3_MODEL_URL: this.gateway.url, T3_MODEL_TOKEN: token };
+  }
   syncDue() {
     return this.packages.git.syncDue();
+  }
+  /** Seed suggested default Git catalogs once; a default the user removes never returns. */
+  async seedDefaultGitSources(defaults: readonly GitExtensionSourceInput[]) {
+    await this.ready();
+    await this.packages.git.ensureDefaults(defaults);
   }
   async command(input: ExtensionsCommand, agent = false): Promise<ExtensionsResult> {
     await this.ready();
@@ -370,6 +468,7 @@ export class ExtensionHost {
             : [...new Set([...threads, ...(id ? [id] : [])])],
           projects: project ? [...new Set([...projects, project])] : projects,
         });
+        this.syncModelProjects(name);
         this.notify();
       });
       return id && this.enabled(pkg, id) ? this.run(pkg, id, "open") : {};
@@ -429,7 +528,8 @@ export class ExtensionHost {
     if (!this.enabled(pkg, id)) throw new Error("Extension access revoked.");
     const timeout =
       request.event === "action" ? 31 * 60_000 : request.event === "context" ? 2000 : 15000;
-    return this.runtime.call(pkg.name, entry, request, progress, timeout);
+    const env = this.modelEnvironment(pkg, ProjectId.make(request.projectId));
+    return this.runtime.call(pkg.name, entry, request, progress, timeout, undefined, env);
   }
   private async run(
     pkg: ExtensionPackage,
@@ -458,6 +558,7 @@ export class ExtensionHost {
           {
             ...scope,
             threadId: id,
+            dataDir: await this.dataDir(name, scope.projectId),
             event,
             storage: {
               chat: state.chat[id] ?? {},
@@ -516,6 +617,7 @@ export class ExtensionHost {
       const request: ExtensionRequest = {
         ...scope,
         threadId: id,
+        dataDir: await this.dataDir(name, scope.projectId),
         storage,
         event: changed && event === "refresh" ? "branch" : event,
         ...(action ? { action, args } : {}),

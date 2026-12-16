@@ -144,6 +144,31 @@ it("keeps the last good revision per source and never installs a release that ch
   restored.close();
 });
 
+it("seeds a default source once and never restores one the user removed", async () => {
+  await using f = await fixture();
+  const catalog = f.open();
+  await catalog.ensureDefaults([first]);
+  const seeded = await catalog.sources();
+  expect(seeded.map((s) => s.url)).toEqual([first.url]);
+  // Re-seeding is idempotent.
+  await catalog.ensureDefaults([first]);
+  expect(await catalog.sources()).toHaveLength(1);
+  // The user removes it; a later ensureDefaults must not bring it back.
+  await catalog.remove(seeded[0]!.id);
+  expect(await catalog.sources()).toHaveLength(0);
+  await catalog.ensureDefaults([first]);
+  expect(await catalog.sources()).toHaveLength(0);
+  // A newly introduced default is still added; the removed one stays gone.
+  await catalog.ensureDefaults([first, second]);
+  expect((await catalog.sources()).map((s) => s.url)).toEqual([second.url]);
+  catalog.close();
+  // The marker persists across a reopen.
+  const reopened = f.open();
+  await reopened.ensureDefaults([first, second]);
+  expect((await reopened.sources()).map((s) => s.url)).toEqual([second.url]);
+  reopened.close();
+});
+
 it("respects hourly, manual and paused sources, and isolates changed identities", async () => {
   await using f = await fixture();
   const catalog = f.open();

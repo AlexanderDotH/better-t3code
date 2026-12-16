@@ -26,6 +26,18 @@ import { isRootThread } from "../projectAgent/projectAgentThreads.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ExtensionHost } from "./Host.ts";
+import { ExtensionModelGateway } from "./ModelGateway.ts";
+
+/** Suggested default Git extension catalog for this build. The user can remove it; it does not return. */
+const DEFAULT_GIT_EXTENSION_SOURCES = [
+  {
+    label: "Better T3 Extensions",
+    url: "https://github.com/AlexanderDotH/better-t3code-extensions.git",
+    directory: "packages",
+    autoSync: true,
+    paused: false,
+  },
+];
 
 export class Extensions extends Context.Service<
   Extensions,
@@ -95,12 +107,15 @@ export const layer = Layer.effect(
       };
     });
     const clock = yield* Clock.Clock;
+    const gateway = yield* ExtensionModelGateway;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
+    const root = NodePath.join(config.stateDir, "extensions");
     const host = new ExtensionHost(
-      NodePath.join(config.stateDir, "extensions"),
+      root,
       (id) => run(resolve(id)),
       (id) => run(resolveProject(id)),
       () => clock.currentTimeMillisUnsafe(),
+      { gateway, dataRoot: NodePath.join(root, "data") },
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => host.close()));
     const call = <T>(fn: () => Promise<T>) =>
@@ -115,6 +130,12 @@ export const layer = Layer.effect(
           }),
       });
     if (!disabled) {
+      // Suggest the default catalog once. The user can remove it; the marker keeps it from returning.
+      yield* forkParked(
+        call(() => host.seedDefaultGitSources(DEFAULT_GIT_EXTENSION_SOURCES)).pipe(
+          Effect.catch(() => Effect.logWarning("Could not seed default extension sources.")),
+        ),
+      );
       // Each source becomes due one hour after its own refresh, independent of server startup.
       yield* forkParked(
         call(() => host.syncDue()).pipe(

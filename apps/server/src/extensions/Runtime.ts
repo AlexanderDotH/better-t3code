@@ -25,7 +25,7 @@ const decodeReply = Schema.decodeUnknownSync(
 // oxlint-disable-next-line t3code/no-global-process-runtime -- Native callback boundary, outside the Effect runtime.
 const windows = process.platform === "win32";
 
-function launch(entry: string) {
+function launch(entry: string, extraEnv: Readonly<Record<string, string>> = {}) {
   const args = NodeSea.isSea()
     ? ["__extension-host", entry]
     : import.meta.url.endsWith(".ts")
@@ -54,7 +54,8 @@ function launch(entry: string) {
   );
   return NodeChildProcess.spawn(process.execPath, args, {
     cwd: NodePath.dirname(entry),
-    env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+    // Explicit additions win over the allowlist; Host only passes extension-scoped values.
+    env: { ...env, ...extraEnv, ELECTRON_RUN_AS_NODE: "1" },
     stdio: ["pipe", "ignore", "ignore", "pipe"],
     windowsHide: true,
     detached: !windows,
@@ -89,8 +90,12 @@ interface Pending {
   readonly cleanup: () => void;
 }
 
+const envKey = (env: Readonly<Record<string, string>>) =>
+  JSON.stringify(Object.entries(env).sort(([a], [b]) => a.localeCompare(b)));
+
 class Host {
   readonly entry: string;
+  readonly envKey: string;
   private readonly child: ReturnType<typeof launch>;
   private readonly input: NodeStream.Writable;
   private readonly onStop: () => void;
@@ -99,10 +104,11 @@ class Host {
   private stopped = false;
   private buffer = "";
 
-  constructor(entry: string, onStop: () => void) {
+  constructor(entry: string, onStop: () => void, env: Readonly<Record<string, string>> = {}) {
     this.entry = entry;
+    this.envKey = envKey(env);
     this.onStop = onStop;
-    const child = launch(entry);
+    const child = launch(entry, env);
     this.child = child;
     child.once("error", () => this.stop("Extension could not start."));
     child.once("exit", () => this.stop("Extension process exited."));
@@ -204,14 +210,15 @@ export class ExtensionRuntime {
     progress: (line: string) => void,
     timeoutMs: number,
     signal?: AbortSignal,
+    env: Readonly<Record<string, string>> = {},
   ): Promise<ExtensionResponse> {
     signal?.throwIfAborted();
     if (this.closed) throw new Error("Extension runtime closed.");
     if (!NodePath.isAbsolute(entry)) throw new Error("Invalid extension entry.");
     let host = this.hosts.get(name);
-    if (host?.entry !== entry) {
+    if (host?.entry !== entry || host.envKey !== envKey(env)) {
       host?.stop();
-      host = new Host(entry, () => this.hosts.delete(name));
+      host = new Host(entry, () => this.hosts.delete(name), env);
       this.hosts.set(name, host);
     }
     return host.call(request, progress, timeoutMs, signal);

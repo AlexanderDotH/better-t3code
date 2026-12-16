@@ -27,6 +27,10 @@ Start with the [Strivion manifest](./strivion/package.json) and the [software de
 
 The `betterT3` manifest names the entry point, API version, title, permission descriptions, contributions and actions. Add the npm keyword `better-t3-extension` for discovery. An optional plain-text `preview` appears in the gallery.
 
+An action may declare an optional `input` JSON Schema. The `t3_extension` agent tool lists it with the action so an agent can pass the right arguments; T3 does not execute the schema itself.
+
+Declare the exact permission string `models` to let T3 inject `T3_MODEL_URL` and `T3_MODEL_TOKEN` into the extension process. The token is bound to the package digest and the projects where the package is active. The loopback gateway accepts `POST { projectId, prompt, instructions? }` with `Authorization: Bearer <token>` and returns `{ text, model }`; prompt size, per-token daily budget, timeout and project access are enforced server-side. Without `models`, neither variable is present.
+
 | Contribution                                   | Behavior                                                                                                                     |
 | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `chat.header`, `chat.details`, `chat.composer` | Show status, detail and actions in the chat.                                                                                 |
@@ -37,7 +41,7 @@ The `betterT3` manifest names the entry point, API version, title, permission de
 | `tools`                                        | Expose individual actions marked `agent: true` through the thread-bound `t3_extension` tool.                                 |
 | `storage`                                      | Return JSON records for the current chat, project or environment. Each supplied record replaces that scope for this package. |
 
-The handler receives the server-resolved working directory, branch, commit, linked Jira issues and stored state. One process serves the chats of all enabled projects. Use the thread ID for chat-specific caches. The host refreshes watched chats every ten seconds and reports checkout changes. The optional progress callback accepts short log lines. Never log credentials.
+The handler receives the server-resolved working directory, branch, commit, linked Jira issues and stored state. It also receives `dataDir`, a private per-extension, per-project folder under T3's state directory (not the project checkout). Keep SQLite databases, workspaces and other generated files there; do not write them into the repository. One process serves the chats of all enabled projects. Use the thread ID for chat-specific caches. The host refreshes watched chats every ten seconds and reports checkout changes. The optional progress callback accepts short log lines. Never log credentials.
 
 T3 passes on at most 3,000 characters of `context` per extension and drops a reply that takes longer than about 1.5 seconds. A running `refresh` delays `context` in the same chat. Answer both from a cache and do slow work in the background.
 

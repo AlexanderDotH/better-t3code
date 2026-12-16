@@ -132,6 +132,7 @@ export const ModelSelectionPurpose = Schema.Literals([
   "text-generation",
   "decision",
   "context-compaction",
+  "extension",
 ]);
 export type ModelSelectionPurpose = typeof ModelSelectionPurpose.Type;
 

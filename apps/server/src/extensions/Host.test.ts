@@ -5,9 +5,11 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { ExtensionsResult, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
 import { expect, it } from "vite-plus/test";
 import { packTar } from "modern-tar";
 import { ExtensionHost } from "./Host.ts";
+import type { ExtensionModelGateway } from "./ModelGateway.ts";
 
 const a = ThreadId.make("chat-a"),
   b = ThreadId.make("chat-b");
@@ -20,7 +22,7 @@ async function packageArchive(files: Record<string, string>) {
 }
 
 const name = "@fixture/approval";
-function fixtureArchive(version: string) {
+function fixtureArchive(version: string, permissions: string[] = []) {
   return packageArchive({
     "package.json": JSON.stringify({
       name,
@@ -29,7 +31,7 @@ function fixtureArchive(version: string) {
         apiVersion: 1,
         title: "Approval test",
         entry: "index.mjs",
-        permissions: [],
+        permissions,
         contributes: ["tools", "context", "storage"],
         actions: [
           { id: "count", title: "Get", kind: "read", agent: true },
@@ -37,6 +39,7 @@ function fixtureArchive(version: string) {
           { id: "hold", title: "Store after release", kind: "read" },
           { id: "held", title: "Wait for hold", kind: "read" },
           { id: "release", title: "Release", kind: "read" },
+          { id: "env", title: "Environment", kind: "read" },
         ],
       },
     }),
@@ -47,14 +50,40 @@ function fixtureArchive(version: string) {
      if(request.action==="held"){await started.promise;return {};}
      if(request.action==="release"){gate.resolve();return {};}
      if(request.event==="prepare")return {confirmation:"Save?",fingerprint:String(n)};
-     if(request.event==="context")return {context:"Saved value: "+n};
+     if(request.event==="context")return {context:"Saved value: "+n+"|"+request.dataDir};
+     if(request.action==="env")return {result:{dataDir:request.dataDir,url:process.env.T3_MODEL_URL??null,token:process.env.T3_MODEL_TOKEN??null}};
      if(request.action==="increment")return {storage:{chat:{value:n+1}},result:n+1};
      return {result:n};
    }`,
   });
 }
 
-async function fixture() {
+function modelGateway() {
+  const issued: Array<{
+    extension: string;
+    digest: string;
+    projects: ReadonlyArray<ProjectId>;
+  }> = [];
+  const updates: Array<{ token: string; projects: ReadonlyArray<ProjectId> }> = [];
+  const revoked: string[] = [];
+  const service: ExtensionModelGateway["Service"] = {
+    url: "http://127.0.0.1:43123/internal/model/complete",
+    issue: (input) => {
+      issued.push(input);
+      return `token-${issued.length}`;
+    },
+    setProjects: (token, projects) => {
+      updates.push({ token, projects });
+    },
+    revoke: (token) => {
+      revoked.push(token);
+    },
+    complete: () => Effect.die("unused"),
+  };
+  return { service, issued, updates, revoked };
+}
+
+async function fixture(options: { gateway?: ExtensionModelGateway["Service"] } = {}) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "bt-host-"));
   const scope = {
     cwd: root,
@@ -70,6 +99,7 @@ async function fixture() {
       async (id) => ({ ...scope, projectId: projects.get(id) ?? scope.projectId }),
       async (id) => projects.get(id),
       () => 100,
+      options,
     );
   const fixture = {
     root,
@@ -87,6 +117,112 @@ async function fixture() {
   };
   return fixture;
 }
+
+it("creates a private data folder per extension and project and withholds model env without the permission", async () => {
+  const gateway = modelGateway();
+  await using f = await fixture({ gateway: gateway.service });
+  const installed = await f.host.command({
+    op: "install",
+    archive: await fixtureArchive("1.0.0"),
+  });
+  const digest = installed.packages![0]!.digest;
+  await f.host.command({ name, threadId: a, op: "activate", digest });
+  const read = async (threadId: ThreadId) =>
+    (await f.host.command({ name, threadId, op: "action", action: "env" })).result as {
+      dataDir: string;
+      url: string | null;
+      token: string | null;
+    };
+  const first = await read(a);
+  const dataRoot = NodePath.join(f.root, "data");
+  expect(first.dataDir.startsWith(dataRoot + NodePath.sep)).toBe(true);
+  expect(first.dataDir).not.toBe(f.scope.cwd);
+  expect((await NodeFSP.stat(first.dataDir)).isDirectory()).toBe(true);
+  expect(first.url).toBeNull();
+  expect(first.token).toBeNull();
+  expect(gateway.issued).toEqual([]);
+  const context = await f.host.event(a, "context");
+  expect(context).toContain(first.dataDir);
+
+  f.projects.set(b, ProjectId.make("other"));
+  await f.host.command({ name, threadId: b, op: "activate", digest });
+  const second = await read(b);
+  expect(second.dataDir.startsWith(dataRoot + NodePath.sep)).toBe(true);
+  expect(second.dataDir).not.toBe(first.dataDir);
+
+  const hold = f.host.command({ name, threadId: a, op: "action", action: "hold" });
+  await f.host.command({ name, threadId: b, op: "action", action: "held" });
+  expect(await f.host.event(a, "context")).toContain(first.dataDir);
+  await f.host.command({ name, threadId: b, op: "action", action: "release" });
+  await hold;
+});
+
+it("injects the model gateway only for extensions with the models permission", async () => {
+  const gateway = modelGateway();
+  await using f = await fixture({ gateway: gateway.service });
+  const projectId = ProjectId.make("project");
+  f.projects.set(a, projectId);
+  const installed = await f.host.command({
+    op: "install",
+    archive: await fixtureArchive("1.0.0", ["models"]),
+  });
+  const digest = installed.packages![0]!.digest;
+  await f.host.command({ name, threadId: a, op: "activate", digest });
+  const read = async () =>
+    (await f.host.command({ name, threadId: a, op: "action", action: "env" })).result as {
+      dataDir: string;
+      url: string | null;
+      token: string | null;
+    };
+  const first = await read();
+  expect(first.url).toBe(gateway.service.url);
+  expect(first.token).toBe("token-1");
+  expect(gateway.issued).toEqual([{ extension: name, digest, projects: [projectId] }]);
+  await read();
+  expect(gateway.issued).toHaveLength(1);
+  expect(gateway.updates.at(-1)).toEqual({ token: "token-1", projects: [projectId] });
+
+  const updated = await f.host.command({
+    op: "install",
+    archive: await fixtureArchive("1.1.0"),
+  });
+  await f.host.command({
+    name,
+    threadId: a,
+    op: "activate",
+    digest: updated.packages![0]!.digest,
+  });
+  const revoked = await read();
+  expect(revoked.url).toBeNull();
+  expect(revoked.token).toBeNull();
+  expect(gateway.revoked).toContain("token-1");
+});
+
+it("revokes the model token immediately when the extension is switched off", async () => {
+  const gateway = modelGateway();
+  await using f = await fixture({ gateway: gateway.service });
+  const projectId = ProjectId.make("project");
+  f.projects.set(a, projectId);
+  const installed = await f.host.command({
+    op: "install",
+    archive: await fixtureArchive("1.0.0", ["models"]),
+  });
+  const digest = installed.packages![0]!.digest;
+  await f.host.command({ name, threadId: a, op: "activate", digest });
+  expect(
+    (await f.host.command({ name, threadId: a, op: "action", action: "env" })).result,
+  ).toMatchObject({
+    token: "token-1",
+  });
+  await f.host.command({ name, threadId: a, op: "deactivate" });
+  expect(gateway.revoked).toContain("token-1");
+  await f.host.command({ name, threadId: a, op: "activate", digest });
+  expect(
+    (await f.host.command({ name, threadId: a, op: "action", action: "env" })).result,
+  ).toMatchObject({
+    token: "token-2",
+  });
+});
 
 it("keeps trust, storage and single-use approvals bound to the installed release and chat", async () => {
   await using f = await fixture();
@@ -146,10 +282,23 @@ it("covers every root chat of a project until it is switched off or updated", as
   });
   const { digest } = packages![0]!;
   const status = async (id?: ThreadId) => (await f.host.snapshot(id)).statuses[0]!;
-  const legacy = [{ name, digest, threads: [a, b], chat: {}, project: {}, global: {} }];
-  await NodeFSP.writeFile(NodePath.join(f.root, "extensions.json"), JSON.stringify(legacy));
-  f.restart();
+  const saved = { name, digest, chat: {}, project: {}, global: {} };
+  const restore = async (state: object) => {
+    await NodeFSP.writeFile(
+      NodePath.join(f.root, "extensions.json"),
+      JSON.stringify([{ ...saved, ...state }]),
+    );
+    f.restart();
+  };
   f.projects.set(later, projectId);
+  await restore({ threads: [a, subagent] });
+  expect(await status()).toMatchObject({ threads: [subagent], projects: [projectId] });
+  expect(await f.host.tools(later)).toHaveLength(1);
+  expect(await f.host.tools(stranger)).toEqual([]);
+  f.restart();
+  expect(await status()).toMatchObject({ threads: [subagent], projects: [projectId] });
+
+  await restore({ threads: [a, b], projects: [] });
   expect(await status()).toMatchObject({ active: true, threads: [a, b], projects: [] });
   expect(await f.host.tools(a)).toHaveLength(1);
   expect(await f.host.tools(later)).toEqual([]);
