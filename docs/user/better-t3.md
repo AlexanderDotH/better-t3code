@@ -33,8 +33,8 @@ In a saved chat, open **Chat extensions** in the header to activate or deactivat
 
 This applies to the whole project: its existing chats and every chat that starts later, including
 scheduled ones. Subagents run without extensions, and other projects stay inactive until you enable
-the package there. If you enabled a package in single chats before, it stays limited to those chats.
-Deactivate it and activate it again to cover the project.
+the package there. Packages you enabled in single chats in an earlier version now cover the projects
+those chats belong to.
 
 Only enable packages you trust. They run with the server user's system access.
 Updating a package deactivates it in every project and chat until you approve the new version.
