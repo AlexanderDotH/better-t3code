@@ -14,6 +14,7 @@ export default async ({ threadId, action }, progress) => {
   if (action === "malformed") return { steps: [{ label: "Bad", state: "unknown" }] };
   if (action === "oversized") return { result: "x".repeat(3 * 1024 * 1024) };
   if (action === "throw") throw new Error("sensitive exception");
+  if (action === "env") return { result: { token: process.env.T3_MODEL_TOKEN ?? null, url: process.env.T3_MODEL_URL ?? null, secret: process.env.T3_TEST_SECRET ?? null, pid: process.pid } };
   if (action === "hold") {
     const waiter = new Promise((resolve) => { release = resolve; });
     progress("waiting");
@@ -35,6 +36,7 @@ async function fixture() {
     threadId: "chat",
     projectId: "project",
     cwd,
+    dataDir: cwd,
     branch: "main",
     commit: "a1",
     issues: [],
@@ -47,7 +49,9 @@ async function fixture() {
       threadId = "chat",
       progress: (line: string) => void = () => {},
       name = "fixture",
-    ) => runtime.call(name, entry, { ...request, threadId, action }, progress, 10_000),
+      env: Record<string, string> = {},
+    ) =>
+      runtime.call(name, entry, { ...request, threadId, action }, progress, 10_000, undefined, env),
     async [Symbol.asyncDispose]() {
       runtime.close();
       await NodeFSP.rm(cwd, { force: true, recursive: true });
@@ -84,6 +88,36 @@ it("bounds malformed replies and restarts a crashed host without affecting a sec
   expect(host.runtime.isRunning("other")).toBe(true);
   expect((await host.call("read")).title).toBe("chat");
   expect(await other()).toEqual(initial);
+});
+
+it("passes only explicit extra environment variables and relaunches when they change", async () => {
+  await using host = await fixture();
+  process.env.T3_MODEL_TOKEN = "server-token";
+  process.env.T3_TEST_SECRET = "server-secret";
+  try {
+    const first = await host.call("env", "chat", undefined, "fixture", {
+      T3_MODEL_TOKEN: "one",
+      T3_MODEL_URL: "http://127.0.0.1:3773/internal/model/complete",
+    });
+    expect(first.result).toMatchObject({
+      token: "one",
+      url: "http://127.0.0.1:3773/internal/model/complete",
+      secret: null,
+    });
+    const same = await host.call("env", "chat", undefined, "fixture", {
+      T3_MODEL_TOKEN: "one",
+      T3_MODEL_URL: "http://127.0.0.1:3773/internal/model/complete",
+    });
+    expect((same.result as { pid: number }).pid).toBe((first.result as { pid: number }).pid);
+    const changed = await host.call("env", "chat", undefined, "fixture", {
+      T3_MODEL_TOKEN: "two",
+    });
+    expect(changed.result).toMatchObject({ token: "two", url: null, secret: null });
+    expect((changed.result as { pid: number }).pid).not.toBe((first.result as { pid: number }).pid);
+  } finally {
+    delete process.env.T3_MODEL_TOKEN;
+    delete process.env.T3_TEST_SECRET;
+  }
 });
 
 it("rejects in-flight work on deadline and revocation without accepting late replies", async () => {

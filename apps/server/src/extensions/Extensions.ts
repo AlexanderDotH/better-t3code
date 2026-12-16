@@ -26,6 +26,7 @@ import { isRootThread } from "../projectAgent/projectAgentThreads.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import { ExtensionHost } from "./Host.ts";
+import { ExtensionModelGateway } from "./ModelGateway.ts";
 
 export class Extensions extends Context.Service<
   Extensions,
@@ -95,12 +96,15 @@ export const layer = Layer.effect(
       };
     });
     const clock = yield* Clock.Clock;
+    const gateway = yield* ExtensionModelGateway;
     const run = Effect.runPromiseWith(yield* Effect.context<never>());
+    const root = NodePath.join(config.stateDir, "extensions");
     const host = new ExtensionHost(
-      NodePath.join(config.stateDir, "extensions"),
+      root,
       (id) => run(resolve(id)),
       (id) => run(resolveProject(id)),
       () => clock.currentTimeMillisUnsafe(),
+      { gateway, dataRoot: NodePath.join(root, "data") },
     );
     yield* Effect.addFinalizer(() => Effect.sync(() => host.close()));
     const call = <T>(fn: () => Promise<T>) =>

@@ -49,6 +49,7 @@ describe("ModelSelectionPurposePolicy", () => {
 
     expect(modelSupportsSelectionPurpose(legacy, "agent")).toBe(true);
     expect(modelSupportsSelectionPurpose(legacy, "text-generation")).toBe(true);
+    expect(modelSupportsSelectionPurpose(legacy, "extension")).toBe(true);
     expect(modelSupportsSelectionPurpose(legacy, "decision")).toBe(true);
   });
 
@@ -57,6 +58,7 @@ describe("ModelSelectionPurposePolicy", () => {
 
     expect(modelSupportsSelectionPurpose(unavailableLegacy, "agent")).toBe(false);
     expect(modelSupportsSelectionPurpose(unavailableLegacy, "text-generation")).toBe(false);
+    expect(modelSupportsSelectionPurpose(unavailableLegacy, "extension")).toBe(false);
     expect(modelSupportsSelectionPurpose(unavailableLegacy, "decision")).toBe(false);
   });
 
@@ -69,6 +71,7 @@ describe("ModelSelectionPurposePolicy", () => {
 
     expect(modelSupportsSelectionPurpose(nativeDecision, "agent")).toBe(false);
     expect(modelSupportsSelectionPurpose(nativeDecision, "text-generation")).toBe(false);
+    expect(modelSupportsSelectionPurpose(nativeDecision, "extension")).toBe(false);
     expect(modelSupportsSelectionPurpose(nativeDecision, "decision")).toBe(true);
   });
 
@@ -81,6 +84,7 @@ describe("ModelSelectionPurposePolicy", () => {
 
     expect(modelSupportsSelectionPurpose(textOnly, "agent")).toBe(false);
     expect(modelSupportsSelectionPurpose(textOnly, "text-generation")).toBe(true);
+    expect(modelSupportsSelectionPurpose(textOnly, "extension")).toBe(true);
     expect(modelSupportsSelectionPurpose(textOnly, "decision")).toBe(true);
   });
 

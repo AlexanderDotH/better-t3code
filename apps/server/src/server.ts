@@ -52,6 +52,7 @@ import * as AiEndpointDiscovery from "./provider/discovery/AiEndpointDiscovery.t
 import * as SpeechRuntime from "./speech/SpeechRuntime.ts";
 import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
 import * as Extensions from "./extensions/Extensions.ts";
+import * as ExtensionModelGateway from "./extensions/ModelGateway.ts";
 import * as AgentApps from "./agentApps/AgentApps.ts";
 import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
 import * as AgentArchive from "./agentArchive/AgentArchive.ts";
@@ -542,6 +543,13 @@ const layerGit = Layer.empty.pipe(
   Layer.provideMerge(GitVcsDriver.layer),
 );
 
+// TextGeneration comes from layerGit, so the gateway sits above it and its output is merged
+// into the runtime layer for Extensions.layer and the /internal/model/complete route.
+const layerExtensionModelGateway = ExtensionModelGateway.layer.pipe(
+  Layer.provide(layerGit),
+  Layer.provide(layerServerSettings),
+);
+
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
   Layer.provideMerge(layerVcsDriverRegistry),
   Layer.provideMerge(layerGit),
@@ -893,6 +901,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provideMerge(layerServerSettings),
     Layer.provideMerge(layerSourceControlProviderRegistry),
     Layer.provideMerge(layerGit),
+    Layer.provideMerge(layerExtensionModelGateway),
     Layer.provideMerge(layerVcs),
     Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
   )

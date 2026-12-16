@@ -24,6 +24,8 @@ export interface ExtensionManifest {
     shortcut?: string;
     description?: string;
     requiresInput?: boolean;
+    /** JSON Schema describing the action's arguments. */
+    input?: Record<string, unknown>;
   }[];
 }
 export interface ExtensionRequest {
@@ -40,6 +42,8 @@ export interface ExtensionRequest {
   threadId: string;
   projectId: string;
   cwd: string;
+  /** Private per-extension, per-project folder for persistent files. Never the checkout. */
+  dataDir: string;
   branch: string;
   commit: string;
   issues: readonly { key: string; title: string; url: string }[];

@@ -27,6 +27,7 @@ import {
   PreviewAutomationError,
   ProviderDriverKind,
   ProviderInteractionMode,
+  ProjectId,
   type RunId,
   RuntimeMode,
   OrchestrationV2LinkedSender,
@@ -42,6 +43,7 @@ import * as ServerConfig from "../config.ts";
 import * as OnePasswordVault from "../secrets/OnePasswordVault.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import { ExtensionModelGateway, MODEL_COMPLETE_PATH } from "../extensions/ModelGateway.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -2198,6 +2200,91 @@ export const VaultScriptReadRouteLive = Layer.unwrap(
   }),
 ).pipe(Layer.provide(layerMcpAuthMiddleware));
 
+const decodeModelComplete = Schema.decodeUnknownOption(
+  Schema.Struct({
+    projectId: ProjectId,
+    prompt: Schema.String.check(Schema.isMaxLength(1_000_000)),
+    instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1_000_000))),
+  }),
+);
+
+const modelCompleteErrorStatus = (code: string) => {
+  switch (code) {
+    case "invalid_token":
+      return 401;
+    case "project_not_allowed":
+      return 403;
+    case "prompt_too_large":
+      return 413;
+    case "budget_exceeded":
+      return 429;
+    case "model_unavailable":
+      return 502;
+    default:
+      return 400;
+  }
+};
+
+/** Loopback completion endpoint for extensions granted the models permission. */
+export const ModelCompleteRouteLive = Layer.unwrap(
+  Effect.gen(function* () {
+    const gateway = Option.getOrUndefined(yield* Effect.serviceOption(ExtensionModelGateway));
+    return HttpRouter.add(
+      "POST",
+      MODEL_COMPLETE_PATH,
+      Effect.fn("McpHttpServer.modelComplete")(function* (
+        request: HttpServerRequest.HttpServerRequest,
+      ) {
+        if (
+          request.headers.forwarded !== undefined ||
+          request.headers["x-forwarded-host"] !== undefined ||
+          request.headers["x-forwarded-proto"] !== undefined ||
+          request.headers["x-forwarded-for"] !== undefined
+        )
+          return noStoreJson({ error: "forwarded_request" }, 403);
+        if (!gateway) {
+          return noStoreJson(
+            {
+              error: "model_gateway_unavailable",
+              message: "The extension model gateway is unavailable.",
+            },
+            503,
+          );
+        }
+        const token = parseBearerToken(request);
+        if (token === null) {
+          return noStoreJson(
+            { error: "invalid_token", message: "A valid model token is required." },
+            401,
+          );
+        }
+        const input = Option.getOrUndefined(
+          decodeModelComplete(yield* request.json.pipe(Effect.orElseSucceed(() => undefined))),
+        );
+        if (!input) {
+          return noStoreJson(
+            {
+              error: "invalid_request",
+              message: "Expected { projectId, prompt, instructions? }.",
+            },
+            400,
+          );
+        }
+        return yield* gateway.complete(token, input).pipe(
+          Effect.match({
+            onFailure: (error) =>
+              noStoreJson(
+                { error: error.code, message: error.message },
+                modelCompleteErrorStatus(error.code),
+              ),
+            onSuccess: (result) => noStoreJson(result, 200),
+          }),
+        );
+      }),
+    );
+  }),
+);
+
 export const layer = Layer.mergeAll(
   layerMcpTransport(
     Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
@@ -2206,4 +2293,5 @@ export const layer = Layer.mergeAll(
   ),
   CodexResourceAdmissionRouteLive,
   VaultScriptReadRouteLive,
+  ModelCompleteRouteLive,
 );

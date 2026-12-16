@@ -18,6 +18,8 @@ export const ExtensionManifest = Schema.Struct({
       agent: Schema.optionalKey(Schema.Boolean),
       shortcut: Schema.optionalKey(short),
       description: Schema.optionalKey(short),
+      /** JSON Schema describing the action's arguments for clients. */
+      input: Schema.optionalKey(args),
     }),
   ),
 });
