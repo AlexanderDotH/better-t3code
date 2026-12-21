@@ -342,13 +342,9 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {narrowFooter && showContextWindowPicker ? (
-        <div
-          data-footer-action="model-group"
-          className="flex min-w-0 items-center rounded-(--control-radius) bg-foreground/5"
-        >
+        <div data-footer-action="model-group" className="flex min-w-0 items-center">
           {composerModelPicker}
-          <div data-composer-fixed-controls className="flex shrink-0 items-center">
-            <span aria-hidden className="h-3.5 w-px bg-foreground/15" />
+          <div data-composer-fixed-controls className="flex shrink-0 items-center ps-0.5">
             <ContextWindowPicker {...contextWindowProps} compact />
           </div>
         </div>

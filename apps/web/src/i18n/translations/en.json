@@ -9948,9 +9948,9 @@
       }
     ]
   ],
-  "a13e3bbafd7c8946": "Attach files",
   "8bcfbc43f2690edc": "Attachments and extensions",
   "0ebf9046d78c81e0": "Attach files or a folder",
+  "a13e3bbafd7c8946": "Attach files",
   "3e04fb123bbf31b4": "Draft attachment could not be saved locally and may be lost on navigation.",
   "81709882b9996586": "Attach files",
   "5f1018e6ac1d0b37": "Files…",
@@ -11658,7 +11658,6 @@
   "822ad2526e8f464c": "Start dictating",
   "cb2fb417e57b39b3": "Stop voice mode",
   "3071bc6959f83193": "Start voice mode",
-  "f4464f971c28bc5c": "Stop",
   "8f12c9350db08869": "Voice mode stopped working",
   "b8a7449c3aab5920": "Starting voice mode…",
   "94c739ec3b0c58c9": "Microphone muted",

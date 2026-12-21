@@ -10090,9 +10090,9 @@
       }
     ]
   ],
-  "a13e3bbafd7c8946": "Adjuntar archivos",
   "8bcfbc43f2690edc": "Archivos adjuntos y extensiones",
   "0ebf9046d78c81e0": "Adjuntar archivos o una carpeta",
+  "a13e3bbafd7c8946": "Adjuntar archivos",
   "3e04fb123bbf31b4": "No se pudo guardar localmente el adjunto del borrador y puede perderse al navegar.",
   "81709882b9996586": "Adjuntar archivos",
   "5f1018e6ac1d0b37": "Archivos…",
@@ -11818,7 +11818,6 @@
   "822ad2526e8f464c": "Empezar a dictar",
   "cb2fb417e57b39b3": "Detener el modo de voz",
   "3071bc6959f83193": "Iniciar el modo de voz",
-  "f4464f971c28bc5c": "Parar",
   "8f12c9350db08869": "El modo de voz dejó de funcionar",
   "b8a7449c3aab5920": "Iniciando el modo de voz…",
   "94c739ec3b0c58c9": "Micrófono silenciado",

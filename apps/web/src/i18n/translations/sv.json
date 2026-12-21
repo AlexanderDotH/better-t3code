@@ -10046,9 +10046,9 @@
       }
     ]
   ],
-  "a13e3bbafd7c8946": "Bifoga filer",
   "8bcfbc43f2690edc": "Bilagor och tillägg",
   "0ebf9046d78c81e0": "Bifoga filer eller en mapp",
+  "a13e3bbafd7c8946": "Bifoga filer",
   "3e04fb123bbf31b4": "Utkastets bilaga kunde inte sparas lokalt och kan gå förlorad vid navigering.",
   "81709882b9996586": "Bifoga filer",
   "5f1018e6ac1d0b37": "Filer…",
@@ -11783,7 +11783,6 @@
   "822ad2526e8f464c": "Börja diktera",
   "cb2fb417e57b39b3": "Avsluta röstläget",
   "3071bc6959f83193": "Starta röstläget",
-  "f4464f971c28bc5c": "Stopp",
   "8f12c9350db08869": "Röstläget slutade fungera",
   "b8a7449c3aab5920": "Startar röstläget…",
   "94c739ec3b0c58c9": "Mikrofonen är avstängd",
