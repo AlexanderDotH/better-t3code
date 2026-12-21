@@ -26,6 +26,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
+import { SpeechPauseExample } from "./ChatSettingExamples";
 import { SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
@@ -101,7 +102,9 @@ export function VoiceModePauseRow() {
           </SelectPopup>
         </Select>
       }
-    />
+    >
+      <SpeechPauseExample label={setting("voice-mode-pause").title} pauseMs={pauseMs} />
+    </SettingsRow>
   );
 }
 

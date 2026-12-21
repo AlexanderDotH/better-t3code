@@ -91,6 +91,8 @@ import {
 } from "./BetterT3SettingsPreview";
 import { buildBetterT3SettingsPreviewModel } from "./BetterT3SettingsPreview.logic";
 import { SidebarSettingsPreview } from "./BetterT3SettingsExamples";
+import { AgentSettingExample } from "./AgentSettingExample";
+import { ReplyExample, SidebarClickExample, WorkingStatusExample } from "./ChatSettingExamples";
 import { animationSettingExamples } from "./AnimationSettingExamples";
 import { CardSwitchStyleExample } from "./CardSwitchStyleExample";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
@@ -448,6 +450,26 @@ function visibleBetterT3Features(props: BetterT3SettingsPanelViewProps) {
     return !(props.voiceSettings && id === "voice.credentials");
   });
 }
+function settingExample(feature: BetterT3FeatureControlStateV1, label: string) {
+  if (feature.availability.state !== "available") return null;
+  const enabled = feature.value === true;
+  const id = feature.descriptor.id;
+  switch (id) {
+    case "agent.fetch":
+    case "agent.parallelPlanImplementation":
+    case "agent.projectCoordination":
+      return <AgentSettingExample feature={id} enabled={enabled} label={label} />;
+    case "chat.workingStatusInHeader":
+      return <WorkingStatusExample header={enabled} label={label} />;
+    case "chat.replyPresentation":
+      return <ReplyExample label={label} />;
+    case "chat.shiftClickShowLess":
+      return <SidebarClickExample label={label} enabled={enabled} />;
+    default:
+      return null;
+  }
+}
+
 function renderBetterT3FeatureRow(
   feature: BetterT3FeatureControlStateV1,
   props: Pick<
@@ -460,14 +482,15 @@ function renderBetterT3FeatureRow(
   // Web offers three sidebar styles under this feature; mobile keeps its classic list switch.
   const isSidebarStyle =
     featureChoice !== undefined && feature.descriptor.id === "chat.classicSidebar";
+  const label = props.translate(
+    isSidebarStyle ? "settings.betterT3.sidebarStyle.title" : messageIds.labelMessageId,
+  );
   return (
     <SettingsRow
       key={feature.descriptor.id}
       id={feature.descriptor.id}
       data-better-t3-feature={feature.descriptor.id}
-      title={props.translate(
-        isSidebarStyle ? "settings.betterT3.sidebarStyle.title" : messageIds.labelMessageId,
-      )}
+      title={label}
       description={props.translate(
         isSidebarStyle
           ? "settings.betterT3.sidebarStyle.description"
@@ -485,7 +508,9 @@ function renderBetterT3FeatureRow(
         )
       }
     >
-      {featureChoice ?? props.featureVisuals?.[feature.descriptor.id]}
+      {featureChoice ??
+        props.featureVisuals?.[feature.descriptor.id] ??
+        settingExample(feature, label)}
     </SettingsRow>
   );
 }

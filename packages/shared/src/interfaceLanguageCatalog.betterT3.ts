@@ -403,6 +403,38 @@ const betterT3SettingsCatalog = defineLocalizedInterfaceCatalog({
     "Formulierung verbessern",
     "Améliorer la formulation",
   ],
+  "settings.betterT3.preview.answer": ["Answer", "Antwort", "Réponse"],
+  "settings.betterT3.preview.check": ["Review", "Prüfung", "Vérification"],
+  "settings.betterT3.preview.agent.fetch.on": [
+    "Example with two helpers reading files in parallel",
+    "Beispiel mit zwei Helfern, die gleichzeitig Dateien lesen",
+    "Exemple avec deux assistants qui lisent les fichiers en parallèle",
+  ],
+  "settings.betterT3.preview.agent.fetch.off": [
+    "The agent searches without Fetch.",
+    "Der Agent sucht ohne Fetch.",
+    "L’agent effectue la recherche sans Fetch.",
+  ],
+  "settings.betterT3.preview.agent.parallelPlanImplementation.on": [
+    "Example after you accept a suggestion to use two subagents",
+    "Beispiel nach deiner Zusage für zwei Subagenten",
+    "Exemple après acceptation de la suggestion de deux sous-agents",
+  ],
+  "settings.betterT3.preview.agent.parallelPlanImplementation.off": [
+    "T3 skips the suggestion. Here the agent works alone.",
+    "T3 macht keinen Vorschlag. Hier setzt der Agent den Plan allein um.",
+    "T3 ne fait pas de suggestion. Ici, l’agent travaille seul.",
+  ],
+  "settings.betterT3.preview.agent.projectCoordination.on": [
+    "Both chats want to edit login.ts. Chat B agrees to write the test.",
+    "Beide Chats wollen login.ts ändern. Chat B übernimmt nach Absprache den Test.",
+    "Les deux discussions visent login.ts. Après concertation, la seconde prend en charge le test.",
+  ],
+  "settings.betterT3.preview.agent.projectCoordination.off": [
+    "Both chats can edit the same file without a warning.",
+    "Beide Chats können dieselbe Datei ohne Hinweis bearbeiten.",
+    "Les deux discussions peuvent modifier le même fichier sans avertissement.",
+  ],
   "settings.betterT3.preview.example": ["Example", "Beispiel", "Exemple"],
   "settings.betterT3.preview.examples.agents.panel": [
     "Thread details on the right",
@@ -1163,6 +1195,46 @@ const featureLabels = {
 } as const satisfies Readonly<Record<BetterT3FeatureId, FeatureLabel>>;
 
 const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabel>> = {
+  "agent.fetch": [
+    "For broad searches, the agent can ask helpers to read different parts of the project. They cannot edit files.",
+    "Bei umfangreichen Suchen kann der Agent Helfer einsetzen, die verschiedene Teile des Projekts lesen. Sie können keine Dateien ändern.",
+    "Pour les recherches étendues, des assistants peuvent lire différentes parties du projet sans pouvoir modifier les fichiers.",
+  ],
+  "agent.fetchModel": [
+    "Choose the model that reads files for Fetch. Extra sessions can use more of your quota.",
+    "Wähle das Modell, das für Fetch Dateien liest. Zusätzliche Sitzungen können mehr Kontingent verbrauchen.",
+    "Choisissez le modèle qui lit les fichiers pour Fetch. Les sessions supplémentaires peuvent consommer davantage de quota.",
+  ],
+  "agent.parallelPlanImplementation": [
+    "When a plan is ready, T3 suggests how many subagents could work in parallel if the provider supports them. You decide whether to start them.",
+    "Beim fertigen Plan schlägt T3 eine Anzahl paralleler Subagenten vor, sofern der Anbieter sie unterstützt. Du entscheidest, ob sie starten.",
+    "Quand le plan est prêt, T3 propose un nombre de sous-agents si le fournisseur les prend en charge. Vous décidez de les lancer ou non.",
+  ],
+  "agent.parallelPlanReviewer": [
+    "This model estimates how many subagents could work on the plan in parallel.",
+    "Dieses Modell schätzt, wie viele Subagenten den Plan parallel umsetzen können.",
+    "Ce modèle estime le nombre de sous-agents qui peuvent exécuter le plan en parallèle.",
+  ],
+  "agent.projectCoordination": [
+    "Agents in different chats can share tasks and flag overlapping work in the same project. Files stay editable.",
+    "Agenten in verschiedenen Chats können sich im selben Projekt absprechen. T3 meldet Überschneidungen. Die Dateien bleiben bearbeitbar.",
+    "Les agents de différentes discussions peuvent se coordonner dans un même projet. T3 signale les chevauchements sans verrouiller les fichiers.",
+  ],
+  "chat.shiftClickShowLess": [
+    "Shift-click an expanded project to switch between all chats and the short list. With this off, the same click collapses the project.",
+    "Mit Umschalt-Klick auf ein geöffnetes Projekt wechselst du zwischen allen Chats und der Kurzliste. Ohne diese Option klappt das Projekt zu.",
+    "Maj-clic sur un projet ouvert alterne entre toutes les discussions et la liste courte. Sinon, le projet se replie.",
+  ],
+  "chat.draftIndicators": [
+    "Show a pencil beside other chats with unsent drafts.",
+    "Ein Stift markiert andere Chats mit einem ungesendeten Entwurf.",
+    "Un crayon signale les autres discussions contenant un brouillon non envoyé.",
+  ],
+  "workspace.gitWorkbench": [
+    "Show changes and history in the Git card alongside the quick actions.",
+    "Zeige in der Git-Karte zusätzlich zu den Schnellaktionen die Änderungen und den Verlauf.",
+    "Affichez les modifications et l’historique dans la carte Git avec les actions rapides.",
+  ],
   "workspace.chatPortability": [
     "Review Codex, Claude Code, OpenCode, and other harness sessions before adding or updating T3 Code chats. Nothing syncs until you choose Sync selected.",
     "Prüfe Sitzungen von Codex, Claude Code, OpenCode und anderen Harnesses, bevor T3-Code-Chats hinzugefügt oder aktualisiert werden. Erst „Auswahl synchronisieren“ startet die Synchronisierung.",

@@ -176,3 +176,137 @@
   right: -4px;
   transform: scaleX(-1);
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-example-playing="true"] {
+    --example-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    [data-example-part="trigger"] {
+      animation: example-highlight 650ms ease-out;
+    }
+    [data-example-part="menu"] {
+      animation: better-t3-preview-bubble-enter 300ms 180ms var(--example-ease) backwards;
+    }
+    [data-example-part="previous"] {
+      animation: example-previous 900ms step-end;
+    }
+    [data-example-part="next"] {
+      animation: example-next 900ms step-end;
+    }
+    [data-example-part="before"] {
+      animation: example-label 900ms step-end;
+    }
+    [data-example-part="after"],
+    [data-example-part="next"] svg {
+      animation: example-hidden 900ms step-end;
+    }
+    [data-example-part="scroll"] {
+      animation: example-move 740ms var(--example-ease);
+      --example-y: -3.25rem;
+    }
+    [data-example-part="collapse"] {
+      animation: example-height 420ms 200ms var(--example-ease) backwards;
+      --example-height: 4.5rem;
+    }
+    [data-example-part="expand-list"],
+    [data-example-part="close-list"] {
+      animation: example-height 430ms 220ms var(--example-ease) backwards;
+      --example-height: 2.5rem;
+    }
+    [data-example-part="expand-list"] {
+      height: 5rem;
+    }
+    [data-example-part="to-header"],
+    [data-example-part="to-composer"] {
+      animation: example-move 600ms var(--example-ease);
+      --example-y: 5rem;
+    }
+    [data-example-part="to-composer"] {
+      --example-y: -5rem;
+    }
+    [data-example-part="side"] {
+      animation: example-move 450ms var(--example-ease);
+      --example-x: 100%;
+    }
+    [data-example-part="appear"] {
+      animation: better-t3-preview-bubble-enter 350ms var(--example-ease);
+    }
+    [data-example-part="silence"] {
+      animation: example-fill var(--example-pause) linear;
+    }
+    [data-example-part="sent"] {
+      animation: example-send 240ms var(--example-pause) var(--example-ease) backwards;
+    }
+    [data-example-part="link"],
+    [data-example-part="join"] {
+      animation: example-connect 360ms ease-in-out backwards;
+    }
+    [data-example-part="middle"] {
+      animation: better-t3-preview-bubble-enter 330ms 300ms var(--example-ease) backwards;
+    }
+    [data-example-part="join"] {
+      animation-delay: 850ms;
+    }
+    [data-example-part="end"] {
+      animation: better-t3-preview-bubble-enter 330ms 1150ms var(--example-ease) backwards;
+    }
+  }
+}
+
+@keyframes example-highlight {
+  40% {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+}
+@keyframes example-previous {
+  from {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+}
+@keyframes example-next {
+  from {
+    background: transparent;
+    color: inherit;
+  }
+}
+@keyframes example-label {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes example-hidden {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes example-move {
+  from {
+    transform: translate(var(--example-x, 0), var(--example-y, 0));
+  }
+}
+@keyframes example-height {
+  from {
+    height: var(--example-height);
+  }
+}
+@keyframes example-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes example-connect {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@keyframes example-send {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+}

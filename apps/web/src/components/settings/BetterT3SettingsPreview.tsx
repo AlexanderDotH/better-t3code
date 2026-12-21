@@ -540,6 +540,59 @@ function visualChoiceModel(
   }
 }
 
+export function SettingsPreviewOption(props: {
+  readonly label: string;
+  readonly description?: string | undefined;
+  readonly selected: boolean;
+  readonly disabled?: boolean;
+  readonly tabIndex?: number;
+  readonly onSelect: () => void;
+  readonly children: ReactNode;
+}) {
+  const { label, description, selected } = props;
+  return (
+    <button
+      aria-checked={selected}
+      aria-description={description}
+      aria-label={label}
+      className="better-t3-feature-option group/option flex min-w-0 cursor-pointer flex-col items-stretch rounded-xl text-left outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      disabled={props.disabled}
+      tabIndex={props.tabIndex}
+      onClick={props.onSelect}
+      role="radio"
+      type="button"
+    >
+      <div aria-hidden="true" className="better-t3-option-thumb relative rounded-xl">
+        {props.children}
+      </div>
+      <span
+        className={cn(
+          "flex items-center gap-2 px-1 pt-2 text-xs font-medium",
+          selected ? "text-foreground" : "text-muted-foreground",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "better-t3-preview-selection flex size-3.5 shrink-0 items-center justify-center rounded-full border",
+            selected
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-muted-foreground/35",
+          )}
+        >
+          {selected ? <CheckIcon className="size-2.5" strokeWidth={3} /> : null}
+        </span>
+        {label}
+      </span>
+      {description ? (
+        <span className="block px-1 pt-1 text-xs leading-relaxed text-muted-foreground">
+          {description}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 export function BetterT3FeatureChoice(props: {
   readonly disabled: boolean;
   readonly featureId: BetterT3ChoiceFeatureId;
@@ -576,50 +629,21 @@ export function BetterT3FeatureChoice(props: {
                 )
               : undefined;
         return (
-          <button
-            aria-checked={selected}
-            aria-description={description}
-            aria-label={label}
-            className="better-t3-feature-option group/option flex min-w-0 cursor-pointer flex-col items-stretch rounded-xl text-left outline-none disabled:cursor-not-allowed disabled:opacity-50"
-            disabled={props.disabled}
+          <SettingsPreviewOption
             key={String(value)}
-            onClick={() => props.onChange(value)}
-            role="radio"
-            type="button"
+            disabled={props.disabled}
+            selected={selected}
+            label={label}
+            description={description}
+            onSelect={() => props.onChange(value)}
           >
-            <div aria-hidden="true" className="better-t3-option-thumb relative rounded-xl">
-              <BetterT3FeatureVisual
-                featureId={props.featureId}
-                model={visualChoiceModel(props.featureId, value, props.model)}
-                translate={props.translate}
-                value={value}
-              />
-            </div>
-            <span
-              className={cn(
-                "flex items-center gap-2 px-1 pt-2 text-xs font-medium",
-                selected ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "better-t3-preview-selection flex size-3.5 shrink-0 items-center justify-center rounded-full border",
-                  selected
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-muted-foreground/35",
-                )}
-              >
-                {selected ? <CheckIcon className="size-2.5" strokeWidth={3} /> : null}
-              </span>
-              {label}
-            </span>
-            {description ? (
-              <span className="block px-1 pt-1 text-xs leading-relaxed text-muted-foreground">
-                {description}
-              </span>
-            ) : null}
-          </button>
+            <BetterT3FeatureVisual
+              featureId={props.featureId}
+              model={visualChoiceModel(props.featureId, value, props.model)}
+              translate={props.translate}
+              value={value}
+            />
+          </SettingsPreviewOption>
         );
       })}
     </div>
