@@ -31,6 +31,8 @@ export interface OpenAiCompatibleProfile {
   };
   /** Maps plan and billing statuses (402, 403, 412) to their own errors instead of auth failures. */
   readonly planErrors: boolean;
+  /** The service meters a plan whose usage the API key can read. */
+  readonly planUsage?: "fireworks-nexus";
 }
 
 export const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
@@ -82,5 +84,6 @@ export const OPENAI_COMPATIBLE_PROFILES: Readonly<
     ],
     chatCompletions: { replayReasoning: true, streamUsage: true, promptCacheKey: true },
     planErrors: true,
+    planUsage: "fireworks-nexus",
   },
 };
