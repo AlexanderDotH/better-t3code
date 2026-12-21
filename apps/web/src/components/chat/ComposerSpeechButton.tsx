@@ -136,6 +136,7 @@ export function ComposerSpeechButton(props: {
     <ShortcutTooltip label={label} shortcut={props.shortcutLabel}>
       <Button
         type="button"
+        data-footer-action="mic"
         size={props.size === "compact" ? "icon-xs" : "icon-sm"}
         variant="ghost"
         aria-label={label}

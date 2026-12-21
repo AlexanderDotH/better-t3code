@@ -99,6 +99,7 @@ export function ComposerModeMenuItems({
 export function ComposerInteractionModeButton({
   mode,
   size = "sm",
+  compact = false,
   disabledReason,
   planningEnabled,
   planningDisabledReason,
@@ -108,6 +109,7 @@ export function ComposerInteractionModeButton({
 }: {
   mode: ComposerMode;
   size?: ComposerControlSize;
+  compact?: boolean;
   disabledReason?: string | null | undefined;
   planningEnabled?: boolean | undefined;
   planningDisabledReason?: string | null | undefined;
@@ -122,8 +124,13 @@ export function ComposerInteractionModeButton({
   const description = translate(option.description);
   const control = (
     <ComposerControl
+      data-footer-action="mode"
       size={size}
-      className="shrink-0 whitespace-nowrap"
+      className={
+        compact
+          ? "@max-[28rem]/composer-surface:size-7 @max-[28rem]/composer-surface:p-0"
+          : "shrink-0 whitespace-nowrap"
+      }
       aria-pressed={onModeChange ? undefined : mode !== "default"}
       aria-label={
         onModeChange
@@ -149,12 +156,16 @@ export function ComposerInteractionModeButton({
         />
         <span
           data-composer-control-label
-          className="sr-only sm:not-sr-only @max-[18rem]/composer-controls:sr-only"
+          className={
+            compact
+              ? "sr-only sm:not-sr-only @max-[28rem]/composer-surface:sr-only"
+              : "sr-only sm:not-sr-only"
+          }
         >
           {translate(option.label)}
         </span>
         {onModeChange ? (
-          <span className="contents @max-[8.75rem]/composer-controls:hidden">
+          <span className={compact ? "contents @max-[28rem]/composer-surface:hidden" : "contents"}>
             <ComposerControlChevron size={size} />
           </span>
         ) : null}

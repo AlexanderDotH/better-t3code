@@ -1,4 +1,3 @@
-import { ComposerExtensionActions } from "../extensions/ChatExtensions";
 import { createPortal } from "react-dom";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -13,6 +12,7 @@ import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
 import { usePlanParallelismReview } from "../../hooks/usePlanParallelismReview";
 import { serverEnvironment } from "../../state/server";
 import { useNotificationSuppression } from "../ui/notificationSuppression";
+import { ComposerFooter } from "./ComposerFooter";
 import { ComposerInteractionModeButton } from "./ComposerInteractionModeButton";
 import { ComposerPlanFollowUpBanner } from "./ComposerPlanFollowUpBanner";
 import { ContextWindowMeter } from "./ContextWindowMeter";
@@ -1586,11 +1586,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ? (props.restingControlsHost ?? inlineRestingControlsHost)
       : inlineRestingControlsHost,
   );
-  const {
-    attachControls: attachExpandedComposerControls,
-    hiddenBlockCount: expandedControlsHiddenBlockCount,
-    iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
-  } = useRestingComposerControlsLayout(null, true);
   const pendingPrimaryAction = activePendingProgress
     ? {
         questionIndex: activePendingProgress.questionIndex,
@@ -2448,6 +2443,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     send: useStableCallback(sendVoiceSentence),
     restoreDraft: useStableCallback(restoreVoiceSentence),
   });
+  const showVoiceMode = voiceMode.visible && !backgroundThread;
+  const voiceModeActive = showVoiceMode && voiceMode.active && voiceModePhase !== "error";
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
   // A compact footer gives the dictation capsule the whole row beside the send button.
   const dictationTakesFooter = isComposerFooterCompact && speechInput.state.phase !== "idle";
@@ -2913,7 +2910,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   useLayoutEffect(() => {
     submitComposerRef.current = (mode, intent, options) =>
       submitComposerStable(undefined, mode, intent, options);
-  }, [submitComposerStable]);
+  }, [submitComposerRef, submitComposerStable]);
   useDictationSubmissionShortcut({
     enabled: voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
@@ -3277,6 +3274,32 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     expandedControlsEnabled: expandedComposerControlsEnabled,
     inContextStrip: showInlineRestingControls,
   });
+  const {
+    attachControls: attachExpandedComposerControls,
+    narrowFooter,
+    hiddenBlockCount: expandedControlsHiddenBlockCount,
+    iconOnlyBlockCount: expandedControlsIconOnlyBlockCount,
+  } = useRestingComposerControlsLayout(
+    null,
+    [
+      selectedInstanceId,
+      selectedModel,
+      composerMode,
+      compatibleRuntimeMode,
+      classicComposer,
+      composerControlsCompact,
+      isMobileViewport,
+      settings.contextWindowSelector,
+      settings.effortDisplay,
+      showVoiceMode,
+      speechInput.available,
+      speechInput.state.phase,
+      composerFooterHasWideActions,
+      planActionsShown,
+      canInterrupt,
+      showComposerAttachAction,
+    ].join("/"),
+  );
   const composerMainSurfaceRef = useComposerRestingTransition(
     composerControlsCollapsed,
     isComposerResting,
@@ -3337,6 +3360,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         defaultRuntimeMode={props.defaultRuntimeMode}
         compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
         handleRuntimeModeChange={handleRuntimeModeChange}
+        narrowFooter={narrowFooter}
         composerControlsCollapsed={composerControlsCollapsed}
         composerControlsCompact={composerControlsCompact}
         composerLayout={settings.composerLayout}
@@ -4628,8 +4652,50 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     ) : null;
   const composerAttachButton = showComposerAttachAction ? (
     <ComposerAttachButton
+      compact={narrowFooter}
+      thread={
+        !backgroundThread && typeof composerDraftTarget !== "string" ? composerDraftTarget : null
+      }
       onOpenPicker={() => composerAttachInputRef.current?.click()}
       onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
+    />
+  ) : null;
+  const interactionModeButton =
+    props.handleInteractionModeChange && canOperateThread && !composerControlsCompact ? (
+      <ComposerInteractionModeButton
+        compact={narrowFooter}
+        mode={composerMode}
+        planningEnabled={planModeUiEnabled}
+        planningDisabledReason={props.planningDisabledReason}
+        hidden={composerControlsHidden}
+        disabledReason={props.deepPlanningDisabledReason}
+        onModeChange={handleInteractionModeChange}
+        onCycle={() =>
+          handleInteractionModeChange(
+            getNextComposerMode(composerMode, {
+              planningSupported: planModeUiEnabled,
+              deepPlanningSupported: !props.deepPlanningDisabledReason,
+            }),
+          )
+        }
+      />
+    ) : null;
+  const composerVoiceButton = showVoiceMode ? (
+    <VoiceModeButton
+      compact={narrowFooter}
+      active={voiceMode.active}
+      disabled={voiceMode.disabledReason !== null}
+      disabledReason={voiceMode.disabledReason}
+      shortcutLabel={voiceMode.shortcutLabel}
+      onToggle={voiceMode.toggle}
+    />
+  ) : null;
+  const dictationButton = speechInput.available ? (
+    <ComposerSpeechButton
+      state={speechInput.state}
+      shortcutLabel={dictationShortcutLabel}
+      disabled={dictationDisabled}
+      onStart={() => void speechInput.start()}
     />
   ) : null;
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
@@ -5201,34 +5267,50 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             />
 
             {isComposerCollapsedMobile && speechInput.state.phase === "idle" ? null : (
-              <div
-                data-chat-composer-footer="true"
+              <ComposerFooter
+                session={composerSessionKey}
+                compact={narrowFooter}
+                phase={speechInput.state.phase}
                 className={cn(
-                  "flex min-w-0 flex-nowrap items-center overflow-visible",
-                  classicComposer ? "justify-between gap-2 px-3 pb-3 sm:px-4 sm:pb-4" : "px-2 pb-2",
+                  "flex min-w-0 items-center overflow-visible",
+                  narrowFooter && "flex-wrap justify-between gap-y-1.5",
+                  classicComposer ? "gap-x-2 px-3 pb-3 sm:px-4 sm:pb-4" : "px-2 pb-2",
                   pendingUserInputs.length > 0 && "pt-2",
                   showMobilePendingAnswerActions &&
                     speechInput.state.phase === "idle" &&
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2 flex items-center gap-1">
-                    {composerAttachButton}
-                    {!backgroundThread && typeof composerDraftTarget !== "string" && (
-                      <ComposerExtensionActions thread={composerDraftTarget} />
+                {!dictationTakesFooter && (narrowFooter || composerAttachButton) ? (
+                  <div
+                    className={cn(
+                      "flex shrink-0 items-center gap-1",
+                      narrowFooter ? "@max-[22rem]/composer-surface:gap-0" : "me-2",
                     )}
-                    {voiceMode.visible && !backgroundThread ? (
-                      <VoiceModeButton
-                        active={voiceMode.active}
-                        disabled={voiceMode.disabledReason !== null}
-                        disabledReason={voiceMode.disabledReason}
-                        shortcutLabel={voiceMode.shortcutLabel}
-                        onToggle={voiceMode.toggle}
-                      />
-                    ) : null}
+                  >
+                    {composerAttachButton}
+                    {narrowFooter ? interactionModeButton : composerVoiceButton}
                   </div>
                 ) : null}
+                <div
+                  ref={attachExpandedComposerControls}
+                  data-chat-composer-controls="footer"
+                  data-chat-composer-footer-controls="true"
+                  className={cn(
+                    "relative flex min-w-0 items-center gap-0.5",
+                    narrowFooter
+                      ? "@container/composer-controls grow basis-26 justify-center"
+                      : "flex-1 justify-end [&>*]:shrink-0",
+                    narrowFooter &&
+                      (classicComposer || composerFooterHasWideActions || planActionsShown
+                        ? "@max-[34rem]/composer-surface:order-first @max-[34rem]/composer-surface:basis-full"
+                        : "@max-[18.5rem]/composer-surface:order-first @max-[18.5rem]/composer-surface:basis-full @max-[22rem]/composer-surface:has-[[data-resting-block]]:order-first @max-[22rem]/composer-surface:has-[[data-resting-block]]:basis-full"),
+                    dictationTakesFooter && "hidden",
+                  )}
+                >
+                  {!narrowFooter ? interactionModeButton : null}
+                  {composerControls}
+                </div>
                 <div
                   ref={composerPrimaryActionsRef}
                   data-chat-composer-actions="right"
@@ -5237,43 +5319,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     isComposerPrimaryActionsCompact ? "true" : "false"
                   }
                   className={cn(
-                    "flex min-w-0 flex-nowrap items-center justify-end gap-2",
-                    classicComposer ? "shrink-0" : "flex-1",
+                    "flex items-center justify-end gap-2",
+                    narrowFooter
+                      ? "ms-auto min-w-0 @max-[22rem]/composer-surface:gap-1"
+                      : !classicComposer && "ms-2",
+                    dictationTakesFooter && "flex-1 min-w-0",
                   )}
                 >
-                  <div
-                    ref={attachExpandedComposerControls}
-                    data-chat-composer-controls="footer"
-                    data-chat-composer-footer-controls="true"
-                    className={cn(
-                      "relative flex min-w-0 flex-1 items-center justify-end gap-0.5",
-                      // Classic sizes this row by its content, which containment would collapse.
-                      !classicComposer && "@container/composer-controls",
-                      dictationTakesFooter && "hidden",
-                    )}
-                  >
-                    {props.handleInteractionModeChange &&
-                    canOperateThread &&
-                    !composerControlsCompact ? (
-                      <ComposerInteractionModeButton
-                        mode={composerMode}
-                        planningEnabled={planModeUiEnabled}
-                        planningDisabledReason={props.planningDisabledReason}
-                        hidden={composerControlsHidden}
-                        disabledReason={props.deepPlanningDisabledReason}
-                        onModeChange={handleInteractionModeChange}
-                        onCycle={() =>
-                          handleInteractionModeChange(
-                            getNextComposerMode(composerMode, {
-                              planningSupported: planModeUiEnabled,
-                              deepPlanningSupported: !props.deepPlanningDisabledReason,
-                            }),
-                          )
-                        }
-                      />
-                    ) : null}
-                    {composerControls}
-                  </div>
+                  {narrowFooter &&
+                  speechInput.state.phase === "idle" &&
+                  (speechInput.available || showVoiceMode) ? (
+                    <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+                      {!voiceModeActive ? dictationButton : null}
+                      {composerVoiceButton}
+                    </div>
+                  ) : null}
+                  <VoiceInputSetup
+                    environmentId={speechInput.transcriptionEnvironmentId}
+                    open={speechInput.setup.open}
+                    step={speechInput.setup.step}
+                    status={speechInput.status}
+                    model={speechInput.setup.model}
+                    language={speechInput.setup.language}
+                    downloading={speechInput.setup.downloading}
+                    error={speechInput.setup.error}
+                    onOpenChange={speechInput.setup.setOpen}
+                    onRetryCatalog={speechInput.setup.retryCatalog}
+                    onDownload={() => void speechInput.setup.download()}
+                    onCancelDownload={() => void speechInput.setup.cancelDownload()}
+                    onStartRecording={() => void speechInput.setup.startRecording()}
+                  />
                   <ComposerFooterPrimaryActions
                     // Stop state belongs to one thread; the composer stays mounted across threads.
                     key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5326,47 +5401,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     onToggleKeepFullHistory={props.onToggleKeepFullHistory}
                   >
                     {speechInput.available ? (
-                      <>
-                        <ComposerSpeechRecordingPill
-                          state={speechInput.state}
-                          progress={null}
-                          finishShortcutLabel={dictationShortcutLabel}
-                          cancelShortcutLabel="Esc"
-                          level={speechInput.level}
-                          waveform={speechInput.waveform}
-                          recordingStartedAt={speechInput.recordingStartedAt}
-                          disabled={dictationDisabled}
-                          onStart={() => void speechInput.start()}
-                          onStop={() => void speechInput.stop()}
-                          onCancel={() => speechInput.cancel()}
-                          onSkipPostProcessing={() => speechInput.skipPostProcessing()}
-                        />
-                        <ComposerSpeechButton
-                          state={speechInput.state}
-                          shortcutLabel={dictationShortcutLabel}
-                          disabled={dictationDisabled}
-                          onStart={() => void speechInput.start()}
-                        />
-                      </>
+                      <ComposerSpeechRecordingPill
+                        state={speechInput.state}
+                        progress={null}
+                        finishShortcutLabel={dictationShortcutLabel}
+                        cancelShortcutLabel="Esc"
+                        level={speechInput.level}
+                        waveform={speechInput.waveform}
+                        recordingStartedAt={speechInput.recordingStartedAt}
+                        disabled={dictationDisabled}
+                        onStart={() => void speechInput.start()}
+                        onStop={() => void speechInput.stop()}
+                        onCancel={() => speechInput.cancel()}
+                        onSkipPostProcessing={() => speechInput.skipPostProcessing()}
+                      />
                     ) : null}
-                    <VoiceInputSetup
-                      environmentId={speechInput.transcriptionEnvironmentId}
-                      open={speechInput.setup.open}
-                      step={speechInput.setup.step}
-                      status={speechInput.status}
-                      model={speechInput.setup.model}
-                      language={speechInput.setup.language}
-                      downloading={speechInput.setup.downloading}
-                      error={speechInput.setup.error}
-                      onOpenChange={speechInput.setup.setOpen}
-                      onRetryCatalog={speechInput.setup.retryCatalog}
-                      onDownload={() => void speechInput.setup.download()}
-                      onCancelDownload={() => void speechInput.setup.cancelDownload()}
-                      onStartRecording={() => void speechInput.setup.startRecording()}
-                    />
+                    {!narrowFooter ? dictationButton : null}
                   </ComposerFooterPrimaryActions>
                 </div>
-              </div>
+              </ComposerFooter>
             )}
             {inlineRestingControlsShown ? (
               <div className="h-8">
