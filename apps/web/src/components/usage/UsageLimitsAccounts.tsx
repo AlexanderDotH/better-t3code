@@ -41,6 +41,7 @@ export function UsageLimitsAccounts({
               <span className="text-xs text-muted-foreground">{notice}</span>
             ) : (
               <LimitWindows
+                separateWindows
                 stacked={stacked}
                 driver={account.driver}
                 accentColor={account.accentColor}

@@ -38,7 +38,6 @@ import {
   AlertDialogTitle,
 } from "../ui/alert-dialog";
 import { Button } from "../ui/button";
-import { Separator } from "../ui/separator";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { UsagePaceBar, UsagePaceTooltip, UsageWindowDetails } from "./UsagePaceDetails";
 import { formatResetsIn, usageWindowDisplayLabel } from "@t3tools/shared/usageLimitsCopy";
@@ -171,6 +170,7 @@ export function LimitWindows({
   windows,
   now,
   stacked = false,
+  separateWindows = false,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
@@ -178,6 +178,7 @@ export function LimitWindows({
   readonly now: number;
   /** Keep each window stacked even when there is room for a horizontal layout. */
   readonly stacked?: boolean;
+  readonly separateWindows?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
@@ -187,7 +188,8 @@ export function LimitWindows({
     <div className="@container/limit-windows min-w-0">
       <div
         className={cn(
-          "grid grid-cols-1 gap-y-1",
+          "grid grid-cols-1",
+          separateWindows ? "gap-y-1" : "gap-y-2",
           !stacked &&
             "@min-[28rem]/limit-windows:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] @min-[28rem]/limit-windows:gap-x-3 @min-[28rem]/limit-windows:gap-y-0.5",
         )}
@@ -197,7 +199,9 @@ export function LimitWindows({
           const resetsIn = formatResetsIn(window, now, m);
           return (
             <Fragment key={window.id}>
-              {index > 0 ? <Separator aria-hidden className="col-span-full" /> : null}
+              {separateWindows && index > 0 ? (
+                <div aria-hidden className="col-span-full my-1 h-px bg-foreground/45" />
+              ) : null}
               <div
                 className={cn(
                   "flex min-w-0 flex-col",
