@@ -3,11 +3,13 @@ import {
   AGENT_UI_IDLE_AGENT_STATUS,
   AGENT_UI_OPEN_THREAD_ACTION,
   agentUiAgentStatusThreadId,
+  agentUiArchiveQuery,
 } from "@t3tools/shared/agentUiTools";
 import { createArchiveLists } from "@t3tools/shared/agentUiArchiveList";
-import { useGT } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
+import { m } from "~/i18n/messages";
 import { Spinner } from "../ui/spinner";
 import {
   AgentUiArchiveListsContext,
@@ -58,7 +60,10 @@ const UNSAVED_TOOLS: AgentUiTools = {
   record_save: unsavedTool,
   record_delete: unsavedTool,
   agent_start: unsavedTool,
-  archive: unsavedTool,
+  archive: async (args) =>
+    agentUiArchiveQuery(args) === "idle"
+      ? null
+      : { view: "error", message: m(msg("Save and open this app to access its archive.")) },
   archive_do: unsavedTool,
   // An empty thread id is idle without a server, so a refreshing status Query stays quiet in chat.
   agent_status: (args) =>

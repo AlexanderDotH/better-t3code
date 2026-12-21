@@ -2039,6 +2039,12 @@ body {
   overflow: hidden;
 }
 
+/* Keep the chat covered even when the theme's canvas has transparency. */
+[data-agent-ui-overlay]:popover-open::backdrop {
+  background-color: Canvas;
+  background-color: rgb(from var(--background, Canvas) r g b / 1);
+}
+
 #root {
   height: 100%;
   width: 100%;
