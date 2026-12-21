@@ -54,6 +54,7 @@ import {
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
+import { DiffLayoutExample } from "./ChatSettingExamples";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
 import { isElectron } from "../../env";
 import { buildHostedChannelSelectionUrl, type HostedAppChannel } from "../../hostedPairing";
@@ -1744,7 +1745,12 @@ export function DiffsSettingsPanel() {
               </SelectPopup>
             </Select>
           }
-        />
+        >
+          <DiffLayoutExample
+            label={setting("diff-layout").title}
+            split={settings.diffLayout === "split"}
+          />
+        </SettingsRow>
         <SettingsRow
           {...setting("hide-whitespace-changes")}
           description={gt`Set whether the diff panel ignores whitespace-only edits by default.`}

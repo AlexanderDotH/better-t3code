@@ -10,6 +10,7 @@ import {
   MessageSquareIcon,
   MicIcon,
   PencilIcon,
+  SquarePenIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -261,8 +262,8 @@ export function SidebarSettingsPreview(props: {
                   {props.translate(`settings.betterT3.preview.examples.sidebar.${thread}`)}
                 </span>
                 {props.draftIndicators && thread === "recent" ? (
-                  <span
-                    className="ml-auto size-1.5 shrink-0 rounded-full bg-warning"
+                  <SquarePenIcon
+                    className="ml-auto size-3 shrink-0 text-warning-foreground"
                     role="img"
                     aria-label={props.translate("betterT3.chat.draftIndicators.label")}
                   />
