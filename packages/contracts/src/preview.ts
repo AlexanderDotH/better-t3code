@@ -189,6 +189,7 @@ export const PreviewSessionSnapshot = Schema.Struct({
   /** The server runs this tab in headless Chromium, so the desktop streams it like other clients. */
   headless: Schema.optional(Schema.Boolean),
   automationOwner: Schema.optional(Schema.String),
+  document: Schema.optionalKey(Schema.Literal(true)),
   reveal: Schema.optional(Schema.Boolean),
   revealRequest: Schema.optional(Schema.Struct({ id: Schema.String, force: Schema.Boolean })),
   /** The tab whose page opened this one as a popup; clients return to it when the popup closes. */
@@ -205,6 +206,7 @@ export const PreviewOpenInput = Schema.Struct({
   runtime: Schema.optional(PreviewRuntime),
   colorScheme: Schema.optional(PreviewAppearancePreference),
   zoomFactor: Schema.optional(PreviewZoomFactor),
+  document: Schema.optionalKey(Schema.Literal(true)),
   reveal: Schema.optional(Schema.Boolean),
 });
 export type PreviewOpenInput = typeof PreviewOpenInput.Type;
@@ -331,6 +333,7 @@ const PreviewNavigatedEvent = Schema.Struct({
   ...PreviewEventBaseSchema.fields,
   type: Schema.Literal("navigated"),
   snapshot: PreviewSessionSnapshot,
+  documentNavigation: Schema.optionalKey(Schema.Literal(true)),
 });
 
 const PreviewResizedEvent = Schema.Struct({

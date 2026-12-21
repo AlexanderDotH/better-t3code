@@ -42,6 +42,8 @@ export declare class T3ReviewDiffView extends View {
 
   /** `fileId` is empty when no file header is in view. */
   setOnVisibleFileChange(listener?: (fileId: string) => void): void;
+  setOnViewportWidth(listener?: (width: number) => void): void;
+  setOnFileSwipe(listener?: (fileId: string, forward: boolean) => void): void;
   setOnToggleFile(listener?: (fileId: string) => void): void;
   setOnToggleViewedFile(listener?: (fileId: string) => void): void;
   /** `gesture` is "tap" or "longPress". */

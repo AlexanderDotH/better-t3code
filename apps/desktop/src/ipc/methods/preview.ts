@@ -325,11 +325,19 @@ const clearCache = DesktopIpc.makeIpcMethod({
 export function resolvePartitionScope(
   environmentId: string,
   profileId: string | undefined,
+  documentTabId?: string,
 ): {
   readonly scope: string;
   readonly persistent: boolean;
-  readonly namespace?: "profile";
+  readonly namespace?: "profile" | "document";
 } {
+  if (documentTabId !== undefined) {
+    return {
+      scope: documentTabId,
+      persistent: false,
+      namespace: "document",
+    };
+  }
   if (profileId === undefined || profileId === DEFAULT_BROWSER_PROFILE_ID) {
     return { scope: environmentId, persistent: true };
   }
@@ -362,11 +370,16 @@ const getPreviewConfig = DesktopIpc.makeIpcMethod({
     environmentId,
     profileId,
     tunnelLoopback,
+    documentTabId,
   }) {
     const manager = yield* PreviewManager.PreviewManager;
     const tunnel = yield* LoopbackTunnel.LoopbackTunnel;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    const { scope, persistent, namespace } = resolvePartitionScope(environmentId, profileId);
+    const { scope, persistent, namespace } = resolvePartitionScope(
+      environmentId,
+      profileId,
+      documentTabId,
+    );
     // Session creation installs UA and permission handlers before a guest can attach.
     const session = yield* manager.getBrowserSession(scope, persistent, namespace);
     // Routed before the renderer learns the partition, so no guest loads loopback directly.

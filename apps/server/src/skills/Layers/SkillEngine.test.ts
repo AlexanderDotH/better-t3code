@@ -185,6 +185,72 @@ it.layer(NodeServices.layer)("SkillEngineLive", (it) => {
       }),
   );
 
+  it.effect(
+    "copies a whole skill for one account without exposing it through the shared folder",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const codex = provider("codex");
+        const claude = provider("claudeAgent");
+        yield* Effect.gen(function* () {
+          const engine = yield* SkillEngine;
+          const { skill } = yield* engine.create({
+            scope: "global",
+            name: "check",
+            description: "Verify.",
+            body: "Original.",
+          });
+          const input = { name: skill.name, path: skill.path };
+          yield* fs.writeFileString(path.join(path.dirname(skill.path), "helper.md"), "Keep this.");
+          yield* engine.share({ ...input, target: "all" });
+          const copy = { ...input, copyAs: "check-2", override: true, target: [claude.instanceId] };
+          yield* engine.share(copy);
+          yield* Effect.flip(engine.share(copy));
+          assert.isFalse(yield* fs.exists(path.join(home, ".agents/skills/check-2")));
+          const inventory = yield* engine.list({ includeSharing: true });
+          assert.equal(inventory.skills[0]?.sharing?.target, "all");
+          const local = inventory.skills[1]!;
+          assert.deepEqual(local.sharing?.target, [claude.instanceId]);
+          assert.equal(local.sharing?.overrideOf, "check");
+          assert.equal(
+            yield* fs.readFileString(path.join(home, ".claude/skills/check-2/helper.md")),
+            "Keep this.",
+          );
+          yield* engine.update({
+            target: { scope: "global", path: local.path },
+            body: "Independent.",
+          });
+          const expand = (providerInstanceId: string) =>
+            engine.rewritePromptForProvider({ prompt: "/check", providerInstanceId });
+          assert.include(yield* expand(claude.instanceId), "Independent.");
+          assert.include(yield* expand(codex.instanceId), "Original.");
+          const saved = { name: local.name, path: local.path, target: [claude.instanceId] };
+          yield* engine.share({ ...saved, enabled: false });
+          assert.include(yield* expand(claude.instanceId), "Original.");
+          yield* engine.share({ ...saved, target: [codex.instanceId], enabled: true });
+          assert.include(yield* expand(codex.instanceId), "Independent.");
+          assert.include(yield* expand("codex-other"), "Original.");
+          const moved = yield* engine.list({ includeSharing: true });
+          assert.deepEqual(moved.skills[1]?.sharing?.target, [codex.instanceId]);
+          assert.isFalse(yield* fs.exists(path.join(home, ".claude/skills/check-2")));
+          yield* engine.delete({ target: { scope: "global", path: local.path } });
+          assert.isFalse(yield* fs.exists(path.join(home, ".codex/skills/check-2")));
+          assert.include(yield* expand(codex.instanceId), "Original.");
+        }).pipe(
+          Effect.provide(
+            makeSkillEngineLayer([
+              claude,
+              codex,
+              { ...codex, instanceId: ProviderInstanceId.make("codex-other") },
+            ]),
+          ),
+          Effect.provideService(HomeDirectory, home),
+        );
+      }),
+  );
+
   it.effect("restores the original skill if a provider link cannot be created", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

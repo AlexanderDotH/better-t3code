@@ -26,6 +26,7 @@ import { useRouter } from "@tanstack/react-router";
 
 import { getFallbackThreadIdAfterDelete, pinOrderKeyBetween } from "../components/Sidebar.logic";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { activeSplitSurvivor, forgetMissingSplitThread } from "../splitChat";
 import { environmentSession, readEnvironmentScope } from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -441,6 +442,7 @@ export function useThreadActions() {
 
     const currentRouteThreadRef = getCurrentRouteThreadRef();
     const shouldNavigateToDraft =
+      !activeSplitSurvivor(router, threadRef) &&
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
     let navigatedDuringArchive = false;
@@ -458,6 +460,7 @@ export function useThreadActions() {
       action.finish();
       return archiveResult;
     }
+    forgetMissingSplitThread(router, threadRef);
     expireThreadUndos(threadRef, LIST_PLACEMENT_UNDO_KINDS);
     const wokeAt = threadWokeAt(thread, { now: new Date().toISOString() });
     if (wokeAt !== null) {
@@ -512,6 +515,7 @@ export function useThreadActions() {
         input: { threadId: target.threadId },
       });
       if (result._tag === "Success") {
+        forgetMissingSplitThread(router, target);
         for (const ref of [
           target,
           ...threads
@@ -648,6 +652,7 @@ export function useThreadActions() {
     const deletedThreadIds = deletedIds ?? new Set<ThreadId>();
     const currentRouteThreadRef = getCurrentRouteThreadRef();
     const shouldNavigateToFallback =
+      !activeSplitSurvivor(router, threadRef) &&
       currentRouteThreadRef?.threadId === threadRef.threadId &&
       currentRouteThreadRef.environmentId === threadRef.environmentId;
     const fallbackThreadId = getFallbackThreadIdAfterDelete({
@@ -671,6 +676,7 @@ export function useThreadActions() {
     if (deleteResult._tag === "Failure") {
       return deleteResult;
     }
+    forgetMissingSplitThread(router, threadRef);
     expireThreadUndos(threadRef, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);

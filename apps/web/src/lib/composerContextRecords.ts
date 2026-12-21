@@ -25,7 +25,9 @@ import type {
   KnownComposerContextRecord,
   MessageId,
   OrchestrationMessageContext,
+  PickedElementStackFrame,
   PreviewAnnotationContextRecord,
+  PreviewAnnotationDocumentSource,
   PreviewAnnotationPayload,
   ResponseContextRecord,
   ReviewCommentContextRecord,
@@ -39,6 +41,7 @@ import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
+  redactPreviewDocumentAssetTokens,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -483,6 +486,61 @@ function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): s
   return parts.join(", ");
 }
 
+export function withPreviewAnnotationDocumentSource(
+  annotation: PreviewAnnotationPayload,
+  documentSource: PreviewAnnotationDocumentSource,
+  assetUrl: string,
+): PreviewAnnotationPayload {
+  // The page can repeat its asset credential outside a URL, including in its title or style values.
+  const assetToken = URL.parse(assetUrl)?.pathname.match(
+    /\/api\/assets\/([\w-]+\.[\w-]{43})\//,
+  )?.[1];
+  const redact = (text: string) => {
+    const redacted = redactPreviewDocumentAssetTokens(text);
+    return assetToken === undefined ? redacted : redacted.replaceAll(assetToken, "[redacted]");
+  };
+  const nullable = (text: string | null) => (text === null ? null : redact(text));
+  const redactFrame = (frame: PickedElementStackFrame): PickedElementStackFrame => ({
+    ...frame,
+    functionName: nullable(frame.functionName),
+    fileName: nullable(frame.fileName),
+  });
+  return {
+    ...annotation,
+    documentSource,
+    pageUrl: "",
+    pageTitle:
+      nullable(annotation.pageTitle)?.trim() ||
+      (documentSource._tag === "workspace-file" ? documentSource.path : documentSource.fileName),
+    comment: redact(annotation.comment),
+    elements: annotation.elements.map((target) => {
+      const { element } = target;
+      return {
+        ...target,
+        element: {
+          ...element,
+          pageUrl: "",
+          pageTitle: nullable(element.pageTitle),
+          tagName: redact(element.tagName),
+          selector: nullable(element.selector),
+          htmlPreview: redact(element.htmlPreview),
+          componentName: nullable(element.componentName),
+          source: element.source === null ? null : redactFrame(element.source),
+          stack: element.stack.map(redactFrame),
+          styles: redact(element.styles),
+        },
+      };
+    }),
+    styleChanges: annotation.styleChanges.map((change) => ({
+      ...change,
+      selector: nullable(change.selector),
+      property: redact(change.property),
+      previousValue: redact(change.previousValue),
+      value: redact(change.value),
+    })),
+  };
+}
+
 export function previewAnnotationContextRecord(
   annotation: PreviewAnnotationPayload,
   options?: { screenshotContextId?: string | undefined },
@@ -506,6 +564,9 @@ export function previewAnnotationContextRecord(
     annotationId: annotation.id,
     pageUrl: clampPageUrl(annotation.pageUrl),
     pageTitle: clampPageTitle(annotation.pageTitle),
+    ...(annotation.documentSource !== undefined
+      ? { documentSource: annotation.documentSource }
+      : {}),
     comment: clampContextText(
       annotation.comment.trim(),
       COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
@@ -761,6 +822,7 @@ export function previewAnnotationFromRecord(
       producerIdFromComposerContextId("preview-annotation", record.contextId),
     pageUrl: record.pageUrl,
     pageTitle: record.pageTitle,
+    ...(record.documentSource !== undefined ? { documentSource: record.documentSource } : {}),
     comment: record.comment,
     elements: (record.elements ?? []).map((element, index) => ({
       id: record.elementIds?.[index] ?? `${record.contextId}-element-${index + 1}`,

@@ -146,6 +146,7 @@ const CAPTURE_PAGE_RETRY_ATTEMPTS = 3;
 const CAPTURE_PAGE_RETRY_DELAY_MS = 120;
 const CAPTURE_PAGE_ATTEMPT_TIMEOUT_MS = 1_000;
 const BUSY_PAGE_PROBE_MS = 1_000;
+const DOCUMENT_SCROLL_WORLD_ID = 1724;
 const PICTURE_IN_PICTURE_INITIAL_WIDTH = 480;
 const PICTURE_IN_PICTURE_INITIAL_HEIGHT = 320;
 const PICTURE_IN_PICTURE_MIN_WIDTH = 240;
@@ -1781,6 +1782,7 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.on(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys = passkeys.attachGuest(wc);
         wc.setWindowOpenHandler((details) => {
+          if (browserSession.isDocumentSession(wc.session)) return { action: "deny" };
           const action = previewWindowOpenAction(details);
           if (action === "popup") {
             return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
@@ -1987,12 +1989,16 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     if (!claimed) return;
     return yield* withTabLifecycleLock(tabId, closeTabUnlocked(tabId)).pipe(
       Effect.ensuring(
-        Ref.update(closingTabIdsRef, (closingTabIds) => {
-          if (!closingTabIds.has(tabId)) return closingTabIds;
-          const next = new Set(closingTabIds);
-          next.delete(tabId);
-          return next;
-        }),
+        browserSession.releaseDocument(tabId).pipe(
+          Effect.ensuring(
+            Ref.update(closingTabIdsRef, (closingTabIds) => {
+              if (!closingTabIds.has(tabId)) return closingTabIds;
+              const next = new Set(closingTabIds);
+              next.delete(tabId);
+              return next;
+            }),
+          ),
+        ),
       ),
     );
   });
@@ -2207,6 +2213,24 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
     wc: Electron.WebContents,
   ) {
     const webContentsId = wc.id;
+    if (browserSession.isDocumentSession(wc.session)) {
+      // Only a host-driven revision can replace the source associated with the file tab.
+      wc.on("will-navigate", (event, url) => {
+        const current = URL.parse(wc.getURL());
+        const next = URL.parse(url);
+        if (
+          current === null ||
+          next === null ||
+          current.origin !== next.origin ||
+          current.pathname !== next.pathname
+        ) {
+          event.preventDefault();
+        }
+      });
+      wc.on("will-redirect", (event) => {
+        if (event.isMainFrame) event.preventDefault();
+      });
+    }
     // A guest can start playing before registration associates it with a visible tab.
     yield* attempt({ operation: "prepareWebview.muteAudio", webContentsId }, () =>
       wc.setAudioMuted(true),
@@ -2312,6 +2336,39 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
       return;
     }
     yield* leaveBusyPage(wc);
+    if (browserSession.isDocumentSession(wc.session)) {
+      yield* cancelPickElement(tabId);
+      const position = yield* attemptPromise(
+        { operation: "navigate.readDocumentScroll", tabId, webContentsId: wc.id },
+        (): Promise<unknown> =>
+          wc.executeJavaScriptInIsolatedWorld(DOCUMENT_SCROLL_WORLD_ID, [
+            { code: "[window.scrollX, window.scrollY]" },
+          ]),
+      ).pipe(Effect.timeoutOption(BUSY_PAGE_PROBE_MS), Effect.orElseSucceed(Option.none));
+      yield* attemptPromise(
+        { operation: "navigate.loadDocument", tabId, webContentsId: wc.id },
+        () => wc.loadURL(url),
+      );
+      if (Option.isNone(position) || wc.isDestroyed() || wc.getURL() !== url) return;
+      const coordinates = position.value;
+      if (
+        !Array.isArray(coordinates) ||
+        typeof coordinates[0] !== "number" ||
+        !Number.isFinite(coordinates[0]) ||
+        typeof coordinates[1] !== "number" ||
+        !Number.isFinite(coordinates[1])
+      )
+        return;
+      const [left, top] = coordinates;
+      yield* attemptPromise(
+        { operation: "navigate.restoreDocumentScroll", tabId, webContentsId: wc.id },
+        (): Promise<unknown> =>
+          wc.executeJavaScriptInIsolatedWorld(DOCUMENT_SCROLL_WORLD_ID, [
+            { code: `window.scrollTo({ left: ${left}, top: ${top}, behavior: "instant" })` },
+          ]),
+      ).pipe(Effect.timeoutOption(BUSY_PAGE_PROBE_MS), Effect.ignore);
+      return;
+    }
     if (wc.getURL() === url) {
       yield* attempt({ operation: "navigate.reload", tabId, webContentsId: wc.id }, () =>
         wc.reload(),

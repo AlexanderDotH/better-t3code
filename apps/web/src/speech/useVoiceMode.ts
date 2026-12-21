@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   resolveBetterT3FeatureFlag,
   type EnvironmentId,
-  type MessageId,
   type ResolvedKeybindingsConfig,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
@@ -53,8 +52,8 @@ type VoiceModeInput = {
   readonly modelPickerOpen: boolean;
   readonly isRunning: () => boolean;
   readonly interrupt: () => void;
-  readonly send: (text: string, messageId: MessageId) => Promise<boolean>;
-  readonly restoreDraft: (text: string) => void;
+  readonly send: VoiceModeTarget["send"];
+  readonly restoreDraft: VoiceModeTarget["restoreDraft"];
 };
 
 const inDialog = (target: EventTarget | null) =>
@@ -111,8 +110,16 @@ export function useVoiceMode(input: VoiceModeInput) {
         startsThread,
         isRunning: () => latestRef.current.input.isRunning(),
         interrupt: () => latestRef.current.input.interrupt(),
-        send: (text, messageId) => latestRef.current.input.send(text, messageId),
-        restoreDraft: (text) => latestRef.current.input.restoreDraft(text),
+        send: (sentence, messageId) => {
+          const latest = latestRef.current;
+          if (
+            typeof sentence !== "string" &&
+            (key !== latest.routeKey || latest.input.ownerKey !== ownerKey || !hasAudioConsent())
+          )
+            return Promise.resolve(false);
+          return latest.input.send(sentence, messageId);
+        },
+        restoreDraft: current.input.restoreDraft,
       };
     },
   );

@@ -22,7 +22,10 @@ import {
 import { T, useGT, Var } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import {
+  createContext,
   memo,
+  type ReactNode,
+  use,
   useEffect,
   useRef,
   useState,
@@ -56,6 +59,11 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+export const ChatHeaderTabContext = createContext<{
+  grip: ReactNode;
+  close: ReactNode;
+} | null>(null);
 
 interface ChatHeaderProps {
   activeTurnInProgress?: boolean;
@@ -109,6 +117,7 @@ export const ChatHeader = memo(function ChatHeader({
   workingTokenUsage,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const tab = use(ChatHeaderTabContext);
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const activeProjectName = activeProject
@@ -302,6 +311,7 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      {tab?.grip}
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
@@ -451,6 +461,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {tab?.close}
       {showWorkingStatus ? (
         <HeaderWorkingStatus startedAt={workingStartedAt} tokenUsage={workingTokenUsage} />
       ) : null}

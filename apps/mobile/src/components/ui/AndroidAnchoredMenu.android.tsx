@@ -10,6 +10,7 @@ import type {
 } from "react-native";
 import { Pressable, ScrollView, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHardwareBack } from "../../lib/backHandler";
 import {
@@ -20,6 +21,7 @@ import { WindowHingeContext } from "../../native/window-hinge-context";
 import { OverlayPortal } from "./OverlayPortal";
 import { useAndroidControlSizing } from "./useAndroidControlSizing";
 import { MenuPopup } from "./MenuPopup";
+import { MENU_CORNER_RADIUS } from "./menu-shape";
 
 const SCREEN_MARGIN = 12;
 const ANCHOR_GAP = 6;
@@ -158,6 +160,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
   const [path, setPath] = useState<readonly MenuAction[]>([]);
   const [overlay, setOverlay] = useState<OverlayFrame | null>(null);
   const windowHinge = use(WindowHingeContext);
+  const insets = useSafeAreaInsets();
   // State, not a ref: `open` reaches render-prop children, and the compiler
   // bails out of the whole component when a ref might be read during render.
   const [anchorNode, setAnchorNode] = useState<ViewInstance | null>(null);
@@ -220,7 +223,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
           anchorWidth: local.width,
           overlayWidth: overlay.width,
           desiredWidth: desiredMenuWidth,
-          margin: SCREEN_MARGIN,
+          margin: Math.max(SCREEN_MARGIN, insets.left - overlay.x, insets.right),
           hinge: windowHinge && { x: windowHinge.x - overlay.x, width: windowHinge.width },
         });
   const verticalPlacement =
@@ -233,7 +236,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
           // This in-window menu preserves keyboard focus; subtract the IME area so its items remain tappable.
           keyboardInset: keyboardVisible ? keyboardHeight : 0,
           gap: ANCHOR_GAP,
-          margin: SCREEN_MARGIN,
+          margin: Math.max(SCREEN_MARGIN, insets.top - overlay.y),
           minHeight: 2 * menuItemHeight + 14 * scale,
         });
 
@@ -298,7 +301,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
           accessibilityRole="button"
           accessibilityLabel={triggerLabel}
           accessibilityHint={triggerHint}
-          accessibilityState={triggerState}
+          accessibilityState={{ ...triggerState, expanded: anchor !== null }}
           hitSlop={triggerHitSlop}
           className={props.className}
           collapsable={false}
@@ -332,7 +335,7 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
                 style={{
                   left,
                   width: menuWidth,
-                  borderRadius: 4 * scale,
+                  borderRadius: MENU_CORNER_RADIUS,
                   ...verticalPlacement,
                 }}
               >

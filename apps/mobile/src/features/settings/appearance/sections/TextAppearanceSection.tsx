@@ -1,3 +1,6 @@
+import { DEFAULT_BASE_FONT_SIZE } from "../../../../lib/appearancePreferences";
+import { DEFAULT_MOBILE_FONT_ID, DEFAULT_MOBILE_MONO_FONT_ID } from "../../../../lib/fontFamilies";
+import { SettingReset } from "../../components/SettingReset";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { Platform } from "react-native";
 
@@ -117,6 +120,13 @@ export function TextAppearanceSection() {
         value={appearance.baseFontSize}
         valueLabel={gt`${{ size: appearance.baseFontSize }} pt`}
       />
+      {appearance.baseFontSize !== DEFAULT_BASE_FONT_SIZE ? (
+        <SettingReset
+          label={gt`Text size`}
+          disabled={!isReady}
+          onReset={() => setBaseFontSize(DEFAULT_BASE_FONT_SIZE)}
+        />
+      ) : null}
       <FontMenuRow
         disabled={!isReady}
         icon="textformat"
@@ -125,6 +135,13 @@ export function TextAppearanceSection() {
         selected={fontId}
         onSelect={setFontId}
       />
+      {fontId !== DEFAULT_MOBILE_FONT_ID ? (
+        <SettingReset
+          label={gt`Font`}
+          disabled={!isReady}
+          onReset={() => setFontId(DEFAULT_MOBILE_FONT_ID)}
+        />
+      ) : null}
       <FontMenuRow
         disabled={!isReady}
         icon="chevron.left.forwardslash.chevron.right"
@@ -135,6 +152,13 @@ export function TextAppearanceSection() {
         selected={monoFontId}
         onSelect={setMonoFontId}
       />
+      {monoFontId !== DEFAULT_MOBILE_MONO_FONT_ID ? (
+        <SettingReset
+          label={gt`Monospace font`}
+          disabled={!isReady}
+          onReset={() => setMonoFontId(DEFAULT_MOBILE_MONO_FONT_ID)}
+        />
+      ) : null}
       <SettingsSwitchRow
         disabled={!isReady}
         icon="plusminus"
@@ -142,6 +166,13 @@ export function TextAppearanceSection() {
         value={mathRenderingEnabled}
         onValueChange={setMathRenderingEnabled}
       />
+      {mathRenderingEnabled ? (
+        <SettingReset
+          label={gt`Render math`}
+          disabled={!isReady}
+          onReset={() => setMathRenderingEnabled(false)}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

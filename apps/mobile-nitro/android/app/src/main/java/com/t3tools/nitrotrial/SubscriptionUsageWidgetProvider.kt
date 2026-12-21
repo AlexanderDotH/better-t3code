@@ -16,6 +16,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(
@@ -99,7 +100,8 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
           lines.add(
             WidgetLine.Window(
               label = "$name ${w.optString("label", "")}".trim(),
-              remaining = w.optInt("remaining", 0).coerceIn(0, 100),
+              remainingLabel = w.optString("remainingLabel").takeIf { it.isNotBlank() },
+              remaining = w.optDouble("remaining", 0.0).coerceIn(0.0, 100.0),
               tintColor = parseColorOr(
                 provider.optJSONObject("colors")?.optString(appearance),
                 if (name == "Claude") "#D97757" else if (isDark) "#E6E6E6" else "#3C3C43",
@@ -128,10 +130,10 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
         is WidgetLine.Window -> {
           rowView.setTextViewText(R.id.row_label, line.label)
           rowView.setTextColor(R.id.row_label, secondaryColor)
-          rowView.setTextViewText(R.id.row_value, "${line.remaining}%")
+          rowView.setTextViewText(R.id.row_value, "${line.remainingLabel ?: line.remaining}%")
           rowView.setTextColor(R.id.row_value, if (line.remaining <= 10) dangerColor else foregroundColor)
           rowView.setViewVisibility(R.id.row_progress, View.VISIBLE)
-          rowView.setProgressBar(R.id.row_progress, 100, line.remaining, false)
+          rowView.setProgressBar(R.id.row_progress, 1000, (line.remaining * 10).roundToInt(), false)
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             rowView.setColorStateList(
               R.id.row_progress,
@@ -185,7 +187,7 @@ class SubscriptionUsageWidgetProvider : AppWidgetProvider() {
 
   private sealed class WidgetLine {
     data class Note(val provider: String, val message: String) : WidgetLine()
-    data class Window(val label: String, val remaining: Int, val tintColor: Int) : WidgetLine()
+    data class Window(val label: String, val remaining: Double, val remainingLabel: String?, val tintColor: Int) : WidgetLine()
   }
 
   private fun defaultProviders(): JSONArray = JSONArray().apply {

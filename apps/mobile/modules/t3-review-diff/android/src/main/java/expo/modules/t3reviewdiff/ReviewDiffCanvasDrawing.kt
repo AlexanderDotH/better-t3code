@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
+import android.text.TextUtils
 import com.facebook.react.common.assets.ReactFontManager
 import kotlin.math.ceil
 import kotlin.math.max
@@ -32,6 +33,8 @@ internal class ReviewDiffCanvasDrawing(context: Context) {
     isSubpixelText = false
     clearShadowLayer()
   }
+
+  val chrome = ReviewDiffChromeDrawing(this, density)
 
   private val assets = context.assets
   private var typefaces = ReviewDiffTypefaces(assets, "monospace", "sans-serif", "sans-serif")
@@ -633,5 +636,94 @@ private class ReviewDiffTypefaces(
     "medium", "semibold", "semi-bold" -> medium
     "bold", "heavy", "black" -> bold
     else -> regular
+  }
+}
+
+internal class ReviewDiffChromeDrawing(
+  private val drawing: ReviewDiffCanvasDrawing,
+  private val density: Float
+) {
+  private val headerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+  fun drawNavigableFileHeaderPath(
+    canvas: Canvas,
+    row: DiffRow,
+    rect: RectF,
+    style: DiffStyle
+  ) {
+    val top = rect.top.toInt()
+    val bottom = rect.bottom.toInt()
+    val path = row.filePath
+    val folder = path.substringBeforeLast('/', "")
+    val previous = row.previousPath?.takeIf { it.isNotEmpty() && it != path }
+    val detail = if (previous != null) "$previous → $folder" else folder
+    val mid = (top + bottom) / 2
+    headerPaint.set(drawing.uiPaint)
+    val name = TextUtils.ellipsize(
+      path.substringAfterLast('/'),
+      headerPaint,
+      rect.width(),
+      TextUtils.TruncateAt.MIDDLE
+    )
+    canvas.drawText(
+      name.toString(),
+      rect.left,
+      centeredBaseline(top, if (detail.isEmpty()) bottom else mid, headerPaint),
+      headerPaint
+    )
+    if (detail.isNotEmpty()) {
+      drawing.configureUiPaint(
+        headerPaint,
+        drawing.theme.mutedText,
+        style.fileHeaderSubtextFontSizePx,
+        style.fileHeaderSubtextFontWeight
+      )
+      val label = TextUtils.ellipsize(
+        detail,
+        headerPaint,
+        rect.width(),
+        TextUtils.TruncateAt.START
+      )
+      canvas.drawText(
+        label.toString(),
+        rect.left,
+        centeredBaseline(mid, bottom, headerPaint),
+        headerPaint
+      )
+    }
+  }
+
+  fun drawHorizontalScrollIndicator(
+    canvas: Canvas,
+    width: Int,
+    height: Int,
+    offset: Int,
+    maxOffset: Int
+  ) {
+    if (maxOffset <= 0 || width <= 0) return
+    val trackWidth = width.toFloat()
+    val thumbWidth = max(24f * density, trackWidth * trackWidth / (trackWidth + maxOffset))
+    val thumbTravel = trackWidth - thumbWidth
+    val left = thumbTravel * offset / maxOffset
+    drawing.backgroundPaint.color = withAlpha(drawing.theme.mutedText, 110)
+    canvas.drawRect(
+      left,
+      height - 2f * density,
+      left + thumbWidth,
+      height.toFloat(),
+      drawing.backgroundPaint
+    )
+  }
+
+  fun drawBottomBorder(canvas: Canvas, bottom: Int, width: Int) {
+    drawing.borderPaint.color = drawing.theme.border
+    drawing.borderPaint.strokeWidth = density
+    canvas.drawLine(
+      0f,
+      bottom - density / 2f,
+      width.toFloat(),
+      bottom - density / 2f,
+      drawing.borderPaint
+    )
   }
 }

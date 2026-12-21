@@ -1,3 +1,8 @@
+import { useSplitChat } from "../splitChat";
+import {
+  areThreadsHidden,
+  areProjectsHidden,
+} from "@t3tools/client-runtime/state/project-grouping";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -64,6 +69,8 @@ import {
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
+  Columns2Icon,
+  UngroupIcon,
   ArrowLeftIcon,
   AudioLinesIcon,
   BugIcon,
@@ -598,6 +605,9 @@ function OpenCommandPaletteDialog(props: {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const paletteRouteTarget = useThreadRouteTarget();
+  const split = useSplitChat();
+  const hiddenSplitThreads = useClientSettings((s) => s.sidebarHiddenThreads);
+  const hiddenSplitProjects = useClientSettings((s) => s.sidebarHiddenProjects);
   const extensionThread =
     paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null;
   const extensionCommands = useExtensionCommands(extensionThread);
@@ -1855,6 +1865,74 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  if (
+    paletteRouteTarget?.kind === "server" &&
+    activeThread &&
+    threads.some(
+      (thread) =>
+        thread.environmentId === activeThread.environmentId && thread.id === activeThread.id,
+    ) &&
+    !areThreadsHidden(hiddenSplitThreads, [paletteRouteTarget.threadRef]) &&
+    !areProjectsHidden(hiddenSplitProjects, [
+      scopeProjectRef(activeThread.environmentId, activeThread.projectId),
+    ])
+  ) {
+    for (const side of ["left", "right"] as const) {
+      const title = side === "left" ? gt`Open on left` : gt`Open on right`;
+      actionItems.push({
+        kind: "action",
+        value: "action:split-chat-" + side,
+        title,
+        searchTerms: ["split", "tabs", "tabgruppe", "nebeneinander", "teilen", side],
+        icon: <Columns2Icon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          const candidates = new Set(
+            threads
+              .filter(
+                (thread) =>
+                  !areProjectsHidden(hiddenSplitProjects, [
+                    scopeProjectRef(thread.environmentId, thread.projectId),
+                  ]),
+              )
+              .map((thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))),
+          );
+          const items = allThreadItems.flatMap((item) => {
+            const ref = item.threadRef;
+            if (
+              !ref ||
+              item.value === activeThreadValue ||
+              !candidates.has(scopedThreadKey(ref)) ||
+              areThreadsHidden(hiddenSplitThreads, [ref])
+            )
+              return [];
+            return [
+              {
+                ...item,
+                value: "split-" + side + ":" + item.value,
+                run: async () => split.pair(ref, side),
+              },
+            ];
+          });
+          pushPaletteView({
+            addonIcon: <Columns2Icon className={ADDON_ICON_CLASS} />,
+            groups: [{ value: "split-" + side, label: title, items }],
+          });
+        },
+      });
+    }
+    const group = split.group;
+    if (group) {
+      actionItems.push({
+        kind: "action",
+        value: "action:dissolve-split",
+        title: gt`Dissolve group`,
+        searchTerms: ["split", "tabs", "tabgruppe", "trennen"],
+        icon: <UngroupIcon className={ITEM_ICON_CLASS} />,
+        run: async () => split.dissolve(group),
+      });
+    }
+  }
   actionItems.push(...currentThreadActionItems);
 
   actionItems.push({

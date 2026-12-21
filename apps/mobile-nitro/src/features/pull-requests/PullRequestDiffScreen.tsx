@@ -27,6 +27,7 @@ import { useTheme } from "../../ui/theme.ts";
 import { alert, chooseOption } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { ChangedFilesInspectorPane } from "../review/ChangedFilesInspectorPane.tsx";
+import { useReviewFileLayout } from "../review/useReviewFileLayout.ts";
 import { getCachedNativeReviewDiffData } from "../review/nativeReviewDiffAdapter.ts";
 import { type ReviewDiffHandle, ReviewDiffView } from "../review/ReviewDiffView.tsx";
 import {
@@ -71,7 +72,7 @@ export function PullRequestDiffScreen() {
   if (diffHead.scopeKey !== scopeKey || (diffHead.sha === null && detail?.headSha))
     setDiffHead({ scopeKey, sha: detail?.headSha ?? null });
   const staleDiff = Boolean(diffHead.sha && detail?.headSha && diffHead.sha !== detail.headSha);
-  const parsed = withoutTestFiles(diff.parsed, hideTests);
+  const parsed = useMemo(() => withoutTestFiles(diff.parsed, hideTests), [diff.parsed, hideTests]);
   const baseData = useMemo(() => getCachedNativeReviewDiffData({ parsedDiff: parsed }), [parsed]);
   const reviewThreads = activity?.reviewThreads;
   const data = useMemo(
@@ -148,15 +149,35 @@ export function PullRequestDiffScreen() {
   const needsTargetPage =
     targetPath !== null && target === undefined && !(hideTests && isTestChangedFile(targetPath));
   const { loadMore } = diff;
-  // The opened file may sit on a later page. With no file shown (every loaded file is a hidden
-  // test), the empty state has no scroll to load more from.
-  const needsNextPage = needsTargetPage || data.files.length === 0;
+  const isViewed = viewed.isViewed;
+  const viewedIds = useMemo(
+    () => data.files.filter((file) => isViewed(file.path)).map((file) => file.id),
+    [data.files, isViewed],
+  );
+  const viewedSet = useMemo(() => new Set(viewedIds), [viewedIds]);
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+  const scrollToChangedFile = (fileId: string) => {
+    setSelectedFileId(fileId);
+    setFolds((current) => new Map(current).set(fileId, false));
+    handle.current?.scrollToFile(fileId);
+  };
+  const layout = useReviewFileLayout({
+    data,
+    scope: scopeKey,
+    viewed: viewedSet,
+    supportsViewed: viewed.supported,
+    selectedFileId,
+    onJump: scrollToChangedFile,
+  });
+  const visibleFiles = layout.data.files;
+  // A filtered-out page has no end-of-scroll callback to request the next one.
+  const needsNextPage = needsTargetPage || data.files.length === 0 || layout.hiddenAll;
   useEffect(() => {
     if (needsNextPage) loadMore();
   }, [loadMore, needsNextPage]);
-  const viewedIds = data.files.filter((file) => viewed.isViewed(file.path)).map((file) => file.id);
+
   const collapsedIds = data.files
-    .filter((file) => folds.get(file.id) ?? (file.id !== target?.id && viewedIds.includes(file.id)))
+    .filter((file) => folds.get(file.id) ?? (file.id !== target?.id && viewedSet.has(file.id)))
     .map((file) => file.id);
   const focusedRowIds = useMemo(
     () => guideFocusedRows(data.rows, target?.id, params.focus).map((row) => row.id),
@@ -164,50 +185,50 @@ export function PullRequestDiffScreen() {
   );
 
   const loadMoreNearEnd = (fileId: string | null) => {
-    const index = data.files.findIndex((file) => file.id === fileId);
-    if (index >= data.files.length - 3) diff.loadMore();
+    const file = layout.onVisibleFile(fileId);
+    setSelectedFileId(file);
+    const index = visibleFiles.findIndex((entry) => entry.id === file);
+    if (index >= visibleFiles.length - 3) diff.loadMore();
   };
   const canUseInspector = useCanUseSplitInspector();
   const split = useOptionalSplitView();
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
-  const viewedSet = useMemo(() => new Set(viewedIds), [viewedIds]);
-  const scrollToChangedFile = (fileId: string) => {
-    setSelectedFileId(fileId);
-    setFolds((current) => new Map(current).set(fileId, false));
-    handle.current?.scrollToFile(fileId);
-  };
   const jumpToFile = () => {
-    if (canUseInspector && split !== null && data.files.length > 0) {
+    if (canUseInspector && split !== null && layout.groups.length > 0) {
       if (split.isInspectorVisible) split.hideInspector();
       else split.showInspector();
       return;
     }
+    if (!visibleFiles.length) {
+      layout.onFilter("unfold-folders");
+      return;
+    }
     void chooseOption(
       mNow(msg("Jump to file")),
-      data.files.map((file) => ({
+      visibleFiles.map((file) => ({
         title: `${file.path}  +${file.additions} −${file.deletions}`,
-        selected: viewedIds.includes(file.id),
+        selected: viewedSet.has(file.id),
       })),
     ).then((index) => {
-      const file = data.files[index];
+      const file = visibleFiles[index];
       if (file === undefined) return;
       scrollToChangedFile(file.id);
     });
   };
   const inspectorConfig: SplitInspectorConfig | null =
-    !canUseInspector || data.files.length === 0
+    !canUseInspector || layout.groups.length === 0
       ? null
       : {
           active: "changes",
           revealKey: scopeKey,
-          revision: `${scopeKey}:${hideTests}:${data.files.length}:${viewedIds.length}:${selectedFileId ?? target?.id ?? ""}`,
+          revision: `${scopeKey}:${hideTests}:${layout.ids.join("\0")}:${viewedIds.length}:${selectedFileId ?? target?.id ?? ""}`,
           panes: [
             {
               key: "changes",
               title: m(msg("Changed files")),
               render: () => (
                 <ChangedFilesInspectorPane
-                  files={data.files}
+                  groups={layout.groups}
+                  onToggleFolder={layout.toggleFolder}
                   viewedIds={viewedSet}
                   selectedFileId={selectedFileId ?? target?.id ?? null}
                   onSelectFile={scrollToChangedFile}
@@ -254,6 +275,7 @@ export function PullRequestDiffScreen() {
         }}
         filters={{
           items: [
+            ...layout.filters,
             {
               id: "hide-tests",
               title: m(msg("Hide test files")),
@@ -268,27 +290,37 @@ export function PullRequestDiffScreen() {
             },
           ],
           onSelect: (id) => {
+            if (layout.onFilter(id)) return;
             if (id === "hide-tests") setHideTests((hide) => !hide);
             else setWordWrap((wrap) => !wrap);
           },
         }}
       />
-      {empty ? (
+      {layout.hiddenAll ? (
+        <ListMessage
+          icon="checkmark.circle"
+          title={m(msg("All files viewed"))}
+          detail={m(msg("Turn off the filter to see viewed files."))}
+        />
+      ) : empty ? (
         <ListMessage {...empty} />
       ) : (
         <ReviewDiffView
-          data={data}
+          data={layout.data}
+          onViewportWidth={layout.onViewportWidth}
+          onFileSwipe={layout.onFileSwipe}
           contentResetKey={`pr:${params.repository}:${params.number}:${hideTests}`}
-          collapsedFileIds={collapsedIds}
+          collapsedFileIds={layout.collapsedIds(collapsedIds)}
           selectedRowIds={focusedRowIds}
           viewedFileIds={viewedIds}
-          initialFileId={target?.id ?? ""}
+          initialFileId={target && layout.ids.includes(target.id) ? target.id : ""}
           wordWrap={wordWrap}
           handle={handle}
           onVisibleFileChange={loadMoreNearEnd}
-          onToggleFile={(fileId) =>
-            setFolds((current) => new Map(current).set(fileId, !collapsedIds.includes(fileId)))
-          }
+          onToggleFile={(fileId) => {
+            if (!layout.toggleFolder(fileId))
+              setFolds((current) => new Map(current).set(fileId, !collapsedIds.includes(fileId)));
+          }}
           {...(viewed.supported
             ? {
                 onToggleViewedFile: (fileId: string) => {

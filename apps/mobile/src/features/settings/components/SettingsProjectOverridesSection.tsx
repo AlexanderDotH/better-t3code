@@ -1,12 +1,14 @@
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
-import { Button } from "../../../components/ui/Button";
+import { SettingReset } from "./SettingReset";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { SettingsSection } from "./SettingsSection";
 
 export function SettingsProjectOverridesSection(props: {
   readonly projectLabel: string;
+  readonly page: string;
+  readonly scope: { readonly id: string; readonly environment: string };
   readonly hasOverrides: boolean;
   readonly pending: boolean;
   readonly disabled?: boolean;
@@ -20,12 +22,11 @@ export function SettingsProjectOverridesSection(props: {
           {props.projectLabel}
         </Text>
         {!props.pending && props.hasOverrides ? (
-          <Button
-            label={gt`Use defaults`}
-            accessibilityHint={gt`Use environment defaults for this project`}
-            tone="text"
-            disabled={props.disabled}
-            onPress={props.onClear}
+          <SettingReset
+            label={`${props.page} · ${props.projectLabel}`}
+            scope={props.scope}
+            disabled={props.disabled === true}
+            onReset={props.onClear}
           />
         ) : null}
       </View>

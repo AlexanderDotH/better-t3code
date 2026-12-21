@@ -78,6 +78,7 @@ export type RightPanelSurface =
       revealRequestId: number;
       tabMode?: "preview";
       attachment?: ChatFileAttachment;
+      originThreadId?: ThreadId;
       /** Deepest workspace path retained for navigating back down after moving up. */
       folderTrail?: string;
     }
@@ -796,7 +797,7 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                     surface.revealRequestId >= 0
                       ? surface.revealRequestId
                       : 0;
-                  const { tabMode, ...rest } = surface;
+                  const { tabMode, originThreadId, ...rest } = surface;
                   if (
                     typeof rest.relativePath !== "string" ||
                     (rest.id !== `file:${rest.relativePath}` &&
@@ -812,6 +813,9 @@ export function migratePersistedRightPanelState(persistedState: unknown): {
                       ...rest,
                       revealLine,
                       revealRequestId,
+                      ...(typeof originThreadId === "string" && originThreadId.length > 0
+                        ? { originThreadId: ThreadId.make(originThreadId) }
+                        : {}),
                       ...(tabMode === "preview" &&
                       rest.attachment === undefined &&
                       typeof rest.id === "string" &&
@@ -1269,12 +1273,17 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 surface.id === surfaceId && surface.kind === "file",
             );
             const preview = tabMode === "preview" && (!existing || isPreviewFileSurface(existing));
-            const surface = fileSurface(
-              relativePath,
-              normalizeRevealLine(line),
-              ++lastFileRevealRequestId,
-              preview ? "preview" : "kept",
-            );
+            const originThreadId =
+              rightPanelHostRef(ref).threadId === ref.threadId ? undefined : ref.threadId;
+            const surface = {
+              ...fileSurface(
+                relativePath,
+                normalizeRevealLine(line),
+                ++lastFileRevealRequestId,
+                preview ? "preview" : "kept",
+              ),
+              ...(originThreadId === undefined ? {} : { originThreadId }),
+            };
             const previewIndex = preview
               ? withoutStandaloneExplorer.findIndex(isPreviewFileSurface)
               : -1;
@@ -1317,11 +1326,15 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             const index = current.surfaces.findIndex((surface) => surface.id === surfaceId);
             if (index < 0) return current;
             const trail = folderTrail === relativePath ? {} : { folderTrail };
+            const source = current.surfaces[index]!;
+            const origin =
+              source.kind === "file" && source.originThreadId !== undefined
+                ? { originThreadId: source.originThreadId }
+                : {};
             const target: RightPanelSurface =
               relativePath === ""
                 ? { ...singletonSurface("files"), ...trail }
-                : { ...fileSurface(relativePath, null, 1), ...trail };
-            const source = current.surfaces[index]!;
+                : { ...fileSurface(relativePath, null, 1), ...trail, ...origin };
             const existing = current.surfaces.some(
               (surface, i) => i !== index && surface.id === target.id,
             );
@@ -1345,7 +1358,12 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             );
             return upsertSurface(
               { ...current, surfaces: withoutStandaloneExplorer },
-              attachmentSurface(attachment),
+              {
+                ...attachmentSurface(attachment),
+                ...(rightPanelHostRef(ref).threadId === ref.threadId
+                  ? {}
+                  : { originThreadId: ref.threadId }),
+              },
             );
           }),
         ),

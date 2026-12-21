@@ -1,7 +1,13 @@
-import { MAX_USAGE_PACE_SAMPLES } from "@t3tools/contracts";
+import {
+  MAX_USAGE_PACE_SAMPLES,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { makeUsageEstimator } from "./usageEstimate.ts";
 import { applyUsageLimitsUpdate, resolveUsageLimitsAfterProbe } from "./usageLimits.ts";
 
 const checkedAt = "2026-09-03T12:00:00.000Z";
@@ -21,6 +27,48 @@ const weekly = {
   windowDurationMins: 10_080,
 } as const;
 const published = { checkedAt, windows: [session, weekly] };
+
+describe("usage estimates", () => {
+  it("learns priority rates separately and defers to the next provider reading", () => {
+    const estimator = makeUsageEstimator();
+    const snapshot = (usedPercent: number, email = "a@example.com"): ServerProvider => ({
+      instanceId: ProviderInstanceId.make("test"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready",
+      auth: { status: "authenticated", email },
+      models: [],
+      skills: [],
+      slashCommands: [],
+      checkedAt,
+      usageLimits: { checkedAt, windows: [{ ...session, usedPercent }] },
+    });
+    const record = (provider: ServerProvider, speed: "standard" | "fast", tokens: number) =>
+      estimator.record(provider, { speed, model: "test", tokens }, Date.parse(checkedAt));
+    estimator.observe(snapshot(0));
+    for (let point = 1; point <= 15; point += 1) {
+      const fast = point % 2 === 0;
+      record(snapshot(point - 1), fast ? "fast" : "standard", fast ? 500 : 1000);
+      estimator.observe(snapshot(point));
+    }
+    const original = snapshot(15);
+    const first = record(original, "standard", 200);
+    expect(first?.windows[0]).toMatchObject({ usedPercent: 15, estimatedUsedPercent: 15.2 });
+    const second = record(original, "fast", 200);
+    expect(second?.windows[0]?.estimatedUsedPercent).toBe(15.6);
+    expect(
+      resolveUsageLimitsAfterProbe({ published: second, probed: snapshot(16).usageLimits })
+        ?.windows[0]?.estimatedUsedPercent,
+    ).toBeUndefined();
+    estimator.observe(snapshot(16.2));
+    expect(record(snapshot(16.2), "fast", 200)?.windows[0]?.estimatedUsedPercent).toBeUndefined();
+    const switched = snapshot(10, "b@example.com");
+    estimator.observe(switched);
+    expect(record(switched, "standard", 500)?.windows[0]?.estimatedUsedPercent).toBeUndefined();
+  });
+});
 
 describe("applyUsageLimitsUpdate", () => {
   it("returns the published object itself when no window moved", () => {

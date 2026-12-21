@@ -23,6 +23,21 @@ const everything = { audioMessages: true, transcription: true };
 describe("resolveProviderVoiceRoute", () => {
   it.each<[string, Partial<RouteInput>, ReturnType<typeof resolveProviderVoiceRoute>]>([
     ["the model hears audio", { provider: provider(everything, true) }, "audio-message"],
+    [
+      "live can use the account’s transcript",
+      { provider: provider(everything, true), mode: "live" },
+      "transcription",
+    ],
+    [
+      "live can only send a recording",
+      { provider: provider({ audioMessages: true }, true), mode: "live" },
+      "audio-message",
+    ],
+    [
+      "live cannot attach audio and has consent to fall back",
+      { provider: provider({ audioMessages: true }, true), mode: "live", acceptsRecordings: false },
+      "assembly-ai",
+    ],
     ["the model only reads", { provider: provider(everything, false) }, "transcription"],
     [
       "the draft cannot carry a recording",

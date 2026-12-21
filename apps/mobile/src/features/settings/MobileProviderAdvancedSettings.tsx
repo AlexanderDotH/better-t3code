@@ -1,4 +1,7 @@
+import { SettingReset } from "./components/SettingReset";
+import { buildBackgroundActivityOverridePatch } from "./server-controls-settings";
 import {
+  DEFAULT_SERVER_SETTINGS,
   UsageLimitSourceId,
   globalIdleCompaction,
   idleCompactionPatch,
@@ -7,7 +10,10 @@ import {
   type ServerConfig,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
-import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import {
+  getBackgroundActivityPresetSettings,
+  resolveServerBackgroundActivitySettings,
+} from "@t3tools/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
 import { useState } from "react";
 import { Alert, View } from "react-native";
@@ -30,6 +36,7 @@ import {
 } from "./mobile-provider-advanced-settings";
 
 export function MobileProviderAdvancedSettings(props: {
+  readonly environmentLabel: string;
   readonly config: ServerConfig;
   readonly disabled: boolean;
   readonly updateSettings: (patch: ServerSettingsPatch, label: string) => Promise<boolean>;
@@ -41,6 +48,11 @@ export function MobileProviderAdvancedSettings(props: {
   const disabledFor = (path: string) =>
     props.disabled || isManagedSettingPath(props.config.managedPolicy, path);
   const resolved = resolveServerBackgroundActivitySettings(settings);
+  const scope = { id: props.config.environment.environmentId, environment: props.environmentLabel };
+  const defaultIdle = globalIdleCompaction(DEFAULT_SERVER_SETTINGS);
+  const defaultInterval = getBackgroundActivityPresetSettings(
+    resolved.profile,
+  ).providerHealthRefreshInterval;
   return (
     <>
       <SettingsSection title={translator.message("mobile.agents.usageSources")}>
@@ -131,6 +143,19 @@ export function MobileProviderAdvancedSettings(props: {
               }
             />
           ))}
+          {globalIdleCompaction(settings) !== defaultIdle ? (
+            <SettingReset
+              label={translator.message("mobile.agents.idleCompaction")}
+              scope={scope}
+              disabled={disabledFor("idleCompaction") || disabledFor("compactIdleThreads")}
+              onReset={() =>
+                void props.updateSettings(
+                  idleCompactionPatch(settings, defaultIdle),
+                  translator.message("mobile.agents.idleCompaction"),
+                )
+              }
+            />
+          ) : null}
         </View>
         <View className="gap-2 border-t border-border-subtle p-4">
           <AgentSettingsDraftInput
@@ -150,6 +175,22 @@ export function MobileProviderAdvancedSettings(props: {
           <Text className="text-sm text-foreground-muted">
             {translator.message("mobile.agents.healthDescription")}
           </Text>
+          {Duration.toMillis(defaultInterval) !==
+          Duration.toMillis(resolved.providerHealthRefreshInterval) ? (
+            <SettingReset
+              label={translator.message("mobile.agents.healthInterval")}
+              scope={scope}
+              disabled={disabledFor("backgroundActivity")}
+              onReset={() =>
+                void props.updateSettings(
+                  buildBackgroundActivityOverridePatch(settings, {
+                    providerHealthRefreshInterval: defaultInterval,
+                  }),
+                  translator.message("mobile.agents.healthInterval"),
+                )
+              }
+            />
+          ) : null}
           {intervalError ? (
             <Text className="text-sm text-danger-foreground">
               {translator.message("mobile.agents.invalidInterval")}

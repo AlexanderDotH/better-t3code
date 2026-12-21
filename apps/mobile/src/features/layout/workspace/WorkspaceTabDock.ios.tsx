@@ -1,11 +1,17 @@
 import { selectedNavigationTab, visibleNavigationTabs } from "./navigation-tab-order";
 import { requireNativeView } from "expo";
+import { use } from "react";
+import { useGT, useMessages } from "gt-react-native";
 import { View, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from "react-native";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { nativeSidebarColumnWidth } from "../../../lib/layout";
 import { useDeviceType } from "../../../native/native-layout-metrics";
-import { useNavigationTabOrder, useHiddenNavigationTabs } from "./navigation-tabs";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import {
+  useNavigationTabOrder,
+  useHiddenNavigationTabs,
+  WORKSPACE_TAB_LABELS,
+} from "./navigation-tabs";
+import { WorkspaceDockHeightContext, useWorkspaceTabs } from "./WorkspaceTabsContext";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
@@ -14,6 +20,7 @@ import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
     tabs: readonly string[];
+    tabTitles: Readonly<Record<string, string>>;
     selectedTab: string;
     selectedColor: string;
     appearance: string;
@@ -22,6 +29,7 @@ const NativeSidebarTabBar = requireNativeView<
     compact?: boolean;
     onSelectionChange: (event: NativeSyntheticEvent<{ tab: string }>) => void;
     onCompose: () => void;
+    onDockHeightChange: (event: NativeSyntheticEvent<{ height: number }>) => void;
   }
 >("T3NativeControls", "SidebarTabBar");
 
@@ -31,12 +39,18 @@ const NativeSidebarTabBar = requireNativeView<
  */
 export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
   const workspace = useWorkspaceTabs()!;
+  const dock = use(WorkspaceDockHeightContext);
   const { layout } = useAdaptiveWorkspaceLayout();
   const deviceType = useDeviceType();
   const { width: windowWidth } = useWindowDimensions();
   const order = useNavigationTabOrder();
   const hidden = useHiddenNavigationTabs();
   const tabs = [...visibleNavigationTabs(order, hidden), "settings" as const];
+  const gt = useGT();
+  const m = useMessages();
+  const tabTitles = Object.fromEntries(
+    tabs.map((tab) => [tab, tab === "settings" ? gt`Settings` : m(WORKSPACE_TAB_LABELS[tab])]),
+  );
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
@@ -54,8 +68,6 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         : layout.usesSplitView
           ? nativeSidebarColumnWidth(layout)
           : windowWidth;
-  // UIKit loses accessible names when updating nil-titled items in place.
-  const tabBarKey = tabs.join(":");
   return (
     <View
       pointerEvents="box-none"
@@ -68,8 +80,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
       }}
     >
       <NativeSidebarTabBar
-        key={tabBarKey}
         tabs={tabs}
+        tabTitles={tabTitles}
         selectedTab={selectedNavigationTab(
           order,
           workspace.state.selectedTab,
@@ -82,6 +94,7 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         composeLabel={compose?.label ?? ""}
         compact={compact}
         onCompose={() => onCompose?.()}
+        onDockHeightChange={({ nativeEvent }) => dock?.report(nativeEvent.height)}
         onSelectionChange={({ nativeEvent }) => {
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
           if (tab) selectTab(tab);

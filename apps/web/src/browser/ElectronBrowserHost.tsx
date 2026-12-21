@@ -106,7 +106,7 @@ function openLinkInPreview({ tabId, url, background }: DesktopPreviewOpenLinkEve
     readActivePreviewSessions(),
     appAtomRegistry.get(primaryEnvironmentIdAtom),
   ).find((session) => session.runtimeTabId === tabId);
-  if (!source) return;
+  if (!source || source.snapshot.document === true) return;
   void openUrlInPreview({
     threadRef: source.threadRef,
     url,
@@ -158,6 +158,7 @@ export function ElectronBrowserHost() {
             viewport={snapshot.viewport ?? FILL_PREVIEW_VIEWPORT}
             pictureInPicture={pictureInPicture}
             profileId={snapshot.profileId}
+            document={snapshot.document === true}
             zoomFactor={zoomFactor}
             serverDriven={snapshot.runtime === "server"}
             {...(snapshot.runtime === "server"

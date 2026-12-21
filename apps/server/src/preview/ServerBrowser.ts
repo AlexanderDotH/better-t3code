@@ -40,6 +40,8 @@ import {
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
+  type DesktopPreviewAnnotationVoiceEvent,
+  type PreviewAnnotationSubmissionResult,
   PreviewPickElementError,
   type PreviewPickElementInput,
   type PreviewPickElementResult,
@@ -321,6 +323,16 @@ export class ServerBrowserLaunchError extends Schema.TaggedError<ServerBrowserLa
 
 export type ServerBrowserViewerOutput =
   | {
+      readonly _tag: "annotation";
+      readonly id: string;
+      readonly result: PreviewAnnotationSubmissionResult | null;
+    }
+  | {
+      readonly _tag: "annotationVoice";
+      readonly id: string;
+      readonly event: DesktopPreviewAnnotationVoiceEvent;
+    }
+  | {
       readonly _tag: "frame";
       readonly data: Uint8Array;
       readonly ack: Effect.Effect<void>;
@@ -396,6 +408,7 @@ export class ServerBrowser extends Context.Service<
       input: PreviewPickElementInput,
     ) => Effect.Effect<PreviewPickElementResult, PreviewPickElementError>;
     readonly attachViewer: (input: {
+      readonly documentOwner?: string;
       readonly threadId: string;
       readonly tabId: string;
       readonly maxWidth: number;
@@ -410,6 +423,7 @@ export class ServerBrowser extends Context.Service<
     >;
 
     readonly answerFileChooser: (input: {
+      readonly documentOwner?: string;
       readonly threadId: string;
       readonly tabId: string;
       readonly chooserId: string;
@@ -420,6 +434,7 @@ export class ServerBrowser extends Context.Service<
       }>;
     }) => Effect.Effect<boolean>;
     readonly openDownload: (input: {
+      readonly documentOwner?: string;
       readonly threadId: string;
       readonly tabId: string;
       readonly downloadId: string;
@@ -432,6 +447,10 @@ export class ServerBrowser extends Context.Service<
 >()("t3/preview/ServerBrowser") {}
 
 interface ViewerState {
+  annotation?: {
+    id: string;
+    overlay: Awaited<ReturnType<typeof ServerBrowserPage.beginAnnotation>>;
+  };
   readonly id: string;
   readonly canOperate: boolean;
   readonly pressedKeys: Map<string, { key: string; code: string }>;
@@ -490,6 +509,7 @@ interface PendingDialog {
 }
 
 interface ServerTab {
+  documentUrl: string | null;
   readonly threadId: ThreadId;
   readonly tabId: string;
   readonly page: Page;
@@ -851,7 +871,9 @@ const make = Effect.gen(function* () {
       dropTab(tab, false, true);
       // A context that is still closing would take the new page down with it.
       if (tab.isolatedContext) await tab.page.context().close().catch(constVoid);
-      const { sessions } = await runPromise(manager.list({ threadId: tab.threadId }));
+      const { sessions } = await runPromise(
+        manager.list({ threadId: tab.threadId }, { includeAllDocuments: true }),
+      );
       const snapshot = sessions.find(
         (session) => session.tabId === tab.tabId && session.runtime === "server",
       );
@@ -895,8 +917,21 @@ const make = Effect.gen(function* () {
     else tab.page.off("filechooser", tab.onFileChooser);
   };
 
+  const finishAnnotation = (
+    viewer: ViewerState,
+    result: PreviewAnnotationSubmissionResult | null = null,
+  ) => {
+    const pick = viewer.annotation;
+    if (!pick) return;
+    delete viewer.annotation;
+    void pick.overlay.close();
+    viewer.push({ _tag: "annotation", id: pick.id, result });
+  };
+
   const broadcastControl = (tab: ServerTab) => {
     updateFileChooserInterception(tab);
+    for (const viewer of tab.viewers)
+      if (viewer.id !== tab.control.controller) finishAnnotation(viewer);
     for (const viewer of tab.viewers)
       viewer.push({
         _tag: "control",
@@ -1080,11 +1115,13 @@ const make = Effect.gen(function* () {
             environmentId,
             connectionId,
             focused: true,
-            liveTabs: [...tabs.values()].map((tab) => ({
-              threadId: tab.threadId,
-              tabId: tab.tabId,
-              visible: tab.viewers.size > 0,
-            })),
+            liveTabs: [...tabs.values()]
+              .filter((tab) => !tab.documentUrl)
+              .map((tab) => ({
+                threadId: tab.threadId,
+                tabId: tab.tabId,
+                visible: tab.viewers.size > 0,
+              })),
           }),
         ),
       ),
@@ -1312,12 +1349,16 @@ const make = Effect.gen(function* () {
     void NodeFSP.rm(downloadDir(tab), { recursive: true, force: true }).catch(constVoid);
     reportLiveTabs();
     if (closeSession) {
-      runFork(manager.close({ threadId: tab.threadId, tabId: tab.tabId }).pipe(Effect.ignore));
+      runFork(
+        manager
+          .close({ threadId: tab.threadId, tabId: tab.tabId }, { includeAllDocuments: true })
+          .pipe(Effect.ignore),
+      );
     }
   };
 
   const desktopRenders = (snapshot: PreviewSessionSnapshot) =>
-    desktopChannel.available && !snapshot.headless
+    desktopChannel.available && !snapshot.headless && !snapshot.document
       ? runPromise(
           Effect.gen(function* () {
             const key = { threadId: snapshot.threadId, tabId: snapshot.tabId };
@@ -1369,6 +1410,12 @@ const make = Effect.gen(function* () {
     }
   };
 
+  const sameDocument = (source: string | null, target: string) => {
+    const url = URL.parse(target);
+    const opened = source && URL.parse(source);
+    return !!opened && !!url && opened.origin === url.origin && opened.pathname === url.pathname;
+  };
+
   const setUpTab = async (
     snapshot: PreviewSessionSnapshot,
     opened: Array<() => Promise<void>>,
@@ -1416,6 +1463,11 @@ const make = Effect.gen(function* () {
     );
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
+      documentUrl: snapshot.document
+        ? snapshot.navStatus._tag === "Idle"
+          ? "about:blank"
+          : snapshot.navStatus.url
+        : null,
       threadId: ThreadId.make(snapshot.threadId),
       tabId: snapshot.tabId,
       page,
@@ -1489,7 +1541,25 @@ const make = Effect.gen(function* () {
         requestAuth(tab, event.requestId, event.authChallenge),
       );
     // Desktop tabs keep the desktop shell's own handling of HTTP auth.
-    await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
+    if (tab.documentUrl) {
+      // Only a workspace grant can change the document behind an annotation. Leave
+      // subresources and subframes alone, including relative CSS, scripts and images.
+      const { frameTree } = await cdp.send("Page.getFrameTree");
+      cdp.on("Fetch.requestPaused", ({ request, requestId, frameId }) => {
+        const denied =
+          frameId === frameTree.frame.id &&
+          (request.method !== "GET" || !sameDocument(tab.documentUrl, request.url));
+        void (
+          denied
+            ? cdp.send("Fetch.failRequest", { requestId, errorReason: "Aborted" })
+            : cdp.send("Fetch.continueRequest", { requestId })
+        ).catch(constVoid);
+      });
+      await cdp.send("Fetch.enable", {
+        patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
+      });
+      await ServerBrowserPage.installAnnotation(cdp);
+    } else await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
     if (!desktop) await presentAsChrome(cdp, host);
@@ -1539,7 +1609,10 @@ const make = Effect.gen(function* () {
       isNavigationRequest(): boolean;
       url(): string;
       frame(): unknown;
-    }) => appLinkUrl(request.url()) === null && isMainFrameNavigation(request);
+    }) =>
+      appLinkUrl(request.url()) === null &&
+      isMainFrameNavigation(request) &&
+      (!tab.documentUrl || sameDocument(tab.documentUrl, request.url()));
     const navigationGenerations = new WeakMap<object, number>();
     page.on("request", (request) => {
       if (appLinkUrl(request.url()) !== null && isMainFrameNavigation(request)) {
@@ -1585,7 +1658,11 @@ const make = Effect.gen(function* () {
     });
     // frameNavigated is cross-document only; a select's handle dies with its document.
     cdp.on("Page.frameNavigated", ({ frame }) => {
-      if (!frame.parentId) for (const viewer of tab.viewers) withdrawSelectMenu(viewer);
+      if (!frame.parentId)
+        for (const viewer of tab.viewers) {
+          withdrawSelectMenu(viewer);
+          finishAnnotation(viewer);
+        }
     });
     page.on("framenavigated", (frame) => {
       const open = tab.fileChooser;
@@ -1934,18 +2011,34 @@ const make = Effect.gen(function* () {
     return undefined;
   };
 
+  const canAccess = (input: { threadId: string; tabId: string; documentOwner?: string }) =>
+    manager
+      .assertDocumentAccess(
+        { threadId: ThreadId.make(input.threadId), tabId: input.tabId },
+        input.documentOwner,
+      )
+      .pipe(Effect.isSuccess);
   const answerFileChooser: ServerBrowser["Service"]["answerFileChooser"] = (input) =>
-    Effect.promise(() => setChooserFiles(input).catch(() => false));
+    canAccess(input).pipe(
+      Effect.flatMap((ok) =>
+        ok
+          ? Effect.promise(() => setChooserFiles(input).catch(() => false))
+          : Effect.succeed(false),
+      ),
+    );
 
   const openDownload: ServerBrowser["Service"]["openDownload"] = (input) =>
-    Effect.sync(() => {
-      const download = tabs
-        .get(tabKey(input.threadId, input.tabId))
-        ?.downloads.find((candidate) => candidate.id === input.downloadId);
-      return download === undefined
-        ? Option.none()
-        : Option.some({ path: download.path, fileName: download.fileName });
-    });
+    canAccess(input).pipe(
+      Effect.map((ok) => {
+        if (!ok) return Option.none();
+        const download = tabs
+          .get(tabKey(input.threadId, input.tabId))
+          ?.downloads.find((candidate) => candidate.id === input.downloadId);
+        return download === undefined
+          ? Option.none()
+          : Option.some({ path: download.path, fileName: download.fileName });
+      }),
+    );
 
   const preparedContexts = new WeakSet<BrowserContext>();
   const prepareContext = async (context: BrowserContext) => {
@@ -2021,7 +2114,7 @@ const make = Effect.gen(function* () {
   };
 
   const adoptPopup = async (opener: ServerTab, popup: Page) => {
-    if (opener.closing) {
+    if (opener.closing || opener.documentUrl) {
       await popup.close().catch(constVoid);
       return;
     }
@@ -2082,10 +2175,17 @@ const make = Effect.gen(function* () {
     return opening;
   };
 
-  const findTab = Effect.fn("ServerBrowser.findTab")(function* (threadId: string, tabId: string) {
+  const findTab = Effect.fn("ServerBrowser.findTab")(function* (
+    threadId: string,
+    tabId: string,
+    documentOwner?: string,
+  ) {
     const existing = tabs.get(tabKey(threadId, tabId));
-    if (existing) return existing;
-    const { sessions } = yield* manager.list({ threadId: ThreadId.make(threadId) });
+    if (existing && !existing.documentUrl) return existing;
+    const { sessions } = yield* manager.list(
+      { threadId: ThreadId.make(threadId) },
+      documentOwner === undefined ? {} : { documentOwner },
+    );
     const snapshot = sessions.find(
       (session) => session.tabId === tabId && session.runtime === "server",
     );
@@ -2213,7 +2313,9 @@ const make = Effect.gen(function* () {
   };
 
   const latestThreadTab = (threadId: string, agentSessionId?: string) => {
-    const threadTabs = [...tabs.values()].filter((tab) => tab.threadId === threadId);
+    const threadTabs = [...tabs.values()].filter(
+      (tab) => !tab.documentUrl && tab.threadId === threadId,
+    );
     return (
       threadTabs
         .filter((tab) => tab.control.agentId === agentSessionId)
@@ -2424,7 +2526,7 @@ const make = Effect.gen(function* () {
     tab: ServerTab | undefined,
     agentSessionId?: string,
   ): Promise<PreviewAutomationStatus> => {
-    if (!tab) {
+    if (!tab || tab.documentUrl) {
       return {
         available: true,
         visible: false,
@@ -2472,7 +2574,7 @@ const make = Effect.gen(function* () {
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
       tabs: [...tabs.values()]
-        .filter((candidate) => candidate.threadId === tab.threadId)
+        .filter((candidate) => !candidate.documentUrl && candidate.threadId === tab.threadId)
         .map((candidate) => ({
           tabId: candidate.tabId,
           url: statusUrlOf(candidate),
@@ -3457,6 +3559,34 @@ const make = Effect.gen(function* () {
         closedSessions.delete(key);
         return;
       }
+      if (
+        tab.documentUrl &&
+        event.type === "navigated" &&
+        event.documentNavigation &&
+        event.snapshot.navStatus._tag === "Loading"
+      ) {
+        const url = event.snapshot.navStatus.url;
+        void tab.control
+          .system(async () => {
+            for (const viewer of tab.viewers) finishAnnotation(viewer);
+            const metrics = await tab.cdp.send("Page.getLayoutMetrics").catch(() => null);
+            tab.documentUrl = url;
+            await navigate(tab, url, "domContentLoaded", NAVIGATION_TIMEOUT_MS);
+            if (!metrics || tab.page.url() !== url) return;
+            const { pageX, pageY } = metrics.cssVisualViewport;
+            const { frameTree } = await tab.cdp.send("Page.getFrameTree");
+            const { executionContextId } = await tab.cdp.send("Page.createIsolatedWorld", {
+              frameId: frameTree.frame.id,
+              worldName: "t3-document-scroll",
+            });
+            await tab.cdp.send("Runtime.evaluate", {
+              contextId: executionContextId,
+              expression: `scrollTo({left:${pageX},top:${pageY},behavior:"instant"})`,
+            });
+          })
+          .catch(constVoid);
+        return;
+      }
       if (event.type === "resized") {
         const setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
         // Desktop tabs record the setting at once, so status need not wait behind an agent action.
@@ -3557,6 +3687,50 @@ const make = Effect.gen(function* () {
     if (!message) return;
     const modifiers = modifiersOf(message);
     switch (message.type) {
+      case "annotation": {
+        const id = message.id;
+        if (typeof id !== "string" || id.length > 64) return;
+        finishAnnotation(viewer);
+        if (
+          !tab.documentUrl ||
+          tab.loading ||
+          !sameDocument(tab.documentUrl, tab.page.url()) ||
+          viewer.paused
+        ) {
+          viewer.push({ _tag: "annotation", id, result: null });
+          return;
+        }
+        try {
+          const overlay = await ServerBrowserPage.beginAnnotation(tab.cdp, message);
+          const pick = { id, overlay };
+          viewer.annotation = pick;
+          const active = () =>
+            viewer.annotation === pick && tab.control.controller === viewer.id && !viewer.paused;
+          if (!active()) return finishAnnotation(viewer);
+          void overlay
+            .read((event) => {
+              if (active()) viewer.push({ _tag: "annotationVoice", id, event });
+            })
+            .catch(() => null)
+            .then((result) => {
+              if (viewer.annotation === pick) finishAnnotation(viewer, active() ? result : null);
+            });
+        } catch {
+          viewer.push({ _tag: "annotation", id, result: null });
+        }
+        return;
+      }
+      case "annotationCancel":
+        if (viewer.annotation && message.id === viewer.annotation.id) finishAnnotation(viewer);
+        return;
+      case "annotationEnabled":
+        if (viewer.annotation && message.id === viewer.annotation.id)
+          await viewer.annotation.overlay.enabled(message.enabled === true);
+        return;
+      case "annotationVoice":
+        if (viewer.annotation && message.id === viewer.annotation.id)
+          await viewer.annotation.overlay.voice(message.state);
+        return;
       case "mouse": {
         const action = message.action;
         const left = message.button === "left";
@@ -3698,6 +3872,7 @@ const make = Effect.gen(function* () {
       // A stalled navigation must not block a corrected URL or further viewer input; only the
       // bounded wait for a page script that never yields comes first.
       case "navigate":
+        if (tab.documentUrl) return;
         if (typeof message.url === "string") {
           const url = normalizePreviewUrl(message.url);
           tab.pendingInitialRequestUrl = null;
@@ -3708,6 +3883,7 @@ const make = Effect.gen(function* () {
         }
         return;
       case "history":
+        if (tab.documentUrl) return;
         tab.pendingInitialRequestUrl = null;
         await leaveBusyPage(tab, session);
         tab.control.trackUntilHandoff(
@@ -3774,7 +3950,7 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId);
+    const tab = yield* findTab(input.threadId, input.tabId, input.documentOwner);
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
@@ -3928,6 +4104,8 @@ const make = Effect.gen(function* () {
             "fileChooser",
             "selectMenu",
             "selectMenuClosed",
+            "annotation",
+            "annotationVoice",
           ].includes(next._tag)
         ) {
           const dropped = runSyncExit(Queue.clear(output));
@@ -3977,6 +4155,7 @@ const make = Effect.gen(function* () {
       }),
       () =>
         Effect.promise(async () => {
+          finishAnnotation(viewer);
           await tab.control.disconnect(viewer.id, async () => {
             await releaseViewerInput(viewer, session);
             viewer.requestedSize = null;
@@ -4061,6 +4240,7 @@ const make = Effect.gen(function* () {
           if (viewerClosed || streamPaused === paused) return;
           streamPaused = paused;
           viewer.paused = paused;
+          if (paused) finishAnnotation(viewer);
           streamGeneration += 1;
           const currentStreamGeneration = streamGeneration;
           if (paused) {
@@ -4172,6 +4352,8 @@ const make = Effect.gen(function* () {
               }
             }
           } catch {
+            if (message.type === "annotation" && typeof message.id === "string")
+              viewer.push({ _tag: "annotation", id: message.id, result: null });
             broadcastControl(tab);
           }
         }),
@@ -4275,7 +4457,7 @@ const make = Effect.gen(function* () {
     "ServerBrowser.pickElementAt",
   )(function* (input) {
     const tab = tabs.get(tabKey(input.threadId, input.tabId));
-    if (!tab)
+    if (!tab || tab.documentUrl)
       return yield* new PreviewPickElementError({
         ...input,
         cause: new ServerBrowserTabNotFoundError(input),

@@ -325,12 +325,14 @@ function ChatRow({
           <span className="max-w-full truncate font-mono">
             {chat.cwd ?? translator.message("settings.harness.noWorkingDirectory")}
           </span>
-          <span>
-            {translator.message("settings.harness.messageCount", {
-              count: chat.messageCount,
-              formattedCount: translator.number(chat.messageCount),
-            })}
-          </span>
+          {chat.messageCount > 0 ? (
+            <span>
+              {translator.message("settings.harness.messageCount", {
+                count: chat.messageCount,
+                formattedCount: translator.number(chat.messageCount),
+              })}
+            </span>
+          ) : null}
           {chat.link ? (
             <span className="font-mono">
               {translator.message("settings.harness.threadTitle", {

@@ -1,3 +1,16 @@
+import { useAtomValue } from "@effect/atom-react";
+import {
+  MOBILE_DETAIL_MIN_WIDTH,
+  MOBILE_SIDEBAR_MIN_WIDTH,
+  MOBILE_EXPANDED_BREAKPOINT,
+  MOBILE_MEDIUM_BREAKPOINT,
+  mobileColumnWidth,
+} from "@t3tools/client-runtime/mobile-workspace-widths";
+import { msg } from "gt-i18n";
+import { useMessages } from "../i18n/messages.ts";
+import { preferencesAtom, savePreferences } from "../state/preferences.ts";
+import { MenuOverlay } from "../ui/MenuButton.tsx";
+import { useTheme } from "../ui/theme.ts";
 import {
   Activity,
   type ReactNode,
@@ -35,7 +48,12 @@ import {
   useNavigationBuilder,
   useSplitLayout,
 } from "nitro-ui-navigation";
-import { useRootContext, View } from "nitro-ui-renderer";
+import {
+  GestureRecognizerState,
+  PanGestureRecognizer,
+  useRootContext,
+  View,
+} from "nitro-ui-renderer";
 
 import type { TabRoutes } from "../routes.ts";
 import { useIOSChromePosture } from "../ui/chromePosture.ts";
@@ -167,6 +185,80 @@ function createInspectorStore() {
   };
 }
 
+function ColumnGrip(props: {
+  readonly column: "sidebar" | "inspector";
+  readonly width: number;
+  readonly height: number;
+  readonly constrain: (next: number) => number;
+}) {
+  const { column, height } = props;
+  const sidebar = column === "sidebar";
+  const theme = useTheme();
+  const m = useMessages();
+  const persist = (value: number | null) => {
+    const width = value === null ? null : props.constrain(Math.max(1, value));
+    void savePreferences(
+      sidebar ? { workspaceSidebarWidth: width } : { workspaceInspectorWidth: width },
+    );
+  };
+  const latest = useRef({ persist, width: props.width });
+  useLayoutEffect(() => {
+    latest.current = { persist, width: props.width };
+  });
+  const [dragging, setDragging] = useState(false);
+  const gestures = useMemo(() => {
+    const pan = new PanGestureRecognizer();
+    pan.maximumNumberOfTouches = 1;
+    pan.gestureRecognizerShouldBegin = (recognizer, view) => {
+      const { x, y } = recognizer.translation(view);
+      return Math.abs(x) > Math.abs(y);
+    };
+    pan.onPan = (recognizer, view) => {
+      const dx = recognizer.translation(view).x;
+      if (recognizer.state === GestureRecognizerState.Began) setDragging(true);
+      else if (recognizer.state === GestureRecognizerState.Changed) view.setTranslation(dx, 0, 0);
+      else {
+        if (recognizer.state === GestureRecognizerState.Ended) {
+          latest.current.persist(latest.current.width + (sidebar ? dx : -dx));
+        }
+        view.setTranslation(0, 0, 0);
+        setDragging(false);
+      }
+    };
+    return [pan];
+  }, [sidebar]);
+  return (
+    <View
+      gestureRecognizers={gestures}
+      layout={{
+        position: "absolute",
+        top: Math.max(0, height / 2 - 36),
+        ...(sidebar ? { right: 0 } : { left: 0 }),
+        width: 48,
+        height: 72,
+        justifyContent: "center",
+        alignItems: sidebar ? "flex-end" : "flex-start",
+      }}
+    >
+      <View
+        layout={{ width: 4, height: 32, marginHorizontal: 4 }}
+        style={{ background: dragging ? theme.primary : theme.muted, cornerRadius: 2 }}
+      />
+      <MenuOverlay
+        accessibilityTitle={sidebar ? m(msg("Resize sidebar")) : m(msg("Resize inspector"))}
+        items={[
+          { group: "", id: "wider", title: m(msg("Make pane wider")), on: false },
+          { group: "", id: "narrower", title: m(msg("Make pane narrower")), on: false },
+          { group: "", id: "reset", title: m(msg("Reset width")), on: false },
+        ]}
+        onSelect={(id) =>
+          persist(id === "reset" ? null : props.width + (id === "wider" ? 24 : -24))
+        }
+      />
+    </View>
+  );
+}
+
 /**
  * Native split navigator with presented sheet/modal groups and a multi-pane native Inspector column.
  * Base routes live in `NativeSplitHost` (sidebar + detail + inspector); presented routes open over it.
@@ -179,10 +271,10 @@ function SheetSplitNavigator({
   splitBehavior = "tile",
   showsSidebarToggle = true,
   sidebarWidth = 336,
-  minimumSidebarWidth = 300,
-  maximumSidebarWidth = 380,
+  minimumSidebarWidth = MOBILE_SIDEBAR_MIN_WIDTH,
+  maximumSidebarWidth = 480,
   inspectorWidth = 380,
-  minimumDetailWidth = 360,
+  minimumDetailWidth = MOBILE_DETAIL_MIN_WIDTH,
   placeholder,
   ...props
 }: NavigatorProps) {
@@ -198,7 +290,32 @@ function SheetSplitNavigator({
   const posture = useIOSChromePosture();
   const [split] = useState(() => new NavigationSplit());
   const [inspectorStore] = useState(createInspectorStore);
-  const splitLayout = useSplitLayout(split, collapsed);
+  const narrow = parentSize.width > 0 && parentSize.width < MOBILE_MEDIUM_BREAKPOINT;
+  const medium =
+    parentSize.width >= MOBILE_MEDIUM_BREAKPOINT && parentSize.width < MOBILE_EXPANDED_BREAKPOINT;
+  const splitLayout = useSplitLayout(split, collapsed || narrow);
+  const savedSidebar = useAtomValue(preferencesAtom, (prefs) => prefs.workspaceSidebarWidth);
+  const savedInspector = useAtomValue(preferencesAtom, (prefs) => prefs.workspaceInspectorWidth);
+  const sidebarSize = (preferredWidth: number | null) =>
+    mobileColumnWidth({
+      column: "sidebar",
+      viewportWidth: parentSize.width,
+      preferredWidth,
+      minimumWidth: minimumSidebarWidth,
+      maximumWidth: maximumSidebarWidth,
+      defaultWidth: sidebarWidth,
+      detailMinimum: minimumDetailWidth,
+    });
+  const inspectorSize = (preferredWidth: number | null) =>
+    mobileColumnWidth({
+      column: "inspector",
+      viewportWidth: parentSize.width,
+      preferredWidth,
+      defaultWidth: inspectorWidth,
+      detailMinimum: minimumDetailWidth,
+    });
+  const resolvedSidebar = sidebarSize(savedSidebar);
+  const resolvedInspector = inspectorSize(savedInspector);
   const inspectorColumnSupported = supportsInspectorColumn({
     isCollapsed: splitLayout.isCollapsed,
     containerWidth: parentSize.width,
@@ -295,7 +412,9 @@ function SheetSplitNavigator({
 
   // Selecting a different sidebar detail resets inspector visibility (matching apps/mobile's
   // handleSelectDetail), while pushing/popping within the same detail preserves the 3rd column.
+  const [previousColumnRoute, setPreviousColumnRoute] = useState<string>();
   let effectiveVisibility = reconcileInspectorVisibility(inspectorVisibility, {
+    previousColumnRoute,
     rootDetailKey,
     baseRouteKeys,
     inspectorColumnSupported,
@@ -369,7 +488,9 @@ function SheetSplitNavigator({
     focusedKey !== undefined &&
     (effectiveVisibility.sheetRouteKey === focusedKey || isRequestShown) &&
     hasInspector;
-  const isInspectorVisible = isInspectorColumnVisible || inspectorSheetOpen;
+  const isInspectorVisible = Boolean(isInspectorColumnVisible || inspectorSheetOpen);
+  const columnRoute = isInspectorColumnVisible ? focusedKey : undefined;
+  if (previousColumnRoute !== columnRoute) setPreviousColumnRoute(columnRoute);
 
   useLayoutEffect(() => {
     if (inspectorRequest === undefined) return;
@@ -540,6 +661,14 @@ function SheetSplitNavigator({
         tabBarBadge={undefined}
       >
         <SplitRoleContext.Provider value={role}>{descriptor.render()}</SplitRoleContext.Provider>
+        {role === "sidebar" && !splitLayout.isCollapsed && !medium ? (
+          <ColumnGrip
+            column="sidebar"
+            width={resolvedSidebar}
+            height={parentSize.height}
+            constrain={sidebarSize}
+          />
+        ) : null}
       </StackScreen>
     );
   });
@@ -657,15 +786,15 @@ function SheetSplitNavigator({
         <SplitInspectorRegistryContext.Provider value={inspectorRegistry}>
           <NativeSplitHost
             split={split}
-            collapsed={collapsed}
-            displayMode={displayMode}
-            splitBehavior={splitBehavior}
+            collapsed={collapsed || narrow}
+            displayMode={medium && rootDetailKey !== null ? "detailOnly" : displayMode}
+            splitBehavior={medium ? "overlay" : splitBehavior}
             showsSidebarToggle={showsSidebarToggle}
-            sidebarWidth={sidebarWidth}
+            sidebarWidth={resolvedSidebar}
             minimumSidebarWidth={minimumSidebarWidth}
             maximumSidebarWidth={maximumSidebarWidth}
             inspectorVisible={isInspectorColumnVisible}
-            inspectorWidth={inspectorWidth}
+            inspectorWidth={resolvedInspector}
             minimumDetailWidth={minimumDetailWidth}
             layout={{ flex: 1 }}
           >
@@ -702,6 +831,14 @@ function SheetSplitNavigator({
               tabBarBadge={undefined}
             >
               {inspectorColumnContent}
+              {isInspectorColumnVisible ? (
+                <ColumnGrip
+                  column="inspector"
+                  width={resolvedInspector}
+                  height={parentSize.height}
+                  constrain={inspectorSize}
+                />
+              ) : null}
             </StackScreen>
             {baseScreens}
           </NativeSplitHost>

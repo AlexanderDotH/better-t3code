@@ -379,7 +379,7 @@ import {
   type ThreadFeedRow,
 } from "./pending-thread-feed";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";
-import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
+import { resolveThreadFeedFixedItemSize, TURN_FOLD_HEIGHT } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
@@ -468,7 +468,6 @@ const WIDE_MARKDOWN_BLOCK_OPTIONS = {
   includeOrderedLists: Platform.OS === "android",
 } as const;
 
-const TURN_FOLD_HEIGHT = 42;
 // Rows re-measure within a few frames of a width change.
 const REFLOW_ANCHOR_TTL_MS = 1_000;
 const FEED_PADDING_TOP = 12;
@@ -3976,7 +3975,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     () =>
       Platform.OS === "android"
         ? { button: androidButtonSize, icon: androidIconSize }
-        : { button: 28, icon: 13 },
+        : { button: 44, icon: 13 },
     [androidButtonSize, androidIconSize],
   );
   const screenColor = theme["--color-screen"];

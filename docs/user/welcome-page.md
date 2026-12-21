@@ -1,5 +1,20 @@
 # Welcome page
 
+When you first open Better T3 Code from the home screen on desktop or the local web app, the tour
+shows short demos of what Better T3 Code adds. Use the menu at the top to jump to any demo.
+Switch a [custom extension](./better-t3.md#chat-extensions) on and off for a project.
+Compare how long the same searches take when [Fetch agents](./general-subagents.md) work in parallel
+or one at a time. The example uses fixed search times and leaves out planning time.
+
+Follow a keyword on the project map, inspect a Deep Plan review and try a 1Password login on a
+different domain. Tick off a list in a [sample app](./agent-ui.md), choose which lines to commit
+and see how [project memory](./project-memory.md) helps in the next chat.
+The demos use placeholders and local sample data. They never run agents, install packages, access your vault or save changes.
+
+The tour also appears if you [switched from T3 Code](./switch-to-better-t3.md) and have already
+set up your providers. Skip or close the tour to continue.
+To play it again on this device, open **Settings**, choose **About** and select **Better T3 Code tour**.
+
 The Welcome page runs on a fresh local installation to help you verify an agent, optionally import existing projects and conversations, and connect the mobile app. Only one ready agent is required to start.
 
 - Reopen it anytime from **Settings → About → Welcome page → Open**.

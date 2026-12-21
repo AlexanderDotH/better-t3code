@@ -24,6 +24,7 @@ export type ToolsBoardBlockReason =
   | "required-provider"
   | "unsupported-provider"
   | "read-only"
+  | "unavailable"
   | "empty-target";
 
 export function toolsBoardBlockMessage(reason: ToolsBoardBlockReason, resolve: M = mFallback) {
@@ -44,6 +45,8 @@ export function toolsBoardBlockMessage(reason: ToolsBoardBlockReason, resolve: M
       return resolve(msg("This provider doesn’t support skill links."));
     case "read-only":
       return resolve(msg("This skill can’t be shared."));
+    case "unavailable":
+      return resolve(msg("This card can’t be moved here."));
     case "empty-target":
       return resolve(msg("Select at least one provider."));
   }
@@ -52,6 +55,7 @@ export function toolsBoardBlockMessage(reason: ToolsBoardBlockReason, resolve: M
 export type ToolsBoardCard = {
   readonly id: string;
   readonly name: string;
+  readonly copyName?: string;
   readonly target: ToolsBoardTarget;
   readonly blocked?: ToolsBoardBlockReason;
 } & (
@@ -130,13 +134,21 @@ export function buildToolsBoard(input: {
   readonly providers: readonly ServerProvider[];
   readonly agentServers?: readonly AgentMcpServer[];
   readonly skills?: readonly SkillDescriptor[];
+  readonly version?: number;
 }): readonly ToolsBoardLane[] {
   const active = input.providers.filter((provider) => provider.enabled);
+  const copies = (input.version ?? 2) >= 2;
+  const disabled: ToolsBoardCard[] = [];
   const all: ToolsBoardCard[] = [];
   const t3: ToolsBoardCard[] = [];
   const byProvider = new Map(active.map(({ instanceId }) => [instanceId, Array<ToolsBoardCard>()]));
   function add(card: ToolsBoardCard) {
-    if (card.target === "all") {
+    if (
+      (card.kind === "server" && !card.config.enabled) ||
+      (card.kind === "skill" && !card.skill.enabled && !card.skill.readOnly)
+    ) {
+      disabled.push(card);
+    } else if (card.target === "all") {
       all.push(card);
     } else if (card.target.length === 0) {
       t3.push(card);
@@ -146,12 +158,14 @@ export function buildToolsBoard(input: {
   }
 
   if (input.tab === "skills") {
+    const names = new Set(input.skills?.map((skill) => skill.name.toLowerCase()));
     for (const skill of input.skills ?? []) {
       if (skill.scope !== "global") continue;
       add({
         id: `skill:${skill.id}`,
         kind: "skill",
         name: skill.name,
+        ...(copies && skill.sharing ? { copyName: nextSkillName(skill.name, names) } : {}),
         skill,
         target:
           skill.sharing?.target ?? (skill.providerInstanceId ? [skill.providerInstanceId] : []),
@@ -166,6 +180,7 @@ export function buildToolsBoard(input: {
         id: `server:${name}`,
         kind: "server",
         name,
+        ...(copies ? { copyName: suggestMcpServerName(name, taken) } : {}),
         config,
         target: Object.hasOwn(mcpServerProviders, name) ? mcpServerProviders[name]! : "all",
       });
@@ -173,11 +188,15 @@ export function buildToolsBoard(input: {
     for (const server of mcp.servers) {
       if (server.scope !== "global") continue;
       const routing = server.providerRouting;
+      const targetName = suggestMcpServerName(server.name, taken);
       add({
         id: `legacy:${server.id}`,
         kind: "legacy",
         name: server.name,
-        targetName: suggestMcpServerName(server.name, taken),
+        targetName,
+        ...(copies
+          ? { copyName: suggestMcpServerName(server.name, new Set([...taken, targetName])) }
+          : {}),
         server,
         target: routing.mode === "all" ? "all" : routing.instanceIds,
         ...(server.transport === "sse"
@@ -216,6 +235,7 @@ export function buildToolsBoard(input: {
   }
 
   return [
+    { id: "disabled", cards: disabled },
     { id: "all", cards: all },
     ...active.map((provider) => ({
       id: `provider:${provider.instanceId}`,
@@ -281,6 +301,50 @@ export function toolsBoardSetTarget(
   };
 }
 
+function nextSkillName(name: string, names: ReadonlySet<string>) {
+  for (let i = 2; ; i++) {
+    const suffix = `-${i}`;
+    const next = name.slice(0, 64 - suffix.length) + suffix;
+    if (!names.has(next.toLowerCase())) return next;
+  }
+}
+
+export function toolsBoardDuplicate(
+  card: ToolsBoardCard,
+  provider?: ServerProvider,
+): ToolsBoardAction {
+  if (card.blocked) return { kind: "blocked", reason: card.blocked };
+  if (!card.copyName) return { kind: "blocked", reason: "unavailable" };
+  const target = provider ? [provider.instanceId] : card.target;
+  if (card.kind === "server" || card.kind === "legacy") {
+    return {
+      kind: "adopt",
+      input: {
+        source:
+          card.kind === "server"
+            ? { kind: "saved", name: card.name, override: !!provider }
+            : { kind: "legacy", id: card.server.id, copy: provider ? "override" : "duplicate" },
+        name: card.copyName,
+        ...(target === "all" ? {} : { providers: target }),
+      },
+    };
+  }
+  if (card.kind === "skill") {
+    return {
+      kind: "share",
+      input: {
+        name: card.name,
+        path: card.skill.path,
+        target,
+        copyAs: card.copyName,
+        ...(provider ? { override: true } : {}),
+        ...(!card.skill.enabled ? { enabled: false } : {}),
+      },
+    };
+  }
+  return { kind: "blocked", reason: "read-only" };
+}
+
 export function toolsBoardDrop(
   card: ToolsBoardCard,
   from: ToolsBoardLane,
@@ -290,15 +354,65 @@ export function toolsBoardDrop(
   if (from.id === to.id && (card.kind === "server" || card.kind === "skill")) {
     return { kind: "blocked", reason: "same-lane" };
   }
-  if (to.id === "all") return toolsBoardSetTarget(card, "all");
-  if (!to.provider) return toolsBoardSetTarget(card, []);
-  if (card.kind === "skill" && !supportsSkillSharing(to.provider.driver)) {
+  if (to.id === "disabled") {
+    if (card.kind === "server")
+      return {
+        kind: "settings",
+        patch: { mcpServers: { [card.name]: { ...card.config, enabled: false } } },
+      };
+    if (card.kind === "skill" && !card.skill.readOnly && card.copyName)
+      return {
+        kind: "share",
+        input: { name: card.name, path: card.skill.path, target: card.target, enabled: false },
+      };
+    return { kind: "blocked", reason: "unavailable" };
+  }
+  if (card.kind === "skill" && to.provider && !supportsSkillSharing(to.provider.driver)) {
     return { kind: "blocked", reason: "unsupported-provider" };
   }
-  // An import picks a new destination. A move replaces just the source lane.
+  if (to.provider && card.kind !== "file") {
+    const source =
+      from.id === "all"
+        ? card.name
+        : card.kind === "server"
+          ? card.config.overrideOf
+          : card.kind === "skill"
+            ? card.skill.sharing?.overrideOf
+            : undefined;
+    if (
+      source &&
+      to.cards.some(
+        (c) =>
+          c.id !== card.id &&
+          ((c.kind === "server" && c.config.overrideOf === source) ||
+            (c.kind === "skill" && c.skill.sharing?.overrideOf === source)),
+      )
+    )
+      return { kind: "blocked", reason: "same-lane" };
+    if (from.id === "all") return toolsBoardDuplicate(card, to.provider);
+  }
   const remaining =
-    card.target !== "all" && (card.kind === "server" || card.kind === "skill")
+    from.provider && card.target !== "all" && (card.kind === "server" || card.kind === "skill")
       ? card.target.filter((id) => id !== from.provider?.instanceId)
       : [];
-  return toolsBoardSetTarget(card, [...new Set([...remaining, to.provider.instanceId])]);
+  const target =
+    to.id === "all"
+      ? "all"
+      : to.provider
+        ? [...new Set([...remaining, to.provider.instanceId])]
+        : [];
+  if (from.id === "disabled" && card.kind === "server") {
+    return {
+      kind: "settings",
+      patch: toolsBoardSaveServer(card.name, { ...card.config, enabled: true }, target),
+    };
+  }
+  if (from.id === "disabled" && card.kind === "skill") {
+    if (!card.copyName) return { kind: "blocked", reason: "read-only" };
+    return {
+      kind: "share",
+      input: { name: card.name, path: card.skill.path, target, enabled: true },
+    };
+  }
+  return toolsBoardSetTarget(card, target);
 }

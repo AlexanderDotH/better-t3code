@@ -1,6 +1,7 @@
 import { wholeUploadPercent } from "@t3tools/client-runtime/upload-progress";
 import type { ChatAttachment, EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-i18n";
+import { Platform } from "nitro-ui-core";
 import { Image, ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { ImageLoader } from "nitro-ui-renderer/hybrids";
 
@@ -19,6 +20,7 @@ import { imageLoaderFor } from "../../ui/RemoteImage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 
 // apps/mobile's ComposerAttachmentStrip: 72 pt tiles, 16 pt corners, a 22 pt remove button.
+const TARGET = Platform.OS === "android" ? 48 : 44;
 const TILE = 72;
 const RADIUS = 16;
 const REMOVE = 22;
@@ -54,6 +56,7 @@ export function AttachButton(props: {
       layout={{
         width: props.size,
         height: props.size,
+        flexShrink: 0,
         justifyContent: "center",
         alignItems: "center",
       }}
@@ -87,26 +90,24 @@ function localImageLoader(path: string): ImageLoader {
 }
 
 function RemoveButton(props: { readonly onPress: () => void }) {
+  const m = useMessages();
   return (
-    <Pressable
-      onPress={props.onPress}
-      layout={{
-        position: "absolute",
-        top: 0,
-        right: 0,
-        width: REMOVE + 8,
-        height: REMOVE + 8,
-        justifyContent: "center",
-        alignItems: "center",
-      }}
+    <View
+      layout={{ width: TARGET, height: TARGET, alignItems: "center", justifyContent: "center" }}
     >
       <View
         layout={{ width: REMOVE, height: REMOVE, justifyContent: "center", alignItems: "center" }}
         style={{ background: OVERLAY, cornerRadius: REMOVE / 2 }}
       >
-        <Icon name="xmark" size={9} color={ON_OVERLAY} />
+        <Icon name="xmark" size={11} color={ON_OVERLAY} />
       </View>
-    </Pressable>
+      <MenuOverlay
+        accessibilityTitle={m(msg("Remove"))}
+        onPress={props.onPress}
+        items={[]}
+        onSelect={() => {}}
+      />
+    </View>
   );
 }
 
@@ -166,6 +167,10 @@ function UploadBadge(props: {
           position: "absolute",
           left: 2,
           bottom: 2,
+          minHeight: failed ? TARGET : undefined,
+          minWidth: failed ? TARGET : undefined,
+          maxWidth: TILE - 4,
+          justifyContent: "center",
           flexDirection: "row",
           alignItems: "center",
           gap: 2,
@@ -277,7 +282,7 @@ export function AttachmentStrip(props: {
     <ScrollView layout={{ flex: undefined, flexDirection: "row", height: TILE }}>
       <ScrollViewContent layout={{ flexDirection: "row", gap: 10 }}>
         {props.queued.map((attachment) => (
-          <View key={attachment.id} layout={{ width: TILE, height: TILE }}>
+          <View key={attachment.id} layout={{ flexDirection: "row", alignItems: "center" }}>
             <Pressable onPress={() => props.onPreviewQueued(attachment)}>
               <QueuedTile environmentId={props.environmentId} attachment={attachment} />
             </Pressable>
@@ -287,11 +292,13 @@ export function AttachmentStrip(props: {
           </View>
         ))}
         {props.attachments.map((attachment) => (
-          <View key={attachment.id} layout={{ width: TILE, height: TILE }}>
-            <Pressable onPress={() => props.onPreview(attachment.id)}>
-              <DraftTile environmentId={props.environmentId} attachment={attachment} />
-            </Pressable>
-            <UploadBadge environmentId={props.environmentId} attachment={attachment} />
+          <View key={attachment.id} layout={{ flexDirection: "row", alignItems: "center" }}>
+            <View layout={{ width: TILE, height: TILE }}>
+              <Pressable onPress={() => props.onPreview(attachment.id)}>
+                <DraftTile environmentId={props.environmentId} attachment={attachment} />
+              </Pressable>
+              <UploadBadge environmentId={props.environmentId} attachment={attachment} />
+            </View>
             {props.enabled ? <RemoveButton onPress={() => props.onRemove(attachment.id)} /> : null}
           </View>
         ))}
@@ -299,8 +306,6 @@ export function AttachmentStrip(props: {
     </ScrollView>
   );
 }
-
-const COMPACT_TILE = 30;
 
 /** A failed upload on a compact tile: tap it to retry. */
 function CompactUploadBadge(props: {
@@ -317,8 +322,8 @@ function CompactUploadBadge(props: {
         position: "absolute",
         top: 0,
         left: 0,
-        width: COMPACT_TILE,
-        height: COMPACT_TILE,
+        width: TARGET,
+        height: TARGET,
         justifyContent: "center",
         alignItems: "center",
         borderWidth: 2,
@@ -330,89 +335,50 @@ function CompactUploadBadge(props: {
   );
 }
 
-/**
- * apps/mobile's compact attachments: while the draft is one line, its first attachments ride the
- * bar as small thumbnails, with a count for the rest.
- */
-export function CompactAttachments(props: {
+/** One preview and its own remove target share the keyboard row when both fit. */
+export function CompactAttachment(props: {
   readonly environmentId: EnvironmentId;
-  readonly attachments: ReadonlyArray<DraftAttachment>;
-  readonly onRemove?: (id: string) => void;
-  readonly limit: number;
-  readonly onPreview: (id: string) => void;
+  readonly attachment: DraftAttachment;
+  readonly onRemove?: () => void;
+  readonly onPreview: () => void;
 }) {
   const theme = useTheme();
-  const rest = props.attachments.length - props.limit;
+  const { attachment } = props;
+  const preview = attachment.thumbnailPath || (attachment.kind === "image" ? attachment.path : "");
   return (
-    <View
-      layout={{ height: 44, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 4 }}
-    >
-      {props.attachments.slice(0, props.limit).map((attachment) => {
-        const preview =
-          attachment.thumbnailPath || (attachment.kind === "image" ? attachment.path : "");
-        return (
-          <View key={attachment.id} layout={{ width: COMPACT_TILE, height: COMPACT_TILE }}>
-            <Pressable
-              onPress={() => props.onPreview(attachment.id)}
-              layout={{
-                width: COMPACT_TILE,
-                height: COMPACT_TILE,
-                justifyContent: "center",
-                alignItems: "center",
-                overflow: "hidden",
-              }}
-              style={{ background: theme.subtle, cornerRadius: 8 }}
-            >
-              {preview === "" ? (
-                <Icon name="doc" size={15} color={theme.secondary} />
-              ) : (
-                <Image
-                  image={localImageLoader(preview)}
-                  resizeMode="cover"
-                  layout={{ width: COMPACT_TILE, height: COMPACT_TILE }}
-                />
-              )}
-            </Pressable>
-            <CompactUploadBadge environmentId={props.environmentId} attachment={attachment} />
-            {props.onRemove === undefined ? null : (
-              <Pressable
-                onPress={() => props.onRemove?.(attachment.id)}
-                layout={{
-                  position: "absolute",
-                  top: -7,
-                  right: -7,
-                  width: 22,
-                  height: 22,
-                  justifyContent: "center",
-                  alignItems: "center",
-                }}
-              >
-                <View
-                  layout={{ width: 14, height: 14, justifyContent: "center", alignItems: "center" }}
-                  style={{ background: OVERLAY, cornerRadius: 7 }}
-                >
-                  <Icon name="xmark" size={8} color={ON_OVERLAY} />
-                </View>
-              </Pressable>
-            )}
-          </View>
-        );
-      })}
-      {rest > 0 ? (
+    <View layout={{ flexDirection: "row", alignItems: "center" }}>
+      <View
+        layout={{ width: TARGET, height: TARGET, alignItems: "center", justifyContent: "center" }}
+      >
         <View
           layout={{
-            width: COMPACT_TILE,
-            height: COMPACT_TILE,
+            width: 30,
+            height: 30,
             justifyContent: "center",
             alignItems: "center",
+            overflow: "hidden",
           }}
           style={{ background: theme.subtle, cornerRadius: 8 }}
         >
-          <Text fontSize={11} fontWeight="bold" color={theme.muted}>
-            {`+${rest}`}
-          </Text>
+          {preview === "" ? (
+            <Icon name="doc" size={15} color={theme.secondary} />
+          ) : (
+            <Image
+              image={localImageLoader(preview)}
+              resizeMode="cover"
+              layout={{ width: 30, height: 30 }}
+            />
+          )}
         </View>
-      ) : null}
+        <MenuOverlay
+          accessibilityTitle={attachment.name}
+          items={[]}
+          onSelect={() => {}}
+          onPress={props.onPreview}
+        />
+        <CompactUploadBadge environmentId={props.environmentId} attachment={attachment} />
+      </View>
+      {props.onRemove ? <RemoveButton onPress={props.onRemove} /> : null}
     </View>
   );
 }

@@ -2,9 +2,16 @@ import {
   EnvironmentId,
   MessageId,
   OrchestrationMessageContext,
+  PreviewAnnotationContextRecord,
+  PreviewAnnotationPayloadSchema,
   ThreadId,
   type PreviewAnnotationPayload,
 } from "@t3tools/contracts";
+import {
+  decodeComposerContextFragment,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
+import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,10 +25,13 @@ import {
   reviewCommentContextRecord,
   terminalContextRecord,
   uploadedAttachmentContextRecord,
+  withPreviewAnnotationDocumentSource,
 } from "./composerContextRecords";
 import { m } from "~/i18n/messages";
 
 const decodeMessageContext = Schema.decodeUnknownSync(OrchestrationMessageContext);
+const decodePreviewAnnotation = Schema.decodeUnknownSync(PreviewAnnotationPayloadSchema);
+const decodePreviewAnnotationRecord = Schema.decodeUnknownSync(PreviewAnnotationContextRecord);
 
 const annotation: PreviewAnnotationPayload = {
   id: "ann_1",
@@ -180,6 +190,71 @@ describe("composerContextRecords", () => {
     );
     expect(restored.styleChanges).toEqual(styleChanges);
     expect(restored.elements[0]?.id).toBe("el_1");
+  });
+
+  it.each([
+    [
+      { _tag: "workspace-file", path: "mockups/checkout.html" },
+      "workspace file: mockups/checkout.html",
+    ],
+    [
+      { _tag: "attachment", attachmentId: "att_1", fileName: "checkout.html" },
+      "file attachment: checkout.html\nattachmentId: att_1",
+    ],
+  ] as const)("keeps %j through draft encoding, copy and agent projection", (source, expected) => {
+    const token = `payload.${"a".repeat(43)}`;
+    const url = `https://environment.test/api/assets/${token}/checkout.html`;
+    const secondaryToken = `secondary.${"b".repeat(43)}`;
+    const secondaryUrl = `https://environment.test/api/assets/${secondaryToken}/checkout.css`;
+    const escapedCss = secondaryUrl.replaceAll("/", "\\/").replaceAll(".", "\\.");
+    const document = withPreviewAnnotationDocumentSource(
+      {
+        ...annotation,
+        pageUrl: url,
+        pageTitle: `Checkout ${token}`,
+        comment: "Make this bigger",
+        elements: annotation.elements.map((target) => ({
+          ...target,
+          element: {
+            ...target.element,
+            pageUrl: url,
+            htmlPreview: `<a href="${encodeURIComponent(secondaryUrl)}">Pay</a>`,
+            source: {
+              functionName: null,
+              fileName: secondaryUrl,
+              lineNumber: 1,
+              columnNumber: null,
+            },
+            styles: `background-image: url(${escapedCss})`,
+          },
+        })),
+      },
+      source,
+      url,
+    );
+    const draft = decodePreviewAnnotation(document);
+    expect(draft.documentSource).toEqual(source);
+    expect(JSON.stringify(draft)).not.toContain(token);
+    expect(JSON.stringify(draft)).not.toContain(secondaryToken);
+    expect(draft.elements[0]?.element.styles).not.toContain(secondaryToken.replace(".", "\\."));
+
+    const record = previewAnnotationContextRecord(draft);
+    const text = `[Checkout](t3-context://v1/preview-annotation/${record.contextId})`;
+    const fragment = decodeComposerContextFragment(
+      encodeComposerContextFragment({
+        version: 1,
+        source: { environmentId: EnvironmentId.make("env") },
+        records: [record],
+      }),
+    );
+    const copied = decodePreviewAnnotationRecord(fragment?.records[0]);
+    expect(copied.documentSource).toEqual(source);
+    expect(previewAnnotationFromRecord(copied).documentSource).toEqual(source);
+    const projected = projectComposerContextForProvider({ text, records: [copied] });
+    expect(projected).toContain(expected);
+    expect(projected).toContain("comment: Make this bigger");
+    expect(projected).not.toContain(token);
+    expect(projected).not.toContain(secondaryToken);
   });
 
   it.each([

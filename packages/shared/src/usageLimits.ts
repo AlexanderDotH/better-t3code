@@ -221,6 +221,10 @@ export type LimitPresentations = ReadonlyMap<
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
   accountLabel = (provider: string, environment: string) => `${provider} on ${environment}`,
+  describeLimits: (
+    driver: ServerProvider["driver"],
+    limits: ServerProviderUsageLimits,
+  ) => string | undefined = (_driver, limits) => limits.unavailable?.message,
 ) {
   const links = new Map<
     string,
@@ -233,15 +237,16 @@ export function collectExternalUsageLinks(
   >();
   for (const presentation of presentations.values()) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      const external = provider.usageLimits?.externalUsage;
-      if (external && provider.auth.status === "authenticated") {
+      const limits = provider.usageLimits;
+      const external = limits?.externalUsage;
+      if (limits && external && provider.auth.status === "authenticated") {
         const account = accountLabel(
           provider.displayName ?? provider.instanceId,
           presentation.entry.target.label,
         );
         links.set(external.url, {
           ...external,
-          message: provider.usageLimits?.unavailable?.message,
+          message: describeLimits(provider.driver, limits),
           accounts: [...new Set([...(links.get(external.url)?.accounts ?? []), account])],
         });
       }
@@ -820,7 +825,8 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
               : account.driver === "codex" && window.kind === "weekly"),
         )
       : undefined;
-  if (!spentWeekly) return { account, window: reported, refillPercent: reported.usedPercent };
+  if (!spentWeekly)
+    return { account, window: reported, refillPercent: displayUsedPercent(reported) };
 
   const weeklyReset = resetMillis(spentWeekly);
   const sessionReset = resetMillis(reported);
@@ -848,7 +854,13 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   return {
     account,
     // Suppression is not session spending, so it has no session pace clock.
-    window: { ...reported, usedPercent: 100, resetsAt, windowDurationMins: undefined },
+    window: {
+      ...reported,
+      usedPercent: 100,
+      estimatedUsedPercent: undefined,
+      resetsAt,
+      windowDurationMins: undefined,
+    },
     refillPercent,
   };
 }
@@ -894,7 +906,7 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     // Sum in value order so reset order cannot change the rounded result.
     const usedPercent =
       compensatedSum(
-        members.map((m) => m.window.usedPercent * weightOf.get(m)!).sort((a, b) => a - b),
+        members.map((m) => displayUsedPercent(m.window) * weightOf.get(m)!).sort((a, b) => a - b),
       ) / totalWeight;
     // Judge pace only for windows with reset clocks; others add spend without elapsed time.
     const timed = members.flatMap((m) => {
@@ -933,8 +945,8 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       columns: accounts.map(
         (account) => memberByAccount.get(account.key) ?? { account, window: null },
       ),
-      usedPercent: Math.round(usedPercent),
-      remainingPercent: Math.round(100 - usedPercent),
+      usedPercent: roundPercent(usedPercent),
+      remainingPercent: roundPercent(100 - usedPercent),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
       resets,
@@ -944,8 +956,20 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
   return pools.sort((left, right) => compareUsageWindows(driver, left, right));
 }
 
+function displayUsedPercent(window: ServerProviderUsageWindow) {
+  return Math.max(0, Math.min(100, window.estimatedUsedPercent ?? window.usedPercent));
+}
+
+function roundPercent(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
 export function remainingPercent(window: ServerProviderUsageWindow): number {
-  return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
+  return roundPercent(100 - displayUsedPercent(window));
+}
+
+export function remainingPercentLabel(window: ServerProviderUsageWindow | LimitPoolWindow) {
+  return "members" in window ? window.remainingPercent : remainingPercent(window);
 }
 
 export function usageWindowLabel(window: ServerProviderUsageWindow): string {

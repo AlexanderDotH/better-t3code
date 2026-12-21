@@ -163,6 +163,28 @@ export function useThreadPicks(ref: ThreadRef | null) {
       (draftProjectId ? defaultNewThreadRuntimeMode(config, draftProject) : "full-access"),
   };
 }
+
+export function availableRuntimeModes(
+  {
+    config,
+    current,
+    runtimeMode,
+  }: Pick<ReturnType<typeof useThreadPicks>, "config" | "current" | "runtimeMode">,
+  applied: ModelOption | null = current,
+) {
+  // Runtime applies at once, to the applied model, so a pick narrows the choices rather than
+  // offering a mode the applied model lacks.
+  const supportsRuntimeMode = (option: ModelOption | null, mode: RuntimeMode) =>
+    option?.supportedRuntimeModes === undefined || option.supportedRuntimeModes.includes(mode);
+  return RUNTIME_MODE_CHOICES.filter(
+    (choice) =>
+      supportsRuntimeMode(current, choice.mode) &&
+      supportsRuntimeMode(applied, choice.mode) &&
+      (managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
+        choice.mode === runtimeMode),
+  );
+}
+
 const NO_SHELL = Atom.make(null);
 const NO_PROJECT = Atom.make(null);
 const NO_SETTINGS = Atom.make<ComposerSettings>({});
@@ -172,9 +194,8 @@ function descriptor(descriptors: ReadonlyArray<ProviderOptionDescriptor>, id: st
 }
 
 /** What the composer chip shows: the model's short name and its reasoning effort. */
-export function useModelSummary(ref: ThreadRef) {
+export function useModelSummary({ current, selection }: ReturnType<typeof useThreadPicks>) {
   const m = useMessages();
-  const { current, selection } = useThreadPicks(ref);
   const effort = descriptor(optionDescriptors(current, selection), "effort");
   const effortValue = getProviderOptionCurrentValue(effort, selection);
   const effortLabel =
@@ -723,17 +744,7 @@ function ModelPickerContent() {
     : filtered;
 
   const descriptors = optionDescriptors(current, selection);
-  // Runtime applies at once, to the applied model, so a pick narrows the choices rather than
-  // offering a mode the applied model lacks.
-  const supportsRuntimeMode = (option: ModelOption | null, mode: RuntimeMode) =>
-    option?.supportedRuntimeModes === undefined || option.supportedRuntimeModes.includes(mode);
-  const runtimeModes = RUNTIME_MODE_CHOICES.filter(
-    (choice) =>
-      supportsRuntimeMode(current, choice.mode) &&
-      supportsRuntimeMode(applied, choice.mode) &&
-      (managedRuntimeModeDenial(config?.managedPolicy, choice.mode) === undefined ||
-        choice.mode === runtimeMode),
-  );
+  const runtimeModes = availableRuntimeModes({ config, current, runtimeMode }, applied);
 
   const actionsRef = useRef<PickerActions>({
     selectRail: () => {},

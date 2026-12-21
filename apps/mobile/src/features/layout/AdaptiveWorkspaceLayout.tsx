@@ -1,3 +1,5 @@
+import { mobileColumnWidth } from "@t3tools/client-runtime/mobile-workspace-widths";
+import { WorkspacePaneDivider } from "./workspace-pane-divider";
 import { useGT } from "gt-react-native";
 import { AndroidHomeFabLayout } from "../home/AndroidHomeFab";
 import {
@@ -52,7 +54,6 @@ import Animated, {
 import { AsyncResult } from "effect/reactivity";
 
 import {
-  constrainAuxiliaryPaneWidth,
   deriveFileInspectorPaneLayout,
   alignListPaneToHinge,
   deriveLayout,
@@ -245,8 +246,6 @@ function useStableActions(actions: Required<AdaptiveWorkspaceActions>): Adaptive
     revealPrimarySidebar: () => latest.current.revealPrimarySidebar(),
     setPrimarySidebarVisible: (visible) => latest.current.setPrimarySidebarVisible(visible),
     openWorkspaceTab: (tab, options) => latest.current.openWorkspaceTab(tab, options),
-    setAuxiliaryPaneWidth: (width) => latest.current.setAuxiliaryPaneWidth(width),
-    setNativeInspectorWidth: (width) => latest.current.setNativeInspectorWidth(width),
   }));
   return stable;
 }
@@ -272,6 +271,8 @@ export function AdaptiveWorkspaceLayout(props: {
       {...props}
       projectGroupingMode={groupingSettings.sidebarProjectGroupingMode}
       savedThreadListFilters={preferencesResult.value.threadListFilters}
+      sidebarWidth={preferencesResult.value.workspaceSidebarWidth}
+      inspectorWidth={preferencesResult.value.workspaceInspectorWidth}
     />
   );
 }
@@ -285,6 +286,8 @@ function AdaptiveWorkspaceLayoutContent(
   } & {
     readonly projectGroupingMode: SidebarProjectGroupingMode;
     readonly savedThreadListFilters?: ThreadListFilters | undefined;
+    readonly sidebarWidth?: number | null | undefined;
+    readonly inspectorWidth?: number | null | undefined;
   },
 ) {
   const gt = useGT();
@@ -308,15 +311,17 @@ function AdaptiveWorkspaceLayoutContent(
   const navigation = useNavigation();
   const [primarySidebarPreferredVisible, setPrimarySidebarPreferredVisible] = useState(true);
   const [fileInspectorPreferredVisible, setFileInspectorPreferredVisible] = useState(true);
-  const [nativeInspectorWidthFraction, setNativeInspectorWidthFraction] = useState(0.4);
+  const fileInspectorPreferredWidth = props.inspectorWidth;
   const horizontalSafeArea =
     (nativeMetrics?.safeArea.left ?? 0) + (nativeMetrics?.safeArea.right ?? 0);
-  const inspectorWidthFor = (fraction: number) =>
-    nativeInspectorColumnWidth({ viewportWidth, horizontalSafeArea, fraction });
-  const nativeInspectorWidth = inspectorWidthFor(nativeInspectorWidthFraction);
-  const [fileInspectorPreferredWidth, setFileInspectorPreferredWidth] = useState<number | null>(
-    null,
-  );
+  const nativeInspectorWidth = nativeInspectorColumnWidth({
+    viewportWidth,
+    horizontalSafeArea,
+    fraction:
+      viewportWidth > 0 && fileInspectorPreferredWidth
+        ? fileInspectorPreferredWidth / viewportWidth
+        : 0.4,
+  });
   const [primarySidebarSearchQuery, setPrimarySidebarSearchQuery] = useState("");
   const [railOverlay, setRailOverlay] = useState(false);
   // The compiler can't memoize these derivations: they stay live across later hook calls. Fresh
@@ -324,8 +329,15 @@ function AdaptiveWorkspaceLayoutContent(
   // re-renders on any layout state change, and the inspector registration then loops: each
   // re-register re-renders its screen, which hands over a new inspector renderer.
   const baseLayout = useMemo(
-    () => deriveLayout({ width: viewportWidth, height, nativeMetrics, nativeWorkspace }),
-    [height, viewportWidth, nativeMetrics, nativeWorkspace],
+    () =>
+      deriveLayout({
+        width: viewportWidth,
+        height,
+        nativeMetrics,
+        nativeWorkspace,
+        sidebarWidth: props.sidebarWidth,
+      }),
+    [height, viewportWidth, nativeMetrics, nativeWorkspace, props.sidebarWidth],
   );
   // The overlay sidebar closes when a page opens from it, and stays open on a list or on the
   // page a tab switch opened (`keepOpenFor`, set by that switch). UIKit opens or resizes the
@@ -382,16 +394,27 @@ function AdaptiveWorkspaceLayoutContent(
       leadingWidth: navigationRailWidth,
     });
     if (
-      !floatingTabsEnabled ||
       !aligned.usesSplitView ||
       aligned.listPaneGap !== undefined ||
       aligned.listPaneWidth === null ||
-      aligned.listPaneWidth >= floatingTabs.row ||
-      viewportWidth - floatingTabs.row < 320
+      nativeWorkspace
     )
       return aligned;
-    return { ...aligned, listPaneWidth: floatingTabs.row };
+    const available = viewportWidth - navigationRailWidth;
+    const sidebarWidth = mobileColumnWidth({
+      column: "sidebar",
+      viewportWidth: available,
+      preferredWidth: aligned.listPaneWidth,
+      minimumWidth:
+        floatingTabsEnabled && available - floatingTabs.row >= 320
+          ? Math.max(floatingTabs.row, 280)
+          : 280,
+    });
+    return sidebarWidth === aligned.listPaneWidth
+      ? aligned
+      : { ...aligned, listPaneWidth: sidebarWidth };
   }, [
+    nativeWorkspace,
     baseLayout,
     hinge,
     navigationRailWidth,
@@ -408,14 +431,11 @@ function AdaptiveWorkspaceLayoutContent(
       deriveFileInspectorPaneLayout({
         layout,
         viewportWidth: width,
+        leadingWidth: navigationRailWidth,
         preferredWidth: fileInspectorPreferredWidth ?? undefined,
       }),
-    [fileInspectorPreferredWidth, layout, width],
+    [fileInspectorPreferredWidth, layout, width, navigationRailWidth],
   );
-  const setInspectorWidth = (preferredWidth: number) =>
-    setFileInspectorPreferredWidth(
-      constrainAuxiliaryPaneWidth({ preferredWidth, viewportWidth: width }),
-    );
   const [workspaceInspector, setWorkspaceInspector] = useState<{
     readonly content: InspectorContent;
     readonly active: boolean;
@@ -424,6 +444,14 @@ function AdaptiveWorkspaceLayoutContent(
   // Without a column the inspector is a sheet, opened only on request for the route on top, and
   // shown again when that route returns to the top.
   const [inspectorSheetRoute, setInspectorSheetRoute] = useState<string | null>(null);
+  const [hadColumn, setHadColumn] = useState(fileInspector.supported);
+  if (hadColumn !== fileInspector.supported) {
+    setHadColumn(fileInspector.supported);
+    if (fileInspector.supported) setInspectorSheetRoute(null);
+    else if (fileInspectorPreferredVisible && workspaceInspector?.active && !workspacePage) {
+      setInspectorSheetRoute(workspaceInspector.routeKey ?? null);
+    }
+  }
   const inspectorSheetOpen =
     !fileInspector.supported &&
     !workspacePage &&
@@ -436,6 +464,7 @@ function AdaptiveWorkspaceLayoutContent(
       deriveWorkspacePaneLayout({
         layout,
         viewportWidth: width,
+        leadingWidth: navigationRailWidth,
         horizontalSafeArea,
         nativeWorkspace,
         primarySidebarFloats: sidebarFloats,
@@ -448,6 +477,7 @@ function AdaptiveWorkspaceLayoutContent(
       }),
     [
       nativeInspectorWidth,
+      navigationRailWidth,
       horizontalSafeArea,
       fileInspectorPreferredVisible,
       fileInspectorPreferredWidth,
@@ -998,9 +1028,6 @@ function AdaptiveWorkspaceLayoutContent(
     revealPrimarySidebar,
     setPrimarySidebarVisible,
     openWorkspaceTab,
-    setAuxiliaryPaneWidth: setInspectorWidth,
-    setNativeInspectorWidth: (width: number) =>
-      setNativeInspectorWidthFraction(inspectorWidthFor(width / viewportWidth) / viewportWidth),
   });
   const contextValue = useMemo(
     () => ({ ...actions, layout, nativeInspectorWidth, workspacePageWidth }),
@@ -1104,6 +1131,17 @@ function AdaptiveWorkspaceLayoutContent(
           </Animated.View>
         </Animated.View>
       ) : null}
+      {panes.primarySidebarVisible &&
+      !workspacePage &&
+      !sidebarFloats &&
+      layout.listPaneWidth !== null &&
+      layout.listPaneGap === undefined ? (
+        <WorkspacePaneDivider
+          column="sidebar"
+          currentWidth={layout.listPaneWidth}
+          availableWidth={width}
+        />
+      ) : null}
       <Animated.View
         className={
           Platform.OS === "android"
@@ -1201,7 +1239,7 @@ function AdaptiveWorkspaceLayoutContent(
           active={workspaceInspector?.active ?? false}
           panes={panes}
           content={workspaceInspector?.content}
-          setAuxiliaryPaneWidth={setInspectorWidth}
+          availableWidth={width}
           onClose={() => setFileInspectorPreferredVisible(false)}
           onClosed={handleWorkspaceInspectorClosed}
         />

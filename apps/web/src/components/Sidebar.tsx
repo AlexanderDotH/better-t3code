@@ -10,6 +10,13 @@ import {
   endThreadContextDrag,
   moveThreadContextDrag as moveThreadContextDragGhost,
 } from "./chat/threadContextDrag";
+import {
+  SplitDetachTarget,
+  moveSplitDrag,
+  dropSplitDrag,
+  endSplitDrag,
+} from "./chat/SplitDropTargets";
+import { SplitChatGroups, useSplitThreadMenu } from "./sidebar/SplitChatGroups";
 import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
@@ -1270,6 +1277,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const acknowledgeWoke = useAcknowledgeThreadWoke();
   // A Settings or Usage modal keeps the thread behind it current.
   const routeTarget = useShownThreadRouteTarget().shownTarget;
+  const { readSplitMenu, splitId } = useSplitThreadMenu();
   // Read matches, not location, so this agrees with the params routeTarget reads.
   const routeUtilityPathname = useMatches({
     select: (matches) =>
@@ -1417,13 +1425,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // An unsent draft or a utility page such as Pull Requests lists no row but is
   // still a route, so returning to the previous thread counts as a new route;
   // null is left for Settings' gap.
-  const routeRevealKey =
-    routeRowThreadKey ??
-    (routeTarget?.kind === "draft"
-      ? `draft:${routeTarget.draftId}`
-      : routeUtilityPathname === null
-        ? null
-        : `page:${routeUtilityPathname}`);
+  const routeRevealKey = splitId
+    ? `split:${splitId}`
+    : (routeRowThreadKey ??
+      (routeTarget?.kind === "draft"
+        ? `draft:${routeTarget.draftId}`
+        : routeUtilityPathname === null
+          ? null
+          : `page:${routeUtilityPathname}`));
 
   // History, the palette and links can open a thread the scope hides or the list
   // scrolled away; a remount starts at the top, so each mount scrolls to the open
@@ -2180,6 +2189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     contextDragKeyRef.current = null;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
+    endSplitDrag();
     endThreadContextDrag();
     if (started) {
       listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
@@ -2219,6 +2229,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return ref ? [ref] : [];
     });
   };
+  const draggedSplitThread = (threads: readonly ScopedThreadRef[]) => {
+    const [thread] = threads;
+    return thread && threads.length === 1 && contextDragKeyRef.current === scopedThreadKey(thread)
+      ? thread
+      : null;
+  };
   const pointerOutsideThreadList = (point: { x: number; y: number }) => {
     // Search results replace the thread list, so only one of them is mounted.
     const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
@@ -2245,6 +2261,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         scroll.outside = false;
         scroll.viewport.scrollTop = scroll.top + scroll.labelHeight;
       }
+      endSplitDrag();
       endThreadContextDrag();
       return false;
     }
@@ -2256,13 +2273,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       groupDragThreads(dragKey)[0]?.group?.name ||
       (threadRef && readThreadShell(threadRef)?.title.trim()) ||
       gt`Thread`;
+    moveSplitDrag(point, draggedSplitThread(threads));
     moveThreadContextDragGhost(point, { title, count: threads.length });
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
-    dropThreadContext(point, contextDragThreads());
+    const threads = contextDragThreads();
+    if (!dropThreadContext(point, threads)) dropSplitDrag(point, draggedSplitThread(threads));
     return true;
   };
   // useSensor memoizes options identity; fresh options rebuild DndContext and every sortable row.
@@ -3376,63 +3395,69 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ) ?? null;
         const groups = joinableGroups([thread]);
+        const split = readSplitMenu(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildThreadActionMenuItems(
-              {
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
-                ...(groups ? { grouped: !!thread.group, groups } : {}),
-                branch: thread.branch ?? null,
-                // An archived project is not a filter choice.
-                projectFilter:
-                  threadProjectGroup && !threadProjectGroup.archived
-                    ? {
-                        label: threadProjectGroup.displayName,
-                        isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
-                      }
-                    : null,
-                isPinned,
-                isSettled,
-                autoSettleEnabled: thread.autoSettleDisabledAt == null,
-                isSnoozed,
-                snoozePresets,
-                canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-                isRegeneratingTitle,
-                isRunning: !threadRuntimeCanArchive(thread.runtime),
-                hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
-                canShareWithGuest: appAtomRegistry.get(
-                  canShareWithGuestAtom(threadRef.environmentId),
-                ),
-                canMoveWorkspace:
-                  thread.lineage.relationshipToParent !== "subagent" &&
-                  threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreadWorkspace(threadRef.environmentId),
-                canContinueElsewhere:
-                  threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreads(threadRef.environmentId),
-                canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-                canRename: !fromSearch,
-                hideProjectLabel: threadProjectGroup?.displayName ?? null,
-                isHidden: hiddenThreadKeys.includes(threadKey),
-                supports: {
-                  settlement: configLoaded,
-                  autoSettleOptOut: supportsAutoSettleOptOut,
-                  snooze: configLoaded,
-                  pinning: configLoaded,
-                  titleRegeneration: configLoaded,
+            [
+              ...split.items,
+              ...buildThreadActionMenuItems(
+                {
+                  canOperate: readEnvironmentScope(
+                    threadRef.environmentId,
+                    AuthOrchestrationOperateScope,
+                  ),
+                  canTriage: threadTriagePermitted(threadRef.environmentId),
+                  ...(groups ? { grouped: !!thread.group, groups } : {}),
+                  branch: thread.branch ?? null,
+                  // An archived project is not a filter choice.
+                  projectFilter:
+                    threadProjectGroup && !threadProjectGroup.archived
+                      ? {
+                          label: threadProjectGroup.displayName,
+                          isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
+                        }
+                      : null,
+                  isPinned,
+                  isSettled,
+                  autoSettleEnabled: thread.autoSettleDisabledAt == null,
+                  isSnoozed,
+                  snoozePresets,
+                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+                  isRegeneratingTitle,
+                  isRunning: !threadRuntimeCanArchive(thread.runtime),
+                  hasCompletedRun: canMarkLatestRunUnread(thread.latestRun),
+                  canShareWithGuest: appAtomRegistry.get(
+                    canShareWithGuestAtom(threadRef.environmentId),
+                  ),
+                  canMoveWorkspace:
+                    thread.lineage.relationshipToParent !== "subagent" &&
+                    threadCanStartHandoff(thread.handoff) &&
+                    readCanMoveThreadWorkspace(threadRef.environmentId),
+                  canContinueElsewhere:
+                    threadCanStartHandoff(thread.handoff) &&
+                    readCanMoveThreads(threadRef.environmentId),
+                  canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                  canRename: !fromSearch,
+                  hideProjectLabel: threadProjectGroup?.displayName ?? null,
+                  isHidden: hiddenThreadKeys.includes(threadKey),
+                  supports: {
+                    settlement: configLoaded,
+                    autoSettleOptOut: supportsAutoSettleOptOut,
+                    snooze: configLoaded,
+                    pinning: configLoaded,
+                    titleRegeneration: configLoaded,
+                  },
                 },
-              },
-              messages,
-            ),
+                messages,
+              ),
+            ],
             position,
             source,
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "split-left" || clicked.value === "split-right")
+          return split.run(clicked.value);
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
@@ -4078,6 +4103,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }
       >
         <SidebarAppsSection />
+        <SplitDetachTarget />
+        {!isSearchingThreads && (
+          <SplitChatGroups
+            scope={revealWidensScope ? null : chosenScopeProjectKeys}
+            reveal={revealActiveRow}
+          />
+        )}
         <SidebarGroup
           ref={attachSidebarHoverMarker}
           className="flex-1 micro:isolate"
@@ -4329,8 +4361,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : null
                           }
                           wokeAt={threadWokeAt(thread, { now: snoozeNow })}
-                          isActive={routeRowThreadKey === threadKey}
-                          revealRef={routeRowThreadKey === threadKey ? revealActiveRow : undefined}
+                          isActive={!splitId && routeRowThreadKey === threadKey}
+                          revealRef={
+                            !splitId && routeRowThreadKey === threadKey
+                              ? revealActiveRow
+                              : undefined
+                          }
                           isRouteThread={routeThreadKey === threadKey}
                           readOpensPullRequestsInRightPanel={readOpensPullRequestsInRightPanel}
                           jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}

@@ -22,8 +22,10 @@ On the **Skills** tab, drag a skill from **Only in T3** to **All providers**. On
 skill and choose **All providers**. T3 moves the folder to `~/.agents/skills` on the environment
 host and links it into T3 and the supported providers’ skill folders. Edits affect the shared copy.
 
+Drag from **All providers** to an account to make an independent copy. T3 keeps the copy outside the shared folder.
 Open a card to select several providers. T3 removes only links it created and stops if a different
-skill has the same name. A provider that reads the shared folder directly cannot be excluded.
+skill has the same name. Providers that read the shared folder directly can still discover the original.
+Codex, Claude and OpenCode support filtering by skill name in T3 sessions, including when accounts share a folder.
 
 ## Sidebar icons
 
@@ -156,7 +158,8 @@ Choose a reasoning level manually when you want a fixed effort.
 
 ## Thinking traces
 
-On web, desktop, or mobile, go to **Settings → Better T3 → Chat → Thinking trace display**.
+On web and desktop, open **Settings → Better T3 → Chat → Thinking trace display**. On mobile, find the
+setting in **Settings → Chat → Messages & feedback**.
 Choose **No thinking traces**, **In chat** to keep traces collapsed in the conversation until you open them,
 **In message** to keep traces inside the corresponding answer, or **In Working dialog** to
 read them in a separate window. On mobile, tap a thinking activity to open that window.

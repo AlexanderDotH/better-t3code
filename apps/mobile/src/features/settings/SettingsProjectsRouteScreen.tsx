@@ -1,5 +1,12 @@
+import { SettingReset } from "./components/SettingReset";
+import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { type ModelSelection, type ServerConfig, type ThreadEnvMode } from "@t3tools/contracts";
+import {
+  AuthOrchestrationOperateScope,
+  type ModelSelection,
+  type ServerConfig,
+  type ThreadEnvMode,
+} from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -114,6 +121,7 @@ function ProjectMemorySettingsController({ project }: { project: EnvironmentProj
 function ProjectSettingsCard(props: {
   readonly project: EnvironmentProject;
   readonly environmentLabel?: string;
+  readonly connected: boolean;
 }) {
   const gt = useGT();
   const translator = useMobileInterfaceTranslator();
@@ -127,6 +135,12 @@ function ProjectSettingsCard(props: {
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const supported = supportsProjectSettings(config);
+  const writable = useEnvironmentScope(props.project.environmentId, AuthOrchestrationOperateScope);
+  const locked = !writable || !props.connected || saving;
+  const scope = {
+    id: JSON.stringify([props.project.environmentId, props.project.id]),
+    environment: props.environmentLabel ?? String(props.project.environmentId),
+  };
   const knowledgeAccess = config ? resolveProjectKnowledgeAccess(config) : "unsupported";
 
   const update = useCallback(
@@ -135,7 +149,12 @@ function ProjectSettingsCard(props: {
       readonly defaultModelSelection?: ModelSelection | null;
       readonly defaultThreadEnvMode?: ThreadEnvMode | null;
     }) => {
-      if (!supported || saving) return;
+      if (
+        !supported ||
+        locked ||
+        !readEnvironmentScope(props.project.environmentId, AuthOrchestrationOperateScope)
+      )
+        return;
       setSaving(true);
       const result = await updateProject({
         environmentId: props.project.environmentId,
@@ -159,7 +178,7 @@ function ProjectSettingsCard(props: {
       gt,
       props.project.environmentId,
       props.project.id,
-      saving,
+      locked,
       supported,
       translator,
       updateProject,
@@ -207,15 +226,23 @@ function ProjectSettingsCard(props: {
         ) : (
           <>
             <SettingsSwitchRow
-              disabled={saving}
+              disabled={locked}
               icon="clock.arrow.circlepath"
               label={translator.message("mobile.settings.projects.settings.checkpoints")}
               value={props.project.checkpointsEnabled !== false}
               onValueChange={(checkpointsEnabled) => void update({ checkpointsEnabled })}
             />
+            {props.project.checkpointsEnabled === false ? (
+              <SettingReset
+                label={translator.message("mobile.settings.projects.settings.checkpoints")}
+                scope={scope}
+                disabled={locked}
+                onReset={() => void update({ checkpointsEnabled: true })}
+              />
+            ) : null}
             <Pressable
               accessibilityRole="button"
-              disabled={saving || config === null}
+              disabled={locked || config === null}
               onPress={() => setModelPickerOpen(true)}
               className="flex-row items-center gap-3 border-t border-border-subtle p-4"
             >
@@ -246,9 +273,17 @@ function ProjectSettingsCard(props: {
                 weight="semibold"
               />
             </Pressable>
+            {props.project.defaultModelSelection != null ? (
+              <SettingReset
+                label={translator.message("mobile.settings.projects.settings.defaultModel")}
+                scope={scope}
+                disabled={locked}
+                onReset={() => void update({ defaultModelSelection: null })}
+              />
+            ) : null}
             <Pressable
               accessibilityRole="button"
-              disabled={saving}
+              disabled={locked}
               onPress={chooseWorkspaceMode}
               className="flex-row items-center gap-3 border-t border-border-subtle p-4"
             >
@@ -277,6 +312,14 @@ function ProjectSettingsCard(props: {
                 weight="semibold"
               />
             </Pressable>
+            {props.project.defaultThreadEnvMode != null ? (
+              <SettingReset
+                label={translator.message("mobile.settings.projects.settings.workspaceTitle")}
+                scope={scope}
+                disabled={locked}
+                onReset={() => void update({ defaultThreadEnvMode: null })}
+              />
+            ) : null}
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ disabled: knowledgeAccess === "unsupported" }}
@@ -335,6 +378,7 @@ function ProjectSettingsCard(props: {
 
 export function SettingsProjectsRouteScreen() {
   const translator = useMobileInterfaceTranslator();
+  const title = translator.message("settings.application.title.importChats");
   const projects = useProjects();
   const { environments } = useWorkspaceState();
   const sortedProjects = useMemo(
@@ -343,10 +387,8 @@ export function SettingsProjectsRouteScreen() {
   );
 
   return (
-    <AndroidScreenScaffold title={translator.message("mobile.settings.projects")}>
-      <NativeStackScreenOptions
-        options={{ title: translator.message("mobile.settings.projects") }}
-      />
+    <AndroidScreenScaffold title={title}>
+      <NativeStackScreenOptions options={{ title }} />
       <ScreenScaffoldScrollView>
         {environments
           .filter((environment) => environment.connectionState === "connected")
@@ -371,6 +413,10 @@ export function SettingsProjectsRouteScreen() {
             <ProjectSettingsCard
               key={`${project.environmentId}:${project.id}`}
               project={project}
+              connected={environments.some(
+                (e) =>
+                  e.environmentId === project.environmentId && e.connectionState === "connected",
+              )}
               environmentLabel={
                 environments.find(
                   (environment) => environment.environmentId === project.environmentId,

@@ -1,9 +1,11 @@
 import {
   DEFAULT_PROVIDER_HEALTH_REFRESH_INTERVAL,
   type ServerProvider,
+  type ServerProviderUsageWindow,
   ServerSettingsError,
 } from "@t3tools/contracts";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -27,6 +29,7 @@ import {
   makeUsageLimits,
   resolveUsageLimitsAfterProbe,
 } from "./usageLimits.ts";
+import { makeUsageEstimator, type UsageRates } from "./usageEstimate.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 
 interface ProviderSnapshotState {
@@ -104,6 +107,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
   readonly haveSettingsChanged: (previous: Settings, next: Settings) => boolean;
   readonly initialSnapshot: (settings: Settings) => Effect.Effect<ServerProvider>;
   readonly checkProvider: Effect.Effect<ServerProvider, ServerSettingsError>;
+  readonly historyRates?: (window: ServerProviderUsageWindow) => UsageRates | undefined;
   readonly checkUsageLimits?: Effect.Effect<UsageLimitsProbeResult>;
   /** While usage reads probeFailed, the interval reruns only `checkUsageLimits`, not the full check. */
   readonly recoverUsageOnInterval?: boolean;
@@ -142,8 +146,10 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     PubSub.unbounded<ServerProvider>(),
     PubSub.shutdown,
   );
+  const estimator = makeUsageEstimator();
   const initialSettings = yield* input.getSettings;
   const initialSnapshot = yield* input.initialSnapshot(initialSettings);
+  estimator.observe(initialSnapshot);
   const snapshotStateRef = yield* Ref.make<ProviderSnapshotState>({
     snapshot: initialSnapshot,
     enrichmentGeneration: 0,
@@ -387,6 +393,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
           const next = input.enrichSnapshot
             ? keepKnownLatestVersion(state.snapshot, usageSnapshot)
             : usageSnapshot;
+          estimator.observe(next);
           return [
             { snapshot: next, generation: nextGeneration },
             {
@@ -422,6 +429,19 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
     options?: { readonly forceRefresh?: boolean; readonly deferPublish?: boolean },
   ) => refreshSemaphore.withPermits(1)(applySnapshotBase(nextSettings, options));
 
+  const recordUsage: NonNullable<ManagedServerProvider["recordUsage"]> = Effect.fnUntraced(
+    function* (sample) {
+      const now = yield* Clock.currentTimeMillis;
+      const updated = yield* Ref.modify(snapshotStateRef, (state) => {
+        const limits = estimator.record(state.snapshot, sample, now, input.historyRates);
+        if (limits === state.snapshot.usageLimits) return [null, state] as const;
+        const snapshot = withUsageLimits(state.snapshot, limits);
+        return [state.published ? snapshot : null, { ...state, snapshot }] as const;
+      });
+      if (updated) yield* PubSub.publish(changesPubSub, updated);
+    },
+  );
+
   // Providers call this on every token-usage tick, usually without changing the snapshot.
   const applyUsageLimits: ManagedServerProvider["applyUsageLimits"] = Effect.fnUntraced(
     function* (update) {
@@ -447,6 +467,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
           relabel ? { ...state.snapshot, auth: { ...auth, label } } : state.snapshot,
           usageLimits,
         );
+        estimator.observe(snapshot);
         return [
           state.published ? snapshot : null,
           {
@@ -565,6 +586,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
         nextAuth === baseAuth ? state.snapshot : { ...state.snapshot, auth: nextAuth },
         usageLimits,
       );
+      estimator.observe(snapshot);
       const usageAuthLabel = probedSwitched
         ? undefined
         : (probedAuth?.label ?? state.usageAuthLabel);
@@ -753,6 +775,7 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
       .resolveMaintenance({ fresh: true })
       .pipe(Effect.andThen(refreshSnapshot), Effect.tapError(Effect.logError), Effect.orDie),
     applyUsageLimits,
+    recordUsage,
     refreshUsage: () => refreshUsage(),
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

@@ -1,3 +1,4 @@
+import { mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import type {
@@ -12,14 +13,14 @@ import {
   paceRemainingPercent,
   remainingPercent,
 } from "@t3tools/shared/usageLimits";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import { limitsNotice, usageWindowDisplayLabel } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import { useMessages } from "../../i18n/messages.ts";
+import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { OpenLink } from "../../ui/OpenLink.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { Icon } from "../../ui/Icon.tsx";
@@ -62,7 +63,10 @@ export function ComposerUsageLimits(props: {
       : null;
   const now = report ? Date.parse(report.createdAt) : props.openedAt;
   const close = (
-    <Pressable onPress={props.onClose} layout={{ padding: 4 }}>
+    <Pressable
+      onPress={props.onClose}
+      layout={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
+    >
       <Icon name="xmark" size={14} color={theme.muted} />
     </Pressable>
   );
@@ -206,7 +210,10 @@ function InstanceLabel(props: { readonly value: string }) {
   );
   if (!props.value.includes("@")) return label;
   return (
-    <Pressable onPress={() => setRevealed((current) => !current)} layout={{ flexShrink: 1 }}>
+    <Pressable
+      onPress={() => setRevealed((current) => !current)}
+      layout={{ minHeight: 48, minWidth: 48, justifyContent: "center", flexShrink: 1 }}
+    >
       {label}
     </Pressable>
   );
@@ -217,6 +224,7 @@ function WindowRow(props: {
   readonly color: string;
   readonly now: number;
 }) {
+  const locale = useFormattingLocale();
   const { window, now } = props;
   const theme = useTheme();
   const m = useMessages();
@@ -229,10 +237,10 @@ function WindowRow(props: {
     <View layout={{ gap: 4 }}>
       <View layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
         <Text fontSize={14} color={theme.foreground} layout={{ flexShrink: 1 }}>
-          {window.label}
+          {usageWindowDisplayLabel(window.label, m)}
         </Text>
         <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-          {m(msg`${{ remaining }}% left`)}
+          {m(msg`${{ remaining: mobileRemainingLabel(window, locale) }}% left`)}
         </Text>
       </View>
       <View layout={{ height: 12, justifyContent: "center" }}>

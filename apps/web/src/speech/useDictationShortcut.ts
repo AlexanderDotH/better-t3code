@@ -1,9 +1,10 @@
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
 import { useClientSettings } from "../hooks/useSettings";
+import { useSplitPane } from "../components/chat/splitPane";
 import { resolveShortcutCommand, shortcutLabelForCommand } from "../keybindings";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 
@@ -94,6 +95,8 @@ export function useDictationShortcut(input: ShortcutInput) {
   const subscribeKeys = input.subscribeKeys;
   const mode = useClientSettings((settings) => settings.voiceShortcutMode);
   const current = useRef(input);
+  const splitPane = useSplitPane();
+  const paneInactive = useEffectEvent(() => splitPane?.active === false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed actions to the window keyboard listener and shortcut registry
   useEffect(() => {
     current.current = input;
@@ -129,7 +132,8 @@ export function useDictationShortcut(input: ShortcutInput) {
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!ownsShortcut(id.current)) return;
+      // A recording still owns the microphone after a pane switch, but never the other pane's Escape.
+      if (paneInactive() || !ownsShortcut(id.current)) return;
       if (event.isComposing || event.keyCode === 229) return;
       const { speech } = current.current;
       if (

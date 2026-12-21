@@ -1,6 +1,6 @@
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { parse as parseYaml } from "yaml";
+import { parse as parseYaml, parseDocument } from "yaml";
 
 const FRONTMATTER_BOUNDARY = "---";
 const SKILL_NAME_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -78,6 +78,15 @@ export function parseSkillFile(contents: string): ParsedSkillFile {
     shortDescription: metadata.shortDescription ?? metadata.metadata?.["short-description"] ?? null,
     body,
   };
+}
+
+export function renameSkillFile(contents: string, name: string) {
+  const { frontmatter, body } = readFrontmatter(contents);
+  if (!frontmatter) return serializeSkillFile({ name, description: name }, body);
+  const document = parseDocument(frontmatter);
+  if (document.errors.length) throw document.errors[0];
+  document.set("name", name);
+  return `---\n${document.toString()}---\n\n${body}`;
 }
 
 function yamlString(value: string): string {

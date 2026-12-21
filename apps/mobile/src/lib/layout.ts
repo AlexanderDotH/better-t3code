@@ -1,17 +1,17 @@
+import {
+  MOBILE_SIDEBAR_MIN_WIDTH as SPLIT_SIDEBAR_MIN_WIDTH,
+  MOBILE_INSPECTOR_BREAKPOINT as FILE_INSPECTOR_MIN_VIEWPORT_WIDTH,
+  MOBILE_MEDIUM_BREAKPOINT as MEDIUM_LAYOUT_MIN_WIDTH,
+  MOBILE_EXPANDED_BREAKPOINT as EXPANDED_LAYOUT_MIN_WIDTH,
+  MOBILE_DETAIL_MIN_WIDTH,
+  MOBILE_INSPECTOR_MIN_WIDTH,
+  mobileColumnWidth,
+} from "@t3tools/client-runtime/mobile-workspace-widths";
 import { scaledTypographyLineHeight } from "./appearancePreferences";
 import { MOBILE_TYPOGRAPHY } from "./typography";
 import type { NativeLayoutMetrics } from "./reserved-regions";
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
-
-const MEDIUM_LAYOUT_MIN_WIDTH = 600;
-const EXPANDED_LAYOUT_MIN_WIDTH = 720;
 const SPLIT_LAYOUT_MIN_HEIGHT = 600;
-
-const SPLIT_SIDEBAR_MIN_WIDTH = 280;
-const SPLIT_SIDEBAR_DEFAULT_MAX_WIDTH = 380;
 
 export const CHAT_CONTENT_MAX_WIDTH = 960;
 // Limit Android reading width for wide foldables and keyboard-open split views.
@@ -53,11 +53,9 @@ export function deriveThreadWorkLogSizing(input: {
   };
 }
 
-const AUXILIARY_PANE_MIN_WIDTH = 260;
-const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = 820;
 // The inspector keeps its own width, so the sidebar steps aside only when the page would get
 // narrower than this: landscape 11" and 13" iPads keep three columns, portrait ones don't.
-export const INSPECTOR_MIN_MAIN_WIDTH = 320;
+export const INSPECTOR_MIN_MAIN_WIDTH = MOBILE_DETAIL_MIN_WIDTH;
 
 /**
  * The window's width class. Compact: the sidebar is the root and pages push over it. Medium: the
@@ -99,6 +97,7 @@ export function deriveLayout(input: {
   readonly width: number;
   readonly height: number;
   readonly nativeMetrics?: NativeLayoutMetrics | null;
+  readonly sidebarWidth?: number | null | undefined;
   readonly nativeWorkspace?: boolean;
 }): Layout {
   const { width, height } = input;
@@ -119,15 +118,16 @@ export function deriveLayout(input: {
         usableWidth >= SPLIT_SIDEBAR_MIN_WIDTH + 320 &&
         (input.nativeWorkspace || height >= 400)
         ? // The native split floats its sidebar over an unfolded portrait Duo.
-          input.nativeWorkspace === true && metrics.hasHinge === true && width < height
+          usableWidth < EXPANDED_LAYOUT_MIN_WIDTH ||
+          (input.nativeWorkspace === true && metrics.hasHinge === true && width < height)
           ? "medium"
           : "expanded"
         : "compact"
-      : height < SPLIT_LAYOUT_MIN_HEIGHT || width < MEDIUM_LAYOUT_MIN_WIDTH
+      : height < SPLIT_LAYOUT_MIN_HEIGHT || usableWidth < MEDIUM_LAYOUT_MIN_WIDTH
         ? "compact"
-        : width >= EXPANDED_LAYOUT_MIN_WIDTH
+        : usableWidth >= EXPANDED_LAYOUT_MIN_WIDTH
           ? "expanded"
-          : // Only the Android shell floats a sidebar over a page; iOS keeps its phone stack.
+          : // The JavaScript iOS shell keeps the phone stack on medium windows without Duo geometry.
             metrics
             ? "compact"
             : "medium";
@@ -153,13 +153,14 @@ export function deriveLayout(input: {
     usesSplitView: true,
     listPaneWidth:
       division?.x ??
-      (input.nativeWorkspace === true && variant === "medium"
-        ? 350
-        : clamp(
-            Math.round(width * 0.32),
-            SPLIT_SIDEBAR_MIN_WIDTH,
-            SPLIT_SIDEBAR_DEFAULT_MAX_WIDTH,
-          )),
+      mobileColumnWidth({
+        column: "sidebar",
+        viewportWidth: usableWidth,
+        preferredWidth: input.sidebarWidth,
+        ...(input.nativeWorkspace === true && variant === "medium"
+          ? { defaultWidth: 350, detailMinimum: 0 }
+          : {}),
+      }),
     ...(division ? { listPaneGap: division.width } : {}),
     shellPadding: 0,
   };
@@ -222,6 +223,7 @@ export function deriveWorkspacePaneLayout(input: {
   readonly primarySidebarPreferredVisible: boolean;
   readonly auxiliaryPanePreferredVisible: boolean;
   readonly auxiliaryPanePreferredWidth?: number;
+  readonly leadingWidth?: number;
   /** The native inspector column's width; UIKit lays it out, not this layout. */
   readonly nativeInspectorWidth?: number;
 }): WorkspacePaneLayout {
@@ -237,6 +239,7 @@ export function deriveWorkspacePaneLayout(input: {
     layout: input.layout,
     viewportWidth,
     preferredWidth: input.auxiliaryPanePreferredWidth,
+    leadingWidth: input.leadingWidth,
   });
   const auxiliaryPaneVisible = fileInspector.supported && input.auxiliaryPanePreferredVisible;
   const inspectorWidth = input.nativeWorkspace
@@ -290,10 +293,13 @@ export function deriveFileInspectorPaneLayout(input: {
   readonly layout: Layout;
   readonly viewportWidth: number;
   readonly preferredWidth?: number;
+  readonly leadingWidth?: number;
 }): FileInspectorPaneLayout {
   const viewportWidth = Math.max(0, input.viewportWidth);
   const supported =
-    input.layout.usesSplitView && viewportWidth >= FILE_INSPECTOR_MIN_VIEWPORT_WIDTH;
+    input.layout.usesSplitView &&
+    viewportWidth + (input.leadingWidth ?? 0) >= FILE_INSPECTOR_MIN_VIEWPORT_WIDTH &&
+    viewportWidth >= MOBILE_DETAIL_MIN_WIDTH + MOBILE_INSPECTOR_MIN_WIDTH;
 
   return {
     supported,
@@ -314,15 +320,12 @@ export function constrainAuxiliaryPaneWidth(input: {
   readonly preferredWidth: number;
   readonly viewportWidth: number;
 }): number {
-  const safePreferredWidth = Number.isFinite(input.preferredWidth)
-    ? input.preferredWidth
-    : AUXILIARY_PANE_MIN_WIDTH;
-  const viewportWidth = Number.isFinite(input.viewportWidth) ? Math.max(0, input.viewportWidth) : 0;
-  const maxWidth = Math.max(
-    AUXILIARY_PANE_MIN_WIDTH,
-    Math.min(viewportWidth * 0.6, viewportWidth - INSPECTOR_MIN_MAIN_WIDTH),
-  );
-  return clamp(Math.round(safePreferredWidth), AUXILIARY_PANE_MIN_WIDTH, maxWidth);
+  return mobileColumnWidth({
+    column: "inspector",
+    viewportWidth: input.viewportWidth,
+    preferredWidth: input.preferredWidth,
+    defaultWidth: MOBILE_INSPECTOR_MIN_WIDTH,
+  });
 }
 
 export function deriveCenteredContentHorizontalPadding(input: {

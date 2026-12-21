@@ -1,3 +1,4 @@
+import type { turnUsageSample } from "./usageEstimate.ts";
 import type {
   ProviderUsageLimitsUpdate,
   ServerProvider,
@@ -31,6 +32,7 @@ export interface ManagedServerProvider {
     readonly fresh?: boolean;
   }) => Effect.Effect<void, ServerSettingsError>;
   readonly streamChanges: Stream.Stream<ServerProvider>;
+  readonly recordUsage?: (sample: ReturnType<typeof turnUsageSample>) => Effect.Effect<void>;
   /**
    * Merge windows by ID and set any authLabel; an update with no window leaves the snapshot
    * untouched unless it sets `needsUsageAccess`.

@@ -1,3 +1,5 @@
+import { SettingReset } from "../../components/SettingReset";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../../../persistence/mobile-preferences";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { useState } from "react";
@@ -45,6 +47,15 @@ export function FontFamilyChoiceRow(props: { readonly preferenceKey: MobileFontP
         disabled={!ready}
         onPress={() => setOpen(true)}
       />
+      {selected !== MOBILE_CLIENT_PREFERENCE_DEFAULTS[props.preferenceKey] ? (
+        <SettingReset
+          label={label}
+          disabled={!ready}
+          onReset={() =>
+            save({ [props.preferenceKey]: MOBILE_CLIENT_PREFERENCE_DEFAULTS[props.preferenceKey] })
+          }
+        />
+      ) : null}
       <Modal
         visible={open}
         animationType="slide"

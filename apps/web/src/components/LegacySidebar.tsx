@@ -203,6 +203,20 @@ import {
   ThreadStatusPill,
 } from "./Sidebar.logic";
 import { sortClassicProjectThreads } from "./sidebar/sortClassicProjectThreads";
+import {
+  SplitDetachTarget,
+  moveSplitDrag,
+  dropSplitDrag,
+  endSplitDrag,
+} from "./chat/SplitDropTargets";
+import { SplitChatGroups, useSplitThreadMenu } from "./sidebar/SplitChatGroups";
+import {
+  dropThreadContext,
+  endThreadContextDrag,
+  moveThreadContextDrag,
+} from "./chat/threadContextDrag";
+import { startSidebarDrag } from "./Sidebar.pointer";
+import { useActiveRowReveal, type SidebarRouteReveal } from "./sidebar/routeReveal";
 import { SidebarAppsSection } from "./sidebar/SidebarAppsSection";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -448,6 +462,35 @@ interface SidebarThreadRowProps {
   translator: InterfaceTranslator;
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
 }
+function startThreadDrag(event: React.PointerEvent, threadRef: ScopedThreadRef, title: string) {
+  if (
+    !event.isPrimary ||
+    event.button !== 0 ||
+    event.pointerType === "touch" ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    (event.target instanceof Element && event.target.closest("button, a, input"))
+  )
+    return;
+  const key = scopedThreadKey(threadRef);
+  const selected = useThreadSelectionStore.getState().selectedThreadKeys;
+  if (selected.has(key) && selected.size > 1) return;
+  return startSidebarDrag(event, key, {
+    onMove: (point) => {
+      moveThreadContextDrag(point, { title, count: 1 });
+      moveSplitDrag(point, threadRef);
+      return true;
+    },
+    onDrop: (point) => dropThreadContext(point, [threadRef]) || dropSplitDrag(point, threadRef),
+    onFinish: (started) => {
+      if (!started) return;
+      endThreadContextDrag();
+      endSplitDrag();
+    },
+  });
+}
+
 const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowProps) {
   const gt = useGT();
   const {
@@ -786,6 +829,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               : "text-sidebar-muted-foreground/80 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
           isFileDragOver && "ring-1 ring-inset ring-primary/70",
         )}
+        onPointerDown={(event) => startThreadDrag(event, threadRef, thread.title)}
         onClick={handleRowClick}
         onDoubleClick={handleRowDoubleClick}
         onKeyDown={handleRowKeyDown}
@@ -1342,6 +1386,7 @@ const SidebarProjectThreadList = memo(function SidebarProjectThreadList(
   );
 });
 interface SidebarProjectItemProps {
+  readSplitMenu: ReturnType<typeof useSplitThreadMenu>["readSplitMenu"];
   project: SidebarProjectSnapshot;
   isThreadListExpanded: boolean;
   settledThreadsVisible: boolean;
@@ -2429,8 +2474,10 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     );
     const threadWorkspacePath =
       thread.worktreePath ?? threadProject?.workspaceRoot ?? project.workspaceRoot ?? null;
+    const split = props.readSplitMenu(threadRef);
     const clicked = await api.contextMenu.show(
       [
+        ...split.items,
         ...(thread.branch
           ? [
               {
@@ -2459,6 +2506,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       ],
       position,
     );
+    if (clicked === "split-left" || clicked === "split-right") return split.run(clicked);
     if (clicked === "project-settings") {
       if (isMobile) setOpenMobile(false);
       void router.navigate({
@@ -3138,6 +3186,7 @@ interface SidebarProjectsContentProps {
   projectsLength: number;
 }
 interface SidebarProjectListProps {
+  readSplitMenu: ReturnType<typeof useSplitThreadMenu>["readSplitMenu"];
   projects: readonly SidebarProjectSnapshot[];
   isManualProjectSorting: boolean;
   projectDnDSensors: ReturnType<typeof useSensors>;
@@ -3222,6 +3271,7 @@ const SidebarProjectList = memo(function SidebarProjectList(props: SidebarProjec
               <SortableProjectItem key={project.projectKey} projectId={project.projectKey}>
                 {(dragHandleProps) => (
                   <SidebarProjectItem
+                    readSplitMenu={props.readSplitMenu}
                     project={project}
                     isThreadListExpanded={expandedThreadListsByProject.has(project.projectKey)}
                     settledThreadsVisible={settledThreadListsByProject.has(project.projectKey)}
@@ -3262,6 +3312,7 @@ const SidebarProjectList = memo(function SidebarProjectList(props: SidebarProjec
     <SidebarMenu ref={attachProjectListAutoAnimateRef}>
       {projects.map((project) => (
         <SidebarProjectListRow
+          readSplitMenu={props.readSplitMenu}
           key={project.projectKey}
           project={project}
           isThreadListExpanded={expandedThreadListsByProject.has(project.projectKey)}
@@ -3355,7 +3406,11 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
   const handleThreadPreviewCountChange = (count: SidebarThreadPreviewCount) => {
     onThreadPreviewCountChange(count);
   };
+  const { readSplitMenu, splitId } = useSplitThreadMenu();
+  const [splitReveal] = useState<SidebarRouteReveal>({ observedKey: null, pendingKey: null });
+  const revealSplit = useActiveRowReveal(splitReveal, splitId ? `split:${splitId}` : "single");
   const sharedProjectListProps: Omit<SidebarProjectListProps, "projects"> = {
+    readSplitMenu,
     isManualProjectSorting,
     projectDnDSensors,
     projectCollisionDetection,
@@ -3369,7 +3424,7 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
     expandedThreadListsByProject,
     settledThreadListsByProject,
     activeRouteProjectKey,
-    routeThreadKey,
+    routeThreadKey: splitId ? null : routeThreadKey,
     routeDraftId,
     openPullRequestsInRightPanel,
     newThreadShortcutLabel,
@@ -3434,6 +3489,8 @@ const SidebarProjectsContent = memo(function SidebarProjectsContent(
       ) : null}
       <LocalSecondaryStatus />
       <SidebarAppsSection />
+      <SplitDetachTarget />
+      <SplitChatGroups classic reveal={revealSplit} />
       <SidebarGroup>
         <div className="mb-1 flex items-center justify-between pl-2 pr-1.5">
           <span className="text-xs font-medium text-sidebar-muted-foreground/80">

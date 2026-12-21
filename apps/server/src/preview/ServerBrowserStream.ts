@@ -97,6 +97,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
     Effect.gen(function* () {
       const attached = yield* browser
         .attachViewer({
+          documentOwner: session.sessionId,
           threadId,
           tabId,
           canOperate,
@@ -215,6 +216,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             case "download":
             case "fileChooser":
             case "fileChooserClosed":
+            case "annotation":
+            case "annotationVoice":
             case "selectMenu":
             case "selectMenuClosed":
             case "popup":
@@ -319,8 +322,9 @@ const serveDownload = Effect.fnUntraced(function* (
   browser: ServerBrowser.ServerBrowser["Service"],
   params: URLSearchParams,
 ) {
-  yield* authenticateMediaRequest(AuthOrchestrationReadScope);
+  const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
   const download = yield* browser.openDownload({
+    documentOwner: session.sessionId,
     threadId: params.get("threadId") ?? "",
     tabId: params.get("tabId") ?? "",
     downloadId: params.get("id") ?? "",
@@ -340,7 +344,7 @@ const UPLOAD_MAX_FILES = 20;
 // The request span already covers this upload route.
 const receiveUpload = Effect.fnUntraced(
   function* (browser: ServerBrowser.ServerBrowser["Service"], params: URLSearchParams) {
-    yield* authenticateMediaRequest(AuthPreviewOperateScope);
+    const session = yield* authenticateMediaRequest(AuthPreviewOperateScope);
     const request = yield* HttpServerRequest.HttpServerRequest;
     const fs = yield* FileSystem.FileSystem;
     const parts = yield* request.multipart.pipe(
@@ -368,6 +372,7 @@ const receiveUpload = Effect.fnUntraced(
         ),
     );
     const answered = yield* browser.answerFileChooser({
+      documentOwner: session.sessionId,
       threadId: params.get("threadId") ?? "",
       tabId: params.get("tabId") ?? "",
       chooserId: params.get("chooser") ?? "",

@@ -61,6 +61,12 @@ function failureText(failure: unknown, fallback: string, m: MessageResolver): st
       return m(msg("You are not allowed to change notes on this environment."));
     case "search_failed":
       return m(msg("The search did not finish. Try again."));
+    case "workspace_too_broad":
+      return m(
+        msg(
+          "Project knowledge cannot search a home folder or the root of a drive. Add a project for a folder inside it.",
+        ),
+      );
     case null:
       return fallback;
   }

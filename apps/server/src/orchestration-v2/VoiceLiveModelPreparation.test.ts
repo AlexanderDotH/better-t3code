@@ -133,6 +133,19 @@ describe("planVoiceLiveSelection", () => {
     });
   });
 
+  it("keeps a native voice recording on the model that accepts it", () => {
+    const selection = planVoiceLiveSelection({
+      chatSelection,
+      provider,
+      settings,
+      quick,
+      benchmarks,
+      usage: { type: "none" },
+      attachments: [{ mimeType: "audio/wav" }],
+    });
+    expect(selection).toEqual(plan({ liveModel: "chat" }));
+  });
+
   it("keeps the chat's model when the conversation may not fit", () => {
     expect(plan({}, { type: "unknown" }).live).toBeNull();
     expect(

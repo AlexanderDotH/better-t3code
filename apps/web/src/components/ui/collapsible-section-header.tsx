@@ -8,6 +8,16 @@ const tones = {
   accent: { label: "text-primary", line: "bg-primary/50" },
 } as const;
 
+const sectionHeadingClass = "flex h-8 w-full items-center text-left text-xs font-medium";
+
+export function StaticSectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <h2 className={cn(sectionHeadingClass, "px-2", tones.muted.label)}>
+      <span className="min-w-0 truncate">{children}</span>
+    </h2>
+  );
+}
+
 export function CollapsibleSectionHeader({
   children,
   expanded,
@@ -27,7 +37,8 @@ export function CollapsibleSectionHeader({
       type="button"
       aria-expanded={expanded}
       className={cn(
-        "flex h-8 w-full cursor-pointer items-center gap-2 rounded-md text-left text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+        sectionHeadingClass,
+        "cursor-pointer gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
         variant === "panel" ? "ps-2 pe-2.5" : "px-2",
         tones[tone].label,
       )}

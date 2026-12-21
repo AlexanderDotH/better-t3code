@@ -32,6 +32,9 @@ vi.mock("react-native", () => ({
 vi.mock("../../../../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => createElement("span", {}, children),
 }));
+vi.mock("../../../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => null,
+}));
 vi.mock("../../../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../../../components/ui/ThemedSwitch", () => ({
   ThemedSwitch: (props: {
@@ -48,6 +51,7 @@ vi.mock("../../../../components/ui/ThemedSwitch", () => ({
       onChange: () => props.onValueChange(!props.value),
     }),
 }));
+vi.mock("../../components/SyncedSettingReset", () => ({ SyncedSettingReset: () => null }));
 vi.mock("../../components/SettingsSection", () => ({
   SettingsSection: ({ children }: { children?: ReactNode }) =>
     createElement("section", {}, children),

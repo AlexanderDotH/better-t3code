@@ -95,7 +95,7 @@ function MessageMenu(
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={translator.message("mobile.timeline.messageActions")}
-        className="size-8 items-center justify-center active:opacity-50"
+        className="android:size-12 ios:size-11 items-center justify-center active:opacity-50"
       >
         <SymbolView name="ellipsis" size={16} tintColorClassName="accent-foreground" />
       </Pressable>

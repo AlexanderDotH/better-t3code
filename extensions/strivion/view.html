@@ -316,12 +316,13 @@
     show("");
     parent.postMessage({ type: "better-t3-action", action, args }, "*");
   }
-  function askAgent(parent, gate, failedAction) {
+  function askAgent(parent, gate, failedAction, plan = false) {
     button(
       parent,
-      t("Send to agent", "An Agenten senden"),
+      plan ? t("Start G2 plan", "G2-Plan starten") : t("Send to agent", "An Agenten senden"),
       "ask-agent",
       {
+        ...(plan ? { plan: true } : {}),
         ...(gate ? { gate } : {}),
         ...(failedAction ? { failedAction } : {}),
         key: data.key,
@@ -386,8 +387,8 @@
       );
     if (gate === "G2")
       return t(
-        "Update the implementation plan and risk profile. Ask the architect to review the plan and record the evidence.",
-        "Umsetzungsplan und Risikoprofil aktualisieren. Den Plan von der Architektur prüfen und den Nachweis erfassen lassen.",
+        "Choose Approve G2 to generate a plan or use an existing file. Start G2 plan lets you work on the draft in the chat first.",
+        "Unter „Freigabe für G2“ kannst du einen Plan erstellen lassen oder eine vorhandene Datei verwenden. Mit „G2-Plan starten“ bearbeitest du den Entwurf zuerst im Chat.",
       );
     if (gate === "G4")
       return t(
@@ -474,23 +475,131 @@
         confirm.click();
       }
     };
-    confirm.onclick = () => {
+    confirm.onclick = () => submitForm(action);
+    if (action === "gate-approve" && args.gate === "G2") {
+      const generate = node(
+        "button",
+        controls,
+        t("Generate and approve", "Generieren und freigeben"),
+        "cta",
+      );
+      controls.prepend(generate);
+      generate.type = "button";
+      generate.onclick = () => submitForm("g2-generate");
+      confirm.className = "";
+      confirm.textContent = t("Approve existing plan", "Vorhandenen Plan freigeben");
+      const hint = node(
+        "small",
+        el,
+        t(
+          "After you confirm, T3 generates the plan from the ticket and Strivion approves G2 automatically. Existing files stay unchanged.",
+          "Nach deiner Bestätigung erstellt T3 den Plan aus dem Ticket und Strivion gibt G2 automatisch frei. Vorhandene Dateien bleiben unverändert.",
+        ),
+      );
+      const info = stack(el);
+      controls.before(info);
+      const status = node("small", info, t("Looking for the plan…", "Suche nach dem Plan…"));
+      status.setAttribute("role", "status");
+      confirm.disabled = generate.disabled = true;
+      plansReady = (result, error) => {
+        if (!el.isConnected) return;
+        const input = el.elements.namedItem("evidence");
+        const original = input.defaultValue;
+        const choices = result?.plans || [];
+        const local = choices.find((item) => item.path === result.defaultPath);
+        const best = local || (choices.length === 1 ? choices[0] : null);
+        const update = () => {
+          const selected = choices.find((item) => item.path === input.value.trim());
+          el.elements.namedItem("by").parentElement.hidden = !!selected?.passed;
+          if (selected) input.scrollLeft = input.scrollWidth;
+          confirm.disabled = !!selected?.passed;
+          confirm.hidden = !!selected?.passed;
+          generate.disabled = false;
+          generate.hidden = hint.hidden = !!selected;
+          confirm.className = selected ? "cta" : "";
+          status.className = selected?.passed
+            ? "key"
+            : selected && selected.cwd !== result.cwd
+              ? "warn"
+              : "muted";
+          status.textContent = selected
+            ? [
+                selected.passed
+                  ? t("G2 already passed", "G2 bereits bestanden")
+                  : selected.cwd !== result.cwd
+                    ? t(
+                        "G2 will be approved in another checkout",
+                        "G2 wird in einem anderen Checkout freigegeben",
+                      )
+                    : "",
+                selected.project,
+                selected.profile,
+                selected.path,
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : error ||
+              (choices.length
+                ? t("Choose a plan or enter a path.", "Wähle einen Plan oder gib einen Pfad ein.")
+                : t("No plan found in ", "Kein Plan gefunden in ") + (result?.cwd || ""));
+        };
+        if (best && input.value === original) input.value = best.path;
+        if (choices.length > 1 || (best && best.cwd !== result.cwd)) {
+          const options = row(info);
+          for (const item of [
+            ...choices,
+            ...(local
+              ? []
+              : [
+                  {
+                    path: result.defaultPath,
+                    project: result.project || t("This checkout", "Dieser Checkout"),
+                  },
+                ]),
+          ]) {
+            const choose = node(
+              "button",
+              options,
+              (item.project || t("Checkout", "Checkout")) + " · " + item.path.split(/[\\/]/).pop(),
+              "link",
+            );
+            choose.type = "button";
+            choose.title = item.path;
+            choose.onclick = () => {
+              input.value = item.path;
+              update();
+            };
+          }
+        }
+        input.oninput = update;
+        update();
+      };
+      send("find-plans", { revision: args.revision });
+    }
+    function submitForm(selected) {
       if (!el.reportValidity()) return;
       const input = Object.fromEntries(new FormData(el));
       if (action === "search" && /^[A-Z][A-Z0-9_]*-\d+$/i.test(input.text.trim()))
         input.key = input.text.trim().toUpperCase();
-      if (action === "start" && input.source === "local") input.local = true;
+      if (action === "start" && ["local", "current"].includes(input.source))
+        input[input.source] = true;
       delete input.source;
-      send(action, { ...input, ...args });
-    };
+      send(selected, { ...input, ...args });
+    }
     return fields;
   }
   let results;
   let reviewReady;
+  let plansReady;
   window.addEventListener("message", (event) => {
     if (event.source !== parent || event.data?.type !== "better-t3-result") return;
     const { action, result, error } = event.data;
     const issue = error || result?.error;
+    if (action === "find-plans") {
+      const receive = plansReady;
+      plansReady = undefined;
+      return receive?.(result, issue);
+    }
     if (action === "g4-review") {
       const receive = reviewReady;
       reviewReady = undefined;
@@ -526,7 +635,11 @@
     if (issue) return show(issue, true);
     if (action === data.failedAction && !result?.pending) failurePanel(null);
     show("");
-    if (action === "search" && Array.isArray(result)) {
+    if (result?.approvedPlan) {
+      show(t("G2 approved in ", "G2 freigegeben in ") + result.approvedPlan);
+    } else if (action === "approval-name") {
+      show(t("Approval name updated for this chat.", "Freigabename für diesen Chat aktualisiert."));
+    } else if (action === "search" && Array.isArray(result)) {
       results.replaceChildren();
       if (!result.length) node("small", results, t("No stories found.", "Keine Story gefunden."));
       for (const item of result) {
@@ -537,7 +650,11 @@
           { key: item.key, title: item.title },
           "result",
         );
-        node("small", card, item.status);
+        node(
+          "small",
+          card,
+          [item.status, t("Select ticket", "Ticket auswählen")].filter(Boolean).join(" · "),
+        );
       }
     } else if (result?.pending) {
       show(t("Review this action in the chat.", "Prüfe die Aktion im Chat."));
@@ -560,6 +677,7 @@
         "profile",
         "reopen",
         "gate-approve",
+        "g2-generate",
         "gate-edit",
       ].includes(action)
     ) {
@@ -571,7 +689,7 @@
   function storyPicker(parent) {
     const search = group(
       parent,
-      t("Find or change story", "Story suchen oder wechseln"),
+      t("Find or change ticket", "Ticket suchen oder wechseln"),
       !data.key,
     );
     if (data.options.length > 1) {
@@ -587,7 +705,7 @@
     field(
       fields,
       "text",
-      t("Story key or text", "Story-Key oder Text"),
+      t("Ticket key or text", "Ticketnummer oder Text"),
       data.project ? data.project + "-123" : "ABC-123",
     );
     const filters = node("div", fields, "", "filters");
@@ -600,11 +718,101 @@
       t("Pin by key without Jira search", "Ohne Jira-Suche festlegen"),
       "ABC-123",
     );
-    const pin = node("button", row(search), t("Pin story", "Story festlegen"));
+    const pin = node("button", row(search), t("Select ticket", "Ticket auswählen"));
     pin.onclick = () => send("link", { key: search.querySelector("[name=manual]").value });
   }
-  function gateActions(body, gate) {
-    if (!data.started || gate.state === "skipped") return;
+  const suggestedName =
+    data.approvalName ||
+    data.gates?.findLast(
+      (gate) =>
+        gate.state === "done" &&
+        gate.label !== "G3" &&
+        gate.by &&
+        !/^(agent|jira|<.*>)$/i.test(gate.by),
+    )?.by ||
+    "";
+  function ticketStart(parent) {
+    const editor = stack(parent);
+    editor.classList.add("form");
+    node("h3", editor, t("Start ticket", "Ticket starten") + " · " + data.key);
+    editor.hidden = true;
+    const start = form(editor, "start", t("Review ticket start", "Ticketstart prüfen"), {
+      revision: data.revision,
+    });
+    const profile = field(start, "profile", t("Risk profile", "Risikoprofil"), [
+      "standard",
+      "small",
+      "high",
+    ]);
+    const source = field(start, "source", t("Branch", "Branch"), []);
+    if (data.branch)
+      node("option", source, t("Keep current branch", "Aktuellen Branch behalten")).value =
+        "current";
+    node("option", source, t("Create from origin", "Von origin abzweigen")).value = "origin";
+    node("option", source, t("Create from local base", "Von lokaler Basis abzweigen")).value =
+      "local";
+    source.value = data.onTicketBranch ? "current" : "origin";
+    const base = field(start, "base", t("Base branch", "Basis-Branch"), data.base);
+    const explanation = node("small", start);
+    source.onchange = () => {
+      base.disabled = source.value !== "origin";
+      base.parentElement.hidden = base.disabled;
+      explanation.textContent =
+        source.value === "current"
+          ? t(
+              "Strivion sets up the gates on ",
+              "Strivion richtet die Gates auf diesem Branch ein · ",
+            ) + data.branch
+          : t(
+              "Strivion creates a branch and sets up the gates for this ticket.",
+              "Strivion erstellt einen Branch und richtet die Gates für dieses Ticket ein.",
+            );
+    };
+    source.onchange();
+    node(
+      "small",
+      start,
+      t(
+        "The ticket moves into development in Jira. G1 needs a separate approval.",
+        "Das Ticket geht in Jira in die Entwicklung. G1 gibst du separat frei.",
+      ),
+    );
+    const cancel = node("button", editor.querySelector(".row"), t("Cancel", "Abbrechen"), "link");
+    cancel.type = "button";
+    const triggers = [];
+    let last;
+    cancel.onclick = () => {
+      editor.hidden = true;
+      for (const trigger of triggers) trigger.hidden = false;
+      last.focus();
+    };
+    return (container, title) => {
+      const trigger = node("button", container, title, "cta");
+      triggers.push(trigger);
+      trigger.type = "button";
+      trigger.onclick = () => {
+        last = trigger;
+        for (const item of triggers) item.hidden = true;
+        editor.hidden = false;
+        profile.focus();
+        editor.scrollIntoView({ block: "nearest" });
+      };
+    };
+  }
+  function gateActions(body, gate, start) {
+    if (gate.state === "skipped") return;
+    if (!data.started) {
+      node(
+        "small",
+        body,
+        t(
+          "Start the ticket to set up its gates. Each gate unlocks in order.",
+          "Starte das Ticket, um die Gates der Reihe nach zu bearbeiten.",
+        ),
+      );
+      start(row(body), t("Start ticket", "Ticket starten") + " · " + data.key);
+      return;
+    }
     if (gate.state === "pending") {
       const first = data.gates.find((item) => item.state === "active");
       if (first)
@@ -622,7 +830,7 @@
     editor.hidden = true;
     const args = { gate: gate.label, revision: data.revision };
     function reviewG4() {
-      const trigger = node("button", actions, t("Approve G4", "G4 freigeben"), "cta");
+      const trigger = node("button", actions, t("Start G4 review", "G4-Review starten"), "cta");
       trigger.type = "button";
       trigger.onclick = () => {
         actions.hidden = true;
@@ -672,7 +880,8 @@
               : t("Save report and approve G4", "Bericht speichern und G4 freigeben"),
             { ...args, reviewId: review.reviewId, evidence: review.evidence },
           );
-          field(fields, "by", t("Your name", "Dein Name"), "", true).value = review.by;
+          field(fields, "by", t("Your name", "Dein Name"), "", true).value =
+            suggestedName || review.by;
           const cancel = node(
             "button",
             editor.querySelector(".row"),
@@ -705,11 +914,12 @@
             checks && !done ? "Name (optional)" : t("Your name", "Dein Name"),
             "",
             done || !checks,
-          ).value = done ? gate.by : "";
+          ).value = done ? gate.by : suggestedName;
           if (gate.evidenceDir) {
             const label =
               gate.label === "G2" ? t("Plan file", "Plandatei") : t("Review file", "Reviewbericht");
-            field(fields, "evidence", label, "", true).value =
+            const path = field(fields, "evidence", label, "", true);
+            path.defaultValue =
               (done && gate.evidence) ||
               gate.evidenceDir.replace(/\/$/, "") + "/" + data.key + ".md";
           }
@@ -776,6 +986,15 @@
         fields.querySelector("input").focus();
       };
     }
+    if (!done && gate.label === "G1")
+      button(
+        actions,
+        t("Start G1 check", "G1-Prüfung starten"),
+        "story-check",
+        { revision: data.revision },
+        "cta",
+      );
+    if (!done && gate.label === "G2") askAgent(actions, gate.label, undefined, true);
     if (done) {
       edit(
         t("Edit metadata", "Metadaten ändern"),
@@ -788,7 +1007,7 @@
         t("Review reopening", "Öffnen prüfen"),
       );
     } else if (checks) {
-      edit(t("Run G3", "G3 durchführen"), "g3", t("Run checks", "Checks starten"), "cta");
+      edit(t("Start G3", "G3 starten"), "g3", t("Run checks", "Checks starten"), "cta");
     } else {
       if (gate.label === "G4") {
         reviewG4();
@@ -813,9 +1032,9 @@
         "link",
       );
     }
-    if (!done) askAgent(actions, gate.label);
+    if (!done && gate.label !== "G2") askAgent(actions, gate.label);
   }
-  function gates(parent) {
+  function gates(parent, start) {
     const list = node("div", parent);
     const labels = {
       done: t("Passed", "Bestanden"),
@@ -825,7 +1044,7 @@
     };
     for (const gate of data.gates) {
       const area = node("details", list, "", "gate " + gate.state);
-      if (gate.label === "G4" && gate.state === "active") area.open = true;
+      if (gate.state === "active") area.open = true;
       const summary = node("summary", area);
       node("strong", summary, gate.label, "mark");
       node("span", summary, gate.role, "grow");
@@ -862,7 +1081,7 @@
         node("small", body, data.g3Checks.join(" · "));
       if (gate.labelInJira)
         node("small", body, t("Jira label", "Jira-Label") + " · " + gate.labelInJira);
-      gateActions(body, gate);
+      gateActions(body, gate, start);
     }
   }
   function storyPanel() {
@@ -915,21 +1134,31 @@
       if (data.story.url) node("small", body, data.story.url);
       const status = section();
       node("h3", status, "Quality Gates");
-      node("p", status, data.next, "next");
-      gates(status);
-      if (!data.started) {
-        const start = form(
-          group(status, t("Start story", "Story starten"), true),
-          "start",
-          t("Review start", "Start prüfen"),
-        );
-        field(start, "profile", t("Risk profile", "Risikoprofil"), ["standard", "small", "high"]);
-        const source = field(start, "source", t("Base", "Basis"), ["origin", "local"]);
-        const base = field(start, "base", t("Base branch", "Basis-Branch"), data.base);
-        source.onchange = () => {
-          base.disabled = source.value === "local";
-        };
+      if (data.started) {
+        node("p", status, data.next, "next");
+        gates(status);
+      } else {
+        const bar = row(status);
+        const start = ticketStart(status);
+        start(bar, t("Start ticket", "Ticket starten") + " · " + data.key);
+        gates(status, start);
       }
+      const names = group(status, t("Approval name", "Freigabename"));
+      const nameFields = form(names, "approval-name", t("Save", "Speichern"));
+      field(
+        nameFields,
+        "by",
+        t("Name for this chat", "Name für diesen Chat"),
+        t("Git name", "Git-Name"),
+      ).value = data.approvalName;
+      node(
+        "small",
+        names,
+        t(
+          "Strivion remembers the name from your last approval. Clear it to use your Git name for agent requests.",
+          "Strivion merkt sich den Namen deiner letzten Freigabe. Leere das Feld, um bei Agentenanfragen deinen Git-Namen zu verwenden.",
+        ),
+      );
     }
     const checks = section();
     node("h3", checks, t("Project checks", "Projektprüfungen"));
@@ -952,7 +1181,7 @@
       "standard",
       "high",
     ]).value = data.profile || "standard";
-    field(profile, "by", "Name", "", true);
+    field(profile, "by", "Name", "", true).value = suggestedName;
     field(profile, "reason", t("Reason", "Begründung"), "", true);
     button(row(operations), t("Finish story", "Story abschließen"), "done");
   }

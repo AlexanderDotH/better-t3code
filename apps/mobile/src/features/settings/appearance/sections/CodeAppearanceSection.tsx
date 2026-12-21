@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { useGT } from "gt-react-native";
 import {
   CODE_FONT_SIZE_STEP,
@@ -51,6 +52,13 @@ export function CodeAppearanceSection() {
           valueLabel={gt`${{ size: appearance.codeFontSize }} pt`}
         />
       ) : null}
+      {custom ? (
+        <SettingReset
+          label={gt`Font size`}
+          disabled={!isReady}
+          onReset={() => setCodeFontSize(null)}
+        />
+      ) : null}
       <SettingsSwitchRow
         disabled={!isReady}
         icon="text.word.spacing"
@@ -58,6 +66,13 @@ export function CodeAppearanceSection() {
         onValueChange={setCodeWordBreak}
         value={appearance.codeWordBreak}
       />
+      {!appearance.codeWordBreak ? (
+        <SettingReset
+          label={gt`Word break`}
+          disabled={!isReady}
+          onReset={() => setCodeWordBreak(true)}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

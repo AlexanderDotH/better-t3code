@@ -51,13 +51,40 @@ export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: M
   };
 }
 
+const USAGE_WINDOW_NAME_COPY: ReadonlyMap<string, string | Msg> = new Map<string, string | Msg>([
+  ["Session", msg({ context: "usage limit window" })`Session`],
+  ["5-hour", msg({ context: "usage limit window" })`5-hour`],
+  ["Weekly", msg({ context: "usage limit window" })`Weekly`],
+  ["Monthly", msg({ context: "usage limit window" })`Monthly`],
+]);
+
+/** Providers name windows in English ("Weekly · Sonnet"); the standard names get the app language. */
+export function usageWindowDisplayLabel(label: string, resolve: M = mFallback): string {
+  if (label.startsWith("Go · ")) {
+    const name = label.slice("Go · ".length);
+    const copy = USAGE_WINDOW_NAME_COPY.get(name === "Session" ? "5-hour" : name);
+    return copy === undefined ? label : `Go · ${resolve(copy)}`;
+  }
+  const separator = label.indexOf(" · ");
+  const name = separator > 0 ? label.slice(0, separator) : label;
+  const copy = USAGE_WINDOW_NAME_COPY.get(name);
+  if (copy === undefined) return label;
+  return separator > 0 ? `${resolve(copy)}${label.slice(separator)}` : resolve(copy);
+}
+
 /** @public */
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
   resolve: M = mFallback,
 ) {
-  return collectExternalUsageLinksWith(presentations, (provider, environment) =>
-    resolve(msg`${{ provider }} on ${{ environment }}`),
+  return collectExternalUsageLinksWith(
+    presentations,
+    (provider, environment) => resolve(msg`${{ provider }} on ${{ environment }}`),
+    (driver, limits) =>
+      limits.unavailable?.message ??
+      (driver === "opencode" && limits.unavailable?.reason === "unsupported"
+        ? resolve(msg("OpenCode did not report Go subscription limits for this workspace."))
+        : undefined),
   );
 }
 

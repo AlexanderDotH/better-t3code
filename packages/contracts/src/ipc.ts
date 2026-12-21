@@ -1,3 +1,4 @@
+import { PreviewAnnotationDocumentSource } from "./composerContext.ts";
 import {
   PickedElementPayloadSchema,
   PreviewAnnotationRectSchema,
@@ -1100,6 +1101,7 @@ export interface PreviewAnnotationPayload {
   id: string;
   pageUrl: string;
   pageTitle: string | null;
+  documentSource?: PreviewAnnotationDocumentSource;
   comment: string;
   elements: ReadonlyArray<PreviewAnnotationElementTarget>;
   regions: ReadonlyArray<PreviewAnnotationRegionTarget>;
@@ -1114,6 +1116,7 @@ export const PreviewAnnotationPayloadSchema: Schema.Codec<PreviewAnnotationPaylo
     id: Schema.String,
     pageUrl: Schema.String,
     pageTitle: Schema.NullOr(Schema.String),
+    documentSource: Schema.optionalKey(PreviewAnnotationDocumentSource),
     comment: Schema.String,
     elements: Schema.Array(PreviewAnnotationElementTargetSchema),
     regions: Schema.Array(PreviewAnnotationRegionTargetSchema),
@@ -1176,6 +1179,7 @@ export const DesktopPreviewConfigInputSchema = Schema.Struct({
   profileId: Schema.optional(BrowserProfileId),
   /** Carry the partition's loopback traffic to the environment instead of this machine. */
   tunnelLoopback: Schema.optional(Schema.Boolean),
+  documentTabId: Schema.optional(DesktopPreviewTabIdSchema),
 });
 
 export interface DesktopPreviewTunnelAccessRequest {
@@ -1564,6 +1568,7 @@ export interface DesktopPreviewBridge {
     environmentId: EnvironmentId,
     profileId?: string,
     tunnelLoopback?: boolean,
+    documentTabId?: string,
   ) => Promise<DesktopPreviewWebviewConfig>;
   /** Main asks for an environment's tunnel URL once per connection a tunnelled page opens. */
   onTunnelAccessRequest: (

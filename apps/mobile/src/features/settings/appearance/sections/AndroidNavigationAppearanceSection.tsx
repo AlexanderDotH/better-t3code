@@ -1,3 +1,5 @@
+import { resolveAndroidNavigationStyle } from "../../../../lib/androidNavigationStyle";
+import { SettingReset } from "../../components/SettingReset";
 import { useGT } from "gt-react-native";
 import { View } from "react-native";
 
@@ -27,6 +29,13 @@ export function AndroidNavigationAppearanceSection() {
           separated
         />
       </View>
+      {androidNavigationStyle !== resolveAndroidNavigationStyle(undefined) ? (
+        <SettingReset
+          label={gt`Navigation`}
+          disabled={!isReady}
+          onReset={() => setAndroidNavigationStyle(resolveAndroidNavigationStyle(undefined))}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

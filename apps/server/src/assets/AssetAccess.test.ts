@@ -40,7 +40,13 @@ import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { assetFileResponse, layerAssetRoute } from "../http.ts";
-import { ASSET_ROUTE_PREFIX, issueAssetUrl, readMcpAppHtml, resolveAsset } from "./AssetAccess.ts";
+import {
+  ASSET_ROUTE_PREFIX,
+  isHtmlDocumentAssetUrl,
+  issueAssetUrl,
+  readMcpAppHtml,
+  resolveAsset,
+} from "./AssetAccess.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
@@ -1083,6 +1089,14 @@ describe("AssetAccess", () => {
         path: canonicalCssPath,
         renderIntent: "file-preview",
       });
+      const documentUrl = new URL(result.relativeUrl, "https://environment.example");
+      expect(yield* isHtmlDocumentAssetUrl(documentUrl.href)).toBe(true);
+      expect(
+        yield* isHtmlDocumentAssetUrl(documentUrl.href.replace("report.html", "other.html")),
+      ).toBe(false);
+      expect(
+        yield* isHtmlDocumentAssetUrl(documentUrl.href.replace(token, `${token}invalid`)),
+      ).toBe(false);
       yield* fileSystem.makeDirectory(path.join(root, "clips"));
       for (const mediaName of ["clips/clip.mp4", "clips/clip.webm", "clips/clip.mp3"]) {
         const mediaPath = path.join(root, mediaName);

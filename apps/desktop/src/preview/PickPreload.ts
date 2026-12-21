@@ -605,7 +605,10 @@ function startAnnotation(
   const shadowRoot = host.attachShadow({ mode: "closed" });
   // Constructed sheets are exempt from the page's CSP style-src; <style> elements are not.
   const themeSheet = new CSSStyleSheet();
-  themeSheet.replaceSync(previewAnnotationStyles);
+  // Native dropdown popups are outside Chromium's screencast surface.
+  const pickerStyles =
+    "streamed" in pageWorld ? "select, select::picker(select) { appearance: base-select; }" : "";
+  themeSheet.replaceSync(previewAnnotationStyles + pickerStyles);
   shadowRoot.adoptedStyleSheets = [themeSheet];
 
   const root = document.createElement("div");

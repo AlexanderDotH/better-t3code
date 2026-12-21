@@ -1,3 +1,4 @@
+import { usePreferenceReset } from "./SettingReset.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import type { SidebarProjectGroupingMode } from "@t3tools/contracts";
@@ -44,6 +45,7 @@ const ENTER_BEHAVIOR_OPTIONS: ReadonlyArray<{
 export function KeyboardScreen() {
   const m = useMessages();
   const preferences = useAtomValue(preferencesAtom);
+  const reset = usePreferenceReset();
   return (
     <SettingsPage>
       <GroupedSection title={m(msg("Return key"))}>
@@ -56,6 +58,7 @@ export function KeyboardScreen() {
             onPress={() => void savePreferences({ composerEnterBehavior: option.behavior })}
           />
         ))}
+        {reset("composerEnterBehavior", preferences.composerEnterBehavior, m(msg("Return key")))}
       </GroupedSection>
       <Note>{m(msg("Applies to the composer when a hardware keyboard is connected."))}</Note>
       <GroupedSection title={m(msg("Shortcuts"))}>
@@ -104,6 +107,7 @@ export function GeneralScreen() {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const preferences = useAtomValue(preferencesAtom);
+  const reset = usePreferenceReset();
   return (
     <SettingsPage>
       <GroupedSection>
@@ -132,6 +136,7 @@ export function GeneralScreen() {
             onPress={() => void savePreferences({ projectGroupingMode: option.mode })}
           />
         ))}
+        {reset("projectGroupingMode", preferences.projectGroupingMode, m(msg("Project grouping")))}
       </GroupedSection>
       <GroupedSection
         title={m(msg("Sidebar"))}
@@ -146,6 +151,7 @@ export function GeneralScreen() {
           value={preferences.workingShelfEnabled}
           onChange={(workingShelfEnabled) => void savePreferences({ workingShelfEnabled })}
         />
+        {reset("workingShelfEnabled", preferences.workingShelfEnabled, m(msg("Working section")))}
       </GroupedSection>
       <GroupedSection title={m(msg("New threads"))}>
         <ToggleRow
@@ -156,6 +162,11 @@ export function GeneralScreen() {
             void savePreferences({ useLastProjectForNewThreads })
           }
         />
+        {reset(
+          "useLastProjectForNewThreads",
+          preferences.useLastProjectForNewThreads,
+          m(msg("Use last project")),
+        )}
       </GroupedSection>
     </SettingsPage>
   );
@@ -165,6 +176,7 @@ export function GeneralScreen() {
 export function LanguageScreen() {
   const m = useMessages();
   const preferences = useAtomValue(preferencesAtom);
+  const reset = usePreferenceReset();
   const options = [
     { language: SYSTEM_LANGUAGE, label: m(msg("System default")) },
     ...SUPPORTED_LOCALES.map((locale) => ({ language: locale, label: nativeLanguageName(locale) })),
@@ -180,6 +192,7 @@ export function LanguageScreen() {
             onPress={() => void savePreferences({ language: option.language })}
           />
         ))}
+        {reset("language", preferences.language, m(msg("Language")))}
       </GroupedSection>
     </SettingsPage>
   );
@@ -205,6 +218,7 @@ const FOLLOW_UP_OPTIONS: ReadonlyArray<{
 export function ChatScreen() {
   const m = useMessages();
   const preferences = useAtomValue(preferencesAtom);
+  const reset = usePreferenceReset();
   const preferencesLoaded = useAtomValue(preferencesLoadedAtom);
   return (
     <SettingsPage>
@@ -218,6 +232,11 @@ export function ChatScreen() {
             onPress={() => void savePreferences({ followUpBehavior: option.behavior })}
           />
         ))}
+        {reset(
+          "followUpBehavior",
+          preferences.followUpBehavior,
+          m(msg("While the agent is running")),
+        )}
       </GroupedSection>
       <Note>
         {m(msg("Long-press on send, which uses the other option once, is not available yet."))}
@@ -230,6 +249,11 @@ export function ChatScreen() {
           disabled={!preferencesLoaded}
           onChange={(streamingHapticsEnabled) => void savePreferences({ streamingHapticsEnabled })}
         />
+        {reset(
+          "streamingHapticsEnabled",
+          preferences.streamingHapticsEnabled,
+          m(msg("Streaming haptics")),
+        )}
       </GroupedSection>
     </SettingsPage>
   );

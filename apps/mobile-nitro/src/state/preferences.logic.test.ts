@@ -94,6 +94,8 @@ describe("decodePreferences", () => {
       lastThreadProject: { environmentId: "env-1", projectId: "proj-1" },
       navigationTabOrder: ["threads", "issues", "pullRequests", "usage"],
       hiddenNavigationTabs: ["usage"],
+      workspaceSidebarWidth: 350,
+      workspaceInspectorWidth: 470,
       threadRowLayout: {
         top: ["projectIcon", "title:truncate", "time"],
         middle: [],

@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { compactBeforeSendTokens } from "@t3tools/client-runtime/state/context-window";
 import type { ModelSelection, ScopedThreadRef, ServerConfig } from "@t3tools/contracts";
-import { formatTokens } from "@t3tools/shared/usageFormat";
+import { formatMobileTokens } from "@t3tools/shared/usageFormat";
 import { Atom } from "effect/reactivity";
+import { Platform } from "nitro-ui-core";
 import { Text } from "nitro-ui-renderer";
 
+import { useFormattingLocale } from "../../i18n/messages.ts";
 import { keepFullHistoryAtom, setKeepFullHistory } from "../../state/composerDrafts.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
@@ -89,7 +91,7 @@ export function CompactBeforeSendControl(props: {
   readonly enabled: boolean;
 }) {
   const theme = useTheme();
-  const label = formatTokens(props.tokens);
+  const label = formatMobileTokens(props.tokens, useFormattingLocale());
   const compacts = !props.keepFullHistory;
   const color = compacts ? theme.foreground : theme.muted;
   return (
@@ -101,10 +103,11 @@ export function CompactBeforeSendControl(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 5,
-        height: 40,
+        minHeight: Platform.OS === "android" ? 48 : 44,
+        minWidth: Platform.OS === "android" ? 48 : 44,
         paddingLeft: 6,
         paddingRight: 6,
-        flexShrink: 0,
+        flexShrink: 1,
       }}
       style={{ opacity: props.enabled ? 1 : 0.45 }}
     >

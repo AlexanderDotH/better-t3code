@@ -355,8 +355,20 @@ function formatSourceLocation(source: {
   return `${source.fileName}:${source.lineNumber}${source.columnNumber != null ? `:${source.columnNumber}` : ""}`;
 }
 
+const assetPathSlash = String.raw`(?:/|%2f|\\/)`;
+const previewDocumentAssetToken = new RegExp(
+  `(${assetPathSlash}api${assetPathSlash}assets${assetPathSlash})` +
+    String.raw`[\w-]+(?:\.|%2e|\\\.)[\w-]{43}(?![\w-])`,
+  "gi",
+);
+
+export function redactPreviewDocumentAssetTokens(text: string): string {
+  return text.replace(previewDocumentAssetToken, "$1[redacted]");
+}
+
 function formatElementDetails(element: ElementContextDetails): string[] {
-  const lines = [`url: ${element.pageUrl}`, `tag: ${element.tagName}`];
+  const lines = [`tag: ${element.tagName}`];
+  if (element.pageUrl) lines.unshift(`url: ${element.pageUrl}`);
   if (element.pageTitle) lines.push(`title: ${element.pageTitle}`);
   if (element.selector) lines.push(`selector: ${element.selector}`);
   if (element.componentName) lines.push(`component: ${element.componentName}`);
@@ -388,10 +400,20 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
     case "element":
       return formatElementDetails(record).join("\n");
     case "preview-annotation": {
-      const lines = [
-        `page: ${record.pageTitle?.trim() || record.pageUrl}`,
-        `url: ${record.pageUrl}`,
-      ];
+      const { documentSource } = record;
+      const lines: string[] = [];
+      const page = record.pageTitle?.trim() || (documentSource === undefined ? record.pageUrl : "");
+      if (page) lines.push(`page: ${page}`);
+      if (documentSource?._tag === "workspace-file") {
+        lines.push(`workspace file: ${documentSource.path}`);
+      } else if (documentSource?._tag === "attachment") {
+        lines.push(
+          `file attachment: ${documentSource.fileName}`,
+          `attachmentId: ${documentSource.attachmentId}`,
+        );
+      } else {
+        lines.push(`url: ${record.pageUrl}`);
+      }
       if (record.comment.trim()) lines.push(`comment: ${record.comment.trim()}`);
       if (record.targetSummary) lines.push(`targets: ${record.targetSummary}`);
       if (record.styleChanges.length > 0) {
@@ -402,9 +424,13 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       }
       if (record.screenshotContextId) lines.push(`screenshot: ref=${record.screenshotContextId}`);
       for (const [index, element] of (record.elements ?? []).entries()) {
-        lines.push(`element ${index + 1}:`, indent(formatElementDetails(element).join("\n")));
+        const details = formatElementDetails(
+          documentSource === undefined ? element : { ...element, pageUrl: "" },
+        );
+        lines.push(`element ${index + 1}:`, indent(details.join("\n")));
       }
-      return lines.join("\n");
+      const payload = lines.join("\n");
+      return documentSource === undefined ? payload : redactPreviewDocumentAssetTokens(payload);
     }
     case "review-comment": {
       const lines = [

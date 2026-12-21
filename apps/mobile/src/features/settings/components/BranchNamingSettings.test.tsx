@@ -44,6 +44,7 @@ function render(
   act(() =>
     root.render(
       <BranchNamingSettings
+        reset={() => null}
         mode={mode}
         prefix={saved.prefix ?? "t3"}
         instructions={saved.instructions ?? "Use issue IDs."}

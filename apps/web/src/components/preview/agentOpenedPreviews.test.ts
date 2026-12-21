@@ -235,6 +235,34 @@ describe("followPreviewSessions", () => {
       .byThreadKey[threadKey]?.surfaces.filter((surface) => surface.kind === "preview")
       .map((surface) => surface.id) ?? [];
 
+  it("keeps a document session in its file tab and out of browser navigation and history", () => {
+    setup();
+    const regular = snapshot("tab_regular");
+    const document = {
+      ...snapshot("tab_document"),
+      document: true as const,
+      navStatus: { _tag: "Loading", url: "http://localhost:5173/api/assets/file", title: "" },
+    } satisfies PreviewSessionSnapshot;
+    const initial = { sessions: [regular], serverEpoch: "server-1", revision: 1 };
+    reconcilePreviewServerSessions(ref, initial);
+    applyPreviewServerEvent(ref, {
+      type: "opened",
+      snapshot: document,
+      threadId: ref.threadId,
+      tabId: document.tabId,
+      createdAt: document.updatedAt,
+      serverEpoch: initial.serverEpoch,
+      revision: 2,
+    });
+    const state = readThreadPreviewState(ref);
+    followPreviewSessions(ref, state);
+
+    expect(state.sessions[document.tabId]).toEqual(document);
+    expect(state.activeTabId).toBe(regular.tabId);
+    expect(state.recentlySeenUrls).toEqual(["http://localhost:5173/"]);
+    expect(browserTabs()).toEqual([expect.stringContaining(regular.tabId)]);
+  });
+
   it("adds visible sessions as tabs and drops tabs whose session ended", () => {
     setup();
     useRightPanelStore.getState().openBrowser(ref, "tab_gone");

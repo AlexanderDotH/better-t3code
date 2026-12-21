@@ -145,6 +145,16 @@ private constructor(
     diffView.scrollToTop(animated)
   }
 
+  override fun setOnViewportWidth(listener: Callback<(width: Double) -> Unit>?) {
+    diffView.onViewportWidth = listener?.let { cb -> { width -> cb.callAndForget(width) } }
+  }
+
+  override fun setOnFileSwipe(listener: Callback<(fileId: String, forward: Boolean) -> Unit>?) {
+    diffView.onFileSwipe = listener?.let { cb ->
+      { fileId, forward -> cb.callAndForget(fileId, forward) }
+    }
+  }
+
   override fun setOnVisibleFileChange(listener: Callback<(fileId: String) -> Unit>?) {
     diffView.onVisibleFileChange = listener?.let { cb -> { fileId -> cb.callAndForget(fileId) } }
   }

@@ -1,7 +1,7 @@
 import { DEFAULT_SERVER_SETTINGS, type ServerSettingsPatch } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, createContext, use } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -11,6 +11,7 @@ const { Children, mocks } = vi.hoisted(() => ({
     branchNaming: { onChange: (_patch: ServerSettingsPatch) => {} },
     updateSettings: vi.fn(),
     alert: vi.fn(),
+    confirm: vi.fn<(request: { message: string; onConfirm: () => void }) => void>(),
     targets: [] as ReturnType<typeof environment>[],
     readOnly: new Set<string>(),
     projectSelected: false,
@@ -56,7 +57,7 @@ vi.mock("./components/SourceControlWritingSettings", () => ({
   SourceControlWritingSettings: () => null,
 }));
 vi.mock("./components/SettingsTextFieldSection", () => ({ SettingsTextFieldSection: () => null }));
-vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: mocks.alert, confirm: mocks.confirm }));
 vi.mock("./SnoozePresetsSettings", () => ({ SnoozePresetsSettings: () => null }));
 vi.mock("./StorageCleanupSettings", () => ({
   WorktreeCleanupSettings: () => null,
@@ -95,15 +96,17 @@ vi.mock("../../components/ui/ScreenScrollView", () => ({ ScreenScrollView: Child
 vi.mock("../../components/ui/AppText", () => ({ AppText: Children }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({
+    accessibilityLabel,
     label,
     disabled,
     onPress,
   }: {
+    accessibilityLabel?: string;
     label: string;
     disabled?: boolean;
     onPress: () => void;
   }) => (
-    <button disabled={disabled} onClick={onPress}>
+    <button disabled={disabled} onClick={onPress} aria-label={accessibilityLabel}>
       {label}
     </button>
   ),
@@ -148,20 +151,24 @@ vi.mock("./components/BranchNamingSettings", () => ({
     return null;
   },
 }));
+const Selection = createContext<typeof mocks.targets | null>(null);
 vi.mock("./settings-environment-filter", () => ({
-  useSettingsEnvironmentFilter: () => ({
-    selectedTargets: mocks.targets,
-    projectGroups: [
-      {
-        key: "project",
-        label: "Project",
-        members: mocks.targets.map((target) => ({
-          project: { environmentId: target.environmentId, id: "project" },
-        })),
-      },
-    ],
-    selectedProjectKey: mocks.projectSelected ? "project" : null,
-  }),
+  useSettingsEnvironmentFilter: () => {
+    const selectedTargets = use(Selection) ?? mocks.targets;
+    return {
+      selectedTargets,
+      projectGroups: [
+        {
+          key: "project",
+          label: "Project",
+          members: selectedTargets.map((target) => ({
+            project: { environmentId: target.environmentId, id: "project" },
+          })),
+        },
+      ],
+      selectedProjectKey: mocks.projectSelected ? "project" : null,
+    };
+  },
 }));
 
 import {
@@ -178,6 +185,7 @@ function environment(environmentId: string, label: string) {
       settings: {
         ...DEFAULT_SERVER_SETTINGS,
         defaultAutoPull: false,
+        defaultThreadEnvMode: "worktree" as const,
         sidebarAutoSettleOnMerge: false,
       },
       environment: {
@@ -198,6 +206,7 @@ beforeEach(() => {
   mocks.projectSelected = false;
   mocks.readOnly = new Set();
   mocks.alert.mockReset();
+  mocks.confirm.mockReset();
   mocks.updateSettings.mockReset();
   mocks.updateSettings.mockResolvedValue(AsyncResult.success(undefined));
 });
@@ -224,6 +233,37 @@ describe("SettingsServerControlsRouteScreen", () => {
       input: {
         patch: { branchNamingMode: "custom", branchNameInstructions: "Use issue IDs." },
       },
+    });
+  });
+
+  it("names the reset target and ignores a confirmation after the selection changes", async () => {
+    const openReset = () => {
+      act(() =>
+        root.render(
+          <Selection value={mocks.targets}>
+            <SettingsThreadsRouteScreen />
+          </Selection>,
+        ),
+      );
+      const button = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Reset Default workspace to default"]',
+      );
+      expect(button).not.toBeNull();
+      act(() => button!.click());
+      return mocks.confirm.mock.calls.at(-1)![0];
+    };
+    const first = openReset();
+    expect(first.message).toContain("Local");
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    mocks.targets = [environment("remote", "Remote")];
+    const second = openReset();
+    expect(second.message).toContain("Remote");
+    act(() => first.onConfirm());
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    await act(async () => second.onConfirm());
+    expect(mocks.updateSettings).toHaveBeenCalledExactlyOnceWith({
+      environmentId: "remote",
+      input: { patch: { defaultThreadEnvMode: DEFAULT_SERVER_SETTINGS.defaultThreadEnvMode } },
     });
   });
 

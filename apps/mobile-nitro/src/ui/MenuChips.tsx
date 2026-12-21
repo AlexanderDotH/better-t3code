@@ -1,4 +1,5 @@
 import type { NavigationFilter } from "app-t3uikit";
+import { Platform } from "nitro-ui-core";
 import {
   Children,
   cloneElement,
@@ -18,12 +19,11 @@ import type { FilterGroup } from "./NavigationBar.tsx";
 import { Pressable } from "./Pressable.tsx";
 import { type Theme, useTheme } from "./theme.ts";
 
-// apps/mobile's Chip: a 32 pt pill, footnote medium in the muted foreground.
-const CHIP_HEIGHT = 32;
+const CHIP_HEIGHT = Platform.OS === "android" ? 48 : 44;
 const CHIP_LAYOUT = {
   flexDirection: "row" as const,
   alignItems: "center" as const,
-  gap: 6,
+  gap: 8,
   height: CHIP_HEIGHT,
   paddingLeft: 12,
   paddingRight: 12,

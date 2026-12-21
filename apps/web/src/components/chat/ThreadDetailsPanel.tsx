@@ -29,7 +29,9 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
+  ThreadDetailsUsageLimits,
   type ThreadDetailsUsageInput,
+  type ThreadDetailsUsageLimitsInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
@@ -99,6 +101,8 @@ interface ThreadDetailsPanelProps extends Pick<
   onUpdateProjectScript: ComponentProps<typeof ProjectScriptsControl>["onUpdateScript"];
   onDeleteProjectScript: (scriptId: string) => Promise<ProjectScriptActionResult>;
   usage: ThreadDetailsUsageInput;
+  /** The composer's usage limits notice, while the setting keeps it in this card instead. */
+  usageLimits: ThreadDetailsUsageLimitsInput | null;
   taskList: TaskListPlan | null;
 }
 
@@ -167,7 +171,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       handle={props.handle}
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
-        .join()}`}
+        .join()}:${props.usageLimits ? "limits" : ""}`}
       onContextMenu={(event) => {
         // Popups the card opens bubble here through React; they, fields, links, and selected text
         // keep their own menus.
@@ -314,9 +318,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             visible.tasks && props.taskList ? (
               <ThreadDetailsTasks plan={props.taskList} compact={density !== "full"} />
             ) : null,
-          usage: visible.usage ? (
-            <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
-          ) : null,
+          // A short card keeps the limits as compact rows, like the item of the same name.
+          usage:
+            props.usageLimits && density === "full" ? (
+              <ThreadDetailsUsageLimits
+                {...props.usageLimits}
+                environmentId={props.environmentId}
+              />
+            ) : visible.usage || props.usageLimits ? (
+              <ThreadDetailsUsage {...props.usage} environmentId={props.environmentId} />
+            ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
               <ThreadDetailsContext usage={props.usage.contextWindow} />

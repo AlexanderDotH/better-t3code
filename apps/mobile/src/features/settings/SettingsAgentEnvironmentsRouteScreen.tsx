@@ -1,9 +1,12 @@
+import { SettingReset } from "./components/SettingReset";
 import { useGT, useMessages } from "gt-react-native";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import { type EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
+  DEFAULT_SERVER_SETTINGS,
+  isManagedSettingPath,
   ProviderInstanceId,
   isManagedDriverAllowed,
   AuthSettingsWriteScope,
@@ -203,7 +206,9 @@ export function MobileProviderSettings(props: {
                   props.readOnly ||
                   !isManagedDriverAllowed(props.config.managedPolicy, provider.driver)
                 }
-                label={`${title} enabled`}
+                label={translator.message("mobile.settings.agents.providerEnabled", {
+                  name: title,
+                })}
                 value={provider.enabled}
                 onValueChange={(enabled) => {
                   void mutateInstance({
@@ -677,6 +682,7 @@ function MobileProviderAuthentication(props: {
 }
 
 function EnvironmentAgentSettings(props: {
+  readonly connected: boolean;
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly projects: ReadonlyArray<EnvironmentProject>;
@@ -692,6 +698,8 @@ function EnvironmentAgentSettings(props: {
 
   const updateSettings = useCallback(
     async (patch: ServerSettingsPatch, label: string): Promise<boolean> => {
+      if (!props.connected || !readEnvironmentScope(props.environmentId, AuthSettingsWriteScope))
+        return false;
       const result = await updateServerSettings({
         environmentId: props.environmentId,
         input: { patch },
@@ -707,10 +715,10 @@ function EnvironmentAgentSettings(props: {
       }
       return true;
     },
-    [props.environmentId, updateServerSettings, translator, gt],
+    [props.connected, props.environmentId, updateServerSettings, translator, gt],
   );
 
-  if (config === null) {
+  if (!props.connected || config === null) {
     return (
       <SettingsSection title={props.environmentLabel}>
         <Text className="p-4 text-sm text-foreground-muted">
@@ -730,6 +738,19 @@ function EnvironmentAgentSettings(props: {
   }
 
   const settings = config.settings;
+  const streamingMode = mobileResponseStreamingMode(settings, config.environment.capabilities);
+  const defaultStreaming = mobileResponseStreamingMode(
+    DEFAULT_SERVER_SETTINGS,
+    config.environment.capabilities,
+  );
+  const streamingDisabled =
+    !readEnvironmentScope(props.environmentId, AuthSettingsWriteScope) ||
+    isManagedSettingPath(
+      config.managedPolicy,
+      config.environment.capabilities.responseStreamingModes
+        ? "responseStreamingMode"
+        : "enableLegacyTokenStreaming",
+    );
   const keyConfigured = settings.speechTranscription.assemblyAi.apiKey.valueRedacted === true;
 
   return (
@@ -748,6 +769,7 @@ function EnvironmentAgentSettings(props: {
       />
 
       <MobileProviderAdvancedSettings
+        environmentLabel={props.environmentLabel}
         config={config}
         disabled={!readEnvironmentScope(props.environmentId, AuthSettingsWriteScope)}
         updateSettings={updateSettings}
@@ -755,17 +777,10 @@ function EnvironmentAgentSettings(props: {
 
       <SettingsSection title={translator.message("mobile.settings.agents.serverBehavior")}>
         <SettingsSwitchRow
-          icon="arrow.triangle.2.circlepath"
-          label={translator.message("mobile.settings.agents.providerUpdates")}
-          value={settings.enableProviderUpdateChecks}
-          onValueChange={(value) =>
-            void updateSettings({ enableProviderUpdateChecks: value }, "provider update checks")
-          }
-        />
-        <SettingsSwitchRow
           icon="text.bubble"
           label={translator.message("mobile.settings.agents.legacyStreaming")}
-          value={mobileResponseStreamingMode(settings, config.environment.capabilities) === "token"}
+          value={streamingMode === "token"}
+          disabled={streamingDisabled}
           onValueChange={(value) => {
             const patch = mobileResponseStreamingSettingsPatch(
               value ? "token" : "turn",
@@ -774,18 +789,25 @@ function EnvironmentAgentSettings(props: {
             if (patch !== null) void updateSettings(patch, "token streaming");
           }}
         />
-        <SettingsSwitchRow
-          icon="arrow.triangle.branch"
-          label={translator.message("mobile.settings.agents.worktreesOrigin")}
-          value={settings.newWorktreesStartFromOrigin}
-          onValueChange={(value) =>
-            void updateSettings({ newWorktreesStartFromOrigin: value }, "worktree defaults")
-          }
-        />
+        {streamingMode !== defaultStreaming ? (
+          <SettingReset
+            label={translator.message("mobile.settings.agents.legacyStreaming")}
+            scope={{ id: props.environmentId, environment: props.environmentLabel }}
+            disabled={streamingDisabled}
+            onReset={() => {
+              const patch = mobileResponseStreamingSettingsPatch(
+                defaultStreaming,
+                config.environment.capabilities,
+              );
+              if (patch) void updateSettings(patch, "token streaming");
+            }}
+          />
+        ) : null}
       </SettingsSection>
 
       <SettingsSection title={translator.message("mobile.settings.agents.models")}>
         <MobileAgentModelSettings
+          environmentLabel={props.environmentLabel}
           config={config}
           projects={props.projects}
           disabled={!readEnvironmentScope(props.environmentId, AuthSettingsWriteScope)}
@@ -891,29 +913,6 @@ function DeviceWorkflowSettings() {
     <SettingsSection title={translator.message("mobile.settings.agents.thisDevice")}>
       <SettingsSwitchRow
         disabled={!ready}
-        icon="brain"
-        label={translator.message("mobile.settings.agents.fetchMode")}
-        value={preferences.experimentalFetch === true}
-        onValueChange={(value) => savePreferences({ experimentalFetch: value })}
-      />
-      <SettingsSwitchRow
-        disabled={!ready}
-        icon="wand.and.stars"
-        label={translator.message("mobile.settings.agents.improvePrompts")}
-        value={preferences.improvePromptBeforeSend === true}
-        onValueChange={(value) => savePreferences({ improvePromptBeforeSend: value })}
-      />
-      <SettingsSwitchRow
-        disabled={!ready}
-        icon="arrow.triangle.branch"
-        label={translator.message("mobile.settings.agents.parallelImplementation")}
-        value={preferences.experimentalParallelPlanImplementation === true}
-        onValueChange={(value) =>
-          savePreferences({ experimentalParallelPlanImplementation: value })
-        }
-      />
-      <SettingsSwitchRow
-        disabled={!ready}
         icon="mic"
         label={translator.message("mobile.settings.agents.translateVoice")}
         value={preferences.voiceInputOutputLanguage === "english"}
@@ -921,6 +920,13 @@ function DeviceWorkflowSettings() {
           savePreferences({ voiceInputOutputLanguage: value ? "english" : "native" })
         }
       />
+      {preferences.voiceInputOutputLanguage === "english" ? (
+        <SettingReset
+          label={translator.message("mobile.settings.agents.translateVoice")}
+          disabled={!ready}
+          onReset={() => savePreferences({ voiceInputOutputLanguage: "native" })}
+        />
+      ) : null}
     </SettingsSection>
   );
 }
@@ -960,6 +966,7 @@ export function SettingsAgentEnvironmentsRouteScreen() {
         ) : (
           environments.map((environment) => (
             <EnvironmentAgentSettings
+              connected={environment.connectionState === "connected"}
               key={environment.environmentId}
               environmentId={environment.environmentId}
               environmentLabel={environment.environmentLabel}

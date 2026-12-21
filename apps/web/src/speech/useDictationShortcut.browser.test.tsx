@@ -1,4 +1,7 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { SplitPaneContext } from "../components/chat/splitPane";
 import { createRef, type RefObject } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../test/render";
@@ -117,6 +120,31 @@ const escape = () =>
 const recording = () => ({
   ...actions(true),
   state: { phase: "recording" as const, error: null, errorAction: null },
+});
+
+it("keeps a recording in its pane when Escape is pressed in the other chat", async () => {
+  const speech = recording();
+  const pane = (active: boolean) => (
+    <SplitPaneContext
+      value={{
+        active,
+        visible: true,
+        width: 900,
+        threadRef: scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("recording")),
+      }}
+    >
+      <Probe speech={speech} />
+    </SplitPaneContext>
+  );
+  await using screen = await render(pane(true));
+  await screen.rerender(pane(false));
+  window.dispatchEvent(escape());
+  press();
+  expect(speech.cancel).not.toHaveBeenCalled();
+  expect(speech.stop).not.toHaveBeenCalled();
+  await screen.rerender(pane(true));
+  window.dispatchEvent(escape());
+  expect(speech.cancel).toHaveBeenCalledOnce();
 });
 
 it("cancels the recording on Escape outside other shown dictation editors", async () => {

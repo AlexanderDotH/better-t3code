@@ -225,6 +225,33 @@ describe("BrowserSession", () => {
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect("isolates file previews and keeps their page away from the microphone", () =>
+    Effect.gen(function* () {
+      const browserSessions = yield* BrowserSession.BrowserSession;
+      const partition = yield* browserSessions.getPartition("document-a", false, "document");
+      const first = yield* browserSessions.getSession("document-a", false, "document");
+      const second = yield* browserSessions.getSession("document-b", false, "document");
+      const browserSession = sessions.get(partition);
+      assert.isDefined(browserSession);
+      assert.notStrictEqual(first, second);
+      assert.isTrue(browserSessions.isDocumentSession(first));
+      assert.notMatch(partition, /^persist:/);
+
+      const requestHandler = browserSession.setPermissionRequestHandler.mock.calls[0]?.[0];
+      const checkHandler = browserSession.setPermissionCheckHandler.mock.calls[0]?.[0];
+      assert.isFunction(requestHandler);
+      assert.isFunction(checkHandler);
+      const allowed = vi.fn();
+      requestHandler(null, "media", allowed, { mediaTypes: ["audio"] });
+      assert.deepEqual(allowed.mock.calls, [[false]]);
+      assert.isFalse(checkHandler(null, "media"));
+
+      yield* browserSessions.releaseDocument("document-a");
+      assert.equal(browserSession.clearStorageData.mock.calls.length, 1);
+      assert.equal(browserSession.closeAllConnections.mock.calls.length, 1);
+    }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("presents preview sessions and their workers as Chrome, not Electron", () =>
     Effect.gen(function* () {
       const nativeUserAgent =

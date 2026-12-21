@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { Pressable, View } from "react-native";
@@ -61,6 +62,13 @@ export function ThreadListAppearanceSection() {
           ) : null}
         </Pressable>
       ))}
+      {selectedLayout && selectedLayout !== "current" ? (
+        <SettingReset
+          label={translator.message("mobile.appearance.threadListLayout")}
+          disabled={!preferencesReady}
+          onReset={() => savePreferences(mobileThreadListLayoutPatch("current"))}
+        />
+      ) : null}
       <ThreadListSettingsPreview layout={selectedLayout ?? "current"} />
     </SettingsSection>
   );

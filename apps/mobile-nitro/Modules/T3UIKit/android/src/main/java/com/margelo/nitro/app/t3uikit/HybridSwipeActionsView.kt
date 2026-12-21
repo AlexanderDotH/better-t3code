@@ -1,11 +1,15 @@
 package com.margelo.nitro.app.t3uikit
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.TextPaint
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.Menu
 import android.view.MotionEvent
@@ -110,9 +114,9 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
     textAlign = Paint.Align.CENTER
     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
   }
-  private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+  private val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
     textAlign = Paint.Align.CENTER
-    textSize = 11f * density
+    textSize = min(14f * density, TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 11f, resources.displayMetrics))
     typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
   }
 
@@ -205,7 +209,7 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
 
   private fun animateRevealTo(target: Float, onEnd: (() -> Unit)? = null) {
     springAnim?.cancel()
-    if (abs(revealPx - target) < 0.5f) {
+    if (!ValueAnimator.areAnimatorsEnabled() || abs(revealPx - target) < 0.5f) {
       setReveal(target)
       onEnd?.invoke()
       return
@@ -250,7 +254,8 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
     val visibleWidth = trayRight - trayLeft
     val circleDiameter = (if (compact) 30f else 38f) * density
     val radius = circleDiameter / 2f
-    val showLabel = !compact && trayHeight >= 56f * density
+    val labelHeight = labelPaint.descent() - labelPaint.ascent() + 2f * density
+    val showLabel = !compact && trayHeight >= circleDiameter + labelHeight
 
     canvas.save()
     canvas.clipRect(trayLeft, 0f, trayRight, trayHeight)
@@ -264,7 +269,7 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
       } else {
         trayRight - (count - index - 0.5f) * slotW
       }
-      val cy = if (showLabel) trayHeight / 2f - 8f * density else trayHeight / 2f
+      val cy = if (showLabel) (trayHeight - labelHeight) / 2f else trayHeight / 2f
 
       circlePaint.color = parseSwipeCssColor(action.fill) ?: 0xFF3F3F46.toInt()
       canvas.drawCircle(cx, cy, radius, circlePaint)
@@ -277,8 +282,9 @@ private class SwipeActionsHostView(context: Context) : NitroViewGroup(context) {
 
       if (showLabel && action.title.isNotEmpty()) {
         labelPaint.color = labelTextColor
-        val labelY = cy + radius + 13f * density
-        canvas.drawText(action.title, cx, labelY, labelPaint)
+        val labelY = cy + radius + 2f * density - labelPaint.ascent()
+        val title = TextUtils.ellipsize(action.title, labelPaint, slotW - 4f * density, TextUtils.TruncateAt.END)
+        canvas.drawText(title, 0, title.length, cx, labelY, labelPaint)
       }
     }
     canvas.restore()

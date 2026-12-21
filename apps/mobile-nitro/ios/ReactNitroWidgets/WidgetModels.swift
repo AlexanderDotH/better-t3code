@@ -186,7 +186,8 @@ struct SubscriptionUsageText: Codable, Hashable, Sendable {
 struct SubscriptionUsageWindow: Codable, Hashable, Sendable, Identifiable {
   var kind: String?
   var label: String
-  var remaining: Int
+  var remaining: Double
+  var remainingLabel: String?
   var reset: String
 
   var id: String { "\(kind ?? ""):\(label)" }

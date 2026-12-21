@@ -1,8 +1,12 @@
+import { Fragment, type ReactNode } from "react";
+import { mobileResetScope } from "@t3tools/client-runtime/mobile-setting-reset";
+import { SettingReset } from "./components/SettingReset";
 import { useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { View } from "react-native";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import {
+  DEFAULT_SERVER_SETTINGS,
   WorktreeKeepWhen,
   type ServerSettings,
   type ServerSettingsPatch,
@@ -21,6 +25,7 @@ import { buildWorktreeCleanupPatch } from "./server-controls-settings";
 import type { ScopedMobileSettingsTarget } from "./settings-scoped-server";
 
 export function WorktreeCleanupSettings(props: {
+  readonly reset: (key: "worktreeCleanup", label: string) => ReactNode;
   readonly targets: readonly ScopedMobileSettingsTarget[];
   readonly projectSelected: boolean;
   readonly disabledFor: (key: string) => boolean;
@@ -75,6 +80,7 @@ export function WorktreeCleanupSettings(props: {
           }))
         }
       />
+      {props.reset("worktreeCleanup", translator.message("mobile.projects.cleanup.mode"))}
       {(!props.projectSelected || (mode === "custom" && !mixedMode)) && mode !== "off" ? (
         <>
           {(["worktreeOnDelete", "worktreeOnMerge", "worktreeUnchanged"] as const).map((key) => (
@@ -146,19 +152,35 @@ export function StorageRetentionSettings(props: {
   return (
     <SettingsSection title={translator.message("mobile.projects.cleanup.artifacts")}>
       {(["browserArtifactsAfterDays", "logsAfterDays"] as const).map((key) => (
-        <ProjectSettingsNumberRow
-          key={key}
-          label={translator.message(`mobile.projects.cleanup.${key}`)}
-          value={first.settings.storageCleanup[key]}
-          mixed={props.targets.some(
-            (target) => target.settings.storageCleanup[key] !== first.settings.storageCleanup[key],
-          )}
-          minimum={1}
-          maximum={3650}
-          nullable
-          disabled={props.disabledFor(`storageCleanup.${key}`)}
-          onCommit={(value) => props.write({ storageCleanup: { [key]: value } })}
-        />
+        <Fragment key={key}>
+          <ProjectSettingsNumberRow
+            label={translator.message(`mobile.projects.cleanup.${key}`)}
+            value={first.settings.storageCleanup[key]}
+            mixed={props.targets.some(
+              (target) =>
+                target.settings.storageCleanup[key] !== first.settings.storageCleanup[key],
+            )}
+            minimum={1}
+            maximum={3650}
+            nullable
+            disabled={props.disabledFor(`storageCleanup.${key}`)}
+            onCommit={(value) => props.write({ storageCleanup: { [key]: value } })}
+          />
+          {props.targets.some(
+            (t) => t.settings.storageCleanup[key] !== DEFAULT_SERVER_SETTINGS.storageCleanup[key],
+          ) ? (
+            <SettingReset
+              scope={mobileResetScope(props.targets)}
+              label={translator.message(`mobile.projects.cleanup.${key}`)}
+              disabled={props.disabledFor(`storageCleanup.${key}`)}
+              onReset={() =>
+                props.write({
+                  storageCleanup: { [key]: DEFAULT_SERVER_SETTINGS.storageCleanup[key] },
+                })
+              }
+            />
+          ) : null}
+        </Fragment>
       ))}
       {props.targets
         .filter(

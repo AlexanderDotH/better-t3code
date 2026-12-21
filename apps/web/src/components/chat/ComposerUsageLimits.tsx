@@ -1,15 +1,13 @@
 import type { EnvironmentId, UsageLimitsReport } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
-import { msg, T, useMessages, plural, part } from "gt-react";
+import { msg, plural, part } from "gt-react";
 import { GaugeIcon } from "lucide-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-import { ensureLocalApi } from "../../localApi";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { Button } from "../ui/button";
 import { AccountSummary } from "../usage/AccountSummary";
-import { LimitWindows } from "../usage/UsageLimits";
+import { UsageLimitsAccounts } from "../usage/UsageLimitsAccounts";
 import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { ComposerBanner } from "./ComposerBanner";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
@@ -100,50 +98,10 @@ export function modelFallbackBannerItem(
 }
 
 function UsageLimitsBannerBody({ report }: { readonly report: UsageLimitsReport }) {
-  const messages = useMessages();
-  const now = Date.parse(report.createdAt);
   return (
     <ComposerBanner.Scroll>
       <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
-        {report.accounts.map((account) => {
-          const notice = limitsNotice(account.limits, messages);
-          const externalUsage = account.limits.externalUsage;
-          return (
-            <div key={account.id} className="flex min-w-0 flex-col gap-1">
-              {report.accounts.length > 1 ? (
-                <span className="truncate text-xs text-muted-foreground">
-                  <AccountSummary account={account} />
-                </span>
-              ) : null}
-              {notice ? (
-                <span className="text-xs text-muted-foreground">{notice}</span>
-              ) : (
-                <LimitWindows
-                  compact
-                  driver={account.driver}
-                  accentColor={account.accentColor}
-                  windows={account.limits.windows}
-                  now={now}
-                />
-              )}
-              {externalUsage ? (
-                <Button
-                  size="sm"
-                  variant="link"
-                  className="self-start"
-                  onClick={() => void ensureLocalApi().shell.openExternal(externalUsage.url)}
-                >
-                  <T>Manage usage</T>
-                </Button>
-              ) : null}
-            </div>
-          );
-        })}
-        {report.notices.map((notice) => (
-          <span key={notice} className="text-xs text-muted-foreground">
-            {notice}
-          </span>
-        ))}
+        <UsageLimitsAccounts report={report} />
       </ComposerBanner.Body>
     </ComposerBanner.Scroll>
   );

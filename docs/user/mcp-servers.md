@@ -3,16 +3,18 @@
 Open **Settings** and choose **Integrations** under **Better T3**. Select the environment you want
 to change. Under **MCP and skills**, choose **MCP servers** or **Skills**.
 
-The board lists the enabled provider accounts on that environment. Drag a card by its handle or
-choose a destination in its menu. On mobile, tap the card and choose a destination.
+Each enabled provider account has its own column. Hold **Shift** while scrolling or use the arrows
+below the board to reach more accounts. On mobile, tap a card to choose a destination.
 
-- Move a server to **All providers** to include it in new sessions, including sessions for accounts you add later.
-- Move it to one account to replace the assignment you dragged it from. Open the card to select several accounts.
-- Turn a server off to keep its settings. Removing the last account asks you to confirm deletion from T3.
+- Drag a server to **All providers** to include it in new sessions for current and future accounts.
+- Drag it from **All providers** to an account to give that account its own copy. T3 uses the copy there and keeps the original for other accounts.
+- Drag between accounts to move a card. Open the card to select several accounts.
+- Right-click a card or open its menu and choose **Duplicate** to create a separate entry with an unused name.
+- Drag a card to **Disabled** to keep its settings, then drag it back to use it again. Disabling an account copy restores the global server for that account.
 
 A card with a file path comes from the provider. Moving it imports the server into T3, including
 environment variables and headers. T3 stores literal credentials in the environment’s secret store.
-The original file stays in place. Its card now says **Covered by T3**. The provider can still load
+The original file stays in place. Expand **Covered by T3** to see the original. The provider can still load
 that file independently, even if you later remove the server from T3. Sign in again if the server uses OAuth.
 
 Moving a legacy card replaces the old entry after T3 saves the new one. Servers that use Server-Sent Events (SSE) or

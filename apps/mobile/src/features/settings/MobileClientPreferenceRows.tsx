@@ -1,3 +1,5 @@
+import { SettingReset } from "./components/SettingReset";
+import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -23,6 +25,11 @@ export function MobileClientPreferenceRows(props: { readonly group: MobileClient
   return MOBILE_CLIENT_PREFERENCE_GROUPS[props.group].map((key) => {
     const label = translator.message(MOBILE_CLIENT_CONTROL_LABELS[key]);
     const value = mobileClientControlValue(preferences, key);
+    const initial = MOBILE_CLIENT_PREFERENCE_DEFAULTS[key];
+    const reset =
+      value !== initial ? (
+        <SettingReset label={label} disabled={!ready} onReset={() => save({ [key]: initial })} />
+      ) : null;
     if (key === "timestampFormat" || key === "effortDisplay" || key === "diffColorScheme") {
       return (
         <SettingsSection key={key} title={label}>
@@ -36,6 +43,7 @@ export function MobileClientPreferenceRows(props: { readonly group: MobileClient
               onPress={() => save({ [key]: option })}
             />
           ))}
+          {reset}
         </SettingsSection>
       );
     }
@@ -48,6 +56,7 @@ export function MobileClientPreferenceRows(props: { readonly group: MobileClient
           disabled={!ready}
           onValueChange={(next) => save({ [key]: next })}
         />
+        {reset}
       </SettingsSection>
     );
   });

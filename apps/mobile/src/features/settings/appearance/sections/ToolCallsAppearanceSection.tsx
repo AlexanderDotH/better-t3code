@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
@@ -44,6 +45,13 @@ export function ToolCallsAppearanceSection() {
             }}
           />
         ))}
+        {selected && selected !== "showAll" ? (
+          <SettingReset
+            label={gt`Tool calls in chat`}
+            disabled={preferences.waiting}
+            onReset={() => void savePreferences({ toolCallVisibility: "showAll" })}
+          />
+        ) : null}
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>

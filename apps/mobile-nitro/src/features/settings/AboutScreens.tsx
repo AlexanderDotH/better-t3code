@@ -1,3 +1,4 @@
+import { usePreferenceReset } from "./SettingReset.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -515,6 +516,7 @@ export function DiagnosticsScreen() {
   const theme = useTheme();
   const m = useMessages();
   const preferences = useAtomValue(preferencesAtom);
+  const reset = usePreferenceReset();
   const [crashState, setCrashState] = useState<
     | { readonly status: "loading" }
     | { readonly status: "ready"; readonly records: ReadonlyArray<StartupCrashRecord> }
@@ -553,6 +555,11 @@ export function DiagnosticsScreen() {
             void savePreferences({ connectionTracesEnabled });
           }}
         />
+        {reset(
+          "connectionTracesEnabled",
+          preferences.connectionTracesEnabled,
+          m(msg("Send connection traces")),
+        )}
       </GroupedSection>
 
       <GroupedSection key="startup-crashes" title={m(msg("Startup crashes"))}>

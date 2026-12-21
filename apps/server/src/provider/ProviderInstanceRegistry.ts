@@ -2,6 +2,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   providerInstanceConfigEnabledFlag,
   ProviderInstanceId,
+  type ModelSelection,
   type ProviderInstanceConfig,
   type ProviderInstanceConfigMap,
   type ProviderInstanceEnvironment,
@@ -31,6 +32,8 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 
 import { buildUnavailableProviderSnapshot } from "./unavailableProviderSnapshot.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
+import { turnUsageSample } from "@t3tools/provider-core/server/usageEstimate";
+import type { ProviderAdapterV2SessionRuntime } from "@t3tools/provider-core/server/ProviderAdapter";
 import type { AnyProviderDriver, ProviderInstance } from "@t3tools/provider-core/server/driver";
 
 export class ProviderInstanceRegistry extends Context.Service<
@@ -82,6 +85,84 @@ const withoutPresentation = ({
 // Labels and the usage access grant must not stop the instance's sessions; drivers read the grant live.
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
   Equal.equals(withoutPresentation(a), withoutPresentation(b));
+
+// The adapter reports cumulative turn totals, including a final reading that can repeat a live one.
+function observeTurnUsage(
+  runtime: ProviderAdapterV2SessionRuntime,
+  snapshot: ProviderInstance["snapshot"],
+) {
+  const record = snapshot.recordUsage;
+  if (!record) return runtime;
+  const selections = new Map<string, { thread: string; selection: ModelSelection }>();
+  const totals = new Map<string, number>();
+  const remember = (input: {
+    attemptId: string;
+    modelSelection: ModelSelection;
+    providerThread: { id: string };
+  }) => {
+    selections.set(input.attemptId, {
+      thread: input.providerThread.id,
+      selection: input.modelSelection,
+    });
+    if (selections.size > 128) selections.delete(selections.keys().next().value!);
+  };
+  const updateSelection = (thread: string, selection: ModelSelection) =>
+    Effect.sync(() => {
+      for (const active of selections.values()) {
+        if (active.thread === thread) active.selection = selection;
+      }
+    });
+  const applySelection = runtime.applyModelSelection;
+  const resume = runtime.resumeTurn;
+  return {
+    ...runtime,
+    get providerSession() {
+      return runtime.providerSession;
+    },
+    startTurn: (input) =>
+      Effect.sync(() => remember(input)).pipe(Effect.andThen(runtime.startTurn(input))),
+    ...(resume
+      ? {
+          resumeTurn: (input) =>
+            Effect.sync(() => remember(input)).pipe(Effect.andThen(resume(input))),
+        }
+      : {}),
+    steerTurn: (input) =>
+      runtime
+        .steerTurn(input)
+        .pipe(
+          Effect.tap(() =>
+            input.modelSelection
+              ? updateSelection(input.providerThread.id, input.modelSelection)
+              : Effect.void,
+          ),
+        ),
+    ...(applySelection
+      ? {
+          applyModelSelection: (input) =>
+            applySelection(input).pipe(
+              Effect.tap(() => updateSelection(input.providerThread.id, input.modelSelection)),
+            ),
+        }
+      : {}),
+    events: runtime.events.pipe(
+      Stream.tap((event) => {
+        if (event.type !== "provider_turn.updated") return Effect.void;
+        const turn = event.providerTurn;
+        const usage = turn.turnTokenUsage;
+        if (!usage || usage.localCommand || !turn.runAttemptId) return Effect.void;
+        const selection = selections.get(turn.runAttemptId)?.selection;
+        if (!selection) return Effect.void;
+        const sample = turnUsageSample(usage, selection);
+        const delta = sample.tokens - (totals.get(turn.id) ?? 0);
+        if (delta <= 0) return Effect.void;
+        totals.set(turn.id, sample.tokens);
+        if (totals.size > 128) totals.delete(totals.keys().next().value!);
+        return record({ ...sample, tokens: delta });
+      }),
+    ),
+  } satisfies ProviderAdapterV2SessionRuntime;
+}
 
 // Drivers stamp the presentation they were created with into every snapshot, so a renamed
 // instance kept live restamps what it reports.
@@ -421,7 +502,14 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
   const { instance, setPresentation } = withLivePresentation(
     {
       ...created,
-      orchestrationAdapter: { ...created.orchestrationAdapter, retired: Deferred.await(retired) },
+      orchestrationAdapter: {
+        ...created.orchestrationAdapter,
+        retired: Deferred.await(retired),
+        openSession: (input) =>
+          created.orchestrationAdapter
+            .openSession(input)
+            .pipe(Effect.map((runtime) => observeTurnUsage(runtime, created.snapshot))),
+      },
     },
     entry,
     driver.metadata.snapshotOmitsDisplayName ? undefined : driver.metadata.displayName,

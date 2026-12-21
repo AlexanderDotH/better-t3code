@@ -1,7 +1,7 @@
 # Resource protection
 
 Open **Settings → Better T3 → System** on web or desktop to control memory protection for the
-selected environment. Mobile exposes the corresponding controls under **Settings → Better T3**.
+selected environment. On mobile, open **Resources** under **System** in **Settings**.
 The Diagnostics link shows that environment's memory budget and waiting work.
 
 **Adaptive admission** can hold new managed work until enough memory is available. Waiting work

@@ -68,6 +68,12 @@ export function projectKnowledgeErrorText(
       return resolve(msg("You are not allowed to change notes on this environment."));
     case "search_failed":
       return resolve(msg("The search did not finish. Try again."));
+    case "workspace_too_broad":
+      return resolve(
+        msg(
+          "Project knowledge cannot search a home folder or the root of a drive. Add a project for a folder inside it.",
+        ),
+      );
     case null:
       return fallback;
   }

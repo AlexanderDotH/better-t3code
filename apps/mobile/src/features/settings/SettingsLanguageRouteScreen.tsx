@@ -1,3 +1,4 @@
+import { SyncedSettingReset } from "./components/SyncedSettingReset";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
@@ -97,6 +98,18 @@ export function SettingsLanguageRouteScreen() {
               }}
             />
           ))}
+          {language !== SYSTEM_LANGUAGE ? (
+            <SyncedSettingReset
+              label={gt`Language`}
+              disabled={!preferencesReady}
+              keys={["interfaceLocaleSyncRecordV1", "interfaceLanguageSyncRecord"]}
+              status={interfaceLanguage}
+              onReset={() => {
+                void savePreferences({ language: SYSTEM_LANGUAGE });
+                interfaceLanguage.setPreference(SYSTEM_LANGUAGE);
+              }}
+            />
+          ) : null}
         </SettingsSection>
         {syncStatus.length > 0 ? (
           <View className="gap-1 px-2">

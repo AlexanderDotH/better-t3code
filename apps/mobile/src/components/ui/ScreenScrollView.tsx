@@ -10,7 +10,10 @@ export const ScreenScrollViewBottomInset = createContext(0);
  */
 export const ScreenScrollViewSurface = createContext<string | undefined>(undefined);
 
-export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
+export function ScreenScrollView({
+  androidMaxWidth = 720,
+  ...props
+}: ComponentProps<typeof ScrollView> & { readonly androidMaxWidth?: number }) {
   const bottomInset = use(ScreenScrollViewBottomInset);
   const surface = use(ScreenScrollViewSurface);
   return (
@@ -26,7 +29,7 @@ export function ScreenScrollView(props: ComponentProps<typeof ScrollView>) {
         props.contentContainerStyle,
         Platform.OS === "android" && {
           width: "100%",
-          maxWidth: 720,
+          maxWidth: androidMaxWidth,
           alignSelf: "center",
         },
       ]}

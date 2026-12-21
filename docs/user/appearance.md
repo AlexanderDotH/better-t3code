@@ -7,7 +7,7 @@ Customize T3 Code's theme, light/dark appearance, math rendering, motion, and cu
 - **Web and desktop**: Open **Settings → Appearance** to choose a theme and light, dark, or system mode. Select the light or dark preview on a theme card to pair different themes with each mode.
   - Open theme picker from anywhere: `Cmd+Option+A` (macOS) or `Ctrl+Alt+A` (Windows/Linux), or **Change theme** in the command palette.
   - Cycle System / Light / Dark: `Cmd+Option+Shift+A` (macOS) or `Ctrl+Alt+Shift+A` (Windows/Linux), or **Change appearance** in the command palette.
-- **Mobile**: Open **Settings → Appearance**. Mobile uses its own themes and text/code/terminal preferences and does not follow environment themes.
+- **Mobile**: Under **Appearance** in **Settings**, open **Theme & text**. Themes and font choices apply to this device.
   - On Android 12+, **Material You** pulls colors from your wallpaper (configurable separately for light and dark), and **Material You Layout** controls Material You shapes and spacing independently of the theme.
 
 To replace the desktop interface with your own build or try live edits, see [Custom frontends on desktop](./custom-frontends.md).
@@ -21,7 +21,7 @@ to use both variants.
 
 Pastel adds lavender user messages, soft accents, and mint assistant bubbles in the
 **Better T3** chat presentation. Enable that layout under **Settings → Better T3 → Chat**
-on web and desktop, or **Appearance → Chat visuals** on mobile. Images and file previews
+on web and desktop, or **Appearance → Theme & text → Chat visuals** on mobile. Images and file previews
 keep their original colors. Select **T3 Code** again to restore the standard palette.
 
 ## Composer context
@@ -30,7 +30,7 @@ Git-backed projects show branch and worktree controls below the composer before 
 
 ## Math
 
-Turn on **Settings → Appearance → Render math** (per device) to render LaTeX in agent replies and Markdown previews on web, desktop, and mobile.
+Turn on **Render math** in Appearance settings to render LaTeX in agent replies and Markdown previews. On mobile, find it under **Theme & text**.
 
 - Supports `$…$`, `$$…$$`, `\(…\)`, `\[…\]`, and fenced `math` blocks outside of code.
 - Currency like `$5 and $10` stays plain text; use `\$` to escape other literal dollar signs.
@@ -42,7 +42,7 @@ On web and desktop, open **Settings → Better T3 → Appearance → Animations*
 
 To speed up sending messages in an ongoing conversation, adjust **Sending in an existing chat** under **Large transitions**. The first message in a new chat shares its speed with other large transitions, such as opening images.
 
-On mobile, open **Settings → Better T3 → Appearance** to change the speed of message animations in the Better T3 chat layout. The speed is saved on that device.
+On mobile, open **Theme & text** under **Appearance** to change the speed of the Better T3 chat animations. The speed is saved on that device.
 
 Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
 
@@ -113,7 +113,7 @@ Delete the image file to remove it.
 ## Language and chat layout
 
 On web and desktop, choose **Settings → Better T3 → General → Interface language**. On mobile,
-choose **Settings → Appearance → Language**. Select English, German, French, or **System** to follow
+choose **Settings → General → Language & behavior → Language**. Choose a language or select **System** to follow
 the device's preferred language. This changes interface text and formatting, not your conversations,
 source code, provider output, or the language the agent uses.
 
@@ -122,9 +122,12 @@ server is read-only, offline, or too old to accept a change. Reconnect or update
 before expecting the same choice there.
 
 Choose chat presentation and width in **Settings → Better T3 → Chat** on web and desktop, or
-**Settings → Appearance → Chat visuals** on mobile. The same mobile page controls font sizes,
-code and terminal appearance, thread-list style, and how many chats each project previews.
+**Settings → Appearance → Theme & text → Chat visuals** on mobile. **Theme & text** also controls
+font sizes and code and terminal appearance. Find list options under **Thread rows** and **Sidebar**.
 Chat visuals and the project preview count synchronize with supported environments; mobile theme
 palettes and font choices remain device preferences.
+
+Changed options that have a default offer **Reset to default**. When a setting is shared, confirm the
+environment named in the dialog before applying the reset.
 
 For macOS window transparency, see [desktop appearance](./desktop-appearance.md).

@@ -21,8 +21,8 @@ SDK, Expo prebuild, device, temporary checkout, or pre-extracted jars are needed
 Generated files stay in ignored `build/` and `.gradle/` directories; the HTML
 report is `build/reports/tests/test/index.html`.
 
-The three files under `stubs/expo/modules/kotlin/` replace only Expo's context, view base class, and event
-dispatcher. Events go to a per-test context instead of a React Native bridge.
+The files under `stubs/` replace Expo's context, view base class, event dispatcher, and React Native's
+font loader. Tests use Android system fonts. Events go to a per-test context instead of a React Native bridge.
 This checks reset/decode ordering, stale-row removal, and viewport publication
 in the real view, but does not validate Expo registration, JS event delivery,
 native libraries, or device rendering. These stubs are exclusive to this

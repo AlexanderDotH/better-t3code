@@ -16,6 +16,9 @@ import {
   previewStreamHostSetupMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
 import type {
+  DesktopPreviewBridge,
+  DesktopPreviewAnnotationVoiceConfig,
+  PreviewAnnotationSubmissionResult,
   EnvironmentId,
   PreviewStreamHostSetup,
   PreviewViewportSetting,
@@ -47,9 +50,17 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
+import { readPreviewAnnotationTheme } from "./annotationTheme";
+import { readInterfaceLocaleRuntime } from "~/interfaceLanguageRuntime";
 import { observeResize } from "~/lib/observeResize";
 
 export interface ServerBrowserHandle {
+  readonly pickElement: (
+    voice: DesktopPreviewAnnotationVoiceConfig,
+  ) => Promise<PreviewAnnotationSubmissionResult | null>;
+  readonly cancelPickElement: () => void;
+  readonly setAnnotationSendEnabled: (enabled: boolean) => void;
+  readonly annotationVoice: DesktopPreviewBridge["annotationVoice"];
   readonly navigate: (url: string) => void;
   readonly history: (delta: -1 | 1) => void;
   readonly reload: (options?: { readonly ignoreCache?: boolean }) => void;
@@ -230,6 +241,21 @@ export function ServerBrowserSurface(props: {
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keySentRef = useRef(false);
   const clientRef = useRef<PreviewStreamClient | null>(null);
+  const annotationRef = useRef<{
+    id: string;
+    resolve: (value: PreviewAnnotationSubmissionResult | null) => void;
+  } | null>(null);
+  const sendEnabledRef = useRef(false);
+  const voiceListeners = useRef(
+    new Set<Parameters<DesktopPreviewBridge["annotationVoice"]["onEvent"]>[0]>(),
+  );
+  const cancelPickElement = useStableCallback(() => {
+    const pick = annotationRef.current;
+    if (!pick) return;
+    annotationRef.current = null;
+    clientRef.current?.send({ type: "annotationCancel", id: pick.id });
+    pick.resolve(null);
+  });
   const viewportRef = useRef<PreviewStreamViewport | null>(null);
   const sizeRef = useRef<{ width: number; height: number } | null>(null);
   const hasFrameRef = useRef(false);
@@ -433,6 +459,43 @@ export function ServerBrowserSurface(props: {
   useImperativeHandle(
     ref,
     () => ({
+      pickElement: (voice) => {
+        cancelPickElement();
+        const id = voice.sessionId;
+        const theme = readPreviewAnnotationTheme(readInterfaceLocaleRuntime().language);
+        if (
+          !clientRef.current?.send({
+            type: "annotation",
+            id,
+            voice,
+            theme,
+            enabled: sendEnabledRef.current,
+          })
+        )
+          return Promise.resolve(null);
+        inputRef.current?.focus({ preventScroll: true });
+        return new Promise<PreviewAnnotationSubmissionResult | null>((resolve) => {
+          annotationRef.current = { id, resolve };
+        });
+      },
+      cancelPickElement,
+      setAnnotationSendEnabled: (enabled) => {
+        sendEnabledRef.current = enabled;
+        const pick = annotationRef.current;
+        if (pick) send({ type: "annotationEnabled", id: pick.id, enabled });
+      },
+      annotationVoice: {
+        onEvent: (listener) => {
+          voiceListeners.current.add(listener);
+          return () => {
+            voiceListeners.current.delete(listener);
+          };
+        },
+        update: async (state) => {
+          if (annotationRef.current?.id === state.sessionId)
+            send({ type: "annotationVoice", id: state.sessionId, state });
+        },
+      },
       navigate: (url) => send({ type: "navigate", url }),
       history: (delta) => send({ type: "history", delta }),
       reload: (options) =>
@@ -441,7 +504,7 @@ export function ServerBrowserSurface(props: {
       viewport: (setting) => send({ type: "viewport", setting }),
       canvas: () => (!pdfUrl && hasFrameRef.current ? canvasRef.current : null),
     }),
-    [pdfUrl, send],
+    [pdfUrl, send, cancelPickElement],
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the canvas container's size, sends resizes to the stream and updates the frame cap
@@ -544,6 +607,20 @@ export function ServerBrowserSurface(props: {
         onPopup: popupOpened,
         onFileChooser: setFileChooser,
         onSelectMenu: setSelectMenu,
+        onAnnotation: (id, result) => {
+          const pick = annotationRef.current;
+          if (!pick || id !== pick.id) return;
+          annotationRef.current = null;
+          pick.resolve(
+            result?.submission === "send" && !sendEnabledRef.current
+              ? { ...result, submission: "attach" }
+              : result,
+          );
+        },
+        onAnnotationVoice: (id, event) => {
+          if (annotationRef.current?.id !== id || event.sessionId !== id) return;
+          for (const listener of voiceListeners.current) listener(tabId, event);
+        },
         onViewport: (viewport) => {
           viewportRef.current = viewport;
           viewportChanged(viewport);
@@ -575,6 +652,7 @@ export function ServerBrowserSurface(props: {
             setPassword("");
           }
           if (next.controller !== "you") {
+            cancelPickElement();
             setSelectMenu(null);
             clearInput();
           } else if (previous?.controller !== "you") {
@@ -588,6 +666,7 @@ export function ServerBrowserSurface(props: {
             syncNoFrameTimer(getDocumentHidden());
             return;
           }
+          cancelPickElement();
           syncNoFrameTimer(true);
           setFileChooser(null);
           controlRef.current = null;
@@ -617,6 +696,7 @@ export function ServerBrowserSurface(props: {
       connectedRef.current = false;
       syncNoFrameTimer(true);
       if (refreshTimer !== null) clearTimeout(refreshTimer);
+      cancelPickElement();
       client.stop();
       if (clientRef.current === client) clientRef.current = null;
       controlRef.current = null;
@@ -628,6 +708,7 @@ export function ServerBrowserSurface(props: {
     access,
     accessDenied,
     cap,
+    cancelPickElement,
     clearInput,
     environmentId,
     followSize,

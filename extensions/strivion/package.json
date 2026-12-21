@@ -1,6 +1,6 @@
 {
   "name": "@strivion/better-t3-extension",
-  "version": "1.4.0",
+  "version": "1.6.1",
   "description": "Follow a Jira story in a chat, review quality gates and run the project's Strivion checks.",
   "keywords": [
     "better-t3-extension"
@@ -17,11 +17,13 @@
   "betterT3": {
     "apiVersion": 1,
     "title": "Strivion",
-    "preview": "Review changes and generate a missing G4 report before you approve. Run checks, edit gate details or reopen a gate in the chat.",
+    "preview": "Generate a G2 plan and approve it in one step, or approve an existing plan. Start tickets, run checks and preview G4 reports in the chat.",
     "entry": "index.mjs",
     "permissions": [
       "Read the workspace binding, story mirror, Git branch and quality gates",
+      "Find G2 plans in this repository and related repositories listed in ~/.t3/context/projects.json and approve a selected plan in its own worktree after confirmation",
       "models",
+      "On request, send the story, risk profile and check names to the T3 text model, save a new plan and approve G2 in your name",
       "On request, send the story, plan, G3 results and committed diff to the T3 text model to draft a G4 report",
       "Run the Strivion CLI and project checks as the server user",
       "Record personal gate approvals and correct gate metadata after you confirm each change",
@@ -85,10 +87,57 @@
         "requiresInput": true
       },
       {
+        "id": "find-plans",
+        "title": "Find the ticket’s G2 plan",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "g2-generate",
+        "title": "Generate a plan and approve G2",
+        "kind": "write",
+        "requiresInput": true
+      },
+      {
         "id": "g4-review",
         "title": "Preview or generate the G4 review report",
         "kind": "local",
         "requiresInput": true
+      },
+      {
+        "id": "approval-name",
+        "title": "Set the approval name for this chat",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "gate-request",
+        "title": "Request gate approval in the chat",
+        "kind": "write",
+        "agent": true,
+        "requiresInput": true,
+        "description": "Ask the person in this chat to complete the active gate on their behalf. Pass {gate: 'G1'|'G2'|'G3'|'G4'}. For G2 or G4, optionally pass evidence (project-relative plan or review file). G3 runs checks. Never supply a name or approve the request yourself. Wait for the decision.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "gate": {
+              "type": "string",
+              "enum": [
+                "G1",
+                "G2",
+                "G3",
+                "G4"
+              ]
+            },
+            "evidence": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "gate"
+          ],
+          "additionalProperties": false
+        }
       },
       {
         "id": "gate-approve",
@@ -128,7 +177,7 @@
         "kind": "write",
         "agent": true,
         "requiresInput": true,
-        "description": "Propose starting the linked story. Pass {profile: 'small'|'standard'|'high', base?: 'main', local?: boolean}. Choose base or local."
+        "description": "Propose starting the linked ticket and its gates. Pass {profile: 'small'|'standard'|'high', base?: 'main', local?: boolean, current?: boolean}. Choose one of base, local, or current (keep the checked-out branch)."
       },
       {
         "id": "profile",
@@ -143,7 +192,7 @@
         "title": "Run G3",
         "kind": "write",
         "agent": true,
-        "description": "Propose running checks and recording G3 for the current commit. Optional {by}. Human G1, G2 and G4 approvals are never available here."
+        "description": "Propose running checks and recording G3 for the current commit. Optional {by}. To request personal approval use gate-request."
       },
       {
         "id": "reopen",

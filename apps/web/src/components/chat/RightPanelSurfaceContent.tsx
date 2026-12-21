@@ -102,6 +102,7 @@ export function RightPanelSurfaceContent(props: {
   readonly onSendAnnotation: (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
+    origin?: ScopedThreadRef,
   ) => void;
   readonly onCloseSurface: (surface: RightPanelSurface) => void;
   readonly terminal: RightPanelTerminalProps;
@@ -316,6 +317,10 @@ export function RightPanelSurfaceContent(props: {
     case "file": {
       const files = props.files;
       const attachment = surface.kind === "file" ? surface.attachment : undefined;
+      const origin =
+        surface.kind === "file" && surface.originThreadId
+          ? { environmentId: threadRef.environmentId, threadId: surface.originThreadId }
+          : threadRef;
       if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
       return (
         <Suspense fallback={null}>
@@ -332,6 +337,13 @@ export function RightPanelSurfaceContent(props: {
             keybindings={props.keybindings}
             availableEditors={files.availableEditors}
             openInShortcutEnabled={visible}
+            annotationTarget={{
+              threadRef: origin,
+              draftTarget: origin === threadRef ? props.composerDraftTarget : origin,
+              visible: visible && props.activeSurfaceId === surface.id,
+              onSendAnnotation: (annotation, image) =>
+                props.onSendAnnotation(annotation, image, origin),
+            }}
             relativePath={surface.kind === "file" ? surface.relativePath : null}
             {...(attachment ? { attachment } : {})}
             revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
@@ -420,5 +432,26 @@ function ProjectKnowledgeSurface({
         useRightPanelStore.getState().openFile(threadRef, path, line ?? undefined)
       }
     />
+  );
+}
+
+// Opening a file replaces the side chat. Its own composer must handle the pending send.
+export function PreviewAnnotationOriginPane(props: {
+  readonly origin: ScopedThreadRef;
+  readonly parentPanel: SideChatParentPanel;
+}) {
+  return (
+    <div hidden inert>
+      <SideThreadPane
+        parentRef={props.parentPanel.hostRef}
+        surface={{
+          id: `thread:${props.origin.threadId}`,
+          kind: "thread",
+          threadId: props.origin.threadId,
+        }}
+        parentPanel={props.parentPanel}
+        onClose={() => {}}
+      />
+    </div>
   );
 }

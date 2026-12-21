@@ -1,3 +1,4 @@
+import { supportsEnvironmentAgentSettings } from "./environment-agent-settings";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
@@ -126,7 +127,9 @@ function EnvironmentProviders({
         <ClaudeAccount key={provider.instanceId} environment={environment} provider={provider} />
       ))}
       {canAddClaude ? <AddClaudeAccount environment={environment} /> : null}
-      <ProviderEnvironmentSettings environment={environment} />
+      {!supportsEnvironmentAgentSettings(environment.serverConfig.environment.capabilities) ? (
+        <ProviderEnvironmentSettings environment={environment} />
+      ) : null}
     </>
   );
 }
@@ -159,12 +162,14 @@ function ProviderEnvironmentSettings(props: { readonly environment: SettingsTarg
         hideAuthentication
       />
       <MobileProviderAdvancedSettings
+        environmentLabel={props.environment.label}
         config={config}
         disabled={!canWrite}
         updateSettings={updateSettings}
       />
       <SettingsSection title={translator.message("mobile.settings.agents.models")}>
         <MobileAgentModelSettings
+          environmentLabel={props.environment.label}
           config={config}
           projects={projects.filter(
             (project) => project.environmentId === props.environment.environmentId,

@@ -312,7 +312,7 @@ export const make = Effect.gen(function* () {
       gitWorkbenchVersion: 1,
       threadAiSearch: true,
       mcpWorkspaceVersion: 1,
-      toolsBoardVersion: 1,
+      toolsBoardVersion: 2,
       ...(serverSettings.managedPolicy?.limits?.extensions === false
         ? {}
         : { betterT3ExtensionsVersion: 3 }),
@@ -356,6 +356,7 @@ export const make = Effect.gen(function* () {
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
+      htmlDocumentAnnotation: true,
       agentFeedback: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },

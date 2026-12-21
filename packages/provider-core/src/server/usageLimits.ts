@@ -75,8 +75,12 @@ export function applyUsageLimitsUpdate(input: {
         ? { windowDurationMins: existing.windowDurationMins }
         : {}),
     };
-    if (existing === undefined || !usageWindowEquals(existing, next)) {
-      merged.set(window.id, withUsageHistory(next, input.checkedAt, existing, previous?.checkedAt));
+    const observed = withEstimate(next, existing);
+    if (existing === undefined || !usageWindowEquals(existing, observed)) {
+      merged.set(
+        window.id,
+        withUsageHistory(observed, input.checkedAt, existing, previous?.checkedAt),
+      );
       changed = true;
     }
   }
@@ -102,6 +106,7 @@ function usageWindowEquals(a: ServerProviderUsageWindow, b: ServerProviderUsageW
     a.kind === b.kind &&
     a.label === b.label &&
     a.usedPercent === b.usedPercent &&
+    a.estimatedUsedPercent === b.estimatedUsedPercent &&
     (a.modelIds === b.modelIds ||
       (a.modelIds !== undefined &&
         b.modelIds !== undefined &&
@@ -132,6 +137,20 @@ function sameQuotaEpoch(
       Math.abs(Date.parse(previous.resetsAt ?? "") - Date.parse(window.resetsAt ?? "")) <=
         RESET_DRIFT_MS)
   );
+}
+
+/** A report without an estimate keeps the earlier one until the provider's own number moves. */
+function withEstimate(
+  window: ServerProviderUsageWindow,
+  previous: ServerProviderUsageWindow | undefined,
+): ServerProviderUsageWindow {
+  return window.estimatedUsedPercent === undefined &&
+    previous?.estimatedUsedPercent !== undefined &&
+    previous.kind === window.kind &&
+    previous.usedPercent === window.usedPercent &&
+    sameQuotaEpoch(previous, window)
+    ? { ...window, estimatedUsedPercent: previous.estimatedUsedPercent }
+    : window;
 }
 
 function withUsageHistory(
@@ -256,14 +275,15 @@ export function carryUsageHistory(
 ): ServerProviderUsageLimits {
   return {
     ...next,
-    windows: next.windows.map((window) =>
-      withUsageHistory(
-        window,
+    windows: next.windows.map((window) => {
+      const earlier = previous?.windows.find((candidate) => candidate.id === window.id);
+      return withUsageHistory(
+        withEstimate(window, earlier),
         next.checkedAt,
-        previous?.windows.find((candidate) => candidate.id === window.id),
+        earlier,
         previous?.checkedAt,
-      ),
-    ),
+      );
+    }),
   };
 }
 

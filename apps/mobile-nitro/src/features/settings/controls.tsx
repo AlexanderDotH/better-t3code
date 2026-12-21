@@ -9,8 +9,6 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 
-export const NOT_AVAILABLE_YET = msg("Not available yet");
-
 /** A settings page body: grouped sections on the screen color, inset like the RN app. */
 export function SettingsPage(props: {
   readonly children: ReactNode;

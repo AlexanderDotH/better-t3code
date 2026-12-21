@@ -1,9 +1,11 @@
+import { SettingReset, usePreferenceReset } from "./SettingReset.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   type AgentFeedbackMode,
   AuthSettingsWriteScope,
+  DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
   isManagedSettingPath,
   type ServerSettingsPatch,
@@ -72,6 +74,7 @@ function useConnectedEnvironments(): ReadonlyArray<LabsEnvironment> {
 /** apps/mobile's Labs page: per-machine betas, each machine's own setting deciding. */
 export function LabsScreen() {
   const m = useMessages();
+  const reset = usePreferenceReset();
   const boringSidebarEnabled = useAtomValue(preferencesAtom, (prefs) => prefs.boringSidebarEnabled);
   const environments = useConnectedEnvironments();
   const peerLinks = environments.filter((entry) => entry.config.environment.capabilities.peerLinks);
@@ -100,6 +103,11 @@ export function LabsScreen() {
           value={boringSidebarEnabled}
           onChange={(value) => void savePreferences({ boringSidebarEnabled: value })}
         />
+        {reset(
+          "boringSidebarEnabled",
+          boringSidebarEnabled,
+          m(msg("Boring sidebar (group by project)")),
+        )}
       </GroupedSection>
       {threadGroups.length === 0 ? null : (
         <GroupedSection
@@ -191,17 +199,37 @@ function MachineBetaRow(props: {
   const policy = environment.config.managedPolicy;
   const managed = isManagedSettingPath(policy, setting);
   return (
-    <ToggleRow
-      title={environment.label}
-      {...(managed
-        ? {
-            description: m(msg`Managed by ${{ organization: policy?.organization }}.`),
+    <>
+      <ToggleRow
+        title={environment.label}
+        {...(managed
+          ? {
+              description: m(msg`Managed by ${{ organization: policy?.organization }}.`),
+            }
+          : {})}
+        value={environment.config.settings[setting] === true}
+        disabled={managed || !writable}
+        onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
+      />
+      {environment.config.settings[setting] !== DEFAULT_SERVER_SETTINGS[setting] ? (
+        <SettingReset
+          label={m(
+            setting === "threadGroupsEnabled"
+              ? msg("Thread groups")
+              : setting === "linkedEnvironmentsEnabled"
+                ? msg("Linked environments")
+                : msg("Fast worktree checkout"),
+          )}
+          scope={{ id: environment.environmentId, environment: environment.label }}
+          disabled={managed || !writable}
+          onReset={() =>
+            updateSettings(environment.environmentId, {
+              [setting]: DEFAULT_SERVER_SETTINGS[setting],
+            })
           }
-        : {})}
-      value={environment.config.settings[setting] === true}
-      disabled={managed || !writable}
-      onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
-    />
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -238,6 +266,18 @@ function AgentFeedbackSection(props: {
           }
         />
       ))}
+      {mode !== DEFAULT_SERVER_SETTINGS.agentFeedback.mode ? (
+        <SettingReset
+          label={m(msg("Beta: Agent feedback"))}
+          scope={{ id: environment.environmentId, environment: environment.label }}
+          disabled={managed || !writable}
+          onReset={() =>
+            updateSettings(environment.environmentId, {
+              agentFeedback: { mode: DEFAULT_SERVER_SETTINGS.agentFeedback.mode },
+            })
+          }
+        />
+      ) : null}
     </GroupedSection>
   );
 }

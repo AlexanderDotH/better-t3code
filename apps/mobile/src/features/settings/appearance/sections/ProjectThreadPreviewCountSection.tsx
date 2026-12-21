@@ -1,3 +1,4 @@
+import { SyncedSettingReset } from "../../components/SyncedSettingReset";
 import {
   DEFAULT_PROJECT_THREAD_PREVIEW_COUNT,
   MAX_PROJECT_THREAD_PREVIEW_COUNT,
@@ -24,7 +25,6 @@ export function ProjectThreadPreviewCountSection() {
   const messages = projectThreadPreviewSyncMessages(projectThreadPreviewSyncStatus);
   const decrementDisabled = !isReady || count <= MIN_PROJECT_THREAD_PREVIEW_COUNT;
   const incrementDisabled = !isReady || count >= MAX_PROJECT_THREAD_PREVIEW_COUNT;
-  const resetDisabled = !isReady || count === DEFAULT_PROJECT_THREAD_PREVIEW_COUNT;
 
   return (
     <SettingsSection card title={translator.message("mobile.appearance.sidebar")}>
@@ -95,21 +95,15 @@ export function ProjectThreadPreviewCountSection() {
         </View>
       </View>
 
-      <Pressable
-        accessibilityRole="button"
-        disabled={resetDisabled}
-        onPress={() => setProjectThreadPreviewCount(DEFAULT_PROJECT_THREAD_PREVIEW_COUNT)}
-        className={
-          resetDisabled
-            ? "border-t border-border-subtle p-4 opacity-[0.35]"
-            : "border-t border-border-subtle p-4 active:opacity-70"
-        }
-      >
-        <Text className="text-center text-base font-t3-medium text-primary">
-          {translator.message("mobile.appearance.resetThree")}
-        </Text>
-      </Pressable>
-
+      {count !== DEFAULT_PROJECT_THREAD_PREVIEW_COUNT ? (
+        <SyncedSettingReset
+          label={translator.message("mobile.appearance.chatsPerProject")}
+          disabled={!isReady}
+          keys={["projectThreadPreviewSyncRecord"]}
+          status={projectThreadPreviewSyncStatus}
+          onReset={() => setProjectThreadPreviewCount(DEFAULT_PROJECT_THREAD_PREVIEW_COUNT)}
+        />
+      ) : null}
       {messages.length > 0 ? (
         <View className="gap-1 border-t border-border-subtle p-4">
           {messages.map((message) => (

@@ -14,6 +14,7 @@ import {
 } from "react";
 
 import { cn } from "~/lib/utils";
+import { INACTIVE_SPLIT_PANE_SELECTOR } from "../chat/splitPane";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -212,7 +213,7 @@ export function WorkspaceCardDrawerShell<TabId extends string>(
     if (!target?.isConnected || typeof window === "undefined") return;
     window.requestAnimationFrame(() => {
       try {
-        target.focus({ preventScroll: true });
+        if (!target.closest(INACTIVE_SPLIT_PANE_SELECTOR)) target.focus({ preventScroll: true });
       } catch {
         // The trigger can disappear during scope navigation.
       }
@@ -233,7 +234,11 @@ export function WorkspaceCardDrawerShell<TabId extends string>(
     const activeElement = document.activeElement;
     returnFocusTargetRef.current = activeElement instanceof HTMLElement ? activeElement : null;
     const focusFrame = window.requestAnimationFrame(() => {
-      if (drawerRef.current?.contains(document.activeElement)) return;
+      if (
+        drawerRef.current?.closest(INACTIVE_SPLIT_PANE_SELECTOR) ||
+        drawerRef.current?.contains(document.activeElement)
+      )
+        return;
       drawerRef.current
         ?.querySelector<HTMLElement>("[data-workspace-card-drawer-initial-focus]")
         ?.focus({ preventScroll: true });
@@ -245,7 +250,12 @@ export function WorkspaceCardDrawerShell<TabId extends string>(
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        drawerRef.current?.closest(INACTIVE_SPLIT_PANE_SELECTOR)
+      )
+        return;
       if (onEscapeBeforeCollapse?.()) {
         event.preventDefault();
         return;

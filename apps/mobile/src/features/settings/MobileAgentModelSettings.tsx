@@ -1,8 +1,10 @@
+import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { SettingReset } from "./components/SettingReset";
 import { supportsAutoReasoningEvaluationProvider } from "@t3tools/client-runtime/provider-selection";
 import { isFetchCapableProvider } from "@t3tools/shared/fetchMode";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ProjectId, ServerConfig, ServerSettingsPatch } from "@t3tools/contracts";
-import { isManagedSettingPath } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, isManagedSettingPath } from "@t3tools/contracts";
 import { useState } from "react";
 
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
@@ -13,6 +15,7 @@ import { SettingsRow } from "./components/SettingsRow";
 import { textGenerationModelSettingsPatch } from "./mobile-model-settings";
 
 export function MobileAgentModelSettings(props: {
+  readonly environmentLabel: string;
   readonly config: ServerConfig;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly disabled: boolean;
@@ -31,6 +34,42 @@ export function MobileAgentModelSettings(props: {
       ? settings.textGenerationModelSelection
       : (settings.projectSettingsOverrides[selectedProjectId]?.textGenerationModelSelection ??
         null);
+  const reset = (
+    key:
+      | "defaultModelSelection"
+      | "fallbackModelSelection"
+      | "textGenerationModelSelection"
+      | "fetchModelSelection"
+      | "parallelPlanReviewModelSelection"
+      | "deepPlanReviewModelSelection"
+      | "voiceTranslationModelSelection",
+    label: string,
+  ) => {
+    const target = key === "textGenerationModelSelection" ? selectedProjectId : null;
+    const value = target === null ? settings[key] : textSelection;
+    const initial = target === null ? DEFAULT_SERVER_SETTINGS[key] : null;
+    if (value === initial || (value && initial && modelSelectionsEqual(value, initial)))
+      return null;
+    const path = target === null ? key : `projectSettingsOverrides.${target}.${key}`;
+    return (
+      <SettingReset
+        label={label}
+        scope={{
+          id: JSON.stringify([props.config.environment.environmentId, target]),
+          environment: props.environmentLabel,
+        }}
+        disabled={disabledFor(path)}
+        onReset={() =>
+          void props.updateSettings(
+            target === null
+              ? { [key]: initial }
+              : textGenerationModelSettingsPatch(settings, target, null),
+            label,
+          )
+        }
+      />
+    );
+  };
   return (
     <>
       <ModelSelectionSetting
@@ -48,6 +87,7 @@ export function MobileAgentModelSettings(props: {
           )
         }
       />
+      {reset("defaultModelSelection", translator.message("mobile.agents.defaultModel"))}
       <ModelSelectionSetting
         config={props.config}
         icon="brain"
@@ -63,6 +103,7 @@ export function MobileAgentModelSettings(props: {
           )
         }
       />
+      {reset("fallbackModelSelection", translator.message("mobile.agents.fallbackModel"))}
       <SettingsRow
         icon="folder"
         label={translator.message("mobile.agents.modelScope")}
@@ -90,6 +131,10 @@ export function MobileAgentModelSettings(props: {
           )
         }
       />
+      {reset(
+        "textGenerationModelSelection",
+        translator.message("mobile.settings.agents.textGeneration"),
+      )}
       <ModelSelectionSetting
         config={props.config}
         icon="brain"
@@ -112,6 +157,7 @@ export function MobileAgentModelSettings(props: {
           )
         }
       />
+      {reset("fetchModelSelection", translator.message("mobile.settings.agents.fetchWorkers"))}
       <ModelSelectionSetting
         config={props.config}
         icon="arrow.triangle.branch"
@@ -135,22 +181,32 @@ export function MobileAgentModelSettings(props: {
             );
         }}
       />
+      {reset(
+        "parallelPlanReviewModelSelection",
+        translator.message("mobile.settings.agents.parallelReview"),
+      )}
       {props.config.environment.capabilities.deepPlanning?.version === 2 ? (
-        <ModelSelectionSetting
-          config={props.config}
-          icon="brain"
-          label={translator.message("betterT3.agent.deepPlanReviewModel.label")}
-          purpose="agent"
-          selection={settings.deepPlanReviewModelSelection}
-          defaultLabel={translator.message("settings.betterT3.deepPlanReviewModel.default")}
-          disabled={disabledFor("deepPlanReviewModelSelection")}
-          onSelect={(selection) =>
-            void props.updateSettings(
-              { deepPlanReviewModelSelection: selection },
-              translator.message("betterT3.agent.deepPlanReviewModel.label"),
-            )
-          }
-        />
+        <>
+          <ModelSelectionSetting
+            config={props.config}
+            icon="brain"
+            label={translator.message("betterT3.agent.deepPlanReviewModel.label")}
+            purpose="agent"
+            selection={settings.deepPlanReviewModelSelection}
+            defaultLabel={translator.message("settings.betterT3.deepPlanReviewModel.default")}
+            disabled={disabledFor("deepPlanReviewModelSelection")}
+            onSelect={(selection) =>
+              void props.updateSettings(
+                { deepPlanReviewModelSelection: selection },
+                translator.message("betterT3.agent.deepPlanReviewModel.label"),
+              )
+            }
+          />
+          {reset(
+            "deepPlanReviewModelSelection",
+            translator.message("betterT3.agent.deepPlanReviewModel.label"),
+          )}
+        </>
       ) : null}
       <ModelSelectionSetting
         config={props.config}
@@ -167,6 +223,10 @@ export function MobileAgentModelSettings(props: {
           )
         }
       />
+      {reset(
+        "voiceTranslationModelSelection",
+        translator.message("mobile.settings.agents.voiceTranslation"),
+      )}
       {scopeOpen ? (
         <AgentSettingsSheet
           title={translator.message("mobile.agents.modelScope")}

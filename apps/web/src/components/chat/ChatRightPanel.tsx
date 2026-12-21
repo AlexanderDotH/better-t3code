@@ -1,3 +1,4 @@
+import { useSplitPane } from "./splitPane";
 import { usePreviewPanelInlineSize } from "../../hooks/usePreviewPanelInlineSize";
 import { RightPanelSheet } from "../RightPanelSheet";
 import { RightPanelTabs, type RightPanelTabsProps } from "../RightPanelTabs";
@@ -27,12 +28,28 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     layoutControls,
     ...tabs
   } = props;
+  const splitPane = useSplitPane();
   const inlineSize = usePreviewPanelInlineSize({
     container: workspaceLayoutElement,
     widthStorageKey,
   });
   if (!sheet) {
     return <RightPanelTabs {...tabs} mode="inline" maximized={maximized} inlineSize={inlineSize} />;
+  }
+  if (splitPane) {
+    return (
+      <div
+        hidden={!tabs.open}
+        className="absolute inset-y-0 right-0 z-30 w-[min(100%,28rem)] border-l bg-background shadow-lg"
+      >
+        <RightPanelTabs
+          {...tabs}
+          mode="sheet"
+          inlineSize={inlineSize}
+          layoutControls={layoutControls}
+        />
+      </div>
+    );
   }
   return (
     <RightPanelSheet

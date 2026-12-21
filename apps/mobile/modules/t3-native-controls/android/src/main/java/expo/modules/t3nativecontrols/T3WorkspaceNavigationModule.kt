@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -202,7 +204,14 @@ class T3WorkspaceNavigationView(
                     selected = selectedTab == tab,
                     onClick = { onTabSelected(mapOf("tab" to tab)) },
                     icon = { Icon(tabIconPainter(tab), contentDescription = null) },
-                    label = { Text(tabTitle(tab), fontSize = (12 * textScale).sp) },
+                    label = {
+                      Text(
+                        tabTitle(tab),
+                        fontSize = (12 * textScale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    },
                     colors = NavigationBarItemDefaults.colors(
                       selectedIconColor = Color(selectedColor),
                       selectedTextColor = Color(selectedColor),
@@ -236,7 +245,7 @@ class T3WorkspaceNavigationView(
         tabs.forEach { tab ->
           val selected = selectedTab == tab
           val tint = Color(if (selected) selectedColor else unselectedColor)
-          Box(
+          Column(
             modifier = Modifier
               .weight(1f)
               .fillMaxHeight()
@@ -247,15 +256,29 @@ class T3WorkspaceNavigationView(
                 onClick = { onTabSelected(mapOf("tab" to tab)) },
               )
               .semantics { contentDescription = expandedTabTitle(tab) }
-              .padding(4.dp)
+              .padding(3.dp)
               .background(if (selected) Color(indicatorColor) else Color.Transparent, CircleShape),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
           ) {
             Icon(
               tabIconPainter(tab),
               contentDescription = null,
-              modifier = Modifier.size((24 * textScale).dp),
+              modifier = Modifier.size(20.dp),
               tint = tint,
+            )
+            val labelSize = with(LocalDensity.current) {
+              (11 * textScale.coerceAtLeast(1f)).coerceAtMost(16.dp.toSp().value)
+            }
+            Text(
+              tabTitle(tab),
+              Modifier.clearAndSetSemantics {},
+              color = tint,
+              fontSize = labelSize.sp,
+              lineHeight = (labelSize + 2).sp,
+              fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

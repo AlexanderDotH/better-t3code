@@ -100,6 +100,12 @@ try {
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   try {
+    const tour = page.getByRole("dialog", { name: "Welcome to Better T3 Code", exact: true });
+    await page.addLocatorHandler(
+      tour,
+      async (dialog) => dialog.getByRole("button", { name: "Skip", exact: true }).click(),
+      { times: 1 },
+    );
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
     // The fixture's project has been idle for over a week, which folds it into this shelf.

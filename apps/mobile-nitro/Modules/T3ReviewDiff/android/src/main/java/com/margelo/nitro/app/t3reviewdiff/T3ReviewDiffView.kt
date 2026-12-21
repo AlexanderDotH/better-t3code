@@ -31,6 +31,14 @@ class T3ReviewDiffView(context: Context) : FrameLayout(context) {
 
   var onDebug: ((message: String, error: String) -> Unit)? = null
   var onVisibleRowRange: ((firstRowIndex: Int, lastRowIndex: Int) -> Unit)? = null
+  var onViewportWidth: ((Double) -> Unit)? = null
+    set(value) {
+      field = value
+      if (canvasView.width > 0) value?.invoke(canvasView.width.toDouble() / resources.displayMetrics.density)
+    }
+  var onFileSwipe: ((String, Boolean) -> Unit)?
+    get() = scrollHost.onFileSwipe
+    set(value) { scrollHost.onFileSwipe = value }
   var onVisibleFileChange: ((fileId: String) -> Unit)? = null
   var onToggleFile: ((fileId: String) -> Unit)? = null
   var onToggleViewedFile: ((fileId: String) -> Unit)? = null
@@ -65,7 +73,10 @@ class T3ReviewDiffView(context: Context) : FrameLayout(context) {
     swipeRefresh.setOnRefreshListener { onPullToRefresh?.invoke() }
     swipeRefresh.setOnChildScrollUpCallback { _, _ -> canvasView.verticalOffset() > 0 }
     canvasView.onRowTap = { row, gesture, target -> handleRowTap(row, gesture, target) }
-    canvasView.onViewportSizeChanged = { applyPendingInitialScroll() }
+    canvasView.onViewportSizeChanged = {
+      onViewportWidth?.invoke(canvasView.width.toDouble() / resources.displayMetrics.density)
+      applyPendingInitialScroll()
+    }
     canvasView.onVisibleRowsChanged = { first, last ->
       if (first in visibleRowIndices.indices && last in visibleRowIndices.indices) {
         onVisibleRowRange?.invoke(visibleRowIndices[first], visibleRowIndices[last])
@@ -297,7 +308,7 @@ class T3ReviewDiffView(context: Context) : FrameLayout(context) {
     when (row.kind) {
       "file" -> {
         if (gesture != "tap") return
-        if (target == RowTapTarget.VIEWED_CHECKBOX) {
+        if (!row.isFolder && target == RowTapTarget.VIEWED_CHECKBOX) {
           onToggleViewedFile?.invoke(row.resolvedFileId)
         } else {
           onToggleFile?.invoke(row.resolvedFileId)
@@ -365,6 +376,8 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
   private val horizontalScroller = OverScroller(context)
   private var dragAxis: DragAxis? = null
   private var horizontalDragTarget: HorizontalPanTarget? = null
+  var onFileSwipe: ((String, Boolean) -> Unit)? = null
+  private var initialTouchX = 0f
   private var lastTouchX = 0f
   private var lastTouchY = 0f
   private var velocityTracker: VelocityTracker? = null
@@ -406,6 +419,7 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
         horizontalScroller.forceFinished(true)
         dragAxis = null
         horizontalDragTarget = canvasView.horizontalPanTarget(event.y)
+        initialTouchX = event.x
         lastTouchX = event.x
         lastTouchY = event.y
         return false
@@ -420,7 +434,7 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
               if (deltaY > 0 && canvasView.verticalOffset() == 0) null else DragAxis.VERTICAL
             } else {
               horizontalDragTarget
-                ?.takeIf { canvasView.maxHorizontalOffset(it) > 0 }
+                ?.takeIf { isFileSwipe(it) || canvasView.maxHorizontalOffset(it) > 0 }
                 ?.let { DragAxis.HORIZONTAL }
             }
           }
@@ -452,6 +466,9 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
     return handled
   }
 
+  private fun isFileSwipe(target: HorizontalPanTarget) =
+    target.kind == HorizontalPanKind.FILE_HEADER_PATH && onFileSwipe != null
+
   override fun onTouchEvent(event: MotionEvent): Boolean {
     val axis = dragAxis ?: return false
     when (event.actionMasked) {
@@ -461,7 +478,7 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
         if (axis == DragAxis.VERTICAL) {
           canvasView.scrollByVertical(deltaY)
         } else {
-          horizontalDragTarget?.let { canvasView.scrollByHorizontal(deltaX, it) }
+          horizontalDragTarget?.takeUnless(::isFileSwipe)?.let { canvasView.scrollByHorizontal(deltaX, it) }
         }
         lastTouchX = event.x
         lastTouchY = event.y
@@ -483,6 +500,11 @@ private class DiffScrollContainer(context: Context) : FrameLayout(context) {
                 canvasView.maxVerticalOffset(),
               )
               postInvalidateOnAnimation()
+            }
+          } else if (horizontalDragTarget?.kind == HorizontalPanKind.FILE_HEADER_PATH) {
+            val distance = event.x - initialTouchX
+            if (abs(distance) >= 48f * resources.displayMetrics.density) {
+              horizontalDragTarget?.let { onFileSwipe?.invoke(it.fileId, distance < 0f) }
             }
           } else if (horizontalDragTarget?.kind == HorizontalPanKind.CODE) {
             val velocity = -(velocityTracker?.xVelocity ?: 0f).toInt()
@@ -568,6 +590,8 @@ internal data class DiffRow(
   val tone: String = "",
   val actionable: Boolean = false,
   val noteStart: Int? = null,
+  val isFolder: Boolean = false,
+  val splitCell: String? = null,
 ) {
   val resolvedFileId: String get() = fileId.ifEmpty { id }
   val isPlainAscii: Boolean = content.all { it in ' '..'~' }
@@ -782,7 +806,7 @@ private class DiffCanvasView(context: Context) : View(context) {
       override fun onDown(event: MotionEvent): Boolean = true
 
       override fun onSingleTapUp(event: MotionEvent): Boolean {
-        rowHitAt(event.y)?.let { hit ->
+        rowHitAt(event.y, event.x)?.let { hit ->
           val target = if (
             hit.row.kind == "file" &&
             drawing.fileHeaderCheckboxHitRect(
@@ -802,7 +826,7 @@ private class DiffCanvasView(context: Context) : View(context) {
       }
 
       override fun onLongPress(event: MotionEvent) {
-        rowHitAt(event.y)?.row
+        rowHitAt(event.y, event.x)?.row
           ?.takeIf { it.kind == "line" }
           ?.let { onRowTap?.invoke(it, "longPress", RowTapTarget.ROW) }
       }
@@ -892,8 +916,10 @@ private class DiffCanvasView(context: Context) : View(context) {
   var onVerticalAnchorRestored: (() -> Unit)? = null
   var onViewportSizeChanged: (() -> Unit)? = null
 
+  private val codeWidth: Int get() = if (rows.firstOrNull()?.splitCell == "header") width / 2 else width
+
   fun prepareRows(isCancelled: () -> Boolean = { false }) =
-    drawing.prepareRows(tokensByRowId, style, width, isCancelled)
+    drawing.prepareRows(tokensByRowId, style, codeWidth, isCancelled)
 
   fun useCodeLayouts(layouts: CodeLayoutCache) {
     drawing.codeLayouts = layouts
@@ -927,7 +953,7 @@ private class DiffCanvasView(context: Context) : View(context) {
     for (index in first..last.coerceAtMost(rows.lastIndex)) {
       drawRow(
         canvas,
-        rows[index],
+        index,
         rowOffsets[index] + topPad - verticalOffset,
         rowOffsets[index + 1] + topPad - verticalOffset,
       )
@@ -980,7 +1006,7 @@ private class DiffCanvasView(context: Context) : View(context) {
   fun horizontalOffset(): Int = horizontalOffset
 
   fun maxHorizontalOffset(): Int =
-    if (codeWrap.enabled) 0 else max(0, contentWidthPx - width)
+    if (codeWrap.enabled) 0 else max(0, contentWidthPx - codeWidth)
 
   fun maxHorizontalOffset(target: HorizontalPanTarget): Int =
     if (target.kind == HorizontalPanKind.FILE_HEADER_PATH) {
@@ -991,6 +1017,7 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   fun horizontalPanTarget(y: Float): HorizontalPanTarget? {
     val row = rowHitAt(y)?.row ?: return null
+    if (row.isFolder) return null
     return HorizontalPanTarget(
       fileId = row.resolvedFileId,
       kind = if (row.kind == "file") HorizontalPanKind.FILE_HEADER_PATH else HorizontalPanKind.CODE,
@@ -1015,10 +1042,16 @@ private class DiffCanvasView(context: Context) : View(context) {
     val anchorIndex = if (preserveAnchor && rows.isNotEmpty()) rowIndexAt(max(0, verticalOffset - paddingTop)) else null
     val intraRowOffset = anchorIndex?.let { max(0, verticalOffset - paddingTop) - rowOffsets[it] } ?: 0
     contentWidthPx = drawing.contentWidth(rows, tokensByRowId, style)
-    codeWrap = drawing.codeWrapLayout(rows, tokensByRowId, style, width)
+    codeWrap = drawing.codeWrapLayout(rows, tokensByRowId, style, codeWidth)
     rowOffsets = IntArray(rows.size + 1)
     rows.forEachIndexed { index, row ->
-      rowOffsets[index + 1] = rowOffsets[index] + rowHeight(row)
+      // A replacement occupies one visual row. Keep both line IDs for comments and syntax tokens.
+      val height = when (row.splitCell) {
+        "pairLeft" -> 0
+        "pairRight" -> max(rowHeight(rows[index - 1]), rowHeight(row))
+        else -> rowHeight(row)
+      }
+      rowOffsets[index + 1] = rowOffsets[index] + height
     }
     val targetOffset = anchorIndex?.let {
       rowOffsets[it] + paddingTop + intraRowOffset.coerceIn(0, max(0, rowOffsets[it + 1] - rowOffsets[it] - 1))
@@ -1043,7 +1076,7 @@ private class DiffCanvasView(context: Context) : View(context) {
 
   private fun rowIndexAt(y: Int): Int = rowIndexAtOffset(y, rowOffsets, rows.size)
 
-  private fun rowHitAt(y: Float): RowHit? {
+  private fun rowHitAt(y: Float, x: Float? = null): RowHit? {
     stickyFileHeader(firstVisibleRow())?.let { sticky ->
       if (y >= max(paddingTop, sticky.top).toFloat() && y < sticky.bottom.toFloat()) {
         return rows.getOrNull(sticky.index)?.let { RowHit(it, sticky.top, sticky.bottom) }
@@ -1052,8 +1085,15 @@ private class DiffCanvasView(context: Context) : View(context) {
     val contentY = verticalOffset - paddingTop + y.toInt()
     val index = rowIndexAt(contentY)
     return rows.getOrNull(index)?.takeIf { contentY in 0 until rowOffsets.last() }?.let {
+      val cell = when {
+        x == null -> it
+        x < codeWidth && it.splitCell == "pairRight" -> rows[index - 1]
+        x < codeWidth && it.splitCell == "right" -> return null
+        x >= codeWidth && it.splitCell == "left" -> return null
+        else -> it
+      }
       RowHit(
-        row = it,
+        row = cell,
         top = rowOffsets[index] + paddingTop - verticalOffset,
         bottom = rowOffsets[index + 1] + paddingTop - verticalOffset,
       )
@@ -1079,7 +1119,24 @@ private class DiffCanvasView(context: Context) : View(context) {
     }
   }
 
-  private fun drawRow(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
+  private fun drawRow(canvas: Canvas, index: Int, top: Int, bottom: Int) {
+    val row = rows[index]
+    if (bottom <= top) return
+    if (row.kind == "line" && row.splitCell != null) {
+      fun drawCell(cell: DiffRow, left: Boolean) {
+        canvas.save()
+        if (!left) canvas.translate(codeWidth.toFloat(), 0f)
+        canvas.clipRect(0, top, codeWidth, bottom)
+        drawLineRow(canvas, cell, top, bottom, left)
+        canvas.restore()
+      }
+      if (row.splitCell != "right") {
+        drawCell(if (row.splitCell == "pairRight") rows[index - 1] else row, true)
+      }
+      if (row.splitCell != "left") drawCell(row, false)
+      fill(canvas, theme.border, codeWidth.toFloat(), top.toFloat(), codeWidth + density, bottom.toFloat())
+      return
+    }
     when (row.kind) {
       "file" -> drawFileRow(canvas, row, top, bottom)
       "hunk" -> drawHunkRow(canvas, row, top, bottom)
@@ -1101,6 +1158,14 @@ private class DiffCanvasView(context: Context) : View(context) {
       theme.mutedText,
       collapsed = collapsedFileIds.contains(row.resolvedFileId),
     )
+    if (row.isFolder) {
+      drawing.configureUiPaint(boldTextPaint, theme.text, style.fileHeaderFontSizePx, style.fileHeaderFontWeight)
+      canvas.drawText(android.text.TextUtils.ellipsize(row.filePath, android.text.TextPaint(boldTextPaint),
+        (width - iconRect.left - 16f * density).coerceAtLeast(0f), android.text.TextUtils.TruncateAt.MIDDLE).toString(),
+        iconRect.left, centeredBaseline(top, bottom, boldTextPaint), boldTextPaint)
+      drawBottomBorder(canvas, bottom)
+      return
+    }
     drawing.drawFileIcon(canvas, iconRect, row.changeType)
     drawing.drawViewedCheckbox(
       canvas,
@@ -1123,6 +1188,18 @@ private class DiffCanvasView(context: Context) : View(context) {
     }
 
     val pathLayout = fileHeaderPathLayout(row, top, bottom, iconRect, countsX)
+    if (row.text.isNotEmpty()) {
+      val x = pathLayout.rect.left
+      val available = pathLayout.rect.width()
+      val mid = (top + bottom) / 2
+      canvas.drawText(android.text.TextUtils.ellipsize(row.filePath, android.text.TextPaint(boldTextPaint), available,
+        android.text.TextUtils.TruncateAt.MIDDLE).toString(), x, centeredBaseline(top + (8 * density).toInt(), mid, boldTextPaint), boldTextPaint)
+      drawing.configureUiPaint(boldTextPaint, theme.mutedText, style.fileHeaderSubtextFontSizePx, style.fileHeaderSubtextFontWeight)
+      canvas.drawText(android.text.TextUtils.ellipsize(row.text, android.text.TextPaint(boldTextPaint), available,
+        android.text.TextUtils.TruncateAt.MIDDLE).toString(), x, centeredBaseline(mid, bottom - (8 * density).toInt(), boldTextPaint), boldTextPaint)
+      drawBottomBorder(canvas, bottom)
+      return
+    }
     val maxPathOffset = maxHeaderPathOffset(pathLayout)
     val pathOffset = (headerPathOffsetsByFileId[row.resolvedFileId] ?: 0)
       .coerceIn(0, maxPathOffset)
@@ -1314,7 +1391,7 @@ private class DiffCanvasView(context: Context) : View(context) {
     }
   }
 
-  private fun drawLineRow(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
+  private fun drawLineRow(canvas: Canvas, row: DiffRow, top: Int, bottom: Int, left: Boolean = false) {
     val background = when (row.change) {
       "add" -> theme.addBackground
       "delete" -> theme.deleteBackground
@@ -1362,11 +1439,11 @@ private class DiffCanvasView(context: Context) : View(context) {
       drawing.drawCode(canvas, row, tokens, codeX, baseline, style, lines)
     }
 
-    drawLineNumber(canvas, row, top, firstLineBottom)
+    drawLineNumber(canvas, row, top, firstLineBottom, left)
   }
 
-  private fun drawLineNumber(canvas: Canvas, row: DiffRow, top: Int, bottom: Int) {
-    val lineNumber = row.newLineNumber ?: row.oldLineNumber ?: return
+  private fun drawLineNumber(canvas: Canvas, row: DiffRow, top: Int, bottom: Int, left: Boolean) {
+    val lineNumber = (if (left) row.oldLineNumber else row.newLineNumber) ?: row.oldLineNumber ?: return
     drawing.configureMonospacePaint(
       color = drawing.lineNumberColor(row.change),
       size = style.lineNumberFontSizePx,
@@ -1421,7 +1498,7 @@ private class DiffCanvasView(context: Context) : View(context) {
     val maxOffset = maxHorizontalOffset()
     if (maxOffset <= 0 || width <= 0) return
     val trackWidth = width.toFloat()
-    val thumbWidth = max(24f * density, trackWidth * trackWidth / contentWidthPx)
+    val thumbWidth = max(24f * density, trackWidth * codeWidth / contentWidthPx)
     val thumbTravel = trackWidth - thumbWidth
     val left = thumbTravel * horizontalOffset / maxOffset
     fill(
@@ -1525,6 +1602,8 @@ private fun parseRowsResult(value: String, isCancelled: () -> Boolean): ParsedRo
           tone = row.optString("tone"),
           actionable = row.optBoolean("actionable"),
           noteStart = row.optNullableInt("noteStart"),
+          isFolder = row.optBoolean("isFolder"),
+          splitCell = row.optNullableString("splitCell"),
         ),
       )
     }

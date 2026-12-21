@@ -262,7 +262,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
               maxLines={1}
               style={{ fontSize: 10, fontWeight: "bold" }}
             >
-              {`${account.remaining}%`}
+              {`${account.remainingLabel ?? account.remaining}%`}
             </Text>
           </Row>
         ) : null}
@@ -332,13 +332,13 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     );
   };
 
-  const percentText = (remaining: number, fontSize: number) => (
+  const percentText = (remaining: number, fontSize: number, label?: string) => (
     <Text
       color={low(remaining) ? colors.error : colors.onSurface}
       maxLines={1}
       style={{ fontSize, fontWeight: "bold" }}
     >
-      {`${remaining}%`}
+      {`${label ?? remaining}%`}
     </Text>
   );
 
@@ -376,7 +376,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
           <Spacer modifiers={[width(compactGap)]} />
           {bar(line, contentWidth - compactLabelWidth - compactGap - percentWidth, 6, false)}
           <Box contentAlignment="centerEnd" modifiers={[width(percentWidth)]}>
-            {percentText(line.window.remaining, 10)}
+            {percentText(line.window.remaining, 10, line.window.remainingLabel)}
           </Box>
         </Row>
       );
@@ -384,7 +384,10 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
     if (layout === "stacked") {
       const arrow = paceArrow(line.window.accounts ?? []);
       const suffix = showStackedLeft ? `${text.left}${arrow}` : arrow.trim();
-      const metricWidth = `${line.window.remaining}%`.length * 10 + 8 + estimateSuffixWidth(suffix);
+      const metricWidth =
+        `${line.window.remainingLabel ?? line.window.remaining}%`.length * 10 +
+        8 +
+        estimateSuffixWidth(suffix);
       const stackedLabelWidth = Math.max(0, contentWidth - metricWidth - stackedHeaderGap);
       return (
         <Column
@@ -404,7 +407,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
             <Spacer modifiers={[width(stackedHeaderGap)]} />
             <Box contentAlignment="centerEnd" modifiers={[fillMaxWidth()]}>
               <Row verticalAlignment="bottom">
-                {percentText(line.window.remaining, 15)}
+                {percentText(line.window.remaining, 15, line.window.remainingLabel)}
                 {suffix ? (
                   <Text
                     color={colors.muted}
@@ -430,7 +433,7 @@ export function SubscriptionUsage(props: SubscriptionUsageProps, environment: Wi
             {label}
           </Text>
           <Row verticalAlignment="bottom">
-            {percentText(line.window.remaining, 18)}
+            {percentText(line.window.remaining, 18, line.window.remainingLabel)}
             <Text
               color={colors.muted}
               maxLines={1}

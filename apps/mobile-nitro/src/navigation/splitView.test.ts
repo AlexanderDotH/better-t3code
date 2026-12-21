@@ -447,7 +447,7 @@ describe("inspector visibility state machine", () => {
   });
 
   it("handles Duo Landscape <-> Portrait rotation and sheet -> column promotion cleanly", () => {
-    // 1. Open in Landscape column -> rotate to Portrait: no sheet opens, column preference stays true.
+    // The visible tool moves to a sheet while the column no longer fits.
     const landscapeOpen = openInspectorVisibility(EMPTY_INSPECTOR_VISIBILITY_STATE, {
       rootDetailKey: "Thread-1",
       focusedKey: "Thread-1",
@@ -457,9 +457,10 @@ describe("inspector visibility state machine", () => {
       rootDetailKey: "Thread-1",
       baseRouteKeys: new Set(["Chats", "Thread-1"]),
       inspectorColumnSupported: false,
+      previousColumnRoute: "Thread-1",
     });
     expect(rotatedToPortrait.showsColumn).toBe(true);
-    expect(rotatedToPortrait.sheetRouteKey).toBeNull();
+    expect(rotatedToPortrait.sheetRouteKey).toBe("Thread-1");
 
     // Rotate back to Landscape -> column automatically returns.
     const rotatedBackToLandscape = reconcileInspectorVisibility(rotatedToPortrait, {

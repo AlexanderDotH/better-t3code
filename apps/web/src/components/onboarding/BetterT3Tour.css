@@ -1,0 +1,270 @@
+[data-tour-stage]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(color-mix(in srgb, var(--foreground) 11%, transparent) 0.8px, transparent 1px)
+      center / 16px 16px,
+    radial-gradient(
+      ellipse at 60% 50%,
+      color-mix(in srgb, var(--primary) 7%, transparent),
+      transparent 80%
+    );
+}
+
+[data-review="fixed"] [data-cue="fail"],
+[data-review="first"] [data-cue="pass"]:not([data-lane="other"] *),
+[data-review="fixed"] [data-cue="return"] {
+  opacity: 0;
+}
+[data-review="first"] {
+  [data-cue="shield"] {
+    color: var(--warning-foreground);
+    background-color: var(--warning-surface);
+  }
+  [data-lane="redo"] {
+    border-color: var(--warning);
+    [data-cue="build"] {
+      background-color: var(--warning);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where([data-micro-motion="true"]) [data-better-t3-tour],
+  [data-better-t3-tour][data-replay="true"] {
+    --beat: calc(1ms / var(--micro-motion-speed, 1));
+    --settle: cubic-bezier(0.22, 1, 0.36, 1);
+
+    [data-cue="search"] {
+      animation-name: tour-fill;
+      animation-timing-function: linear;
+      animation-fill-mode: backwards;
+    }
+    [data-lane],
+    [data-cue="line"] {
+      animation: tour-in calc(380 * var(--beat)) var(--settle) backwards;
+      &:nth-child(2) {
+        animation-delay: calc(100 * var(--beat));
+      }
+      &:nth-child(3) {
+        animation-delay: calc(200 * var(--beat));
+      }
+      &:nth-child(4) {
+        animation-delay: calc(300 * var(--beat));
+      }
+    }
+    [data-cue="build"] {
+      animation: tour-run calc(1300 * var(--beat)) ease-out backwards;
+    }
+    [data-lane]:last-child [data-cue="build"] {
+      animation-delay: calc(200 * var(--beat));
+    }
+    [data-cue="verdict"] {
+      animation: tour-in calc(380 * var(--beat)) calc(1300 * var(--beat)) var(--settle) backwards;
+    }
+    [data-cue="route"],
+    [data-cue="scan"],
+    [data-cue="connect"] {
+      stroke-dasharray: 1;
+      animation: tour-path calc(680 * var(--beat)) ease-in-out backwards;
+    }
+    [data-cue="route"] {
+      animation-delay: calc(720 * var(--beat));
+    }
+    [data-cue="scan"] {
+      animation-delay: calc(1090 * var(--beat));
+    }
+    [data-review="fixed"] {
+      [data-cue="fail"] {
+        animation: tour-issue calc(3440 * var(--beat)) both;
+      }
+      [data-cue="pass"]:not([data-lane="other"] *) {
+        animation: tour-in calc(400 * var(--beat)) calc(3330 * var(--beat)) var(--settle) backwards;
+      }
+      [data-lane="redo"] {
+        animation:
+          tour-in calc(380 * var(--beat)) calc(100 * var(--beat)) var(--settle) backwards,
+          tour-retry calc(1750 * var(--beat)) calc(1570 * var(--beat)) ease-in-out;
+        [data-cue="build"] {
+          animation: tour-rework calc(3300 * var(--beat)) ease-in-out;
+        }
+        [data-cue="round"] {
+          animation: tour-turn calc(1200 * var(--beat)) calc(1740 * var(--beat)) var(--settle)
+            backwards;
+        }
+      }
+      [data-cue="return"] {
+        stroke-dasharray: 1;
+        animation: tour-bounce-back calc(1710 * var(--beat)) calc(1500 * var(--beat)) ease-in-out;
+      }
+      [data-cue="shield"] {
+        animation: tour-audit calc(3550 * var(--beat)) ease;
+      }
+    }
+    [data-cue="source"] {
+      animation: tour-in calc(370 * var(--beat)) calc(360 * var(--beat)) var(--settle) backwards;
+    }
+    [data-cue="bridge"] {
+      animation: tour-fill calc(780 * var(--beat)) ease-in-out backwards;
+    }
+    [data-cue="key"],
+    [data-cue="blocked"] {
+      animation: tour-key calc(850 * var(--beat)) var(--settle) backwards;
+    }
+    [data-cue="password"] {
+      animation: tour-reveal calc(420 * var(--beat)) calc(770 * var(--beat)) steps(10) backwards;
+    }
+    [data-cue="login"] {
+      animation: tour-in calc(450 * var(--beat)) calc(1350 * var(--beat)) var(--settle) backwards;
+    }
+    [data-cue="staged"] {
+      animation: tour-stage calc(470 * var(--beat)) var(--settle) backwards;
+    }
+    [data-intro="true"] [data-cue="staged"] {
+      animation-delay: calc(860 * var(--beat));
+    }
+    [data-intro="true"] [data-cue="line"][data-staged="true"] {
+      animation: tour-select calc(1170 * var(--beat)) ease-out;
+    }
+    [data-cue="tally"] {
+      animation: tour-in calc(320 * var(--beat)) var(--settle) backwards;
+    }
+  }
+}
+@keyframes tour-in {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.97);
+  }
+}
+@keyframes tour-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes tour-run {
+  from {
+    transform: scaleX(0);
+    background: var(--primary);
+  }
+  85% {
+    transform: scaleX(1);
+    background: var(--primary);
+  }
+}
+@keyframes tour-rework {
+  0% {
+    transform: scaleX(0);
+    background: var(--primary);
+  }
+  40% {
+    transform: scaleX(1);
+    background: var(--primary);
+  }
+  50% {
+    transform: scaleX(1);
+    background: var(--warning);
+  }
+  66% {
+    transform: scaleX(0.22);
+    background: var(--warning);
+  }
+  95% {
+    transform: scaleX(1);
+    background: var(--primary);
+  }
+}
+@keyframes tour-audit {
+  0%,
+  35% {
+    background-color: var(--muted);
+    color: var(--muted-foreground);
+  }
+  44%,
+  92% {
+    background-color: var(--warning-surface);
+    color: var(--warning-foreground);
+  }
+}
+@keyframes tour-issue {
+  0%,
+  40%,
+  100% {
+    opacity: 0;
+  }
+  45%,
+  96% {
+    opacity: 1;
+  }
+}
+@keyframes tour-retry {
+  12%,
+  85% {
+    border-color: var(--warning);
+    background-color: var(--warning-surface);
+  }
+  15% {
+    transform: translateX(-4px);
+  }
+  30% {
+    transform: translateX(0);
+  }
+}
+@keyframes tour-bounce-back {
+  0% {
+    stroke-dashoffset: -1;
+    opacity: 0;
+  }
+  32%,
+  62% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+@keyframes tour-turn {
+  from {
+    transform: rotate(-200deg);
+    opacity: 0;
+  }
+}
+@keyframes tour-path {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes tour-key {
+  from {
+    opacity: 0;
+    transform: translateX(-110%) scale(0.6);
+  }
+  85% {
+    transform: scale(1.15);
+  }
+}
+@keyframes tour-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+
+@keyframes tour-select {
+  0%,
+  50% {
+    background-color: transparent;
+    color: var(--muted-foreground);
+  }
+  65% {
+    background-color: color-mix(in srgb, var(--diff-addition) 28%, transparent);
+  }
+}
+@keyframes tour-stage {
+  from {
+    opacity: 0;
+    transform: translateX(-1.5rem);
+  }
+}

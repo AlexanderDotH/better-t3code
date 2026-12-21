@@ -14,6 +14,7 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  remainingPercentLabel,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
@@ -21,6 +22,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useState } from "react";
 
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { cn } from "../../lib/utils";
 import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentScope, readEnvironmentScope } from "../../state/session";
 import { serverEnvironment } from "../../state/server";
@@ -38,7 +40,7 @@ import {
 import { Button } from "../ui/button";
 import { UsageLimitsPooled } from "./UsageLimitsPooled";
 import { UsagePaceBar, UsagePaceTooltip, UsageWindowDetails } from "./UsagePaceDetails";
-import { formatResetsIn } from "@t3tools/shared/usageLimitsCopy";
+import { formatResetsIn, usageWindowDisplayLabel } from "@t3tools/shared/usageLimitsCopy";
 import { PROVIDER_PRESENTATION } from "./usageProviders";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
@@ -84,10 +86,12 @@ function WindowBar({
   color,
   window,
   now,
+  slim = false,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
+  readonly slim?: boolean;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
@@ -98,15 +102,15 @@ function WindowBar({
   const resetsAt = window.resetsAt
     ? formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)
     : null;
-  const label = window.label;
+  const label = usageWindowDisplayLabel(window.label, m);
   const summary =
     timeLeft === null
       ? resetsIn
-        ? gt`${{ label }}: ${{ remaining }}% left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ remaining }}% left`
+        ? gt`${{ label }}: ${{ remaining: remainingPercentLabel(window) }}% left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining: remainingPercentLabel(window) }}% left`
       : resetsIn
-        ? gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
-        : gt`${{ label }}: ${{ remaining }}% left, ${{ timeLeft }}% of the window left`;
+        ? gt`${{ label }}: ${{ remaining: remainingPercentLabel(window) }}% left, ${{ timeLeft }}% of the window left, ${{ resetsIn }}`
+        : gt`${{ label }}: ${{ remaining: remainingPercentLabel(window) }}% left, ${{ timeLeft }}% of the window left`;
 
   return (
     <SharedTooltipTrigger
@@ -115,7 +119,10 @@ function WindowBar({
           role="img"
           aria-label={summary}
           tabIndex={0}
-          className="relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          className={cn(
+            "relative cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            slim ? "h-5" : "h-6",
+          )}
         />
       }
       label={
@@ -123,8 +130,8 @@ function WindowBar({
           <div className="flex flex-col gap-0.5">
             <span className="text-foreground">
               {timeLeft !== null
-                ? gt`${{ remaining }}% left · ${{ timeLeft }}% of the window left`
-                : gt`${{ remaining }}% left`}
+                ? gt`${{ remaining: remainingPercentLabel(window) }}% left · ${{ timeLeft }}% of the window left`
+                : gt`${{ remaining: remainingPercentLabel(window) }}% left`}
             </span>
             {resetsAt ? (
               <span className="text-muted-foreground">
@@ -163,12 +170,15 @@ export function LimitWindows({
   windows,
   now,
   compact = false,
+  stacked = false,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
   readonly compact?: boolean;
+  /** One column for a narrow container: each window's label, bar and reset sit on their own lines. */
+  readonly stacked?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
@@ -177,28 +187,41 @@ export function LimitWindows({
   return (
     <div
       className={
-        compact
-          ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-          : pacingEnabled
-            ? "grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-x-4 gap-y-1"
-            : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
+        stacked
+          ? "flex flex-col gap-2"
+          : compact
+            ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
+            : pacingEnabled
+              ? "grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-x-4 gap-y-1"
+              : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
       }
     >
       {windows.map((window) => {
         const pace = paceOf(window, now);
         const resetsIn = formatResetsIn(window, now, m);
-        return (
-          <Fragment key={window.id}>
+        const cells = (
+          <>
             <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">{window.label}</span>
+              <span className="truncate text-muted-foreground">
+                {usageWindowDisplayLabel(window.label, m)}
+              </span>
               <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {gt`${{ remaining: remainingPercent(window) }}% left`}
+                {gt`${{ remaining: remainingPercentLabel(window) }}% left`}
               </span>
             </span>
-            <WindowBar color={color} window={window} now={now} />
+            <WindowBar color={color} window={window} now={now} slim={stacked} />
             <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
               {pacingEnabled ? (
-                <UsageWindowDetails window={window} now={now} />
+                <UsageWindowDetails window={window} now={now} split={stacked} />
+              ) : stacked ? (
+                <>
+                  <span>{resetsIn ?? ""}</span>
+                  {pace ? (
+                    <span className="ms-auto">
+                      <PaceIcon pace={pace} />
+                    </span>
+                  ) : null}
+                </>
               ) : (
                 <>
                   {pace ? <PaceIcon pace={pace} /> : null}
@@ -206,7 +229,14 @@ export function LimitWindows({
                 </>
               )}
             </span>
-          </Fragment>
+          </>
+        );
+        return stacked ? (
+          <div key={window.id} className="flex min-w-0 flex-col">
+            {cells}
+          </div>
+        ) : (
+          <Fragment key={window.id}>{cells}</Fragment>
         );
       })}
     </div>

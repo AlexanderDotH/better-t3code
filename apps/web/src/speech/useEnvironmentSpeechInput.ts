@@ -205,15 +205,18 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     ? input.chat.provider
     : (providers.find((candidate) => candidate.enabled && candidate.voiceInput?.transcription) ??
       null);
-  const route = destination.providerVoice
-    ? resolveProviderVoiceRoute({
-        provider: voiceProvider,
-        model: input.chat?.model,
-        acceptsRecordings: input.chat?.attachRecording != null,
-        assemblyAiFallback:
-          destination.providerVoice.assemblyAiFallback && input.assemblyAi != null,
-      })
-    : null;
+  const providerRoute = (mode: "dictation" | "live") =>
+    destination.providerVoice
+      ? resolveProviderVoiceRoute({
+          mode,
+          provider: voiceProvider,
+          model: input.chat?.model,
+          acceptsRecordings: input.chat?.attachRecording != null,
+          assemblyAiFallback:
+            destination.providerVoice.assemblyAiFallback && input.assemblyAi != null,
+        })
+      : null;
+  const route = providerRoute("dictation");
   const provider =
     voiceProvider && (route === "audio-message" || route === "transcription")
       ? { route, instanceId: voiceProvider.instanceId }
@@ -627,7 +630,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
   });
 
-  // Voice mode needs words it can send; it skips the cleanup model, which costs a round trip.
+  // Live transcription skips the optional cleanup model, which costs a round trip.
   const readVoiceModeOptions = useStableCallback((): SpeechTranscriptionOptions => {
     const { clientSettings: settings, projectWords: words, input: current } = latestRef.current;
     const { speechCustomWords, speechHints } = resolveSpeechVocabulary({
@@ -645,26 +648,27 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
   });
   const voiceModeRoute = ((): VoiceModeRoute => {
-    if (destination.providerVoice && route !== "assembly-ai") {
-      if (
-        route === "transcription" &&
-        provider &&
-        originatingConnection &&
-        canOperateDraft &&
-        grantId
-      )
+    const liveRoute = providerRoute("live");
+    if (destination.providerVoice && liveRoute !== "assembly-ai") {
+      if (!voiceProvider || !liveRoute)
+        return { kind: "unavailable", reason: gt`This chat’s provider has no voice input.` };
+      if (!originatingConnection || !canOperateDraft || !grantId)
         return {
-          kind: "provider",
+          kind: "unavailable",
+          reason: gt`The transcription destination is not available right now.`,
+        };
+      if (liveRoute === "audio-message" && input.chat?.model)
+        return {
+          kind: "audio-message",
           grantId,
-          connection: originatingConnection,
-          instanceId: provider.instanceId,
+          instanceId: voiceProvider.instanceId,
+          model: input.chat.model,
         };
       return {
-        kind: "unavailable",
-        reason:
-          route === "audio-message"
-            ? gt`This model listens to recordings, so voice mode has no text to send. Pick another model, or turn off the chat’s provider for voice input.`
-            : gt`This chat’s provider has no voice input.`,
+        kind: "provider",
+        grantId,
+        connection: originatingConnection,
+        instanceId: voiceProvider.instanceId,
       };
     }
     if (assemblyAi && input.assemblyAi && grantId)

@@ -25,8 +25,9 @@ const PREVIEW_PARTITION_PREFIX = "persist:t3code-preview-";
 /** Ephemeral partitions omit persist: but retain a product prefix so the webview gate recognizes them. */
 const PREVIEW_EPHEMERAL_PARTITION_PREFIX = "t3code-preview-ephemeral-";
 const PROFILE_PARTITION_MARKER = "profile-";
+const DOCUMENT_PARTITION_MARKER = "document-";
 
-export type BrowserSessionPartitionNamespace = "profile";
+export type BrowserSessionPartitionNamespace = "profile" | "document";
 
 // Electron's clipboard API uses clipboard-sanitized-write and checks both permission handlers.
 const ALLOWED_PREVIEW_PERMISSIONS: ReadonlySet<string> = new Set([
@@ -310,6 +311,8 @@ export class BrowserSession extends Context.Service<
       persistent?: boolean,
       namespace?: BrowserSessionPartitionNamespace,
     ) => Effect.Effect<Session, BrowserSessionGetSessionError>;
+    readonly releaseDocument: (tabId: string) => Effect.Effect<void>;
+    readonly isDocumentSession: (session: Session) => boolean;
     /** Omit `partitions` to clear every known partition. */
     readonly clearCookies: (
       partitions?: ReadonlyArray<string>,
@@ -679,6 +682,8 @@ ${{ url: truncateForPrompt(url) }}`),
   };
 
   const sessionsRef = yield* SynchronizedRef.make<ReadonlyMap<string, Session>>(new Map());
+  const documentPartitions = new Map<string, string>();
+  const documentSessions = new WeakSet<Session>();
 
   const getPartition = Effect.fn("BrowserSession.getPartition")(function* (
     scope = "shared",
@@ -695,7 +700,13 @@ ${{ url: truncateForPrompt(url) }}`),
       ),
     );
     const prefix = persistent ? PREVIEW_PARTITION_PREFIX : PREVIEW_EPHEMERAL_PARTITION_PREFIX;
-    return `${prefix}${namespace === "profile" ? PROFILE_PARTITION_MARKER : ""}${Hex.encode(digest).slice(0, 20)}`;
+    const marker =
+      namespace === "document"
+        ? DOCUMENT_PARTITION_MARKER
+        : namespace === "profile"
+          ? PROFILE_PARTITION_MARKER
+          : "";
+    return `${prefix}${marker}${Hex.encode(digest).slice(0, 20)}`;
   });
 
   const getSession = Effect.fn("BrowserSession.getSession")(function* (
@@ -874,6 +885,10 @@ ${{ url: truncateForPrompt(url) }}`),
           };
           browserSession.setPermissionRequestHandler(
             (webContents, permission, callback, details) => {
+              if (namespace === "document") {
+                callback(permission === "fullscreen");
+                return;
+              }
               if (permission === "openExternal") {
                 confirmOpenExternal(
                   webContents,
@@ -906,6 +921,7 @@ ${{ url: truncateForPrompt(url) }}`),
           );
           browserSession.setPermissionCheckHandler(
             (_webContents, permission, requestingOrigin, details) => {
+              if (namespace === "document") return permission === "fullscreen";
               if (permission === "clipboard-read" || permission === "geolocation") {
                 return (
                   permissionDecisions[permission].get(permissionOrigin(requestingOrigin) ?? "") ===
@@ -953,6 +969,10 @@ ${{ url: truncateForPrompt(url) }}`),
           loadCertificateTrust(browserSession).pipe(
             Effect.map((trust) => {
               certificateTrust.set(browserSession, trust);
+              if (namespace === "document") {
+                documentPartitions.set(scope, partition);
+                documentSessions.add(browserSession);
+              }
               const next = new Map(sessions);
               next.set(partition, browserSession);
               return [browserSession, next] as const;
@@ -969,6 +989,29 @@ ${{ url: truncateForPrompt(url) }}`),
       partition.startsWith(PREVIEW_PARTITION_PREFIX) ||
       partition.startsWith(PREVIEW_EPHEMERAL_PARTITION_PREFIX),
     getSession,
+    isDocumentSession: (browserSession) => documentSessions.has(browserSession),
+    releaseDocument: Effect.fn("BrowserSession.releaseDocument")(function* (tabId) {
+      yield* SynchronizedRef.modifyEffect(sessionsRef, (sessions) =>
+        Effect.gen(function* () {
+          const partition = documentPartitions.get(tabId);
+          const browserSession = partition === undefined ? undefined : sessions.get(partition);
+          if (partition === undefined || browserSession === undefined)
+            return [undefined, sessions] as const;
+          documentPartitions.delete(tabId);
+          certificateTrust.delete(browserSession);
+          yield* Effect.promise(() =>
+            Promise.allSettled([
+              browserSession.clearStorageData(),
+              browserSession.clearCache(),
+              browserSession.closeAllConnections(),
+            ]),
+          );
+          const next = new Map(sessions);
+          next.delete(partition);
+          return [undefined, next] as const;
+        }),
+      );
+    }),
     clearCookies: Effect.fn("BrowserSession.clearCookies")(function* (partitions?) {
       const sessions = yield* SynchronizedRef.get(sessionsRef);
       const selected = selectSessions(sessions, partitions);

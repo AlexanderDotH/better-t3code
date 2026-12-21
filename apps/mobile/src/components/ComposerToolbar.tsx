@@ -90,7 +90,7 @@ export function ComposerInlineControl(props: {
         style={{
           height,
           opacity: props.disabled ? 0.45 : 1,
-          ...(touch ? { minWidth: 48, justifyContent: "center" } : {}),
+          ...(touch || props.iconOnly ? { minWidth: height, justifyContent: "center" } : {}),
         }}
       >
         {props.renderIcon ? (
@@ -361,9 +361,11 @@ export function ComposerActionButton(props: {
             tintColorClassName={
               props.variant === "danger"
                 ? "accent-danger-foreground"
-                : props.disabled
-                  ? "accent-foreground"
-                  : "accent-primary-foreground"
+                : props.variant === "quiet" || props.variant === "secondary"
+                  ? "accent-icon"
+                  : props.disabled
+                    ? "accent-foreground"
+                    : "accent-primary-foreground"
             }
             type="monochrome"
           />

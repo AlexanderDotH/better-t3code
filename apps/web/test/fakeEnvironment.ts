@@ -232,6 +232,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly projectId?: ProjectId;
   /** Opts this fixture into server-side read/unread updates. */
   readonly lastVisitedAt?: string | null;
   readonly settledOverride?: "settled";
@@ -296,7 +297,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
   const modelSelection = thread.modelSelection ?? MODEL;
   return {
     id: thread.id,
-    projectId: PROJECT_ID,
+    projectId: thread.projectId ?? PROJECT_ID,
     title: thread.title,
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
@@ -407,6 +408,7 @@ const json = (body: unknown, status = 200) =>
 
 // Keyed by thread id: a live thread subscription's queue, for pushing events to it.
 const threadSubscribers = new Map<string, Queue.Queue<OrchestrationV2ThreadStreamItem>>();
+export const hasThreadSubscription = (id: ThreadId) => threadSubscribers.has(id);
 let terminalMetadataSubscriber: Queue.Queue<TerminalMetadataStreamEvent> | null = null;
 let shellSubscriber: Queue.Queue<OrchestrationV2ShellStreamItem> | null = null;
 let threads: ReadonlyArray<FakeThread> = [];

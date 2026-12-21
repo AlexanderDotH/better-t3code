@@ -1,3 +1,4 @@
+import type { FileAnnotationTarget } from "../preview/PreviewView";
 import { useAtomValue } from "@effect/atom-react";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -111,6 +112,7 @@ function renderedToggleLabel(
 }
 
 export function AttachmentFilePreview(props: {
+  annotationTarget?: FileAnnotationTarget | undefined;
   name: string;
   mimeType: string;
   sizeBytes: number;
@@ -208,6 +210,7 @@ export function AttachmentFilePreview(props: {
     props.file ? null : resource,
   );
   const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
+  const [annotationSlot, setAnnotationSlot] = useState<HTMLElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [localUrl, setLocalUrl] = useState<{ file: Blob; url: string } | null>(null);
@@ -443,6 +446,15 @@ export function AttachmentFilePreview(props: {
       pdf={kind === "pdf"}
       isLocalFile={isLocalFile}
       htmlRender={props.htmlRender === true}
+      annotation={
+        props.annotationTarget && kind === "html" && attachmentId && !props.file
+          ? {
+              ...props.annotationTarget,
+              source: { _tag: "attachment", attachmentId, fileName: props.name },
+              actionsTarget: annotationSlot,
+            }
+          : undefined
+      }
       threadRef={props.threadRef}
       // Each mount signs or creates a new URL, so the URL cannot identify the file across visits.
       // A draft keeps its Blob key after upload, so finishing the upload does not reload the PDF.
@@ -519,6 +531,9 @@ export function AttachmentFilePreview(props: {
   );
   const actions = (
     <>
+      {props.annotationTarget && kind === "html" ? (
+        <div ref={setAnnotationSlot} className="contents" />
+      ) : null}
       {showsRawText ? (
         <FileSurfaceAction
           label={wordWrap ? gt`Disable word wrap` : gt`Enable word wrap`}

@@ -1,11 +1,19 @@
 // @effect-diagnostics globalTimers:off globalFetch:off - This browser and WebView transport runs without an Effect runtime.
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import {
+  type DesktopPreviewAnnotationTheme,
+  type DesktopPreviewAnnotationVoiceConfig,
+  type DesktopPreviewAnnotationVoiceEvent,
+  type DesktopPreviewAnnotationVoiceState,
+  type PreviewAnnotationSubmissionResult,
+  PreviewAnnotationSubmissionResultSchema,
+  DesktopPreviewAnnotationVoiceEventSchema,
   PREVIEW_STREAM_HOST_SETUP_CLOSE_CODE,
   PREVIEW_STREAM_UNAVAILABLE_CLOSE_CODE,
   type PreviewStreamHostSetup,
   type PreviewViewportSetting,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
@@ -74,6 +82,20 @@ const isPreviewStreamDialog = (value: unknown): value is PreviewStreamControl["d
 
 /** Coordinates are page CSS px. */
 export type PreviewStreamInput =
+  | {
+      readonly type: "annotation";
+      readonly id: string;
+      readonly enabled: boolean;
+      readonly theme: DesktopPreviewAnnotationTheme;
+      readonly voice: DesktopPreviewAnnotationVoiceConfig;
+    }
+  | { readonly type: "annotationCancel"; readonly id: string }
+  | { readonly type: "annotationEnabled"; readonly id: string; readonly enabled: boolean }
+  | {
+      readonly type: "annotationVoice";
+      readonly id: string;
+      readonly state: DesktopPreviewAnnotationVoiceState;
+    }
   | { readonly type: "takeControl" }
   | { readonly type: "releaseControl" }
   | {
@@ -237,7 +259,11 @@ export interface PreviewStreamTarget {
   readonly paused?: boolean;
 }
 
+const isAnnotation = Schema.is(PreviewAnnotationSubmissionResultSchema);
+const isVoiceEvent = Schema.is(DesktopPreviewAnnotationVoiceEventSchema);
 export interface PreviewStreamEvents {
+  readonly onAnnotation?: (id: string, result: PreviewAnnotationSubmissionResult | null) => void;
+  readonly onAnnotationVoice?: (id: string, event: DesktopPreviewAnnotationVoiceEvent) => void;
   readonly onFrame: (jpeg: ArrayBuffer) => void;
   readonly onViewport: (viewport: PreviewStreamViewport) => void;
   readonly onProbe?: (probe: PreviewStreamProbe) => void;
@@ -364,7 +390,16 @@ export function createPreviewStreamClient(
         selectedIndex,
         message: reason,
       } = message as Record<string, unknown>;
-      if (type === "hostSetup") {
+      if (type === "annotation" && typeof id === "string" && "result" in message) {
+        events.onAnnotation?.(id, isAnnotation(message.result) ? message.result : null);
+      } else if (
+        type === "annotationVoice" &&
+        typeof id === "string" &&
+        "event" in message &&
+        isVoiceEvent(message.event)
+      ) {
+        events.onAnnotationVoice?.(id, message.event);
+      } else if (type === "hostSetup") {
         hostSetup = decodeHostSetup(event.data);
       } else if (type === "unavailable" && typeof reason === "string") {
         unavailable = reason;

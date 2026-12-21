@@ -120,7 +120,9 @@ it("keeps a streaming app below the reply and preserves its preview while expand
     />
   );
   const first = start + '\nheading = Heading("Monday")';
-  await using screen = await render(view(start));
+  const container = document.createElement("div");
+  container.className = "macos-vibrancy bg-background";
+  await using screen = await render(view(start), { container });
   const assertPreviewOnly = () => {
     expect(screen.container.querySelector("pre, .chat-markdown-codeblock")).toBeNull();
     expect(screen.container.textContent).not.toContain("root = Stack");
@@ -136,6 +138,11 @@ it("keeps a streaming app below the reply and preserves its preview while expand
   await expect.element(screen.getByText("Notes", { exact: true })).toBeInTheDocument();
   await screen.getByRole("button", { name: "Expand" }).click();
   await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
+  const overlay = container.querySelector("[data-agent-ui-overlay]:popover-open");
+  expect(overlay).not.toBeNull();
+  expect(getComputedStyle(overlay!).backgroundColor).toBe(
+    getComputedStyle(container).backgroundColor,
+  );
   const finished = second + '\nextra = Text("Review on Friday")\n```\n\nSave this for next week.';
   await screen.rerender(view(finished, false));
   await expect.element(page.getByText("Review on Friday")).toBeVisible();
@@ -147,4 +154,34 @@ it("keeps a streaming app below the reply and preserves its preview while expand
   assertPreviewOnly();
   await screen.rerender(view("```openui-app\nname: Broken\n---\nroot = Stack(\n```", false));
   assertPreviewOnly();
+});
+
+it("explains why a chat card cannot load archive data when expanded", async () => {
+  const text = [
+    "```openui-app",
+    "name: Example chat archive",
+    "permissions: archive",
+    "---",
+    'overview = Query("archive", {view: "overview"}, {view: "loading"})',
+    'root = Stack([Text(overview.view == "error" ? overview.message : "Loading archive")])',
+    "```",
+  ].join("\n");
+  const container = document.createElement("div");
+  container.style.setProperty("--background", "rgb(0 0 0 / 22%)");
+  await using screen = await render(
+    <ChatMarkdown
+      text={text}
+      cwd="/tmp/project"
+      environmentId={EnvironmentId.make("archive-test")}
+    />,
+    { container },
+  );
+  await screen.getByRole("button", { name: "Expand" }).click();
+  await expect
+    .element(page.getByText("Save and open this app to access its archive."))
+    .toBeVisible();
+  await expect.element(page.getByText("Loading archive")).not.toBeInTheDocument();
+  const overlay = container.querySelector("[data-agent-ui-overlay]:popover-open");
+  expect(overlay).not.toBeNull();
+  expect(getComputedStyle(overlay!, "::backdrop").backgroundColor).toBe("color(srgb 0 0 0)");
 });

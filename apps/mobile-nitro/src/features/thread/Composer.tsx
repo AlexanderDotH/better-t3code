@@ -60,7 +60,13 @@ import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
-import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
+import {
+  availableRuntimeModes,
+  openModelPicker,
+  RUNTIME_MODE_CHOICES,
+  useModelSummary,
+  useThreadPicks,
+} from "../modelPicker/ModelPicker.tsx";
 import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { armLiveActivityForLocalWork } from "../notifications/pushRegistration.ts";
@@ -106,7 +112,12 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import { environmentProjects, environmentThreadShells, sendMessage } from "../../state/threads.ts";
+import {
+  environmentProjects,
+  environmentThreadShells,
+  sendMessage,
+  setComposerRuntimeMode,
+} from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -119,7 +130,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { openAttachment } from "../files/openAttachment.ts";
-import { AttachButton, AttachmentStrip, CompactAttachments } from "./AttachmentStrip.tsx";
+import { AttachButton, AttachmentStrip, CompactAttachment } from "./AttachmentStrip.tsx";
 import {
   assistantCitationDraftWithinLimit,
   openAssistantCitationSheet,
@@ -149,16 +160,9 @@ import { resolveComposerSendPresentation } from "./sendPresentation.ts";
 import { useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import { useThreadContentInsets } from "./embedWidth.ts";
 
-// apps/mobile's composer: a 44 pt row in a pill (48 pt on phone, 62 pt / r31 on iPad split).
-const BUTTON = 44;
+const BUTTON = Platform.OS === "android" ? 48 : 44;
 // About six lines before the draft scrolls inside the composer.
 const MAX_INPUT_HEIGHT = 140;
-// apps/mobile's body role; the inset centres one line on the 44 pt buttons.
-const FONT_SIZE = 16;
-const LINE_HEIGHT = 23;
-const TEXT_INSET = (BUTTON - LINE_HEIGHT) / 2;
-// Narrower than a few characters, the inline slot cannot tell a wrapped draft from a squeezed one.
-const MIN_MEASURABLE_WIDTH = 3 * FONT_SIZE;
 // An expanded draft's text clears the pill's rounded edge.
 const EXPANDED_TEXT_INSET = 14;
 
@@ -187,6 +191,7 @@ function formatElapsed(seconds: number): string {
 }
 
 function RoundButton(props: {
+  readonly label: string;
   readonly icon: string;
   readonly onPress: () => void;
   readonly filled: boolean;
@@ -203,11 +208,9 @@ function RoundButton(props: {
   const sendIconSize = props.large ? 19 : 15;
   const iconSize = props.large ? 20 : 18;
   return (
-    <Pressable
-      onPress={() => {
-        if (enabled) props.onPress();
-      }}
+    <View
       layout={{
+        flexShrink: 0,
         width: props.filled && props.large ? 52 : BUTTON,
         height: BUTTON,
         justifyContent: "center",
@@ -244,8 +247,17 @@ function RoundButton(props: {
           color={enabled ? theme.foreground : theme.tertiary}
         />
       )}
-      {props.menu}
-    </Pressable>
+      {enabled
+        ? (props.menu ?? (
+            <MenuOverlay
+              accessibilityTitle={props.label}
+              items={[]}
+              onSelect={() => {}}
+              onPress={props.onPress}
+            />
+          ))
+        : null}
+    </View>
   );
 }
 
@@ -263,6 +275,7 @@ function SendButton(props: {
   );
   return (
     <RoundButton
+      label={presentation.label}
       icon={presentation.icon}
       onPress={() => props.onSend()}
       filled
@@ -271,7 +284,7 @@ function SendButton(props: {
       menu={
         props.enabled && presentation.alternate !== null ? (
           <MenuOverlay
-            accessibilityTitle={m(msg("Choose how to send this message"))}
+            accessibilityTitle={`${presentation.label} · ${m(msg("Choose how to send this message"))}`}
             items={actions.map((action) => ({
               id: action,
               title: m(FOLLOW_UP_ACTION_LABEL[action]),
@@ -339,7 +352,7 @@ function ComposerNotice(props: {
       {props.onDismiss ? (
         <Pressable
           onPress={props.onDismiss}
-          layout={{ width: 32, height: 32, justifyContent: "center", alignItems: "center" }}
+          layout={{ width: BUTTON, height: BUTTON, justifyContent: "center", alignItems: "center" }}
         >
           <Icon name="xmark" size={11} color={theme.secondary} />
         </Pressable>
@@ -348,23 +361,26 @@ function ComposerNotice(props: {
   );
 }
 
-/** The model the next message runs on; opens the picker. Spelled out only on a multi-line draft. */
-function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compact: boolean }) {
+function ModelChip(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly picks: ReturnType<typeof useThreadPicks>;
+  readonly compact: boolean;
+}) {
   const theme = useTheme();
-  const summary = useModelSummary(props.threadRef);
+  const summary = useModelSummary(props.picks);
   return (
-    <Pressable
-      onPress={() => openModelPicker(props.threadRef)}
+    <View
       layout={{
+        justifyContent: "center",
         flexDirection: "row",
         alignItems: "center",
-        gap: 5,
+        gap: 4,
         height: BUTTON,
         paddingLeft: 6,
         paddingRight: 6,
         // Only the spelled-out label truncates; shrinking the icon-only chip would clip it.
         flexShrink: props.compact ? 0 : 1,
-        minWidth: 0,
+        minWidth: BUTTON,
       }}
     >
       {summary.driver === null ? null : <ProviderIcon driver={summary.driver} size={16} />}
@@ -381,7 +397,67 @@ function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compac
         </Text>
       )}
       <Icon name="chevron.down" size={10} color={theme.secondary} />
-    </Pressable>
+      <MenuOverlay
+        accessibilityTitle={summary.label}
+        items={[]}
+        onSelect={() => {}}
+        onPress={() => openModelPicker(props.threadRef)}
+      />
+    </View>
+  );
+}
+
+const MODE_ICONS = {
+  "approval-required": "lock",
+  "auto-accept-edits": "checkmark.shield",
+  auto: "exclamationmark.shield",
+  "full-access": "lock.open",
+} as const;
+
+function RuntimeModeButton(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly picks: ReturnType<typeof useThreadPicks>;
+  readonly enabled: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const { runtimeMode } = props.picks;
+  const choices = availableRuntimeModes(props.picks);
+  const title = m(msg({ context: "agent permission mode setting" })`Runtime`);
+  const currentLabel = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === runtimeMode)?.label;
+  return (
+    <View
+      layout={{
+        width: BUTTON,
+        height: BUTTON,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Icon
+        name={MODE_ICONS[runtimeMode]}
+        size={18}
+        color={props.enabled ? theme.foreground : theme.iconMuted}
+      />
+      {props.enabled && choices.length > 0 ? (
+        <MenuOverlay
+          accessibilityTitle={currentLabel ? `${title} · ${m(currentLabel)}` : title}
+          items={choices.map((choice) => ({
+            id: choice.mode,
+            title: m(choice.label),
+            group: "",
+            on: choice.mode === runtimeMode,
+          }))}
+          onSelect={(id) => {
+            const choice = choices.find((entry) => entry.mode === id);
+            if (choice && choice.mode !== runtimeMode) {
+              setComposerRuntimeMode(props.threadRef, choice.mode);
+            }
+          }}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -447,7 +523,11 @@ export function Composer(props: {
   };
 }) {
   const theme = useTheme();
-  const { uiFonts } = useAppearanceTypography();
+  const { uiFonts, appearance } = useAppearanceTypography();
+  const fontSize = appearance.baseFontSize;
+  const lineHeight = Math.round(fontSize * 1.44);
+  const textInset = (BUTTON - lineHeight) / 2;
+  const minMeasurableWidth = 3 * fontSize;
   const m = useMessages();
   const sides = useThreadContentInsets();
   const splitExpanded = useIsSplitExpanded();
@@ -457,7 +537,14 @@ export function Composer(props: {
   // apps/mobile's useComposerChrome: 9 pt around the large row, 2 pt above and below the regular one.
   const minHeight = usesLargeControls ? 62 : 48;
   const rowPadding = usesLargeControls ? 9 : Platform.OS === "android" ? 6 : 0;
-  const rowPaddingVertical = usesLargeControls ? 9 : Platform.OS === "android" ? 6 : 2;
+  const [focused, setFocused] = useState(false);
+  const rowPaddingVertical = focused
+    ? 2
+    : usesLargeControls
+      ? 9
+      : Platform.OS === "android"
+        ? 6
+        : 2;
   const pillRadius = minHeight / 2;
   // Matches apps/mobile's ComposerSurface: align large controls with iPad/Duo portrait sidebar picker.
   const duoPortraitOffset = chromePosture === "duo-unfolded-portrait" ? -3 : 0;
@@ -479,7 +566,7 @@ export function Composer(props: {
   const composerKey = draftKeyOf(props.threadRef);
   const android = Platform.OS === "android";
   const [toolsFor, setToolsFor] = useState<string | null>(null);
-  const showTools = android && toolsFor === composerKey;
+  const showTools = toolsFor === composerKey;
   const [draft, setDraft] = useState(() => readComposerDraft(composerKey).text);
   const draftRef = useRef(draft);
   const selection = useRef<Selection | null>(null);
@@ -493,7 +580,7 @@ export function Composer(props: {
   // The draft's fitted text height, whether it has its own row above the controls (apps/mobile's
   // expanded editor), and the width it had inline, so a draft that fits there collapses again.
   const [textSize, setTextSize] = useState({
-    height: LINE_HEIGHT,
+    height: lineHeight,
     expanded: false,
     inlineWidth: 0,
   });
@@ -931,14 +1018,26 @@ export function Composer(props: {
       ? { message: compatibility.message, broken: compatibility.status === "broken" }
       : null;
   const editable = !uploading && !savingEdit;
-  // apps/mobile's expanded editor: a multi-line draft takes the row and the controls move below.
-  const expanded = !capturing && (android ? !transcribing : textSize.expanded && draft !== "");
+  // Reserve the toolbar targets before deciding whether the editor can share their row.
+  const rowWidth = sides.contentWidth - 24 - 2 * rowPadding;
+  const inlineMinimum = BUTTON * 4 + minMeasurableWidth + (usesLargeControls ? 20 : 12);
+  const inlineAttachment =
+    attachments.length === 1 && rowWidth >= inlineMinimum + 2 * BUTTON + 8
+      ? attachments[0]
+      : undefined;
+  const expanded =
+    !capturing &&
+    !transcribing &&
+    (showTools ||
+      (attachments.length > 0 && !inlineAttachment) ||
+      keptAttachments.length > 0 ||
+      (textSize.expanded && draft !== "") ||
+      (!focused && android) ||
+      rowWidth < inlineMinimum);
+  const maxEditorHeight = focused ? 3 * lineHeight + 2 * textInset : MAX_INPUT_HEIGHT;
   const editorInset = android ? 22 : EXPANDED_TEXT_INSET;
-  const editorHeight = Math.min(
-    MAX_INPUT_HEIGHT,
-    Math.max(BUTTON, textSize.height + 2 * TEXT_INSET),
-  );
-  const editorScrolls = textSize.height + 2 * TEXT_INSET > MAX_INPUT_HEIGHT;
+  const editorHeight = Math.min(maxEditorHeight, Math.max(BUTTON, textSize.height + 2 * textInset));
+  const editorScrolls = textSize.height + 2 * textInset > maxEditorHeight;
 
   // apps/mobile's onPasteText: a paste too long for the draft becomes a text attachment.
   const pasteText = async (text: string, state: ComposerEditorState) => {
@@ -1082,33 +1181,54 @@ export function Composer(props: {
         enabled={canOperate}
       />
     );
+  const toolToggle = (
+    <RoundButton
+      icon={showTools ? "xmark" : "slider.horizontal.3"}
+      label={showTools ? m(msg("Close")) : m(msg("More actions"))}
+      onPress={() => setToolsFor(showTools ? null : composerKey)}
+      filled={false}
+    />
+  );
+  const microphone = dictation.isAvailable ? (
+    <RoundButton
+      icon="mic"
+      label={m(msg("Start dictation"))}
+      onPress={dictation.start}
+      filled={false}
+      enabled={editable}
+      large={usesLargeControls}
+    />
+  ) : android ? (
+    <RoundButton
+      icon="mic"
+      label={m(msg("Voice"))}
+      filled={false}
+      enabled={editable && !dictation.busyElsewhere}
+      onPress={() => openAppLink({ kind: "settings", screen: { name: "Voice" } })}
+    />
+  ) : null;
+  const attachInline =
+    !showTools &&
+    rowWidth >= (expanded ? BUTTON * 5 + 16 : inlineMinimum + BUTTON + 4) &&
+    !inlineAttachment;
+  const micInline = expanded && !showTools && rowWidth >= 6 * BUTTON + 20;
   const trailingControls = (
     <>
-      {android ? null : (
-        <>
-          {compactControl}
-          <ModelChip threadRef={props.threadRef} compact={!expanded} />
-        </>
-      )}
+      <ModelChip
+        threadRef={props.threadRef}
+        picks={picks}
+        compact={!expanded || (!showTools && rowWidth < 7 * BUTTON)}
+      />
+      <RuntimeModeButton
+        threadRef={props.threadRef}
+        picks={picks}
+        enabled={canOperate && connected && editable && picks.current !== null}
+      />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
-      {dictation.isAvailable ? (
-        <RoundButton
-          icon="mic"
-          onPress={dictation.start}
-          filled={false}
-          enabled={editable}
-          large={usesLargeControls}
-        />
-      ) : android ? (
-        <RoundButton
-          icon="mic"
-          filled={false}
-          enabled={editable && !dictation.busyElsewhere}
-          onPress={() => openAppLink({ kind: "settings", screen: { name: "Voice" } })}
-        />
-      ) : null}
+      {micInline ? microphone : null}
       {showStop ? (
         <RoundButton
+          label={m(msg("Stop"))}
           icon="stop.fill"
           onPress={() => props.run?.onStop()}
           filled
@@ -1118,6 +1238,7 @@ export function Composer(props: {
       ) : showResume ? (
         <RoundButton
           icon="play"
+          label={m(msg("Resume"))}
           onPress={() => void resume()}
           filled
           large={usesLargeControls}
@@ -1187,7 +1308,12 @@ export function Composer(props: {
               replaceDraft("");
               clearDraftAttachments(composerKey, environmentId);
             }}
-            layout={{ height: 36, justifyContent: "center", paddingLeft: 8, paddingRight: 8 }}
+            layout={{
+              minHeight: BUTTON,
+              justifyContent: "center",
+              paddingLeft: 8,
+              paddingRight: 8,
+            }}
           >
             <Text
               fontSize={15}
@@ -1211,7 +1337,12 @@ export function Composer(props: {
       {modelUnavailable ? (
         <Pressable
           onPress={() => openModelPicker(props.threadRef)}
-          layout={{ paddingLeft: 16, paddingRight: 16, paddingTop: 4, paddingBottom: 4 }}
+          layout={{
+            minHeight: BUTTON,
+            justifyContent: "center",
+            paddingLeft: 16,
+            paddingRight: 16,
+          }}
         >
           <Text fontSize={13} fontWeight="medium" color={theme.primaryText}>
             {m(msg("Model unavailable. Open model settings."))}
@@ -1329,15 +1460,16 @@ export function Composer(props: {
                 </View>
               ) : (
                 <>
-                  {expanded ? null : attachButton}
+                  {expanded || transcribing ? null : toolToggle}
+                  {!expanded && !transcribing && attachInline ? attachButton : null}
                   <ComposerEditor
                     placeholder={transcribing ? m(msg("Transcribing")) : placeholder}
                     textColor={theme.foreground}
                     placeholderColor={theme.secondary}
-                    fontSize={FONT_SIZE}
+                    fontSize={fontSize}
                     font={uiFonts.regular}
-                    lineHeight={LINE_HEIGHT}
-                    contentInsetVertical={TEXT_INSET}
+                    lineHeight={lineHeight}
+                    contentInsetVertical={textInset}
                     editable={editable}
                     scrollEnabled={editorScrolls}
                     enterBehavior={composerEnterBehavior}
@@ -1349,9 +1481,10 @@ export function Composer(props: {
                     }
                     textPasteThresholdBytes={PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES}
                     maxInputChars={PROVIDER_SEND_TURN_MAX_INPUT_CHARS}
-                    {...(props.onFocusChange === undefined
-                      ? {}
-                      : { onFocusChange: props.onFocusChange })}
+                    onFocusChange={(value) => {
+                      setFocused(value);
+                      props.onFocusChange?.(value);
+                    }}
                     onAttach={(handle) => {
                       editor.current = handle;
                       const text = draftRef.current;
@@ -1363,6 +1496,7 @@ export function Composer(props: {
                       return () => {
                         if (editor.current === handle) editor.current = null;
                         // A removed editor (dictation takes its place) reports no blur of its own.
+                        setFocused(false);
                         props.onFocusChange?.(false);
                       };
                     }}
@@ -1392,19 +1526,15 @@ export function Composer(props: {
                     onContentSizeChange={(width, height, viewWidth) =>
                       setTextSize((size) =>
                         nextComposerTextSize(size, { width, height, viewWidth }, draftRef.current, {
-                          lineHeight: LINE_HEIGHT,
-                          minMeasurableWidth: MIN_MEASURABLE_WIDTH,
+                          lineHeight,
+                          minMeasurableWidth,
                         }),
                       )
                     }
                     layout={{
                       flex: 1,
-                      // apps/mobile's INLINE_EDITOR_MIN_WIDTH: the draft keeps its share of the
-                      // one-row composer unless attachments or the compaction control need it.
-                      minWidth:
-                        expanded || attachments.length > 0 || compactControl !== null ? 0 : "40%",
+                      minWidth: expanded ? 0 : minMeasurableWidth,
                       height: editorHeight,
-                      // apps/mobile's inline editor starts 4 pt after the attach button.
                       marginLeft: expanded ? editorInset - rowPadding : 2,
                       marginRight: expanded ? editorInset - rowPadding : 0,
                     }}
@@ -1413,9 +1543,15 @@ export function Composer(props: {
               )}
               {capturing || transcribing ? (
                 <>
-                  <RoundButton icon="xmark" onPress={dictation.cancel} filled={false} />
+                  <RoundButton
+                    label={m(msg("Cancel"))}
+                    icon="xmark"
+                    onPress={dictation.cancel}
+                    filled={false}
+                  />
                   <RoundButton
                     icon="checkmark"
+                    label={m(msg("Done"))}
                     onPress={dictation.stop}
                     filled={!android}
                     enabled={phase === "recording"}
@@ -1432,18 +1568,22 @@ export function Composer(props: {
                 </>
               ) : expanded ? null : (
                 <>
-                  {attachments.length > 0 && keptAttachments.length === 0 ? (
-                    <CompactAttachments
-                      attachments={attachments}
+                  {inlineAttachment ? (
+                    <CompactAttachment
+                      attachment={inlineAttachment}
                       environmentId={environmentId}
-                      limit={splitExpanded ? 3 : 1}
                       {...(editable
                         ? {
-                            onRemove: (id) => removeDraftAttachment(composerKey, environmentId, id),
+                            onRemove: () =>
+                              removeDraftAttachment(
+                                composerKey,
+                                environmentId,
+                                inlineAttachment.id,
+                              ),
                           }
                         : {})}
-                      onPreview={(id) => {
-                        if (editable) previewDraftAttachments(attachments, id);
+                      onPreview={() => {
+                        if (editable) previewDraftAttachments(attachments, inlineAttachment.id);
                       }}
                     />
                   ) : null}
@@ -1451,26 +1591,29 @@ export function Composer(props: {
                 </>
               )}
             </View>
-            {expanded && !transcribing ? (
-              <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                {android ? (
+            {expanded && showTools ? (
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                {attachButton}
+                {microphone}
+                {local.offersUsageLimits ? (
                   <RoundButton
-                    icon={showTools ? "xmark" : "slider.horizontal.3"}
-                    onPress={() => setToolsFor(showTools ? null : composerKey)}
+                    label={m(msg("Usage limits"))}
+                    icon="chart.bar.xaxis"
                     filled={false}
+                    onPress={() => {
+                      setToolsFor(null);
+                      setUsageOpenedAt(Date.now());
+                    }}
                   />
                 ) : null}
-                {showTools ? (
-                  <>
-                    <ModelChip threadRef={props.threadRef} compact={false} />
-                    {compactControl}
-                  </>
-                ) : (
-                  <>
-                    {attachButton}
-                    {trailingControls}
-                  </>
-                )}
+                {compactControl}
+              </View>
+            ) : null}
+            {expanded ? (
+              <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+                {toolToggle}
+                {attachInline ? attachButton : null}
+                {trailingControls}
               </View>
             ) : null}
           </View>

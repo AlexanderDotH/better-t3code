@@ -39,7 +39,7 @@ export function SegmentedControl<Value extends string | number>(
     Platform.OS,
     themeId,
   );
-  const minHeight = props.size === "compact" ? 32 : Platform.OS === "android" ? 40 : 36;
+  const minHeight = Platform.OS === "android" ? 48 : 44;
 
   return (
     <View collapsable={false} className={props.className}>
@@ -47,7 +47,7 @@ export function SegmentedControl<Value extends string | number>(
         onLayout={(event) => setLayout(event.nativeEvent.layout)}
         className="flex-row rounded-full p-[3px]"
         style={{
-          minHeight,
+          minHeight: minHeight + 6,
           backgroundColor: trackColor,
         }}
       >
@@ -72,14 +72,18 @@ export function SegmentedControl<Value extends string | number>(
               accessibilityLabel={option.accessibilityLabel ?? option.label}
               accessibilityState={{ selected }}
               onPress={() => props.onSelect(option.value)}
-              className="flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-70"
-              style={{ minHeight: minHeight - 6 }}
+              className="flex-1 items-center justify-center rounded-full py-1 active:opacity-70"
+              style={{
+                minHeight,
+                paddingHorizontal: props.size === "compact" ? 4 : 8,
+              }}
             >
               <AppText
                 textRole="footnote"
                 className={selected ? "font-t3-bold" : "font-t3-medium"}
                 style={{
                   color: selected ? selectedTextColor : mutedColor,
+                  textAlign: "center",
                 }}
               >
                 {option.label}

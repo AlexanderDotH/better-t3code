@@ -29,7 +29,12 @@ import {
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../../config.ts";
 import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
-import { listSharedSkills, shareSkill, skillLinkTargets } from "../skillLinkTargets.ts";
+import {
+  listSharedSkills,
+  shareSkill,
+  skillAssignments,
+  skillLinkTargets,
+} from "../skillLinkTargets.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { SkillEngine, type SkillEngineShape } from "../Services/SkillEngine.ts";
 import {
@@ -525,7 +530,55 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
 
   const share = Effect.fn("SkillEngine.share")(function* (input: SkillShareInput) {
     const targets = yield* links;
-    const result = yield* provideCaptured(shareSkill(targets, input)).pipe(
+    const name = input.copyAs ?? input.name;
+    const id = skillId({ scope: "global", path: skillFilePath(path, targets.t3, name) });
+    const save = (isolated: boolean) =>
+      serverSettings
+        .modifySettings((settings) => {
+          const current = settings.skills.providerCopies ?? [];
+          const previous = current.find((item) => item.name === name);
+          const copies = current.filter((item) => item.name !== name);
+          const disabled = new Set(settings.skills.disabledSkillIds);
+          if (input.enabled === false) disabled.add(id);
+          if (input.enabled === true) disabled.delete(id);
+          if (input.enabled === false && !input.copyAs) {
+            return Effect.succeed({
+              ...settings,
+              skills: { ...settings.skills, disabledSkillIds: [...disabled].toSorted() },
+            });
+          }
+          const source = input.override && input.copyAs ? input.name : previous?.source;
+          if (isolated && input.target !== "all" && input.target.length > 0) {
+            const providers = input.target;
+            if (
+              source &&
+              copies.some(
+                (copy) =>
+                  copy.source === source && copy.providers.some((p) => providers.includes(p)),
+              )
+            ) {
+              return Effect.fail(toSkillError("This provider already has a copy of the skill."));
+            }
+            copies.push({ name, providers, ...(source ? { source } : {}) });
+          }
+          return Effect.succeed({
+            ...settings,
+            skills: {
+              ...settings.skills,
+              disabledSkillIds: [...disabled].toSorted(),
+              providerCopies: copies,
+            },
+          });
+        })
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "SkillEngineError"
+              ? error
+              : toSkillError("Could not save skill assignments.", error),
+          ),
+          Effect.asVoid,
+        );
+    const result = yield* provideCaptured(shareSkill(targets, input, save)).pipe(
       sharingLock.withPermits(1),
     );
     yield* registry.refresh();
@@ -553,7 +606,7 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
             providerSupport,
           });
         const globalSkills = input.includeSharing
-          ? yield* listSharedSkills(yield* links, scanGlobal)
+          ? yield* listSharedSkills(yield* links, settings.skills.providerCopies, scanGlobal)
           : yield* scanGlobal(roots.globalRoot);
         const projectSkills = roots.projectRoot
           ? yield* scanLocalSkillRoot({
@@ -786,6 +839,12 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
         });
         const target = yield* resolveOwnedTarget({ roots, target: input.target });
         if (target.scope === "global") {
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(mapSkillError("Failed to read server settings.")),
+          );
+          if (settings.skills.providerCopies?.some((copy) => copy.name === target.name)) {
+            return yield* toSkillError("Renaming a linked skill would break its provider links.");
+          }
           const info = yield* fs
             .lstat(target.skillDir)
             .pipe(Effect.mapError(mapSkillError("Failed to inspect the skill directory.")));
@@ -838,6 +897,13 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
           ...(input.target.projectCwd ? { projectCwd: input.target.projectCwd } : {}),
         });
         const target = yield* resolveOwnedTarget({ roots, target: input.target });
+        if (target.scope === "global") {
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.mapError(mapSkillError("Failed to read server settings.")),
+          );
+          if (settings.skills.providerCopies?.some((copy) => copy.name === target.name))
+            yield* share({ name: target.name, path: target.skillPath, target: [] });
+        }
         yield* fs
           .remove(target.skillDir, { recursive: true, force: true })
           .pipe(Effect.mapError(mapSkillError("Failed to delete skill directory.")));
@@ -888,9 +954,23 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
         if (Result.isFailure(result)) {
           return input.prompt;
         }
+        const settings = yield* serverSettings.getSettings.pipe(
+          Effect.mapError(mapSkillError("Failed to read server settings.")),
+        );
+        const { disabled, replacements } = skillAssignments(
+          settings.skills,
+          input.providerInstanceId,
+        );
+        const skills = result.success.skills.filter(
+          (skill) => skill.scope !== "global" || !disabled.has(skill.name),
+        );
+        for (const [source, copy] of replacements) {
+          const skill = skills.find((item) => item.name === copy && item.scope === "global");
+          if (skill) skills.push({ ...skill, name: source });
+        }
         return rewritePromptWithSkills({
           prompt: input.prompt,
-          skills: result.success.skills,
+          skills,
         });
       }),
     );

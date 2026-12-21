@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { INACTIVE_SPLIT_PANE_SELECTOR } from "../components/chat/splitPane";
 import { dismissContextMenu } from "../contextMenuFallback";
 import { useRightPanelStore } from "../rightPanelStore";
 
@@ -216,8 +217,10 @@ export function createWorkspaceFocusController(doc: Document) {
     return false;
   };
   const focus = (name: string, restore = true, selector?: string, keepScroll = false) => {
+    // Named requests (including a palette return) stay in the active pane. F6 still visits both.
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
-      isWorkspaceElementVisible,
+      (element) =>
+        !element.closest(INACTIVE_SPLIT_PANE_SELECTOR) && isWorkspaceElementVisible(element),
     );
     const area =
       name === "content"
@@ -299,6 +302,7 @@ export function createWorkspaceFocusController(doc: Document) {
     const lost = event.target;
     if (!(lost instanceof HTMLElement) || event.relatedTarget) return;
     const dialog = lost.closest<HTMLElement>(DIALOG_SELECTOR);
+    const pane = lost.closest("[data-split-pane]");
     const areaName = workspaceArea(lost)?.dataset.workspaceArea;
     const recoveryArea = areaName === "conversation" ? "composer" : areaName;
     const label = lost.getAttribute("aria-label");
@@ -308,6 +312,7 @@ export function createWorkspaceFocusController(doc: Document) {
     requestAnimationFrame(() => {
       if (
         doc.activeElement !== doc.body ||
+        pane?.matches(INACTIVE_SPLIT_PANE_SELECTOR) ||
         !doc.hasFocus() ||
         // Scrolling swaps these out; focusing elsewhere would pull a screen reader's cursor along.
         lost.closest("[inert][data-workspace-scroll-swap]") ||
@@ -319,6 +324,7 @@ export function createWorkspaceFocusController(doc: Document) {
           element.tagName === lost.tagName &&
           ((lost.id && element.id === lost.id) ||
             (label && element.getAttribute("aria-label") === label)) &&
+          !element.closest(INACTIVE_SPLIT_PANE_SELECTOR) &&
           isWorkspaceElementVisible(element) &&
           !element.matches(":disabled"),
       );

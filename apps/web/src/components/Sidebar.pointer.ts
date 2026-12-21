@@ -151,3 +151,22 @@ export class SidebarPointerSensor {
     }
   }
 }
+
+/** A thread or tab dragged outside a sortable list needs the same cancellation and click suppression. */
+export function startSidebarDrag(
+  event: ReactPointerEvent,
+  key: string,
+  callbacks: Required<Pick<Options, "onMove" | "onDrop" | "onFinish">>,
+) {
+  return new SidebarPointerSensor({
+    active: key,
+    event: event.nativeEvent,
+    options: { distance: 6, commitReleasePosition: true, onAttach: () => {}, ...callbacks },
+    onPending: () => {},
+    onStart: () => {},
+    onMove: () => {},
+    onEnd: () => {},
+    onCancel: () => {},
+    onAbort: () => {},
+  });
+}

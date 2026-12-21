@@ -104,6 +104,7 @@ export function ComposerModelControl(props: {
       label={providerNameLabel ?? shortLabel}
       labelEllipsizeMode={providerNameLabel ? "middle" : undefined}
       iconOnly={props.iconOnly}
+      showChevron={!props.iconOnly}
       suffixWidth={providerNameLabel ? 96 : undefined}
       suffix={
         effortBars && summary ? (

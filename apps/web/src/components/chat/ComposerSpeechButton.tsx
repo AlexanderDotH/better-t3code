@@ -137,7 +137,7 @@ export function ComposerSpeechButton(props: {
       <Button
         type="button"
         data-footer-action="mic"
-        size={props.size === "compact" ? "icon-xs" : "icon-sm"}
+        size={props.size === "compact" ? "icon-xs" : "icon"}
         variant="ghost"
         aria-label={label}
         disabled={props.disabled}
@@ -147,7 +147,7 @@ export function ComposerSpeechButton(props: {
         }}
         className="shrink-0"
       >
-        <MicIcon />
+        <MicIcon className={props.size === "compact" ? undefined : "size-4.5"} />
       </Button>
     </ShortcutTooltip>
   );

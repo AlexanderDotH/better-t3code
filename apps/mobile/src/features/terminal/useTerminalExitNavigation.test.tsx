@@ -31,7 +31,10 @@ const { StackRouter, StackActions, CommonActions } = requireNavigation(
 
 type Action = Parameters<ReturnType<typeof StackRouter>["getStateForAction"]>[1];
 
-function setup(fallbackTerminalId: string | null) {
+function setup(
+  fallbackTerminalId: string | null,
+  pane?: Parameters<typeof useTerminalExitNavigation>[0]["pane"],
+) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const router = StackRouter({});
   const options = {
@@ -67,6 +70,7 @@ function setup(fallbackTerminalId: string | null) {
   function Probe() {
     const value = useTerminalExitNavigation({
       ...thread,
+      pane,
       readFallbackTerminalId: () => fallbackTerminalId,
     });
     useLayoutEffect(() => {
@@ -89,6 +93,19 @@ function setup(fallbackTerminalId: string | null) {
 }
 
 const thread = { environmentId: "environment", threadId: "thread" };
+
+it.each([null, "other"])(
+  "leaves the thread stack intact on an inspector terminal exit (%s)",
+  (fallback) => {
+    const pane = { close: vi.fn(), onSelectTerminal: vi.fn() };
+    using screen = setup(fallback, pane);
+    const before = screen.routes();
+    screen.exitNavigation.exited();
+    expect(screen.routes()).toEqual(before);
+    if (fallback) expect(pane.onSelectTerminal).toHaveBeenCalledWith(fallback);
+    else expect(pane.close).toHaveBeenCalledOnce();
+  },
+);
 
 it("leaves the screen on top alone when a terminal behind it exits, then goes back on return", () => {
   using screen = setup(null);

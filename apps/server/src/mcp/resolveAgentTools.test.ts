@@ -120,6 +120,35 @@ it("keeps the session and thread list scoped to an instance even when the thread
   );
 });
 
+it("substitutes an account copy only in its own sessions and falls back when disabled", () => {
+  for (const enabled of [true, false]) {
+    const scoped = {
+      ...settings,
+      mcpServers: {
+        docs: settings.mcpServers.docs,
+        "docs-2": { ...settings.mcpServers.docs, enabled, overrideOf: "docs" },
+      },
+      mcpServerProviders: { "docs-2": [codex] },
+    };
+    for (const providerInstanceId of [codex, claude]) {
+      const expected = providerInstanceId === codex && enabled ? "docs-2" : "docs";
+      expect(
+        resolveAgentTools(scoped, null, undefined, { providerInstanceId }).servers.map(
+          (s) => s.name,
+        ),
+      ).toEqual([expected]);
+      const list = listAgentTools({
+        settings: scoped,
+        projectId: null,
+        overrides: undefined,
+        providers: [],
+        providerInstanceId,
+      });
+      expect(list.mcpServers.filter((s) => s.enabled).map((s) => s.name)).toEqual([expected]);
+    }
+  }
+});
+
 it("exposes legacy servers only to their configured project and provider without overriding an upstream setting", () => {
   const legacy = (name: string) =>
     McpStdioServerDefinition.make({

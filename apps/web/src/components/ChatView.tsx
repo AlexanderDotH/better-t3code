@@ -100,7 +100,10 @@ import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
-import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
+import {
+  PreviewAnnotationOriginPane,
+  RightPanelSurfaceContent,
+} from "./chat/RightPanelSurfaceContent";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
@@ -206,6 +209,7 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
+import { useSplitPane } from "./chat/splitPane";
 import { WorkspaceMutationIdContext } from "./chat/ChatMarkdownMedia";
 import { AgentAppSaveBar } from "./agent-apps/AgentAppSaveBar";
 import { AgentAppSaveSlotContext, AgentUiChatHostContext } from "./agent-ui/context";
@@ -222,6 +226,7 @@ import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   mapAtomCommandResult,
   runAtomCommand,
   squashAtomCommandFailure,
@@ -558,6 +563,12 @@ const EMPTY_PENDING_APPROVALS: PendingApproval[] = [];
 const EMPTY_PENDING_USER_INPUTS: PendingUserInput[] = [];
 
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
+type PreviewAnnotationSender = (
+  annotation: PreviewAnnotationPayload,
+  image: ComposerImageAttachment | null,
+) => Promise<void>;
+const previewAnnotationSenders = new Map<string, PreviewAnnotationSender>();
+const pendingPreviewAnnotationSends = new Map<string, (sender: PreviewAnnotationSender) => void>();
 
 type ChatViewProps =
   | {
@@ -660,6 +671,9 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
+  const backgroundThread = use(BackgroundThreadContext);
+  const splitPane = useSplitPane();
+  const inactivePane = splitPane !== null && (!splitPane.active || !splitPane.visible);
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -849,7 +863,11 @@ export default function ChatView(props: ChatViewProps) {
       ? { citation: locationCitation, key: citationActivation }
       : null
   ) as AssistantCitationRequest | null;
-  useSideChatCitationReveal(embedded ? null : routeThreadRef, locationCitation, citationActivation);
+  useSideChatCitationReveal(
+    backgroundThread ? null : routeThreadRef,
+    locationCitation,
+    citationActivation,
+  );
   const citationHistory = useCitedHistory(citationRequest);
   const { resolvedTheme } = useTheme();
   const composerRuntimeMode = useComposerDraftStore(
@@ -982,7 +1000,8 @@ export default function ChatView(props: ChatViewProps) {
     window.addEventListener("dragend", clearWorkspaceFileDrag);
     return () => window.removeEventListener("dragend", clearWorkspaceFileDrag);
   }, [isWorkspaceFileDragActive]);
-  const prefersPlanSidebarSheet = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const narrowWindow = useMediaQuery(RIGHT_PANEL_INLINE_LAYOUT_MEDIA_QUERY);
+  const prefersPlanSidebarSheet = splitPane ? splitPane.width <= 980 : narrowWindow;
   const isMobileViewport = useMediaQuery("max-sm");
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
@@ -1872,17 +1891,8 @@ export default function ChatView(props: ChatViewProps) {
     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
     available: !(isServerThread && activeThread === undefined),
   });
-  const usageLimitsBanner =
-    usageLimitsReport === null
-      ? null
-      : usageLimitsBannerItem(
-          `${environmentId}:${usageLimitsBannerId}`,
-          usageLimitsReport,
-          environmentId,
-          () => void dismissUsageLimits(),
-          messages,
-        );
   const toggleUsageLimitsFromMenu = useStableCallback(() => void toggleUsageLimits());
+  const dismissUsageLimitsFromCard = useStableCallback(() => void dismissUsageLimits());
   // Updating a queued message saves `/usage-limits` as its text.
   const usageLimitsOffered = providerOffersUsageLimits && !queuedRunEdit.isEditing;
   const {
@@ -2201,7 +2211,6 @@ export default function ChatView(props: ChatViewProps) {
       resolveBetterT3FeatureFlag(settings.betterT3Device, "chat.workspaceCardDeck"),
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const backgroundThread = use(BackgroundThreadContext);
   const scriptKeybindings =
     useAtomValue(serverEnvironment.configValueAtom(environmentId))?.keybindings ??
     DEFAULT_RESOLVED_KEYBINDINGS;
@@ -2398,7 +2407,7 @@ export default function ChatView(props: ChatViewProps) {
   });
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
-    useComposerFocus(composerRef);
+    useComposerFocus(composerRef, !inactivePane);
   const canInterruptRunningThread =
     !readOnlyDeepPlanReview &&
     canOperateThread &&
@@ -2425,8 +2434,8 @@ export default function ChatView(props: ChatViewProps) {
   const onInterruptStable = useStableCallback(onInterrupt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window listener for the desktop snapshot event that focuses the composer
   useEffect(
-    () => (embedded ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
-    [embedded, focusComposerStable],
+    () => (backgroundThread ? undefined : subscribeSnapShotComposerFocus(focusComposerStable)),
+    [backgroundThread, focusComposerStable],
   );
   const insertArtifactTemplate = (template: CodexArtifactTemplate) => {
     const composer = composerRef.current;
@@ -2559,6 +2568,22 @@ export default function ChatView(props: ChatViewProps) {
       threadPanelPresentation,
     ),
   );
+  // Only a docked, open card takes the limits; closed or as a popover it would hide them.
+  const usageLimitsInDetailsCard =
+    settings.usageLimitsInThreadDetails &&
+    !embedded &&
+    threadPanelPresentation === "inline" &&
+    threadPanelOpen;
+  const usageLimitsBanner =
+    usageLimitsReport === null || usageLimitsInDetailsCard
+      ? null
+      : usageLimitsBannerItem(
+          `${environmentId}:${usageLimitsBannerId}`,
+          usageLimitsReport,
+          environmentId,
+          () => void dismissUsageLimits(),
+          messages,
+        );
   const supportsThreadPullRequests = serverConfig !== null;
   const visiblePullRequests = visibleThreadPullRequests(
     (activeThreadShell ?? activeThread)?.pullRequests ?? [],
@@ -2731,7 +2756,7 @@ export default function ChatView(props: ChatViewProps) {
   useFocusComposerOnThreadOpen(
     activeThreadRef,
     workspaceLayoutElement,
-    !embedded,
+    !backgroundThread,
     terminalUiState.terminalOpen,
     isCoarsePointer ? ignoreComposerFocus : focusComposerStable,
   );
@@ -2739,7 +2764,7 @@ export default function ChatView(props: ChatViewProps) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window focus listener that refocuses the composer after the window regains focus on a fine pointer
   useEffect(() => {
     if (
-      embedded ||
+      backgroundThread ||
       !activeThread?.id ||
       terminalUiState.terminalOpen ||
       isMobileViewport ||
@@ -2771,7 +2796,7 @@ export default function ChatView(props: ChatViewProps) {
     };
   }, [
     activeThread?.id,
-    embedded,
+    backgroundThread,
     focusComposerStable,
     isCoarsePointer,
     isMobileViewport,
@@ -3638,7 +3663,7 @@ export default function ChatView(props: ChatViewProps) {
     closeActiveRightPanelSurfaceStable,
   ]);
 
-  usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
+  usePasteToFocusComposer(backgroundThread ? null : activeThreadId, composerRef);
   // A delegated task is a remote thread's subagent.
   const isSubagentThread =
     activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
@@ -4060,13 +4085,52 @@ export default function ChatView(props: ChatViewProps) {
     return onSendStandard(...args);
   };
   const onComposerSendStable = useStableCallback(onSend);
+  const [pendingAnnotationOrigin, setPendingAnnotationOrigin] = useState<ScopedThreadRef | null>(
+    null,
+  );
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
+    origin?: ScopedThreadRef,
   ) => {
-    void onSend(undefined, "auto", "foreground", { annotation, image });
+    if (!origin || scopedThreadKey(origin) === routeThreadKey) {
+      return onSend(undefined, "auto", "foreground", { annotation, image });
+    }
+    const originKey = scopedThreadKey(origin);
+    const sender = previewAnnotationSenders.get(originKey);
+    if (sender) return sender(annotation, image);
+    if (pendingAnnotationOrigin) return Promise.resolve();
+    pendingPreviewAnnotationSends.set(originKey, (send) => {
+      void settlePromise(() => send(annotation, image)).then(() =>
+        setPendingAnnotationOrigin(null),
+      );
+    });
+    setPendingAnnotationOrigin(origin);
+    return Promise.resolve();
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- routes shared panel feedback to the chat that opened the file
+  useEffect(() => {
+    if (!activeThreadRef) return;
+    previewAnnotationSenders.set(routeThreadKey, sendPreviewAnnotationStable);
+    const pending = pendingPreviewAnnotationSends.get(routeThreadKey);
+    if (pending) {
+      pendingPreviewAnnotationSends.delete(routeThreadKey);
+      pending(sendPreviewAnnotationStable);
+    }
+    return () => {
+      if (previewAnnotationSenders.get(routeThreadKey) === sendPreviewAnnotationStable) {
+        previewAnnotationSenders.delete(routeThreadKey);
+      }
+    };
+  }, [activeThreadRef, routeThreadKey, sendPreviewAnnotationStable]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a pending send if its owning panel closes before the source chat loads
+  useEffect(() => {
+    if (!pendingAnnotationOrigin) return;
+    return () => {
+      pendingPreviewAnnotationSends.delete(scopedThreadKey(pendingAnnotationOrigin));
+    };
+  }, [pendingAnnotationOrigin]);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Read from the projection the footer renders, so the scroll below sees the new message.
@@ -4464,7 +4528,7 @@ export default function ChatView(props: ChatViewProps) {
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
     onToggleWindowExpansion: toggleWindowExpansion,
-    windowExpansionAvailable: rightPanelWindowExpansion.available,
+    windowExpansionAvailable: !splitPane && rightPanelWindowExpansion.available,
     windowExpanded: rightPanelWindowExpansion.expanded,
     windowExpansionPreparing: rightPanelWindowExpansion.preparing,
     windowExpansionDirection: rightPanelWindowExpansion.direction,
@@ -5026,7 +5090,7 @@ export default function ChatView(props: ChatViewProps) {
                       "wco:pr-(--workspace-native-controls-inset)",
                   )
                 : "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
-              COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+              !splitPane && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
           >
             {isElectron && rightPanelControlsAtRoot ? (
@@ -5576,6 +5640,11 @@ export default function ChatView(props: ChatViewProps) {
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
                     contextWindow: activeContextWindow,
                   }}
+                  usageLimits={
+                    usageLimitsInDetailsCard && usageLimitsReport !== null
+                      ? { report: usageLimitsReport, onDismiss: dismissUsageLimitsFromCard }
+                      : null
+                  }
                   taskList={detailsTaskList}
                 />
 
@@ -5692,6 +5761,12 @@ export default function ChatView(props: ChatViewProps) {
         </ChatRightPanel>
       ) : null}
 
+      {pendingAnnotationOrigin ? (
+        <PreviewAnnotationOriginPane
+          origin={pendingAnnotationOrigin}
+          parentPanel={sideChatParentPanel}
+        />
+      ) : null}
       <RevertConfirmHost
         threadKey={routeThreadKey}
         environmentId={environmentId}
@@ -5700,9 +5775,9 @@ export default function ChatView(props: ChatViewProps) {
         worktreePath={activeThread?.worktreePath ?? null}
         onConfirm={onConfirmRevertStable}
       />
-      {embedded ? null : <LinkPullRequestDialogHost />}
+      {embedded || inactivePane ? null : <LinkPullRequestDialogHost />}
       {embedded || backgroundThread ? null : <ThreadHandoffFollower shell={activeThreadShell} />}
-      <ThreadVisitWatermark threadRef={routeThreadRef} />
+      {inactivePane ? null : <ThreadVisitWatermark threadRef={routeThreadRef} />}
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}
         onAttachFile={canAttachPreviewFile ? onAttachPreviewFile : undefined}

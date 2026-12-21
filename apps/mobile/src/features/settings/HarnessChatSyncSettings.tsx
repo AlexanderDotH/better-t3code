@@ -1,5 +1,6 @@
 import { useGT, msg } from "gt-react-native";
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   isAtomCommandInterrupted,
@@ -37,7 +38,6 @@ import {
   harnessChatSelectedCount,
   harnessChatNeedsTargetResolution,
   harnessChatStatusState,
-  harnessChatSyncOutcome,
   isHarnessChatSelected,
   selectAllHarnessChats,
   supportsHarnessChatSync,
@@ -53,10 +53,10 @@ function failureMessage(
   return error instanceof Error ? error.message : fallback;
 }
 
-function formatUpdatedAt(value: string | null, resolve: MessageResolver = m): string {
-  if (value === null) return resolve(msg("No dated chats"));
+function formatUpdatedAt(value: string | null, translator: InterfaceTranslator): string {
+  if (value === null) return translator.message("settings.harness.noDatedChats");
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? value : translator.date(date, { timeStyle: "short" });
 }
 
 function mergeChats(
@@ -68,11 +68,17 @@ function mergeChats(
   return [...byId.values()];
 }
 
-function resultSummary(result: HarnessChatSyncRunResult): string {
-  const outcome = harnessChatSyncOutcome(result);
-  const synced = `${outcome.syncedCount} synced`;
-  const failed = outcome.kind === "partial" ? ` · ${outcome.failedCount} failed` : "";
-  return `${synced}${failed} · ${outcome.messagesImported} new messages`;
+function resultSummary(result: HarnessChatSyncRunResult, translator: InterfaceTranslator): string {
+  return translator.message("settings.harness.syncSummary", {
+    synced: translator.number(result.syncedCount),
+    selected: translator.number(result.selectedCount),
+    chatNoun: translator.message(
+      result.selectedCount === 1
+        ? "settings.harness.chatNounOne"
+        : "settings.harness.chatNounOther",
+    ),
+    messages: translator.number(result.messagesImported),
+  });
 }
 
 function sourceSummary(input: {
@@ -81,14 +87,30 @@ function sourceSummary(input: {
   readonly totalMatching: number;
   readonly changedMatching: number;
   readonly countsAreComplete: boolean;
+  readonly translator: InterfaceTranslator;
 }): string {
-  const latestUpdatedAt = input.source.latestUpdatedAt;
+  const { translator } = input;
+  const changed = translator.number(input.changedMatching);
   if (!input.countsAreComplete) {
-    const changed = input.changedMatching > 0 ? ` · ${input.changedMatching}+ changed` : "";
-    return `${input.visibleCount} shown · more available${changed}`;
+    const visible = translator.number(input.visibleCount);
+    return input.changedMatching > 0
+      ? translator.message("settings.harness.shownMoreUpdates", { visible, changed })
+      : translator.message("settings.harness.shownMore", { visible });
   }
-  const changed = input.changedMatching > 0 ? ` · ${input.changedMatching} changed` : "";
-  return `${input.totalMatching} chats${changed} · ${formatUpdatedAt(latestUpdatedAt)}`;
+  const parts = [
+    translator.message("settings.harness.chatCount", {
+      count: input.totalMatching,
+      formattedCount: translator.number(input.totalMatching),
+    }),
+    input.changedMatching > 0
+      ? translator.message("settings.harness.changedCount", {
+          count: input.changedMatching,
+          formattedCount: changed,
+        })
+      : null,
+    formatUpdatedAt(input.source.latestUpdatedAt, translator),
+  ];
+  return parts.filter((part) => part !== null).join(" · ");
 }
 
 function projectTargetLabel(
@@ -116,9 +138,14 @@ function HarnessChatRow(props: {
   const translator = useMobileInterfaceTranslator();
   const status = harnessChatStatusState(props.chat);
   const detailParts = [
-    `${props.chat.messageCount} messages`,
+    props.chat.messageCount > 0
+      ? translator.message("settings.harness.messageCount", {
+          count: props.chat.messageCount,
+          formattedCount: translator.number(props.chat.messageCount),
+        })
+      : null,
     status.activeElsewhere ? translator.message("settings.harness.activeElsewhere") : null,
-    status.linkedThreadId !== null ? `Already linked: ${status.linkedThreadId}` : null,
+    status.linkedThreadId !== null ? translator.message("settings.harness.linked") : null,
     status.changesAvailable ? translator.message("mobile.ui.changesAvailable") : null,
     status.archived ? translator.message("chat.deepPlan.archived") : null,
   ].filter((part): part is string => part !== null);
@@ -153,7 +180,9 @@ function HarnessChatRow(props: {
         <Text className="text-xs text-foreground-muted" numberOfLines={1}>
           {props.chat.cwd ?? translator.message("settings.harness.noWorkingDirectory")}
         </Text>
-        <Text className="text-xs text-foreground-muted">{detailParts.join(" · ")}</Text>
+        {detailParts.length > 0 ? (
+          <Text className="text-xs text-foreground-muted">{detailParts.join(" · ")}</Text>
+        ) : null}
         <Text
           className={
             props.chat.targetProject.kind === "unresolved"
@@ -384,14 +413,29 @@ function SupportedHarnessChatSource(props: {
     totalMatching,
     chats.map((chat) => chat.sessionId),
   );
-  const selectionLabel =
+  const selectionValues = {
+    selected: translator.number(selection.mode === "only" ? selection.sessionIds.size : 0),
+    excluded: translator.number(
+      selection.mode === "allMatching" ? selection.excludedSessionIds.size : 0,
+    ),
+    visible: translator.number(chats.length),
+    total: translator.number(totalMatching),
+    changed: translator.number(changedMatching),
+  };
+  const selectionLabel = translator.message(
     selection.mode === "allMatching"
-      ? selection.excludedSessionIds.size === 0
+      ? selection.excludedSessionIds.size > 0
         ? countsAreComplete
-          ? `All ${totalMatching} matching selected`
-          : `All matching selected · ${chats.length} shown`
-        : `All matching except ${selection.excludedSessionIds.size}`
-      : `${selection.sessionIds.size} selected`;
+          ? "settings.harness.allExceptComplete"
+          : "settings.harness.allExceptIncomplete"
+        : countsAreComplete
+          ? "settings.harness.allSelectedComplete"
+          : "settings.harness.allSelectedIncomplete"
+      : countsAreComplete
+        ? "settings.harness.someSelectedComplete"
+        : "settings.harness.someSelectedIncomplete",
+    selectionValues,
+  );
 
   const refreshLoadedStatuses = useCallback(async () => {
     if (refreshingStatus || chats.length === 0) return;
@@ -541,6 +585,7 @@ function SupportedHarnessChatSource(props: {
                   totalMatching,
                   changedMatching,
                   countsAreComplete,
+                  translator,
                 })}
           </Text>
           {props.source.status.kind === "supported" &&
@@ -679,7 +724,7 @@ function SupportedHarnessChatSource(props: {
       {lastResult ? (
         <View className="gap-1 px-2">
           <Text className="text-sm font-t3-medium text-foreground">
-            {resultSummary(lastResult)}
+            {resultSummary(lastResult, translator)}
           </Text>
           {lastResult.failures.map((failure) => (
             <Text

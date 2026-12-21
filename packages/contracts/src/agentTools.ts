@@ -106,6 +106,8 @@ export const McpServerTransport = Schema.Union([McpStdioTransport, McpHttpTransp
 export type McpServerTransport = typeof McpServerTransport.Type;
 
 export const McpServerConfig = Schema.Struct({
+  /** A provider-specific copy takes precedence over this global entry. */
+  overrideOf: Schema.optionalKey(TrimmedNonEmptyString),
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   transport: McpServerTransport,
 });
@@ -280,7 +282,12 @@ export const AdoptMcpServerInput = Schema.Struct({
       project: Schema.optionalKey(TrimmedNonEmptyString),
       name: TrimmedNonEmptyString,
     }),
-    Schema.Struct({ kind: Schema.Literal("legacy"), id: McpServerId }),
+    Schema.Struct({
+      kind: Schema.Literal("legacy"),
+      id: McpServerId,
+      copy: Schema.optionalKey(Schema.Literals(["duplicate", "override"])),
+    }),
+    Schema.Struct({ kind: Schema.Literal("saved"), name: McpServerName, override: Schema.Boolean }),
   ]),
   name: McpServerName,
   providers: Schema.optionalKey(McpProviderSelection),

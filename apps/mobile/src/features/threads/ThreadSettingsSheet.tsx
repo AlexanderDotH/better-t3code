@@ -360,6 +360,7 @@ type ThreadSettingsSessionProps = {
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
 export type ExistingThreadSettingsRouteParams = {
+  readonly runtimeOnly?: boolean;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly draftKey: string;
@@ -1825,11 +1826,28 @@ function ThreadSettingsPickerNavigator(props: ThreadSettingsPickerPresentation) 
 }
 
 export function ThreadSettingsPickerScreen(
-  props: ThreadSettingsSessionProps & { readonly onClose: () => void },
+  props: ThreadSettingsSessionProps & {
+    readonly onClose: () => void;
+    readonly runtimeOnly?: boolean;
+  },
 ) {
+  const gt = useGT();
   return (
     <ThreadSettingsSessionProvider {...props}>
-      <ThreadSettingsPickerNavigator onClose={props.onClose} />
+      {props.runtimeOnly ? (
+        <>
+          <AppBar
+            title={gt({ context: "agent permission mode setting" })`Runtime`}
+            onClose={props.onClose}
+            hideBottomBorder
+          />
+          <ScreenContent>
+            <ThreadSettingsChoiceContent submenu={{ kind: "runtime" }} onSelected={props.onClose} />
+          </ScreenContent>
+        </>
+      ) : (
+        <ThreadSettingsPickerNavigator onClose={props.onClose} />
+      )}
     </ThreadSettingsSessionProvider>
   );
 }
@@ -1933,6 +1951,7 @@ export function ExistingThreadSettingsRouteScreen({
     <ThreadSettingsPickerScreen
       // A pick staged for a queued edit that has since ended must not land on the thread's draft.
       key={draftKey}
+      runtimeOnly={route.params.runtimeOnly}
       environmentId={selectedThread.environmentId}
       projectId={selectedThread.projectId}
       cwd={selectedThreadCwd}
@@ -1975,7 +1994,9 @@ export function ExistingThreadSettingsRouteScreen({
 }
 
 /** RNS owns nested sheet dismissal; Reasoning and Runtime remain ordinary pushes. */
-export function NewTaskThreadSettingsRouteScreen() {
+export function NewTaskThreadSettingsRouteScreen({
+  route,
+}: StaticScreenProps<{ readonly runtimeOnly?: boolean } | undefined>) {
   const flow = useNewTaskFlow();
   const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>();
   const optionDescriptors = resolveProviderOptionDescriptors({
@@ -1985,6 +2006,7 @@ export function NewTaskThreadSettingsRouteScreen() {
 
   return (
     <ThreadSettingsPickerScreen
+      runtimeOnly={route.params?.runtimeOnly}
       environmentId={flow.selectedEnvironmentId}
       projectId={flow.selectedProject?.id ?? null}
       cwd={flow.workspaceCwd}

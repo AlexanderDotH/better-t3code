@@ -35,6 +35,8 @@ Filter by **Inference speed** to compare Normal, Fast, and Ultrafast usage. Choo
 
 **Usage → Limits** pools subscription quotas per provider across connected environments and hubs (deduplicating the same account signed in on multiple machines).
 
+When a provider reports whole percentages, T3 Code can estimate usage to one decimal place. It learns how many tokens each percentage point takes at each inference speed and needs at least five measured changes. The next change from the provider realigns the estimate. Activity on other devices and changes of model can affect accuracy. Budget checks use the provider’s readings.
+
 - **In chat**: Run `/usage-limits` in the composer to view the current model's snapshot without running the agent, or enable **Settings → Appearance → Thread details → Usage limits** (web/desktop). Drag the grip at an item's left edge to move it on the thread details card.
 - **Resets**: Click an account segment/row to inspect plan details and redeem banked Codex or Claude resets, or open **⋯ → Manage resets** on the usage limits panel in a chat. Claude resets need **Usage access** for Claude. **Not usable yet** marks a banked reset that Claude does not accept right now.
 - **Provider notes**:
@@ -53,6 +55,8 @@ Turn on **Show usage pace** in **Settings → Better T3 → Usage → Usage limi
 Enable **Hard daily budget** in the same section to enforce that allowance for the selected environment. The server blocks new requests if the allowance runs out or if it cannot verify enough usage history. Active work may exceed the allowance before the next usage update. Turning off the setting removes the block. The setting does not affect other apps using the account.
 
 Use `/usage-limits` again to hide the widget. Its visibility stays selected across chats and restarts. The widget follows the current thread's environment and provider and does not start the agent or request new usage data.
+
+Turn on **Usage limits in thread details** in the same section to show the widget on the thread details card instead of above the composer (web/desktop). It returns above the composer while the card is closed or does not fit beside the chat. A card too short for the widget shows the limits as compact rows.
 
 ## Connect a CLIProxyAPI hub
 

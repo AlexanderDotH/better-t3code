@@ -1,4 +1,4 @@
-import { fileBasename } from "@t3tools/shared/path";
+import { reviewFileParts } from "@t3tools/client-runtime/mobile-review-files";
 import { msg, part, plural } from "gt-i18n";
 import { createContext, useContext, useEffect, useState } from "react";
 import {
@@ -25,6 +25,7 @@ export interface ChangedInspectorFile {
 }
 
 type Rows = {
+  folder: { readonly title: string; readonly id: string; readonly folded: boolean };
   file: {
     readonly file: ChangedInspectorFile;
     readonly viewed: boolean;
@@ -32,13 +33,14 @@ type Rows = {
   };
 };
 
+const ToggleFolderContext = createContext<(id: string) => void>(() => {});
 const SelectFileContext = createContext<(fileId: string) => void>(() => {});
 
 function ChangedFileRow(props: Rows["file"]) {
   const theme = useTheme();
   const selectFile = useContext(SelectFileContext);
   const { file } = props;
-  const dir = file.path.includes("/") ? file.path.slice(0, file.path.lastIndexOf("/")) : "";
+  const { name, folder: dir } = reviewFileParts(file.path);
   return (
     <View layout={{ paddingHorizontal: 8, paddingVertical: 1 }}>
       <Pressable
@@ -46,7 +48,7 @@ function ChangedFileRow(props: Rows["file"]) {
         layout={{
           flexDirection: "row",
           alignItems: "center",
-          gap: 10,
+          gap: 8,
           minHeight: 48,
           paddingLeft: 12,
           paddingRight: 12,
@@ -55,7 +57,7 @@ function ChangedFileRow(props: Rows["file"]) {
         }}
         style={{
           background: props.selected ? theme.splitSelection : theme.screenClear,
-          cornerRadius: 10,
+          cornerRadius: 12,
           cornerCurve: "continuous",
         }}
       >
@@ -68,7 +70,7 @@ function ChangedFileRow(props: Rows["file"]) {
             numberOfLines={1}
             iosRenderer="core-text"
           >
-            {fileBasename(file.path)}
+            {name}
           </Text>
           {dir !== "" ? (
             <Text fontSize={12} color={theme.secondary} numberOfLines={1} iosRenderer="core-text">
@@ -84,7 +86,40 @@ function ChangedFileRow(props: Rows["file"]) {
   );
 }
 
+function FolderRow(props: Rows["folder"]) {
+  const toggle = useContext(ToggleFolderContext);
+  const theme = useTheme();
+  return (
+    <Pressable
+      onPress={() => toggle(props.id)}
+      layout={{
+        flexDirection: "row",
+        alignItems: "center",
+        minHeight: 48,
+        gap: 8,
+        paddingHorizontal: 16,
+      }}
+    >
+      <Icon
+        name={props.folded ? "chevron.right" : "chevron.down"}
+        size={14}
+        color={theme.secondary}
+      />
+      <Text
+        layout={{ flex: 1 }}
+        fontSize={14}
+        fontWeight="semibold"
+        color={theme.foreground}
+        numberOfLines={1}
+      >
+        {props.title}
+      </Text>
+    </Pressable>
+  );
+}
+
 const renderers: ListRenderers<Rows> = {
+  folder: ({ item }) => <FolderRow {...item.data} />,
   file: ({ item }) => <ChangedFileRow {...item.data} />,
 };
 
@@ -93,7 +128,10 @@ const renderers: ListRenderers<Rows> = {
  * PullRequestDiffScreen. Tapping a row expands and scrolls directly to that file in the diff.
  */
 export function ChangedFilesInspectorPane(props: {
-  readonly files: ReadonlyArray<ChangedInspectorFile>;
+  readonly groups: readonly (Rows["folder"] & {
+    readonly files: readonly ChangedInspectorFile[];
+  })[];
+  readonly onToggleFolder: (id: string) => void;
   readonly viewedIds: ReadonlySet<string>;
   readonly selectedFileId?: string | null;
   readonly onSelectFile: (fileId: string) => void;
@@ -104,45 +142,55 @@ export function ChangedFilesInspectorPane(props: {
   const [rows] = useState(() => createListDataSource<Rows>());
 
   useEffect(() => {
-    const items: Array<ListItem<Rows>> = props.files.map((file) => ({
-      type: "file",
-      key: file.id,
-      data: {
-        file,
-        viewed: props.viewedIds.has(file.id),
-        selected: props.selectedFileId === file.id,
-      },
-    }));
+    const items: Array<ListItem<Rows>> = [];
+    for (const { id, title, folded, files } of props.groups) {
+      if (props.groups.length > 1)
+        items.push({ type: "folder", key: id, data: { id, title, folded } });
+      if (folded) continue;
+      for (const file of files)
+        items.push({
+          type: "file",
+          key: file.id,
+          data: {
+            file,
+            viewed: props.viewedIds.has(file.id),
+            selected: props.selectedFileId === file.id,
+          },
+        });
+    }
     rows.replaceData(items);
-  }, [props.files, props.viewedIds, props.selectedFileId, rows]);
+  }, [props.groups, props.viewedIds, props.selectedFileId, rows]);
 
+  const count = props.groups.reduce((sum, group) => sum + group.files.length, 0);
   const subtitle = m(
     msg`${plural(
-      { count: props.files.length },
+      { count },
       {
-        one: part`${{ count: props.files.length }} file`,
-        other: part`${{ count: props.files.length }} files`,
+        one: part`${{ count }} file`,
+        other: part`${{ count }} files`,
       },
     )}`,
   );
 
   return (
-    <SelectFileContext.Provider value={props.onSelectFile}>
-      <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-        <NavigationBar title={{ text: m(msg("Changed files")), subtitle }} />
-        <List
-          dataSource={rows}
-          renderers={renderers}
-          estimatedItemSize={50}
-          contentPadding={{
-            left: insets.left,
-            right: insets.right,
-            top: 6,
-            bottom: insets.bottom + 16,
-          }}
-          layout={{ flex: 1 }}
-        />
-      </View>
-    </SelectFileContext.Provider>
+    <ToggleFolderContext.Provider value={props.onToggleFolder}>
+      <SelectFileContext.Provider value={props.onSelectFile}>
+        <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
+          <NavigationBar title={{ text: m(msg("Changed files")), subtitle }} />
+          <List
+            dataSource={rows}
+            renderers={renderers}
+            estimatedItemSize={50}
+            contentPadding={{
+              left: insets.left,
+              right: insets.right,
+              top: 6,
+              bottom: insets.bottom + 16,
+            }}
+            layout={{ flex: 1 }}
+          />
+        </View>
+      </SelectFileContext.Provider>
+    </ToggleFolderContext.Provider>
   );
 }

@@ -19,11 +19,35 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as Schema from "effect/Schema";
+import { skillAssignments } from "../skills/skillLinkTargets.ts";
 import { legacyMcpServerConfig } from "./legacyMcpServer.ts";
 import type { ResolveActiveMcpServersInput } from "./McpConfigService.ts";
 import { resolveActiveMcpServers } from "./McpServerResolution.ts";
 
 const validServerName = Schema.is(McpServerName);
+
+function providerOverrides(
+  settings: ServerSettings,
+  effective: ServerSettings["mcpServers"],
+  instance: ProviderInstanceId | undefined,
+) {
+  const hidden = new Set<string>();
+  if (instance) {
+    for (const [name, server] of Object.entries(settings.mcpServers)) {
+      if (
+        (server.enabled || effective[name]?.enabled) &&
+        server.overrideOf &&
+        !Object.hasOwn(settings.mcpServerProviders, server.overrideOf) &&
+        Object.hasOwn(settings.mcpServerProviders, name) &&
+        settings.mcpServerProviders[name]?.includes(instance)
+      ) {
+        // Two clients can move copies onto the same account before either sees the other change.
+        hidden.add(hidden.has(server.overrideOf) ? name : server.overrideOf);
+      }
+    }
+  }
+  return hidden;
+}
 
 function assignedToProvider(
   settings: ServerSettings,
@@ -55,10 +79,13 @@ export function resolveAgentTools(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
+  const hidden = providerOverrides(settings, effective.mcpServers, context?.providerInstanceId);
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(
       ([name, server]) =>
-        server.enabled && assignedToProvider(settings, name, context?.providerInstanceId),
+        server.enabled &&
+        !hidden.has(name) &&
+        assignedToProvider(settings, name, context?.providerInstanceId),
     )
     .map(([name, server]) => ({ name, transport: server.transport }));
   const legacyServers: McpServerDefinition[] = [];
@@ -68,7 +95,11 @@ export function resolveAgentTools(
       (left, right) => Number(right.scope === "project") - Number(left.scope === "project"),
     );
     for (const server of legacy) {
-      if (claimed.has(server.name) || threadOverrides?.mcpServers?.[server.name] === false)
+      if (
+        claimed.has(server.name) ||
+        (server.scope === "global" && hidden.has(server.name)) ||
+        threadOverrides?.mcpServers?.[server.name] === false
+      )
         continue;
       // A display name such as "GitHub" is no upstream server name; it keeps the id-keyed legacy path.
       const config = validServerName(server.name) ? legacyMcpServerConfig(server) : undefined;
@@ -77,9 +108,10 @@ export function resolveAgentTools(
       claimed.add(server.name);
     }
   }
+  const assignments = skillAssignments(settings.skills, context?.providerInstanceId);
   return agentTools(
     servers.toSorted((left, right) => left.name.localeCompare(right.name)),
-    effective.disabledSkills,
+    [...effective.disabledSkills, ...assignments.disabled],
     legacyServers.toSorted((left, right) => left.name.localeCompare(right.name)),
   );
 }
@@ -127,8 +159,12 @@ export function listAgentTools(input: {
     input.projectId === null
       ? undefined
       : input.settings.projectSettingsOverrides[input.projectId]?.mcpServers;
+  const hidden = providerOverrides(input.settings, effective.mcpServers, input.providerInstanceId);
   const mcpServers = Object.entries(project.mcpServers)
-    .filter(([name]) => assignedToProvider(input.settings, name, input.providerInstanceId))
+    .filter(
+      ([name]) =>
+        !hidden.has(name) && assignedToProvider(input.settings, name, input.providerInstanceId),
+    )
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {
@@ -145,9 +181,10 @@ export function listAgentTools(input: {
     { name: string; description?: string; providers: ProviderInstanceId[] }
   >();
   for (const provider of input.providers) {
+    const { disabled } = skillAssignments(input.settings.skills, provider.instanceId);
     const workspace = provider.workspaceSnapshots?.find((snapshot) => snapshot.cwd === input.cwd);
     for (const skill of workspace?.skills ?? provider.skills) {
-      if (!skill.enabled) continue;
+      if (!skill.enabled || disabled.has(skill.name)) continue;
       const key = skill.name.toLowerCase();
       const entry = skills.get(key) ?? {
         name: skill.name,

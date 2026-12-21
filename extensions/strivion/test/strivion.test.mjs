@@ -174,6 +174,11 @@ echo '{"ok":true}'
       ["g3", {}, "gate pass G3 DEMO-1"],
       [
         "start",
+        { profile: "standard", current: true },
+        "story start DEMO-1 --profile standard --no-branch",
+      ],
+      [
+        "start",
         { profile: "small", base: "main" },
         "story start DEMO-1 --profile small --base main",
       ],
@@ -206,6 +211,15 @@ echo '{"ok":true}'
         ),
       );
     }
+    for (const change of [{ base: "main" }, { local: true }]) {
+      const bad = await handle({
+        ...req,
+        event: "prepare",
+        action: "start",
+        args: { profile: "small", current: true, ...change },
+      });
+      NodeAssert.match(bad.result.error, /branch option/);
+    }
     const prep = await handle({ ...req, event: "prepare", action: "done" });
     await NodeFSP.appendFile(
       NodePath.join(req.cwd, ".dev-governance/gates/DEMO-1.yaml"),
@@ -236,7 +250,11 @@ NodeTest.test(
     const manifest = JSON.parse(
       await NodeFSP.readFile(new URL("../package.json", import.meta.url), "utf8"),
     );
-    for (const id of ["gate-approve", "gate-edit"]) {
+    const request = manifest.betterT3.actions.find((item) => item.id === "gate-request");
+    NodeAssert.equal(request.kind, "write");
+    NodeAssert.equal(request.agent, true);
+    NodeAssert.ok(!manifest.betterT3.actions.find((item) => item.id === "approval-name").agent);
+    for (const id of ["gate-approve", "gate-edit", "g2-generate"]) {
       const action = manifest.betterT3.actions.find((item) => item.id === id);
       NodeAssert.equal(action.kind, "write");
       NodeAssert.ok(!action.agent);
@@ -306,6 +324,270 @@ echo '{"ok":true}'
         "--json gate reopen G2 DEMO-1 --reason Correction",
       ],
     );
+  },
+);
+
+NodeTest.test(
+  "a gate request uses the chat name and needs fresh approval for the active gate and evidence",
+  async (t) => {
+    const req = await fixture(t);
+    const local = (action, args) => handle({ ...req, event: "action", action, args });
+    const name = await local("approval-name", { by: "Ada Demo" });
+    req.storage.chat = name.storage.chat;
+    const pin = await local("link", { key: "DEMO-1" });
+    NodeAssert.equal(pin.storage.chat.approvalName, "Ada Demo");
+    req.storage.chat = pin.storage.chat;
+    const context = JSON.parse((await handle({ ...req, event: "context" })).context);
+    NodeAssert.equal(context.requestApproval.action, "gate-request");
+    NodeAssert.deepEqual(context.requestApproval.args, { gate: "G2" });
+    NodeAssert.ok(!JSON.stringify(context).includes("Ada Demo"));
+    const path = NodePath.join(req.cwd, ".dev-project-ops/plans/DEMO-1.md");
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, "Plan version 1");
+    const input = { ...req, action: "gate-request", args: { gate: "G2" } };
+    const prepare = (args) =>
+      handle({ ...input, event: "prepare", args: { ...input.args, ...args } });
+    for (const args of [
+      { gate: "G3" },
+      { gate: "G1" },
+      { by: "Another reviewer" },
+      { reviewId: "other" },
+    ]) {
+      NodeAssert.ok((await prepare(args)).result.error);
+    }
+    const approval = await prepare({});
+    NodeAssert.match(approval.confirmation, /complete G2 for DEMO-1 on your behalf/);
+    NodeAssert.match(
+      approval.confirmation,
+      /--by "Ada Demo" --evidence .dev-project-ops[/\\]plans[/\\]DEMO-1.md/,
+    );
+    const apply = (fingerprint) => handle({ ...input, event: "action", fingerprint });
+    NodeAssert.match((await apply()).result.error, /changed/);
+    req.storage.chat.approvalName = "Bea Demo";
+    NodeAssert.match((await apply(approval.fingerprint)).result.error, /changed/);
+    req.storage.chat.approvalName = "Ada Demo";
+    await NodeFSP.writeFile(path, "Plan version 2");
+    NodeAssert.match((await apply(approval.fingerprint)).result.error, /changed/);
+    const clear = await local("approval-name", { by: "" });
+    NodeAssert.equal(clear.storage.chat.approvalName, "");
+    NodeAssert.equal(clear.storage.chat.key, "DEMO-1");
+  },
+);
+
+NodeTest.test(
+  "G2 finds a related checkout’s actual plan and confirms only that checkout with unchanged evidence",
+  { skip: NodeProcess.platform === "win32" && "Uses a POSIX fixture for the Strivion CLI." },
+  async (t) => {
+    const req = await fixture(t);
+    const local = await NodeFSP.realpath(req.cwd);
+    const target = NodePath.join(local, "home", "related");
+    await NodeFSP.mkdir(target);
+    const chat = NodePath.join(local, "chat");
+    await NodeFSP.mkdir(chat);
+    req.cwd = chat;
+    req.branch = "feature/DEMO-1-cart";
+    for (const cwd of [chat, target]) {
+      const git = (...args) =>
+        NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+      git("init", "-q", "-b", req.branch);
+      git(
+        "-c",
+        "user.name=Demo",
+        "-c",
+        "user.email=demo@example.invalid",
+        "commit",
+        "-qm",
+        "base",
+        "--allow-empty",
+      );
+      if (cwd === chat) req.commit = git("rev-parse", "HEAD");
+      await NodeFSP.mkdir(NodePath.join(cwd, ".dev-governance/gates"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(cwd, ".dev-governance/binding.md"), binding);
+      await NodeFSP.writeFile(
+        NodePath.join(cwd, ".dev-governance/gates/DEMO-1.yaml"),
+        cwd === chat ? ledger : ledger.replace("standard", "high"),
+      );
+    }
+    const relative = ".dev-project-ops/plans/DEMO-1-cart.md";
+    const path = NodePath.join(target, relative);
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, "Plan");
+    await NodeFSP.writeFile(
+      NodePath.join(target, ".dev-project-ops/plans/DEMO-11.md"),
+      "Other ticket",
+    );
+    const find = async () =>
+      (await handle({ ...req, event: "action", action: "find-plans" })).result.plans;
+    NodeAssert.deepEqual(await find(), []);
+    const mapping = NodePath.join(local, "home", ".t3/context/projects.json");
+    await NodeFSP.mkdir(NodePath.dirname(mapping), { recursive: true });
+    await NodeFSP.writeFile(
+      mapping,
+      JSON.stringify({
+        projects: [
+          { path: chat, jira: "DEMO", related: ["~/related"] },
+          { path: "~/related", jira: "DEMO" },
+        ],
+      }),
+    );
+    NodeAssert.deepEqual(await find(), [{ path, cwd: target, project: "Demo", profile: "high" }]);
+    const input = {
+      ...req,
+      action: "gate-approve",
+      args: { by: "Ada Demo", gate: "G2", evidence: path },
+    };
+    const prepared = await handle({ ...input, event: "prepare" });
+    NodeAssert.ok(prepared.confirmation.includes(path));
+    NodeAssert.match(prepared.confirmation, /Demo \(high\)/);
+    const apply = () => handle({ ...input, event: "action", fingerprint: prepared.fingerprint });
+    await NodeFSP.writeFile(path, "New plan");
+    NodeAssert.match((await apply()).result.error, /changed/);
+    await NodeFSP.writeFile(path, "Plan");
+    await NodeFSP.writeFile(
+      NodePath.join(local, "strivion"),
+      `#!/bin/sh
+echo "$*" > calls
+echo '{"ok":true}'
+`,
+      { mode: 0o755 },
+    );
+    const result = await apply();
+    NodeAssert.equal(result.result.approvedPlan, path);
+    NodeAssert.equal(
+      await NodeFSP.readFile(NodePath.join(target, "calls"), "utf8"),
+      "--json gate pass G2 DEMO-1 --by Ada Demo --evidence " + relative + "\n",
+    );
+    await NodeAssert.rejects(NodeFSP.stat(NodePath.join(chat, "calls")), { code: "ENOENT" });
+    await NodeFSP.appendFile(
+      NodePath.join(target, ".dev-governance/gates/DEMO-1.yaml"),
+      `    G2:
+        passed_at: 2026-03-01T11:30:00Z
+        evidence: ${relative}
+`,
+    );
+    NodeAssert.equal((await find())[0].passed, true);
+    NodeAssert.match((await apply()).result.error, /already passed/);
+    const localPlan = NodePath.join(chat, ".dev-project-ops/plans/DEMO-1.md");
+    await NodeFSP.mkdir(NodePath.dirname(localPlan), { recursive: true });
+    await NodeFSP.writeFile(localPlan, "Local plan");
+    NodeAssert.deepEqual(
+      (await find()).map((item) => item.path),
+      [localPlan],
+    );
+    NodeAssert.match((await apply()).result.error, /unavailable/);
+    const current = await handle({
+      ...input,
+      event: "prepare",
+      args: { ...input.args, evidence: localPlan },
+    });
+    NodeAssert.match(current.confirmation, /--evidence .dev-project-ops\/plans\/DEMO-1.md/);
+  },
+);
+
+NodeTest.test(
+  "G2 generates once after confirmation and only passes the new plan for the same checkout",
+  { skip: NodeProcess.platform === "win32" && "Uses a POSIX fixture for the Strivion CLI." },
+  async (t) => {
+    const req = await fixture(t);
+    const { cwd } = req;
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", req.branch);
+    git(
+      "-c",
+      "user.name=Demo",
+      "-c",
+      "user.email=demo@example.invalid",
+      "commit",
+      "-qm",
+      "base",
+      "--allow-empty",
+    );
+    req.commit = git("rev-parse", "HEAD");
+    const dir = NodePath.join(cwd, ".dev-project-ops/stories/DEMO-1");
+    await NodeFSP.mkdir(dir, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(dir, "story.md"),
+      "---\nkey: DEMO-1\nsummary: Cart\n---\nKeep orders.\n## Acceptance criteria\nRestore the cart\n## Comments\nPrivate message",
+    );
+    const evidence = ".dev-project-ops/plans/cart/DEMO-1.md";
+    const file = NodePath.join(cwd, evidence);
+    const calls = NodePath.join(cwd, "calls");
+    await NodeFSP.writeFile(
+      NodePath.join(cwd, "strivion"),
+      `#!/bin/sh
+test -s "${evidence}" && test -z "$T3_MODEL_TOKEN" || exit 1
+echo "$*" >> calls
+echo '{"ok":true}'
+`,
+      { mode: 0o755 },
+    );
+    NodeProcess.env.T3_MODEL_URL = "http://127.0.0.1/internal/model/complete";
+    NodeProcess.env.T3_MODEL_TOKEN = "test-only";
+    const plan = {
+      language: "de",
+      goal: "Warenkorb erhalten",
+      steps: ["Bestellungen speichern"],
+      tests: ["Warenkorb neu laden"],
+      risks: ["Datenverlust"],
+    };
+    let answer = {};
+    let beforeReply = () => {};
+    const model = t.mock.method(globalThis, "fetch", async (_url, init) => {
+      const { projectId, prompt } = JSON.parse(init.body);
+      NodeAssert.equal(projectId, req.projectId);
+      NodeAssert.deepEqual(JSON.parse(prompt), {
+        key: "DEMO-1",
+        title: "Cart",
+        description: "Keep orders.",
+        criteria: "Restore the cart",
+        profile: "standard",
+        checks: ["lint", "test"],
+      });
+      await beforeReply();
+      return Response.json({ text: JSON.stringify(answer) });
+    });
+    const input = {
+      ...req,
+      event: "prepare",
+      action: "g2-generate",
+      args: { by: "Ada Demo", gate: "G2", evidence },
+    };
+    const prepared = await handle(input);
+    NodeAssert.match(prepared.confirmation, /gate pass G2 DEMO-1 --by "Ada Demo"/);
+    NodeAssert.deepEqual(await handle(input), prepared);
+    const apply = (fingerprint) => handle({ ...input, event: "action", fingerprint });
+    NodeAssert.match((await apply("stale")).result.error, /changed/);
+    NodeAssert.equal(model.mock.callCount(), 0);
+    NodeAssert.match((await apply(prepared.fingerprint)).result.error, /incomplete plan/);
+    await NodeAssert.rejects(NodeFSP.stat(file), { code: "ENOENT" });
+    answer = plan;
+    beforeReply = () => git("switch", "-qc", "other");
+    NodeAssert.match((await apply(prepared.fingerprint)).result.error, /checkout changed/);
+    git("switch", "-q", req.branch);
+    beforeReply = async () => {
+      await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+      await NodeFSP.writeFile(file, "My plan");
+    };
+    NodeAssert.match((await apply(prepared.fingerprint)).result.error, /already exists/);
+    NodeAssert.equal(await NodeFSP.readFile(file, "utf8"), "My plan");
+    NodeAssert.match((await handle(input)).result.error, /already exists/);
+    await NodeAssert.rejects(NodeFSP.stat(calls), { code: "ENOENT" });
+    await NodeFSP.unlink(file);
+    beforeReply = () => {};
+    const result = await apply(prepared.fingerprint);
+    NodeAssert.equal(result.result.ok, true, result.result.error);
+    NodeAssert.equal(result.storage.chat.approvalName, "Ada Demo");
+    const saved = await NodeFSP.readFile(file, "utf8");
+    NodeAssert.match(saved, /# DEMO-1 · Cart/);
+    NodeAssert.match(saved, /## Umsetzung\n\n1. Bestellungen speichern/);
+    NodeAssert.match(saved, /Warenkorb neu laden/);
+    NodeAssert.equal(
+      await NodeFSP.readFile(calls, "utf8"),
+      "--json gate pass G2 DEMO-1 --by Ada Demo --evidence " + evidence + "\n",
+    );
+    NodeAssert.match((await apply(prepared.fingerprint)).result.error, /already exists/);
+    NodeAssert.equal(model.mock.callCount(), 4);
   },
 );
 
@@ -509,6 +791,14 @@ NodeTest.test(
     });
     NodeAssert.match(human.result.agentPrompt, /G2 · Architect/);
     NodeAssert.match(human.result.agentPrompt, /Plan/);
+    const plan = await run("ask-agent", {
+      key: "DEMO-1",
+      branch: req.branch,
+      commit: req.commit,
+      gate: "G2",
+      plan: true,
+    });
+    NodeAssert.match(plan.result.agentPrompt, /gate-request/);
     const evidence = ".dev-project-ops/plans/DEMO-1.md";
     const path = NodePath.join(req.cwd, evidence);
     await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
@@ -527,6 +817,15 @@ NodeTest.test(
       reason: "Correct name",
     });
     NodeAssert.equal(corrected.steps?.[2].state, "active", corrected.result.error);
+    NodeAssert.equal(corrected.storage.chat.approvalName, "Ada Demo");
+    req.storage.chat = corrected.storage.chat;
+    const g3 = await handle({
+      ...req,
+      event: "prepare",
+      action: "gate-request",
+      args: { gate: "G3" },
+    });
+    NodeAssert.match(g3.confirmation, /gate pass G3 DEMO-1 --by "Ada Demo"/);
     NodeAssert.equal((await run("details")).result.gates[1].by, "Ada Demo");
     const updated = await NodeFSP.readFile(
       NodePath.join(req.cwd, ".dev-governance/gates/DEMO-1.yaml"),

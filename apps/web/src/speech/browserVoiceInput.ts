@@ -157,6 +157,12 @@ export function createBrowserVoiceInputPlatform(input: {
   });
 }
 
+export function voiceRecordingFile(wav: ArrayBuffer) {
+  // Drafts drop a second file with the same name, type and size.
+  const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
+  return new File([wav], `${m(msg("Voice recording"))} ${time}.wav`, { type: "audio/wav" });
+}
+
 /** Where a recording for the chat's own provider goes. */
 export type ProviderVoiceInput = {
   readonly route: "audio-message" | "transcription";

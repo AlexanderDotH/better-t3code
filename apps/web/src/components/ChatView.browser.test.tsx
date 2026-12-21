@@ -5,6 +5,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -19,6 +20,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
+import { useSplitStore } from "~/splitChat";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
@@ -38,6 +40,7 @@ import {
   assistantItem,
   dispatchedCommands,
   emitThreadEvent,
+  hasThreadSubscription,
   installFakeEnvironment,
   rejectPendingCommand,
   threadWithHistory,
@@ -259,7 +262,10 @@ it("finishes a dictation and its queued send after the chat was left", async () 
       transport = input;
       return { stop: () => processing, cancel: () => {} };
     });
-    await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+    const start = page.getByRole("button", { name: "Start voice input" });
+    await expect.element(start).toBeEnabled();
+    start.element().focus();
+    await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
     expect(transport).toBeDefined();
     await act(() => transport!.onAudioLevel?.(0.75));
@@ -1195,4 +1201,108 @@ it("keeps the usage limits open across a send and a chat switch, for the open ch
 
   await userEvent.click(page.getByRole("button", { name: "Dismiss usage limits" }));
   await vi.waitFor(() => expect(panel()).toBeUndefined());
+});
+
+it("keeps each split chat's text, upload and stream with its thread across focus changes", async () => {
+  const left = threadWithHistory("invoices", 1);
+  const right = { ...threadWithHistory("receipts", 1), projectId: ProjectId.make("accounting") };
+  using _environment = installFakeEnvironment([left, right], {
+    acceptCommands: true,
+    extraProjects: [{ id: right.projectId, title: "Accounting" }],
+  });
+  using _uploads = acceptAttachmentUploads();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  await page.viewport(1920, 960);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${left.id}`] }),
+  );
+  await router.load();
+  const group = useSplitStore
+    .getState()
+    .create(
+      scopeThreadRef(ENVIRONMENT_ID, left.id),
+      scopeThreadRef(ENVIRONMENT_ID, right.id),
+      "right",
+    );
+  using _group = { [Symbol.dispose]: () => useSplitStore.getState().remove(group.id) };
+  // AppRoot brings its own router.
+  await using app = await render(<AppRoot router={router} />, { router: false });
+  await expect.element(page.getByText("Answer 0 for invoices.")).toBeVisible();
+  expect(hasThreadSubscription(right.id)).toBe(false);
+  const pair = app.getByTestId("split-chat-group");
+  await expect.element(pair.getByText("Accounting")).toBeVisible();
+  await userEvent.click(pair.getByRole("button").filter({ hasText: right.title }));
+  await expect.element(page.getByText("Answer 0 for receipts.")).toBeVisible();
+  const editors = app.getByTestId("composer-editor");
+  await expect.element(editors).toHaveLength(2);
+  const invoice = editors.nth(0);
+  const receipt = editors.nth(1);
+  const mounted = [invoice.element(), receipt.element()];
+
+  const attach = async (side: 0 | 1, name: string) => {
+    const editor = editors.nth(side);
+    await userEvent.click(editor);
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], name, { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name })).toBeVisible();
+  };
+  await attach(0, "invoice.png");
+  await insertText("Check the invoice");
+  await attach(1, "receipt.png");
+  await insertText("Check the receipt");
+  await expect.element(invoice).toHaveTextContent("Check the invoice");
+  await expect.element(receipt).toHaveTextContent("Check the receipt");
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(invoice);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands()
+        .filter((command) => command.type === "message.dispatch")
+        .sort((a, b) => a.threadId.localeCompare(b.threadId)),
+    ).toEqual([
+      expect.objectContaining({
+        threadId: left.id,
+        text: "Check the invoice",
+        attachments: [expect.objectContaining({ name: "invoice.png" })],
+      }),
+      expect.objectContaining({
+        threadId: right.id,
+        text: "Check the receipt",
+        attachments: [expect.objectContaining({ name: "receipt.png" })],
+      }),
+    ]),
+  );
+  await userEvent.click(invoice);
+  await insertText("Next draft");
+  await act(() =>
+    emitThreadEvent(right.id, {
+      type: "turn-item.updated",
+      payload: assistantItem(
+        right.id,
+        right.runs[0]!.id,
+        "receipt-update",
+        2,
+        "Checking receipts.",
+      ),
+    }),
+  );
+  await expect.element(page.getByText("Checking receipts.")).toBeVisible();
+  expect(invoice.element()).toBe(mounted[0]);
+  expect(receipt.element()).toBe(mounted[1]);
+  await expect.element(invoice).toHaveFocus();
+  await expect.element(invoice).toHaveTextContent("Next draft");
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${left.id}`);
+  await userEvent.click(app.getByRole("button", { name: `Close ${right.title}`, exact: true }));
+  await expect.element(editors).toHaveLength(1);
+  await expect.element(editors).toHaveTextContent("Next draft");
+  await vi.waitFor(() => expect(hasThreadSubscription(right.id)).toBe(false));
 });

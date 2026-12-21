@@ -1,3 +1,4 @@
+import type { FileDocumentAnnotation } from "../preview/PreviewView";
 import { useAtomValue } from "@effect/atom-react";
 import {
   type KeybindingCommand,
@@ -80,6 +81,10 @@ const HTML_RENDER_SHORTCUT_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
 
 export const isPdfPreviewFile = (path: string): boolean => /\.pdf$/i.test(path);
 
+const AnnotatableDocument = lazy(() =>
+  import("../preview/PreviewView").then((module) => ({ default: module.AnnotatableDocument })),
+);
+
 const PdfViewer = lazy(() => import("./PdfViewer"));
 
 // The document stays mounted while each revision gets a fresh PDF.js document.
@@ -154,10 +159,11 @@ function PdfDocumentRevision(props: {
 }
 
 /**
- * HTML runs in a sandboxed frame with an opaque origin, so a page cannot reach
- * the app's session or storage. PDFs use a native viewer or the lazy PDF.js fallback.
+ * The file panel can own an isolated browser guest. Other HTML previews and the
+ * fallback use sandboxed frames with opaque origins to keep app storage private.
  */
 export function BrowserDocumentFrame(props: {
+  readonly annotation?: FileDocumentAnnotation | undefined;
   readonly src: string;
   readonly title: string;
   readonly pdf: boolean;
@@ -172,7 +178,7 @@ export function BrowserDocumentFrame(props: {
   readonly pdfActions?: ReactNode;
 }) {
   const key = props.documentKey ?? props.src;
-  return props.pdf ? (
+  const fallback = props.pdf ? (
     <PdfDocument
       key={props.documentId ?? key}
       documentKey={key}
@@ -197,6 +203,21 @@ export function BrowserDocumentFrame(props: {
       src={props.src}
       title={props.title}
     />
+  );
+  if (props.pdf || !props.annotation) return fallback;
+  return (
+    <Suspense fallback={<FileSurfaceLoading />}>
+      <AnnotatableDocument
+        key={JSON.stringify([
+          props.annotation.threadRef.environmentId,
+          props.annotation.threadRef.threadId,
+          props.annotation.source,
+        ])}
+        {...props.annotation}
+        src={props.src}
+        fallback={fallback}
+      />
+    </Suspense>
   );
 }
 

@@ -892,7 +892,7 @@ final class ComposeTab: UIView, UITabBarDelegate {
   private var tabItems: [UITabBarItem] = []
   private var observation: NSKeyValueObservation?
   /// Tab icons that load asynchronously (bundled images) arrive after the items are built.
-  private var imageObservations: [NSKeyValueObservation] = []
+  private var itemObservations: [NSKeyValueObservation] = []
 
   static func setPostureListener(_ listener: (any Callback<(String), Void>)?) {
     postureListener = listener
@@ -1057,7 +1057,7 @@ final class ComposeTab: UIView, UITabBarDelegate {
   private func layoutCompose(alongside frame: CGRect) {
     guard !composeButton.isHidden, frame.height > 0 else { return }
     let row = convert(frame, from: tabBar)
-    let size = row.height + 8
+    let size = max(44, row.height + 8)
     composeButton.frame = CGRect(x: row.maxX + 16, y: row.midY - size / 2, width: size, height: size)
   }
 
@@ -1376,13 +1376,18 @@ final class ComposeTab: UIView, UITabBarDelegate {
 
   private func rebuildItems() {
     let children = controller?.viewControllers ?? []
-    imageObservations = children.map { child in
-      child.tabBarItem.observe(\.image) { [weak self] _, _ in
-        DispatchQueue.main.async { self?.rebuildItems() }
-      }
+    itemObservations = children.flatMap { child in
+      [
+        child.tabBarItem.observe(\.image) { [weak self] _, _ in
+          DispatchQueue.main.async { self?.rebuildItems() }
+        },
+        child.tabBarItem.observe(\.title) { [weak self] _, _ in
+          DispatchQueue.main.async { self?.rebuildItems() }
+        },
+      ]
     }
     tabItems = children.enumerated().map { index, child in
-      let item = UITabBarItem(title: nil, image: Self.tabIcon(child.tabBarItem.image), tag: index)
+      let item = UITabBarItem(title: child.tabBarItem.title, image: Self.tabIcon(child.tabBarItem.image), tag: index)
       item.accessibilityLabel = child.tabBarItem.title
       item.accessibilityIdentifier = "workspace-tab-\(index)"
       if let selectedImage = child.tabBarItem.selectedImage {

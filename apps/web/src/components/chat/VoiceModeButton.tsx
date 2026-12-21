@@ -34,7 +34,7 @@ export function VoiceModeButton(props: {
       render={
         <Button
           {...control}
-          size="icon-sm"
+          size="icon"
           variant="ghost-muted"
           data-pressed={props.active ? "" : undefined}
         />
@@ -50,7 +50,7 @@ export function VoiceModeButton(props: {
       ) : props.active ? (
         <span aria-hidden className="voice-mode-dot size-3.5 rounded-full" />
       ) : (
-        <AudioLinesIcon />
+        <AudioLinesIcon className="size-4.5" />
       )}
     </SharedTooltipTrigger>
   );

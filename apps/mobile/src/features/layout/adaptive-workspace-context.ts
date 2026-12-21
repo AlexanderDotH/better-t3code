@@ -34,8 +34,6 @@ export interface AdaptiveWorkspaceActions {
     tab: WorkspaceTab | "settings",
     options?: { readonly columns?: boolean },
   ) => void;
-  readonly setAuxiliaryPaneWidth: (width: number) => void;
-  readonly setNativeInspectorWidth: (width: number) => void;
 }
 
 /** Changes only with the window (size, fold, hinge), never with a pane toggle or the keyboard. */
@@ -85,9 +83,7 @@ export const AdaptiveWorkspaceContext = createContext<AdaptiveWorkspaceLayoutVal
   revealPrimarySidebar: () => undefined,
   setPrimarySidebarVisible: () => undefined,
   openWorkspaceTab: () => undefined,
-  setAuxiliaryPaneWidth: () => undefined,
   nativeInspectorWidth: 0,
-  setNativeInspectorWidth: () => undefined,
 });
 export const WorkspacePaneStateContext = createContext<WorkspacePaneStateValue>({
   panes: compactPanes,

@@ -111,6 +111,18 @@ The server automatically links open PRs matching an unsettled thread's branch. O
 
 ## Open a thread beside the one you are in
 
+On web and desktop, drag a thread from the sidebar to the left or right edge of an open chat. To use the keyboard, choose **Open on left** or **Open on right** in the command palette and select a thread. Dropping a thread in the message box adds it as context instead.
+
+Both chats keep their own drafts, attachments and tools. Click either chat to direct keyboard shortcuts to it. Drag the divider to resize the chats or double-click it to restore equal widths. In a narrow window, switch between the two tabs.
+
+**Tab groups** at the top of the sidebar saves each pair in the current browser profile or desktop app. A pair can span projects and connected machines. Select either row in the group to reopen both chats. The original sidebar entries still open individual chats.
+
+- Drag a tab by its grip onto **Remove from tab group** to keep that chat open on its own.
+- Close a tab to keep the other chat open, or choose **Dissolve group** to keep the active chat.
+- Removing a group leaves both threads, drafts and running tasks intact.
+
+### Subagents, side chats and linked machines
+
 On web and desktop, subagents, side chats, and [threads on linked machines](./remote-access.md#read-a-linked-machines-threads) open as a tab in the right panel by default so your main thread stays visible.
 
 ![The right panel, highlighted, open beside a thread. Its + button opens a new tab: Browser, Terminal, Files, Diff, Pull request, Linked items, Device, or Side chat](./images/right-panel.webp)

@@ -11,10 +11,12 @@ import type {
   ProviderInstanceId,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
+import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
+import { voiceRecordingFile } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 
 /** Where voice mode may send audio: the destination chosen in Voice settings, resolved for one chat. */
@@ -30,6 +32,12 @@ export type VoiceModeRoute =
       readonly connection: PreparedConnection;
       readonly instanceId: ProviderInstanceId;
     }
+  | {
+      readonly kind: "audio-message";
+      readonly grantId: string;
+      readonly instanceId: ProviderInstanceId;
+      readonly model: string;
+    }
   | { readonly kind: "device"; readonly grantId: string }
   | {
       readonly kind: "environment";
@@ -40,6 +48,10 @@ export type VoiceModeRoute =
     }
   | { readonly kind: "unavailable"; readonly reason: string };
 
+export type VoiceSentence =
+  | string
+  | { readonly file: File; readonly instanceId: ProviderInstanceId; readonly model: string };
+
 export type VoiceModeTranscriber =
   | {
       readonly kind: "streaming";
@@ -47,7 +59,7 @@ export type VoiceModeTranscriber =
     }
   | {
       readonly kind: "sentences";
-      readonly transcribe: (pcm: Float32Array, signal: AbortSignal) => Promise<string>;
+      readonly transcribe: (pcm: Float32Array, signal: AbortSignal) => Promise<VoiceSentence>;
     };
 
 /** One string per route, so a changed destination or grant ends a running session. */
@@ -57,6 +69,8 @@ export function voiceModeRouteKey(route: VoiceModeRoute): string {
       return "unavailable";
     case "environment":
       return `${route.kind}:${route.grantId}:${route.cloudProvider ?? ""}:${route.cloudModel ?? ""}`;
+    case "audio-message":
+      return JSON.stringify([route.kind, route.grantId, route.instanceId, route.model]);
     case "provider":
       return `${route.kind}:${route.grantId}:${route.instanceId}`;
     default:
@@ -78,6 +92,15 @@ export function createVoiceModeTranscriber(
   switch (route.kind) {
     case "assembly-ai":
       return { kind: "streaming", createToken: route.createToken };
+    case "audio-message":
+      return {
+        kind: "sentences",
+        transcribe: async (pcm) => ({
+          file: voiceRecordingFile(encodeSpeechWav(pcm)),
+          instanceId: route.instanceId,
+          model: route.model,
+        }),
+      };
     case "provider":
       return {
         kind: "sentences",

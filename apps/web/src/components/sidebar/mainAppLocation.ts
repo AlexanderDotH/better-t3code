@@ -24,7 +24,9 @@ export function isSidebarUtilityPage(pathname: string) {
 const SHELL_LESS_PATHS = new Set(["/pair", "/connect", "/connect-agent", GUEST_PAGE_PATH]);
 
 let mainAppHref: string | null = null;
+let mainAppSplitGroupId: string | undefined;
 let appModalReturnHref: string | null = null;
+let appModalReturnSplitGroupId: string | undefined;
 let appModalReturnHistoryIndex: number | null = null;
 let appModalReturnThreadTarget: ThreadRouteTarget | null = null;
 let initialHistoryIndex = 0;
@@ -65,13 +67,17 @@ export function startMainAppLocationTracking(router: AnyRouter): () => void {
     appModalEntryKeys = [];
     const href = withoutAssistantCitationHash(router.state.location.href);
     appModalReturnHref = href;
+    appModalReturnSplitGroupId = router.state.location.state.splitGroupId;
     // Only an entry that is exactly the return location can be stepped back to.
     appModalReturnHistoryIndex =
       href === router.state.location.href ? router.state.location.state.__TSR_index : null;
     appModalReturnThreadTarget = resolveThreadRouteTarget(
       router.state.matches.at(-1)?.params ?? {},
     );
-    if (!isSidebarUtilityPage(pathname)) mainAppHref = href;
+    if (!isSidebarUtilityPage(pathname)) {
+      mainAppHref = href;
+      mainAppSplitGroupId = appModalReturnSplitGroupId;
+    }
   };
   record();
   // Forward onto a dismissed modal returns to the page it closed to instead of reopening it.
@@ -93,9 +99,17 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnThreadTarget;
 }
 
+export function getAppModalReturnSplitGroupId() {
+  return appModalReturnSplitGroupId;
+}
+
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  return () =>
+    navigate({
+      href: mainAppHref ?? "/",
+      ...(mainAppSplitGroupId ? { state: { splitGroupId: mainAppSplitGroupId } } : {}),
+    });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */
@@ -104,12 +118,14 @@ export function useCloseAppModal() {
   const router = useRouter();
   return () => {
     const href = appModalReturnHref ?? mainAppHref ?? "/";
+    const splitGroupId = appModalReturnHref ? appModalReturnSplitGroupId : mainAppSplitGroupId;
+    const destination = { href, ...(splitGroupId ? { state: { splitGroupId } } : {}) };
     const returnIndex = appModalReturnHistoryIndex ?? Number.NaN;
     const steps = router.state.location.state.__TSR_index - returnIndex;
     // Written as a negated comparison so a missing (NaN) history index also falls back to
     // client navigation.
     if (!(returnIndex >= initialHistoryIndex && steps > 0))
-      return navigate({ href, replace: true });
+      return navigate({ ...destination, replace: true });
     // Stepping back past this document's first entry reloads the page, so return to that entry
     // itself: the modal stays a forward stop rather than becoming a duplicate back stop.
     if (returnIndex === initialHistoryIndex) {
@@ -120,7 +136,7 @@ export function useCloseAppModal() {
     // modal's entries from forward history, and reusing the old entry avoids a duplicate stop.
     const unsubscribe = router.history.subscribe(() => {
       unsubscribe();
-      void navigate({ href });
+      void navigate(destination);
     });
     router.history.go(-(steps + 1));
   };

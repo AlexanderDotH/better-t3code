@@ -39,6 +39,7 @@ import { chooseOption } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { ChangedFilesInspectorPane } from "./ChangedFilesInspectorPane.tsx";
+import { useReviewFileLayout } from "./useReviewFileLayout.ts";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter.ts";
 import {
   EMPTY_REVIEW_COMMENT_SELECTION,
@@ -103,10 +104,6 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
   const branch = useGitPreview(environmentId, gitCwd, "branch-range");
   const previewFor = (kind: ReviewGitSectionKind) =>
     kind === "working-tree" ? workingTree : branch;
-  const gitSections = [workingTree, branch].flatMap(
-    ({ result }) =>
-      AsyncResult.getOrElse(result ?? AsyncResult.initial(), () => null)?.sources ?? [],
-  );
   const gitState = (kind: ReviewGitSectionKind) => {
     if (access.isPending) return "loading" as const;
     const { result } = previewFor(kind);
@@ -123,17 +120,28 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     [thread],
   );
   const [storedSectionId, setStoredSectionId] = useState<string | null>(null);
-  const baseSections = buildReviewSectionItems({
-    checkpoints,
-    gitSections,
-    turnDiffById: {},
-    gitSectionStates: {
-      "working-tree": gitState("working-tree"),
-      "branch-range": gitState("branch-range"),
-    },
-    rootName: projectName,
-    resolve: m,
-  });
+  const workingState = gitState("working-tree");
+  const branchState = gitState("branch-range");
+  const workingResult = workingTree.result;
+  const branchResult = branch.result;
+  const baseSections = useMemo(
+    () =>
+      buildReviewSectionItems({
+        checkpoints,
+        gitSections: [workingResult, branchResult].flatMap(
+          (result) =>
+            AsyncResult.getOrElse(result ?? AsyncResult.initial(), () => null)?.sources ?? [],
+        ),
+        turnDiffById: {},
+        gitSectionStates: {
+          "working-tree": workingState,
+          "branch-range": branchState,
+        },
+        rootName: projectName,
+        resolve: m,
+      }),
+    [checkpoints, workingResult, branchResult, workingState, branchState, projectName, m],
+  );
   const selectedId = resolveReviewSelectedSectionId(baseSections, storedSectionId);
   const checkpoint =
     checkpoints.find((item) => getReviewSectionIdForCheckpoint(item) === selectedId) ?? null;
@@ -165,6 +173,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
       ? { ...baseSection, diff: turnText }
       : baseSection;
   const sectionKey = `${cwd ?? ""}:${section?.id ?? "none"}`;
+  const repositories = baseSection?.repositoryGroups;
   const diffText = section?.diff;
   const files = section?.files;
   const truncated = section?.truncated;
@@ -316,27 +325,41 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
     });
     handle.current?.scrollToFile(fileId);
   };
+  const layout = useReviewFileLayout({
+    data,
+    scope: sectionKey,
+    repositories,
+    viewed,
+    supportsViewed: true,
+    selectedFileId,
+    onJump: scrollToChangedFile,
+  });
+  const visibleFiles = layout.data.files;
   const jumpToFile = () => {
-    if (canUseInspector && split !== null && data.files.length > 0) {
+    if (canUseInspector && split !== null && layout.groups.length > 0) {
       if (split.isInspectorVisible) split.hideInspector();
       else split.showInspector();
       return;
     }
+    if (!visibleFiles.length) {
+      layout.onFilter("unfold-folders");
+      return;
+    }
     void chooseOption(
       m(msg("Jump to file")),
-      data.files.map((file) => ({
+      visibleFiles.map((file) => ({
         title: `${file.path}  +${file.additions} −${file.deletions}`,
         selected: viewed.has(file.id),
       })),
     ).then((index) => {
-      const file = data.files[index];
+      const file = visibleFiles[index];
       if (file === undefined) return;
       scrollToChangedFile(file.id);
     });
   };
-  const filesRevision = `${sectionKey}:${data.files.length}:${viewed.size}:${selectedFileId ?? ""}`;
+  const filesRevision = `${sectionKey}:${layout.ids.join("\0")}:${viewed.size}:${selectedFileId ?? ""}`;
   const inspectorConfig: SplitInspectorConfig | null =
-    !canUseInspector || data.files.length === 0
+    !canUseInspector || layout.groups.length === 0
       ? null
       : {
           active: "changes",
@@ -348,7 +371,8 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
               title: m(msg("Changed files")),
               render: () => (
                 <ChangedFilesInspectorPane
-                  files={data.files}
+                  groups={layout.groups}
+                  onToggleFolder={layout.toggleFolder}
                   viewedIds={viewed}
                   selectedFileId={selectedFileId}
                   onSelectFile={scrollToChangedFile}
@@ -410,6 +434,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
         }}
         filters={{
           items: [
+            ...layout.filters,
             ...baseSections.map((option) => ({
               id: option.id,
               title: option.title,
@@ -425,6 +450,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
             },
           ],
           onSelect: (id) => {
+            if (layout.onFilter(id)) return;
             if (id === "word-wrap") return setWordWrap((wrap) => !wrap);
             if (baseSections.some((option) => option.id === id)) {
               clearSelection();
@@ -433,13 +459,22 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           },
         }}
       />
-      {empty ? (
+      {layout.hiddenAll ? (
+        <ListMessage
+          icon="checkmark.circle"
+          title={m(msg("All files viewed"))}
+          detail={m(msg("Turn off the filter to see viewed files."))}
+        />
+      ) : empty ? (
         <ListMessage {...empty} />
       ) : (
         <ReviewDiffView
-          data={data}
+          data={layout.data}
+          onViewportWidth={layout.onViewportWidth}
+          onFileSwipe={layout.onFileSwipe}
+          onVisibleFileChange={(id) => setSelectedFileId(layout.onVisibleFile(id))}
           contentResetKey={sectionKey}
-          collapsedFileIds={[...collapsed]}
+          collapsedFileIds={layout.collapsedIds([...collapsed])}
           viewedFileIds={[...viewed]}
           selectedRowIds={selectedRowIds}
           collapsedCommentIds={[...collapsedComments]}
@@ -450,7 +485,9 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           onToggleComment={(commentId) =>
             setCollapsedComments((current) => toggled(current, commentId))
           }
-          onToggleFile={(fileId) => setCollapsed((current) => toggled(current, fileId))}
+          onToggleFile={(fileId) => {
+            if (!layout.toggleFolder(fileId)) setCollapsed((current) => toggled(current, fileId));
+          }}
           onToggleViewedFile={(fileId) => {
             const marking = !viewed.has(fileId);
             setViewed((current) => toggled(current, fileId));
@@ -500,7 +537,7 @@ export function ThreadReviewScreen(props?: { readonly inspector?: ThreadReviewIn
           ) : null}
           <Pressable
             onPress={clearSelection}
-            layout={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}
+            layout={{ width: 48, height: 48, alignItems: "center", justifyContent: "center" }}
           >
             <Icon name="xmark" size={15} color={theme.secondary} />
           </Pressable>

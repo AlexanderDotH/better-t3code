@@ -49,6 +49,7 @@ export function useCompactComposerEditor(
   value: string,
   animate: boolean,
   stacked = false,
+  keyboardVisible = false,
 ) {
   const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
   const [compactWidth, setCompactWidth] = useState(0);
@@ -56,8 +57,11 @@ export function useCompactComposerEditor(
   const rowWidth = useSharedValue(0);
   const editorX = useSharedValue(0);
   const editorWidth = useSharedValue(0);
+  const lines = keyboardVisible ? 3 : 4;
   const inset = stacked
-    ? 14
+    ? keyboardVisible
+      ? 8
+      : 14
     : Platform.OS === "android"
       ? COLLAPSED_EDITOR_DEFAULT_INSET
       : collapsedEditorInset(text);
@@ -67,7 +71,7 @@ export function useCompactComposerEditor(
   );
   const height = Math.max(
     minimum,
-    Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
+    Math.min(text.lineHeight * lines + 2 * inset, contentHeight + 2 * inset),
   );
   // A line that fits the expanded editor may still overflow its compact slot.
   // Compare its measured width too so widening cannot trigger a collapse loop.
@@ -142,7 +146,7 @@ export function useCompactComposerEditor(
     },
     editorProps: {
       singleLineCentered: !isExpanded,
-      scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * 4,
+      scrollEnabled: Platform.OS === "android" || contentHeight >= text.lineHeight * lines,
       contentInsetVertical: inset,
       onContentSizeChange: (size: { width: number; height: number }) => {
         setContentSize(size);

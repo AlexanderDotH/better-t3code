@@ -45,9 +45,12 @@ describe("rightPanelStore", () => {
     const store = useRightPanelStore.getState();
     const unhost = hostRightPanel(refB, refA);
     store.openFile(refB, "src/app.ts");
-    expect(selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA)?.id).toBe(
-      "file:src/app.ts",
-    );
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA),
+    ).toMatchObject({
+      id: "file:src/app.ts",
+      originThreadId: refB.threadId,
+    });
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refB).surfaces,
     ).toEqual([]);

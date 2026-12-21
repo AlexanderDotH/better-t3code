@@ -1,3 +1,6 @@
+import { SettingReset } from "./components/SettingReset";
+import type { ReactNode } from "react";
+import type { ServerSettings } from "@t3tools/contracts";
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import {
@@ -61,6 +64,13 @@ export function SettingsLabsRouteScreen() {
                 void savePreferences({ boringSidebarEnabled: value });
               }}
             />
+            {boringSidebarEnabled ? (
+              <SettingReset
+                label={gt`Boring sidebar (group by project)`}
+                disabled={preferences.waiting}
+                onReset={() => void savePreferences({ boringSidebarEnabled: false })}
+              />
+            ) : null}
           </SettingsSection>
           <Text className="px-2 text-sm text-foreground-muted">
             {gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
@@ -100,6 +110,7 @@ const AUTO_SETTLE_DEFAULT_DAYS = DEFAULT_SERVER_SETTINGS.sidebarAutoSettleAfterD
  * with the page's other project overrides, and their project override reset.
  */
 export function AutoSettleSettingsRows(props: {
+  readonly reset: (key: keyof ServerSettings, label: string) => ReactNode;
   readonly write: (patch: ServerSettingsPatch) => void;
   readonly pending: boolean;
 }) {
@@ -168,6 +179,8 @@ export function AutoSettleSettingsRows(props: {
             disabled={disabledFor("autoResumeLimitedThreads")}
             onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
           />
+          {props.reset("autoResumeLimitedThreads", gt`Resume after usage limits`)}
+
           <SettingsSwitchRow
             icon="clock"
             label={gt`Snooze until limits reset`}
@@ -176,6 +189,7 @@ export function AutoSettleSettingsRows(props: {
             disabled={disabledFor("snoozeLimitedThreads")}
             onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
           />
+          {props.reset("snoozeLimitedThreads", gt`Snooze until limits reset`)}
         </SettingsSection>
       ) : null}
       <SettingsSection title={gt`Auto-settle`}>
@@ -186,6 +200,8 @@ export function AutoSettleSettingsRows(props: {
           disabled={disabledFor("sidebarAutoSettleOnMerge")}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
+        {props.reset("sidebarAutoSettleOnMerge", gt`Auto-settle merged threads`)}
+
         <SettingsSwitchRow
           icon="clock"
           label={gt`Auto-settle inactive threads`}
@@ -195,6 +211,8 @@ export function AutoSettleSettingsRows(props: {
             writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
           }
         />
+        {props.reset("sidebarAutoSettleAfterDays", gt`Auto-settle inactive threads`)}
+
         {afterDays !== null ? (
           <View className="flex-row items-center gap-4 px-4 py-4 android:min-h-14 android:py-3">
             <View className="w-[22px] android:w-6" />
@@ -218,6 +236,7 @@ export function AutoSettleSettingsRows(props: {
             onValueChange={(value) => writeToAll({ sidebarAutoSettleKeepPullRequests: value })}
           />
         ) : null}
+        {props.reset("sidebarAutoSettleKeepPullRequests", gt`Keep threads with a pull request`)}
       </SettingsSection>
       {!props.pending && mismatches.length > 0 ? (
         <SettingsSection title={gt`Across environments`}>
@@ -259,6 +278,13 @@ export function WorkingSectionSettings() {
             void savePreferences({ workingShelfEnabled: value });
           }}
         />
+        {AsyncResult.isSuccess(preferences) && !workingShelfEnabled ? (
+          <SettingReset
+            label={gt`Working section`}
+            disabled={preferences.waiting}
+            onReset={() => void savePreferences({ workingShelfEnabled: true })}
+          />
+        ) : null}
       </SettingsSection>
       <Text className="px-2 text-sm text-foreground-muted">
         <T>
@@ -289,6 +315,13 @@ export function NewThreadSettingsSection() {
           void savePreferences({ useLastProjectForNewThreads: value });
         }}
       />
+      {AsyncResult.isSuccess(preferences) && !useLastProject ? (
+        <SettingReset
+          label={gt`Use last project`}
+          disabled={preferences.waiting}
+          onReset={() => void savePreferences({ useLastProjectForNewThreads: true })}
+        />
+      ) : null}
     </SettingsSection>
   );
 }
@@ -366,6 +399,23 @@ function AgentFeedbackSection() {
                 }
               />
             ))}
+            {mode !== DEFAULT_SERVER_SETTINGS.agentFeedback.mode ? (
+              <SettingReset
+                label={gt`Beta: Agent feedback`}
+                scope={{ id: environment.environmentId, environment: environment.label }}
+                disabled={managed || !writable.has(environment.environmentId)}
+                onReset={() =>
+                  void updateSettings({
+                    environmentId: environment.environmentId,
+                    input: {
+                      patch: {
+                        agentFeedback: { mode: DEFAULT_SERVER_SETTINGS.agentFeedback.mode },
+                      },
+                    },
+                  })
+                }
+              />
+            ) : null}
           </SettingsSection>
         );
       })}
@@ -414,26 +464,40 @@ function MachineBetaSection({
           const policy = environment.serverConfig?.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
           return (
-            <SettingsSwitchRow
-              key={environment.environmentId}
-              icon={icon}
-              label={environment.label}
-              {...(managed
-                ? {
-                    subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
+            <View key={environment.environmentId}>
+              <SettingsSwitchRow
+                icon={icon}
+                label={environment.label}
+                {...(managed
+                  ? {
+                      subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
+                    }
+                  : {})}
+                value={environment.serverConfig?.settings[setting] === true}
+                disabled={managed || !writable.has(environment.environmentId)}
+                onValueChange={(value) =>
+                  void updateSettings({
+                    environmentId: environment.environmentId,
+                    input: {
+                      patch: { [setting]: value },
+                    },
+                  })
+                }
+              />
+              {environment.serverConfig?.settings[setting] !== DEFAULT_SERVER_SETTINGS[setting] ? (
+                <SettingReset
+                  label={title}
+                  scope={{ id: environment.environmentId, environment: environment.label }}
+                  disabled={managed || !writable.has(environment.environmentId)}
+                  onReset={() =>
+                    void updateSettings({
+                      environmentId: environment.environmentId,
+                      input: { patch: { [setting]: DEFAULT_SERVER_SETTINGS[setting] } },
+                    })
                   }
-                : {})}
-              value={environment.serverConfig?.settings[setting] === true}
-              disabled={managed || !writable.has(environment.environmentId)}
-              onValueChange={(value) =>
-                void updateSettings({
-                  environmentId: environment.environmentId,
-                  input: {
-                    patch: { [setting]: value },
-                  },
-                })
-              }
-            />
+                />
+              ) : null}
+            </View>
           );
         })}
       </SettingsSection>

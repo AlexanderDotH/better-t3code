@@ -16,6 +16,8 @@ export interface NativeReviewDiffFile {
 }
 
 export interface NativeReviewDiffRow {
+  readonly isFolder?: boolean;
+  readonly splitCell?: "header" | "pairLeft" | "pairRight" | "left" | "right" | "both";
   readonly kind: "file" | "hunk" | "line" | "notice" | "comment";
   readonly id: string;
   readonly fileId?: string;

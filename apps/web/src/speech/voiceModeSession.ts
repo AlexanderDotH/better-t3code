@@ -16,7 +16,7 @@ import {
   isVoiceModeStopWord,
   stepPauseDetector,
 } from "./voiceModeSentences";
-import type { VoiceModeTranscriber } from "./voiceModeTranscribers";
+import type { VoiceModeTranscriber, VoiceSentence } from "./voiceModeTranscribers";
 
 export type VoiceModePhase =
   | "off"
@@ -58,9 +58,9 @@ export interface VoiceModeTarget {
   readonly isRunning: () => boolean;
   readonly interrupt: () => void;
   /** Resolves true once the message reached the server. */
-  readonly send: (text: string, messageId: MessageId) => Promise<boolean>;
+  readonly send: (sentence: VoiceSentence, messageId: MessageId) => Promise<boolean>;
   /** Keeps a sentence that could not be sent. */
-  readonly restoreDraft: (text: string) => void;
+  readonly restoreDraft: (sentence: VoiceSentence) => void;
 }
 
 const EMPTY_IDS: ReadonlySet<MessageId> = new Set();
@@ -221,7 +221,7 @@ function concat(chunks: ReadonlyArray<Float32Array>, length: number) {
 }
 
 /** Sentences reach the chat in the order they were spoken, even when transcribed in parallel. */
-function deliver(owner: VoiceModeTarget, session: number, text: Promise<string>) {
+function deliver(owner: VoiceModeTarget, session: number, result: Promise<VoiceSentence>) {
   const counted = generation === session;
   if (counted) {
     pending += 1;
@@ -234,27 +234,34 @@ function deliver(owner: VoiceModeTarget, session: number, text: Promise<string>)
   };
   delivery = delivery
     .then(async () => {
-      const sentence = (await text).trim();
+      const payload = await result;
+      const sentence = typeof payload === "string" ? payload.trim() : payload;
       if (!sentence) return;
+      if (typeof sentence !== "string" && !owner.hasAudioConsent()) return;
       // The chat's latest composer, unless the mode ended meanwhile.
       const current = generation === session && target ? target : owner;
-      if (isVoiceModeStopWord(sentence) && current.isRunning()) {
+      if (typeof sentence !== "string" && owner.routeKey !== current.routeKey) {
+        owner.restoreDraft(sentence);
+        return;
+      }
+      if (typeof sentence === "string" && isVoiceModeStopWord(sentence) && current.isRunning()) {
         current.interrupt();
         return;
       }
       const messageId = newMessageId();
       // Hidden before it can render; a sentence finished after the mode ended simply shows.
       const hidden = generation === session && snapshot.phase !== "error";
+      const echo = typeof sentence === "string" ? sentence : m(msg("Voice recording"));
       if (hidden) {
         publish({ spokenMessageIds: new Set([...snapshot.spokenMessageIds, messageId]) });
-        showSent(sentence);
+        showSent(echo);
       }
       const sent = await current.send(sentence, messageId).catch(() => false);
       if (sent) {
         if (current.startsThread) await waitForThreadComposer(current, session);
         return;
       }
-      if (generation === session && snapshot.sent === sentence) showSent("");
+      if (generation === session && snapshot.sent === echo) showSent("");
       if (hidden && generation === session && snapshot.spokenMessageIds.has(messageId)) {
         const ids = new Set(snapshot.spokenMessageIds);
         ids.delete(messageId);

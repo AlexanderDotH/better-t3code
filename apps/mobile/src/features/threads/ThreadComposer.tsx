@@ -28,6 +28,7 @@ import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/
 import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
 import { useThreadMessageReplies } from "../../state/use-thread-message-replies";
 import { ComposerModeControl } from "./ComposerModeControl";
+import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
 import { DeepPlanSources } from "./DeepPlanSources";
 import { MessageReplyPreview } from "./MessageReplyPreview";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -83,7 +84,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { Keyboard, Platform, View } from "react-native";
+import { Keyboard, Platform, ScrollView, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -124,7 +126,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AndroidComposerActions } from "./AndroidComposerActions";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { openSettings as openSettingsPage } from "../settings/settings-navigation";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
 import {
   ComposerAttachmentStrip,
@@ -136,7 +137,6 @@ import {
   COMPOSER_BOTTOM_GUTTER,
   COMPOSER_TRANSITION_DURATION_MS,
   ComposerSurface,
-  INLINE_EDITOR_MIN_WIDTH,
   useComposerChrome,
   useCompactComposerEditor,
 } from "../../components/ComposerSurface";
@@ -349,14 +349,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const settingsRoutePresentedRef = useRef(false);
   const settingsSheetPresentation = useThreadSettingsSheetPresentation({
     editorRef: inputRef,
-    onPresent: () => {
+    onPresent: (page) => {
       if (settingsRoutePresentedRef.current) return;
       settingsRoutePresentedRef.current = true;
       // The draft composer edits the new-task flow, which owns its own settings route.
       navigation.dispatch(
         props.isDraft
-          ? StackActions.push("NewTaskThreadSettings")
+          ? StackActions.push("NewTaskThreadSettings", { runtimeOnly: page === "runtime" })
           : StackActions.push("ThreadSettingsSheet", {
+              runtimeOnly: page === "runtime",
               environmentId: props.environmentId,
               threadId: props.selectedThread.id,
               draftKey: composerDraftKey,
@@ -770,27 +771,41 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const android = Platform.OS === "android";
   const [toolsFor, setToolsFor] = useState<string | null>(null);
-  const showTools = android && toolsFor === composerDraftKey;
+  const showTools = toolsFor === composerDraftKey && !isVoiceInputPresented;
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const openVoiceSettings = () => {
     Keyboard.dismiss();
-    openSettingsPage(navigation, "SettingsVoice");
+    // Drill in, so Back returns to this chat instead of the Settings list.
+    navigation.dispatch(StackActions.push("SettingsVoice"));
   };
   const isExpanded = android || isFocused || settingsSheetPresentation.keepsComposerExpanded;
   const chrome = useComposerChrome();
   const usesLargeControls = android || chrome.usesLargeControls;
-  const { height: controlHeight } = useComposerButtonSizing(
+  const { height: controlHeight, width: buttonWidth } = useComposerButtonSizing(
     usesLargeControls ? "large" : "regular",
   );
-  const surfacePaddingVertical = android ? 5 : chrome.paddingVertical;
+  const surfacePaddingVertical = keyboardVisible ? 2 : android ? 4 : chrome.paddingVertical;
   const [compactRowWidth, setCompactRowWidth] = useState(0);
-  const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
   // Animate only while typing; a thread switch or restored draft lands in place.
   const compactEditor = useCompactComposerEditor(
     bodyText,
     draftMessage,
     Platform.OS === "ios" && isFocused,
     android,
+    keyboardVisible,
   );
+  // Reserve the model, runtime, drawer and primary action before placing optional controls.
+  const editorSpace = compactEditor.isExpanded ? 0 : Math.min(140, compactRowWidth * 0.3);
+  const optionalSpace =
+    compactRowWidth - editorSpace - 2 * buttonWidth - 2 * controlHeight - (android ? 8 : 0);
+  const showAttachmentButton = optionalSpace >= controlHeight;
+  const showMic = optionalSpace >= 2 * controlHeight;
+  const compactAttachmentLimit = compactRowWidth >= 500 ? 3 : 1;
+  const inlineAttachments =
+    !isExpanded &&
+    !compactEditor.isExpanded &&
+    optionalSpace >= 2 * controlHeight + (compactAttachmentLimit + 1) * 36;
+  const compactModel = !compactEditor.isExpanded || optionalSpace < 2 * controlHeight + 112;
   const liveTranscript = isVoiceInputPresented ? voiceInput.partialTranscript?.trim() : undefined;
   const {
     startRef: dictationStartRef,
@@ -1074,7 +1089,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
 
   const modelControl = (
     // Only the expanded label can truncate; shrinking the icon-only control clips the icon.
-    <View className={compactEditor.isExpanded ? "min-w-0 shrink" : "shrink-0"}>
+    <View className={compactModel ? "shrink-0" : "min-w-0 shrink"}>
       <ComposerModelControl
         size={usesLargeControls ? "large" : "regular"}
         modelOption={currentModelOption}
@@ -1088,7 +1103,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         )}
         prompt={draftMessage}
         surfaceColor={composerPanel}
-        iconOnly={!compactEditor.isExpanded}
+        iconOnly={compactModel}
         onPress={openSettings}
       />
     </View>
@@ -1133,9 +1148,40 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       onPickFiles={props.onPickDraftFiles}
     />
   );
+  const toggleTools = (
+    <ComposerActionButton
+      accessibilityLabel={translator.message(
+        showTools ? "mobile.composer.backToWriting" : "chat.composer.moreControls",
+      )}
+      expanded={showTools}
+      icon={showTools ? "xmark" : "slider.horizontal.3"}
+      onPress={() => setToolsFor(showTools ? null : composerDraftKey)}
+      size={usesLargeControls ? "large" : "regular"}
+      variant="quiet"
+    />
+  );
+  const runtime = RUNTIME_MODE_CHOICES.find(
+    (choice) => choice.mode === props.selectedThread.runtimeMode,
+  );
+  const runtimeTitle = gt({ context: "agent permission mode setting" })`Runtime`;
+  const modeControl = (
+    <ComposerInlineControl
+      size={usesLargeControls ? "large" : "regular"}
+      icon={props.selectedThread.runtimeMode === "full-access" ? "exclamationmark.shield" : "lock"}
+      iconOnly={compactModel || optionalSpace < 2 * controlHeight + 290}
+      showChevron={false}
+      tone={props.selectedThread.runtimeMode === "full-access" ? "warning" : undefined}
+      label={runtime ? messages(runtime.label) : runtimeTitle}
+      accessibilityLabel={
+        runtime ? [runtimeTitle, messages(runtime.label)].join(", ") : runtimeTitle
+      }
+      disabled={isSubmissionLocked || !props.canOperateThread}
+      onPress={() => settingsSheetPresentation.open("runtime")}
+      maxWidth={156}
+    />
+  );
   const tools = (
     <>
-      {android ? modelControl : null}
       {compactControl}
       {contextMeterEnabled && contextSnapshot && !props.isDraft ? (
         <ThreadContextMeter snapshot={contextSnapshot} showRing />
@@ -1163,47 +1209,48 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         <ComposerModeControl
           mode={composerMode}
           disabled={isSubmissionLocked}
-          iconOnly={!android}
+          iconOnly={false}
           size={usesLargeControls ? "large" : "regular"}
           onChange={setComposerMode}
           unavailable={unavailableModes}
         />
       ) : null}
-      {android ? null : modelControl}
     </>
   );
+  const restoreAction = voiceInput.canRestoreOriginal ? (
+    <ComposerActionButton
+      size={usesLargeControls ? "large" : "regular"}
+      accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
+      icon="arrow.uturn.backward"
+      variant="secondary"
+      disabled={isSubmissionLocked}
+      onPress={voiceInput.restoreOriginal}
+    />
+  ) : null;
+  const mic =
+    android && !voiceInput.isAvailable ? (
+      <ComposerActionButton
+        size="large"
+        accessibilityLabel={gt`Set up dictation`}
+        icon="mic"
+        variant="secondary"
+        disabled={isSubmissionLocked || voiceInput.busyElsewhere}
+        onPress={openVoiceSettings}
+      />
+    ) : (
+      <ComposerDictationStartAction
+        ref={dictationStartRef}
+        size={usesLargeControls ? "large" : "regular"}
+        state={voiceInput.state}
+        isAvailable={voiceInput.isAvailable}
+        disabled={isSubmissionLocked}
+        onStart={voiceInput.start}
+        onCancel={voiceInput.cancel}
+      />
+    );
   const primaryActions = (
     <>
-      {voiceInput.canRestoreOriginal ? (
-        <ComposerActionButton
-          size={usesLargeControls ? "large" : "regular"}
-          accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
-          icon="arrow.uturn.backward"
-          variant="secondary"
-          disabled={isSubmissionLocked}
-          onPress={voiceInput.restoreOriginal}
-        />
-      ) : null}
-      {android && !voiceInput.isAvailable ? (
-        <ComposerActionButton
-          size="large"
-          accessibilityLabel={gt`Set up dictation`}
-          icon="mic"
-          variant="secondary"
-          disabled={isSubmissionLocked || voiceInput.busyElsewhere}
-          onPress={openVoiceSettings}
-        />
-      ) : (
-        <ComposerDictationStartAction
-          ref={dictationStartRef}
-          size={usesLargeControls ? "large" : "regular"}
-          state={voiceInput.state}
-          isAvailable={voiceInput.isAvailable}
-          disabled={isSubmissionLocked}
-          onStart={voiceInput.start}
-          onCancel={voiceInput.cancel}
-        />
-      )}
+      {showMic ? mic : null}
       {showStopAction ? (
         <ComposerActionButton
           size={usesLargeControls ? "large" : "regular"}
@@ -1238,7 +1285,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       onLayout={(event) => props.onHeightChange?.(event.nativeEvent.layout.height)}
       className="px-[12px]"
       style={{
-        paddingTop: 6,
+        paddingTop: keyboardVisible ? 4 : 6,
         paddingBottom: (props.bottomInset ?? 0) + THREAD_COMPOSER_BOTTOM_GUTTER,
         backgroundColor:
           Platform.OS === "android" ? themeColorWithAlpha(composerPanel, 1) : undefined,
@@ -1385,16 +1432,28 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             }
           />
         ) : null}
-        {showTools || (!android && showDraftActions) ? (
-          <View className="flex-row flex-wrap items-center justify-end">
-            {showTools ? (
-              <Button
-                tone="text"
-                label={gt`Voice`}
-                disabled={isSubmissionLocked}
-                onPress={openVoiceSettings}
-              />
-            ) : null}
+        {/* Keep the mode shortcut registered even when the drawer is closed. */}
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          fadingEdgeLength={16}
+          className="grow-0 shrink-0"
+          style={showTools ? undefined : { display: "none" }}
+          accessibilityElementsHidden={!showTools}
+          importantForAccessibility={showTools ? "auto" : "no-hide-descendants"}
+        >
+          <View className="flex-row items-center gap-1">
+            {!showAttachmentButton ? attachmentButton : null}
+            {!showMic ? mic : null}
+            {restoreAction}
+            {tools}
+            <Button
+              tone="text"
+              label={gt`Voice`}
+              disabled={isSubmissionLocked}
+              onPress={openVoiceSettings}
+            />
             {showDraftActions && canImprovePrompt && draftMessage.trim() ? (
               <Button
                 tone="text"
@@ -1412,7 +1471,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               />
             ) : null}
           </View>
-        ) : null}
+        </ScrollView>
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (
@@ -1479,7 +1538,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               {liveTranscript}
             </Text>
           ) : null}
-          {isExpanded && !isVoiceInputPresented ? editingAttachments : null}
+          {!inlineAttachments && !isVoiceInputPresented ? editingAttachments : null}
           {!isVoiceInputPresented && attachmentBlockReason !== null ? (
             <View className="flex-row items-center gap-1.5 px-4 py-1.5">
               <SymbolView
@@ -1510,19 +1569,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             >
               {android ? null : (
                 <>
-                  {attachmentButton}
+                  {toggleTools}
+                  {showAttachmentButton ? attachmentButton : null}
                   <Animated.View
                     className="min-w-0 flex-1"
                     onLayout={compactEditor.onEditorLayout}
                     style={[
-                      {
-                        minWidth:
-                          compactEditor.isExpanded ||
-                          stripAttachments.length > 0 ||
-                          compactControl !== null
-                            ? 0
-                            : INLINE_EDITOR_MIN_WIDTH,
-                      },
                       compactEditor.containerStyle,
                       compactEditor.isExpanded ? { flex: 0, width: 0 } : undefined,
                     ]}
@@ -1537,7 +1589,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                       ? { display: "none" }
                       : {
                           height: compactEditor.editorHeight,
-                          marginHorizontal: 22,
+                          marginHorizontal: 16,
                         }
                     : compactEditor.editorStyle
                 }
@@ -1678,7 +1730,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   }}
                 />
               </Animated.View>
-              {!isExpanded && stripAttachments.length > 0 ? (
+              {inlineAttachments && stripAttachments.length > 0 ? (
                 <View className="h-[44px] shrink-0 flex-row items-center gap-1 pl-1">
                   {stripAttachments.slice(0, compactAttachmentLimit).map((attachment) => (
                     <ComposerAttachmentThumbnail
@@ -1703,11 +1755,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
               ) : null}
               {android ? (
                 <AndroidComposerActions
-                  expanded={showTools}
-                  toggle={() => setToolsFor(showTools ? null : composerDraftKey)}
-                  attachments={attachmentButton}
+                  leading={
+                    <>
+                      {toggleTools}
+                      {showAttachmentButton ? attachmentButton : null}
+                    </>
+                  }
                   primary={primaryActions}
-                  tools={tools}
+                  model={modelControl}
+                  runtime={modeControl}
                 />
               ) : (
                 <View
@@ -1721,7 +1777,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     className="min-w-0 shrink flex-row items-center"
                     entering={compactEditor.toolbarControlsEntering}
                   >
-                    {tools}
+                    {modelControl}
+                    {modeControl}
                   </Animated.View>
                   {primaryActions}
                 </View>

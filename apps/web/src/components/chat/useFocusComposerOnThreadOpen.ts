@@ -1,7 +1,8 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
+import { useSplitPane } from "./splitPane";
 
 /** Restores thread focus as soon as the composer mounts. */
 export function useFocusComposerOnThreadOpen(
@@ -11,11 +12,17 @@ export function useFocusComposerOnThreadOpen(
   terminalOpen: boolean,
   focusComposer: () => void,
 ) {
+  const split = useSplitPane() !== null;
+  const previousPane = useRef<HTMLElement | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus on thread entry and after the drawer opens or closes
   useEffect(() => {
+    // Activating a mounted pane can start a text selection or put the caret mid-draft.
+    const preserveFocus = split && previousPane.current === root;
+    previousPane.current = !enabled && split ? root : null;
     if (!threadRef || !enabled || !root) return;
     return restoreFocusOnThreadEnter(threadRef, {
       root,
+      preserveFocus,
       focusComposer: () => {
         // Keep focus on a sidebar rename input or the draft project picker trigger.
         const active = root.ownerDocument.activeElement;
@@ -26,6 +33,7 @@ export function useFocusComposerOnThreadOpen(
   }, [
     threadRef,
     root,
+    split,
     enabled,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Drawer visibility changes also restore focus after explicit open/close actions.
     terminalOpen,

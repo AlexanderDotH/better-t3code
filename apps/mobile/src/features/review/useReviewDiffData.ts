@@ -5,6 +5,7 @@ import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { parseReviewInlineComments } from "./reviewCommentSelection";
 import { getCachedNativeReviewDiffData } from "./nativeReviewDiffAdapter";
 import { getCachedReviewParsedDiff } from "./reviewState";
+import { visibleReviewDiff } from "./review-preferences";
 import {
   applyReviewDiffMetadata,
   buildReviewParsedDiff,
@@ -145,6 +146,7 @@ function formatHeaderDiffSummary(
 const EMPTY_REVIEW_FILES: ReadonlyArray<ReviewRenderableFile> = [];
 
 export function useReviewDiffData(input: {
+  readonly hiddenViewedIds: readonly string[] | undefined;
   readonly threadKey: string | null;
   readonly environmentId: EnvironmentId | undefined;
   readonly cwd: string | null;
@@ -313,9 +315,18 @@ export function useReviewDiffData(input: {
     () => filterPullRequestTestFiles(parsedDiff, hideTestFiles),
     [parsedDiff, hideTestFiles],
   );
+  const hiddenViewedIds = input.hiddenViewedIds;
+  const visible = useMemo(
+    () => visibleReviewDiff(shownDiff, hiddenViewedIds),
+    [shownDiff, hiddenViewedIds],
+  );
   const fileFilter = {
     ...hideTestFilesPreference,
-    parsed: shownDiff,
+    parsed: visible,
+    hiddenViewedCount:
+      shownDiff.kind === "files" && visible.kind === "files"
+        ? shownDiff.files.length - visible.files.length
+        : 0,
     hiddenCount:
       parsedDiff.kind === "files" && shownDiff.kind === "files"
         ? parsedDiff.fileCount - shownDiff.fileCount

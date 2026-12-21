@@ -13,6 +13,7 @@ import { useState } from "react";
 import { Keyboard, Pressable, View } from "react-native";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { Chip } from "../../components/ui/Chip";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListRow } from "../../components/ui/ListRow";
@@ -25,7 +26,15 @@ import { ExtensionView } from "./ExtensionView";
 
 const glyph = { done: "✓", pending: "○", active: "●", failed: "×", skipped: "–" };
 
-function Summary({ status, onPress }: { status: ExtensionStatus; onPress: () => void }) {
+function Summary({
+  status,
+  onPress,
+  compact,
+}: {
+  status: ExtensionStatus;
+  onPress: () => void;
+  compact: boolean;
+}) {
   const gt = useGT();
   const label = status.pending ? gt`Review action` : status.title || status.name;
   return (
@@ -36,12 +45,20 @@ function Summary({ status, onPress }: { status: ExtensionStatus; onPress: () => 
         ...(status.steps ?? []).map((step) => step.label + " " + glyph[step.state]),
       ].join(", ")}
       onPress={onPress}
-      className="min-h-10 max-w-28 items-center justify-center rounded-full px-2 active:opacity-70"
+      className="min-h-11 min-w-11 android:min-h-12 android:min-w-12 max-w-28 items-center justify-center rounded-full px-2 active:opacity-70"
     >
-      <Text numberOfLines={1} className="text-xs font-t3-semibold text-primary-text">
-        {label}
-      </Text>
-      {status.steps?.length ? (
+      {compact ? (
+        <SymbolView
+          name="exclamationmark.shield"
+          size={20}
+          tintColorClassName="accent-warning-foreground"
+        />
+      ) : (
+        <Text numberOfLines={1} className="text-xs font-t3-semibold text-primary-text">
+          {label}
+        </Text>
+      )}
+      {!compact && status.steps?.length ? (
         <View className="flex-row gap-1">
           {status.steps.slice(0, 6).map((step) => (
             <Text
@@ -77,7 +94,11 @@ function StepSummary({ steps = [] }: { steps: ExtensionStatus["steps"] }) {
 
 type Selection = { ref: ScopedThreadRef; name?: string };
 
-export function useThreadExtensions(threadRef: ScopedThreadRef | null, openTerminal?: () => void) {
+export function useThreadExtensions(
+  threadRef: ScopedThreadRef | null,
+  openTerminal?: () => void,
+  compact = false,
+) {
   const gt = useGT();
   const session = useExtensions(threadRef?.environmentId ?? null, threadRef?.threadId);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -103,10 +124,24 @@ export function useThreadExtensions(threadRef: ScopedThreadRef | null, openTermi
   if (selection && !matches) setSelection(null);
   return {
     items: enabled
-      ? [{ id: "thread-extensions", title: gt`Extensions`, icon: "cube", onPress: () => open() }]
+      ? [
+          ...(compact && status && !status.pending
+            ? [
+                {
+                  id: "thread-extension-status",
+                  title: status.title || status.name,
+                  icon: "cube",
+                  onPress: () => open(status.name),
+                },
+              ]
+            : []),
+          { id: "thread-extensions", title: gt`Extensions`, icon: "cube", onPress: () => open() },
+        ]
       : [],
     accessory:
-      enabled && status ? <Summary status={status} onPress={() => open(status.name)} /> : null,
+      enabled && status && (!compact || status.pending) ? (
+        <Summary compact={compact} status={status} onPress={() => open(status.name)} />
+      ) : null,
     sheet:
       enabled && matches ? (
         <ExtensionSheet
@@ -242,7 +277,7 @@ function ExtensionSheet({
                 );
               })}
             </ListSection>
-          ) : session.isPending ? (
+          ) : session.isPending && !session.data ? (
             <Text>{gt`Loading…`}</Text>
           ) : (
             <Text>{gt`No installed extensions`}</Text>

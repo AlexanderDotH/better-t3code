@@ -1,3 +1,4 @@
+import { planMobileSettingReset } from "@t3tools/client-runtime/mobile-setting-reset";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
@@ -59,6 +60,8 @@ describe("mobile usage-limit settings across environments", () => {
 function environment(environmentId: EnvironmentId, settings: ServerSettings): SettingsTarget {
   return {
     environmentId,
+    label: String(environmentId),
+    connection: { phase: "connected" },
     serverConfig: {
       settings,
       environment: { capabilities: { projectSettingsOverrides: true } },
@@ -153,5 +156,66 @@ describe("managed settings across environments", () => {
     );
     expect(managedSettingReason(targets, ["defaultAutoPull"])).toBeUndefined();
     expect(managedSettingReason(targets.slice(0, 1), ["storageCleanup"])).toBeUndefined();
+  });
+});
+
+describe("mobile setting resets", () => {
+  it("uses a single default and rejects a disconnected, managed or read-only selection", () => {
+    const key = "defaultAutoPull";
+    const settings = { ...DEFAULT_SERVER_SETTINGS, [key]: !DEFAULT_SERVER_SETTINGS[key] };
+    const targets = resolveMobileSettingsTargets(
+      [environment(firstId, settings), environment(secondId, DEFAULT_SERVER_SETTINGS)],
+      null,
+    );
+    expect(planMobileSettingReset(targets, key, true)).toMatchObject({
+      scope: { environment: "first, second" },
+      disabled: false,
+      action: { kind: "write", patch: { [key]: DEFAULT_SERVER_SETTINGS[key] } },
+    });
+    expect(planMobileSettingReset(targets.slice(1), key, true)).toBeNull();
+    expect(planMobileSettingReset(targets, key, false)?.disabled).toBe(true);
+    const first = targets[0]!;
+    expect(
+      planMobileSettingReset(
+        [{ ...first, environment: { ...first.environment, connection: { phase: "offline" } } }],
+        key,
+        true,
+      )?.disabled,
+    ).toBe(true);
+    const managed = {
+      ...first.environment,
+      serverConfig: {
+        ...first.environment.serverConfig,
+        managedPolicy: { organization: "Example", lockedSettings: [key] },
+      },
+    } as SettingsTarget;
+    expect(
+      planMobileSettingReset(resolveMobileSettingsTargets([managed], null), key, true)?.disabled,
+    ).toBe(true);
+  });
+
+  it("clears one project override instead of pinning the built-in default", () => {
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      projectSettingsOverrides: {
+        [firstProject]: {
+          defaultAutoPull: DEFAULT_SERVER_SETTINGS.defaultAutoPull,
+          branchNamePrefix: "feat/",
+        },
+      },
+    };
+    const targets = resolveMobileSettingsTargets(
+      [environment(firstId, settings)],
+      [{ environmentId: firstId, id: firstProject }],
+    );
+    const reset = planMobileSettingReset(targets, "defaultAutoPull", true);
+    if (reset?.action.kind !== "clear") throw new Error("Expected a project reset");
+    expect(planMobileScopedSettingsClear(targets, [reset.action.key])).toEqual([
+      {
+        environmentId: firstId,
+        patch: { projectSettingsOverrides: { [firstProject]: { branchNamePrefix: "feat/" } } },
+      },
+    ]);
+    expect(planMobileSettingReset(targets, "enableProviderUpdateChecks", true)).toBeNull();
   });
 });

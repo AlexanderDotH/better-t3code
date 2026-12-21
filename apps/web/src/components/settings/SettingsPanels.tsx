@@ -54,6 +54,7 @@ import {
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
+import { useBetterT3Tour } from "../onboarding/BetterT3TourHost";
 import { DiffLayoutExample } from "./ChatSettingExamples";
 import { useProjectThreadPreviewCount } from "../../projectThreadPreviewSync";
 import { isElectron } from "../../env";
@@ -2528,6 +2529,7 @@ export function AboutSettingsPanel() {
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+  const tour = useBetterT3Tour();
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
@@ -2561,6 +2563,16 @@ export function AboutSettingsPanel() {
             />
           </>
         )}
+        <SettingsRow
+          {...setting("better-t3-tour")}
+          description={gt`Short demos show what Better T3 Code adds. Try each one with sample data.`}
+          control={
+            <Button size="sm" variant="outline" onClick={tour.show}>
+              <T context="verb, opens a page">Open</T>
+            </Button>
+          }
+        />
+        {tour.dialog}
         <MobileAppSettingsRow />
         {primaryEnvironmentId === null ? null : (
           <SettingsRow

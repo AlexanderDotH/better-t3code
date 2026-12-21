@@ -12,6 +12,7 @@ import {
   type PreviewResizeInput,
   type PreviewAdjustInput,
   FILL_PREVIEW_VIEWPORT,
+  INCOGNITO_BROWSER_PROFILE_ID,
   PreviewSessionLookupError,
   type PreviewSessionSnapshot,
 } from "@t3tools/contracts";
@@ -31,6 +32,11 @@ import * as Stream from "effect/Stream";
 import * as SynchronizedRef from "effect/SynchronizedRef";
 import { PreviewControlRequiredError } from "@t3tools/contracts";
 
+interface PreviewDocumentVisibility {
+  readonly documentOwner?: string;
+  readonly includeAllDocuments?: boolean;
+}
+
 export class PreviewManager extends Context.Service<
   PreviewManager,
   {
@@ -38,6 +44,8 @@ export class PreviewManager extends Context.Service<
       input: PreviewOpenInput & {
         readonly automationOwner?: string;
         readonly openerTabId?: string;
+        readonly documentOwner?: string;
+        readonly documentConnectionId?: string;
         /** Runs before the `opened` event publishes, so subscribers find state keyed by the tab. */
         readonly beforePublish?: (snapshot: PreviewSessionSnapshot) => void;
       },
@@ -66,13 +74,25 @@ export class PreviewManager extends Context.Service<
     readonly adjust: (
       input: PreviewAdjustInput,
     ) => Effect.Effect<PreviewSessionSnapshot, PreviewError>;
-    readonly close: (input: PreviewCloseInput) => Effect.Effect<void, PreviewError>;
+    readonly close: (
+      input: PreviewCloseInput,
+      visibility?: PreviewDocumentVisibility,
+    ) => Effect.Effect<void, PreviewError>;
+    readonly closeDocumentConnection: (connectionId: string) => Effect.Effect<void>;
     /** Runs before closed events publish, while clients still own their page surfaces. */
     readonly registerBeforeClose: (
       handler: (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>,
     ) => Effect.Effect<void, never, Scope.Scope>;
-    readonly list: (input: PreviewListInput) => Effect.Effect<PreviewListResult>;
+    readonly list: (
+      input: PreviewListInput,
+      visibility?: PreviewDocumentVisibility,
+    ) => Effect.Effect<PreviewListResult>;
     readonly events: Stream.Stream<PreviewEvent>;
+    readonly eventsForOwner: (documentOwner: string) => Stream.Stream<PreviewEvent>;
+    readonly assertDocumentAccess: (
+      input: PreviewCloseInput,
+      documentOwner?: string,
+    ) => Effect.Effect<boolean, PreviewSessionLookupError>;
     readonly subscribeEvents: Effect.Effect<PubSub.Subscription<PreviewEvent>, never, Scope.Scope>;
   }
 >()("t3/preview/Manager/PreviewManager") {}
@@ -81,7 +101,17 @@ interface PreviewSessionState {
   readonly threadId: string;
   readonly tabId: string;
   readonly snapshot: PreviewSessionSnapshot;
+  readonly documentOwner?: string;
+  readonly documentConnectionId?: string;
 }
+
+const isSessionVisible = (
+  session: PreviewSessionState,
+  visibility?: PreviewDocumentVisibility,
+): boolean =>
+  session.documentOwner === undefined ||
+  visibility?.includeAllDocuments === true ||
+  session.documentOwner === visibility?.documentOwner;
 
 interface ManagerState {
   readonly sessions: ReadonlyMap<string, PreviewSessionState>;
@@ -138,7 +168,21 @@ export const make = Effect.gen(function* PreviewManagerMake() {
   const serverEpoch = yield* random.uuidV4();
   const stateRef = yield* SynchronizedRef.make<ManagerState>(initialState);
   const eventsPubSub = yield* PubSub.unbounded<PreviewEvent>();
-  const events: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
+  const allEvents: Stream.Stream<PreviewEvent> = Stream.fromPubSub(eventsPubSub);
+  // Keep the owner off the wire, including for failure and close events without a snapshot.
+  const eventOwners = new WeakMap<PreviewEvent, string>();
+  const publish = (event: PreviewEvent, owner: string | undefined) => {
+    if (owner !== undefined) eventOwners.set(event, owner);
+    return PubSub.publish(eventsPubSub, event);
+  };
+  const events = allEvents.pipe(Stream.filter((event) => !eventOwners.has(event)));
+  const eventsForOwner = (documentOwner: string) =>
+    allEvents.pipe(
+      Stream.filter((event) => {
+        const owner = eventOwners.get(event);
+        return owner === undefined || owner === documentOwner;
+      }),
+    );
   const beforeClose = new Set<
     (snapshots: ReadonlyArray<PreviewSessionSnapshot>) => Effect.Effect<void>
   >();
@@ -173,11 +217,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
           Effect.fn("PreviewManager.commitMutation")(function* ({ next, emit, result }) {
             const revision = emit ? state.revision + 1 : state.revision;
             if (emit) {
-              yield* PubSub.publish(eventsPubSub, {
-                ...emit,
-                revision,
-                serverEpoch,
-              } as PreviewEvent);
+              yield* publish(
+                { ...emit, revision, serverEpoch } as PreviewEvent,
+                next.documentOwner,
+              );
             }
             const sessions = new Map(state.sessions);
             sessions.set(compositeKey(threadId, tabId), next);
@@ -200,6 +243,10 @@ export const make = Effect.gen(function* PreviewManagerMake() {
       const runtime = input.runtime;
       // Persisted client surfaces must not bind to a different tab after a server restart.
       const tabId = `${newPreviewTabId()}${runtime === "server" ? `_${serverEpoch}` : ""}`;
+      if (input.document && input.documentOwner === undefined) {
+        return yield* new PreviewSessionLookupError({ threadId: input.threadId, tabId });
+      }
+      const profileId = input.document ? INCOGNITO_BROWSER_PROFILE_ID : input.profileId;
       const updatedAt = yield* currentIsoTimestamp;
       const snapshot: PreviewSessionSnapshot = {
         threadId: input.threadId,
@@ -210,7 +257,8 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         canGoBack: false,
         canGoForward: false,
         viewport: input.viewport ?? FILL_PREVIEW_VIEWPORT,
-        ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
+        ...(profileId === undefined ? {} : { profileId }),
+        ...(input.document === true ? { document: true } : {}),
         ...(runtime === undefined ? {} : { runtime }),
         ...(input.colorScheme === undefined ? {} : { colorScheme: input.colorScheme }),
         ...(input.zoomFactor === undefined ? {} : { zoomFactor: input.zoomFactor }),
@@ -229,17 +277,26 @@ export const make = Effect.gen(function* PreviewManagerMake() {
             threadId: input.threadId,
             tabId,
             snapshot,
+            ...(input.document === true && input.documentOwner !== undefined
+              ? { documentOwner: input.documentOwner }
+              : {}),
+            ...(input.document === true && input.documentConnectionId !== undefined
+              ? { documentConnectionId: input.documentConnectionId }
+              : {}),
           });
           input.beforePublish?.(snapshot);
-          yield* PubSub.publish(eventsPubSub, {
-            type: "opened",
-            threadId: input.threadId,
-            tabId,
-            createdAt: snapshot.updatedAt,
-            serverEpoch,
-            revision,
-            snapshot,
-          });
+          yield* publish(
+            {
+              type: "opened",
+              threadId: input.threadId,
+              tabId,
+              createdAt: snapshot.updatedAt,
+              serverEpoch,
+              revision,
+              snapshot,
+            },
+            input.document === true ? input.documentOwner : undefined,
+          );
           return [snapshot, { sessions, revision }] as const;
         }),
       );
@@ -254,12 +311,13 @@ export const make = Effect.gen(function* PreviewManagerMake() {
         input.threadId,
         input.tabId,
         Effect.fn("PreviewManager.navigateSession")(function* (session) {
-          if (session.snapshot.runtime === "server")
+          const document = session.snapshot.document === true;
+          if (session.snapshot.runtime === "server" && !document)
             return yield* new PreviewControlRequiredError({ tabId: input.tabId });
           const snapshot: PreviewSessionSnapshot = {
             ...session.snapshot,
             navStatus: {
-              _tag: "Success",
+              _tag: document ? "Loading" : "Success",
               url,
               title:
                 input.resolvedTitle ??
@@ -277,6 +335,7 @@ export const make = Effect.gen(function* PreviewManagerMake() {
               tabId: session.tabId,
               createdAt: snapshot.updatedAt,
               snapshot,
+              ...(document ? { documentNavigation: true as const } : {}),
             },
             result: snapshot,
           };
@@ -462,55 +521,88 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     },
   );
 
-  const close: PreviewManager["Service"]["close"] = Effect.fn("PreviewManager.close")(
-    function* (input) {
-      // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
-      const current = yield* SynchronizedRef.get(stateRef);
-      const targets = input.tabId
-        ? [current.sessions.get(compositeKey(input.threadId, input.tabId))].filter(
-            (entry): entry is PreviewSessionState => entry !== undefined,
-          )
-        : sessionsForThread(current, input.threadId);
-      yield* Effect.forEach(
-        [...beforeClose],
-        (handler) => handler(targets.map((target) => target.snapshot)),
-        { discard: true },
-      );
-      const createdAt = yield* currentIsoTimestamp;
-      yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
-        const eventsToEmit: PreviewEvent[] = [];
-        const sessions = new Map(state.sessions);
-        let revision = state.revision;
-        for (const target of targets) {
-          if (!sessions.delete(compositeKey(target.threadId, target.tabId))) continue;
-          revision += 1;
-          eventsToEmit.push({
+  const closeSessions = Effect.fn("PreviewManager.closeSessions")(function* (
+    findTargets: (state: ManagerState) => ReadonlyArray<PreviewSessionState>,
+  ) {
+    // Unload runs outside the state lock; tabs opened meanwhile belong to a later close.
+    const current = yield* SynchronizedRef.get(stateRef);
+    const targets = findTargets(current);
+    if (targets.length === 0) return;
+    yield* Effect.forEach(
+      [...beforeClose],
+      (handler) => handler(targets.map((target) => target.snapshot)),
+      { discard: true },
+    );
+    const createdAt = yield* currentIsoTimestamp;
+    yield* SynchronizedRef.modifyEffect(stateRef, (state) => {
+      const eventsToEmit: Array<{ event: PreviewEvent; documentOwner?: string }> = [];
+      const sessions = new Map(state.sessions);
+      let revision = state.revision;
+      for (const target of targets) {
+        if (!sessions.delete(compositeKey(target.threadId, target.tabId))) continue;
+        revision += 1;
+        eventsToEmit.push({
+          event: {
             type: "closed",
             threadId: target.threadId,
             tabId: target.tabId,
             createdAt,
             serverEpoch,
             revision,
-          });
-        }
-        if (eventsToEmit.length === 0) {
-          return Effect.succeed([undefined, state] as const);
-        }
-        return Effect.as(
-          Effect.forEach(eventsToEmit, (event) => PubSub.publish(eventsPubSub, event), {
-            discard: true,
-          }),
-          [undefined, { sessions, revision }] as const,
+          },
+          ...(target.documentOwner === undefined ? {} : { documentOwner: target.documentOwner }),
+        });
+      }
+      if (eventsToEmit.length === 0) {
+        return Effect.succeed([undefined, state] as const);
+      }
+      return Effect.as(
+        Effect.forEach(eventsToEmit, ({ event, documentOwner }) => publish(event, documentOwner), {
+          discard: true,
+        }),
+        [undefined, { sessions, revision }] as const,
+      );
+    });
+  });
+
+  const close: PreviewManager["Service"]["close"] = (input, visibility) =>
+    closeSessions((state) => {
+      if (input.tabId === undefined) {
+        return sessionsForThread(state, input.threadId).filter((session) =>
+          isSessionVisible(session, visibility),
         );
-      });
-    },
-  );
+      }
+      const session = state.sessions.get(compositeKey(input.threadId, input.tabId));
+      return session !== undefined && isSessionVisible(session, visibility) ? [session] : [];
+    });
+
+  const closeDocumentConnection: PreviewManager["Service"]["closeDocumentConnection"] = (
+    connectionId,
+  ) =>
+    closeSessions((state) =>
+      Array.from(state.sessions.values()).filter(
+        (session) => session.documentConnectionId === connectionId,
+      ),
+    );
+
+  const assertDocumentAccess: PreviewManager["Service"]["assertDocumentAccess"] = Effect.fn(
+    "PreviewManager.assertDocumentAccess",
+  )(function* (input, documentOwner) {
+    if (input.tabId === undefined) return false;
+    const state = yield* SynchronizedRef.get(stateRef);
+    const session = state.sessions.get(compositeKey(input.threadId, input.tabId));
+    if (session?.documentOwner !== undefined && session.documentOwner !== documentOwner) {
+      return yield* new PreviewSessionLookupError({ threadId: input.threadId, tabId: input.tabId });
+    }
+    return session?.documentOwner !== undefined;
+  });
 
   const list: PreviewManager["Service"]["list"] = Effect.fn("PreviewManager.list")(
-    function* (input) {
+    function* (input, visibility) {
       return yield* SynchronizedRef.get(stateRef).pipe(
         Effect.map((state): PreviewListResult => ({
           sessions: sessionsForThread(state, input.threadId)
+            .filter((session) => isSessionVisible(session, visibility))
             .map((s) => s.snapshot)
             .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt)),
           serverEpoch,
@@ -562,9 +654,12 @@ export const make = Effect.gen(function* PreviewManagerMake() {
     resize,
     adjust,
     close,
+    closeDocumentConnection,
     registerBeforeClose,
     list,
     events,
+    eventsForOwner,
+    assertDocumentAccess,
     subscribeEvents: PubSub.subscribe(eventsPubSub),
   });
 }).pipe(Effect.withSpan("PreviewManager.make"));

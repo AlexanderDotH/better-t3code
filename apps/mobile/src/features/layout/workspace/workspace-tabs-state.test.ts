@@ -14,12 +14,19 @@ import {
 } from "./floating-workspace-tabs";
 import {
   initialWorkspaceTabsState,
+  workspaceDockBottomClearance,
   workspaceTabsReducer,
   type WorkspaceTab,
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
 
 describe("workspace root navigation", () => {
+  it("uses the measured tab row or the keyboard, without stacking both clearances", () => {
+    const dock = { bottomInset: 34, dockHeight: 72 };
+    expect(workspaceDockBottomClearance({ ...dock, keyboardHeight: 0 })).toBe(122);
+    expect(workspaceDockBottomClearance({ ...dock, keyboardHeight: 315 })).toBe(331);
+  });
+
   it("retains separate queries and positions across tabs, and cancels only the current search", () => {
     let state = initialWorkspaceTabsState();
     state = workspaceTabsReducer(state, { type: "scroll", tab: "threads", offset: 640 });
@@ -303,7 +310,8 @@ it("aligns split-view floating compose FAB with listPaneWidth and avoids doublin
     ),
   );
 
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
+  const expectedDockHeight =
+    24 + FLOATING_TABS.bottom + FLOATING_TABS.shadow + expectedMetrics.height;
   const fabContainer = mocks.renderedViews.find((view) => view.className === "absolute");
   expect(fabContainer?.style).toEqual({
     ...expectedPosition,
@@ -325,18 +333,18 @@ it("aligns split-view floating compose FAB with listPaneWidth and avoids doublin
     width: 56,
     bottom: 24 + FLOATING_TABS.bottom,
   });
-  expect(observedClearance).toBe(expectedClearance);
-  expect(observedBottomInset).toBe(expectedClearance);
+  expect(mocks.renderedViews.map((view) => view.style.paddingBottom)).toEqual(
+    expect.arrayContaining([expectedDockHeight, 0]),
+  );
+  expect(observedClearance).toBe(FLOATING_TABS.edge);
+  expect(observedBottomInset).toBe(0);
 });
 
-it("hides the Android compose FAB while the soft keyboard is visible without dropping bottom clearance", async () => {
+it("reclaims the Android dock row for the keyboard and keeps the safe area", async () => {
   using _actEnvironment = setup(true, true, selected("usage"));
   mocks.keyboardShowing = true;
 
   const paneWidth = 300;
-  const expectedBarWidth = floatingTabsBarWidth(paneWidth, 0);
-  const expectedMetrics = floatingTabsMetrics(4, 1, 56, expectedBarWidth);
-  const expectedClearance = 24 + FLOATING_TABS.bottom + FLOATING_TABS.edge + expectedMetrics.height;
 
   let observedClearance: number | undefined;
   let observedBottomInset: number | undefined;
@@ -365,6 +373,9 @@ it("hides the Android compose FAB while the soft keyboard is visible without dro
 
   expect(mocks.renderedViews.find((view) => view.className === "absolute")).toBeUndefined();
   expect(mocks.renderedPressables).toHaveLength(0);
-  expect(observedClearance).toBe(expectedClearance);
-  expect(observedBottomInset).toBe(expectedClearance);
+  expect(mocks.renderedViews.find((view) => view.className === "flex-1")?.style.paddingBottom).toBe(
+    0,
+  );
+  expect(observedClearance).toBe(24 + FLOATING_TABS.edge);
+  expect(observedBottomInset).toBe(24);
 });

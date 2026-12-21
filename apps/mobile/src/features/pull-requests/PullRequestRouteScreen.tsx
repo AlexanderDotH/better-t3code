@@ -1,3 +1,6 @@
+import { adjacentReviewFileId } from "@t3tools/client-runtime/mobile-review-files";
+import { ReviewDiffList } from "../review/ReviewDiffList";
+import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import {
   isFileDiffCollapsed,
   withFileDiffFold,
@@ -1106,6 +1109,10 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     !result.withheldRefetching &&
     !result.error;
   const activity = useEnvironmentQuery(composerPullRequests.activity(requestTarget(route.params)));
+  const [surfaceWidth, setSurfaceWidth] = useState(0);
+  const [splitPreferred, setSplitPreferred] = useState(false);
+  const split = surfaceWidth >= 800 && splitPreferred;
+  const translator = useMobileInterfaceTranslator();
   const baseData = useMemo(() => getCachedNativeReviewDiffData({ parsedDiff: parsed }), [parsed]);
   const highlightFiles = usePullRequestDiffHighlightFiles(route.params, parsed, baseData.files);
   const data = useMemo(
@@ -1259,7 +1266,7 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     });
   };
   const routeKey = useRoute().key;
-  const jumpToFile = useEffectEvent((path: string) => {
+  const selectPath = (path: string) => {
     setJumpPath(path);
     setSelectedRowId(null);
     setRangeAnchorId(null);
@@ -1268,7 +1275,8 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     if (!file) return;
     setFoldChoices((current) => withFileDiffFold(current, file.id, false));
     scrollToFile(file.id);
-  });
+  };
+  const jumpToFile = useEffectEvent(selectPath);
   // Subscribed for the whole screen, so a pick made while the diff is still loading is kept for
   // the first draw.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to pull request file jump requests for the screen's lifetime
@@ -1311,14 +1319,55 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
       onDebug: bridge.onDebug,
       loadMore,
     });
-  const onToggleFile: NonNullable<NativeReviewDiffViewProps["onToggleFile"]> = (event) => {
-    const id = event.nativeEvent.fileId;
+  const toggleFile = (id?: string) => {
     if (!id) return;
     setFoldChoices((current) =>
       withFileDiffFold(current, id, !isFileDiffCollapsed(id, null, current, viewedIdSet.has(id))),
     );
   };
   const visibleFile = data.files.find((file) => file.id === visibleFileId) ?? targetFile;
+  const visibleIds = data.files.map((file) => file.id);
+  const currentId = visibleFile?.id ?? visibleIds[0] ?? null;
+  const moveFile = (id: string | null, direction: -1 | 1) => {
+    const next = adjacentReviewFileId(visibleIds, id, direction);
+    const file = data.files.find((entry) => entry.id === next);
+    if (file) selectPath(file.path);
+  };
+  const selectLine = (rowId: string | null, gesture?: "tap" | "longPress") => {
+    setSelectedRowId(rowId);
+    if (gesture !== "longPress") commentOnLine(rowId);
+  };
+  const toggleViewedFile = (fileId?: string) => {
+    const file = data.files.find((file) => file.id === fileId);
+    if (!file || (!commit && !viewed.canToggle)) return;
+    setFoldChoices((current) => withFileDiffFold(current, file.id, undefined));
+    if (commit)
+      setCommitViewedPaths((current) => {
+        const next = new Set(current);
+        if (next.has(file.path)) next.delete(file.path);
+        else next.add(file.path);
+        return next;
+      });
+    else void viewed.toggle(file.path);
+  };
+  const openComment = (id?: string) => {
+    if (id?.startsWith("discussion:"))
+      navigation.navigate("PullRequestDiscussion", {
+        ...route.params,
+        discussionId: id.slice("discussion:".length),
+      });
+    if (id?.startsWith("draft:")) {
+      const draft = reviewDraft.draft.comments.find(
+        (draft) => draft.id === id.slice("draft:".length),
+      );
+      if (draft)
+        navigation.navigate("PullRequestInlineComment", {
+          ...route.params,
+          ...draft,
+          draftId: draft.id,
+        });
+    }
+  };
   const keepVisibleFile = () => {
     setJumpPath(visibleFile?.path ?? route.params.path);
     setSelectedRowId(null);
@@ -1345,6 +1394,32 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     title: gt`Diff options`,
     icon: "ellipsis",
     items: [
+      ...(surfaceWidth >= 800
+        ? [
+            {
+              id: "diff-layout",
+              title: translator.message(
+                split ? "mobile.gitParity.unified" : "mobile.gitParity.split",
+              ),
+              onPress: () => {
+                keepVisibleFile();
+                setSplitPreferred(!split);
+              },
+            },
+          ]
+        : []),
+      {
+        id: "previous-file",
+        title: gt`Previous file`,
+        disabled: !adjacentReviewFileId(visibleIds, currentId, -1),
+        onPress: () => moveFile(currentId, -1),
+      },
+      {
+        id: "next-file",
+        title: gt`Next file`,
+        disabled: !adjacentReviewFileId(visibleIds, currentId, 1),
+        onPress: () => moveFile(currentId, 1),
+      },
       ...(permissions.verdicts.length
         ? [
             {
@@ -1516,7 +1591,11 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
         </View>
       ) : null}
       <ScreenContent>
-        <View className="flex-1" collapsable={false}>
+        <View
+          className="flex-1"
+          collapsable={false}
+          onLayout={(event) => setSurfaceWidth(event.nativeEvent.layout.width)}
+        >
           {loadingDiff || result.error ? (
             <View style={{ paddingTop: staleDiff ? 0 : contentTopInset }}>
               <PullRequestReadStatus
@@ -1526,7 +1605,36 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
               />
             </View>
           ) : null}
-          {NativeDiffView && data.rows.length && !seekingFile ? (
+          {split && parsed.kind === "files" && data.rows.length && !seekingFile ? (
+            <ReviewDiffList
+              files={parsed.files}
+              data={data}
+              split
+              ignoreWhitespace={false}
+              blueOrange={false}
+              wrap={appearance.codeWordBreak}
+              collapsedFileIds={collapsedIds}
+              viewedFileIds={viewedIds}
+              targetFile={targetFile?.id}
+              targetRowId={pickedPath === null ? focusedRows[0]?.id : undefined}
+              onLoadFile={result.loadWithheldFile}
+              onEndReached={loadMore}
+              onRefresh={result.onPullRefresh}
+              refreshing={result.refreshing}
+              insetTop={staleDiff ? 0 : contentTopInset}
+              insetBottom={Platform.OS === "android" ? toolbarHeight : insets.bottom}
+              onToggleFile={toggleFile}
+              onToggleViewedFile={commit || viewed.canToggle ? toggleViewedFile : undefined}
+              onPressLine={selectLine}
+              onVisibleFile={setVisibleFileId}
+              onNavigateFile={moveFile}
+              onComment={openComment}
+              selectedRowIds={
+                commentSelection?.rowIds ??
+                (selectedRowId ? [selectedRowId] : focusedRows.map((row) => row.id))
+              }
+            />
+          ) : NativeDiffView && data.rows.length && !seekingFile ? (
             <View className="flex-1" collapsable={false}>
               <NativeDiffView
                 {...pullRequestDiffInitialPosition(targetFile?.id, focusIndex)}
@@ -1546,48 +1654,20 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
                 onDebug={onDebug}
                 viewedFileIdsJson={bridge.viewedFileIdsJson}
                 selectedRowIdsJson={bridge.selectedRowIdsJson}
-                onPressLine={(event) => {
-                  const rowId = event.nativeEvent.rowId ?? null;
-                  setSelectedRowId(rowId);
-                  if (event.nativeEvent.gesture !== "longPress") commentOnLine(rowId);
-                }}
-                onToggleViewedFile={(event) => {
-                  const file = data.files.find((file) => file.id === event.nativeEvent.fileId);
-                  if (!file || (!commit && !viewed.canToggle)) return;
-                  setFoldChoices((current) => withFileDiffFold(current, file.id, undefined));
-                  if (commit)
-                    setCommitViewedPaths((current) => {
-                      const next = new Set(current);
-                      if (next.has(file.path)) next.delete(file.path);
-                      else next.add(file.path);
-                      return next;
-                    });
-                  else void viewed.toggle(file.path);
-                }}
-                onPressNotice={(event) => {
-                  const file = data.files.find((file) => file.id === event.nativeEvent.fileId);
+                fileNavigationEnabled
+                onNavigateFile={({ nativeEvent }) =>
+                  moveFile(nativeEvent.fileId, nativeEvent.direction)
+                }
+                onPressLine={({ nativeEvent }) =>
+                  selectLine(nativeEvent.rowId ?? null, nativeEvent.gesture)
+                }
+                onToggleViewedFile={({ nativeEvent }) => toggleViewedFile(nativeEvent.fileId)}
+                onPressNotice={({ nativeEvent }) => {
+                  const file = data.files.find((entry) => entry.id === nativeEvent.fileId);
                   if (file) result.loadWithheldFile(file.path);
                 }}
-                onToggleComment={(event) => {
-                  const id = event.nativeEvent.commentId;
-                  if (id?.startsWith("discussion:"))
-                    navigation.navigate("PullRequestDiscussion", {
-                      ...route.params,
-                      discussionId: id.slice("discussion:".length),
-                    });
-                  if (id?.startsWith("draft:")) {
-                    const draft = reviewDraft.draft.comments.find(
-                      (draft) => draft.id === id.slice("draft:".length),
-                    );
-                    if (draft)
-                      navigation.navigate("PullRequestInlineComment", {
-                        ...route.params,
-                        ...draft,
-                        draftId: draft.id,
-                      });
-                  }
-                }}
-                onToggleFile={onToggleFile}
+                onToggleComment={({ nativeEvent }) => openComment(nativeEvent.commentId)}
+                onToggleFile={({ nativeEvent }) => toggleFile(nativeEvent.fileId)}
                 onVisibleFileChange={(event) => setVisibleFileId(event.nativeEvent.fileId ?? null)}
                 appearanceScheme={themeAppearance}
                 rowHeight={nativeReviewDiffStyle.rowHeight}

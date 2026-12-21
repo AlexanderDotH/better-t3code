@@ -44,6 +44,9 @@ export const SkillShareInput = Schema.Struct({
   name: TrimmedNonEmptyString,
   path: TrimmedNonEmptyString,
   target: SkillShareTarget,
+  copyAs: Schema.optionalKey(TrimmedNonEmptyString),
+  override: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.optionalKey(Schema.Boolean),
 });
 export type SkillShareInput = typeof SkillShareInput.Type;
 
@@ -70,6 +73,7 @@ export const SkillDescriptor = Schema.Struct({
     Schema.Struct({
       target: SkillShareTarget,
       requiredProviders: Schema.Array(ProviderInstanceId),
+      overrideOf: Schema.optionalKey(TrimmedNonEmptyString),
     }),
   ),
   providerSupport: Schema.Array(SkillProviderSupport).pipe(
@@ -173,6 +177,15 @@ export const SkillImportSourcesResult = SkillListResult;
 export type SkillImportSourcesResult = SkillListResult;
 
 export const SkillSettings = Schema.Struct({
+  providerCopies: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: TrimmedNonEmptyString,
+        source: Schema.optionalKey(TrimmedNonEmptyString),
+        providers: Schema.Array(ProviderInstanceId),
+      }),
+    ),
+  ),
   disabledSkillIds: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),

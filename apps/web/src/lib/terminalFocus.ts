@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 
+import { INACTIVE_SPLIT_PANE_SELECTOR } from "../components/chat/splitPane";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 
@@ -129,7 +130,11 @@ export function focusTerminalOnNavigation(threadRef: ScopedThreadRef, terminalId
 /** Restores composer or terminal focus; explicit terminal navigation takes precedence. */
 export function restoreFocusOnThreadEnter(
   threadRef: ScopedThreadRef,
-  content: { readonly root: HTMLElement; readonly focusComposer: () => void },
+  content: {
+    readonly root: HTMLElement;
+    readonly focusComposer: () => void;
+    readonly preserveFocus?: boolean;
+  },
 ): () => void {
   const threadKey = scopedThreadKey(threadRef);
   const requestedByHandler =
@@ -191,7 +196,7 @@ export function restoreFocusOnThreadEnter(
   content.root.ownerDocument.addEventListener("focusin", onFocusIn);
   content.root.ownerDocument.addEventListener("pointerdown", onPointerDown, true);
   content.root.ownerDocument.addEventListener("keydown", onKeyDown, true);
-  if (!requestedByHandler) {
+  if (!requestedByHandler && !content.preserveFocus) {
     const drawer = selectThreadTerminalUiState(
       useTerminalUiStateStore.getState().terminalUiStateByThreadKey,
       threadRef,
@@ -216,7 +221,7 @@ export function restoreFocusOnThreadEnter(
       focusTerminal(threadRef, drawer.activeTerminalId);
     } else content.focusComposer();
   }
-  if (requestedByHandler) remember();
+  if (requestedByHandler || content.preserveFocus) remember();
   return () => {
     content.root.ownerDocument.removeEventListener("focusin", onFocusIn);
     content.root.ownerDocument.removeEventListener("pointerdown", onPointerDown, true);
@@ -265,7 +270,8 @@ export function focusTerminalViewport(input: {
   // A hidden drawer is clipped, not display:none: the mount would take focus
   // while the surface refuses it, and the request would be spent on a wrapper
   // that ignores typing.
-  if (!input.canOperate || !input.visible) return false;
+  if (!input.canOperate || !input.visible || input.mount.closest(INACTIVE_SPLIT_PANE_SELECTOR))
+    return false;
   input.mount.focus({ preventScroll: true });
   input.surface?.focus();
   return input.mount.contains(document.activeElement);
