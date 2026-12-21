@@ -127,7 +127,10 @@ export function deriveLayout(input: {
         ? "compact"
         : usableWidth >= EXPANDED_LAYOUT_MIN_WIDTH
           ? "expanded"
-          : "medium";
+          : // The JavaScript iOS shell keeps the phone stack on medium windows without Duo geometry.
+            metrics
+            ? "compact"
+            : "medium";
 
   if (variant === "compact") {
     return {
