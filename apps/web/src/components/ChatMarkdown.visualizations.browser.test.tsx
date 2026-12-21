@@ -26,19 +26,27 @@ it("keeps map locations local until consent and drops that consent for a differe
     if (url.startsWith("https://tile.openstreetmap.org/")) urls.push(url);
     else src.call(this, url);
   });
-  const view = (lon: number) => (
-    <AgentUiView document={"root = Stack([Map([{lat: 0, lon: " + lon + "}])])"} streaming={false} />
+  const view = (lon: number, height?: number) => (
+    <AgentUiView
+      document={`root = Stack([Map([{lat: 0, lon: ${lon}}], "Map", false, null${height === undefined ? "" : `, ${height}`})])`}
+      streaming={false}
+    />
   );
   await using screen = await render(view(0));
   const load = screen.getByRole("button", { name: "Load streets" });
+  const canvas = screen.getByRole("region", { name: "Map" }).last();
   await expect.element(load).toBeVisible();
+  await expect.element(canvas).toHaveStyle({ height: "320px" });
+  await screen.rerender(view(0, 560));
+  await expect.element(canvas).toHaveStyle({ height: "560px" });
   expect(urls).toHaveLength(0);
   await load.click();
   await expect.element(screen.getByRole("button", { name: "Hide streets" })).toBeVisible();
   expect(urls.length).toBeGreaterThan(0);
   const before = urls.length;
-  await screen.rerender(view(60));
+  await screen.rerender(view(60, 0));
   await expect.element(load).toBeVisible();
+  await expect.element(canvas).toHaveStyle({ height: "320px" });
   expect(urls).toHaveLength(before);
 });
 

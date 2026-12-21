@@ -14,7 +14,7 @@ import {
   AGENT_UI_COMPONENTS,
   AGENT_UI_FUNCTIONS,
 } from "@t3tools/shared/agentUiLibrary";
-import { agentMapPoints, mapPositions } from "@t3tools/shared/agentUiMap";
+import { agentMapHeight, agentMapPoints, mapPositions } from "@t3tools/shared/agentUiMap";
 import Svg, { Circle, Polyline } from "react-native-svg";
 import { agentUiSelectOptions, isAgentThreadButton } from "@t3tools/shared/agentUiTools";
 import { useGT } from "gt-react-native";
@@ -636,16 +636,21 @@ const AgentUiMap: Renderers["Map"] = ({ props }) => {
   const active = points.find((p) => p.id === (field.isReactive ? field.value : id)) ?? points[0];
   if (!active)
     return <Text className="text-sm text-foreground-muted">{gt`No valid coordinates.`}</Text>;
+  const height = agentMapHeight(props.height) ?? 200;
+  const viewHeight = Math.max(200, height);
   const xs = positions.map((p) => p.x),
     ys = positions.map((p) => p.y);
   const left = Math.min(...xs),
     right = Math.max(...xs),
     top = Math.min(...ys),
     bottom = Math.max(...ys);
-  const scale = Math.min(288 / (right - left || 1e-10), 168 / (bottom - top || 1e-10));
+  const scale = Math.min(
+    288 / (right - left || 1e-10),
+    (viewHeight - 32) / (bottom - top || 1e-10),
+  );
   const coords = positions.map((p) => ({
     x: 160 + (p.x - (right + left) / 2) * scale,
-    y: 100 + (p.y - (top + bottom) / 2) * scale,
+    y: viewHeight / 2 + (p.y - (top + bottom) / 2) * scale,
   }));
   function select(key: string) {
     if (field.isReactive) field.setValue(key);
@@ -655,7 +660,7 @@ const AgentUiMap: Renderers["Map"] = ({ props }) => {
     <View className="gap-2">
       <Text className="text-sm font-t3-medium text-foreground">{props.title || gt`Map`}</Text>
       <View className="overflow-hidden rounded-lg bg-input">
-        <Svg width="100%" height={200} viewBox="0 0 320 200">
+        <Svg width="100%" height={height} viewBox={`0 0 320 ${viewHeight}`}>
           {props.connect && coords.length > 1 ? (
             <Polyline
               points={coords.map((p) => p.x + "," + p.y).join(" ")}
