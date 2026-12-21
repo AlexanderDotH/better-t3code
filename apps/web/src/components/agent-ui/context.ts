@@ -20,6 +20,12 @@ export const AgentUiUploaderContext = createContext<AgentUiUploader | null>(null
 
 /** Saves one of the app's files on the user's device, and shows why when it cannot. */
 export type AgentUiDownloader = (name: string) => Promise<void>;
+export type AgentUiFileReader = (
+  name: string,
+  signal: AbortSignal,
+  maxBytes: number,
+) => Promise<Blob>;
+export const AgentUiFileReaderContext = createContext<AgentUiFileReader | null>(null);
 export const AgentUiDownloaderContext = createContext<AgentUiDownloader | null>(null);
 
 /** Signs a link to an archived file; `renew` replaces one that stopped working. */

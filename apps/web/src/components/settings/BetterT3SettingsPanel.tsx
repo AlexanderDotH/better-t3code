@@ -706,7 +706,6 @@ function CapabilityControl(props: {
 type BetterT3PreparedStatusFeatureId =
   | "workspace.checkpoints"
   | "integration.remoteReadiness"
-  | "integration.analyticsRemoval"
   | "integration.lifecycleHealth"
   | "integration.mcp"
   | "integration.skills"
@@ -716,9 +715,6 @@ function resolveBetterT3PreparedStatusMessageId(input: {
   readonly state: BetterT3PreparedStatusState;
   readonly connectionPhase?: EnvironmentPresentation["connection"]["phase"];
 }): InterfaceMessageKey {
-  if (input.featureId === "integration.analyticsRemoval") {
-    return "settings.betterT3.status.analyticsRemoved";
-  }
   if (input.featureId === "integration.remoteReadiness" && input.state === "ready") {
     return "settings.betterT3.status.remoteReady";
   }
@@ -1174,7 +1170,6 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
     };
     addStatus("workspace.checkpoints", "/settings/projects");
     addStatus("integration.remoteReadiness");
-    addStatus("integration.analyticsRemoval");
     addStatus("integration.lifecycleHealth");
     addStatus("integration.mcp");
     addStatus("integration.skills");

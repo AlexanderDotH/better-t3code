@@ -3,8 +3,8 @@
 Open **Settings** and choose **Integrations** under **Better T3**. Select the environment you want
 to change. Under **MCP and skills**, choose **MCP servers** or **Skills**.
 
-Each enabled provider account has its own column. Hold **Shift** while scrolling or use the arrows
-below the board to reach more accounts. On mobile, tap a card to choose a destination.
+Each enabled provider account has its own row. Search by server or account name.
+Drag a card to a row or click its icon to choose a destination. On mobile, tap the card.
 
 - Drag a server to **All providers** to include it in new sessions for current and future accounts.
 - Drag it from **All providers** to an account to give that account its own copy. T3 uses the copy there and keeps the original for other accounts.

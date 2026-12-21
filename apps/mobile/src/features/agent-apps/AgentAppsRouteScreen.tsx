@@ -48,11 +48,7 @@ export function AgentAppsRouteScreen() {
       : []),
     ...apps
       .filter((entry) => entry.environmentId === environmentId)
-      .sort(
-        (left, right) =>
-          Number(!!right.app.favorite) - Number(!!left.app.favorite) ||
-          left.app.name.localeCompare(right.app.name),
-      )
+      .sort((left, right) => left.app.name.localeCompare(right.app.name))
       .map((entry) => ({ kind: "app" as const, key: `${environmentId}:${entry.app.id}`, entry })),
   ]);
   const title = gt({ context: "page title, list of saved agent apps" })`Apps`;
@@ -93,7 +89,7 @@ export function AgentAppsRouteScreen() {
           ) : (
             <View className="overflow-hidden rounded-xl">
               <ListRow
-                icon={item.entry.app.favorite ? "star.fill" : "square.grid.2x2"}
+                icon="square.grid.2x2"
                 label={item.entry.app.name}
                 description={item.entry.app.description || undefined}
                 onPress={() =>

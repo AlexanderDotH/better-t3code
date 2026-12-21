@@ -17,12 +17,14 @@ import {
   isAgentThreadButton,
   plainFenceMarkdown,
 } from "@t3tools/shared/agentUiTools";
-import { T } from "gt-react";
+import { agentMapPoints, chartMapPoints } from "@t3tools/shared/agentUiMap";
+import { T, useGT } from "gt-react";
 import {
   ChartNoAxesCombinedIcon,
   ChevronDownIcon,
   DownloadIcon,
   ImageIcon,
+  MapIcon,
   UploadIcon,
 } from "lucide-react";
 import {
@@ -491,9 +493,68 @@ const AgentUiLink: Renderers["Link"] = ({ props }) => {
   );
 };
 
+const MapView = lazy(() => import("./AgentUiMap").then((m) => ({ default: m.AgentUiMap })));
+
+const MapRenderer: Renderers["Map"] = ({ props }) => {
+  const selected = useStateField("", props.selected);
+  return (
+    <Suspense fallback={null}>
+      <MapView
+        points={agentMapPoints(props.points)}
+        title={props.title}
+        connect={props.connect}
+        selected={
+          selected.isReactive && typeof selected.value === "string" ? selected.value : undefined
+        }
+        onSelect={selected.isReactive ? (id) => selected.setValue(id) : undefined}
+      />
+    </Suspense>
+  );
+};
+
 const AgentUiChart: Renderers["Chart"] = ({ props }) => {
+  const gt = useGT();
+  const points = chartMapPoints(props.spec);
+  const [chart, setChart] = useState(false);
+  if (!points.length) return <AgentUiPlot spec={props.spec} />;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex gap-1">
+        <Button
+          type="button"
+          size="sm"
+          variant={chart ? "outline" : "default"}
+          aria-pressed={!chart}
+          onClick={() => setChart(false)}
+        >
+          <MapIcon />
+          {gt`Map`}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={chart ? "default" : "outline"}
+          aria-pressed={chart}
+          onClick={() => setChart(true)}
+        >
+          <ChartNoAxesCombinedIcon />
+          {gt`Chart`}
+        </Button>
+      </div>
+      {chart ? (
+        <AgentUiPlot spec={props.spec} />
+      ) : (
+        <Suspense fallback={null}>
+          <MapView points={points} />
+        </Suspense>
+      )}
+    </div>
+  );
+};
+
+function AgentUiPlot({ spec }: { readonly spec: unknown }) {
   const theme = useRenderedAppearance();
-  const source = JSON.stringify(props.spec ?? {});
+  const source = JSON.stringify(spec ?? {});
   return (
     <RenderErrorBoundary resetKeys={[source, theme]} fallback={null}>
       <Suspense fallback={null}>
@@ -501,7 +562,7 @@ const AgentUiChart: Renderers["Chart"] = ({ props }) => {
       </Suspense>
     </RenderErrorBoundary>
   );
-};
+}
 
 const INERT: MarkdownExtensions = { inert: true };
 
@@ -691,6 +752,7 @@ const renderers: Renderers = {
       <AlertDescription>{props.text}</AlertDescription>
     </Alert>
   ),
+  Map: MapRenderer,
   Chart: AgentUiChart,
   FileUpload: FileUploadRenderer,
   FileDownload: FileDownloadRenderer,
@@ -738,6 +800,7 @@ export function createPreviewLibrary() {
         {props.alt}
       </span>
     ),
+    Map: () => <MapIcon className="h-16 w-full text-muted-foreground" />,
     Chart: () => <ChartNoAxesCombinedIcon className="h-16 w-full text-muted-foreground" />,
     Media: ({ props }) => (
       <span className="flex items-center gap-2 text-muted-foreground text-sm">

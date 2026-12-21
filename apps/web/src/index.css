@@ -2039,6 +2039,11 @@ body {
   overflow: hidden;
 }
 
+/* A top-layer popover still inherits the message bubble's translucent tint. */
+[data-agent-ui-overlay]:popover-open {
+  --background: var(--app-theme-canvas, var(--app-chrome-background));
+}
+
 /* Keep the chat covered even when the theme's canvas has transparency. */
 [data-agent-ui-overlay]:popover-open::backdrop {
   background-color: Canvas;

@@ -50,7 +50,7 @@ import { serverEnvironment } from "../../state/server";
 import { readPreparedConnection } from "../../state/session";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { AgentUiView } from "../agent-ui/AgentUiView";
-import { agentUiStateStore, type AgentUiTools } from "../agent-ui/context";
+import { agentUiStateStore, type AgentUiFileReader, type AgentUiTools } from "../agent-ui/context";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -262,7 +262,7 @@ export function AgentAppPage({
   const [generation, setGeneration] = useState(0);
   const [deleted, setDeleted] = useState(false);
   const stateKey = `app:${environmentId}:${appId}`;
-  const [{ tools, media, refreshArchive }] = useState(() => {
+  const [{ tools, media, readFile, refreshArchive }] = useState(() => {
     const fail = (error: unknown): never => {
       const text = agentAppErrorText(error);
       setToolError({ text, fix: toolErrorFix(error) });
@@ -379,7 +379,22 @@ export function AgentAppPage({
         return { url, mimeType: result.mimeType, kind: result.kind, expiresAt: result.expiresAt };
       },
     });
-    return { tools, media, refreshArchive: archive.refresh };
+    const readFile: AgentUiFileReader = async (name, signal, maxBytes) => {
+      const link = await ask(agentAppsEnvironment.prepareDownload, {
+        environmentId,
+        input: { id: appId, name },
+      });
+      const connection = readPreparedConnection(environmentId);
+      const url = connection && resolveAssetUrl(connection.httpBaseUrl, link.relativeUrl);
+      if (!url) throw unreadableError();
+      const response = await fetch(url, { signal, redirect: "error", credentials: "omit" });
+      if (!response.ok || Number(response.headers.get("content-length")) > maxBytes) {
+        await response.body?.cancel();
+        throw unreadableError();
+      }
+      return response.blob();
+    };
+    return { tools, media, readFile, refreshArchive: archive.refresh };
   });
 
   const reload = () => {
@@ -439,6 +454,7 @@ export function AgentAppPage({
               : file.name;
           if (failure !== null) throw new Error(failure);
         }}
+        readFile={readFile}
         downloader={(name) => downloadAgentAppFile(environmentId, appId, name)}
         media={media}
         onPress={refreshArchive}

@@ -7,8 +7,8 @@ import type {
 } from "@t3tools/contracts";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, type Msg } from "gt-react";
-import { EyeIcon, EyeOffIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRightIcon, EyeIcon, EyeOffIcon, RefreshCwIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   updateClientSettings,
@@ -22,6 +22,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Skeleton } from "../ui/skeleton";
@@ -58,8 +59,6 @@ const RANKING_CLASSES: ReadonlyArray<{
     hint: msg("Hard problems and risky changes"),
   },
 ];
-
-const MODELS_PER_CLASS = 4;
 
 function voiceModeModelKey(entry: Pick<VoiceModelRankingEntry, "providerInstanceId" | "model">) {
   return `${entry.providerInstanceId}/${entry.model}`;
@@ -133,11 +132,14 @@ export function VoiceModeEnvironmentSettings(props: {
   const [state, setState] = useState<RankingState>({ status: "loading", ranking: null });
   const available = supported && !props.disabled;
 
+  const latestRequest = useRef(0);
   const fetchRanking = async (refresh: boolean) => {
+    const request = ++latestRequest.current;
     const result = await getRanking({
       environmentId: props.environmentId,
       input: refresh ? { refresh: true } : {},
     });
+    if (request !== latestRequest.current) return;
     if (result._tag === "Success") setState({ status: "ready", ranking: result.value });
     else if (!isAtomCommandInterrupted(result))
       setState((previous) => ({ status: "error", ranking: previous.ranking }));
@@ -162,7 +164,19 @@ export function VoiceModeEnvironmentSettings(props: {
     );
   }
 
-  const ranking = state.ranking;
+  const excluded = new Set(voiceMode.excludedModels);
+  const eligible = (entry: VoiceModelRankingEntry) =>
+    voiceMode.providers[entry.providerInstanceId] !== false &&
+    !excluded.has(voiceModeModelKey(entry));
+  const ranking = state.ranking && {
+    ...state.ranking,
+    classes: {
+      quick: state.ranking.classes.quick.filter(eligible),
+      standard: state.ranking.classes.standard.filter(eligible),
+      heavy: state.ranking.classes.heavy.filter(eligible),
+    },
+    unranked: state.ranking.unranked.filter(eligible),
+  };
   const entries = ranking
     ? [
         ...ranking.classes.quick,
@@ -177,15 +191,20 @@ export function VoiceModeEnvironmentSettings(props: {
     const entry = fixedModels.get(value);
     return entry ? `${entry.label} · ${entry.providerName}` : value;
   };
-  const excluded = new Set(voiceMode.excludedModels);
+  const reloadRanking = () => {
+    if (available && canRank) void fetchRankingStable(false);
+  };
   const toggleExcluded = (key: string) =>
-    updateSettings({
-      voiceMode: {
-        excludedModels: excluded.has(key)
-          ? voiceMode.excludedModels.filter((candidate) => candidate !== key)
-          : [...voiceMode.excludedModels, key],
+    updateSettings(
+      {
+        voiceMode: {
+          excludedModels: excluded.has(key)
+            ? voiceMode.excludedModels.filter((candidate) => candidate !== key)
+            : [...voiceMode.excludedModels, key],
+        },
       },
-    });
+      { onSaved: reloadRanking },
+    );
 
   return (
     <>
@@ -269,14 +288,17 @@ export function VoiceModeEnvironmentSettings(props: {
                     checked={checked}
                     disabled={!available}
                     onCheckedChange={(enabled) =>
-                      updateSettings({
-                        voiceMode: {
-                          providers: {
-                            ...voiceMode.providers,
-                            [provider.providerInstanceId]: enabled,
+                      updateSettings(
+                        {
+                          voiceMode: {
+                            providers: {
+                              ...voiceMode.providers,
+                              [provider.providerInstanceId]: enabled,
+                            },
                           },
                         },
-                      })
+                        { onSaved: reloadRanking },
+                      )
                     }
                   />
                 </li>
@@ -313,7 +335,17 @@ export function VoiceModeEnvironmentSettings(props: {
           {ranking ? (
             <RankingTable
               ranking={ranking}
-              excluded={excluded}
+              excluded={voiceMode.excludedModels.map((key) => {
+                const separator = key.indexOf("/");
+                const instanceId = separator < 0 ? "" : key.slice(0, separator);
+                const slug = key.slice(separator + 1);
+                const provider = config.providers.find((item) => item.instanceId === instanceId);
+                return {
+                  key,
+                  label: provider?.models.find((model) => model.slug === slug)?.name ?? slug,
+                  providerName: provider?.displayName ?? instanceId,
+                };
+              })}
               disabled={!available}
               onToggleExcluded={toggleExcluded}
             />
@@ -356,139 +388,283 @@ function RankingSummary(props: { fetchedAt: string | null }) {
   return gt`The live agent delegates to the first model of each class. The provider with the most usage left comes first. Benchmarks from ${{ date }}.`;
 }
 
-function RankingTable(props: {
-  ranking: VoiceModelRanking;
-  excluded: ReadonlySet<string>;
+interface ModelVisibility {
   disabled: boolean;
   onToggleExcluded: (key: string) => void;
+}
+
+interface ExcludedModel {
+  key: string;
+  label: string;
+  providerName: string;
+}
+
+function ModelRow({
+  entry,
+  position,
+  disabled,
+  onToggleExcluded,
+}: ModelVisibility & {
+  entry: VoiceModelRankingEntry | ExcludedModel;
+  position?: number;
+}) {
+  const gt = useGT();
+  const excluded = "key" in entry;
+  const key = excluded ? entry.key : voiceModeModelKey(entry);
+  const model = entry.providerName ? `${entry.label} · ${entry.providerName}` : entry.label;
+  const action = excluded
+    ? gt`Offer ${{ model }} to the live agent again`
+    : gt`Do not offer ${{ model }} to the live agent`;
+  return (
+    <li className="flex min-w-0 items-center gap-2 py-2.5">
+      {position !== undefined && (
+        <span
+          aria-hidden
+          className={cn(
+            "grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums",
+            position === 1 ? "bg-info/12 text-info-foreground" : "text-muted-foreground",
+          )}
+        >
+          {position}
+        </span>
+      )}
+      <div className="grid min-w-0 flex-1 gap-x-3 gap-y-0.5 text-xs text-muted-foreground tabular-nums @min-[26rem]:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
+          <p
+            className={cn("text-sm wrap-anywhere text-foreground", position === 1 && "font-medium")}
+          >
+            {entry.label}
+          </p>
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="wrap-anywhere">{entry.providerName}</span>
+            {!excluded && entry.usageLeftPercent !== undefined && (
+              <span
+                className={cn(
+                  "border-s border-border ps-2",
+                  position !== undefined &&
+                    entry.usageLeftPercent < 20 &&
+                    "text-warning-foreground",
+                )}
+              >
+                {gt`${{ left: entry.usageLeftPercent }}% usage left`}
+              </span>
+            )}
+          </div>
+        </div>
+        {!excluded && position !== undefined && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 @min-[26rem]:flex-col @min-[26rem]:items-end @min-[26rem]:justify-center">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {entry.qualitySource === "predecessor" && (
+                <Badge variant="outline" size="sm">
+                  {gt({ context: "quality estimated from an older model" })`Estimated`}
+                </Badge>
+              )}
+              {entry.quality === null ? (
+                <span>{gt({
+                  context: "a model without a public benchmark score",
+                })`No public score`}</span>
+              ) : (
+                <span className="text-foreground">{gt`${{ percent: Math.round(entry.quality * 100) }}% quality`}</span>
+              )}
+            </div>
+            {entry.speedRank !== null && <span>{gt`speed #${{ rank: entry.speedRank }}`}</span>}
+          </div>
+        )}
+      </div>
+      <SharedTooltipTrigger
+        label={action}
+        render={
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={action}
+            disabled={disabled}
+            onClick={() => onToggleExcluded(key)}
+          >
+            {excluded ? <EyeOffIcon /> : <EyeIcon />}
+          </Button>
+        }
+      />
+    </li>
+  );
+}
+
+function RankingClass({
+  label,
+  hint,
+  entries,
+  ...visibility
+}: ModelVisibility & {
+  label: string;
+  hint: string;
+  entries: readonly VoiceModelRankingEntry[];
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const hasAlternatives = entries.length > 1;
+  const heading = (
+    <>
+      <ChevronRightIcon
+        aria-hidden
+        className={cn(
+          "mt-0.5 size-4 shrink-0 text-muted-foreground",
+          expanded && "rotate-90",
+          !hasAlternatives && "invisible",
+        )}
+      />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-sm font-medium">{label}</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
+      </span>
+    </>
+  );
+  return (
+    <section
+      aria-label={label}
+      className="grid min-w-0 items-start gap-x-4 px-3 py-1 @min-[38rem]:grid-cols-[34%_minmax(0,1fr)]"
+    >
+      {hasAlternatives ? (
+        <button
+          type="button"
+          className="flex w-full cursor-pointer gap-2 rounded-md py-2.5 text-start hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {heading}
+        </button>
+      ) : (
+        <h4 className="flex gap-2 py-2.5">{heading}</h4>
+      )}
+      {entries.length === 0 ? (
+        <p className="self-center pb-2 ps-7 text-xs text-muted-foreground @min-[38rem]:pb-0">
+          <T>No model qualifies yet.</T>
+        </p>
+      ) : (
+        <ol className="min-w-0 divide-y divide-border/50">
+          {(expanded ? entries : entries.slice(0, 1)).map((entry, index) => (
+            <ModelRow
+              key={voiceModeModelKey(entry)}
+              entry={entry}
+              position={index + 1}
+              {...visibility}
+            />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function UnrankedModels({
+  entries,
+  ...visibility
+}: ModelVisibility & { entries: readonly VoiceModelRankingEntry[] }) {
+  const gt = useGT();
+  const [query, setQuery] = useState("");
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = needle
+    ? entries.filter((entry) =>
+        [entry.label, entry.providerName, entry.model].some((value) =>
+          value.toLocaleLowerCase().includes(needle),
+        ),
+      )
+    : entries;
+  return (
+    <div className="grid min-w-0 gap-2 px-3 pb-2">
+      <p className="text-xs text-muted-foreground">
+        <T>The live agent uses these only when you name them.</T>
+      </p>
+      {entries.length > 8 || query ? (
+        <Input
+          type="search"
+          size="sm"
+          placeholder={gt`Search models`}
+          aria-label={gt`Search models`}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      ) : null}
+      {shown.length === 0 ? (
+        <p className="py-2 text-xs text-muted-foreground">
+          <T>No models match.</T>
+        </p>
+      ) : (
+        <ul className="max-h-64 divide-y divide-border/50 overflow-y-auto overscroll-contain">
+          {shown.map((entry) => (
+            <ModelRow key={voiceModeModelKey(entry)} entry={entry} {...visibility} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function RankingTable({
+  ranking,
+  excluded,
+  ...visibility
+}: ModelVisibility & {
+  ranking: VoiceModelRanking;
+  excluded: readonly ExcludedModel[];
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const [showUnranked, setShowUnranked] = useState(false);
   const empty =
-    RANKING_CLASSES.every(({ id }) => props.ranking.classes[id].length === 0) &&
-    props.ranking.unranked.length === 0;
-  if (empty) {
-    return (
-      <p className="text-xs text-muted-foreground">
-        <T>No models are available for voice mode on this environment.</T>
-      </p>
-    );
-  }
-  const row = (entry: VoiceModelRankingEntry, position: number | null) => {
-    const key = voiceModeModelKey(entry);
-    const isExcluded = props.excluded.has(key);
-    const toggleLabel = isExcluded
-      ? gt`Offer ${{ model: entry.label }} to the live agent again`
-      : gt`Do not offer ${{ model: entry.label }} to the live agent`;
-    const percent = entry.quality === null ? null : Math.round(entry.quality * 100);
-    return (
-      <li key={key} className={cn("flex items-start gap-2", isExcluded && "opacity-50")}>
-        {position === null ? null : (
-          <span
-            aria-hidden
-            className={cn(
-              "mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-3xs font-medium tabular-nums",
-              position === 1 ? "bg-info/16 text-info-foreground" : "text-muted-foreground",
-            )}
-          >
-            {position}
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className={cn("truncate text-sm leading-5", isExcluded && "line-through")}>
-            {entry.label}
-          </p>
-          <p className="flex items-center gap-x-1.5 text-xs leading-4 text-muted-foreground tabular-nums">
-            <span className="truncate">{entry.providerName}</span>
-            {entry.usageLeftPercent === undefined ? null : (
-              <span
-                className={cn("shrink-0", entry.usageLeftPercent < 20 && "text-warning-foreground")}
-              >{gt`${{ left: entry.usageLeftPercent }}% usage left`}</span>
-            )}
-          </p>
-          <p className="flex flex-wrap items-center gap-x-1.5 text-xs leading-4 text-muted-foreground tabular-nums">
-            {percent === null ? null : <span>{gt`${{ percent }}% quality`}</span>}
-            {entry.speedRank === null ? null : (
-              <span>{gt`speed #${{ rank: entry.speedRank }}`}</span>
-            )}
-            {entry.qualitySource === "predecessor" ? (
-              <Badge variant="outline" size="sm">
-                {gt({ context: "quality estimated from an older model" })`Estimated`}
-              </Badge>
-            ) : null}
-            {percent === null && position !== null ? (
-              <Badge variant="outline" size="sm">
-                {gt({ context: "a model without a public benchmark score" })`No public score`}
-              </Badge>
-            ) : null}
-          </p>
-          {percent === null ? null : (
-            <div aria-hidden className="mt-1 h-0.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-info/70" style={{ width: `${percent}%` }} />
-            </div>
-          )}
-        </div>
-        <SharedTooltipTrigger
-          label={toggleLabel}
-          render={
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={toggleLabel}
-              aria-pressed={isExcluded}
-              disabled={props.disabled}
-              onClick={() => props.onToggleExcluded(key)}
-            >
-              {isExcluded ? <EyeOffIcon /> : <EyeIcon />}
-            </Button>
-          }
-        />
-      </li>
-    );
-  };
+    RANKING_CLASSES.every(({ id }) => ranking.classes[id].length === 0) &&
+    ranking.unranked.length === 0;
   return (
-    <div className="@container space-y-2">
-      <div className="grid gap-2 @2xl:grid-cols-3">
-        {RANKING_CLASSES.map(({ id, label, hint }) => {
-          const classEntries = props.ranking.classes[id].slice(0, MODELS_PER_CLASS);
-          return (
-            <section
+    <div className="@container grid min-w-0 gap-2">
+      {empty ? (
+        <p className="text-xs text-muted-foreground">
+          <T>No models are available for voice mode on this environment.</T>
+        </p>
+      ) : (
+        <div className="min-w-0 divide-y divide-border/70 rounded-xl border border-border/70">
+          {RANKING_CLASSES.map(({ id, label, hint }) => (
+            <RankingClass
               key={id}
-              aria-label={messages(label)}
-              className="rounded-xl border border-border/70 bg-muted/24 p-3"
-            >
-              <h4 className="text-sm font-medium">{messages(label)}</h4>
-              <p className="mb-2.5 text-xs text-muted-foreground">{messages(hint)}</p>
-              {classEntries.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  <T>No model qualifies yet.</T>
-                </p>
-              ) : (
-                <ol className="space-y-2.5">
-                  {classEntries.map((entry, index) => row(entry, index + 1))}
-                </ol>
-              )}
-            </section>
-          );
-        })}
-      </div>
-      {props.ranking.unranked.length > 0 ? (
+              label={messages(label)}
+              hint={messages(hint)}
+              entries={ranking.classes[id]}
+              {...visibility}
+            />
+          ))}
+        </div>
+      )}
+      {ranking.unranked.length > 0 && (
         <section
           aria-label={gt`New, not rated yet`}
-          className="rounded-xl border border-dashed border-border/70 p-3"
+          className="min-w-0 rounded-xl border border-border/70"
         >
-          <h4 className="text-sm font-medium">
+          <button
+            type="button"
+            aria-expanded={showUnranked}
+            className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2.5 text-start text-sm hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={() => setShowUnranked(!showUnranked)}
+          >
+            <ChevronRightIcon
+              aria-hidden
+              className={cn("size-4 text-muted-foreground", showUnranked && "rotate-90")}
+            />
             <T>New, not rated yet</T>
+            <Badge variant="secondary">{ranking.unranked.length}</Badge>
+          </button>
+          {showUnranked && <UnrankedModels entries={ranking.unranked} {...visibility} />}
+        </section>
+      )}
+      {excluded.length > 0 && (
+        <section className="min-w-0 rounded-xl border border-border/70 px-3 py-2.5">
+          <h4 className="mb-1 text-sm font-medium">
+            <T>Excluded</T>
           </h4>
-          <p className="mb-2.5 text-xs text-muted-foreground">
-            <T>The live agent uses these only when you name them.</T>
-          </p>
-          <ul className="grid gap-x-4 gap-y-2.5 @2xl:grid-cols-3">
-            {props.ranking.unranked.map((entry) => row(entry, null))}
+          <ul className="max-h-56 divide-y divide-border/50 overflow-y-auto">
+            {excluded.map((model) => (
+              <ModelRow key={model.key} entry={model} {...visibility} />
+            ))}
           </ul>
         </section>
-      ) : null}
+      )}
     </div>
   );
 }

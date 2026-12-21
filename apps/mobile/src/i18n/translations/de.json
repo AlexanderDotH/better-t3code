@@ -11591,7 +11591,6 @@
   "aadbf80d886c6d1b": "Aktualisiere T3 Code in dieser Umgebung, um gespeicherte Apps zu öffnen.",
   "7adad869728feac4": "Diese App wurde gelöscht.",
   "62d108a1c0910cf0": "Apps",
-  "a67c5bc7c93f6537": "Favorit",
   "53edc01845a57a8b": "An die Seitenleiste anheften",
   "1e7dc82e32b3f98f": "Speichern",
   "da3913c91333793c": "Erlaubte Hosts",
@@ -14663,5 +14662,9 @@
   "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
   "3f642bde78cedc8c": "Diese Karte lässt sich hier nicht ablegen.",
   "59ae8adc37d6edc8": "Duplizieren",
-  "b92c80d3f7cf830c": "Zu Anbieter kopieren"
+  "b92c80d3f7cf830c": "Zu Anbieter kopieren",
+  "8b9a39a233072202": "Karte",
+  "a48da30b5b84aa1e": "Kartenpunkt",
+  "34596f220457fae2": "Keine gültigen Koordinaten.",
+  "fad65e491ef75157": "In OpenStreetMap öffnen"
 }

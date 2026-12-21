@@ -14,6 +14,8 @@ import { Spinner } from "../ui/spinner";
 import {
   AgentUiArchiveListsContext,
   AgentUiDownloaderContext,
+  AgentUiFileReaderContext,
+  type AgentUiFileReader,
   AgentUiInertMarkdownContext,
   AgentUiMediaContext,
   AgentUiPressContext,
@@ -34,6 +36,7 @@ export interface AgentUiViewProps {
   /** Defaults to tools that reject, so a Query shows its default value. */
   readonly tools?: AgentUiTools | undefined;
   readonly uploader?: AgentUiUploader | undefined;
+  readonly readFile?: AgentUiFileReader | undefined;
   readonly downloader?: AgentUiDownloader | undefined;
   /** Signs links to the app's archived files; without it Media only shows their names. */
   readonly media?: AgentUiMediaSource | undefined;
@@ -121,6 +124,7 @@ export function AgentUiView({
   tools,
   uploader,
   downloader,
+  readFile,
   media,
   onPress,
   inertMarkdown = false,
@@ -142,48 +146,50 @@ export function AgentUiView({
       continueDisabledReason ?? (onContinue ? null : gt`Sending from this view is not available.`),
   };
   return (
-    <AgentUiActionHostContext value={actionHost}>
-      <AgentUiUploaderContext value={uploader ?? null}>
-        <AgentUiDownloaderContext value={downloader ?? null}>
-          <AgentUiMediaContext value={media ?? null}>
-            <AgentUiPressContext value={onPress ?? null}>
-              <AgentUiInertMarkdownContext value={inertMarkdown}>
-                <AgentUiArchiveListsContext value={archiveLists}>
-                  {/* OpenUI dims everything on each query; a document that polls would flicker. */}
-                  <div className="min-w-0 [&>[aria-busy]>div:last-child]:opacity-100!">
-                    <Renderer
-                      response={document}
-                      library={agentUiLibrary}
-                      isStreaming={streaming}
-                      {...(initialState ? { initialState } : {})}
-                      {...(onStateUpdate ? { onStateUpdate } : {})}
-                      {...(onParseResult ? { onParseResult } : {})}
-                      toolProvider={tools ?? UNSAVED_TOOLS}
-                      publishObservability={false}
-                      queryLoader={<SlowQueryLoader />}
-                      onAction={(event) => {
-                        if (event.type === "continue_conversation") {
-                          const message = agentUiContinueMessage(event);
-                          if (message && actionHost.continueDisabledReason === null) {
-                            onContinue?.(message);
+    <AgentUiFileReaderContext value={readFile ?? null}>
+      <AgentUiActionHostContext value={actionHost}>
+        <AgentUiUploaderContext value={uploader ?? null}>
+          <AgentUiDownloaderContext value={downloader ?? null}>
+            <AgentUiMediaContext value={media ?? null}>
+              <AgentUiPressContext value={onPress ?? null}>
+                <AgentUiInertMarkdownContext value={inertMarkdown}>
+                  <AgentUiArchiveListsContext value={archiveLists}>
+                    {/* OpenUI dims everything on each query; a document that polls would flicker. */}
+                    <div className="min-w-0 [&>[aria-busy]>div:last-child]:opacity-100!">
+                      <Renderer
+                        response={document}
+                        library={agentUiLibrary}
+                        isStreaming={streaming}
+                        {...(initialState ? { initialState } : {})}
+                        {...(onStateUpdate ? { onStateUpdate } : {})}
+                        {...(onParseResult ? { onParseResult } : {})}
+                        toolProvider={tools ?? UNSAVED_TOOLS}
+                        publishObservability={false}
+                        queryLoader={<SlowQueryLoader />}
+                        onAction={(event) => {
+                          if (event.type === "continue_conversation") {
+                            const message = agentUiContinueMessage(event);
+                            if (message && actionHost.continueDisabledReason === null) {
+                              onContinue?.(message);
+                            }
+                          } else if (event.type === "open_url") {
+                            actionHost.openUrl(String(event.params.url));
+                          } else if (event.type === AGENT_UI_OPEN_THREAD_ACTION) {
+                            const threadId = event.params.threadId;
+                            if (typeof threadId === "string" && threadId.trim() !== "") {
+                              onOpenThread?.(threadId.trim());
+                            }
                           }
-                        } else if (event.type === "open_url") {
-                          actionHost.openUrl(String(event.params.url));
-                        } else if (event.type === AGENT_UI_OPEN_THREAD_ACTION) {
-                          const threadId = event.params.threadId;
-                          if (typeof threadId === "string" && threadId.trim() !== "") {
-                            onOpenThread?.(threadId.trim());
-                          }
-                        }
-                      }}
-                    />
-                  </div>
-                </AgentUiArchiveListsContext>
-              </AgentUiInertMarkdownContext>
-            </AgentUiPressContext>
-          </AgentUiMediaContext>
-        </AgentUiDownloaderContext>
-      </AgentUiUploaderContext>
-    </AgentUiActionHostContext>
+                        }}
+                      />
+                    </div>
+                  </AgentUiArchiveListsContext>
+                </AgentUiInertMarkdownContext>
+              </AgentUiPressContext>
+            </AgentUiMediaContext>
+          </AgentUiDownloaderContext>
+        </AgentUiUploaderContext>
+      </AgentUiActionHostContext>
+    </AgentUiFileReaderContext>
   );
 }

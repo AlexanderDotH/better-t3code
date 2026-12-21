@@ -13,7 +13,6 @@ import {
   MessageSquarePlusIcon,
   PinIcon,
   PinOffIcon,
-  StarIcon,
   SettingsIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -65,11 +64,8 @@ export function AgentAppCard({
   const canExport = version >= AGENT_APP_ZIP_VERSION;
   const exportLabel = gt({ context: "verb, saves an app as a ZIP file" })`Export`;
   const pinLabel = app.pinned ? gt`Unpin from sidebar` : gt`Pin to sidebar`;
-  const starLabel = app.favorite ? gt`Remove from favorites` : gt`Add to favorites`;
   const togglePin = () =>
     void preference({ environmentId, input: { id: app.id, pinned: !app.pinned } });
-  const toggleStar = () =>
-    void preference({ environmentId, input: { id: app.id, favorite: !app.favorite } });
   const canDelete = useAtomValue(agentAppsEnvironment.delete.permissionAtom(environmentId));
   const params = { environmentId, appId: app.id };
   const thread = app.sourceThreadId ? scopeThreadRef(environmentId, app.sourceThreadId) : null;
@@ -81,7 +77,6 @@ export function AgentAppCard({
     const clicked = await api.contextMenu.show(
       [
         { id: "pin", label: pinLabel },
-        { id: "favorite", label: starLabel },
         {
           id: "manage",
           label: gt({ context: "verb, opens an app's settings" })`Manage`,
@@ -94,7 +89,6 @@ export function AgentAppCard({
       contextMenuSourceOf(event),
     );
     if (clicked === "pin") togglePin();
-    else if (clicked === "favorite") toggleStar();
     else if (clicked === "manage" || clicked === "export" || clicked === "delete") {
       setDialog(clicked);
     }
@@ -151,19 +145,6 @@ export function AgentAppCard({
             {app.pinned ? (
               <PinIcon aria-label={pinLabel} className="mx-1.5 size-3.5 text-muted-foreground" />
             ) : null}
-            {canOrganize || app.favorite ? (
-              <Button
-                variant="ghost-muted"
-                size="icon-sm"
-                aria-label={starLabel}
-                title={starLabel}
-                aria-pressed={!!app.favorite}
-                disabled={!canOrganize}
-                onClick={toggleStar}
-              >
-                <StarIcon className={app.favorite ? "fill-current text-warning" : undefined} />
-              </Button>
-            ) : null}
             <Menu>
               <MenuTrigger
                 render={
@@ -182,10 +163,6 @@ export function AgentAppCard({
                     <MenuItem onClick={togglePin}>
                       {app.pinned ? <PinOffIcon /> : <PinIcon />}
                       {pinLabel}
-                    </MenuItem>
-                    <MenuItem onClick={toggleStar}>
-                      <StarIcon />
-                      {starLabel}
                     </MenuItem>
                     <MenuSeparator />
                   </>

@@ -213,11 +213,8 @@ export function agentAppErrorText(error: unknown, resolve: MessageResolver = m):
   }
 }
 
-/** Apps by environment in first-seen order, favorites first, then by name. */
-export function groupAgentAppsByEnvironment<
-  E extends string,
-  A extends { readonly name: string; readonly favorite?: boolean },
->(
+/** Keep environments in first-seen order and sort each one's apps by name. */
+export function groupAgentAppsByEnvironment<E extends string, A extends { readonly name: string }>(
   apps: ReadonlyArray<{ readonly environmentId: E; readonly app: A }>,
   labelOf: (environmentId: E) => string,
 ) {
@@ -230,9 +227,6 @@ export function groupAgentAppsByEnvironment<
   return [...groups].map(([environmentId, group]) => ({
     environmentId,
     label: labelOf(environmentId),
-    apps: group.toSorted(
-      (left, right) =>
-        Number(!!right.favorite) - Number(!!left.favorite) || left.name.localeCompare(right.name),
-    ),
+    apps: group.toSorted((left, right) => left.name.localeCompare(right.name)),
   }));
 }

@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   buildToolsBoard,
   toolsBoardBlockMessage,
@@ -8,8 +8,11 @@ import {
 } from "@t3tools/client-runtime/tools-board";
 import { isManagedSettingPath, type EnvironmentId, type SkillDescriptor } from "@t3tools/contracts";
 import { useGT, useMessages, T } from "gt-react";
-import { PlusIcon, RefreshCwIcon } from "lucide-react";
-import { useState } from "react";
+import { PlusIcon, RefreshCwIcon, SearchIcon, XIcon } from "lucide-react";
+import { useContext, useState } from "react";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { AtomRegistry } from "effect/reactivity";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { agentSettingsEnvironment } from "~/state/agentSettings";
 import { useEnvironmentProviders } from "~/state/environments";
@@ -20,9 +23,17 @@ import { ExtensionStoreButton } from "../mcp-workspace/ExtensionStore";
 import { useMcpServerDialog } from "../settings/McpServerDialog";
 import { useSettingsCommand, useSettingsMutation } from "../settings/useSettingsMutation";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { toastManager } from "../ui/toast";
 import { BoardLanes } from "./BoardLanes";
+import {
+  boardMove,
+  isDestination,
+  previewBoardMoves,
+  serverMoveVisible,
+  type BoardMove,
+} from "./boardMove";
 import { CardDetails } from "./CardDetails";
 import { SkillEditorDialog, skillTarget } from "./SkillEditorDialog";
 
@@ -52,7 +63,9 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
   const m = useMessages();
   const config = useServerConfigs().get(environmentId);
   const providers = useEnvironmentProviders().get(environmentId) ?? [];
-  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const registry = useContext(RegistryContext);
+  const settingsAtom = serverEnvironment.settingsValueAtom(environmentId);
+  const settings = useAtomValue(settingsAtom);
   const canAdopt = useAtomValue(serverEnvironment.adoptMcpServer.permissionAtom(environmentId));
   const canShare = useAtomValue(serverEnvironment.shareSkill.permissionAtom(environmentId));
   const canRemoveLegacy = useAtomValue(
@@ -70,16 +83,17 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       : null,
     m,
   );
-  const skills = useEnvironmentQuery(
+  const skillList =
     tab === "skills"
       ? agentSettingsEnvironment.skills.listQuery({
           environmentId,
           input: { includeSharing: true, forceReload: true },
         })
-      : null,
-    m,
-  );
+      : null;
+  const skills = useEnvironmentQuery(skillList, m);
+  const [moves, setMoves] = useState<readonly BoardMove[]>([]);
   const query = tab === "mcp" ? agents : skills;
+  const [search, setSearch] = useState("");
   const [selection, select] = useState<string | null>(null);
   const [editing, editSkill] = useState<SkillDescriptor | null | undefined>();
   const editor = useMcpServerDialog({
@@ -108,7 +122,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       }),
   });
   if (!settings) return null;
-  const lanes = buildToolsBoard({
+  const savedLanes = buildToolsBoard({
     tab,
     settings,
     providers,
@@ -134,6 +148,9 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
             : gt`Only in T3`),
     };
   });
+  const lanes = previewBoardMoves(savedLanes, moves);
+  const isMoving = (card: ToolsBoardCard) =>
+    moves.some((move) => move.card.id === card.id || move.name === card.name);
   const logos = new Map(
     (agents.data?.servers ?? []).flatMap((server) =>
       server.icon && server.transport?.type === "http"
@@ -155,7 +172,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       ? canShare
       : canAdopt && !config?.managedPolicy?.lockedSettings.includes("mcpServers");
   const canChange = (card: ToolsBoardCard) => {
-    if (operation.isPending) return false;
+    if (operation.isPending || isMoving(card)) return false;
     if (card.kind === "skill") return canShare;
     const name = card.kind === "server" ? card.name : card.targetName;
     return (
@@ -165,15 +182,21 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       (card.kind !== "legacy" || canRemoveLegacy)
     );
   };
-  const move = (action: ToolsBoardAction) =>
-    operation.mutate(async () => {
+  const move = async (action: ToolsBoardAction, card: ToolsBoardCard) => {
+    if (action.kind === "blocked") {
+      toastManager.add({ type: "info", title: toolsBoardBlockMessage(action.reason, m) });
+      return;
+    }
+    if (!canChange(card)) return;
+    const pending = boardMove(card, action);
+    const destinations = lanes.filter((lane) => isDestination(pending, lane));
+    const destination = destinations.map((lane) => lane.label).join(", ");
+    setMoves((previous) => [...previous, pending]);
+    select(null);
+    try {
       switch (action.kind) {
-        case "blocked":
-          toastManager.add({ type: "info", title: toolsBoardBlockMessage(action.reason, m) });
-          return false;
         case "adopt":
           await adopt({ environmentId, input: action.input });
-          toastManager.add({ type: "success", title: gt`Added ${{ server: action.input.name }}` });
           break;
         case "settings":
           await save({ environmentId, input: { patch: action.patch } });
@@ -189,8 +212,40 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
           break;
         }
       }
-      return true;
-    });
+      const name = pending.name;
+      toastManager.add({
+        type: "success",
+        title: pending.copy
+          ? gt`Copied ${{ name: card.name }} to ${{ destination }}`
+          : action.kind === "adopt"
+            ? gt`Added ${{ server: name }}`
+            : gt`Moved ${{ name }} to ${{ destination }}`,
+      });
+      // Keep the preview until the refreshed list or the server settings stream catches up.
+      if (skillList) {
+        registry.refresh(skillList);
+        await Effect.runPromise(
+          AtomRegistry.getResult(registry, skillList, { suspendOnWaiting: true }).pipe(
+            Effect.ignore,
+          ),
+        );
+      } else {
+        await Effect.runPromise(
+          AtomRegistry.toStream(registry, settingsAtom).pipe(
+            Stream.filter((snapshot) => serverMoveVisible(pending, snapshot)),
+            Stream.runHead,
+            Effect.timeoutOption("10 seconds"),
+          ),
+        );
+      }
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: error instanceof Error ? error.message : String(error),
+      });
+    }
+    setMoves((previous) => previous.filter((entry) => entry !== pending));
+  };
   const remove = (card: ToolsBoardCard) =>
     operation.mutate(async () => {
       if (
@@ -234,6 +289,32 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
             </ToggleGroupItem>
           </ToggleGroup>
         ) : null}
+        <div className="min-w-36 flex-1">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label={gt`Search`}
+              placeholder={gt`Search`}
+              value={search}
+              onValueChange={setSearch}
+            />
+            {search && (
+              <InputGroupAddon align="inline-end">
+                <Button
+                  variant="ghost-muted"
+                  size="icon-xs"
+                  aria-label={gt`Clear search`}
+                  onClick={() => setSearch("")}
+                >
+                  <XIcon />
+                </Button>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+        </div>
         <div className="ms-auto flex items-center gap-2">
           <Button
             size="icon-xs"
@@ -275,17 +356,19 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
         <p role="alert" className="text-sm text-destructive">
           {query.error}
         </p>
-      ) : query.isPending ? (
+      ) : query.isPending && !query.data ? (
         <p role="status" className="text-sm text-muted-foreground">
           <T>Loading…</T>
         </p>
       ) : null}
       <BoardLanes
         lanes={lanes}
+        search={search.trim().toLocaleLowerCase()}
         icons={serverIcons}
         environmentId={environmentId}
         runtime={tab === "mcp" && (config?.environment.capabilities.mcpWorkspaceVersion ?? 0) >= 1}
         canChange={canChange}
+        isMoving={isMoving}
         onDetails={(card) => select(card.id)}
         onMove={move}
       />
@@ -322,7 +405,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
                 return false;
               });
           }}
-          onMove={move}
+          onMove={(action) => void move(action, selected)}
           onRemove={() => remove(selected)}
           onToggle={(enabled) =>
             operation.mutate(async () => {

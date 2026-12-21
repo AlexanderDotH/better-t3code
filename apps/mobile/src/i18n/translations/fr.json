@@ -11625,7 +11625,6 @@
   "aadbf80d886c6d1b": "Mettez à jour T3 Code dans cet environnement pour ouvrir les apps enregistrées.",
   "7adad869728feac4": "Cette app a été supprimée.",
   "62d108a1c0910cf0": "Applications",
-  "a67c5bc7c93f6537": "Favori",
   "53edc01845a57a8b": "Épingler à la barre latérale",
   "1e7dc82e32b3f98f": "Enregistrer",
   "da3913c91333793c": "Hôtes autorisés",
@@ -14676,5 +14675,9 @@
   "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
   "3f642bde78cedc8c": "Impossible de déplacer cette carte ici.",
   "59ae8adc37d6edc8": "Dupliquer",
-  "b92c80d3f7cf830c": "Copier vers un fournisseur"
+  "b92c80d3f7cf830c": "Copier vers un fournisseur",
+  "8b9a39a233072202": "Carte",
+  "a48da30b5b84aa1e": "Point sur la carte",
+  "34596f220457fae2": "Aucune coordonnée valide.",
+  "fad65e491ef75157": "Ouvrir dans OpenStreetMap"
 }

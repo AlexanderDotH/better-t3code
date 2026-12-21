@@ -13,7 +13,6 @@ import {
   type ServerLifecycleWelcomePayload,
 } from "@t3tools/contracts";
 import {
-  BETTER_T3_ANALYTICS_BUILD_STATUS,
   prepareCheckpointStatus,
   prepareCompatibilityStatus,
   prepareLifecycleStatus,
@@ -82,6 +81,7 @@ describe("mobile Better T3 settings", () => {
           BETTER_T3_FEATURE_REGISTRY.filter(
             (descriptor) =>
               descriptor.availability.surfaces.includes(surface) &&
+              descriptor.id !== "integration.analyticsRemoval" &&
               descriptor.id !== "agent.reasoningWorkingOverlay" &&
               descriptor.id !== "agent.reasoningInMessage",
           )
@@ -507,12 +507,6 @@ describe("mobile Better T3 settings", () => {
         }),
       }),
     ).toBe("settings.betterT3.status.lifecycleAttention");
-    expect(
-      mobileBetterT3PreparedStatusMessageKey({
-        featureId: "integration.analyticsRemoval",
-        status: BETTER_T3_ANALYTICS_BUILD_STATUS,
-      }),
-    ).toBe("settings.betterT3.status.analyticsRemoved");
     expect(
       mobileBetterT3PreparedStatusMessageKey({
         featureId: "integration.lifecycleHealth",

@@ -1,12 +1,12 @@
 import { useDataSources, useTriggerAction } from "@openuidev/react-lang";
 import { T, useGT } from "gt-react";
-import { FileCheckIcon, UploadIcon } from "lucide-react";
-import { use, useId, useRef, useState } from "react";
+import { FileCheckIcon, MapIcon, UploadIcon } from "lucide-react";
+import { lazy, Suspense, use, useId, useRef, useState } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
-import { AgentUiUploaderContext, type AgentUiUploader } from "./context";
+import { AgentUiFileReaderContext, AgentUiUploaderContext, type AgentUiUploader } from "./context";
 
 export function ProgressBar({
   value,
@@ -267,6 +267,51 @@ function DropZone({
   );
 }
 
+const TimelineMap = lazy(() => import("./TimelineMap"));
+
+function TimelinePreview({ fileName }: { readonly fileName: string }) {
+  const gt = useGT();
+  const read = use(AgentUiFileReaderContext);
+  const queries = useDataSources()?.queries;
+  const [opened, setOpened] = useState("");
+  const files = Object.values(queries ?? {}).find((q) => q.toolName === "files")?.data;
+  const timelines = Array.isArray(files)
+    ? files
+        .filter(
+          (f): f is { name: string; uploadedAt: string } =>
+            typeof f?.name === "string" &&
+            typeof f.uploadedAt === "string" &&
+            /^(zeitachse|timeline|location[- ]history).*\.json$/i.test(f.name),
+        )
+        .sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+    : [];
+  const file = fileName ? timelines.find((f) => f.name === fileName) : timelines[0];
+  if (!read || !file) return null;
+  const key = file.name + file.uploadedAt;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={key === opened}
+          onClick={() => setOpened(key === opened ? "" : key)}
+        >
+          <MapIcon />
+          {key === opened ? gt`Close map` : gt`Show timeline on map`}
+        </Button>
+        <span className="truncate text-xs text-muted-foreground">{file.name}</span>
+      </div>
+      {key === opened ? (
+        <Suspense fallback={null}>
+          <TimelineMap name={file.name} read={read} />
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}
+
 export function AgentUiFileUpload({
   isDropZone,
   onAttached,
@@ -279,9 +324,19 @@ export function AgentUiFileUpload({
     onAttached(name);
     refreshFiles();
   };
-  if (isDropZone) return <DropZone {...props} upload={upload} onAttached={attached} />;
+  const preview = props.accept?.includes(".json") ? (
+    <TimelinePreview fileName={props.fileName} />
+  ) : null;
+  if (isDropZone)
+    return (
+      <div className="flex min-w-0 flex-col gap-2">
+        {preview}
+        <DropZone {...props} upload={upload} onAttached={attached} />
+      </div>
+    );
   return (
     <div className="flex flex-col gap-1.5">
+      {preview}
       <UploadButton {...props} upload={upload} onAttached={attached} />
       {upload === null ? (
         <span className="text-muted-foreground text-xs">{gt`Save this app to attach files.`}</span>

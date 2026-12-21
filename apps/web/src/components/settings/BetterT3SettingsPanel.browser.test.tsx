@@ -157,7 +157,12 @@ it("shows every feature row without any folded group", async () => {
   ).toEqual(
     features
       .map(({ descriptor }) => descriptor.id)
-      .filter((id) => id !== "agent.reasoningWorkingOverlay" && id !== "agent.reasoningInMessage")
+      .filter(
+        (id) =>
+          id !== "agent.reasoningWorkingOverlay" &&
+          id !== "agent.reasoningInMessage" &&
+          id !== "integration.analyticsRemoval",
+      )
       .sort(),
   );
 });
