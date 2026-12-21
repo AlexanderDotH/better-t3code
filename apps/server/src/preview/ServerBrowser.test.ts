@@ -387,6 +387,7 @@ function makeEncoderPage() {
     },
     atob,
     btoa,
+    Uint8Array: { fromBase64: (data: string) => Buffer.from(data, "base64") },
     Blob,
     performance,
     setInterval,

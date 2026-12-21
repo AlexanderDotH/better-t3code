@@ -262,7 +262,10 @@ it("finishes a dictation and its queued send after the chat was left", async () 
       transport = input;
       return { stop: () => processing, cancel: () => {} };
     });
-    await userEvent.click(page.getByRole("button", { name: "Start voice input" }));
+    const start = page.getByRole("button", { name: "Start voice input" });
+    await expect.element(start).toBeEnabled();
+    start.element().focus();
+    await userEvent.keyboard("{Enter}");
     await expect.element(page.getByRole("button", { name: "Finish voice input" })).toBeVisible();
     expect(transport).toBeDefined();
     await act(() => transport!.onAudioLevel?.(0.75));
