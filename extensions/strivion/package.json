@@ -1,6 +1,6 @@
 {
   "name": "@strivion/better-t3-extension",
-  "version": "1.1.1",
+  "version": "1.4.0",
   "description": "Follow a Jira story in a chat, review quality gates and run the project's Strivion checks.",
   "keywords": [
     "better-t3-extension"
@@ -17,11 +17,14 @@
   "betterT3": {
     "apiVersion": 1,
     "title": "Strivion",
-    "preview": "Review G1 to G4, see why a check failed and send a suggested fix to your agent in the same chat.",
+    "preview": "Review changes and generate a missing G4 report before you approve. Run checks, edit gate details or reopen a gate in the chat.",
     "entry": "index.mjs",
     "permissions": [
       "Read the workspace binding, story mirror, Git branch and quality gates",
+      "models",
+      "On request, send the story, plan, G3 results and committed diff to the T3 text model to draft a G4 report",
       "Run the Strivion CLI and project checks as the server user",
+      "Record personal gate approvals and correct gate metadata after you confirm each change",
       "Update project files and Git branches",
       "Read and update Jira and publish documentation to Confluence",
       "Share the linked story summary and gate status with the chat provider",
@@ -79,6 +82,24 @@
         "id": "handoff",
         "title": "Prepare human approval",
         "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "g4-review",
+        "title": "Preview or generate the G4 review report",
+        "kind": "local",
+        "requiresInput": true
+      },
+      {
+        "id": "gate-approve",
+        "title": "Approve a gate as the reviewer",
+        "kind": "write",
+        "requiresInput": true
+      },
+      {
+        "id": "gate-edit",
+        "title": "Edit gate metadata",
+        "kind": "write",
         "requiresInput": true
       },
       {

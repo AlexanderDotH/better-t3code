@@ -58,7 +58,7 @@ export interface GeneralSubagentModelCatalogEntry {
   }>;
 }
 
-function isGeneralSubagentProviderAvailable(provider: ServerProvider): boolean {
+export function isGeneralSubagentProviderAvailable(provider: ServerProvider): boolean {
   return (
     provider.enabled &&
     provider.installed &&

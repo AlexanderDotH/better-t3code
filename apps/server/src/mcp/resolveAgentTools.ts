@@ -19,10 +19,24 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
 import * as Schema from "effect/Schema";
+import { legacyMcpServerConfig } from "./legacyMcpServer.ts";
 import type { ResolveActiveMcpServersInput } from "./McpConfigService.ts";
 import { resolveActiveMcpServers } from "./McpServerResolution.ts";
 
 const validServerName = Schema.is(McpServerName);
+
+function assignedToProvider(
+  settings: ServerSettings,
+  name: string,
+  providerInstanceId: ProviderInstanceId | undefined,
+) {
+  const routes = settings.mcpServerProviders;
+  return (
+    providerInstanceId === undefined ||
+    !Object.hasOwn(routes, name) ||
+    routes[name]!.includes(providerInstanceId)
+  );
+}
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -33,7 +47,7 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
-  legacyContext?: Pick<ResolveActiveMcpServersInput, "cwd" | "projectCwd"> & {
+  context?: Pick<ResolveActiveMcpServersInput, "cwd" | "projectCwd"> & {
     readonly providerInstanceId: ProviderInstanceId;
   },
 ): McpProviderSessionTools {
@@ -42,42 +56,24 @@ export function resolveAgentTools(
     threadOverrides,
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(([, server]) => server.enabled)
+    .filter(
+      ([name, server]) =>
+        server.enabled && assignedToProvider(settings, name, context?.providerInstanceId),
+    )
     .map(([name, server]) => ({ name, transport: server.transport }));
   const legacyServers: McpServerDefinition[] = [];
-  if (legacyContext !== undefined) {
+  if (context !== undefined) {
     const claimed = new Set(Object.keys(effective.mcpServers));
-    const legacy = resolveActiveMcpServers(settings, { ...legacyContext, projectId }).toSorted(
+    const legacy = resolveActiveMcpServers(settings, { ...context, projectId }).toSorted(
       (left, right) => Number(right.scope === "project") - Number(left.scope === "project"),
     );
     for (const server of legacy) {
       if (claimed.has(server.name) || threadOverrides?.mcpServers?.[server.name] === false)
         continue;
       // A display name such as "GitHub" is no upstream server name; it keeps the id-keyed legacy path.
-      if (!validServerName(server.name)) {
-        legacyServers.push(server);
-      } else if (server.transport === "stdio" && server.cwd === undefined) {
-        servers.push({
-          name: server.name,
-          transport: {
-            type: "stdio",
-            command: server.command,
-            args: server.args,
-            env: Object.entries(server.env).map(([name, entry]) => ({ name, ...entry })),
-          },
-        });
-      } else if (server.transport === "http") {
-        servers.push({
-          name: server.name,
-          transport: {
-            type: "http",
-            url: server.url,
-            headers: Object.entries(server.headers).map(([name, entry]) => ({ name, ...entry })),
-          },
-        });
-      } else {
-        legacyServers.push(server);
-      }
+      const config = validServerName(server.name) ? legacyMcpServerConfig(server) : undefined;
+      if (config === undefined) legacyServers.push(server);
+      else servers.push({ name: server.name, transport: config.transport });
       claimed.add(server.name);
     }
   }
@@ -121,6 +117,7 @@ export function listAgentTools(input: {
   readonly projectId: ProjectId | null;
   readonly overrides: ThreadToolOverrides | undefined;
   readonly providers: ReadonlyArray<ServerProvider>;
+  readonly providerInstanceId?: ProviderInstanceId | undefined;
   /** The folder the thread's agents work in; its scanned skills replace the machine's, as in the composer. */
   readonly cwd?: string | undefined;
 }): AgentToolsList {
@@ -131,6 +128,7 @@ export function listAgentTools(input: {
       ? undefined
       : input.settings.projectSettingsOverrides[input.projectId]?.mcpServers;
   const mcpServers = Object.entries(project.mcpServers)
+    .filter(([name]) => assignedToProvider(input.settings, name, input.providerInstanceId))
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {

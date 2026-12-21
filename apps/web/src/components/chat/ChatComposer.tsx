@@ -205,6 +205,11 @@ import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
+import { useVoiceModeSnapshot } from "../../speech/voiceModeSession";
+import { useVoiceMode } from "../../speech/useVoiceMode";
+import { VoiceModeButton } from "./VoiceModeButton";
+import type { ComposerDetachedOverride } from "./useComposerSend";
+import type { MessageId } from "@t3tools/contracts";
 import { ComposerSpeechButton, ComposerSpeechRecordingPill } from "./ComposerSpeechButton";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { shortcutLabelForCommand, type ShortcutMatchContext } from "../../keybindings";
@@ -642,11 +647,8 @@ export interface ChatComposerProps {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
-    detachedOverride?: {
-      readonly prompt: string;
-      readonly sendContext: ReturnType<ChatComposerHandle["getSendContext"]>;
-    },
-  ) => void;
+    detachedOverride?: ComposerDetachedOverride,
+  ) => Promise<void>;
   onResume: () => void;
   onInterrupt: () => void;
   onSelectActivePendingUserInputOption: (questionId: string, optionValue: string) => boolean;
@@ -2267,7 +2269,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const readComposerSnapshotStable = useStableCallback(readComposerSnapshot);
 
+  const voiceModePhase = useVoiceModeSnapshot().phase;
   const dictationDisabled =
+    (voiceModePhase !== "off" && voiceModePhase !== "error") ||
     !canOperateThread ||
     environmentUnavailable !== null ||
     projectSelectionRequired ||
@@ -2359,6 +2363,90 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerCursor(cursor);
       window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
     },
+  });
+  // A voice sentence is its own message: no draft attachments, no approvals declined, never Deep Plan.
+  const sendVoiceSentence = async (text: string, messageId: MessageId) => {
+    const detachedSend = captureDetachedSend?.();
+    const context = composerRef.current?.getSendContext();
+    if (!detachedSend || !context) return false;
+    let started = false;
+    await detachedSend(
+      undefined,
+      resolveComposerDispatchMode({
+        running: phase === "running" || phase === "connecting",
+        alternateModifier: false,
+        activeTurnDefault: "steer",
+        canSteer,
+      }),
+      "foreground",
+      undefined,
+      {
+        prompt: text,
+        sendContext: {
+          ...context,
+          ...(context.composerMode === "deep-plan"
+            ? { composerMode: "default" as const, interactionMode: "default" as const }
+            : {}),
+          answeringPendingUserInput: false,
+          prompt: text,
+          images: [],
+          files: [],
+          terminalContexts: [],
+          previewAnnotations: [],
+          reviewComments: [],
+          threadContexts: [],
+          environmentContexts: [],
+          shownPendingApprovalIds: [],
+        },
+        voice: {
+          messageId,
+          onTurnStarted: () => {
+            started = true;
+          },
+        },
+      },
+    );
+    return started;
+  };
+  const restoreVoiceSentence = (text: string) => {
+    const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+    if (live !== null) {
+      const current = readComposerDraftPrompt(composerDraftTarget) ?? "";
+      const separator = current.length === 0 || /\s$/u.test(current) ? "" : " ";
+      setComposerDraftPrompt(live, `${current}${separator}${text}`);
+    }
+    toastManager.add({
+      type: "warning",
+      title: gt`Voice message not sent`,
+      description: gt`The sentence is in your draft.`,
+    });
+  };
+  const voiceModeOwnerKey = activeThread
+    ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
+    : null;
+  const voiceMode = useVoiceMode({
+    ownerKey: voiceModeOwnerKey,
+    presented: !hiddenThread && !backgroundThread,
+    environmentId,
+    route: speechInput.voiceMode.route,
+    readOptions: speechInput.voiceMode.readOptions,
+    blockedReason: !canOperateThread
+      ? gt`You can’t send messages in this chat.`
+      : environmentUnavailable !== null
+        ? gt`This chat’s environment is not connected.`
+        : projectSelectionRequired
+          ? gt`Choose a project first.`
+          : multipleModelSelections !== null
+            ? gt`Voice mode talks to one model. Choose a single model first.`
+            : null,
+    startsThread: routeKind === "draft",
+    keybindings,
+    terminalOpen,
+    modelPickerOpen: isComposerModelPickerOpen,
+    isRunning: useStableCallback(() => phase === "running" || phase === "connecting"),
+    interrupt: useStableCallback(() => void onInterrupt()),
+    send: useStableCallback(sendVoiceSentence),
+    restoreDraft: useStableCallback(restoreVoiceSentence),
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
   // A compact footer gives the dictation capsule the whole row beside the send button.
@@ -3109,7 +3197,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     getTimelineScrollableNode: props.getTimelineScrollableNode,
     isTimelineAtLogicalEnd: props.isTimelineAtLogicalEnd,
   });
-  const isComposerResting = scrollCollapse.isResting;
+  // Voice mode keeps the composer small until the user focuses it to type.
+  const voiceModeRests =
+    voiceMode.active &&
+    voiceModePhase !== "error" &&
+    routeKind === "server" &&
+    !isMobileViewport &&
+    !isComposerFocused &&
+    !composerHasExpandedChrome &&
+    pendingUserInputs.length === 0 &&
+    activePendingApproval === null &&
+    !planActionsShown;
+  const isComposerResting = scrollCollapse.isResting || voiceModeRests;
   const { expandForEditorChange } = scrollCollapse;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- exposes the collapse controller to the prompt callbacks used by voice input
   useLayoutEffect(() => {
@@ -5119,6 +5218,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     {!backgroundThread && typeof composerDraftTarget !== "string" && (
                       <ComposerExtensionActions thread={composerDraftTarget} />
                     )}
+                    {voiceMode.visible && !backgroundThread ? (
+                      <VoiceModeButton
+                        active={voiceMode.active}
+                        disabled={voiceMode.disabledReason !== null}
+                        disabledReason={voiceMode.disabledReason}
+                        shortcutLabel={voiceMode.shortcutLabel}
+                        onToggle={voiceMode.toggle}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
                 <div

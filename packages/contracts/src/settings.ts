@@ -93,6 +93,7 @@ import {
   McpServerName,
   McpServerProjectOverrides,
   McpServers,
+  McpProviderSelection,
 } from "./agentTools.ts";
 import { SkillSettings } from "./skills.ts";
 
@@ -285,6 +286,14 @@ export const ChatWidthAdjustmentPercent = Schema.Int.check(
 export type ChatWidthAdjustmentPercent = typeof ChatWidthAdjustmentPercent.Type;
 export const DEFAULT_CHAT_WIDTH_ADJUSTMENT_PERCENT: ChatWidthAdjustmentPercent = 0;
 export const DEFAULT_CHAT_WIDTH_CUSTOMIZATION_ENABLED = false;
+
+const MIN_VOICE_MODE_PAUSE_MS = 400;
+const MAX_VOICE_MODE_PAUSE_MS = 3000;
+const DEFAULT_VOICE_MODE_PAUSE_MS = 1000;
+export const VoiceModePauseMs = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_VOICE_MODE_PAUSE_MS, maximum: MAX_VOICE_MODE_PAUSE_MS }),
+);
+export type VoiceModePauseMs = typeof VoiceModePauseMs.Type;
 
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
@@ -866,6 +875,9 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
+  voiceModePauseMs: VoiceModePauseMs.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_MODE_PAUSE_MS)),
+  ),
   readAloud: ReadAloudPreference,
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1780,6 +1792,36 @@ export const SpeechTranscriptionSettings = Schema.Struct({
   ),
 });
 export type SpeechTranscriptionSettings = typeof SpeechTranscriptionSettings.Type;
+
+export const VoiceModeLiveModel = Schema.Union([
+  Schema.Literal("auto"),
+  Schema.Literal("chat"),
+  Schema.Struct({ instanceId: ProviderInstanceId, model: TrimmedNonEmptyString }),
+]);
+export type VoiceModeLiveModel = typeof VoiceModeLiveModel.Type;
+
+export const VoiceModeSettings = Schema.Struct({
+  /** `chat`: the chat's own agent orchestrates. `auto`: the fastest quick model of its provider. */
+  liveModel: VoiceModeLiveModel.pipe(Schema.withDecodingDefault(Effect.succeed("chat" as const))),
+  /** Per provider instance id; a provider without an entry takes part. */
+  providers: Schema.Record(Schema.String, Schema.Boolean).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  /** Entries are `<providerInstanceId>/<model>`. */
+  excludedModels: Schema.Array(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  allowFast: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+});
+export type VoiceModeSettings = typeof VoiceModeSettings.Type;
+
+export const VoiceModeSettingsPatch = Schema.Struct({
+  liveModel: Schema.optionalKey(VoiceModeLiveModel),
+  providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
+  excludedModels: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  allowFast: Schema.optionalKey(Schema.Boolean),
+});
+export type VoiceModeSettingsPatch = typeof VoiceModeSettingsPatch.Type;
 const LegacySourceControlWritingStyle = TrimmedString.pipe(
   Schema.decodeTo(
     Schema.toType(SourceControlWritingStyleSettings),
@@ -2491,6 +2533,7 @@ export const ServerSettings = Schema.Struct({
   speechTranscription: SpeechTranscriptionSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  voiceMode: VoiceModeSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   mcp: McpSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   skills: SkillSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
@@ -2500,8 +2543,11 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
-  /** MCP servers T3 adds to every provider session, keyed by server name. */
+  /** MCP servers T3 adds to sessions. An absent routing entry includes all provider instances. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  mcpServerProviders: Schema.Record(McpServerName, McpProviderSelection).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
@@ -3266,6 +3312,7 @@ export const ServerSettingsPatch = Schema.Struct({
       ),
     }),
   ),
+  voiceMode: Schema.optionalKey(VoiceModeSettingsPatch),
   mcp: Schema.optionalKey(
     Schema.Struct({
       servers: Schema.optionalKey(Schema.Array(McpServerDefinition)),
@@ -3324,6 +3371,9 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  mcpServerProviders: Schema.optionalKey(
+    Schema.Record(McpServerName, Schema.NullOr(McpProviderSelection)),
+  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -3362,6 +3412,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
       key === "mcpServers" ||
+      key === "mcpServerProviders" ||
       key === "mcp" ||
       key === "onePasswordVault"
     ) {
@@ -3520,6 +3571,7 @@ export const ClientSettingsPatch = Schema.Struct({
   voiceMicrophone: Schema.optionalKey(Schema.String),
   voiceMicrophones: Schema.optionalKey(Schema.Array(VoiceMicrophoneEntry)),
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
+  voiceModePauseMs: Schema.optionalKey(VoiceModePauseMs),
   readAloud: Schema.optionalKey(ReadAloudSettings),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),

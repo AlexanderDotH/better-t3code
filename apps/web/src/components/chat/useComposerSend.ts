@@ -55,6 +55,7 @@ import {
   type ComposerMode,
   DEFAULT_MODEL,
   type EnvironmentId,
+  type MessageId,
   type ModelSelection,
   type PreviewAnnotationPayload,
   type ResponseContextRecord,
@@ -331,6 +332,13 @@ interface ComposerSendInput extends ComposerSendView {
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
 }
 
+export type ComposerDetachedOverride = {
+  readonly prompt: string;
+  readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
+  /** A voice mode sentence: it carries its own message id and never touches the draft. */
+  readonly voice?: { readonly messageId: MessageId; readonly onTurnStarted: () => void };
+};
+
 /**
  * Everything the composer's send button can start: a turn on this thread or a new one,
  * a multiple-model start, a queued or steering message, a plan follow-up or implementation
@@ -490,12 +498,10 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
-    detachedOverride?: {
-      readonly prompt: string;
-      readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
-    },
+    detachedOverride?: ComposerDetachedOverride,
   ) => {
     e?.preventDefault();
+    const voice = detachedOverride?.voice;
     const {
       composerRef,
       promptRef,
@@ -649,7 +655,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
-    const heldForImages = directAnnotation ? null : holdComposerSend(composerDraftTarget);
+    const heldForImages = directAnnotation || voice ? null : holdComposerSend(composerDraftTarget);
     if (heldForImages) {
       if ((await heldForImages).status === "cancelled") return;
       const draftAfterHold = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -910,11 +916,13 @@ export function useComposerSend(input: ComposerSendInput) {
         (appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment
           .capabilities.agentWorkflowVersion ?? 0) >= 1,
     });
-    const composerVoiceFileReferences = reconcileVoiceFileReferences(
-      promptAtSend,
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.voiceFileReferences ??
-        [],
-    );
+    const composerVoiceFileReferences = voice
+      ? []
+      : reconcileVoiceFileReferences(
+          promptAtSend,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)
+            ?.voiceFileReferences ?? [],
+        );
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -931,6 +939,8 @@ export function useComposerSend(input: ComposerSendInput) {
             isGitRepo,
             branch: activeThreadBranch,
           });
+    // Voice mode speaks to one model; the composer offers it only then.
+    if (voice && multipleModelSelections !== null) return;
     if (multipleModelBlock === "server-outdated") {
       setThreadError(
         activeThread.id,
@@ -978,8 +988,9 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotationContextReference(directAnnotation.annotation),
         ])
       : promptAtSend;
-    const replyTo =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
+    const replyTo = voice
+      ? null
+      : (useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null);
     const promptForSend = withReplyReference(draftPrompt, replyTo);
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
@@ -1201,6 +1212,7 @@ export function useComposerSend(input: ComposerSendInput) {
         projectIsGitRepo = false;
       }
       if (
+        !voice &&
         composerDraftContentChanged(
           draftBeforeStatus,
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -1276,6 +1288,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
       if (
+        !voice &&
         composerDraftContentChanged(
           draftBeforeApproval,
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
@@ -1307,7 +1320,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
-    const messageIdForSend = newMessageId();
+    const messageIdForSend = voice?.messageId ?? newMessageId();
     const messageCreatedAt = new Date().toISOString();
     const beforeImprovement = useComposerDraftStore
       .getState()
@@ -1356,6 +1369,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ...preferences,
         improvePromptBeforeSend:
           preferences.improvePromptBeforeSend &&
+          !voice &&
           !directAnnotation &&
           !replyTo &&
           approvalFeedbackTarget === undefined,
@@ -1432,7 +1446,9 @@ export function useComposerSend(input: ComposerSendInput) {
     const draftBeforePreparation = useComposerDraftStore
       .getState()
       .getComposerDraft(composerDraftTarget);
+    // A voice sentence is not the draft, so typing meanwhile does not change it.
     const draftChangedDuringPreparation = () => {
+      if (voice) return false;
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
@@ -1774,7 +1790,7 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    clearComposerDraftContent(composerDraftTarget);
+    if (!voice) clearComposerDraftContent(composerDraftTarget);
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
       promptRef.current = "";
@@ -1954,6 +1970,7 @@ export function useComposerSend(input: ComposerSendInput) {
             runtimeMode,
             interactionMode: sendInteractionMode,
             allowAgentPlanMode: planModeEnabled,
+            ...(voice ? { voiceMode: true } : {}),
             ...(sendCtx.composerMode === "deep-plan" ? { deepPlanning: true } : {}),
             ...(fetchMode === undefined ? {} : { fetchMode }),
             dispatchMode: turnDispatchMode,
@@ -1991,6 +2008,7 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        voice?.onTurnStarted();
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -2068,7 +2086,9 @@ export function useComposerSend(input: ComposerSendInput) {
       const hasNewDraftContent = composerDraftHasUserContent(
         useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
       );
-      if (hasNewDraftContent) {
+      if (voice) {
+        // Voice mode puts the sentence into the draft itself.
+      } else if (hasNewDraftContent) {
         // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
         const hasText = sendSnapshot.draftText.trim().length > 0;
         // Its attachments copy as context records, so pasting the message brings them back.
@@ -2198,7 +2218,7 @@ export function useComposerSend(input: ComposerSendInput) {
           threadIdForSend,
           thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
         );
-        if (detached && !hasNewDraftContent) {
+        if (detached && !voice && !hasNewDraftContent) {
           const toastId = toastManager.add(
             stackedThreadToast({
               type: "error",
@@ -2265,10 +2285,7 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation: PreviewAnnotationPayload;
       image: ComposerImageAttachment | null;
     },
-    detachedOverride?: {
-      readonly prompt: string;
-      readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
-    },
+    detachedOverride?: ComposerDetachedOverride,
   ];
   const onSend = (...args: SendArgs) => send(input, false, ...args);
   const onSendLatest = useStableCallback(onSend);

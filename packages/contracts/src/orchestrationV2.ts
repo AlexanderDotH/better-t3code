@@ -644,6 +644,7 @@ const MessageReplyFields = {
 
 const BetterT3MessageDispatchFields = {
   allowAgentPlanMode: Schema.optional(Schema.Boolean),
+  voiceMode: Schema.optional(Schema.Boolean),
   deepPlanning: Schema.optional(Schema.Boolean),
   ...MessageReplyFields,
   fetchMode: Schema.optional(Schema.Literal("repository-exploration")),
@@ -1034,6 +1035,7 @@ export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
   allowAgentPlanMode: Schema.optional(Schema.Literal(true)),
+  voiceMode: Schema.optional(Schema.Literal(true)),
   planModeContinuationOfRunId: Schema.optional(RunId),
   interactionMode: Schema.optional(ProviderInteractionMode),
   additionalContext: Schema.optional(AdditionalRunContext),
@@ -1790,6 +1792,8 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
    * the workflow's opening instead and keep the script behind a disclosure.
    */
   workflowScript: Schema.optional(Schema.Boolean),
+  /** The user spoke this message in voice mode. */
+  voiceMode: Schema.optional(Schema.Literal(true)),
   id: MessageId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -2253,6 +2257,7 @@ const OrchestrationV2UserMessageTurnItem = Schema.Struct({
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
+  voiceMode: OrchestrationV2ConversationMessage.fields.voiceMode,
   freshContext: OrchestrationV2Run.fields.freshContext,
   inputIntent: OrchestrationV2UserMessageInputIntent,
   text: Schema.String,
@@ -3460,6 +3465,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
+    voiceMode: OrchestrationV2ConversationMessage.fields.voiceMode,
     freshContext: OrchestrationV2Run.fields.freshContext,
     inputIntent: OrchestrationV2UserMessageInputIntent,
     text: Schema.String,
@@ -4035,6 +4041,7 @@ export const OrchestrationV2Command = Schema.Union([
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+        voiceMode: Schema.optional(Schema.Boolean),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
       }),
     ),
@@ -4580,6 +4587,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     runId: RunId,
     selection: ModelSelection,
     diagnostic: Schema.optional(OrchestrationV2AutoReasoningDiagnostic),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("prepared-run.voice-model.complete"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+    selection: ModelSelection,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.context-compaction.update"),

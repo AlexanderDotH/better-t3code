@@ -1,5 +1,5 @@
 import {
-  extensionViewDocument,
+  extensionViewHeight,
   extensionViewResult,
   parseExtensionAction,
 } from "@t3tools/client-runtime/state/extensions";
@@ -15,12 +15,13 @@ export type ExtensionActionReply = ExtensionsResult & { error?: string };
 
 export function ExtensionView({
   pkg,
-  html,
+  view,
   decision,
   invoke,
 }: {
   pkg: ExtensionPackage;
-  html: string;
+  /** The complete document; a new one needs a new key, as a second load stops the frame. */
+  view: string;
   decision: { action: string; result: unknown; error?: string } | null;
   invoke: (
     action: ExtensionAction,
@@ -32,6 +33,7 @@ export function ExtensionView({
   const frame = useRef<HTMLIFrameElement>(null);
   const loaded = useRef(false);
   const [left, setLeft] = useState(false);
+  const [height, setHeight] = useState<number | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- relay the host's decision only to the mounted package frame
   useEffect(() => {
     if (decision && loaded.current && !left)
@@ -43,6 +45,8 @@ export function ExtensionView({
   const onMessage = useStableCallback(async (event: MessageEvent<unknown>) => {
     const source = frame.current?.contentWindow;
     if (!source || event.source !== source || event.origin !== "null" || left) return;
+    const size = extensionViewHeight(event.data);
+    if (size) return setHeight(size);
     const message = parseExtensionAction(event.data);
     if (!message) return;
     const action = pkg.manifest.actions.find((item) => item.id === message.action);
@@ -83,14 +87,14 @@ export function ExtensionView({
       ref={frame}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
-      srcDoc={extensionViewDocument(html)}
+      srcDoc={view}
       title={pkg.manifest.title}
-      style={{ colorScheme: resolvedTheme }}
+      style={{ colorScheme: resolvedTheme, ...(height ? { height } : {}) }}
       onLoad={() => {
         if (loaded.current) setLeft(true);
         loaded.current = true;
       }}
-      className="block h-[min(60dvh,38rem)] w-full rounded-lg border-0"
+      className="block h-[min(60dvh,38rem)] max-h-[min(60dvh,38rem)] w-full rounded-lg border-0"
     />
   );
 }

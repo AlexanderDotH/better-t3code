@@ -20,6 +20,8 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  AdoptMcpServerInput,
+  AdoptMcpServerResult,
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -477,6 +479,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
+import { VoiceModelRanking, VoiceModelRankingInput } from "./voiceMode.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -721,6 +724,8 @@ import {
   McpUpdateInput,
 } from "./mcp.ts";
 import {
+  SkillShareInput,
+  SkillShareResult,
   SkillCreateInput,
   SkillDeleteInput,
   SkillDiscoverImportSourcesInput,
@@ -874,6 +879,7 @@ export const WS_METHODS = {
   serverDiscoverAiEndpoints: "server.discoverAiEndpoints",
   serverReportHostPowerState: "server.reportHostPowerState",
   serverGetBackgroundPolicy: "server.getBackgroundPolicy",
+  serverGetVoiceModelRanking: "server.getVoiceModelRanking",
   chatImportDiscover: "chatImport.discover",
   chatImportRun: "chatImport.run",
   harnessChatSyncSources: "harnessChatSync.sources",
@@ -884,6 +890,7 @@ export const WS_METHODS = {
   skillsDiscoverImportSources: "skills.discoverImportSources",
   skillsImportSources: "skills.importSources",
   skillsCreate: "skills.create",
+  skillsShare: "skills.share",
   skillsUpdate: "skills.update",
   skillsRename: "skills.rename",
   skillsDelete: "skills.delete",
@@ -1023,6 +1030,7 @@ export const WS_METHODS = {
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
+  toolsAdoptMcpServer: "tools.adoptMcpServer",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1406,6 +1414,12 @@ const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
   payload: Schema.Struct({}),
   success: AgentMcpServers,
   error: EnvironmentAuthorizationError,
+});
+
+const WsToolsAdoptMcpServerRpc = Rpc.make(WS_METHODS.toolsAdoptMcpServer, {
+  payload: AdoptMcpServerInput,
+  success: AdoptMcpServerResult,
+  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
 });
 
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
@@ -3312,6 +3326,11 @@ const WsServerGetBackgroundPolicyRpc = Rpc.make(WS_METHODS.serverGetBackgroundPo
   success: BackgroundPolicySnapshot,
   error: EnvironmentAuthorizationError,
 });
+const WsServerGetVoiceModelRankingRpc = Rpc.make(WS_METHODS.serverGetVoiceModelRanking, {
+  payload: VoiceModelRankingInput,
+  success: VoiceModelRanking,
+  error: EnvironmentAuthorizationError,
+});
 const WsChatImportDiscoverRpc = Rpc.make(WS_METHODS.chatImportDiscover, {
   payload: T3ChatImportDiscoverInput,
   success: T3ChatImportDiscoverResult,
@@ -3355,6 +3374,11 @@ const WsSkillsDiscoverImportSourcesRpc = Rpc.make(WS_METHODS.skillsDiscoverImpor
 const WsSkillsImportSourcesRpc = Rpc.make(WS_METHODS.skillsImportSources, {
   payload: SkillImportSourcesInput,
   success: SkillImportSourcesResult,
+  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
+});
+const WsSkillsShareRpc = Rpc.make(WS_METHODS.skillsShare, {
+  payload: SkillShareInput,
+  success: SkillShareResult,
   error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
 });
 const WsSkillsCreateRpc = Rpc.make(WS_METHODS.skillsCreate, {
@@ -3831,6 +3855,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerDiscoverAiEndpointsRpc,
   WsServerReportHostPowerStateRpc,
   WsServerGetBackgroundPolicyRpc,
+  WsServerGetVoiceModelRankingRpc,
   WsChatImportDiscoverRpc,
   WsChatImportRunRpc,
   WsHarnessChatSyncSourcesRpc,
@@ -3841,6 +3866,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsSkillsDiscoverImportSourcesRpc,
   WsSkillsImportSourcesRpc,
   WsSkillsCreateRpc,
+  WsSkillsShareRpc,
   WsSkillsUpdateRpc,
   WsSkillsRenameRpc,
   WsSkillsDeleteRpc,
@@ -3948,6 +3974,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
   WsToolsAgentMcpServersRpc,
+  WsToolsAdoptMcpServerRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,

@@ -38,7 +38,8 @@ import {
   type BetterT3SettingsCategoryId,
   type BetterT3SettingsSubgroupId,
 } from "@t3tools/client-runtime/better-t3-settings-layout";
-import { Link, useLocation } from "@tanstack/react-router";
+import { ToolsBoard } from "../tools-board/ToolsBoard";
+import { Link, useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { agentSettingsEnvironment } from "../../state/agentSettings";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { ChatVisualModeSyncNotice } from "./ChatVisualModeSyncNotice";
@@ -102,6 +103,7 @@ import { TranscriptPortabilityControl } from "./TranscriptPortabilitySettings";
 import { UsagePacingSettings } from "./UsagePacingSettings";
 import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
 import { VoiceInputSettings } from "./VoiceInputSettings";
+import { VoiceModeEnvironmentSettings, VoiceModePauseRow } from "./VoiceModeSettings";
 import { searchableSetting } from "./settingsSearch";
 import { ChatWidthPreview } from "./ChatWidthPreview";
 import { ContextWindowMeterChoice } from "./ContextWindowMeterPreview";
@@ -129,6 +131,9 @@ export interface BetterT3SettingsPanelViewProps {
   readonly sidebarNavigationSettings?: ReactNode;
   readonly hiddenSidebarSettings?: ReactNode;
   readonly voiceSettings?: ReactNode;
+  /** The selected environment's voice mode rows: live model, delegation and model ranking. */
+  readonly voiceModeSettings?: ReactNode;
+  readonly toolsBoard?: ReactNode;
   readonly onePasswordSettings?: ReactNode;
   readonly visualSettings?: ReactNode;
   readonly featureVisuals?: Partial<Record<BetterT3FeatureId, ReactNode>>;
@@ -497,6 +502,7 @@ function BetterT3SettingsContentBody(props: BetterT3SettingsPanelViewProps) {
     "sidebar-hidden": props.hiddenSidebarSettings,
     "response-metrics": props.chatSettings,
     "chat-width": props.chatWidthSettings,
+    "mcp-skills": props.toolsBoard,
     "one-password": props.onePasswordSettings,
   };
   const groups = BETTER_T3_SETTINGS_GROUPS.filter(
@@ -602,6 +608,20 @@ function BetterT3SettingsPanelView(props: BetterT3SettingsPanelViewProps) {
         environmentControl={props.environmentControl}
         assemblyAiSettings={props.voiceSettings}
         transcriptTransfer={row("voice.transcriptPortability")}
+        voiceMode={
+          <>
+            {row("voice.liveMode")}
+            <VoiceModePauseRow />
+            {props.voiceModeSettings ? (
+              <>
+                {props.environmentControl ? (
+                  <div className="px-4 pt-3 empty:hidden sm:px-5">{props.environmentControl}</div>
+                ) : null}
+                {props.voiceModeSettings}
+              </>
+            ) : null}
+          </>
+        }
       />
     );
   }
@@ -616,8 +636,6 @@ type BetterT3Destination =
   | "/settings/general"
   | "/settings/projects"
   | "/settings/appearance"
-  | "/settings/mcp"
-  | "/settings/skills"
   | "/settings/integrations"
   | "/settings/source-control"
   | "/settings/import-chats"
@@ -629,8 +647,7 @@ function resolveBetterT3ControlDestination(
   if (featureId === "workspace.checkpoints") return "/settings/projects";
   if (featureId === "voice.credentials") return "/settings/better-t3";
   if (featureId === "workspace.gitWorkbench") return "/settings/source-control";
-  if (featureId === "integration.mcp") return "/settings/mcp";
-  if (featureId === "integration.skills") return "/settings/skills";
+  if (featureId === "integration.mcp" || featureId === "integration.skills") return null;
   if (featureId === "resource.diagnostics") return "/settings/diagnostics";
   if (featureId.startsWith("chat.")) return "/settings/appearance";
   if (featureId.startsWith("voice.")) return "/settings/general";
@@ -876,6 +893,35 @@ function BetterT3SettingsIntroduction(props: {
     </div>
   );
 }
+function BetterT3ToolsBoard({ environmentId }: { environmentId: EnvironmentId }) {
+  const tab = useSearch({ from: "/_chat/settings/better-t3", select: (search) => search.tab });
+  const navigate = useNavigate();
+  return (
+    <SettingsSearchTarget id="better-t3-mcp-workspace" className="p-3 sm:p-4">
+      <ToolsBoard
+        key={environmentId}
+        environmentId={environmentId}
+        tab={tab ?? "mcp"}
+        onTabChange={(next) =>
+          void navigate({
+            to: "/settings/better-t3",
+            search: (previous) => ({
+              ...previous,
+              category: "integrations",
+              tab: next === "skills" ? "skills" : undefined,
+              environment: environmentId,
+            }),
+            hash: "",
+            replace: true,
+            resetScroll: false,
+            hashScrollIntoView: false,
+          })
+        }
+      />
+    </SettingsSearchTarget>
+  );
+}
+
 function SelectedEnvironmentBetterT3SettingsPanel(props: {
   readonly category: BetterT3SettingsCategoryId;
   readonly environment: EnvironmentPresentation;
@@ -1068,7 +1114,10 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
     lifecycleReceipt: welcomeQuery.data === null ? null : "welcome",
     registry: BETTER_T3_FEATURE_REGISTRY,
     mcp: props.environment.serverConfig
-      ? { configuredCount: settings.mcp.servers.length, runtimeServers: null }
+      ? {
+          configuredCount: Object.keys(settings.mcpServers).length + settings.mcp.servers.length,
+          runtimeServers: null,
+        }
       : null,
     skills: props.environment.serverConfig
       ? {
@@ -1102,8 +1151,8 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
     addStatus("integration.remoteReadiness");
     addStatus("integration.analyticsRemoval");
     addStatus("integration.lifecycleHealth");
-    addStatus("integration.mcp", "/settings/mcp");
-    addStatus("integration.skills", "/settings/skills");
+    addStatus("integration.mcp");
+    addStatus("integration.skills");
     addStatus("integration.compatibility");
     return controls;
   })();
@@ -1214,10 +1263,22 @@ function SelectedEnvironmentBetterT3SettingsPanel(props: {
           />
         </>
       }
+      toolsBoard={
+        props.category === "integrations" && environmentAvailable ? (
+          <BetterT3ToolsBoard environmentId={props.environment.environmentId} />
+        ) : null
+      }
       onePasswordSettings={
         <OnePasswordVaultSettings
           key={props.environment.environmentId}
           environmentId={props.environment.environmentId}
+        />
+      }
+      voiceModeSettings={
+        <VoiceModeEnvironmentSettings
+          key={props.environment.environmentId}
+          environmentId={props.environment.environmentId}
+          disabled={!environmentAvailable}
         />
       }
       voiceSettings={

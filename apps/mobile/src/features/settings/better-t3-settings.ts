@@ -202,6 +202,8 @@ export type MobileBetterT3SettingsDestination =
   | "SettingsProjects";
 
 export const MOBILE_BETTER_T3_DIRECT_CONTROL_IDS = [
+  "integration.mcp",
+  "integration.skills",
   "agent.reasoningVisibility",
   "agent.contextCompactionModel",
   "agent.autoReasoningModel",
@@ -227,6 +229,8 @@ export function resolveMobileBetterT3Destination(
     return "SettingsProjects";
   }
   if (
+    featureId === "integration.mcp" ||
+    featureId === "integration.skills" ||
     featureId === "integration.remoteReadiness" ||
     featureId === "integration.analyticsRemoval" ||
     featureId === "integration.lifecycleHealth" ||

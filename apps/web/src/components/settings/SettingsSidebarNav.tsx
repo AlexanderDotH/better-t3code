@@ -9,7 +9,6 @@ import {
 } from "react";
 import {
   ArchiveIcon,
-  BlocksIcon,
   BrainIcon,
   ChartColumnIcon,
   CpuIcon,
@@ -115,8 +114,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   Record<SettingsPath, ComponentType<{ className?: string }>>
 > = {
   "/settings/better-t3": RocketIcon,
-  "/settings/mcp": BlocksIcon,
-  "/settings/skills": BlocksIcon,
   "/settings/import-chats": ImportIcon,
   "/settings/general": Settings2Icon,
   "/settings/diagnostics": WrenchIcon,

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "@strivion/better-t3-extension",
   "title": "Strivion",
-  "description": "Follow a Jira story, diagnose blocked quality gates and ask your agent to help fix failed checks in the current chat.",
+  "description": "Follow a Jira story, generate a missing G4 report for review, approve or reopen gates and diagnose failed checks.",
   "publisher": "Strivion",
   "category": "Development",
   "tags": ["jira", "stories", "quality gates", "git"]

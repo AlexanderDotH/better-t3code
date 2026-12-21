@@ -4,6 +4,7 @@ import type {
   ExtensionsCommand,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { extensionSteps } from "@t3tools/client-runtime/state/extensions";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as Clipboard from "expo-clipboard";
@@ -59,6 +60,18 @@ function Summary({ status, onPress }: { status: ExtensionStatus; onPress: () => 
         </View>
       ) : null}
     </Pressable>
+  );
+}
+
+function StepSummary({ steps = [] }: { steps: ExtensionStatus["steps"] }) {
+  const { chips, finished, unfinished, current } = extensionSteps(steps);
+  if (!chips && !unfinished) return null;
+  return (
+    <Text selectable className="text-sm text-foreground-muted">
+      {chips
+        ? steps.map((step) => step.label + " " + glyph[step.state]).join("   ")
+        : [`${finished}/${steps.length}`, current?.label].filter(Boolean).join("  ")}
+    </Text>
   );
 }
 
@@ -149,9 +162,7 @@ export function ExtensionDetails({ threadRef }: { threadRef: ScopedThreadRef }) 
     statuses?.map((status) => (
       <View key={status.name} className="gap-1">
         <Text className="font-t3-medium">{status.title ?? status.name}</Text>
-        <Text selectable className="text-sm text-foreground-muted">
-          {status.steps?.map((step) => step.label + " " + glyph[step.state]).join("   ")}
-        </Text>
+        <StepSummary steps={status.steps} />
         {status.detail ? (
           <Text selectable className="text-sm text-foreground-muted">
             {status.detail}
@@ -376,9 +387,9 @@ function ExtensionPanel({
             </View>
           ) : null}
           {status.title ? <Text className="font-t3-semibold">{status.title}</Text> : null}
-          {status.steps?.length ? (
+          {extensionSteps(status.steps).chips ? (
             <View className="flex-row flex-wrap gap-2">
-              {status.steps.map((step) => (
+              {status.steps?.map((step) => (
                 <Chip
                   key={step.label}
                   label={step.label + " " + glyph[step.state]}
@@ -386,7 +397,20 @@ function ExtensionPanel({
                 />
               ))}
             </View>
-          ) : null}
+          ) : status.html && manifest.contributes.includes("views") ? (
+            <StepSummary steps={status.steps} />
+          ) : (
+            status.steps?.map((step) => (
+              <Text
+                key={step.label}
+                className={
+                  step.state === "failed" ? "text-sm text-danger" : "text-sm text-foreground-muted"
+                }
+              >
+                {glyph[step.state] + "  " + step.label}
+              </Text>
+            ))
+          )}
           {status.detail ? (
             <Text selectable className="text-sm text-foreground-muted">
               {status.detail}

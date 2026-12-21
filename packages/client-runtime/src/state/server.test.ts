@@ -2274,6 +2274,18 @@ describe("derived server query triggers", () => {
         yield* Effect.addFinalizer(() => Effect.sync(remountAfterChange));
         yield* AtomRegistry.getResult(registry, gatewayAtom, { suspendOnWaiting: true });
         expect(gatewayCalls).toBe(3);
+
+        registry.set(configAtom, {
+          ...baseConfig,
+          settings: {
+            ...baseConfig.settings,
+            disabledSkills: ["skill-a"],
+            mcpServerProviders: { rider: [ProviderInstanceId.make("codex")] },
+          },
+        });
+        yield* AtomRegistry.getResult(registry, toolsAtom, { suspendOnWaiting: true });
+        expect(toolsCalls).toBe(3);
+        expect(gatewayCalls).toBe(3);
       }),
     ),
   );

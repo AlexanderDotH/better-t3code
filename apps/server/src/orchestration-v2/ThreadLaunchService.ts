@@ -93,6 +93,7 @@ export type ThreadLaunchWorkspaceStrategy =
 
 export interface ThreadLaunchInitialMessage {
   readonly allowAgentPlanMode?: boolean | undefined;
+  readonly voiceMode?: boolean | undefined;
   readonly deepPlanning?: boolean | undefined;
   readonly messageId?: MessageId | undefined;
   readonly scheduledTaskId?: ScheduledTaskId;
@@ -1605,6 +1606,7 @@ const make = Effect.gen(function* () {
                 ...(input.initialMessage.allowAgentPlanMode === true
                   ? { allowAgentPlanMode: true as const }
                   : {}),
+                ...(input.initialMessage.voiceMode === true ? { voiceMode: true as const } : {}),
                 ...(input.initialMessage.deepPlanning === undefined
                   ? {}
                   : { deepPlanning: input.initialMessage.deepPlanning }),

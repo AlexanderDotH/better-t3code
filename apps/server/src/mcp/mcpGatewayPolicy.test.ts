@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { DEFAULT_SERVER_SETTINGS, McpServerName } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, McpServerName, ProviderInstanceId } from "@t3tools/contracts";
 
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
 
@@ -28,7 +28,14 @@ const routed = {
 };
 
 it("allows a route whose config is the configured one with its references expanded", () => {
-  const thread = { projectId: null };
+  const thread = { projectId: null, providerInstanceId: ProviderInstanceId.make("codex") };
+  const other = ProviderInstanceId.make("codex-work");
+  const narrowed = {
+    ...settingsWith("${NOTES_URL}", "Bearer ${TOKEN}"),
+    mcpServerProviders: { notes: [other] },
+  };
+  assert.isFalse(gatewayStillAllows(narrowed, thread, routed));
+  assert.isTrue(gatewayStillAllows(narrowed, thread, routed, other));
   // Sessions route the expanded config; settings keep the references.
   assert.isTrue(
     gatewayStillAllows(settingsWith("${NOTES_URL}", "Bearer ${TOKEN}"), thread, routed),

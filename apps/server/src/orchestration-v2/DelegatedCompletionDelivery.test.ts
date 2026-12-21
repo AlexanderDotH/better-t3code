@@ -179,6 +179,7 @@ const seedParentWithTerminalTask = (input: {
   readonly completionWake?: "always" | "settled_only";
   readonly deliveryTaskIds?: ReadonlyArray<NodeId>;
   readonly parentRunStatus?: "running" | "completed" | "rolled_back";
+  readonly parentVoiceMode?: boolean;
   readonly siblingTasks?: ReadonlyArray<{
     readonly id: NodeId;
     readonly deliveryState: "delivered" | "claimed";
@@ -271,6 +272,7 @@ const seedParentWithTerminalTask = (input: {
             completedAt: (input.parentRunStatus ?? "running") === "running" ? null : input.now,
             checkpointId: null,
             contextHandoffId: null,
+            ...(input.parentVoiceMode ? { voiceMode: true as const } : {}),
             delegatedCompletion: {
               disposition: "open",
               nextGeneration: 2,
@@ -666,6 +668,48 @@ it.layer(layerTest)("delegated completion delivery repairs", (it) => {
       });
       const duplicate = yield* orchestrator.getThreadProjection(threadId);
       assert.deepEqual(duplicate.runs.find((row) => row.id === runId)?.delegatedCompletion, cohort);
+    }),
+  );
+
+  it.effect("wakes a voice run's parent on its live model without marking the wake spoken", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:delegated-delivery-voice");
+      const runId = RunId.make("run:delegated-delivery-voice");
+      const taskId = NodeId.make("node:delegated-delivery-voice-task");
+      const messageId = MessageId.make(`message:delegated-delivery:${threadId}`);
+      yield* seedParentWithTerminalTask({
+        threadId,
+        projectId: ProjectId.make("project:delegated-delivery-voice"),
+        runId,
+        rootNodeId: NodeId.make("node:delegated-delivery-voice-root"),
+        taskId,
+        deliveryState: "claimed",
+        completionWake: "always",
+        deliveryTaskIds: [taskId],
+        parentRunStatus: "completed",
+        parentVoiceMode: true,
+        now,
+      });
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("command:delegated-delivery-voice"),
+        threadId,
+        messageId,
+        text: `Delegated task ${taskId} reached a terminal state.`,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+        delegatedCompletion: { parentRunId: runId, generation: 1, taskIds: [taskId] },
+      });
+
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      const wake = projection.runs.find((run) => run.userMessageId === messageId);
+      assert.equal(wake?.voiceMode, true);
+      assert.isUndefined(projection.messages.find((m) => m.id === messageId)?.voiceMode);
     }),
   );
 

@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   extensionMobileDocument,
   extensionAgentPrompt,
+  extensionSteps,
   extensionViewResult,
   parseExtensionAction,
 } from "@t3tools/client-runtime/state/extensions";
@@ -26,9 +27,27 @@ import { useTheme } from "../../ui/theme.ts";
 import { confirmAction, confirmAlert, prompt, showAlert } from "../../ui/uikit.ts";
 import { type PostToPage, WebView } from "../../ui/WebView.tsx";
 import { ActionRow, TextBlock } from "../settings/controls.tsx";
+import { useHtmlRenderTheme } from "../thread/htmlRenderTheme.ts";
 
-function Steps({ status }: { readonly status: ExtensionStatus }) {
+function Steps({
+  status,
+  summary,
+}: {
+  readonly status: ExtensionStatus;
+  readonly summary?: boolean;
+}) {
   const theme = useTheme();
+  const { chips, finished, unfinished, current } = extensionSteps(status.steps);
+  if (summary && !chips)
+    return unfinished ? (
+      <Text
+        fontSize={12}
+        fontWeight="medium"
+        color={current?.state === "failed" ? theme.danger : theme.muted}
+      >
+        {`${finished}/${finished + unfinished}`}
+      </Text>
+    ) : null;
   return status.steps?.map((step) => (
     <Text
       key={step.label}
@@ -44,7 +63,7 @@ function Steps({ status }: { readonly status: ExtensionStatus }) {
               : theme.muted
       }
     >
-      {step.label}
+      {step.label + (chips ? "" : "  ")}
       {step.state === "done"
         ? "✓"
         : step.state === "failed"
@@ -129,7 +148,7 @@ export function ThreadExtensionChips({
                 ? pkg.manifest.title
                 : status.title || pkg.manifest.title}
           </Text>
-          {slot === "chat.header" ? <Steps status={status} /> : null}
+          {slot === "chat.header" ? <Steps status={status} summary /> : null}
           <Icon name="chevron.right" size={11} color={theme.muted} />
         </Pressable>
       ))}
@@ -286,8 +305,8 @@ export function ExtensionControls({ threadRef, pkg, status }: ActiveProps) {
         {status.steps?.length ? (
           <View
             layout={{
-              flexDirection: "row",
-              gap: 12,
+              flexDirection: extensionSteps(status.steps).chips ? "row" : "column",
+              gap: extensionSteps(status.steps).chips ? 12 : 6,
               paddingLeft: 18,
               paddingTop: 12,
               paddingBottom: 12,
@@ -385,10 +404,14 @@ function ExtensionFrame(props: {
   const m = useMessages();
   const [failed, setFailed] = useState(false);
   const post = useRef<PostToPage | null>(null);
+  const theme = useHtmlRenderTheme();
   const { token, source } = useMemo(() => {
     const token = randomUUID();
-    return { token, source: { html: failed ? "" : extensionMobileDocument(props.html, token) } };
-  }, [props.html, failed]);
+    return {
+      token,
+      source: { html: failed ? "" : extensionMobileDocument(props.html, theme, token) },
+    };
+  }, [props.html, theme, failed]);
   if (failed)
     return (
       <Button

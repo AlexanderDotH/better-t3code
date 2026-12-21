@@ -334,6 +334,12 @@ it("tests the selected model after download and preserves its transcript across 
           preparing: false,
           blocksSubmission: false,
           freezesEditor: false,
+          voiceMode: {
+            route: { kind: "unavailable", reason: "" },
+            readOptions: () => {
+              throw new Error("Voice mode is not used in this test.");
+            },
+          },
           start: async () => {
             input.commitDraft(transcript, { start: transcript.length, end: transcript.length });
           },

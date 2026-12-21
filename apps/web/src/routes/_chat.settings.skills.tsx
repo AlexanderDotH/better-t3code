@@ -1,11 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-
-import { SkillsSettingsPanel } from "../components/settings/SkillsSettings";
-
-function SettingsSkillsRoute() {
-  return <SkillsSettingsPanel />;
-}
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_chat/settings/skills")({
-  component: SettingsSkillsRoute,
+  beforeLoad: ({ search }) => {
+    throw redirect({ to: "/settings/mcp", search: { ...search, tab: "skills" }, replace: true });
+  },
 });

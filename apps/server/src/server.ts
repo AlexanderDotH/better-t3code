@@ -59,6 +59,7 @@ import * as AgentArchive from "./agentArchive/AgentArchive.ts";
 import * as AgentArchiveHttp from "./agentArchive/AgentArchiveHttp.ts";
 import * as ArchiveDatabase from "./agentArchive/ArchiveDatabase.ts";
 import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
+import * as VoiceModelRanking from "./provider/modelRanking/VoiceModelRanking.ts";
 import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
 import * as ForkWorkspaceRuntime from "./forkRuntime/ForkWorkspaceRuntime.ts";
 import * as GitWorkbenchLayer from "./git-workbench/GitWorkbenchLayer.ts";
@@ -872,6 +873,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   .pipe(
     Layer.provideMerge(layerPeerEnvironments),
     Layer.provideMerge(layerOrchestrationApplication),
+    Layer.provideMerge(VoiceModelRanking.layer),
     Layer.provideMerge(Extensions.layer),
     // One hub, which the feeders above and the workflow store inside the runtime publish to.
     Layer.provideMerge(MilestoneHub.layer),

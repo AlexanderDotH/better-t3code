@@ -1,5 +1,4 @@
 export {
-  mcpRuntimeSelectorKey,
   mcpRuntimeServerDetailsKey,
   type McpProviderContextSelector,
   type McpRuntimeSelector,

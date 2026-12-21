@@ -450,6 +450,11 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem, usageLimitsBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
+import {
+  useVoiceModeHiddenMessageIds,
+  useVoiceModeShownIn,
+  VoiceModeOverlay,
+} from "./chat/VoiceModeOverlay";
 import { resolveThreadSyncPhase } from "../threadSync";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
@@ -1366,6 +1371,8 @@ export default function ChatView(props: ChatViewProps) {
   })();
   const activeThreadRef = useActiveThreadRef(activeThread);
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const voiceHiddenMessageIds = useVoiceModeHiddenMessageIds(activeThreadKey);
+  const voiceModeShown = useVoiceModeShownIn(activeThreadKey);
   const activeEnvironmentServerBrowser = useEnvironmentSupportsServerBrowser(
     activeThreadRef?.environmentId ?? null,
   );
@@ -4189,6 +4196,7 @@ export default function ChatView(props: ChatViewProps) {
           timestampFormat={timestampFormat}
           onOpenThread={onOpenRelatedThreadStable}
           onImageExpand={onExpandDraftImage}
+          hiddenMessageIds={voiceHiddenMessageIds}
         />
       </>
     ) : null;
@@ -4236,7 +4244,11 @@ export default function ChatView(props: ChatViewProps) {
 
   const shownThreadSyncPhase = activeEnvironmentUnavailable ? null : delayedThreadSyncPhase;
   const hasThreadNow = attentionNow !== null || workNow !== null || goalNow !== null;
-  const queuedRunCount = serverProjection ? getUserQueuedThreadRuns(serverProjection).length : 0;
+  const queuedRunCount = serverProjection
+    ? getUserQueuedThreadRuns(serverProjection).filter(
+        (run) => !voiceHiddenMessageIds.has(run.userMessageId),
+      ).length
+    : 0;
   // The queue control is mounted for every server thread but joins the footer only while it shows
   // something, by its own rule: an optimistic message stops counting once the server has it.
   const hasQueuedTurns =
@@ -4244,6 +4256,7 @@ export default function ChatView(props: ChatViewProps) {
     optimisticUserMessages.some(
       (message) =>
         message.inputIntent === "queued_turn" &&
+        !voiceHiddenMessageIds.has(message.id) &&
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
   const scrollToEndSummary =
@@ -5186,6 +5199,9 @@ export default function ChatView(props: ChatViewProps) {
                       composerPlanRunId={
                         composerPlanTasks ? (activeActivityRun?.runId ?? null) : null
                       }
+                      hiddenMessageIds={
+                        voiceHiddenMessageIds.size > 0 ? voiceHiddenMessageIds : undefined
+                      }
                       presentationConnected={!activeEnvironmentUnavailable}
                       presentationConnectionGeneration={activeEnvironment?.connection.attempt ?? 0}
                       {...(activeProject && !runsOutsideHostCheckout
@@ -5276,7 +5292,12 @@ export default function ChatView(props: ChatViewProps) {
                       timestampFormat={timestampFormat}
                       workspaceRoot={activeWorkspaceRoot}
                       skills={timelineSkills}
-                      anchorMessageId={timelineAnchorMessageId}
+                      anchorMessageId={
+                        timelineAnchorMessageId !== null &&
+                        voiceHiddenMessageIds.has(timelineAnchorMessageId)
+                          ? null
+                          : timelineAnchorMessageId
+                      }
                       onAnchorReady={onTimelineAnchorReadyStable}
                       onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
                       contentInsetEndAdjustment={composerTimelineInset}
@@ -5286,7 +5307,9 @@ export default function ChatView(props: ChatViewProps) {
                       onIsAtEndChange={handleTimelineEndChange}
                       onViewportAttach={attachTimelineViewport}
                       onFooterGrow={onTimelineFooterGrowStable}
-                      hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                      hideEmptyPlaceholder={
+                        isDraftHeroState || threadDetailLoading || voiceModeShown
+                      }
                       emptyPlaceholderInset={composerReservedHeight}
                       topFadeEnabled={!hasTimelineTopBanner}
                       {...(threadHistoryControls === undefined
@@ -5342,6 +5365,11 @@ export default function ChatView(props: ChatViewProps) {
                       onScrollToEnd={() => scrollToEnd(true)}
                     />
                   </div>
+                  <VoiceModeOverlay
+                    threadKey={activeThreadKey}
+                    agentWorking={phase === "running" || phase === "connecting"}
+                    onInterrupt={canInterruptRunningThread ? onInterruptStable : undefined}
+                  />
                   {/* Keep the banner portal mounted as it moves from above the draft into the stack. */}
                   <div
                     className={

@@ -1,4 +1,4 @@
-// Lists 1Password items, and reads and writes single items, for the server's vault cache. Item
+// Lists, reads and writes 1Password items for the server's vault cache. Item
 // values pass through here in plaintext; none may reach a log line, span, error or argv. CLI
 // output never leaves this module except as parsed items, and stderr only decides the failure
 // reason.
@@ -10,6 +10,7 @@ import {
   type OnePasswordItemSummary,
   type VaultMcpPasswordRecipe,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no createHmac.
 import * as NodeCrypto from "node:crypto";
@@ -205,7 +206,9 @@ function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
   // (the current code) and `password_details.history` (old passwords) never enter the result.
   for (const entry of Array.isArray(item.fields) ? item.fields : []) {
     const field = asRecord(entry);
-    const fieldId = nonEmptyString(field?.id);
+    const fieldId =
+      nonEmptyString(field?.id) ??
+      (asString(field?.purpose)?.toUpperCase() === "NOTES" ? "notesPlain" : undefined);
     const value = asString(field?.value);
     // A repeated id could not address its value, so the first one wins.
     if (field === undefined || fieldId === undefined || !value || seen.has(fieldId)) continue;
@@ -235,6 +238,16 @@ function parseItem(json: unknown): ParsedOnePasswordItem | undefined {
       hasPassword = true;
     }
     if (upperType === "OTP") hasOtp = true;
+  }
+  const note = asString(item.notesPlain) ?? asString(item.notes);
+  if (
+    item.category === "SECURE_NOTE" &&
+    note &&
+    !seen.has("notesPlain") &&
+    !fields.some((field) => field.purpose?.toUpperCase() === "NOTES")
+  ) {
+    fields.push({ id: "notesPlain", label: "notesPlain", type: "STRING", purpose: "NOTES" });
+    values.push({ fieldId: "notesPlain", value: note });
   }
   // API credentials, servers and similar items mark no field as the username and keep it in a
   // plain `username` field. Nothing else is read as one, so every other value stays sealed.
@@ -363,11 +376,21 @@ const runCli = Effect.fn("OnePasswordVaultCli.run")(function* (
 });
 
 // `--cache=false` skips the `op daemon`, which hangs on prompts a background server cannot show.
-const opCommand = Effect.fnUntraced(function* (args: ReadonlyArray<string>) {
+const opCommand = Effect.fnUntraced(function* (args: ReadonlyArray<string>, input?: string) {
   const spawnCommand = yield* resolveSpawnCommand(ONE_PASSWORD_BINARY, ["--cache=false", ...args]);
+  const stdin = input === undefined ? "ignore" : Stream.encodeText(Stream.make(input));
+  // Node's POSIX stdin is a socket. Without a real pipe, 1Password looks for an item named "-".
+  // Only the fixed script is shell code. All arguments remain separate and the ids stay on stdin.
+  if (input !== undefined && !(yield* HostProcess.isWindows)) {
+    return ChildProcess.make(
+      "/bin/sh",
+      ["-c", '/bin/cat | exec "$@"', "t3-vault", spawnCommand.command, ...spawnCommand.args],
+      { stdin },
+    );
+  }
   return ChildProcess.make(spawnCommand.command, spawnCommand.args, {
     shell: spawnCommand.shell,
-    stdin: "ignore",
+    stdin,
   });
 });
 
@@ -435,7 +458,7 @@ const getItem = Effect.fn("OnePasswordVaultCli.getItem")(function* (
   );
   if (run.exitCode !== 0) return yield* cliFailure("get", run.exitCode, run.stderr);
   const item = firstItem(run.stdout);
-  if (item === undefined) {
+  if (item?.summary.id !== itemId) {
     return yield* new OnePasswordCliError({ reason: "parse_failed", stage: "get" });
   }
   return item;
@@ -452,6 +475,55 @@ export const readItem = Effect.fn("OnePasswordVaultCli.readItem")(
   function* (input: ReadItemInput) {
     const account = yield* accountArgs(input.account, "get");
     return yield* getItem(account, input.itemId, input.timeout ?? READ_TIMEOUT);
+  },
+  Effect.scoped,
+  Effect.tapError(logFailure),
+);
+
+type ItemReference = Pick<OnePasswordItemSummary, "id" | "vaultId">;
+
+const batchInput = (items: readonly ItemReference[]) =>
+  JSON.stringify(
+    items.map(({ id, vaultId }) => (vaultId ? { id, vault: { id: vaultId } } : { id })),
+  );
+
+/** Match by id: the CLI can return items in a different order, or omit inaccessible items. */
+export const readItems = Effect.fn("OnePasswordVaultCli.readItems")(
+  function* (input: ListItemsInput & { readonly items: readonly ItemReference[] }) {
+    const expected = new Map(input.items.map((item) => [item.id, item.vaultId]));
+    const invalid = () => new OnePasswordCliError({ reason: "parse_failed", stage: "get" });
+    if (
+      !expected.size ||
+      expected.size !== input.items.length ||
+      input.items.some((item) => !ITEM_ID_PATTERN.test(item.id))
+    )
+      return yield* invalid();
+    const account = yield* accountArgs(input.account, "get");
+    const run = yield* runCli(
+      "get",
+      yield* opCommand(
+        ["item", "get", "-", "--format=json", "--reveal", ...account],
+        batchInput(input.items),
+      ),
+      input.timeout ?? READ_TIMEOUT,
+    );
+    if (run.exitCode !== 0) return yield* cliFailure("get", run.exitCode, run.stderr);
+    const documents = yield* Effect.try({
+      try: () => splitJsonDocuments(run.stdout),
+      catch: invalid,
+    });
+    const parsed: ParsedOnePasswordItem[] = [];
+    for (const document of documents) {
+      const item = parseItem(document);
+      if (!item) return yield* invalid();
+      const vaultId = expected.get(item.summary.id);
+      if (vaultId === undefined || (vaultId && vaultId !== item.summary.vaultId))
+        return yield* invalid();
+      expected.delete(item.summary.id);
+      parsed.push(item);
+    }
+    if (expected.size > 0) return yield* invalid();
+    return parsed;
   },
   Effect.scoped,
   Effect.tapError(logFailure),

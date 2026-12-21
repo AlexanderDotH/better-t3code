@@ -72,6 +72,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverGetVoiceModelRanking]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsRunAction]: AuthSourceControlWriteScope,
   [WS_METHODS.pullRequestsUpdate]: AuthSourceControlWriteScope,
   [WS_METHODS.pullRequestsComment]: AuthSourceControlWriteScope,
@@ -125,6 +126,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.skillsShare]: AuthOrchestrationOperateScope,
+  [WS_METHODS.toolsAdoptMcpServer]: AuthProvidersManageScope,
   [WS_METHODS.skillsUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsRename]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsDelete]: AuthOrchestrationOperateScope,

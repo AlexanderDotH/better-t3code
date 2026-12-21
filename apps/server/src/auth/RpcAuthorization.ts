@@ -138,6 +138,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.skillsDiscoverImportSources]: AuthOrchestrationReadScope,
   [WS_METHODS.skillsImportSources]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.skillsShare]: AuthOrchestrationOperateScope,
+  [WS_METHODS.toolsAdoptMcpServer]: AuthProvidersManageScope,
   [WS_METHODS.skillsUpdate]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsRename]: AuthOrchestrationOperateScope,
   [WS_METHODS.skillsDelete]: AuthOrchestrationOperateScope,

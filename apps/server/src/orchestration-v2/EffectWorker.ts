@@ -469,6 +469,7 @@ export const layerExecutor: Layer.Layer<
                         },
                         createdBy: message.createdBy,
                         creationSource: message.creationSource,
+                        ...(message.voiceMode === true ? { voiceMode: true } : {}),
                         ...(message.delegatedCompletion === undefined
                           ? {}
                           : { delegatedCompletion: message.delegatedCompletion }),

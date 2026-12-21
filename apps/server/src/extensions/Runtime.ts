@@ -5,7 +5,7 @@ import * as NodeSea from "node:sea";
 import * as NodeStream from "node:stream";
 import * as NodeURL from "node:url";
 import type { ExtensionRequest } from "@better-t3/extension-sdk";
-import { ExtensionResponse } from "@t3tools/contracts";
+import { ExtensionProgress, ExtensionResponse } from "@t3tools/contracts";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 import * as Schema from "effect/Schema";
 
@@ -16,6 +16,7 @@ const decodeReply = Schema.decodeUnknownSync(
     Schema.Union([
       Schema.Struct({ id: Schema.Int, response: ExtensionResponse }),
       Schema.Struct({ id: Schema.Int, progress: Schema.String.check(Schema.isMaxLength(2048)) }),
+      Schema.Struct({ id: Schema.Int, status: ExtensionProgress }),
       Schema.Struct({ id: Schema.Int, failed: Schema.Literal(true) }),
     ]),
   ),
@@ -84,7 +85,7 @@ function terminate(child: NodeChildProcess.ChildProcess) {
 }
 
 interface Pending {
-  readonly progress: (line: string) => void;
+  readonly progress: (update: string | ExtensionProgress) => void;
   readonly resolve: (value: ExtensionResponse) => void;
   readonly reject: (error: Error) => void;
   readonly cleanup: () => void;
@@ -145,6 +146,10 @@ class Host {
           pending.progress(message.progress);
           continue;
         }
+        if ("status" in message) {
+          pending.progress(message.status);
+          continue;
+        }
         this.pending.delete(message.id);
         pending.cleanup();
         if ("failed" in message) pending.reject(new Error("Extension request failed."));
@@ -157,7 +162,7 @@ class Host {
 
   async call(
     request: ExtensionRequest,
-    progress: (line: string) => void,
+    progress: (update: string | ExtensionProgress) => void,
     timeoutMs: number,
     signal?: AbortSignal,
   ) {
@@ -207,7 +212,7 @@ export class ExtensionRuntime {
     name: string,
     entry: string,
     request: ExtensionRequest,
-    progress: (line: string) => void,
+    progress: (update: string | ExtensionProgress) => void,
     timeoutMs: number,
     signal?: AbortSignal,
     env: Readonly<Record<string, string>> = {},

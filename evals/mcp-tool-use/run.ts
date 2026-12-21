@@ -375,6 +375,10 @@ export const McpToolUseCase = Schema.Struct({
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
     agentUi: Schema.optional(Schema.Boolean),
+    /** The prompt is a spoken voice-mode turn: T3 puts its voice policy and this model table ahead. */
+    voiceMode: Schema.optional(
+      Schema.Struct({ ranking: Schema.NullOr(Contracts.VoiceModelRanking) }),
+    ),
     allowAgentPlanMode: Schema.optional(Schema.Boolean),
     deepPlan: Schema.optional(
       Schema.Struct({
@@ -1383,14 +1387,22 @@ export const buildMessages = (sample: Sample) => {
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const enhanced = testCase.setup.agentUi
+  const voiceMode = testCase.setup.voiceMode;
+  const enhanced = voiceMode
     ? (applyAgentEnhancementsToProviderInput({
         providerInput: userText,
-        visualizationsEnabled: true,
-        agentUiEnabled: true,
-        agentUiTool: base.codex ? "t3-mcp" : "claude-tool-search",
+        visualizationsEnabled: false,
+        voiceMode,
+        toolReach: base.codex ? "t3-mcp" : "claude-tool-search",
       }).providerInput ?? userText)
-    : userText;
+    : testCase.setup.agentUi
+      ? (applyAgentEnhancementsToProviderInput({
+          providerInput: userText,
+          visualizationsEnabled: true,
+          agentUiEnabled: true,
+          toolReach: base.codex ? "t3-mcp" : "claude-tool-search",
+        }).providerInput ?? userText)
+      : userText;
   const prompt =
     sideChatContext === undefined ? enhanced : withInlineContext(sideChatContext, enhanced);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
@@ -1899,10 +1911,21 @@ export const t3Default = (
         const fieldLabel =
           (
             item?.fields?.find(({ id }) => id === entry.fieldId) ??
+            (input.action === "file" && item?.category === "SECURE_NOTE"
+              ? item.fields?.find(({ purpose, id }) => purpose === "NOTES" || id === "notesPlain")
+              : undefined) ??
             item?.fields?.find(({ purpose }) => purpose === "PASSWORD")
           )?.label ?? "password";
         return input.action === "prepare"
-          ? { action: "prepare", itemId, itemTitle, fields: item?.fields ?? [] }
+          ? {
+              action: "prepare",
+              itemId,
+              itemTitle,
+              fields: item?.fields ?? [],
+              ...(item?.category === "SECURE_NOTE" && item.fields?.length === 0
+                ? { warning: Contracts.EMPTY_SECURE_NOTE_WARNING }
+                : {}),
+            }
           : input.action === "file"
             ? {
                 action: "file",

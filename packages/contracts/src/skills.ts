@@ -25,6 +25,38 @@ export const SkillProviderSupport = Schema.Struct({
 });
 export type SkillProviderSupport = typeof SkillProviderSupport.Type;
 
+const skillSharingDrivers = new Set([
+  "claudeAgent",
+  "codex",
+  "opencode",
+  "cursor",
+  "fx",
+  "antigravity",
+]);
+
+export function supportsSkillSharing(driver: ProviderDriverKind): boolean {
+  return skillSharingDrivers.has(driver);
+}
+
+const SkillShareTarget = Schema.Union([Schema.Literal("all"), Schema.Array(ProviderInstanceId)]);
+
+export const SkillShareInput = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  path: TrimmedNonEmptyString,
+  target: SkillShareTarget,
+});
+export type SkillShareInput = typeof SkillShareInput.Type;
+
+export const SkillShareResult = Schema.Struct({
+  warnings: Schema.Array(
+    Schema.Struct({
+      providerInstanceId: ProviderInstanceId,
+      message: TrimmedNonEmptyString,
+    }),
+  ),
+});
+export type SkillShareResult = typeof SkillShareResult.Type;
+
 export const SkillDescriptor = Schema.Struct({
   id: TrimmedNonEmptyString,
   name: TrimmedNonEmptyString,
@@ -34,6 +66,12 @@ export const SkillDescriptor = Schema.Struct({
   readOnly: Schema.Boolean,
   providerInstanceId: Schema.optional(ProviderInstanceId),
   providerDriver: Schema.optional(ProviderDriverKind),
+  sharing: Schema.optionalKey(
+    Schema.Struct({
+      target: SkillShareTarget,
+      requiredProviders: Schema.Array(ProviderInstanceId),
+    }),
+  ),
   providerSupport: Schema.Array(SkillProviderSupport).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
@@ -51,6 +89,7 @@ export const SkillListInput = Schema.Struct({
   projectId: Schema.optional(ProjectId),
   projectCwd: Schema.optional(TrimmedNonEmptyString),
   includeBody: Schema.optional(Schema.Boolean),
+  includeSharing: Schema.optionalKey(Schema.Boolean),
   forceReload: Schema.optional(Schema.Boolean),
 });
 export type SkillListInput = typeof SkillListInput.Type;

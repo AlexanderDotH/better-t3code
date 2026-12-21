@@ -56,6 +56,7 @@ import {
   EyeIcon,
   type LucideIcon,
   MessagesSquareIcon,
+  MicIcon,
   MonitorUpIcon,
   Redo2Icon,
   PencilIcon,
@@ -1169,6 +1170,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           unread={row.projectedItem?.item.status === "pending"}
         />
       ) : null}
+      {row.message.voiceMode ? <UserMessageVoiceMarker /> : null}
       {mediaAboveText ? (
         <div className="flex max-w-[80%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
@@ -1424,6 +1426,26 @@ function UserMessageIntentMarker({
       {unread
         ? gt`Steer · waiting to be read`
         : gt({ context: "noun, a message that steers the running turn" })`Steer`}
+    </SharedTooltipTrigger>
+  );
+}
+
+function UserMessageVoiceMarker() {
+  const gt = useGT();
+  const label = gt({ context: "a message the user spoke in voice mode" })`Spoken`;
+  return (
+    <SharedTooltipTrigger
+      render={
+        <div
+          role="img"
+          aria-label={label}
+          className="me-1 flex items-center justify-end text-muted-foreground/70"
+          data-user-message-voice=""
+        />
+      }
+      label={gt`Spoken in voice mode`}
+    >
+      <MicIcon aria-hidden="true" className="size-3" />
     </SharedTooltipTrigger>
   );
 }

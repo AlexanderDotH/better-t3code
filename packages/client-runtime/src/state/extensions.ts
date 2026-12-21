@@ -5,6 +5,7 @@ import {
   type ExtensionStatus,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
+import { htmlRenderThemeRule, type HtmlRenderTheme } from "@t3tools/shared/htmlRender";
 import type { Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { scopeProjectRef } from "../environment/scoped.ts";
@@ -117,14 +118,48 @@ export function extensionAgentPrompt(pkg: ExtensionPackage, action: string, resu
     : null;
 }
 
-export function extensionViewDocument(html: string) {
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">${html}`;
+/** Above this, a step label no longer fits beside its neighbours in a header or a narrow panel. */
+const SHORT_STEP_LABEL = 12;
+
+/**
+ * Short labels such as "G1" read as a row of chips. Longer ones are summed up as progress plus the
+ * one step that matters now, and need no summary at all once everything went through.
+ */
+export function extensionSteps(steps: ExtensionStatus["steps"] = []) {
+  const finished = steps.filter((step) => step.state === "done" || step.state === "skipped").length;
+  return {
+    chips: steps.length > 0 && steps.every((step) => step.label.length <= SHORT_STEP_LABEL),
+    finished,
+    unfinished: steps.length - finished,
+    current:
+      steps.find((step) => step.state === "active") ??
+      steps.find((step) => step.state === "failed"),
+  };
+}
+
+const VIEW_SIZE_SCRIPT = `<script>new ResizeObserver(()=>parent.postMessage({type:"better-t3-size",height:Math.ceil(document.documentElement.getBoundingClientRect().height)},"*")).observe(document.documentElement)</script>`;
+
+/** The content height a view reports, so its frame leaves no empty space below. */
+export function extensionViewHeight(data: unknown) {
+  return data &&
+    typeof data === "object" &&
+    "type" in data &&
+    data.type === "better-t3-size" &&
+    "height" in data &&
+    typeof data.height === "number" &&
+    data.height > 0
+    ? data.height
+    : null;
+}
+
+export function extensionViewDocument(html: string, theme: HtmlRenderTheme) {
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${htmlRenderThemeRule(theme)}</style>${VIEW_SIZE_SCRIPT}${html}`;
 }
 
 // Keep the native message bridge on the outer document. Only the sandboxed child gets package HTML.
-export function extensionMobileDocument(html: string, token?: string) {
+export function extensionMobileDocument(html: string, theme: HtmlRenderTheme, token?: string) {
   const encode = (value: string) => JSON.stringify(value).replaceAll("<", "\\u003c");
-  return `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0}iframe{display:block;width:100%;height:100vh;border:0}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
+  return `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{color-scheme:${theme.appearance}}body{margin:0}iframe{color-scheme:${theme.appearance};display:block;width:100%;height:100vh;border:0}</style><iframe sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe>
  <script>
  const frame=document.querySelector("iframe");
  let loaded=false;
@@ -139,7 +174,7 @@ export function extensionMobileDocument(html: string, token?: string) {
  }
  window.addEventListener("message",receive);
  document.addEventListener("message",receive);
- frame.srcdoc=${encode(extensionViewDocument(html))};
+ frame.srcdoc=${encode(extensionViewDocument(html, theme))};
  </script>`;
 }
 export {

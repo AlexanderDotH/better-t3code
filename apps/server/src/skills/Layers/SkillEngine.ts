@@ -6,9 +6,12 @@ import {
   type SkillDescriptor,
   type SkillMutationScope,
   type SkillScope,
+  type SkillShareInput,
   type SkillTarget,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -25,6 +28,8 @@ import {
 } from "../../agentImportSources.ts";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../../config.ts";
+import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
+import { listSharedSkills, shareSkill, skillLinkTargets } from "../skillLinkTargets.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { SkillEngine, type SkillEngineShape } from "../Services/SkillEngine.ts";
 import {
@@ -493,12 +498,22 @@ function rewritePromptWithSkills(input: {
 const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Return<
   SkillEngineShape,
   never,
-  FileSystem.FileSystem | Path.Path | ServerConfig | ServerSettingsService
+  | FileSystem.FileSystem
+  | Path.Path
+  | ServerConfig
+  | ServerSettingsService
+  | ProviderRegistry.ProviderRegistry
 > {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const serverConfig = yield* ServerConfig;
   const serverSettings = yield* ServerSettingsService;
+  const registry = yield* ProviderRegistry.ProviderRegistry;
+  const home = yield* HostProcess.HomeDirectory;
+  const sharingLock = yield* Semaphore.make(1);
+  const links = registry.getProviders.pipe(
+    Effect.map((providers) => skillLinkTargets(path, home, serverConfig.stateDir, providers)),
+  );
 
   const provideCaptured = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
@@ -507,6 +522,15 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
       Effect.provideService(ServerConfig, serverConfig),
       Effect.provideService(ServerSettingsService, serverSettings),
     );
+
+  const share = Effect.fn("SkillEngine.share")(function* (input: SkillShareInput) {
+    const targets = yield* links;
+    const result = yield* provideCaptured(shareSkill(targets, input)).pipe(
+      sharingLock.withPermits(1),
+    );
+    yield* registry.refresh();
+    return result;
+  });
 
   const list: SkillEngineShape["list"] = (input) =>
     provideCaptured(
@@ -520,13 +544,17 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
         });
         const disabledSkillIds = new Set(settings.skills.disabledSkillIds);
         const providerSupport = providerSupportFromSettings(settings);
-        const globalSkills = yield* scanLocalSkillRoot({
-          scope: "global",
-          root: roots.globalRoot,
-          includeBody: input.includeBody ?? false,
-          disabledSkillIds,
-          providerSupport,
-        });
+        const scanGlobal = (root: string) =>
+          scanLocalSkillRoot({
+            scope: "global",
+            root,
+            includeBody: input.includeBody ?? false,
+            disabledSkillIds,
+            providerSupport,
+          });
+        const globalSkills = input.includeSharing
+          ? yield* listSharedSkills(yield* links, scanGlobal)
+          : yield* scanGlobal(roots.globalRoot);
         const projectSkills = roots.projectRoot
           ? yield* scanLocalSkillRoot({
               scope: "project",
@@ -757,6 +785,14 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
           ...(input.target.projectCwd ? { projectCwd: input.target.projectCwd } : {}),
         });
         const target = yield* resolveOwnedTarget({ roots, target: input.target });
+        if (target.scope === "global") {
+          const info = yield* fs
+            .lstat(target.skillDir)
+            .pipe(Effect.mapError(mapSkillError("Failed to inspect the skill directory.")));
+          if (info.type === "SymbolicLink") {
+            return yield* toSkillError("Renaming a linked skill would break its provider links.");
+          }
+        }
         const nextPath = skillFilePath(path, target.root, input.newName);
         const nextDir = path.dirname(nextPath);
         if (yield* fs.exists(nextPath).pipe(Effect.orElseSucceed(() => false))) {
@@ -861,6 +897,7 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
 
   return {
     list,
+    share,
     discoverImportSources,
     importSources,
     create,

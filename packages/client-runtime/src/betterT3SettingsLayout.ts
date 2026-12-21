@@ -213,6 +213,7 @@ const subgroupDefinitions = [
     categoryId: "voice",
     featureIds: [
       "voice.chatProvider",
+      "voice.liveMode",
       "voice.assemblyAiFallback",
       "voice.assemblyAi",
       "voice.credentials",
@@ -297,7 +298,7 @@ const subgroupDefinitions = [
     id: "mcp-skills",
     categoryId: "integrations",
     featureIds: ["integration.mcp", "integration.skills"],
-    targetIds: [],
+    targetIds: ["better-t3-mcp-workspace"],
   },
   {
     id: "privacy",

@@ -405,3 +405,99 @@ it("loads Strivion only after installation and refreshes branch, pin and gate st
   expect((await f.host.snapshot(a)).statuses[0]?.title).toBe("ABC-2");
   expect(await f.host.event(b, "context")).toContain("ABC-9");
 });
+
+it("holds an agent's action until the person decides and returns the outcome", async () => {
+  await using f = await fixture();
+  const input = { threadId: a, name };
+  const { packages } = await f.host.command({
+    op: "install",
+    archive: await fixtureArchive("1.0.0"),
+  });
+  await f.host.command({ ...input, op: "activate", digest: packages![0]!.digest });
+  const propose = async () => {
+    const proposed = Promise.withResolvers<string>();
+    const read = () =>
+      void f.host.snapshot(a).then(({ statuses }) => {
+        const token = statuses.find((item) => item.name === name)?.pending?.token;
+        if (token) proposed.resolve(token);
+      });
+    const unsubscribe = f.host.subscribe(undefined, read);
+    const outcome = f.host.agentAction({ ...input, op: "action", action: "increment" });
+    outcome.catch(() => undefined);
+    const token = await proposed.promise;
+    unsubscribe();
+    return { outcome, token };
+  };
+  const approved = await propose();
+  await f.host.command({ ...input, op: "approve", token: approved.token });
+  expect(await approved.outcome).toEqual({ result: 1 });
+  const declined = await propose();
+  await f.host.command({ ...input, op: "reject", token: declined.token });
+  await expect(declined.outcome).rejects.toThrow("declined");
+  const revoked = await propose();
+  await f.host.command({ ...input, op: "deactivate" });
+  await expect(revoked.outcome).rejects.toThrow("turned off");
+});
+
+it("shows busy while a host-run action runs or while the latest reply reports it", async () => {
+  await using f = await fixture();
+  const { packages } = await f.host.command({
+    op: "install",
+    archive: await packageArchive({
+      "package.json": JSON.stringify({
+        name,
+        version: "1.0.0",
+        betterT3: {
+          apiVersion: 1,
+          title: "Busy test",
+          entry: "index.mjs",
+          permissions: [],
+          contributes: ["chat.header"],
+          actions: ["set", "hold", "held", "release"].map((id) => ({
+            id,
+            title: id,
+            kind: "read",
+          })),
+        },
+      }),
+      "index.mjs": `let busy=false; const started=Promise.withResolvers(), gate=Promise.withResolvers();
+     export default async function(request){
+       if(request.action==="set"){busy=request.args.busy;return {title:"Set"};}
+       if(request.action==="hold"){started.resolve();await gate.promise;return {title:"Held"};}
+       if(request.action==="held"){await started.promise;return {};}
+       if(request.action==="release"){gate.resolve();return {};}
+       if(busy==="fail")throw new Error("unavailable");
+       return {title:"Story",...(busy&&request.capabilities?.includes("busy")?{busy:true}:{})};
+     }`,
+    }),
+  });
+  const digest = packages![0]!.digest;
+  await f.host.command({ name, threadId: a, op: "activate", digest });
+  await f.host.command({ name, threadId: b, op: "activate", digest });
+  const busy = async () => (await f.host.snapshot(a)).statuses[0]!.busy;
+  const set = (value: unknown) =>
+    f.host.command({ name, threadId: a, op: "action", action: "set", args: { busy: value } });
+  const refresh = () => f.host.command({ name, threadId: a, op: "refresh" });
+
+  await set(true);
+  expect(await busy()).toBe(false);
+  await refresh();
+  expect(await busy()).toBe(true);
+  await set(false);
+  expect(await busy()).toBe(false);
+
+  await set(true);
+  await refresh();
+  await set("fail");
+  await expect(refresh()).rejects.toThrow();
+  expect(await busy()).toBe(false);
+
+  await set(true);
+  await refresh();
+  const hold = f.host.command({ name, threadId: a, op: "action", action: "hold" });
+  await f.host.command({ name, threadId: b, op: "action", action: "held" });
+  expect(await busy()).toBe(true);
+  await f.host.command({ name, threadId: b, op: "action", action: "release" });
+  await hold;
+  expect(await busy()).toBe(false);
+});

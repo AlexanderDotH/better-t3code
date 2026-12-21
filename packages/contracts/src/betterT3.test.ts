@@ -126,6 +126,7 @@ describe("Better T3 feature registry", () => {
       "chat.classicBubbleOnly",
       "chat.shiftClickShowLess",
       "voice.chatProvider",
+      "voice.liveMode",
       "voice.assemblyAiFallback",
     ] as const) {
       expect(
@@ -386,6 +387,7 @@ describe("BetterT3SettingsV1", () => {
       "chat.smoothScrollbar",
       "chat.threadSearchKey",
       "workspace.gitWorkbench",
+      "voice.liveMode",
       "knowledge.graph",
     ]);
     expect(
@@ -410,6 +412,7 @@ describe("BetterT3SettingsV1", () => {
       "chat.shiftClickShowLess",
       "chat.draftIndicators",
       "workspace.gitWorkbench",
+      "voice.liveMode",
       "voice.assemblyAi",
       "knowledge.graph",
       "resource.adaptiveAdmission",

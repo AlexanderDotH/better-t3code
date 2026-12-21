@@ -12,6 +12,19 @@ cannot be changed here.
 Some features depend on another feature being enabled. Enable the indicated dependency first.
 Turning a feature off does not remove its saved conversations or project data.
 
+## Share MCP servers and skills
+
+In **Settings**, choose **Integrations** under **Better T3**. Select an environment and find
+**MCP and skills**. Changes apply across the environment. See [MCP servers](./mcp-servers.md) for
+importing a server and choosing which accounts get it.
+
+On the **Skills** tab, drag a skill from **Only in T3** to **All providers**. On mobile, tap the
+skill and choose **All providers**. T3 moves the folder to `~/.agents/skills` on the environment
+host and links it into T3 and the supported providers’ skill folders. Edits affect the shared copy.
+
+Open a card to select several providers. T3 removes only links it created and stops if a different
+skill has the same name. A provider that reads the shared folder directly cannot be excluded.
+
 ## Sidebar icons
 
 On web and desktop, open **Settings**, choose **Better T3**, then open **Sidebar**.
@@ -60,9 +73,15 @@ The story follows the branch. Select the story in the chat header to search Jira
 unlink it or resume following the branch. The panel shows G1 through G4, required evidence and the
 next step. Local gate changes appear automatically. Refresh the story to synchronise Jira approvals.
 
-Running checks alone does not pass G3. Review the proposed command and the consequences for Jira
-and Confluence before approving a write. G1, G2 and G4 still require the named reviewer in a terminal
-or Jira. The agent receives a short story and gate summary with ordinary messages.
+Choose **Run G3** to record the checks for the current commit. Running checks alone leaves G3 open.
+Review the proposed command and the consequences for Jira and Confluence before approving a write.
+The named reviewer can approve G1, G2 and G4 in the panel, in a terminal or in Jira.
+The agent receives a short story and gate summary with ordinary messages.
+
+Choose **Approve G4** to preview the review report. If the report is missing, Strivion sends the
+story, plan, G3 results and committed changes to the T3 text model to draft one. Open major
+findings block approval of the draft. Check the report and your name, then confirm the action.
+Strivion saves the new report in the project's review folder and records G4. It preserves existing reports.
 
 ### Context Pack
 
@@ -232,10 +251,16 @@ The same browser opens beside a chat: add the **1Password** tab in the right pan
 
 Turn on **Let agents use 1Password** to let agents search items, read a value from a private file,
 fill a password into the preview browser on the item's own website, and get one-time codes.
-Agents ask for one item or several at a time, and only the items they ask for are read from
-1Password. Before starting a task, an agent gathers every item the task needs in one request, so
-any 1Password approval comes at the start rather than in the middle of the work. Passwords never
-appear in chat. When an agent wants to change an item or refresh the items, the
+An agent can request up to ten items together. T3 reads the requested items that are missing
+from memory in one 1Password command. Loading the item list can prompt separately.
+
+If a webhook URL is in a Secure Note, the agent can use the note text through a private file.
+You can leave the URL in the note. The file contains the entire note, including line breaks.
+Search results and the list of prepared fields omit the text. If 1Password returns no value for
+a Secure Note, T3 warns the agent before it requests a file. After saving the text in 1Password,
+choose **Reload** in T3 to read the updated item.
+
+When an agent wants to change an item or refresh the items, the
 thread shows a card, and nothing happens until you approve it. 1Password may then ask for
 approval on the server's computer as well.
 

@@ -322,6 +322,8 @@ interface MessagesTimelineProps {
   composerWorkingStatusVisible?: boolean;
   /** The composer bubble shows this run's task list, so the timeline omits its task rows. */
   composerPlanRunId?: RunId | null;
+  /** User messages spoken in a running voice mode stay out of the timeline until it ends. */
+  hiddenMessageIds?: ReadonlySet<string> | undefined;
   /** Better T3 holds streamed-text motion while the environment is disconnected. */
   presentationConnected?: boolean;
   /** Bumps on reconnect, so text that streamed while away does not replay its motion. */
@@ -489,6 +491,7 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
 const ConversationTimeline = memo(function ConversationTimeline({
   composerWorkingStatusVisible = false,
   composerPlanRunId = null,
+  hiddenMessageIds,
   presentationConnected = true,
   presentationConnectionGeneration = 0,
   onReplyMessage,
@@ -903,6 +906,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !isPreparingWorktree &&
       worktreeSetup?.phase !== "running",
     composerPlanRunId,
+    hiddenMessageIds,
     timelineEntries,
     pendingApprovalRequestIds,
     latestRun,

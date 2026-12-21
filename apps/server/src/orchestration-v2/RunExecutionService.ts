@@ -49,6 +49,7 @@ import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as VoiceModelRanking from "../provider/modelRanking/VoiceModelRanking.ts";
 import { checkpointCaptureCommandId } from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
@@ -738,6 +739,8 @@ export const layer: Layer.Layer<
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
+    // Optional: runtimes built by hand in tests have no ranking; a voice turn then gets no table.
+    const voiceModelRanking = yield* Effect.serviceOption(VoiceModelRanking.VoiceModelRanking);
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
@@ -2318,36 +2321,48 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const enhanced =
-          input.message.text.trim() === "" || input.message.text.trimStart().startsWith("/")
-            ? { providerInput: input.message.text }
-            : applyAgentEnhancementsToProviderInput({
-                providerInput: input.message.text,
-                visualizationsEnabled: resolveBetterT3FeatureFlag(
-                  effectiveSettings.betterT3Environment,
-                  "chat.visualizations",
-                ),
-                agentUiEnabled: resolveBetterT3FeatureFlag(
-                  effectiveSettings.betterT3Environment,
-                  "chat.agentUi",
-                ),
-                // Optional chaining: runtimes built by hand in tests carry no provider session.
-                ...(input.session.providerSession?.capabilities?.tools?.supportsMcpTools === true
-                  ? {
-                      // Claude Code defers every MCP tool behind its own ToolSearch.
-                      agentUiTool:
-                        input.session.driver === "claudeAgent"
-                          ? ("claude-tool-search" as const)
-                          : ("t3-mcp" as const),
-                    }
-                  : {}),
-              });
+        const skipEnhancements =
+          input.message.text.trim() === "" || input.message.text.trimStart().startsWith("/");
+        const voiceRanking =
+          skipEnhancements || input.run.voiceMode !== true
+            ? undefined
+            : Option.isNone(voiceModelRanking)
+              ? null
+              : yield* voiceModelRanking.value.get();
+        const enhanced = skipEnhancements
+          ? { providerInput: input.message.text }
+          : applyAgentEnhancementsToProviderInput({
+              providerInput: input.message.text,
+              ...(voiceRanking === undefined ? {} : { voiceMode: { ranking: voiceRanking } }),
+              visualizationsEnabled: resolveBetterT3FeatureFlag(
+                effectiveSettings.betterT3Environment,
+                "chat.visualizations",
+              ),
+              agentUiEnabled: resolveBetterT3FeatureFlag(
+                effectiveSettings.betterT3Environment,
+                "chat.agentUi",
+              ),
+              // Optional chaining: runtimes built by hand in tests carry no provider session.
+              ...(input.session.providerSession?.capabilities?.tools?.supportsMcpTools === true
+                ? {
+                    // Claude Code defers every MCP tool behind its own ToolSearch.
+                    toolReach:
+                      input.session.driver === "claudeAgent"
+                        ? ("claude-tool-search" as const)
+                        : ("t3-mcp" as const),
+                  }
+                : {}),
+            });
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
           runId: input.run.id,
           runOrdinal: input.run.ordinal,
-          ...(input.run.allowAgentPlanMode === true ? { allowAgentPlanMode: true as const } : {}),
+          // A spoken turn gets no plan mode offer: its notice sat ahead of the voice policy and
+          // the live agent kept weighing plans for requests that needed none.
+          ...(input.run.allowAgentPlanMode === true && input.run.voiceMode !== true
+            ? { allowAgentPlanMode: true as const }
+            : {}),
           providerTurnOrdinal: input.providerTurnOrdinal,
           ...(input.nativeThreadHasTurns === undefined
             ? {}

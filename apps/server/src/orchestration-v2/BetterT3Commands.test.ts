@@ -1397,6 +1397,58 @@ it.effect(
       assert.equal(ready.runs[0]?.fetchContext, command.context);
     }).pipe(Effect.provide(layerTest)),
 );
+it.effect("holds a spoken run for its live model without changing the thread's selection", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+    const threadId = ThreadId.make("voice-owner");
+    yield* createThread(threadId);
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("voice-message"),
+      threadId,
+      messageId: MessageId.make("voice-message"),
+      text: "What changed in the parser?",
+      attachments: [],
+      voiceMode: true,
+      createdBy: "user",
+      creationSource: "web",
+      dispatchMode: { type: "start_immediately" },
+    });
+    yield* worker.drain();
+    const pending = yield* orchestrator.getThreadProjection(threadId);
+    const run = pending.runs[0]!;
+    assert.equal(run.voiceMode, true);
+    assert.equal(run.status, "starting");
+    assert.equal(pending.providerTurns.length, 0);
+    assert.equal(pending.messages[0]?.voiceMode, true);
+    const item = pending.turnItems.find((candidate) => candidate.type === "user_message");
+    assert.equal(item?.type === "user_message" ? item.voiceMode : undefined, true);
+
+    const liveModel = { instanceId, model: "gpt-5.1-codex-mini" };
+    const otherInstance = yield* Effect.result(
+      orchestrator.dispatch({
+        type: "prepared-run.voice-model.complete",
+        commandId: CommandId.make("voice-model-other-instance"),
+        threadId,
+        runId: run.id,
+        selection: { ...liveModel, instanceId: alternateInstanceId },
+      }),
+    );
+    assert.isTrue(Result.isFailure(otherInstance));
+    yield* orchestrator.dispatch({
+      type: "prepared-run.voice-model.complete",
+      commandId: CommandId.make("voice-model"),
+      threadId,
+      runId: run.id,
+      selection: liveModel,
+    });
+    const ready = yield* orchestrator.getThreadProjection(threadId);
+    assert.deepEqual(ready.runs[0]?.resolvedModelSelection, liveModel);
+    assert.deepEqual(ready.runs[0]?.modelSelection, modelSelection);
+    assert.deepEqual(ready.thread.modelSelection, modelSelection);
+  }).pipe(Effect.provide(layerTest)),
+);
 it.effect.each([
   "immediate",
   "queued",

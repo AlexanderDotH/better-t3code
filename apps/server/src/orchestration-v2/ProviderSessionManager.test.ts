@@ -990,6 +990,7 @@ function runBrowserAccessScenario(input: {
   readonly toolOverrides?: ThreadToolOverrides;
   readonly settingsUnreadable?: boolean;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
+  readonly mcpServerProviders?: ServerSettingsType["mcpServerProviders"];
   readonly projectMcpServers?: McpServerProjectOverrides;
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
 }) {
@@ -1053,6 +1054,9 @@ function runBrowserAccessScenario(input: {
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+              ...(input.mcpServerProviders === undefined
+                ? {}
+                : { mcpServerProviders: input.mcpServerProviders }),
               ...(input.enableAgentDeviceAccess === undefined
                 ? {}
                 : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
@@ -2986,7 +2990,15 @@ it.effect.each([
         enableAgentBrowserAccess: true,
         projectOverride: true,
         runtimePolicy: { ...runtimePolicy, ...policy },
+        mcpServerProviders: {
+          linear: [modelSelection.instanceId],
+          "private-notes": [ProviderInstanceId.make("codex-other")],
+        },
         mcpServers: {
+          "private-notes": {
+            enabled: true,
+            transport: { type: "stdio", command: "notes", args: [], env: [] },
+          },
           linear: {
             enabled: true,
             transport: {

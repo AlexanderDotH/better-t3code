@@ -24,8 +24,6 @@ import type { ResolvedSettingsScope } from "./settingsScope";
 
 export type SettingsPath =
   | "/settings/better-t3"
-  | "/settings/mcp"
-  | "/settings/skills"
   | "/settings/import-chats"
   | "/settings/projects"
   | "/settings/general"
@@ -115,8 +113,6 @@ export interface SettingsSearchAvailability {
 
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/better-t3": "Better T3",
-  "/settings/mcp": msg("MCP workspace"),
-  "/settings/skills": msg("Skills"),
   "/settings/import-chats": msg("Import chats"),
   "/settings/diagnostics": msg("Diagnostics"),
   "/settings/projects": msg("Projects"),
@@ -172,7 +168,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Better T3"),
-    paths: ["/settings/better-t3", "/settings/mcp", "/settings/skills", "/settings/import-chats"],
+    paths: ["/settings/better-t3", "/settings/import-chats"],
   },
   {
     heading: msg("Agents"),
@@ -431,15 +427,12 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "better-t3-mcp-workspace",
-    title: msg("MCP workspace"),
-    to: "/settings/mcp",
-    searchTerms: ["tools permissions authorization workspace servers"],
-  },
-  {
-    id: "skills",
-    title: msg("Skills"),
-    to: "/settings/skills",
-    searchTerms: ["install skill workspace instructions"],
+    title: msg("MCP servers and skills"),
+    to: "/settings/better-t3",
+    searchTerms: [
+      msg("tools permissions authorization workspace servers install skill instructions providers"),
+    ],
+    environmentOnly: true,
   },
   {
     id: "import-chats",
@@ -972,6 +965,39 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Dictation shortcut"),
     ...VOICE_SETTINGS,
     searchTerms: [msg("speech voice keyboard hotkey hold toggle auto")],
+  },
+  {
+    id: "voice-mode",
+    title: msg("Voice mode"),
+    ...VOICE_SETTINGS,
+    searchTerms: [msg("live voice talk conversation speak hands-free orb agent")],
+  },
+  {
+    id: "voice-mode-pause",
+    title: msg("Pause before sending"),
+    ...VOICE_SETTINGS,
+    searchTerms: [msg("voice mode silence sentence delay wait")],
+  },
+  {
+    id: "voice-mode-live-model",
+    title: msg("Live model"),
+    ...VOICE_SETTINGS,
+    environmentOnly: true,
+    searchTerms: [msg("voice mode agent model fast automatic faster service tier")],
+  },
+  {
+    id: "voice-mode-providers",
+    title: msg("Providers the live agent may delegate to"),
+    ...VOICE_SETTINGS,
+    environmentOnly: true,
+    searchTerms: [msg("voice mode delegate subagent provider billing")],
+  },
+  {
+    id: "voice-mode-models",
+    title: msg("Voice mode model ranking"),
+    ...VOICE_SETTINGS,
+    environmentOnly: true,
+    searchTerms: [msg("voice mode quality speed benchmark artificial analysis openrouter exclude")],
   },
   {
     id: "speech-language",
@@ -1987,8 +2013,6 @@ const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id,
 
 const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScope | null>> = {
   "/settings/better-t3": null,
-  "/settings/mcp": "project-defaults",
-  "/settings/skills": "project-defaults",
   "/settings/import-chats": "environment",
   "/settings/diagnostics": "environment",
   "/settings/projects": "project",

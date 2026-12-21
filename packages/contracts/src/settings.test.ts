@@ -643,6 +643,13 @@ describe("resolveProjectProviderInstanceEnabled", () => {
 });
 
 describe("settings patch authorization across clients", () => {
+  it("requires provider management even when only changing an MCP server's audience", () => {
+    for (const selection of [["codex"], null]) {
+      const patch = decodeServerSettingsPatch({ mcpServerProviders: { example: selection } });
+      expect(requiredScopesForServerSettingsPatch(patch)).toEqual(["providers:manage"]);
+    }
+  });
+
   it("keeps vault provider authority separate from upstream device approval", () => {
     const patch = decodeServerSettingsPatch({
       onePasswordVault: { enabled: true },

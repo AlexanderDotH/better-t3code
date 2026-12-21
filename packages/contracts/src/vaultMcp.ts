@@ -41,7 +41,7 @@ export const VaultMcpUseItem = Schema.Struct({
   fieldId: Schema.optional(
     TrimmedNonEmptyString.annotate({
       description:
-        "Field id from prepare or t3_vault_search, which lists an item's fields once it was prepared or used. Default: the password for file and fill, the one-time password for otp. prepare ignores it.",
+        "Field id from prepare. For a Secure Note, file defaults to the note text (notesPlain). Otherwise file and fill use the password, otp uses the one-time password. prepare ignores this.",
     }),
   ),
 });
@@ -69,12 +69,16 @@ export const VaultMcpUseInput = Schema.Struct({
 });
 export type VaultMcpUseInput = typeof VaultMcpUseInput.Type;
 
+export const EMPTY_SECURE_NOTE_WARNING =
+  "1Password returned no note text. Check the note in 1Password. Retry only after it changes.";
+
 export const VaultMcpUseValue = Schema.Union([
   Schema.Struct({
     action: Schema.Literal("prepare"),
     itemId: Schema.String,
     itemTitle: Schema.String,
     fields: Schema.Array(OnePasswordItemField),
+    warning: Schema.optionalKey(Schema.Literal(EMPTY_SECURE_NOTE_WARNING)),
   }),
   Schema.Struct({
     action: Schema.Literal("file"),

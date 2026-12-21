@@ -23,6 +23,8 @@ export interface BetterTimelineOptions {
   readonly nativeSubagentDisplay?: boolean;
   /** The run whose task list the composer bubble shows; its task rows leave the timeline. */
   readonly composerPlanRunId?: RunId | null;
+  /** User messages spoken in a running voice mode; they return when the mode ends. */
+  readonly hiddenMessageIds?: ReadonlySet<string> | undefined;
 }
 
 function groupsReasoning(options: BetterTimelineOptions) {
@@ -39,10 +41,19 @@ export function timelinePresentationEntries(
 ) {
   const keepReasoning = !groupsReasoning(options) && options.showReasoning !== false;
   const composerPlanRunId = options.composerPlanRunId ?? null;
-  if (keepReasoning && options.nativeSubagentDisplay !== false && composerPlanRunId === null) {
+  const hidden = options.hiddenMessageIds?.size ? options.hiddenMessageIds : null;
+  if (
+    keepReasoning &&
+    options.nativeSubagentDisplay !== false &&
+    composerPlanRunId === null &&
+    hidden === null
+  ) {
     return entries;
   }
   return entries.filter((entry) => {
+    if (hidden !== null && entry.kind === "message" && entry.message.role === "user") {
+      if (hidden.has(entry.message.id)) return false;
+    }
     if (
       composerPlanRunId !== null &&
       entry.kind === "work" &&

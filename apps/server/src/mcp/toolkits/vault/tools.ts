@@ -43,7 +43,7 @@ const VaultSearchTool = Tool.make("t3_vault_search", {
 const VaultUseTool = Tool.make("t3_vault_use", {
   ...shared,
   description:
-    "Use 1Password values: one item, or several in one call. Name only the items the task needs; T3 reads just those from 1Password and keeps them in memory, so using one again is instant. prepare: before you start, read every item the whole task will need in one call, so 1Password asks the user once, up front; returns field ids, never values. file: read each returned path inside your command, e.g. TOKEN=\"$(cat <file>)\", and never print the value. fill: type one item's password into a password field from preview_snapshot, only on the item's own website; never type a password with preview_act. otp: get the current two-factor code.",
+    "Use only the 1Password items the task needs. prepare: request them together before starting, up to 10 per call. T3 reads uncached items in one batch. Skip empty notes until edited. file: get private files together, including Secure Note text without adding fields. Read each inside the command, e.g. TOKEN=\"$(cat <file>)\". Never print it. fill: type one item's password into a password field from preview_snapshot, only on the item's own website; never type a password with preview_act. otp: get the current two-factor code.",
   parameters: VaultMcpUseInput,
   success: VaultMcpUseResult,
 })

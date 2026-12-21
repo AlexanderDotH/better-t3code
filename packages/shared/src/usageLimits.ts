@@ -36,15 +36,17 @@ function isUsageWindowExhausted(window: ServerProviderUsageWindow, now: number):
   return window.usedPercent >= 100 && (!Number.isFinite(resetsAt) || resetsAt > now);
 }
 
+/** `atLeastUsedPercent` below 100 asks which window holds `model` back once that much is used. */
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string,
+  atLeastUsedPercent = 100,
 ) {
   const windows = provider?.usageLimits?.windows ?? [];
   const exhausted = windows.filter(
     (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
+      (window.usedPercent ?? 0) >= atLeastUsedPercent &&
       (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model === undefined ||
         window.providerIds === undefined ||
@@ -88,6 +90,26 @@ export function exhaustedUsageWindow(
     default:
       return exhausted[0];
   }
+}
+
+/**
+ * How much of the tightest limit that meters `model` is left, in percent. Null when the provider
+ * reports no limit for it, so a per-use account is not mistaken for a full one.
+ */
+export function usageLeftPercent(
+  provider: ServerProvider,
+  now: number,
+  model: string,
+): number | null {
+  const limits = provider.usageLimits;
+  if (limits === undefined || limits.unavailable !== undefined || limits.needsUsageAccess) {
+    return null;
+  }
+  // The driver rules for which window meters which model live in `exhaustedUsageWindow`.
+  const used = limits.windows
+    .map((window) => window.usedPercent)
+    .filter((percent) => exhaustedUsageWindow(provider, now, model, percent) !== undefined);
+  return used.length === 0 ? null : 100 - Math.min(100, Math.max(...used));
 }
 
 export function resolveNewThreadModelSelection(input: {

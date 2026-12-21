@@ -4103,6 +4103,84 @@ describe("composer plan bubble", () => {
   });
 });
 
+describe("voice mode spoken messages", () => {
+  it("hides spoken user messages while keeping replies, tools and turn folds", () => {
+    const createdAt = "2026-03-17T19:12:28.000Z";
+    const message = (id: string, role: "user" | "assistant", runId: RunId): TimelineEntry => ({
+      id: `entry-${id}`,
+      kind: "message",
+      createdAt,
+      message: {
+        id: MessageId.make(id),
+        role,
+        text: id,
+        runId,
+        streaming: false,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    });
+    const tool = (id: string, runId: RunId): TimelineEntry => ({
+      id,
+      kind: "work",
+      createdAt,
+      entry: {
+        id,
+        createdAt,
+        tone: "tool",
+        label: "Run command",
+        command: "pwd",
+        toolCallId: id,
+        itemType: "command_execution",
+        toolLifecycleStatus: "completed",
+        runId,
+      },
+    });
+    const typedRun = RunId.make("typed-run");
+    const spokenRun = RunId.make("spoken-run");
+    const entries = [
+      message("typed", "user", typedRun),
+      tool("typed-tool", typedRun),
+      message("typed-answer", "assistant", typedRun),
+      message("spoken", "user", spokenRun),
+      tool("spoken-tool", spokenRun),
+      message("spoken-answer", "assistant", spokenRun),
+    ];
+    const input = {
+      timelineEntries: entries,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    };
+    const hidden = deriveMessagesTimelineRows({
+      ...input,
+      hiddenMessageIds: new Set(["spoken"]),
+    });
+    expect(hidden.filter((row) => row.kind === "message").map((row) => row.message.id)).toEqual([
+      "typed",
+      "typed-answer",
+      "spoken-answer",
+    ]);
+    expect(hidden.filter((row) => row.kind === "turn-fold").map((row) => row.runId)).toEqual([
+      typedRun,
+      spokenRun,
+    ]);
+    expect(hidden).toEqual(
+      deriveMessagesTimelineRows({
+        ...input,
+        timelineEntries: entries.filter((entry) => entry.id !== "entry-spoken"),
+      }),
+    );
+    const ended = deriveMessagesTimelineRows({ ...input, hiddenMessageIds: new Set() });
+    expect(ended.filter((row) => row.kind === "message").map((row) => row.message.id)).toEqual([
+      "typed",
+      "typed-answer",
+      "spoken",
+      "spoken-answer",
+    ]);
+  });
+});
+
 describe("fork and reply timeline markers", () => {
   it("places the fork divider after the last row inherited from the source thread", () => {
     const fixture = makeStreamingTimelineFixture("Working on it");

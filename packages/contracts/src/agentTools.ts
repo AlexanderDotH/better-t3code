@@ -7,6 +7,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
+import { McpServerId } from "./mcp.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 /**
@@ -267,6 +268,27 @@ export type AgentMcpServer = typeof AgentMcpServer.Type;
 
 export const AgentMcpServers = Schema.Struct({ servers: Schema.Array(AgentMcpServer) });
 export type AgentMcpServers = typeof AgentMcpServers.Type;
+
+export const McpProviderSelection = Schema.Array(ProviderInstanceId).check(Schema.isMinLength(1));
+
+export const AdoptMcpServerInput = Schema.Struct({
+  source: Schema.Union([
+    Schema.Struct({
+      kind: Schema.Literal("file"),
+      driver: ProviderDriverKind,
+      file: TrimmedNonEmptyString,
+      project: Schema.optionalKey(TrimmedNonEmptyString),
+      name: TrimmedNonEmptyString,
+    }),
+    Schema.Struct({ kind: Schema.Literal("legacy"), id: McpServerId }),
+  ]),
+  name: McpServerName,
+  providers: Schema.optionalKey(McpProviderSelection),
+});
+export type AdoptMcpServerInput = typeof AdoptMcpServerInput.Type;
+
+export const AdoptMcpServerResult = Schema.Struct({ name: McpServerName });
+export type AdoptMcpServerResult = typeof AdoptMcpServerResult.Type;
 
 /** A name T3 accepts for a server an agent named `name`, unused among `taken`. */
 export function suggestMcpServerName(name: string, taken: ReadonlySet<string>): string {

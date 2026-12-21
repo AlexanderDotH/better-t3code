@@ -2,7 +2,7 @@ import { SkillCreateInput, SkillUpdateInput, type SkillDescriptor } from "@t3too
 import * as Schema from "effect/Schema";
 
 import { skillMutationTarget } from "../environment-agent-settings";
-import { ManagementFormError, managementScopeInput, type ManagementScope } from "../mcp/mcp-form";
+import { ManagementFormError } from "../mcp/mcp-form";
 
 const decodeSkillCreate = Schema.decodeUnknownSync(SkillCreateInput);
 const decodeSkillUpdate = Schema.decodeUnknownSync(SkillUpdateInput);
@@ -38,10 +38,10 @@ export function validateSkillDraft(draft: SkillDraft) {
   };
 }
 
-export function skillCreateFromDraft(draft: SkillDraft, scope: ManagementScope): SkillCreateInput {
+export function skillCreateFromDraft(draft: SkillDraft): SkillCreateInput {
   return decodeSkillCreate({
     ...validateSkillDraft(draft),
-    ...managementScopeInput(scope),
+    scope: "global",
   });
 }
 

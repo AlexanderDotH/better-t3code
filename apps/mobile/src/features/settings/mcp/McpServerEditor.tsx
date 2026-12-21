@@ -1,33 +1,27 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type {
-  EnvironmentId,
-  McpMutationResult,
-  McpServerDefinition,
-  ServerProvider,
-} from "@t3tools/contracts";
+import {
+  toolsBoardRemoveServer,
+  toolsBoardSaveServer,
+  type ToolsBoardCard,
+} from "@t3tools/client-runtime/tools-board";
+import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
+import { useGT } from "gt-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Alert, View } from "react-native";
 
 import { AppText } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { uuidv4 } from "../../../lib/uuid";
 import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
-import { agentSettingsEnvironment } from "../../../state/agent-settings";
+import { serverEnvironment } from "../../../state/server";
 import {
   ManagementChoices,
   ManagementError,
   ManagementField,
-  ManagementScopeFields,
   ManagementToggle,
   McpProviderRoutingFields,
 } from "./ManagementFields";
-import {
-  mcpDraftFromServer,
-  mcpServerFromDraft,
-  type ManagementScope,
-  type McpSecretDraft,
-} from "./mcp-form";
+import { mcpDraftFromServer, mcpServerFromDraft, type McpSecretDraft } from "./mcp-form";
 import { useManagementCommand, useManagementTask } from "./useManagementCommand";
 
 function SecretEntriesEditor(props: {
@@ -90,7 +84,7 @@ function SecretEntriesEditor(props: {
         onPress={() =>
           props.onChange([
             ...props.entries,
-            { rowId: uuidv4(), name: "", value: "", sensitive: false, valueRedacted: false },
+            { rowId: uuidv4(), name: "", value: "", sensitive: true, valueRedacted: false },
           ])
         }
       />
@@ -100,54 +94,60 @@ function SecretEntriesEditor(props: {
 
 export function McpServerEditor(props: {
   readonly environmentId: EnvironmentId;
-  readonly server: McpServerDefinition | null;
-  readonly initialScope: ManagementScope;
-  readonly existingIds: readonly string[];
-  readonly projects: readonly EnvironmentProject[];
+  readonly server: Extract<ToolsBoardCard, { kind: "server" }> | null;
+  readonly existingNames: readonly string[];
   readonly providers: readonly ServerProvider[];
-  readonly onSaved: (result: McpMutationResult) => void;
+  readonly onSaved: () => void;
 }) {
+  const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const [draft, setDraft] = useState(() =>
-    props.server
-      ? mcpDraftFromServer(props.server)
-      : { ...mcpDraftFromServer(null), ...props.initialScope },
+    mcpDraftFromServer(props.server?.name ?? "", props.server?.config, props.server?.target),
   );
-  const create = useManagementCommand(agentSettingsEnvironment.mcp.create);
-  const update = useManagementCommand(agentSettingsEnvironment.mcp.update);
+  const update = useManagementCommand(serverEnvironment.updateSettings);
+  const signOut = useManagementCommand(serverEnvironment.mcpGatewaySignOut);
   const canSave = useAtomValue(
-    (props.server
-      ? agentSettingsEnvironment.mcp.update
-      : agentSettingsEnvironment.mcp.create
-    ).permissionAtom(props.environmentId),
+    serverEnvironment.adoptMcpServer.permissionAtom(props.environmentId),
   );
   const task = useManagementTask();
   const disabled = task.pending || !canSave;
+  const save = (remove: boolean) =>
+    void task.run(async () => {
+      const patch =
+        remove && props.server
+          ? toolsBoardRemoveServer(props.server.name)
+          : toolsBoardSaveServer(
+              draft.name.trim(),
+              mcpServerFromDraft(draft, props.existingNames, props.server?.name),
+              draft.target,
+            );
+      const previous = props.server?.config.transport;
+      if (
+        props.server &&
+        previous?.type === "http" &&
+        (remove || draft.transport !== "http" || draft.url.trim() !== previous.url) &&
+        (await signOut({
+          environmentId: props.environmentId,
+          input: { server: props.server.name },
+        })) === null
+      )
+        return;
+      const result = await update({ environmentId: props.environmentId, input: { patch } });
+      if (result !== null) props.onSaved();
+    });
   return (
     <View className="gap-5">
       <ManagementField
         label={translator.message("settings.mcp.editor.name")}
         value={draft.name}
-        disabled={disabled}
+        disabled={disabled || props.server !== null}
         onChangeText={(name) => setDraft({ ...draft, name })}
       />
-      <ManagementField
-        label={translator.message("settings.mcp.editor.identifier")}
-        value={draft.id}
-        disabled={disabled || props.server !== null}
-        onChangeText={(id) => setDraft({ ...draft, id })}
-      />
-      {props.server ? (
-        <AppText className="text-xs text-foreground-muted">
-          {translator.message("mobile.mcp.stableIdentifier")}
+      {props.server === null ? (
+        <AppText className="text-sm text-foreground-muted">
+          {gt`Start with a lowercase letter. Use up to 48 lowercase letters, digits, hyphens or underscores.`}
         </AppText>
       ) : null}
-      <ManagementScopeFields
-        value={draft}
-        projects={props.projects}
-        disabled={disabled}
-        onChange={(scope) => setDraft({ ...draft, ...scope })}
-      />
       <ManagementToggle
         label={translator.message("settings.mcp.editor.enabled")}
         value={draft.enabled}
@@ -155,17 +155,16 @@ export function McpServerEditor(props: {
         onChange={(enabled) => setDraft({ ...draft, enabled })}
       />
       <McpProviderRoutingFields
-        value={draft.providerRouting}
+        value={draft.target}
         providers={props.providers}
         disabled={disabled}
-        onChange={(providerRouting) => setDraft({ ...draft, providerRouting })}
+        onChange={(target) => setDraft({ ...draft, target })}
       />
       <ManagementChoices
         label={translator.message("settings.mcp.editor.transport")}
         value={draft.transport}
         choices={[
           { value: "stdio", label: "stdio" },
-          { value: "sse", label: "SSE" },
           { value: "http", label: "HTTP" },
         ]}
         disabled={disabled}
@@ -178,12 +177,6 @@ export function McpServerEditor(props: {
             value={draft.command}
             disabled={disabled}
             onChangeText={(command) => setDraft({ ...draft, command })}
-          />
-          <ManagementField
-            label={translator.message("settings.mcp.editor.cwd")}
-            value={draft.cwd}
-            disabled={disabled}
-            onChangeText={(cwd) => setDraft({ ...draft, cwd })}
           />
           <View className="gap-3">
             <AppText className="font-t3-medium text-foreground">
@@ -255,16 +248,18 @@ export function McpServerEditor(props: {
         tone="primary"
         disabled={disabled}
         loading={task.pending}
-        onPress={() =>
-          void task.run(async () => {
-            const server = mcpServerFromDraft(draft, props.existingIds, props.server?.id);
-            const result = await (props.server ? update : create)({
-              environmentId: props.environmentId,
-              input: { server },
-            });
-            if (result) props.onSaved(result);
-          })
-        }
+        onPress={() => {
+          if (props.server && draft.target !== "all" && !draft.target.length) {
+            Alert.alert(
+              gt`Delete this server?`,
+              gt`You removed the last provider. This will delete the server from T3.`,
+              [
+                { text: gt`Cancel`, style: "cancel" },
+                { text: gt`Delete`, style: "destructive", onPress: () => save(true) },
+              ],
+            );
+          } else save(false);
+        }}
       />
     </View>
   );

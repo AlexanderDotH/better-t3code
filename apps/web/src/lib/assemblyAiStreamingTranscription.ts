@@ -1,6 +1,7 @@
-import type {
-  AssemblyAiStreamingTokenResult,
-  SpeechStreamingTranscriptResult,
+import {
+  DEFAULT_ASSEMBLY_AI_VOICE_SETTINGS,
+  type AssemblyAiStreamingTokenResult,
+  type SpeechStreamingTranscriptResult,
 } from "@t3tools/contracts";
 import {
   createServerSpeechSession,
@@ -143,8 +144,20 @@ export interface AssemblyAiBrowserDependencies {
   readonly clearTimeout: (timeout: unknown) => void;
 }
 
+/** Audio from a capture the caller owns, as PCM16 chunks; the session then opens no microphone. */
+export interface AssemblyAiAudioFeed {
+  readonly sampleRate: number;
+  /** Starts with whatever the caller buffered before the connection opened. */
+  readonly subscribe: (send: (chunk: ArrayBuffer) => void) => () => void;
+}
+
 export interface StartAssemblyAiStreamingTranscriptionInput {
   readonly onTranscript: (update: AssemblyAiTranscriptUpdate) => void;
+  /** Each finished turn once; on Stop, the unfinished one too. */
+  readonly onSentence?: (text: string) => void;
+  readonly audio?: AssemblyAiAudioFeed;
+  /** Replaces the configured end-of-turn silence for this connection. */
+  readonly turnSilenceMs?: { readonly min: number; readonly max: number };
   readonly onError: (error: Error) => void;
   readonly onAudioLevel?: (level: number) => void;
   readonly signal?: AbortSignal;
@@ -157,6 +170,7 @@ interface TranscriptTurnUpdate {
   readonly transcript: string;
   readonly endOfTurn: boolean;
   readonly turnOrder: number | null;
+  readonly formatted: boolean | null;
 }
 
 function errorName(value: unknown): string | null {
@@ -324,12 +338,17 @@ export async function startAssemblyAiStreamingTranscription(
   let resolveTermination: (() => void) | null = null;
   let audioMessageListener: ((event: { readonly data: unknown }) => void) | null = null;
   let runtimeSocketListenerCleanups: ReadonlyArray<() => void> = [];
+  let unsubscribeAudio: (() => void) | null = null;
   const accumulator = new AssemblyAiTranscriptAccumulator();
   let lastEmittedTranscript = "";
+  let unfinishedTurn = "";
+  const sentTurns = new Set<number>();
 
   const cleanupAudio = () => {
     if (audioCleaned) return;
     audioCleaned = true;
+    unsubscribeAudio?.();
+    unsubscribeAudio = null;
     if (worklet) {
       if (audioMessageListener) {
         worklet.port.removeEventListener("message", audioMessageListener);
@@ -384,36 +403,71 @@ export async function startAssemblyAiStreamingTranscription(
 
   const abortListener = () => cancelSession();
 
-  try {
-    const permissionRequest = dependencies.getUserMedia(input.signal);
-    mediaStream = await withAbort(permissionRequest, input.signal, stopTracks).catch((error) => {
-      if (input.signal?.aborted) throw cancelledError();
-      throw describeAssemblyAiMicrophoneError(error);
-    });
-    if (input.signal?.aborted) throw cancelledError();
+  const connectAudio = (send: (chunk: ArrayBuffer) => void) => {
+    if (input.audio) {
+      unsubscribeAudio = input.audio.subscribe(send);
+      return;
+    }
+    if (!worklet || !source || !audioContext) throw new Error("Voice audio is unavailable.");
+    audioMessageListener = (event) => {
+      const audioLevel = audioLevelFromWorkletMessage(event.data);
+      if (audioLevel !== null) input.onAudioLevel?.(audioLevel);
+      else if (event.data instanceof ArrayBuffer) send(event.data);
+    };
+    worklet.port.addEventListener("message", audioMessageListener);
+    worklet.port.start?.();
+    source.connect(worklet);
+    worklet.connect(audioContext.destination);
+  };
 
-    const config = input.serverTransport
+  try {
+    if (!input.audio) {
+      const permissionRequest = dependencies.getUserMedia(input.signal);
+      mediaStream = await withAbort(permissionRequest, input.signal, stopTracks).catch((error) => {
+        if (input.signal?.aborted) throw cancelledError();
+        throw describeAssemblyAiMicrophoneError(error);
+      });
+      if (input.signal?.aborted) throw cancelledError();
+    }
+
+    const tokenConfig = input.serverTransport
       ? null
       : await withAbort((input.createToken ?? dependencies.createToken)(), input.signal);
     if (input.signal?.aborted) throw cancelledError();
-
-    audioContext = dependencies.createAudioContext();
-    if (audioContext.state === "suspended") {
-      await withAbort(audioContext.resume(), input.signal);
+    const config =
+      tokenConfig && input.turnSilenceMs
+        ? {
+            ...tokenConfig,
+            options: {
+              ...(tokenConfig.options ?? DEFAULT_ASSEMBLY_AI_VOICE_SETTINGS),
+              minTurnSilence: input.turnSilenceMs.min,
+              maxTurnSilence: input.turnSilenceMs.max,
+            },
+          }
+        : tokenConfig;
+    if (input.audio && config && config.sampleRate !== input.audio.sampleRate) {
+      throw new Error("AssemblyAI expects audio at another sample rate.");
     }
-    await withAbort(
-      audioContext.audioWorklet.addModule(dependencies.workletModuleUrl),
-      input.signal,
-    );
-    if (input.signal?.aborted) throw cancelledError();
 
-    source = audioContext.createMediaStreamSource(mediaStream);
-    worklet = dependencies.createAudioWorkletNode(audioContext, WORKLET_PROCESSOR_NAME, {
-      processorOptions: {
-        outputSampleRate: config?.sampleRate ?? 16_000,
-        chunkMs: AUDIO_CHUNK_DURATION_MS,
-      },
-    });
+    if (!input.audio && mediaStream) {
+      audioContext = dependencies.createAudioContext();
+      if (audioContext.state === "suspended") {
+        await withAbort(audioContext.resume(), input.signal);
+      }
+      await withAbort(
+        audioContext.audioWorklet.addModule(dependencies.workletModuleUrl),
+        input.signal,
+      );
+      if (input.signal?.aborted) throw cancelledError();
+
+      source = audioContext.createMediaStreamSource(mediaStream);
+      worklet = dependencies.createAudioWorkletNode(audioContext, WORKLET_PROCESSOR_NAME, {
+        processorOptions: {
+          outputSampleRate: config?.sampleRate ?? 16_000,
+          chunkMs: AUDIO_CHUNK_DURATION_MS,
+        },
+      });
+    }
     if (input.serverTransport) {
       const session = createServerSpeechSession({
         ...input.serverTransport,
@@ -432,15 +486,7 @@ export async function startAssemblyAiStreamingTranscription(
       });
       serverSession = session;
       await withAbort(session.connect(input.signal), input.signal, () => session.cancel());
-      audioMessageListener = ({ data }) => {
-        const level = audioLevelFromWorkletMessage(data);
-        if (level !== null) input.onAudioLevel?.(level);
-        else if (data instanceof ArrayBuffer) session.pushAudio(new Uint8Array(data));
-      };
-      worklet.port.addEventListener("message", audioMessageListener);
-      worklet.port.start?.();
-      source.connect(worklet);
-      worklet.connect(audioContext.destination);
+      connectAudio((chunk) => session.pushAudio(new Uint8Array(chunk)));
       input.signal?.addEventListener("abort", abortListener, { once: true });
       return {
         stop: () => {
@@ -514,12 +560,26 @@ export async function startAssemblyAiStreamingTranscription(
       input.onError(error);
     };
 
+    // Without a prompt, formatting is a second end-of-turn message for the same turn.
+    const formatsTurnsSeparately = config.speechModel !== "universal-3-5-pro";
     const emitTranscript = (update: TranscriptTurnUpdate) => {
       const text = accumulator.update(update);
       if (text !== lastEmittedTranscript) {
         lastEmittedTranscript = text;
         input.onTranscript({ text });
       }
+      if (!input.onSentence) return;
+      const turn = update.transcript.trim().replace(/\s+/gu, " ");
+      if (!update.endOfTurn || (formatsTurnsSeparately && update.formatted === false)) {
+        unfinishedTurn = turn;
+        return;
+      }
+      unfinishedTurn = "";
+      if (update.turnOrder !== null) {
+        if (sentTurns.has(update.turnOrder)) return;
+        sentTurns.add(update.turnOrder);
+      }
+      if (turn) input.onSentence(turn);
     };
 
     const runtimeSocket = socket;
@@ -542,6 +602,8 @@ export async function startAssemblyAiStreamingTranscription(
               transcript: record.transcript,
               endOfTurn: record.end_of_turn === true,
               turnOrder: typeof record.turn_order === "number" ? record.turn_order : null,
+              formatted:
+                typeof record.turn_is_formatted === "boolean" ? record.turn_is_formatted : null,
             });
             return;
           }
@@ -573,19 +635,9 @@ export async function startAssemblyAiStreamingTranscription(
       addAssemblyAiSocketListener(runtimeSocket, "close", onSocketClose),
     ];
 
-    audioMessageListener = (event) => {
-      const audioLevel = audioLevelFromWorkletMessage(event.data);
-      if (audioLevel !== null) {
-        input.onAudioLevel?.(audioLevel);
-        return;
-      }
-      if (!(event.data instanceof ArrayBuffer) || socket?.readyState !== SOCKET_OPEN) return;
-      socket.send(event.data);
-    };
-    worklet.port.addEventListener("message", audioMessageListener);
-    worklet.port.start?.();
-    source.connect(worklet);
-    worklet.connect(audioContext.destination);
+    connectAudio((chunk) => {
+      if (socket?.readyState === SOCKET_OPEN) socket.send(chunk);
+    });
     input.signal?.addEventListener("abort", abortListener, { once: true });
 
     const stop = (): Promise<SpeechStreamingTranscriptResult | void> => {
@@ -603,6 +655,7 @@ export async function startAssemblyAiStreamingTranscription(
           await termination;
         }
         cleanupSocket(false);
+        if (unfinishedTurn && input.onSentence) input.onSentence(unfinishedTurn);
         input.signal?.removeEventListener("abort", abortListener);
       })();
       return stopPromise;

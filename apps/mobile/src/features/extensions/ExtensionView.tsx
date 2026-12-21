@@ -18,6 +18,7 @@ import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { uuidv4 } from "../../lib/uuid";
 import { enqueueThreadOutboxMessage } from "../../state/thread-outbox";
+import { useHtmlRenderTheme } from "../threads/HtmlRenderWebView";
 
 export function ExtensionView({
   html,
@@ -31,11 +32,12 @@ export function ExtensionView({
   onAction: (action: string, args: Record<string, unknown>) => Promise<unknown>;
 }) {
   const gt = useGT();
+  const theme = useHtmlRenderTheme();
   const view = useRef<WebView<object> | null>(null);
   const reviewing = useRef(false);
   const [failed, setFailed] = useState(false);
   const [token, setToken] = useState(() => uuidv4());
-  const source = { html: extensionMobileDocument(html, token) };
+  const source = { html: extensionMobileDocument(html, theme, token) };
   const crash = () => setFailed(true);
   if (failed)
     return (

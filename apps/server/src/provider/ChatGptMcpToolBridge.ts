@@ -29,6 +29,8 @@ import {
 } from "./nativeHarness/NativeHarnessTools.ts";
 
 const MCP_OPERATION_TIMEOUT_MS = 60_000;
+// T3's own tools can wait for a person. Node's fetch drops a silent request after five minutes.
+const INTERNAL_MCP_OPERATION_TIMEOUT_MS = 290_000;
 const MCP_CATALOG_DEFAULT_RESULT_LIMIT = 10;
 const MCP_CATALOG_MAX_RESULT_LIMIT = 20;
 const MCP_CATALOG_SEARCH_TOOL = "mcp__t3_catalog__search";
@@ -300,7 +302,12 @@ const defaultClientFactory: NativeProviderMcpClientFactory = {
     return {
       listTools: () => client.listTools() as Promise<{ tools: ReadonlyArray<McpToolDescription> }>,
       callTool: (request) =>
-        client.callTool(request, undefined, { timeout: MCP_OPERATION_TIMEOUT_MS }),
+        client.callTool(request, undefined, {
+          timeout:
+            connection.kind === "internal"
+              ? INTERNAL_MCP_OPERATION_TIMEOUT_MS
+              : MCP_OPERATION_TIMEOUT_MS,
+        }),
       close: () => client.close(),
     };
   },

@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import type { ExtensionRequest } from "@better-t3/extension-sdk";
+import type { ExtensionHandler, ExtensionRequest } from "@better-t3/extension-sdk";
 import { expect, it, vi } from "vite-plus/test";
 import { ExtensionRuntime } from "./Runtime.ts";
 
@@ -18,6 +18,7 @@ export default async ({ threadId, action }, progress) => {
   if (action === "hold") {
     const waiter = new Promise((resolve) => { release = resolve; });
     progress("waiting");
+    progress({ detail: "Waiting for two" });
     await waiter;
   }
   if (action === "release") release();
@@ -47,7 +48,7 @@ async function fixture() {
     call: (
       action: string,
       threadId = "chat",
-      progress: (line: string) => void = () => {},
+      progress: Parameters<ExtensionHandler>[1] = () => {},
       name = "fixture",
       env: Record<string, string> = {},
     ) =>
@@ -62,9 +63,9 @@ async function fixture() {
 it("routes concurrent replies and progress to the initiating chat, independently of stdout", async () => {
   await using host = await fixture();
   const started = Promise.withResolvers<void>();
-  const updates: string[] = [];
-  const first = host.call("hold", "one", (line) => {
-    updates.push(line);
+  const updates: unknown[] = [];
+  const first = host.call("hold", "one", (update) => {
+    updates.push(update);
     started.resolve();
   });
   await Promise.race([started.promise, first]);
@@ -73,7 +74,7 @@ it("routes concurrent replies and progress to the initiating chat, independently
   expect(second.title).toBe("two");
   expect(second.result).not.toBe(process.pid);
   expect(await first).toEqual({ title: "one", result: second.result });
-  expect(updates).toEqual(["waiting", "one"]);
+  expect(updates).toEqual(["waiting", { detail: "Waiting for two" }, "one"]);
 });
 
 it("bounds malformed replies and restarts a crashed host without affecting a second package", async () => {

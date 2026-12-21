@@ -1103,6 +1103,7 @@ const featureLabels = {
     "Spracheingabe über den Anbieter des Chats",
     "Saisie vocale par le fournisseur de la discussion",
   ],
+  "voice.liveMode": ["Voice mode", "Sprachmodus", "Mode vocal"],
   "voice.assemblyAiFallback": [
     "Fall back to AssemblyAI",
     "Auf AssemblyAI ausweichen",
@@ -1171,6 +1172,11 @@ const featureDescriptionOverrides: Partial<Record<BetterT3FeatureId, FeatureLabe
     "Send audio to the chat model if it accepts recordings. Otherwise, its provider transcribes it. Comments use the first provider that can transcribe.",
     "Wenn das Modell Audio versteht, bekommt es die Aufnahme direkt. Sonst transkribiert der Anbieter sie. Für Kommentare übernimmt das der erste Anbieter mit Transkription.",
     "Si le modèle accepte l’audio, il reçoit l’enregistrement. Sinon, son fournisseur le transcrit. Pour les commentaires, le premier fournisseur compatible s’en charge.",
+  ],
+  "voice.liveMode": [
+    "Talk to the chat hands-free. Each sentence is sent when you pause, and the agent answers in text.",
+    "Sprich freihändig mit dem Chat. Jeder Satz geht raus, sobald du eine Pause machst, und der Agent antwortet als Text.",
+    "Parlez à la discussion sans les mains. Chaque phrase est envoyée dès que vous marquez une pause, et l’agent répond par écrit.",
   ],
   "voice.assemblyAiFallback": [
     "Send recordings to AssemblyAI only when the chat’s provider has no voice input. Requires an API key.",

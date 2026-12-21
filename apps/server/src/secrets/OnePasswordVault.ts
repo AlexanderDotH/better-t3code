@@ -3,6 +3,7 @@
 // (AES-256-GCM, per-process key) until the next load, and are opened only to reveal, compute a
 // one-time code, write a private file, or fill a preview field.
 import {
+  EMPTY_SECURE_NOTE_WARNING,
   ONE_PASSWORD_VAULT_SEARCH_DEFAULT_LIMIT,
   OnePasswordVaultError,
   type OnePasswordCategorySummary,
@@ -224,6 +225,19 @@ const listedItem = (summary: OnePasswordItemSummary): ListedItem => ({
 const allWithValues = (items: ReadonlyArray<CachedItem>) =>
   items.every((item): item is ItemWithValues => item.sealed !== undefined) ? items : undefined;
 
+const emptySecureNote = (item: ItemWithValues) =>
+  item.summary.category === "SECURE_NOTE" && item.summary.fields.length === 0;
+
+const loadFailure = (error: OnePasswordCli.OnePasswordCliError, count?: number) =>
+  new OnePasswordVaultError({
+    reason: "load_failed",
+    cliReason: error.reason,
+    detail:
+      error.reason === "failed" && count !== undefined && count > 1
+        ? `The 1Password CLI failed to fetch ${count} items together.`
+        : error.message,
+  });
+
 const defaultSecretField = (item: ItemWithValues) =>
   item.summary.fields.find((field) => field.purpose === "PASSWORD" && item.sealed.has(field.id)) ??
   item.summary.fields.find((field) => field.type === "CONCEALED" && item.sealed.has(field.id));
@@ -413,7 +427,7 @@ const make = Effect.gen(function* () {
         lastFailure = { reason, at };
         yield* publish;
         yield* Effect.logWarning("Could not load 1Password items", { reason, stage });
-        return yield* new OnePasswordVaultError({ reason: "load_failed", cliReason: reason });
+        return yield* loadFailure(outcome.failure);
       }
       // A fresh list drops every value read before, so the next use reads the current one.
       cache = buildCache(
@@ -543,45 +557,42 @@ const make = Effect.gen(function* () {
       );
     });
 
-  // One `op` run per item not read yet. Under `opLock`, callers asking for the same item read it once.
+  // Check again under opLock: another request may have loaded some or all of these items.
   const readValues = Effect.fn("OnePasswordVault.readValues")(function* (
     itemIds: ReadonlyArray<string>,
   ) {
     const startGeneration = generation;
     const cached = yield* loadedCache;
     const items = yield* lookup(cached, itemIds);
-    const settings = yield* readVaultSettings;
-    const read = new Map<string, ItemWithValues>();
-    const result: Array<ItemWithValues> = [];
+    const ready = allWithValues(items);
+    if (ready) return ready;
+    const missing = new Map<string, OnePasswordItemSummary>();
     for (const item of items) {
-      if (item.sealed !== undefined) {
-        result.push(item);
-        continue;
-      }
-      const itemId = item.summary.id;
-      let withValues = read.get(itemId);
-      if (withValues === undefined) {
-        const parsed = yield* OnePasswordCli.readItem({ ...accountInput(settings), itemId }).pipe(
-          Effect.provideContext(cliContext),
-          Effect.mapError(
-            (error) =>
-              new OnePasswordVaultError({ reason: "load_failed", cliReason: error.reason }),
-          ),
-        );
-        withValues = toCachedItem(parsed);
-        read.set(itemId, withValues);
-      }
-      result.push(withValues);
+      if (item.sealed === undefined) missing.set(item.summary.id, item.summary);
     }
-    // While `opLock` is held, only dropping the cache replaces it.
+    const account = accountInput(yield* readVaultSettings);
+    const requested = [...missing.values()];
+    const load =
+      requested.length === 1
+        ? OnePasswordCli.readItem({ ...account, itemId: requested[0]!.id }).pipe(
+            Effect.map((item) => [item]),
+          )
+        : OnePasswordCli.readItems({ ...account, items: requested });
+    const parsed = yield* load.pipe(
+      Effect.provideContext(cliContext),
+      Effect.mapError((error) => loadFailure(error, requested.length)),
+    );
     if (generation !== startGeneration) return yield* droppedLoadError();
-    if (read.size > 0) {
-      const next = new Map(cached.items);
-      for (const [itemId, item] of read) next.set(itemId, item);
-      cache = buildCache(next, cached.loadedAt);
+    const next = new Map(cached.items);
+    const read = new Map<string, ItemWithValues>();
+    for (const entry of parsed) {
+      const item = toCachedItem(entry);
+      read.set(entry.summary.id, item);
+      next.set(entry.summary.id, item);
     }
+    cache = buildCache(next, cached.loadedAt);
     yield* Effect.annotateCurrentSpan({ "vault.read_count": read.size });
-    return result;
+    return items.map((item) => (item.sealed !== undefined ? item : read.get(item.summary.id)!));
   }, opLock.withPermits(1));
 
   /** The named items with their values, in order; reads from 1Password only the ones not read yet. */
@@ -627,16 +638,26 @@ const make = Effect.gen(function* () {
   const secretFieldFor = (
     item: ItemWithValues,
     fieldId: string | undefined,
+    action: "file" | "fill",
   ): Effect.Effect<OnePasswordItemField, OnePasswordVaultError> => {
+    const note =
+      action === "file" && item.summary.category === "SECURE_NOTE"
+        ? item.summary.fields.find(
+            (candidate) =>
+              candidate.purpose?.toUpperCase() === "NOTES" || candidate.id === "notesPlain",
+          )
+        : undefined;
     const field =
       fieldId === undefined
-        ? defaultSecretField(item)
+        ? (note ?? defaultSecretField(item))
         : item.summary.fields.find((candidate) => candidate.id === fieldId);
     if (field === undefined) {
       return Effect.fail(
         new OnePasswordVaultError({
           reason: "field_not_found",
-          detail: `t3_vault_search now lists the fields of “${item.summary.title}”.`,
+          detail: emptySecureNote(item)
+            ? `“${item.summary.title}”: ${EMPTY_SECURE_NOTE_WARNING}`
+            : `t3_vault_search now lists the fields of “${item.summary.title}”.`,
         }),
       );
     }
@@ -972,6 +993,7 @@ const make = Effect.gen(function* () {
             itemId: item.summary.id,
             itemTitle: item.summary.title,
             fields: item.summary.fields,
+            ...(emptySecureNote(item) ? { warning: EMPTY_SECURE_NOTE_WARNING } : {}),
           })),
         };
       }
@@ -999,7 +1021,7 @@ const make = Effect.gen(function* () {
       if (input.action === "file") {
         // Every field is checked before the first file is written.
         const chosen = yield* Effect.forEach(requests, ({ fieldId, item }) =>
-          secretFieldFor(item, fieldId).pipe(Effect.map((field) => ({ field, item }))),
+          secretFieldFor(item, fieldId, "file").pipe(Effect.map((field) => ({ field, item }))),
         );
         const results = yield* Effect.forEach(chosen, ({ field, item }) =>
           Effect.gen(function* () {
@@ -1029,7 +1051,7 @@ const make = Effect.gen(function* () {
       if (allowedHosts.length === 0) {
         return yield* new OnePasswordVaultError({ reason: "no_website" });
       }
-      const field = yield* secretFieldFor(item, fieldId);
+      const field = yield* secretFieldFor(item, fieldId, "fill");
       const value = yield* valueOf(item, field);
       yield* broker
         .fillSecret({

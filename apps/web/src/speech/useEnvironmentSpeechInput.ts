@@ -17,10 +17,11 @@ import type {
   ProjectId,
   ServerProvider,
   SpeechBenchmarkTier,
+  SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
+import { chooseSetupSpeechModel, resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { msg, useGT } from "gt-react";
@@ -42,6 +43,7 @@ import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import { chatProviderVoice, useAudioChoice } from "./voiceConsent";
 import type { AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
+import type { VoiceModeRoute } from "./voiceModeTranscribers";
 import {
   IDLE_VOICE_STATE,
   presentVoiceOwner,
@@ -193,6 +195,7 @@ export function useVoiceTranscriptionDestination() {
 }
 
 export function useEnvironmentSpeechInput(input: HookInput) {
+  const gt = useGT();
   const navigate = useNavigate();
   const destination = useVoiceTranscriptionDestination();
   const prepared = destination.prepared;
@@ -624,6 +627,63 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     }
   });
 
+  // Voice mode needs words it can send; it skips the cleanup model, which costs a round trip.
+  const readVoiceModeOptions = useStableCallback((): SpeechTranscriptionOptions => {
+    const { clientSettings: settings, projectWords: words, input: current } = latestRef.current;
+    const { speechCustomWords, speechHints } = resolveSpeechVocabulary({
+      personal: settings.speechCustomWords,
+      project: words,
+      hints: [current.projectName ?? ""],
+    });
+    return {
+      speechLanguage: settings.speechLanguage,
+      speechTranslateToEnglish: settings.speechTranslateToEnglish,
+      speechCustomWords,
+      ...(speechHints.length > 0 ? { speechHints } : {}),
+      speechRemoveFillerWords: settings.speechRemoveFillerWords,
+      speechSilenceFiltering: settings.speechSilenceFiltering,
+    };
+  });
+  const voiceModeRoute = ((): VoiceModeRoute => {
+    if (destination.providerVoice && route !== "assembly-ai") {
+      if (
+        route === "transcription" &&
+        provider &&
+        originatingConnection &&
+        canOperateDraft &&
+        grantId
+      )
+        return {
+          kind: "provider",
+          grantId,
+          connection: originatingConnection,
+          instanceId: provider.instanceId,
+        };
+      return {
+        kind: "unavailable",
+        reason:
+          route === "audio-message"
+            ? gt`This model listens to recordings, so voice mode has no text to send. Pick another model, or turn off the chat’s provider for voice input.`
+            : gt`This chat’s provider has no voice input.`,
+      };
+    }
+    if (assemblyAi && input.assemblyAi && grantId)
+      return { kind: "assembly-ai", grantId, createToken: input.assemblyAi.createToken };
+    if (!grantId)
+      return { kind: "unavailable", reason: gt`Choose where audio goes in Voice settings first.` };
+    if (onDevice) return { kind: "device", grantId };
+    if (
+      prepared &&
+      (cloudProvider !== undefined ||
+        (currentStatus?.supported === true && currentStatus.state !== "missing-model"))
+    )
+      return { kind: "environment", grantId, prepared, cloudProvider, cloudModel };
+    return {
+      kind: "unavailable",
+      reason: gt`The transcription destination is not available right now.`,
+    };
+  })();
+
   // In a chat the button stays even without a voice route: starting explains what is missing.
   const providerReady =
     canOperateDraft &&
@@ -672,6 +732,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       },
     },
     state,
+    voiceMode: { route: voiceModeRoute, readOptions: readVoiceModeOptions },
     // The words stay on screen until the finished transcript takes their place.
     preview:
       activity.preview && state.phase !== "idle" && state.phase !== "error"
