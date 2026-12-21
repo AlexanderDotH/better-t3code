@@ -120,7 +120,9 @@ it("keeps a streaming app below the reply and preserves its preview while expand
     />
   );
   const first = start + '\nheading = Heading("Monday")';
-  await using screen = await render(view(start));
+  const container = document.createElement("div");
+  container.className = "macos-vibrancy bg-background";
+  await using screen = await render(view(start), { container });
   const assertPreviewOnly = () => {
     expect(screen.container.querySelector("pre, .chat-markdown-codeblock")).toBeNull();
     expect(screen.container.textContent).not.toContain("root = Stack");
@@ -136,6 +138,11 @@ it("keeps a streaming app below the reply and preserves its preview while expand
   await expect.element(screen.getByText("Notes", { exact: true })).toBeInTheDocument();
   await screen.getByRole("button", { name: "Expand" }).click();
   await expect.element(page.getByRole("button", { name: "Close" })).toBeVisible();
+  const overlay = container.querySelector("[data-agent-ui-overlay]:popover-open");
+  expect(overlay).not.toBeNull();
+  expect(getComputedStyle(overlay!).backgroundColor).toBe(
+    getComputedStyle(container).backgroundColor,
+  );
   const finished = second + '\nextra = Text("Review on Friday")\n```\n\nSave this for next week.';
   await screen.rerender(view(finished, false));
   await expect.element(page.getByText("Review on Friday")).toBeVisible();

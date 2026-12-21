@@ -2092,8 +2092,7 @@ body {
     background-color: transparent;
   }
 
-  /* Expanded replies have one glass layer over the rest of the window. */
-  .macos-vibrancy [data-agent-ui-overlay],
+  /* Expanded HTML previews have one glass layer over the rest of the window. */
   .macos-vibrancy [data-html-render-overlay] {
     background-color: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
