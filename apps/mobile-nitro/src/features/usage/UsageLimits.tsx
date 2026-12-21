@@ -1,13 +1,20 @@
+import {
+  mobileLimitWindows,
+  mobileRemainingLabel,
+  mobileUsageHistory,
+  mobileUsageNumber,
+} from "@t3tools/shared/mobileUsage";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import type { EnvironmentId, ServerProviderUsageWindow } from "@t3tools/contracts";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
-  displayLimitWindows,
+  dailyUsagePace,
   paceRemainingPercent,
   remainingPercent,
   type LimitAccount,
@@ -17,6 +24,7 @@ import {
   collectExternalUsageLinks,
   collectLimitNotices,
   cursorUsageWindowDetails,
+  usageWindowDisplayLabel,
 } from "@t3tools/shared/usageLimitsCopy";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -25,7 +33,7 @@ import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { type MessageResolver, useMessages } from "../../i18n/messages.ts";
+import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -154,7 +162,74 @@ function PaceTick(props: { readonly timeLeft: number | null }) {
   );
 }
 
+export function DailyBudget(props: {
+  readonly window: ServerProviderUsageWindow;
+  readonly now: number;
+  readonly account: string | null;
+  readonly expanded: boolean;
+}) {
+  const theme = useTheme();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const pace = dailyUsagePace(
+    props.window,
+    props.now,
+    DEFAULT_CLIENT_SETTINGS.usagePacingWorkdayHours,
+  );
+  const history = props.expanded ? mobileUsageHistory(props.window, locale) : [];
+  if (!pace && !history.length) return null;
+  const exceeded = pace?.status === "exceeded";
+  return (
+    <View layout={{ gap: 4 }}>
+      {props.account ? (
+        <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
+          {props.account}
+        </Text>
+      ) : null}
+      {pace ? (
+        <View
+          layout={{ padding: exceeded ? 8 : 0 }}
+          style={exceeded ? { background: theme.warningBackground, cornerRadius: 8 } : {}}
+        >
+          <Text
+            fontSize={14}
+            color={exceeded ? theme.warningForeground : theme.foreground}
+            numberOfLines={0}
+          >
+            {pace.todayUsedPercent === null
+              ? m(msg("Daily budget unavailable"))
+              : `${exceeded ? m(msg("Daily budget exceeded")) : m(msg("Daily budget"))} · ${mobileUsageNumber(pace.todayUsedPercent, locale)}% / ${mobileUsageNumber(pace.dailyBudgetPercent, locale)}%`}
+          </Text>
+        </View>
+      ) : null}
+      {props.expanded && pace && pace.todayUsedPercent !== null ? (
+        <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
+          {`${m(msg("Budget per hour"))} · ${mobileUsageNumber(pace.hourlyBudgetPercent, locale)}%`}
+        </Text>
+      ) : null}
+      {history.length ? (
+        <View layout={{ gap: 4 }}>
+          <Text fontSize={13} fontWeight="medium" color={theme.secondary}>
+            {m(msg("Usage history"))}
+          </Text>
+          {history.map((point) => (
+            <View key={point.key} layout={{ flexDirection: "row", gap: 8 }}>
+              <Text layout={{ flex: 1 }} fontSize={13} color={theme.secondary} numberOfLines={0}>
+                {point.at}
+              </Text>
+              <Text fontSize={13} color={theme.foreground}>
+                {point.used + "%"}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function PoolWindowCard(props: {
+  readonly expanded: boolean;
   readonly pool: LimitPoolWindow;
   readonly color: string;
   readonly now: number;
@@ -162,14 +237,17 @@ function PoolWindowCard(props: {
   readonly label?: string | null;
   readonly description?: string;
 }) {
+  const locale = useFormattingLocale();
   const { pool, now } = props;
   const theme = useTheme();
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<UsageRoutes>>();
-  const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  const nextRefill = pool.resets.find((reset) => reset.at > now);
   const refill = nextRefill
-    ? refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)
-    : null;
+    ? nextRefill.restoresPercent > 0
+      ? refillLabel(nextRefill.member.window, now, nextRefill.restoresPercent, m)
+      : resetLabels(nextRefill.member.window, now, m)?.full
+    : m(msg("Reset time unavailable"));
   const openAccount = (account: LimitAccount) =>
     navigation.push("UsageAccount", {
       accountKey: account.key,
@@ -187,12 +265,12 @@ function PoolWindowCard(props: {
         <View layout={{ flex: 1, gap: 4 }}>
           {props.label === null ? null : (
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {props.label ?? pool.label}
+              {props.label ?? usageWindowDisplayLabel(pool.label, m)}
             </Text>
           )}
           <View layout={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {`${pool.remainingPercent}%`}
+              {`${mobileRemainingLabel(pool, locale)}%`}
             </Text>
             <Text fontSize={14} color={theme.secondary}>
               {m(msg({ context: "follows a bold percentage, as in 40% left" })`left`)}
@@ -205,7 +283,7 @@ function PoolWindowCard(props: {
           </Text>
         ) : null}
       </View>
-      {props.description ? (
+      {props.expanded && props.description ? (
         <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
           {props.description}
         </Text>
@@ -215,106 +293,141 @@ function PoolWindowCard(props: {
           {refill}
         </Text>
       ) : null}
-      <View layout={{ flexDirection: "row", gap: 4 }}>
-        {pool.columns.map((member, index) => {
-          if (!member.window) {
-            return <View key={member.account.key} layout={{ flex: 1, height: 28 }} />;
-          }
-          const { account, window } = member;
-          const remaining = remainingPercent(window);
-          const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
-          const refillPercent = window.resetsAt
-            ? Math.min(100 - remaining, member.refillPercent)
-            : 0;
-          return (
-            <Pressable
-              key={account.key}
-              onPress={() => openAccount(account)}
-              layout={{ flex: 1, height: 28, overflow: "hidden" }}
-              style={{ background: theme.subtle, cornerRadius: 6 }}
-            >
-              <View layout={{ ...FILL, flexDirection: "row" }} isUserInteractionEnabled={false}>
-                <View layout={{ flex: remaining }} style={{ background: color, opacity: 0.35 }} />
-                <View layout={{ flex: 100 - remaining - refillPercent }} />
-                <View
-                  layout={{ flex: refillPercent }}
-                  style={{ background: color, opacity: 0.12 }}
-                />
-              </View>
-              <PaceTick timeLeft={paceRemainingPercent(window, now)} />
-              <View
-                layout={{ ...FILL, justifyContent: "center", alignItems: "center" }}
-                isUserInteractionEnabled={false}
-              >
-                <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
-                  {String(index + 1)}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
+      <View
+        layout={{ flexDirection: "row", height: 8, overflow: "hidden" }}
+        style={{ background: theme.subtle, cornerRadius: 4 }}
+      >
+        <View
+          layout={{ flex: pool.remainingPercent }}
+          style={{ background: props.color, cornerRadius: 4 }}
+        />
+        <View layout={{ flex: 100 - pool.remainingPercent }} />
+        <PaceTick timeLeft={pool.paceRemainingPercent} />
       </View>
-      <View>
-        {pool.columns.map(({ account, window }, index) => {
-          if (!window) return null;
-          const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
-          const credits = account.limits.resetCredits?.availableCount ?? 0;
-          const reset = resetLabels(window, now, m);
-          return (
-            <Pressable
-              key={account.key}
-              onPress={() => openAccount(account)}
-              layout={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
-            >
-              <View
-                layout={{
-                  width: 20,
-                  height: 20,
-                  justifyContent: "center",
-                  alignItems: "center",
-                  overflow: "hidden",
-                }}
-                style={{ background: theme.subtle, cornerRadius: 6 }}
-              >
-                <View layout={FILL} style={{ background: color, opacity: 0.35 }} />
-                <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
-                  {String(index + 1)}
-                </Text>
-              </View>
-              {account.email ? <AccountChip email={account.email} /> : null}
-              <Text
-                fontSize={14}
-                fontWeight="medium"
-                color={theme.foreground}
-                numberOfLines={1}
-                iosRenderer="label"
-                layout={{ flex: 1 }}
-              >
-                {accountName(account, m)}
-              </Text>
-              <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-                {`${remainingPercent(window)}%`}
-              </Text>
-              {reset ? (
-                <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Icon name="arrow.clockwise" size={12} color={theme.secondary} />
-                  <Text fontSize={12} color={theme.secondary}>
-                    {reset.compact}
+      {pool.members.map(({ account, window }) => (
+        <DailyBudget
+          key={account.key}
+          window={window}
+          now={now}
+          expanded={props.expanded}
+          account={pool.members.length > 1 || props.expanded ? accountName(account, m) : null}
+        />
+      ))}
+      {props.expanded ? (
+        <>
+          <View layout={{ flexDirection: "row", gap: 4, flexWrap: "wrap" }}>
+            {pool.columns.map((member, index) => {
+              if (!member.window) {
+                return (
+                  <View key={member.account.key} layout={{ flex: 1, minWidth: 48, height: 48 }} />
+                );
+              }
+              const { account, window } = member;
+              const remaining = remainingPercent(window);
+              const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
+              const refillPercent = window.resetsAt
+                ? Math.min(100 - remaining, member.refillPercent)
+                : 0;
+              return (
+                <Pressable
+                  key={account.key}
+                  onPress={() => openAccount(account)}
+                  layout={{ flex: 1, minWidth: 48, height: 48, overflow: "hidden" }}
+                  style={{ background: theme.subtle, cornerRadius: 6 }}
+                >
+                  <View layout={{ ...FILL, flexDirection: "row" }} isUserInteractionEnabled={false}>
+                    <View
+                      layout={{ flex: remaining }}
+                      style={{ background: color, opacity: 0.35 }}
+                    />
+                    <View layout={{ flex: 100 - remaining - refillPercent }} />
+                    <View
+                      layout={{ flex: refillPercent }}
+                      style={{ background: color, opacity: 0.12 }}
+                    />
+                  </View>
+                  <PaceTick timeLeft={paceRemainingPercent(window, now)} />
+                  <View
+                    layout={{ ...FILL, justifyContent: "center", alignItems: "center" }}
+                    isUserInteractionEnabled={false}
+                  >
+                    <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                      {String(index + 1)}
+                    </Text>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View>
+            {pool.columns.map(({ account, window }, index) => {
+              if (!window) return null;
+              const color = normalizeProviderAccentColor(account.accentColor) ?? props.color;
+              const credits = account.limits.resetCredits?.availableCount ?? 0;
+              const reset = resetLabels(window, now, m);
+              return (
+                <Pressable
+                  key={account.key}
+                  onPress={() => openAccount(account)}
+                  layout={{
+                    minHeight: 48,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <View
+                    layout={{
+                      width: 20,
+                      height: 20,
+                      justifyContent: "center",
+                      alignItems: "center",
+                      overflow: "hidden",
+                    }}
+                    style={{ background: theme.subtle, cornerRadius: 6 }}
+                  >
+                    <View layout={FILL} style={{ background: color, opacity: 0.35 }} />
+                    <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                      {String(index + 1)}
+                    </Text>
+                  </View>
+                  {account.email ? <AccountChip email={account.email} /> : null}
+                  <Text
+                    fontSize={14}
+                    fontWeight="medium"
+                    color={theme.foreground}
+                    numberOfLines={1}
+                    iosRenderer="label"
+                    layout={{ flex: 1 }}
+                  >
+                    {accountName(account, m)}
                   </Text>
-                </View>
-              ) : null}
-              {credits ? (
-                <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                  <Icon name="ticket" size={13} color={theme.foreground} />
-                  <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
-                    {String(credits)}
+                  <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
+                    {`${mobileRemainingLabel(window, locale)}%`}
                   </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
+                  {reset ? (
+                    <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Icon name="arrow.clockwise" size={12} color={theme.secondary} />
+                      <Text fontSize={12} color={theme.secondary}>
+                        {reset.compact}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {credits ? (
+                    <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Icon name="ticket" size={13} color={theme.foreground} />
+                      <Text fontSize={12} fontWeight="medium" color={theme.foreground}>
+                        {String(credits)}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -339,6 +452,7 @@ export function UsageLimitsSection(props: {
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
 }) {
+  const locale = useFormattingLocale();
   const { now, failedLabels, selectedEnvironmentIds } = props;
   const theme = useTheme();
   const colors = useProviderColors();
@@ -346,6 +460,7 @@ export function UsageLimitsSection(props: {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const selected = selectPresentations(presentations, selectedEnvironmentIds);
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
+  const [expandedDrivers, setExpandedDrivers] = useState<ReadonlySet<string>>(() => new Set());
   const quotaSources = collectHttpQuotaSources(selected);
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
@@ -388,16 +503,36 @@ export function UsageLimitsSection(props: {
               {account.windows.map((window) => {
                 const reset = resetLabels(window, now, m);
                 return (
-                  <View
-                    key={window.id}
-                    layout={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
-                  >
-                    <Text fontSize={14} color={theme.secondary} layout={{ flexShrink: 1 }}>
-                      {window.label}
-                    </Text>
-                    <Text fontSize={14} color={theme.secondary}>
-                      {`${m(msg`${{ remaining: remainingPercent(window) }}% left`)}${reset ? ` · ${reset.compact}` : ""}`}
-                    </Text>
+                  <View key={window.id} layout={{ gap: 4, paddingTop: 4, paddingBottom: 4 }}>
+                    <View
+                      layout={{
+                        flexDirection: "row",
+                        flexWrap: "wrap",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <Text
+                        fontSize={14}
+                        color={theme.foreground}
+                        numberOfLines={0}
+                        layout={{ flexShrink: 1 }}
+                      >
+                        {usageWindowDisplayLabel(window.label, m)}
+                      </Text>
+                      <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
+                        {`${m(msg`${{ remaining: mobileRemainingLabel(window, locale) }}% left`)} · ${reset?.full ?? m(msg("Reset time unavailable"))}`}
+                      </Text>
+                    </View>
+                    <View
+                      layout={{ height: 8, overflow: "hidden" }}
+                      style={{ background: theme.subtle, cornerRadius: 4 }}
+                    >
+                      <View
+                        layout={{ height: 8, width: `${remainingPercent(window)}%` }}
+                        style={{ background: theme.foreground, cornerRadius: 4 }}
+                      />
+                    </View>
                   </View>
                 );
               })}
@@ -405,33 +540,72 @@ export function UsageLimitsSection(props: {
           ))}
         </View>
       ))}
-      {pools.map((pool) => (
-        <View key={pool.driver} layout={{ gap: 12 }}>
-          <View layout={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 4 }}>
-            <ProviderDot driver={pool.driver} size={10} />
-            <Text fontSize={16} fontWeight="medium" color={theme.foreground}>
-              {providerClients.get(pool.driver)?.label ?? pool.driver}
-            </Text>
-          </View>
-          {displayLimitWindows(pool).map((window) => {
-            const details =
-              pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-            return (
-              <PoolWindowCard
-                key={`${window.kind}:${window.id}`}
-                pool={window}
-                color={colors[usageProviderKind(pool.driver) ?? "codex"]}
-                now={now}
-                environmentIds={
-                  selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
-                }
-                label={details?.label}
-                description={details?.description}
+      {pools.map((pool) => {
+        const expanded = expandedDrivers.has(pool.driver);
+        return (
+          <View key={pool.driver} layout={{ gap: 8 }}>
+            <Pressable
+              layout={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingLeft: 4,
+                minHeight: 48,
+              }}
+              onPress={() =>
+                setExpandedDrivers((current) => {
+                  const next = new Set(current);
+                  if (next.has(pool.driver)) next.delete(pool.driver);
+                  else next.add(pool.driver);
+                  return next;
+                })
+              }
+            >
+              <ProviderDot driver={pool.driver} size={10} />
+              <Text
+                fontSize={16}
+                fontWeight="medium"
+                color={theme.foreground}
+                layout={{ flex: 1 }}
+                numberOfLines={0}
+              >
+                {providerClients.get(pool.driver)?.label ?? pool.driver}
+              </Text>
+              <Text
+                fontSize={14}
+                color={theme.secondary}
+                layout={{ flexShrink: 1 }}
+                numberOfLines={0}
+              >
+                {expanded ? m(msg("Hide details")) : m(msg("Show details"))}
+              </Text>
+              <Icon
+                name={expanded ? "chevron.up" : "chevron.down"}
+                size={14}
+                color={theme.secondary}
               />
-            );
-          })}
-        </View>
-      ))}
+            </Pressable>
+            {mobileLimitWindows(pool, expanded).map((window) => {
+              const details =
+                pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+              return (
+                <PoolWindowCard
+                  key={`${window.kind}:${window.id}`}
+                  expanded={expanded}
+                  pool={window}
+                  color={colors[usageProviderKind(pool.driver) ?? "codex"]}
+                  now={now}
+                  environmentIds={
+                    selectedEnvironmentIds === null ? null : [...selectedEnvironmentIds]
+                  }
+                  label={details?.label}
+                  description={details?.description}
+                />
+              );
+            })}
+          </View>
+        );
+      })}
       {externalLinks.map((link) => (
         <View
           key={link.url}

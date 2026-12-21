@@ -1,16 +1,19 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { View } from "react-native";
+import { connectionTone } from "../connection/connectionTone";
+import { useRemoteEnvironmentRuntime } from "../../state/use-remote-environment-registry";
+import { useRetryEnvironment } from "../connection/useRetryEnvironment";
+import { useWorkspaceSettledContentWidth } from "../layout/workspace-content-width";
 import { useThreadExtensions } from "../extensions/ThreadExtensions";
 import { ThreadId } from "@t3tools/contracts";
 import { requestTimelineControl } from "./timeline-controls";
 import { useThreadHeaderPanels } from "./useThreadHeaderPanels";
 import { useGT, useMessages } from "gt-react-native";
-import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope, EnvironmentId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { serverEnvironment } from "../../state/server";
 import { shellEnvironment } from "../../state/shell";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -40,6 +43,7 @@ export function ThreadHeader(props: {
   readonly cwd: string | null;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly onOpenBrowserInspector?: () => void;
   readonly onOpenProjectKnowledge?: () => void;
 }) {
   const gt = useGT();
@@ -50,7 +54,12 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const environmentId = EnvironmentId.make(String(props.gitControls.environmentId));
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const runtime = useRemoteEnvironmentRuntime(environmentId);
+  const onReconnectEnvironment = useRetryEnvironment();
+  const state = runtime?.connectionState ?? "available";
+  const connection = connectionTone(state, runtime?.connectionAwaitingApproval, m);
+  const compact = (useWorkspaceSettledContentWidth() ?? panes.contentPaneWidth) < 600;
+  const serverConfig = runtime?.serverConfig;
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
@@ -66,94 +75,115 @@ export function ThreadHeader(props: {
         },
       ]
     : [];
-  if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
-    actions.push({
-      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
-      icon: "desktopcomputer",
-      subtitle: serverConfig.environment.label,
-      overflowOnly: true,
-      disabled: !canOperate,
-      onPress: async () => {
-        if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
-          return;
-        const result = await openInEditor({
-          environmentId,
-          input: { cwd: props.cwd, editor: "devin" },
-        });
-        if (AsyncResult.isFailure(result)) {
-          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+  const editor =
+    props.cwd && serverConfig?.availableEditors.includes("devin")
+      ? {
+          id: "open-in-devin",
+          title: gt`Open in ${{ editor: "Devin" }}`,
+          icon: "desktopcomputer",
+          subtitle: serverConfig.environment.label,
+          disabled: !canOperate,
+          onPress: async () => {
+            if (!props.cwd || !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope))
+              return;
+            const result = await openInEditor({
+              environmentId,
+              input: { cwd: props.cwd, editor: "devin" },
+            });
+            if (AsyncResult.isFailure(result)) {
+              Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
+            }
+          },
         }
-      },
-    });
-  }
+      : null;
   const threadRef =
     !props.draft && props.gitControls.hasThread !== false && String(props.gitControls.threadId)
       ? scopeThreadRef(environmentId, ThreadId.make(String(props.gitControls.threadId)))
       : null;
-  const panels = useThreadHeaderPanels(threadRef, props.title);
+  const panels = useThreadHeaderPanels(threadRef, props.title, props.onOpenBrowserInspector);
   const extensions = useThreadExtensions(
     threadRef,
     props.gitControls.canOpenTerminal ? props.gitControls.onOpenNewTerminal : undefined,
+    compact,
   );
-  const threadMenu: AppBarMenu | null = threadRef
-    ? {
-        title: gt`Conversation`,
-        icon: "ellipsis",
-        separateBackground: false,
-        items: [
-          {
-            id: "find-thread-messages",
-            title: gt`Find in conversation`,
-            icon: "magnifyingglass",
-            onPress: () =>
-              requestTimelineControl(`${threadRef.environmentId}:${threadRef.threadId}`, "find"),
-          },
-          {
-            id: "jump-thread-messages",
-            title: gt`Jump to message`,
-            icon: "list.bullet",
-            onPress: () =>
-              requestTimelineControl(
-                `${threadRef.environmentId}:${threadRef.threadId}`,
-                "jump-list",
-              ),
-          },
-          ...(props.onOpenProjectKnowledge
-            ? [
-                {
-                  id: "project-knowledge",
-                  title: gt`Project knowledge`,
-                  icon: "doc.text" as const,
-                  onPress: props.onOpenProjectKnowledge,
-                },
-              ]
-            : []),
-          ...extensions.items,
-          ...panels.items,
-        ],
-      }
-    : null;
-  const menus = [gitMenu, terminalMenu, threadMenu].filter(
-    (menu): menu is AppBarMenu => menu !== null,
-  );
-
-  const compactMenu: AppBarMenu | null =
-    extensions.accessory && threadMenu
+  const groupTerminal = compact && terminalMenu !== null;
+  const canRetry =
+    state === "offline" ||
+    state === "error" ||
+    state === "available" ||
+    (state === "reconnecting" && !runtime?.connectionAwaitingApproval);
+  const threadMenu: AppBarMenu | null =
+    threadRef || editor || canRetry || groupTerminal
       ? {
-          ...threadMenu,
+          title: threadRef ? gt`Conversation` : gt`More actions`,
+          icon: "ellipsis",
+          separateBackground: false,
           items: [
-            ...menus
-              .filter((menu) => menu !== threadMenu)
-              .map((menu) => ({
-                id: menu.title,
-                title: menu.title,
-                icon: typeof menu.icon === "string" ? menu.icon : menu.icon.ios,
-                items: menu.items,
-              })),
-            ...threadMenu.items,
+            ...(canRetry
+              ? [
+                  {
+                    id: "thread-reconnect",
+                    title: gt`Reconnect`,
+                    subtitle: connection.label,
+                    icon: "arrow.clockwise",
+                    onPress: () => onReconnectEnvironment(environmentId),
+                  },
+                ]
+              : []),
+            ...(groupTerminal
+              ? [
+                  {
+                    id: "thread-terminal",
+                    title: terminalMenu.title,
+                    icon: "terminal",
+                    items: terminalMenu.items,
+                  },
+                ]
+              : []),
+            ...(threadRef
+              ? [
+                  {
+                    id: "find-thread-messages",
+                    title: gt`Find in conversation`,
+                    icon: "magnifyingglass",
+                    onPress: () =>
+                      requestTimelineControl(
+                        `${threadRef.environmentId}:${threadRef.threadId}`,
+                        "find",
+                      ),
+                  },
+                  {
+                    id: "jump-thread-messages",
+                    title: gt`Jump to message`,
+                    icon: "list.bullet",
+                    onPress: () =>
+                      requestTimelineControl(
+                        `${threadRef.environmentId}:${threadRef.threadId}`,
+                        "jump-list",
+                      ),
+                  },
+                ]
+              : []),
+            ...(props.onOpenProjectKnowledge
+              ? [
+                  {
+                    id: "project-knowledge",
+                    title: gt`Project knowledge`,
+                    icon: "doc.text" as const,
+                    onPress: props.onOpenProjectKnowledge,
+                  },
+                ]
+              : []),
+            ...extensions.items,
+            ...(editor ? [editor] : []),
+            ...panels.items,
           ],
         }
       : null;
+  const menus = [gitMenu, groupTerminal ? null : terminalMenu, threadMenu].filter(
+    (menu): menu is AppBarMenu => menu !== null,
+  );
+
   return (
     <>
       <AppBar
@@ -171,8 +201,28 @@ export function ThreadHeader(props: {
             : undefined
         }
         actions={actions}
-        menus={compactMenu ? [compactMenu] : menus}
-        statusAccessory={extensions.accessory}
+        menus={menus}
+        statusAccessory={
+          <View className="flex-row items-center">
+            {extensions.accessory}
+            <View
+              accessible
+              accessibilityLabel={connection.label}
+              accessibilityLiveRegion="polite"
+              className="w-4 items-center"
+            >
+              <View
+                className={
+                  state === "connected"
+                    ? "size-2 rounded-full bg-adaptive-emerald-600-400"
+                    : state === "offline" || state === "error" || state === "unsupported"
+                      ? "size-2 rounded-full bg-adaptive-rose-600-400"
+                      : "size-2 rounded-full bg-adaptive-sky-600-400"
+                }
+              />
+            </View>
+          </View>
+        }
         hideBottomBorder
       />
       {panels.editor}

@@ -45,6 +45,10 @@ public class T3ReviewDiffModule: Module {
         view.setThemeJson(themeJson)
       }
 
+      Prop("fileNavigationEnabled") { (view: T3ReviewDiffView, enabled: Bool) in
+        view.fileNavigationEnabled = enabled
+      }
+
       Prop("styleJson") { (view: T3ReviewDiffView, styleJson: String) in
         view.setStyleJson(styleJson)
       }
@@ -85,6 +89,7 @@ public class T3ReviewDiffModule: Module {
         "onDebug",
         "onVisibleFileChange",
         "onToggleFile",
+        "onNavigateFile",
         "onToggleViewedFile",
         "onPressLine",
         "onToggleComment",

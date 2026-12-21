@@ -1,3 +1,5 @@
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
 import { UsagePaceDetails } from "./UsagePaceDetails";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
@@ -18,7 +20,12 @@ import {
   remainingPercent,
   resetCountdown,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice, resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  limitsNotice,
+  resetCreditChoices,
+  usageWindowDisplayLabel,
+} from "@t3tools/shared/usageLimitsCopy";
 import { msg, T, useGT, useMessages, Var } from "gt-react-native";
 import { type ReactNode, use, useContext, useRef, useState } from "react";
 import { Atom } from "effect/reactivity";
@@ -62,6 +69,7 @@ function WindowRow(props: {
   readonly now: number;
   readonly paceDetails?: boolean;
 }) {
+  const locale = useFormattingLocale();
   const { window, now } = props;
   const remaining = remainingPercent(window);
   const pace = paceOf(window, now);
@@ -70,10 +78,10 @@ function WindowRow(props: {
   return (
     <View className="gap-1">
       <View className="flex-row items-baseline justify-between gap-3">
-        <Text className="text-sm text-foreground">{window.label}</Text>
+        <Text className="text-sm text-foreground">{usageWindowDisplayLabel(window.label, m)}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
           <T>
-            <Var>{remaining}</Var>% left
+            <Var>{mobileRemainingLabel(window, locale)}</Var>% left
           </T>
         </Text>
       </View>
@@ -95,7 +103,7 @@ function WindowRow(props: {
           <View style={{ flex: 100 - remaining }} />
         </View>
       </View>
-      {props.paceDetails === false ? null : <UsagePaceDetails window={window} now={now} />}
+      {props.paceDetails === false ? null : <UsagePaceDetails window={window} now={now} compact />}
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
           <Text className="text-xs text-foreground-tertiary">
@@ -144,7 +152,7 @@ function AccountInstanceLabel({ value }: { readonly value: string }) {
   }
   return (
     <Pressable
-      className="shrink active:opacity-60"
+      className="min-h-12 min-w-12 shrink justify-center active:opacity-60"
       accessibilityRole="button"
       accessibilityLabel={revealed ? gt`Hide account label` : gt`Reveal account label`}
       onPress={() => setRevealed((current) => !current)}
@@ -209,7 +217,7 @@ export function AccountLimits(props: {
       {externalUsage ? (
         <Pressable
           accessibilityRole="link"
-          className="min-h-11 justify-center"
+          className="min-h-12 justify-center"
           onPress={() => void tryOpenExternalUrl(externalUsage.url)}
         >
           <Text className="text-sm font-t3-medium text-primary">
@@ -288,8 +296,8 @@ export function ResetCredits(props: {
               onPress={() => confirm(choice)}
               className={
                 dense
-                  ? "rounded-full bg-subtle-strong px-2.5 py-1 disabled:opacity-[0.45]"
-                  : "min-h-[44px] justify-center rounded-full bg-subtle-strong px-3 py-1.5 disabled:opacity-[0.45]"
+                  ? "min-h-12 justify-center rounded-full bg-subtle-strong px-2.5 py-1 disabled:opacity-[0.45]"
+                  : "min-h-12 justify-center rounded-full bg-subtle-strong px-3 py-1.5 disabled:opacity-[0.45]"
               }
             >
               <Text

@@ -1,3 +1,4 @@
+import type { FileAnnotationTarget } from "../preview/PreviewView";
 import { useNotificationSuppression } from "~/components/ui/notificationSuppression";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
@@ -160,6 +161,7 @@ import { IconSwap } from "../ui/icon-swap";
 const NO_FILE_REVISION_ATOM = Atom.make(null);
 
 interface FilePreviewPanelProps {
+  annotationTarget?: FileAnnotationTarget;
   environmentId: EnvironmentId;
   cwd: string;
   projectName: string;
@@ -293,6 +295,8 @@ function withRefreshRevision(
 }
 
 export function WorkspaceBrowserPreview(props: {
+  readonly annotationTarget?: FileAnnotationTarget | undefined;
+  readonly actionsTarget?: HTMLElement | null;
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
   readonly draft: boolean;
@@ -378,6 +382,15 @@ export function WorkspaceBrowserPreview(props: {
   return (
     <BrowserDocumentFrame
       src={`${url}${revisionSuffix}`}
+      annotation={
+        props.annotationTarget && !pdf
+          ? {
+              ...props.annotationTarget,
+              source: { _tag: "workspace-file", path: props.title },
+              actionsTarget: props.actionsTarget ?? null,
+            }
+          : undefined
+      }
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
       documentId={documentId}
       title={props.title}
@@ -1335,6 +1348,7 @@ export default function FilePreviewPanel(props: FilePreviewPanelProps) {
 }
 
 function FilePreviewPanelContent({
+  annotationTarget,
   environmentId,
   cwd,
   projectName,
@@ -1896,6 +1910,7 @@ function FilePreviewPanelContent({
               sizeBytes={attachment.sizeBytes}
               asset={{ environmentId, attachmentId: attachment.id }}
               htmlRender={attachment.htmlRender === true}
+              annotationTarget={annotationTarget}
               onAttachFile={onAttachFile}
               threadRef={threadRef}
             />
@@ -1934,6 +1949,8 @@ function FilePreviewPanelContent({
             />
           ) : relativePath && renderBrowserFile && absolutePath ? (
             <WorkspaceBrowserPreview
+              annotationTarget={annotationTarget}
+              actionsTarget={documentActionsSlot}
               key={absolutePath}
               environmentId={environmentId}
               threadRef={threadRef}

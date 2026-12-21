@@ -26,7 +26,7 @@ export function Chip(props: {
 }) {
   const small = props.size === "small";
   const layout = cn(
-    "flex-row items-center gap-1.5 rounded-2xl px-3",
+    "flex-row items-center gap-2 rounded-2xl px-3",
     small ? "py-1" : "min-h-8 py-1.5",
   );
   const iconColor = props.selected ? "accent-primary-foreground" : "accent-icon-muted";
@@ -79,8 +79,10 @@ export function Chip(props: {
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.disabled) }}
       disabled={props.disabled}
       onPress={props.onPress}
-      hitSlop={6}
-      className={props.disabled ? "opacity-45" : "active:opacity-70"}
+      className={cn(
+        "min-h-[44px] min-w-[44px] justify-center android:min-h-[48px] android:min-w-[48px]",
+        props.disabled ? "opacity-45" : "active:opacity-70",
+      )}
     >
       {body}
     </Pressable>

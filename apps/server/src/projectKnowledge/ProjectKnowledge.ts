@@ -27,12 +27,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
 import { parseProjectMemoryDocument } from "../projectMemory/ProjectMemoryDocument.ts";
 import * as ProjectMemoryStore from "../projectMemory/ProjectMemoryStore.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import {
   WorkspaceSearchIndex,
   WorkspaceSearchIndexMap,
+  isWorkspaceSearchIndexCreateFailed,
   workspaceSearchIndexKey,
 } from "../workspace/WorkspaceSearchIndex.ts";
 import {
@@ -192,6 +195,7 @@ export const make = Effect.gen(function* () {
   const memory = yield* ProjectMemoryStore.ProjectMemoryStore;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const home = path.resolve(yield* HostProcess.HomeDirectory);
 
   const resolveRoot = Effect.fn("ProjectKnowledge.resolveRoot")(function* (
     workspace: ProjectKnowledgeWorkspace,
@@ -219,7 +223,27 @@ export const make = Effect.gen(function* () {
       WorkspaceSearchIndex.use(use).pipe(
         Effect.provide(indexes.get(workspaceSearchIndexKey(root, variant))),
       ),
-    ).pipe(Effect.mapError(() => failure("search_failed", "Searching the workspace failed.")));
+    ).pipe(
+      Effect.catch((error) =>
+        // The search index refuses these roots on purpose: indexing one reads nearly every file below it.
+        isWorkspaceSearchIndexCreateFailed(error) && (root === home || path.dirname(root) === root)
+          ? Effect.fail(
+              failure(
+                "workspace_too_broad",
+                "Project knowledge cannot search a home folder or the root of a drive.",
+              ),
+            )
+          : Effect.logWarning("Project knowledge could not search the workspace", {
+              cwd: root,
+              variant,
+              cause: error,
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(failure("search_failed", "Searching the workspace failed.")),
+              ),
+            ),
+      ),
+    );
 
   const searchPaths = (root: string, query: string, limit: number, kind: ProjectEntryKind) =>
     withIndex(root, "paths", (index) => index.search(query, limit, kind));

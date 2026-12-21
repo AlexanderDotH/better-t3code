@@ -1,3 +1,4 @@
+import { Platform } from "nitro-ui-core";
 import { Text } from "nitro-ui-renderer";
 
 import { Icon } from "./Icon.tsx";
@@ -19,7 +20,7 @@ function toneColors(theme: Theme, tone: ButtonTone) {
   }
 }
 
-/** apps/mobile's Button: a 44 pt capsule in one of its tones, muted while disabled. */
+/** Mirrors the platform tap target and capsule shape of apps/mobile's Button. */
 export function Button(props: {
   readonly label: string;
   readonly onPress: () => void;
@@ -44,12 +45,12 @@ export function Button(props: {
         alignItems: "center",
         justifyContent: "center",
         gap: 8,
-        minHeight: props.compact ? 40 : 44,
-        paddingLeft: props.compact ? 20 : 24,
-        paddingRight: props.compact ? 20 : 24,
+        minHeight: Platform.OS === "android" ? 48 : 44,
+        paddingLeft: props.compact ? 16 : 24,
+        paddingRight: props.compact ? 16 : 24,
         alignSelf: props.fullWidth ? "stretch" : "flex-start",
       }}
-      style={background === undefined ? {} : { background, cornerRadius: 22 }}
+      style={background === undefined ? {} : { background, cornerRadius: 24 }}
     >
       {props.icon ? <Icon name={props.icon} size={18} color={foreground} /> : null}
       <Text

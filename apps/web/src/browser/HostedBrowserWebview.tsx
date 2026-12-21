@@ -68,6 +68,7 @@ export function HostedBrowserWebview(props: {
   readonly pictureInPicture: boolean;
   /** Fixed for the tab lifetime; Electron reads partition before guest attachment. */
   readonly profileId: string | undefined;
+  readonly document?: boolean;
   readonly zoomFactor: number;
   readonly serverDriven?: boolean;
   readonly serverRendering?: {
@@ -84,11 +85,16 @@ export function HostedBrowserWebview(props: {
     pictureInPicture,
     zoomFactor,
     profileId,
+    document = false,
     serverDriven = false,
     serverRendering,
   } = props;
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const config = usePreviewWebviewConfig(threadRef.environmentId, profileId);
+  const config = usePreviewWebviewConfig(
+    threadRef.environmentId,
+    profileId,
+    document ? runtimeTabId : undefined,
+  );
   const [initialSrc] = useState(() => initialUrl ?? "about:blank");
   const tabLeaseRef = useRef<AcquiredDesktopTab | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -421,7 +427,9 @@ export function HostedBrowserWebview(props: {
           <webview
             ref={setWebviewRef}
             // Electron needs allowpopups at attachment. React drops boolean values for unknown attributes.
-            {...({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean })}
+            {...(document
+              ? {}
+              : ({ allowpopups: "true" } as unknown as { readonly allowpopups?: boolean }))}
             src={webviewGeneration === 0 ? initialSrc : recoverySrc}
             partition={config.partition}
             webpreferences={config.webPreferences}

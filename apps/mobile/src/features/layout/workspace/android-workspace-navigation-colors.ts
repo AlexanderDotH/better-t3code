@@ -51,6 +51,9 @@ export function androidWorkspaceNavigationColors(
           flattenThemeColor(colors["--color-secondary-foreground"], containerColor),
           containerColor,
         )
-      : flattenThemeColor(colors["--color-header-foreground"], containerColor),
+      : themeColorWithContrast(
+          flattenThemeColor(colors["--color-header-foreground"], containerColor),
+          containerColor,
+        ),
   };
 }

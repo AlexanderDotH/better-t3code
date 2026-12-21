@@ -2,7 +2,9 @@ import { useNavigation } from "@react-navigation/native";
 import { canDetachThreadProviderSession } from "@t3tools/client-runtime/state/thread-workflows";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { deriveThreadTaskList } from "../../lib/threadActivity";
+import { ThreadTaskDetails } from "./ThreadTaskRow";
 import { Keyboard, View } from "react-native";
 import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
 import { AppTextInput } from "../../components/ui/AppText";
@@ -18,11 +20,17 @@ import { ThreadMcpPanel } from "./ThreadMcpPanel";
 import { useThreadGuestSharing } from "./useThreadGuestSharing";
 import { useEnvironmentScope } from "../../state/session";
 
-export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: string) {
+export function useThreadHeaderPanels(
+  threadRef: ScopedThreadRef | null,
+  title: string,
+  openBrowserInspector?: () => void,
+) {
   const t = useMobileInterfaceTranslator();
   const navigation = useNavigation();
   const config = useEnvironmentServerConfig(threadRef?.environmentId ?? null);
   const structure = useQuietThreadStructure(threadRef);
+  const taskItems = structure?.projection.turnItems;
+  const tasks = useMemo(() => deriveThreadTaskList(taskItems ?? []), [taskItems]);
   const rename = useAtomCommand(threadEnvironment.updateMetadata);
   const disconnect = useAtomCommand(threadEnvironment.stopSession);
   const canRename = useEnvironmentScope(
@@ -32,7 +40,7 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
   const canDisconnect = canRename;
   const sharing = useThreadGuestSharing(threadRef);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"details" | "mcp" | null>(null);
+  const [panel, setPanel] = useState<"details" | "mcp" | "tasks" | null>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const identity = JSON.stringify(threadRef);
@@ -85,6 +93,23 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
             setPanel("details");
           },
         },
+        ...(tasks && tasks.completed === tasks.total
+          ? [
+              {
+                id: "thread-tasks",
+                title: t.message("mobile.timeline.tasks"),
+                subtitle: t.message("mobile.timeline.taskProgress", {
+                  done: tasks.completed,
+                  total: tasks.total,
+                }),
+                icon: "checkmark.circle",
+                onPress: () => {
+                  Keyboard.dismiss();
+                  setPanel("tasks");
+                },
+              },
+            ]
+          : []),
         ...((config?.environment.capabilities.mcpWorkspaceVersion ?? 0) >= 1
           ? [
               {
@@ -105,7 +130,8 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
           disabled: config?.environment.capabilities.serverBrowser !== true,
           onPress: () => {
             Keyboard.dismiss();
-            navigation.navigate("ThreadBrowserPreview", threadRef);
+            if (openBrowserInspector) openBrowserInspector();
+            else navigation.navigate("ThreadBrowserPreview", threadRef);
           },
         },
         {
@@ -189,7 +215,9 @@ export function useThreadHeaderPanels(threadRef: ScopedThreadRef | null, title: 
         </View>
       ),
     panel:
-      panel === "mcp" && threadRef ? (
+      panel === "tasks" && tasks ? (
+        <ThreadTaskDetails tasks={tasks} onClose={() => setPanel(null)} />
+      ) : panel === "mcp" && threadRef ? (
         <ThreadMcpPanel key={identity} threadRef={threadRef} onClose={() => setPanel(null)} />
       ) : panel === "details" && threadRef ? (
         <ThreadDetailsPanel key={identity} threadRef={threadRef} onClose={() => setPanel(null)} />

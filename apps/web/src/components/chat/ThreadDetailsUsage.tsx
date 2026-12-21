@@ -7,6 +7,7 @@ import {
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
+  type UsageLimitsReport,
 } from "@t3tools/contracts";
 import {
   type LimitPace,
@@ -14,10 +15,16 @@ import {
   paceOf,
   paceRemainingPercent,
   remainingPercent,
+  remainingPercentLabel,
 } from "@t3tools/shared/usageLimits";
-import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
+import {
+  formatDuration,
+  limitsNotice,
+  usageWindowDisplayLabel,
+} from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, T, Var, useGT, useLocale, useMessages } from "gt-react";
+import { XIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -31,6 +38,8 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsagePaceLabel, UsageWindowDetails } from "../usage/UsagePaceDetails";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
+import { UsageLimitsAccounts } from "../usage/UsageLimitsAccounts";
+import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -102,6 +111,43 @@ export function ThreadDetailsUsage({
         {quotas.map(({ key, accountLabel, window }) => (
           <LimitRow key={key} window={window} now={now} accountLabel={accountLabel} />
         ))}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
+export interface ThreadDetailsUsageLimitsInput {
+  readonly report: UsageLimitsReport;
+  readonly onDismiss: () => void;
+}
+
+/** The composer's usage limits notice as a card section: the same report, reset menu and dismiss. */
+export function ThreadDetailsUsageLimits({
+  environmentId,
+  report,
+  onDismiss,
+}: ThreadDetailsUsageLimitsInput & { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-usage-limits-heading"
+      title={gt`Usage limits`}
+      actions={
+        <>
+          <UsageResetMenu report={report} environmentId={environmentId} />
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Dismiss usage limits`}
+            onClick={onDismiss}
+          >
+            <XIcon className="size-3.5" />
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 px-2.5 pb-0.5">
+        <UsageLimitsAccounts report={report} stacked />
       </div>
     </ThreadDetailsSection>
   );
@@ -271,12 +317,12 @@ function LimitRow({
   ].filter((detail) => detail !== null);
   return (
     <UsageRow
-      label={window.label}
+      label={usageWindowDisplayLabel(window.label, m)}
       fill={left}
       tone={limitTone(left)}
       tick={timeLeft}
-      value={`${left}%`}
-      ariaValue={gt`${{ left }}% left`}
+      value={`${remainingPercentLabel(window)}%`}
+      ariaValue={gt`${{ left: remainingPercentLabel(window) }}% left`}
       description={details}
       opensUsage
       visibleDetails={
@@ -287,7 +333,7 @@ function LimitRow({
       tooltip={
         <>
           <span className="text-foreground">
-            {gt`${{ label: window.label }}: ${{ left }}% left`}
+            {gt`${{ label: usageWindowDisplayLabel(window.label, m) }}: ${{ left: remainingPercentLabel(window) }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">
@@ -329,12 +375,12 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
   ].filter((detail) => detail !== null);
   return (
     <UsageRow
-      label={window.label}
+      label={usageWindowDisplayLabel(window.label, m)}
       fill={left}
       tone={limitTone(left)}
       tick={window.paceRemainingPercent}
-      value={`${left}%`}
-      ariaValue={gt`${{ left }}% left`}
+      value={`${remainingPercentLabel(window)}%`}
+      ariaValue={gt`${{ left: remainingPercentLabel(window) }}% left`}
       description={details}
       opensUsage
       visibleDetails={
@@ -360,8 +406,8 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
         <>
           <span className="text-foreground">
             {accounts > 1
-              ? gt`${{ label: window.label }}: ${{ left }}% left across ${{ accounts }} accounts`
-              : gt`${{ label: window.label }}: ${{ left }}% left`}
+              ? gt`${{ label: usageWindowDisplayLabel(window.label, m) }}: ${{ left: remainingPercentLabel(window) }}% left across ${{ accounts }} accounts`
+              : gt`${{ label: usageWindowDisplayLabel(window.label, m) }}: ${{ left: remainingPercentLabel(window) }}% left`}
           </span>
           {details.map((detail) => (
             <span key={detail} className="text-muted-foreground">

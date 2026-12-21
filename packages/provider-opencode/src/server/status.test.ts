@@ -62,7 +62,7 @@ it.effect("reads Go limits with the instance's XDG credentials and preserves res
       Effect.provideService(
         HttpClient.HttpClient,
         HttpClient.make((request) => {
-          NodeAssert.equal(request.url, "https://opencode.ai/zen/go/v1/usage");
+          NodeAssert.equal(request.url, "https://opencode.ai/inference/go/v1/usage");
           NodeAssert.equal(request.headers.authorization, "Bearer instance-key");
           return Effect.succeed(
             HttpClientResponse.fromWeb(
@@ -70,7 +70,7 @@ it.effect("reads Go limits with the instance's XDG credentials and preserves res
               Response.json({
                 usage: {
                   rolling: { percent: 0, resetsAt },
-                  weekly: { percent: 10, resetsAt },
+                  weekly: { status: "rate-limited", percent: 99, resetsAt },
                   monthly: { percent: 125, resetsAt },
                 },
               }),
@@ -97,7 +97,7 @@ it.effect("reads Go limits with the instance's XDG credentials and preserves res
       })),
       [
         { kind: "session", usedPercent: 0, reset: resetsAt },
-        { kind: "weekly", usedPercent: 10, reset: resetsAt },
+        { kind: "weekly", usedPercent: 100, reset: resetsAt },
         { kind: "monthly", usedPercent: 100, reset: resetsAt },
       ],
     );
@@ -202,7 +202,7 @@ it.effect(
           Effect.provideService(
             HttpClient.HttpClient,
             HttpClient.make((request) => {
-              NodeAssert.equal(request.url, "https://opencode.ai/zen/go/v1/usage");
+              NodeAssert.equal(request.url, "https://opencode.ai/inference/go/v1/usage");
               const key = (request.headers.authorization ?? "").replace("Bearer ", "");
               authorizations.push(key);
               // The legacy key is expired in the regression; it only works in fallback scenarios.

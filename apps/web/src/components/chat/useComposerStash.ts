@@ -76,6 +76,7 @@ import {
   useState,
 } from "react";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import { useSplitPane } from "./splitPane";
 import { isInsideRestingComposerControlScope } from "./composerEventScope";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
@@ -161,6 +162,10 @@ export function useComposerStash(input: {
     expandMobileComposer,
     editingQueuedMessage,
   } = input;
+  const inactivePane = useSplitPane()?.active === false;
+  const focusRestoredDraft = useStableCallback(() => {
+    if (!inactivePane) composerEditorRef.current?.focusAtEnd();
+  });
   const getComposerDraft = useComposerDraftStore((store) => store.getComposerDraft);
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const setComposerDraftReplyTo = useComposerDraftStore((store) => store.setReplyTo);
@@ -568,11 +573,7 @@ export function useComposerStash(input: {
       });
     }
 
-    if (promptChanged) {
-      window.requestAnimationFrame(() => {
-        composerEditorRef.current?.focusAtEnd();
-      });
-    }
+    if (promptChanged) window.requestAnimationFrame(focusRestoredDraft);
   };
   const restoreStashEntryStable = useStableCallback(restoreStashEntry);
 
@@ -910,7 +911,7 @@ export function useComposerStash(input: {
   });
   // Capture phase while the composer is mounted, so Mod+S never reaches the browser's save
   // dialog even when a focused widget (the model picker search) stops the key.
-  const hiddenThread = use(HiddenThreadContext);
+  const hiddenThread = use(HiddenThreadContext) || inactivePane;
   const readShortcutContext = useStableCallback(() => ({
     terminalOpen: Boolean(
       selectThreadTerminalUiState(

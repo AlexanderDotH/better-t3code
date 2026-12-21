@@ -120,12 +120,17 @@ export function planVoiceLiveSelection(input: {
   readonly chatSelection: ModelSelection;
   readonly provider: ServerProvider | undefined;
   readonly settings: VoiceModeSettings;
+  readonly attachments?: ReadonlyArray<{ readonly mimeType: string }> | undefined;
   readonly quick: ReadonlyArray<VoiceModelRankingEntry>;
   readonly usage: VoiceContextUsage;
   readonly benchmarks: ModelBenchmarkSnapshot;
 }): { readonly live: ModelSelection | null; readonly fallback: ModelSelection } {
   const liveModel = input.settings.liveModel;
-  if (liveModel === "chat") {
+  // Only the chat model is known to accept the recording. A faster model may silently drop it.
+  if (
+    liveModel === "chat" ||
+    input.attachments?.some((file) => file.mimeType.startsWith("audio/"))
+  ) {
     return { live: null, fallback: stripAutoReasoning(input.chatSelection) };
   }
   const models = input.provider?.models ?? [];
@@ -218,11 +223,21 @@ export const layer = Layer.effectDiscard(
         run.resolvedModelSelection !== undefined
       )
         return;
+      const current = yield* settings.getSettings;
+      if (current.voiceMode.liveModel === "chat") {
+        yield* dispatch(threadId, runId, stripAutoReasoning(run.modelSelection));
+        return;
+      }
       const activeProviderThreadId = projection.thread.activeProviderThreadId;
       const records = yield* orchestration.getThreadRecords(
         threadId,
-        ["providerThreads", "providerSessions"],
-        activeProviderThreadId === null ? {} : { providerThreadIds: [activeProviderThreadId] },
+        ["providerThreads", "providerSessions", "messages"],
+        {
+          ...(activeProviderThreadId === null
+            ? {}
+            : { providerThreadIds: [activeProviderThreadId] }),
+          messageIds: [run.userMessageId],
+        },
       );
       const providerThread = records.providerThreads.find(
         (candidate) => candidate.id === activeProviderThreadId,
@@ -240,13 +255,13 @@ export const layer = Layer.effectDiscard(
                   ? {}
                   : { sessionWindowTokens: providerThread.contextUsage.maxTokens }),
               };
-      const current = yield* settings.getSettings;
       const provider = (yield* providers.getProviders).find(
         (candidate) => candidate.instanceId === run.providerInstanceId,
       );
       const table = yield* ranking.get();
       const plan = planVoiceLiveSelection({
         chatSelection: run.modelSelection,
+        attachments: records.messages[0]?.attachments,
         provider,
         settings: current.voiceMode,
         quick: table.classes.quick,

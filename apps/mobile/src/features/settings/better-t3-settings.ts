@@ -410,6 +410,20 @@ function switchValue(
   return resolveBetterT3FeatureFlag(settings, descriptor.id as BetterT3SwitchFeatureId);
 }
 
+export function mobileBetterT3ResetValue(
+  control: MobileBetterT3Control,
+  deviceSettings: BetterT3SettingsV1,
+  environmentSettings: BetterT3SettingsV1,
+) {
+  if (control.value === null || control.descriptor.controlKind !== "switch") return null;
+  const settings = control.descriptor.scope === "device" ? deviceSettings : environmentSettings;
+  const initial = resolveBetterT3FeatureFlag(
+    { ...settings, flags: {} },
+    control.id as BetterT3SwitchFeatureId,
+  );
+  return initial === control.value ? null : initial;
+}
+
 function dependencyAvailability(
   descriptor: BetterT3FeatureDescriptor,
   controlsById: ReadonlyMap<BetterT3FeatureId, MobileBetterT3Control>,

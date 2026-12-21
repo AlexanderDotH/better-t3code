@@ -1,4 +1,27 @@
 import type { ReviewRenderableRow, ReviewRenderableLineRow } from "./reviewModel";
+import type { ReviewParsedDiff } from "./reviewModel";
+import { groupReviewFiles } from "@t3tools/client-runtime/mobile-review-files";
+
+export function visibleReviewDiff(
+  diff: ReviewParsedDiff,
+  hiddenIds?: readonly string[],
+): ReviewParsedDiff {
+  if (diff.kind !== "files") return diff;
+  const hidden = new Set(hiddenIds);
+  const files = groupReviewFiles(
+    diff.files.filter((file) => !hidden.has(file.id)),
+    (file) => file.path,
+  ).flatMap((group) => group.files);
+  if (files.length === diff.files.length && files.every((file, i) => file === diff.files[i]))
+    return diff;
+  return {
+    ...diff,
+    files,
+    fileCount: files.length,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+  };
+}
 
 interface ReviewPreferences {
   readonly diffIgnoreWhitespace: boolean;

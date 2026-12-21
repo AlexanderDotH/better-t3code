@@ -2,7 +2,14 @@
 import * as NodePath from "node:path";
 
 import { MAX_USAGE_PACE_SAMPLES, type ServerProviderUsageLimits } from "@t3tools/contracts";
-import type { TranscriptUsageFormat } from "@t3tools/provider-core/server/usage";
+import type { TranscriptUsageFormat, UsageRecord } from "@t3tools/provider-core/server/usage";
+import {
+  calibrateUsageRates,
+  estimateUsedPercent,
+  weightedTokens,
+  type UsageTokenSample,
+  type UsageRates,
+} from "@t3tools/provider-core/server/usageEstimate";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -17,6 +24,8 @@ import { CodexScanState, codexUsageFormat, initialCodexScanState } from "./Drive
 import { codexRateLimitsToUpdate } from "./codexUsageLimits.ts";
 
 const HISTORY_LOOKBACK_MS = 48 * 60 * 60 * 1_000;
+// A week of steps, so a new weekly quota starts with the rates the last one measured.
+const ESTIMATE_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1_000;
 // Retain the first token event after every possible modern time-zone midnight.
 const ACTIVITY_BUCKET_MS = 15 * 60 * 1_000;
 const RESET_DRIFT_MS = 60 * 1_000;
@@ -49,7 +58,7 @@ interface NativeUsageSample {
   readonly windowDurationMins: number;
 }
 
-function weeklySamples(
+function windowSamples(
   decoded: Option.Option<typeof TokenCountRateLimits.Type>,
   hasUsage: boolean,
 ): readonly NativeUsageSample[] {
@@ -72,7 +81,7 @@ function weeklySamples(
     secondary: convert(native.secondary),
   });
   return (update?.windows ?? []).flatMap((window) =>
-    window.kind === "weekly" && window.resetsAt && window.windowDurationMins
+    window.resetsAt && window.windowDurationMins
       ? [
           {
             at,
@@ -92,24 +101,35 @@ const CodexHistoryState = Schema.Struct({
 });
 type CodexHistoryState = typeof CodexHistoryState.Type;
 
+type HistoryRow = NativeUsageSample | UsageTokenSample;
+const isTokenSample = (row: HistoryRow): row is UsageTokenSample => "tokens" in row;
+
 // Codex's usage reducer supplies fork-copy suppression and billed usage. Request ledgers bill
 // on their own line just before the token event that carries the rate limits.
 const observe = (
-  parsed: readonly unknown[],
+  parsed: readonly UsageRecord[],
   state: CodexHistoryState,
   decode: () => Option.Option<typeof TokenCountRateLimits.Type>,
-) => {
+): readonly HistoryRow[] => {
   state.usageSinceSample ||= parsed.length > 0;
-  if (state.suppressingForkCopies) return [];
+  const tokens =
+    state.modelProvider && state.modelProvider !== "openai"
+      ? []
+      : parsed.map((record) => ({
+          atMs: record.timestampMs,
+          speed: record.speed,
+          tokens: weightedTokens(record.totals),
+        }));
+  if (state.suppressingForkCopies) return tokens;
   const decoded = decode();
-  if (Option.isNone(decoded)) return [];
+  if (Option.isNone(decoded)) return tokens;
   const hasUsage = state.usageSinceSample;
   state.usageSinceSample = false;
-  return weeklySamples(decoded, hasUsage);
+  return [...tokens, ...windowSamples(decoded, hasUsage)];
 };
 
 const codexPayloadFields = codexUsageFormat.selectFields["payload"];
-const codexUsageHistoryFormat: TranscriptUsageFormat<CodexHistoryState, NativeUsageSample> = {
+const codexUsageHistoryFormat: TranscriptUsageFormat<CodexHistoryState, HistoryRow> = {
   ...codexUsageFormat,
   selectFields: {
     ...codexUsageFormat.selectFields,
@@ -159,20 +179,82 @@ function compactHistory(samples: readonly NativeUsageSample[], since: number) {
   );
 }
 
+/** The whole number plus what tokens used since its last change add, at the rates the logs show. */
+function withEstimate(
+  window: ServerProviderUsageLimits["windows"][number],
+  readings: readonly NativeUsageSample[],
+  usage: readonly UsageTokenSample[],
+  now: number,
+  rateCache: Map<string, { reset: number; duration: number; rates: UsageRates }>,
+) {
+  const reset = Date.parse(window.resetsAt ?? "");
+  if (!(reset > now) || !window.windowDurationMins || !Number.isInteger(window.usedPercent))
+    return window;
+  // One list per quota between two resets, the window's own quota among them.
+  const quotas = new Map<number, { atMs: number; usedPercent: number }[]>();
+  for (const sample of readings) {
+    const atMs = Date.parse(sample.at);
+    if (
+      sample.windowDurationMins !== window.windowDurationMins ||
+      atMs > now ||
+      atMs < now - ESTIMATE_LOOKBACK_MS
+    )
+      continue;
+    const sampleReset = Date.parse(sample.resetsAt);
+    const key =
+      [...quotas.keys()].find((known) => Math.abs(known - sampleReset) <= RESET_DRIFT_MS) ??
+      sampleReset;
+    const quota = quotas.get(key) ?? [];
+    quota.push({ atMs, usedPercent: sample.usedPercent });
+    quotas.set(key, quota);
+  }
+  const rates = calibrateUsageRates([...quotas.values()], usage);
+  const current = [...quotas].find(([key]) => Math.abs(key - reset) <= RESET_DRIFT_MS)?.[1];
+  if (rates && current?.length) {
+    rateCache.set(window.id, { reset, duration: window.windowDurationMins, rates });
+  }
+  const estimatedUsedPercent =
+    rates && current
+      ? estimateUsedPercent({ usedPercent: window.usedPercent, readings: current, usage, rates })
+      : undefined;
+  return estimatedUsedPercent === undefined ? window : { ...window, estimatedUsedPercent };
+}
+
 /** Reads the CLI's own rollouts, so pace survives restarts and counts sessions started outside T3. */
 export function makeCodexUsageHistoryReader(homePath: string) {
   const cache = new Map<
     string,
-    { file: TranscriptFile; position: TranscriptParsePosition; samples: NativeUsageSample[] }
+    {
+      file: TranscriptFile;
+      position: TranscriptParsePosition;
+      samples: NativeUsageSample[];
+      usage: UsageTokenSample[];
+    }
   >();
 
-  const read = async (limits: ServerProviderUsageLimits): Promise<ServerProviderUsageLimits> => {
-    if (!limits.windows.some((window) => window.kind === "weekly")) return limits;
+  const rateCache = new Map<string, { reset: number; duration: number; rates: UsageRates }>();
+  const historyRates = (window: ServerProviderUsageLimits["windows"][number]) => {
+    const saved = rateCache.get(window.id);
+    return saved &&
+      saved.duration === window.windowDurationMins &&
+      Math.abs(saved.reset - Date.parse(window.resetsAt ?? "")) <= RESET_DRIFT_MS
+      ? saved.rates
+      : undefined;
+  };
+  const read = async (
+    limits: ServerProviderUsageLimits,
+    estimate: boolean,
+  ): Promise<ServerProviderUsageLimits> => {
+    rateCache.clear();
+    if (!limits.windows.some((window) => window.resetsAt && window.windowDurationMins)) {
+      return limits;
+    }
     const now = Date.parse(limits.checkedAt);
     const since = now - HISTORY_LOOKBACK_MS;
+    const estimateSince = estimate ? now - ESTIMATE_LOOKBACK_MS : since;
     const listed = await Promise.all(
       ["sessions", "archived_sessions"].map((directory) =>
-        listTranscriptFiles(NodePath.join(homePath, directory), since),
+        listTranscriptFiles(NodePath.join(homePath, directory), estimateSince),
       ),
     );
     const files = listed.flatMap((entry) => entry.files);
@@ -189,22 +271,38 @@ export function makeCodexUsageHistoryReader(homePath: string) {
         previous && file.size > previous.file.size ? previous.position : undefined,
       );
       if (!parsed) continue;
+      const earlier = parsed.resumed ? previous : undefined;
       cache.set(file.path, {
         file,
         position: parsed.position,
         samples: compactHistory(
-          [...(parsed.resumed ? (previous?.samples ?? []) : []), ...parsed.records],
-          since,
+          [
+            ...(earlier?.samples ?? []),
+            ...parsed.records.filter((row): row is NativeUsageSample => !isTokenSample(row)),
+          ],
+          estimateSince,
+        ),
+        usage: [...(earlier?.usage ?? []), ...parsed.records.filter(isTokenSample)].filter(
+          (sample) => sample.atMs >= estimateSince,
         ),
       });
     }
-    const samples = compactHistory(
-      [...cache.values()].flatMap((entry) => entry.samples),
-      since,
+    const entries = [...cache.values()];
+    const readings = compactHistory(
+      entries.flatMap((entry) => entry.samples),
+      estimateSince,
     );
+    const samples = compactHistory(readings, since);
+    const usage = entries
+      .flatMap((entry) => entry.usage)
+      .filter((sample) => sample.atMs >= estimateSince && sample.atMs <= now)
+      .toSorted((a, b) => a.atMs - b.atMs);
     return {
       ...limits,
-      windows: limits.windows.map((window) => {
+      windows: limits.windows.map((reported) => {
+        const window = estimate
+          ? withEstimate(reported, readings, usage, now, rateCache)
+          : reported;
         if (window.kind !== "weekly") return window;
         // Codex derives each response's reset time anew, so one window's reset drifts by seconds.
         const history = samples.filter(
@@ -232,7 +330,11 @@ export function makeCodexUsageHistoryReader(homePath: string) {
     };
   };
 
-  return Effect.fn("CodexUsageHistory.read")(function* (limits: ServerProviderUsageLimits) {
-    return yield* Effect.promise(() => read(limits).catch(() => limits));
+  const readHistory = Effect.fn("CodexUsageHistory.read")(function* (
+    limits: ServerProviderUsageLimits,
+    estimate = true,
+  ) {
+    return yield* Effect.promise(() => read(limits, estimate).catch(() => limits));
   });
+  return Object.assign(readHistory, { historyRates });
 }

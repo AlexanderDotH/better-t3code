@@ -86,7 +86,7 @@ export default mergeConfig(
     run: {
       tasks: {
         build: {
-          command: "node scripts/cli.ts build",
+          command: "node ../../scripts/build-preview-annotation.ts && node scripts/cli.ts build",
           dependsOn: ["@t3tools/web#build"],
           cache: false,
         },

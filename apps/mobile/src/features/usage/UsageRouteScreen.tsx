@@ -28,7 +28,7 @@ import {
   enumerateHourStarts,
   formatCount,
   formatPercent,
-  formatTokens,
+  formatMobileTokens,
   formatUsd,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
@@ -45,7 +45,9 @@ import {
   type Msg,
 } from "gt-react-native";
 import { use, useRef, useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
+import { mobileUsageColumns } from "@t3tools/shared/mobileUsage";
+import { useWorkspaceTabControls } from "../layout/workspace/WorkspaceTabsContext";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, { FadeIn, ReduceMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -110,7 +112,7 @@ const CHART_HEIGHT = 180;
 const WIDE_CHART_HEIGHT = 260;
 // Below this the page keeps the phone's single column.
 const WIDE_WIDTH = 600;
-const MAX_CONTENT_WIDTH = 1080;
+const MAX_CONTENT_WIDTH = 1440;
 const providerLabel = (provider: UsageProviderKind) => PROVIDER_LABEL[provider];
 
 export function UsageRouteScreen(props: {
@@ -158,7 +160,10 @@ function UsageScreen(props: {
   const [measuredWidth, setWidth] = useState(0);
   // A workspace pane knows its width in the render that resizes it; measuring lags a frame.
   const width = useWorkspaceSettledContentWidth() ?? measuredWidth;
-  const wide = width >= WIDE_WIDTH;
+  const { fontScale } = useWindowDimensions();
+  const contentWidth = Math.min(MAX_CONTENT_WIDTH, Math.max(0, width - 40));
+  const wide = contentWidth >= WIDE_WIDTH * Math.max(1, fontScale);
+  const workspace = useWorkspaceTabControls();
   const [windowSelection, setWindowSelection] = useState(() => ({
     days: 30,
     window: makeWindow(30),
@@ -304,11 +309,17 @@ function UsageScreen(props: {
       ) : null}
       {headerOnly ? null : (
         <ScrollView
+          androidMaxWidth={MAX_CONTENT_WIDTH + 40}
           contentInsetAdjustmentBehavior="automatic"
           showsVerticalScrollIndicator={false}
           className="flex-1"
           contentContainerClassName="px-5 pt-4"
-          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+          contentContainerStyle={{
+            paddingBottom: Math.max(
+              Math.max(insets.bottom, 18) + 18,
+              props.workspace ? (workspace?.bottomClearance ?? 0) : 0,
+            ),
+          }}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
           refreshControl={
             showingLimits || canReadDiagnostics ? (
@@ -410,7 +421,8 @@ function UsageScreen(props: {
                         ? gt`Connect an environment to see usage.`
                         : gt`Select an environment to see usage.`}
                     </Text>
-                  ) : !canReadDiagnostics ? (
+                  ) : !canReadDiagnostics ||
+                    !selectedEnvironments.some((environment) => environment.summary !== null) ? (
                     <View className="gap-2 py-16">
                       {selectedEnvironments.map((environment) => (
                         <Text
@@ -418,7 +430,7 @@ function UsageScreen(props: {
                           className="text-center text-base text-foreground-muted"
                         >
                           {selectedEnvironments.length > 1 ? `${environment.label}: ` : null}
-                          {environment.error}
+                          {environment.error ?? gt`This environment could not report usage.`}
                         </Text>
                       ))}
                     </View>
@@ -471,7 +483,7 @@ function UsageScreen(props: {
                         <TotalsSection
                           merged={merged}
                           isPast24Hours={isPast24Hours}
-                          columns={width >= 900 ? 6 : wide ? 3 : 2}
+                          columns={mobileUsageColumns(contentWidth, fontScale)}
                         />
                         <CostSection merged={merged} wide={wide} />
                         <SegmentedControl
@@ -661,10 +673,15 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
       <Text className="text-sm text-foreground-muted">
         {metric === "cost" ? gt`Raw token cost` : gt`Processed tokens`}
       </Text>
-      <Text className="text-4xl font-t3-bold tabular-nums text-foreground">
+      <Text
+        className="text-4xl font-t3-bold tabular-nums text-foreground"
+        adjustsFontSizeToFit
+        minimumFontScale={0.75}
+        numberOfLines={1}
+      >
         {metric === "cost"
           ? `${formatUsd(merged.costUsd, locale)}*`
-          : formatTokens(merged.totalTokens, locale)}
+          : formatMobileTokens(merged.totalTokens, locale)}
       </Text>
       <Text className="text-sm text-foreground-muted">
         {metric === "cost"
@@ -743,7 +760,7 @@ function ProviderSection(props: {
               index > 0 && "border-t border-border-subtle",
             )}
           >
-            <View className="flex-row items-baseline justify-between gap-3">
+            <View className="flex-row flex-wrap items-baseline justify-between gap-3">
               <View className="flex-row items-center gap-2">
                 <View
                   className="size-2.5 rounded-full"
@@ -766,7 +783,7 @@ function ProviderSection(props: {
               >
                 {metric === "cost"
                   ? formatUsd(provider.costUsd, locale)
-                  : formatTokens(provider.totalTokens, locale)}
+                  : formatMobileTokens(provider.totalTokens, locale)}
               </Text>
             </View>
             {props.compact ? null : (
@@ -780,7 +797,7 @@ function ProviderSection(props: {
             )}
             <Text className="text-sm text-foreground-muted">
               {metric === "cost"
-                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(provider.totalTokens, locale) }} ${plural(
+                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(provider.totalTokens, locale) }} ${plural(
                     { n: Math.round(provider.totalTokens) },
                     {
                       one: "token",
@@ -817,11 +834,11 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt`Processed tokens`}
-          value={formatTokens(merged.totalTokens, locale)}
+          value={formatMobileTokens(merged.totalTokens, locale)}
           detail={
             props.isPast24Hours
-              ? gt`${{ tokens: formatTokens(periodAverage, locale) }} per active hour`
-              : gt`${{ tokens: formatTokens(periodAverage, locale) }} per active day`
+              ? gt`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active hour`
+              : gt`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active day`
           }
         />
         <MetricCell
@@ -844,26 +861,26 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt`Cached input`}
-          value={formatTokens(merged.cachedInputTokens, locale)}
+          value={formatMobileTokens(merged.cachedInputTokens, locale)}
           detail={gt`${{ share: formatPercent(cachedShare, undefined, locale) }} of observed input`}
         />
         <MetricCell
           columns={props.columns}
           label={gt`Uncached input`}
-          value={formatTokens(merged.uncachedInputTokens, locale)}
+          value={formatMobileTokens(merged.uncachedInputTokens, locale)}
           detail={gt`${plural(
             { n: merged.cacheCreationTokens },
             {
-              one: part`${{ tokens: formatTokens(merged.cacheCreationTokens, locale) }} token written to cache`,
-              other: part`${{ tokens: formatTokens(merged.cacheCreationTokens, locale) }} tokens written to cache`,
+              one: part`${{ tokens: formatMobileTokens(merged.cacheCreationTokens, locale) }} token written to cache`,
+              other: part`${{ tokens: formatMobileTokens(merged.cacheCreationTokens, locale) }} tokens written to cache`,
             },
           )}`}
         />
         <MetricCell
           columns={props.columns}
           label={gt({ context: "output tokens" })`Output`}
-          value={formatTokens(merged.outputTokens, locale)}
-          detail={gt`incl. ${{ tokens: formatTokens(merged.reasoningTokens, locale) }} reasoning`}
+          value={formatMobileTokens(merged.outputTokens, locale)}
+          detail={gt`incl. ${{ tokens: formatMobileTokens(merged.reasoningTokens, locale) }} reasoning`}
         />
         <MetricCell
           columns={props.columns}
@@ -960,7 +977,7 @@ function ShareBar(props: {
 
   return (
     <View className="gap-3 p-4">
-      <View className="flex-row items-baseline justify-between gap-3">
+      <View className="flex-row flex-wrap items-baseline justify-between gap-3">
         <Text className="text-sm text-foreground-muted">{props.label}</Text>
         {props.aside ? (
           <Text className="text-sm tabular-nums text-foreground-muted">{props.aside}</Text>
@@ -999,7 +1016,14 @@ function MetricCell(props: {
   return (
     <View className="gap-0.5 p-4" style={{ width: `${100 / props.columns}%` }}>
       <Text className="text-sm text-foreground-muted">{props.label}</Text>
-      <Text className="text-xl font-t3-medium tabular-nums text-foreground">{props.value}</Text>
+      <Text
+        className="text-xl font-t3-medium tabular-nums text-foreground"
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        numberOfLines={1}
+      >
+        {props.value}
+      </Text>
       {props.detail ? (
         <Text className="text-xs text-foreground-tertiary">{props.detail}</Text>
       ) : null}
@@ -1052,14 +1076,14 @@ function ModelsSection(props: {
                     ? gt`${{ share: formatPercent(model.tokenShare, undefined, locale) }} of tokens · no known rates`
                     : gt`${{ share: formatPercent(model.tokenShare, undefined, locale) }} of tokens · ${{ cost: formatUsd(model.costUsd, locale) }}`
                   : isModelCostUnknown(model)
-                    ? gt`no known rates · ${{ tokens: formatTokens(model.totalTokens, locale) }} ${plural(
+                    ? gt`no known rates · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} ${plural(
                         { n: Math.round(model.totalTokens) },
                         {
                           one: "token",
                           other: "tokens",
                         },
                       )}`
-                    : gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatTokens(model.totalTokens, locale) }} ${plural(
+                    : gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} ${plural(
                         { n: Math.round(model.totalTokens) },
                         {
                           one: "token",
@@ -1070,7 +1094,7 @@ function ModelsSection(props: {
             </View>
             <Text className="text-base tabular-nums text-foreground">
               {metric === "tokens"
-                ? formatTokens(model.totalTokens, locale)
+                ? formatMobileTokens(model.totalTokens, locale)
                 : isModelCostUnknown(model)
                   ? gt({ context: "model with no known price" })`Unpriced`
                   : formatUsd(model.costUsd, locale)}

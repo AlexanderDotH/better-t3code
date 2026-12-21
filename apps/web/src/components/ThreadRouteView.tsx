@@ -9,11 +9,14 @@ import { T, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import ChatView from "./ChatView";
+import { SplitChatLayout } from "./chat/SplitChatLayout";
+import { SplitDropTargets } from "./chat/SplitDropTargets";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { useSplitChat } from "../splitChat";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import { useAnyEnvironmentHiding, useQuietThreadShell } from "../state/entities";
 import { environmentUnreachableAtom } from "../state/presentation";
@@ -81,6 +84,50 @@ export function ThreadRouteView({
 }: {
   target: ThreadRouteTarget;
   background?: boolean;
+}) {
+  const chat = useSplitChat();
+  const group = target.kind === "server" ? chat.group : null;
+  return (
+    <SidebarInset
+      className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
+      inert={background}
+    >
+      {group ? (
+        <SplitChatLayout
+          group={group}
+          chat={chat}
+          background={background}
+          renderThread={(threadRef, hidden) => (
+            <ThreadRouteContent
+              target={{ kind: "server", threadRef }}
+              background={background}
+              hidden={hidden}
+              onMissing={chat.missing}
+            />
+          )}
+        />
+      ) : (
+        <BackgroundThreadContext value={background}>
+          <HiddenThreadContext value={background}>
+            <ThreadRouteContent target={target} background={background} />
+          </HiddenThreadContext>
+        </BackgroundThreadContext>
+      )}
+      {!background && target.kind === "server" ? <SplitDropTargets /> : null}
+    </SidebarInset>
+  );
+}
+
+function ThreadRouteContent({
+  target,
+  background,
+  onMissing,
+  hidden = false,
+}: {
+  target: ThreadRouteTarget;
+  background: boolean;
+  onMissing?: (ref: ScopedThreadRef) => void;
+  hidden?: boolean;
 }) {
   const navigate = useNavigate();
   // Matches still name the thread being left while a navigation away from it loads.
@@ -159,7 +206,9 @@ export function ThreadRouteView({
   const renderState = resolveThreadRouteRenderState({
     bootstrapComplete,
     serverThreadExists: serverThreadShell !== null,
-    serverThreadDeleted: serverThreadShell?.deletedAt != null,
+    serverThreadDeleted:
+      serverThreadShell?.deletedAt != null ||
+      (onMissing !== undefined && serverThreadShell?.archivedAt != null),
     unlistedThreadDetail,
     draftThreadExists: draftThread !== null,
     environmentUnreachable,
@@ -180,10 +229,19 @@ export function ThreadRouteView({
       clearPendingFileDropsForThread(target.threadRef);
       // A navigation under way, such as archive opening the project's draft, is not replaced.
       if (!background && !navigating) {
-        void navigate({ to: "/", replace: true });
+        if (onMissing) onMissing(target.threadRef);
+        else void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, navigate, navigating, renderState, target]);
+  }, [background, bootstrapComplete, navigate, navigating, onMissing, renderState, target]);
+
+  if (hidden) {
+    return (
+      <div role="status" className="m-auto text-sm text-muted-foreground">
+        <T>Thread unavailable</T>
+      </div>
+    );
+  }
 
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
@@ -260,15 +318,10 @@ export function ThreadRouteView({
   }
 
   return (
-    <SidebarInset
-      className="h-svh min-h-0 overflow-hidden overscroll-y-none md:h-dvh"
-      inert={background}
-    >
-      <BackgroundThreadContext value={background}>
-        <HiddenThreadContext value={background}>{view}</HiddenThreadContext>
-      </BackgroundThreadContext>
-      {background ? null : redirect}
-    </SidebarInset>
+    <>
+      {view}
+      {background || onMissing ? null : redirect}
+    </>
   );
 }
 

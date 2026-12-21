@@ -4,11 +4,13 @@ import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hook
 import { Switch } from "../ui/switch";
 import { BetterT3SettingsSubgroup } from "./BetterT3SettingsSubgroup";
 import { SettingsRow, SettingsSearchTarget } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
 
 export function UsagePacingSettings({ environmentId }: { environmentId: EnvironmentId }) {
   const gt = useGT();
   const settings = useEnvironmentSettings(environmentId);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
+  const placementRow = useSearchableSetting()("usage-limits-placement");
   return (
     <SettingsSearchTarget id="usage-pacing" className="space-y-6">
       <BetterT3SettingsSubgroup groupId="usage-display" hideTitle>
@@ -20,6 +22,19 @@ export function UsagePacingSettings({ environmentId }: { environmentId: Environm
               aria-label={gt`Show usage pace`}
               checked={settings.usagePacingEnabled}
               onCheckedChange={(usagePacingEnabled) => updateSettings({ usagePacingEnabled })}
+            />
+          }
+        />
+        <SettingsRow
+          {...placementRow}
+          description={gt`Show the usage limits from /usage-limits in the thread details card instead of above the composer. They stay above the composer while the card is closed or does not fit beside the chat. Saved on this device.`}
+          control={
+            <Switch
+              aria-label={placementRow.title}
+              checked={settings.usageLimitsInThreadDetails}
+              onCheckedChange={(usageLimitsInThreadDetails) =>
+                updateSettings({ usageLimitsInThreadDetails })
+              }
             />
           }
         />

@@ -217,6 +217,8 @@ Some features are off at first. Open **Settings**, then **Better T3** to pick yo
 
 ## Build it
 
+Already using T3 Code? Keep your chats, projects and provider settings with the migration prompt in [English](./docs/user/switch-to-better-t3.md#prompt-to-copy) or [Deutsch](./docs/user/switch-to-better-t3.md#deutsch).
+
 There are no ready-made downloads yet, so you get to compile. First install [Vite+](https://viteplus.dev/guide/), which brings the right Node version:
 
 ```sh

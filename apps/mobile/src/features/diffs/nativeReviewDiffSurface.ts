@@ -144,6 +144,10 @@ export interface NativeReviewDiffViewProps extends ViewProps {
   readonly initialRowIndex?: number;
   readonly initialFileId?: string;
   readonly scrollEnabled?: boolean;
+  readonly fileNavigationEnabled?: boolean;
+  readonly onNavigateFile?: (
+    event: NativeSyntheticEvent<{ readonly fileId: string; readonly direction: -1 | 1 }>,
+  ) => void;
   readonly bounces?: boolean;
   readonly refreshing?: boolean;
   readonly nativeViewRef?: Ref<NativeReviewDiffViewHandle>;

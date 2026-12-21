@@ -13,7 +13,7 @@ import {
 import type { ComponentProps } from "react";
 import { BETTER_T3_CATEGORY_ICONS } from "./better-t3-category-icons";
 import type { SettingsRow } from "./components/SettingsRow";
-import { settingsIndexRowId } from "./components/settings-page-targets";
+import { mergedSettingsPage } from "./components/settings-page-targets";
 import type { SettingsSearchRow } from "./settings-search";
 import { msg } from "gt-react-native";
 
@@ -34,6 +34,9 @@ export function resolveAgentAwarenessPlatformPresentation(
 const SUPPLEMENTAL_BETTER_T3_SEARCH_MESSAGES: Partial<
   Record<BetterT3SettingsSubgroupId, readonly InterfaceMessageKey[]>
 > = {
+  "composer-input": ["mobile.settings.agents.improvePrompts"],
+  "plan-mode": ["mobile.settings.agents.parallelImplementation"],
+  fetch: ["mobile.settings.agents.fetchMode"],
   "context-display": ["settings.contextMeter.label", "settings.contextMeter.description"],
   "response-metrics": ["settings.responseMetrics.label", "settings.responseMetrics.description"],
   "sidebar-hidden": ["sidebar.project.hiddenList"],
@@ -67,21 +70,52 @@ function betterT3CategorySearchTerms(
   ]);
 }
 
+const categoryLabels: Partial<Record<BetterT3SettingsCategoryId, string>> = {
+  general: msg("Language & behavior"),
+  appearance: msg("Theme & text"),
+  chat: msg("Messages & feedback"),
+  agents: msg("Planning & models"),
+  usage: msg("Limits & budgets"),
+  system: msg("Resources"),
+};
+
+export function mobileCategoryLabel(
+  category: BetterT3SettingsCategoryId,
+  translate: InterfaceTranslator["message"],
+  resolve: MessageResolver,
+) {
+  const label = categoryLabels[category];
+  return label === undefined ? translate(`settings.betterT3.tab.${category}`) : resolve(label);
+}
+
+type SettingsListRow = ComponentProps<typeof SettingsRow> & SettingsSearchRow;
+
 export function buildBetterT3SettingsRows(input: {
   readonly translate: InterfaceTranslator["message"];
+  readonly resolve?: MessageResolver;
   readonly environmentId?: EnvironmentId;
-}): Array<ComponentProps<typeof SettingsRow> & SettingsSearchRow> {
-  const { translate, environmentId } = input;
-  return BETTER_T3_SETTINGS_CATEGORY_IDS.map((category) => {
-    const target = "SettingsBetterT3Category";
-    const params = { category, ...(environmentId !== undefined ? { environmentId } : {}) };
-    return {
-      id: settingsIndexRowId({ name: target, params })!,
-      target,
-      params,
+}) {
+  const { translate, environmentId, resolve = m } = input;
+  const rows: Partial<Record<BetterT3SettingsCategoryId, SettingsListRow>> = {};
+  for (const category of BETTER_T3_SETTINGS_CATEGORY_IDS) {
+    const target = mergedSettingsPage(category);
+    const previousLabel = translate(`settings.betterT3.tab.${category}`);
+    rows[category] = {
+      id: target ?? `SettingsBetterT3Category:${category}`,
+      ...(target
+        ? { target }
+        : {
+            target: "SettingsBetterT3Category",
+            params: { category, ...(environmentId !== undefined ? { environmentId } : {}) },
+          }),
       icon: BETTER_T3_CATEGORY_ICONS[category],
-      label: translate(`settings.betterT3.tab.${category}`),
-      searchTerms: betterT3CategorySearchTerms(category, translate),
+      label: mobileCategoryLabel(category, translate, resolve),
+      searchTerms: [
+        resolve(msg("Better T3")),
+        previousLabel,
+        ...betterT3CategorySearchTerms(category, translate),
+      ],
     };
-  });
+  }
+  return rows;
 }

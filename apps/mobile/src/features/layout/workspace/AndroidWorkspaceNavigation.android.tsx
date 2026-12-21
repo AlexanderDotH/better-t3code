@@ -70,6 +70,7 @@ interface NativeNavigationProps extends ViewProps {
 const TAB_TITLES = {
   ...NAVIGATION_TAB_LABELS,
   threads: msg({ context: "navigation tab, list of chat threads" })`Chats`,
+  pullRequests: msg({ context: "navigation tab, pull requests" })`PRs`,
   settings: msg("Settings"),
 };
 
@@ -117,8 +118,11 @@ export function AndroidWorkspaceNavigation(props: {
     hidden,
     rail ? 5 : 4,
   );
-  // FloatingWorkspaceTabs starts the bar at the left inset, so a cutout narrows the room.
-  const barWidth = floatingTabsBarWidth(props.paneWidth ?? window.width, insets.left);
+  const barWidth = floatingTabsBarWidth(
+    props.paneWidth ?? window.width,
+    insets.left,
+    props.paneWidth === undefined ? insets.right : 0,
+  );
   const metrics = floatingTabsMetrics(tabs.length, scale, fabSize, barWidth, props.fillWidth);
   if (!rail && keyboardVisible) return null;
 

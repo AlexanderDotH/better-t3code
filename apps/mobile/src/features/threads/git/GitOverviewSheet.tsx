@@ -65,6 +65,7 @@ type GitOverviewSheetProps = StaticScreenProps<
   } & GitRepositoryRouteParams
 > & {
   readonly presentation?: "sheet" | "inspector";
+  readonly onOpenReviewInspector?: () => void;
 };
 
 export function GitOverviewSheet(props: GitOverviewSheetProps) {
@@ -500,6 +501,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
                 }
                 disabled={busy || !(isRepo || trackedRepositoryCount > 0)}
                 onPress={() => {
+                  if (props.onOpenReviewInspector) return props.onOpenReviewInspector();
                   const params = { environmentId, threadId };
                   if (presentation === "sheet") {
                     navigation.dispatch(StackActions.replace("ThreadReview", params));

@@ -19,6 +19,11 @@ import {
   type WorkspaceTabsState,
 } from "./workspace-tabs-state";
 
+export const WorkspaceDockHeightContext = createContext<{
+  readonly height: number;
+  readonly report: (height: number) => void;
+} | null>(null);
+
 // The context carries no tab state, so its value survives tab switches. Every mounted tab reads it,
 // and a value that changed per switch re-rendered all of them, hidden ones included.
 export const WorkspaceTabsContext = createContext<{

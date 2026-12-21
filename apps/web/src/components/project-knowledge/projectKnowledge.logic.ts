@@ -98,6 +98,12 @@ export function projectKnowledgeErrorText(error: unknown, resolve: MessageResolv
       return resolve(msg("Notes cannot be changed on this environment."));
     case "search_failed":
       return resolve(msg("The search failed. Try again in a moment."));
+    case "workspace_too_broad":
+      return resolve(
+        msg(
+          "Project knowledge cannot search a home folder or the root of a drive. Add a project for a folder inside it.",
+        ),
+      );
     case null:
       return (
         (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??

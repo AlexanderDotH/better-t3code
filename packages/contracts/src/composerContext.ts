@@ -158,6 +158,17 @@ export const ElementContextRecord = Schema.Struct({
 });
 export type ElementContextRecord = typeof ElementContextRecord.Type;
 
+export const PreviewAnnotationDocumentSource = Schema.Union([
+  Schema.TaggedStruct("workspace-file", {
+    path: Schema.NonEmptyString.check(Schema.isMaxLength(COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS)),
+  }),
+  Schema.TaggedStruct("attachment", {
+    attachmentId: ContextAttachmentId,
+    fileName: attachmentBinding.name,
+  }),
+]);
+export type PreviewAnnotationDocumentSource = typeof PreviewAnnotationDocumentSource.Type;
+
 // `optionalKey` rejects explicit undefined within one record, so only that record is dropped.
 export const PreviewAnnotationContextRecord = Schema.Struct({
   ...recordBase,
@@ -165,6 +176,7 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
   annotationId: ShortString,
   pageUrl: PageUrl,
   pageTitle: PageTitle,
+  documentSource: Schema.optionalKey(PreviewAnnotationDocumentSource),
   comment: BoundedString(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS),
   targetSummary: ShortString,
   styleChanges: Schema.Array(ShortString).check(

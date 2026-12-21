@@ -1,3 +1,10 @@
+import { DEFAULT_CHAT_VISUAL_MODE } from "@t3tools/contracts";
+import { SyncedSettingReset } from "../../components/SyncedSettingReset";
+import { SettingReset } from "../../components/SettingReset";
+import {
+  DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+  resolveBetterT3FeatureFlag,
+} from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../../../../components/ui/AppText";
@@ -20,6 +27,10 @@ export function ChatVisualsAppearanceSection() {
     presentationAnimationSpeed,
     setPresentationMotion,
   } = useAppearancePreferences();
+  const defaultMotion = resolveBetterT3FeatureFlag(
+    DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+    "chat.presentationMotion",
+  );
   const messages = chatVisualModeSyncMessages(chatVisualModeSyncStatus, translator.message);
 
   return (
@@ -59,6 +70,15 @@ export function ChatVisualsAppearanceSection() {
         </Pressable>
       ))}
 
+      {chatVisualMode !== DEFAULT_CHAT_VISUAL_MODE ? (
+        <SyncedSettingReset
+          label={translator.message("mobile.appearance.chatVisuals")}
+          disabled={!isReady}
+          keys={["chatVisualModeSyncRecordV2", "chatVisualModeSyncRecord"]}
+          status={chatVisualModeSyncStatus}
+          onReset={() => setChatVisualMode(DEFAULT_CHAT_VISUAL_MODE)}
+        />
+      ) : null}
       <SettingsSwitchRow
         disabled={!isReady}
         icon="bubble.left.and.bubble.right"
@@ -67,6 +87,13 @@ export function ChatVisualsAppearanceSection() {
         onValueChange={setPresentationMotion}
         value={presentationMotion}
       />
+      {presentationMotion !== defaultMotion ? (
+        <SettingReset
+          label={translator.message("betterT3.chat.presentationMotion.label")}
+          disabled={!isReady}
+          onReset={() => setPresentationMotion(defaultMotion)}
+        />
+      ) : null}
       <ChatPresentationSettingsPreview
         mode={chatVisualMode}
         motion={presentationMotion}

@@ -98,6 +98,9 @@ existing notes but not add new ones.
   own files.
 - Files your repository ignores are left out. In very large checkouts, results can be incomplete;
   the answer says so.
+- A project whose folder is your home folder or the root of a drive cannot use project knowledge,
+  because searching it would read almost every file below it. Add a project for a folder inside it
+  instead.
 - The graph shows up to 12 files and 18 keywords at a time. Two nodes may connect outside the
   current selection. Try a narrower search or explore a file to see more.
 - File names, declarations, text matches and relative imports provide clues about how the code

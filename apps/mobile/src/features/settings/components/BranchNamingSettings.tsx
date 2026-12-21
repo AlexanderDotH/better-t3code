@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { BranchNamingMode, type ServerSettingsPatch } from "@t3tools/contracts";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -23,6 +24,10 @@ const MODES = {
 } satisfies Record<BranchNamingMode, { label: string; description: string | Msg }>;
 
 export function BranchNamingSettings(props: {
+  readonly reset: (
+    key: "branchNamingMode" | "branchNamePrefix" | "branchNameInstructions",
+    label: string,
+  ) => ReactNode;
   mode: BranchNamingMode | null;
   prefix: string | null;
   instructions: string | null;
@@ -81,6 +86,7 @@ export function BranchNamingSettings(props: {
           onPress={() => props.onChange({ branchNamingMode: mode })}
         />
       ))}
+      {props.reset("branchNamingMode", gt`Worktree branch naming`)}
       {props.mode === "static" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
@@ -100,6 +106,7 @@ export function BranchNamingSettings(props: {
           />
         </View>
       ) : null}
+      {props.reset("branchNamePrefix", gt`Branch prefix`)}
       {props.mode === "custom" ? (
         <View className="gap-2 px-4 py-3">
           <Text className="text-sm text-foreground-muted">
@@ -123,6 +130,7 @@ export function BranchNamingSettings(props: {
           />
         </View>
       ) : null}
+      {props.reset("branchNameInstructions", gt`Branch naming instructions`)}
     </SettingsSection>
   );
 }

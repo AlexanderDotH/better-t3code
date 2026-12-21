@@ -1,3 +1,5 @@
+import { BetterT3SettingsSections } from "./SettingsBetterT3RouteScreen";
+import { SettingReset } from "./components/SettingReset";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
@@ -69,6 +71,12 @@ export function SettingsFollowUpRouteScreen() {
               }}
             />
           ))}
+          {preferencesReady && selectedBehavior !== DEFAULT_FOLLOW_UP_BEHAVIOR ? (
+            <SettingReset
+              label={gt`While the agent is running`}
+              onReset={() => void savePreferences({ followUpBehavior: DEFAULT_FOLLOW_UP_BEHAVIOR })}
+            />
+          ) : null}
         </SettingsSection>
         <Text className="px-2 text-sm text-foreground-muted">
           <T>
@@ -89,9 +97,16 @@ export function SettingsFollowUpRouteScreen() {
           }}
         />
       </SettingsSection>
+      {preferencesReady && streamingHapticsEnabled ? (
+        <SettingReset
+          label={gt`Streaming haptics`}
+          onReset={() => void savePreferences({ streamingHapticsEnabled: false })}
+        />
+      ) : null}
       <MobileClientPreferenceRows group="chat" />
+      <BetterT3SettingsSections category="chat" />
     </ScrollView>
   );
 
-  return <SettingsScreen title={gt`Chat`}>{content}</SettingsScreen>;
+  return <SettingsScreen title={gt`Messages & feedback`}>{content}</SettingsScreen>;
 }

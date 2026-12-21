@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { MAX_APPEARANCE_CONTRAST, MIN_APPEARANCE_CONTRAST } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
@@ -32,6 +33,15 @@ export function InterfaceAppearanceSection() {
           minimumIcon="minus"
           maximumIcon="plus"
         />
+        {contrast !== MOBILE_CLIENT_PREFERENCE_DEFAULTS.appearanceContrast ? (
+          <SettingReset
+            label={translator.message("mobile.prefs.appearanceContrast")}
+            disabled={!AsyncResult.isSuccess(result) || result.waiting}
+            onReset={() =>
+              save({ appearanceContrast: MOBILE_CLIENT_PREFERENCE_DEFAULTS.appearanceContrast })
+            }
+          />
+        ) : null}
         <Text className="px-4 pb-4 text-sm text-foreground-muted">
           {translator.message("mobile.prefs.contrastDescription")}
         </Text>

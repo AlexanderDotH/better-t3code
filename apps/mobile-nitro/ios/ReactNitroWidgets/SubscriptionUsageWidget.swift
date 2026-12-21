@@ -343,7 +343,7 @@ private struct SubscriptionUsageWidgetView: View {
           Spacer(minLength: 2)
           Text(
             tightest != nil
-              ? percentLeftTemplate.replacingOccurrences(of: "{remaining}", with: "\(tightest!.remaining)")
+              ? percentLeftTemplate.replacingOccurrences(of: "{remaining}", with: tightest!.remainingLabel ?? "\(tightest!.remaining)")
               : (period != .auto && !stale && !provider.windows.isEmpty ? notApplicableText : openAppText)
           )
           .font(.caption.weight(.semibold))
@@ -382,7 +382,7 @@ private struct SubscriptionUsageWidgetView: View {
               Text(
                 percentLeftTemplate.replacingOccurrences(
                   of: "{remaining}",
-                  with: "\(window.remaining)"
+                  with: window.remainingLabel ?? "\(window.remaining)"
                 )
               )
               .font((compact || dense ? Font.caption2 : Font.caption).weight(.semibold))

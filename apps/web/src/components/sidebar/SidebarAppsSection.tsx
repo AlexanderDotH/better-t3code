@@ -77,7 +77,7 @@ export function SidebarAppsSection() {
   };
 
   return (
-    <SidebarGroup>
+    <SidebarGroup data-sidebar-apps>
       <CollapsibleSectionHeader
         expanded={expanded}
         onClick={() => setExpanded(!expanded)}

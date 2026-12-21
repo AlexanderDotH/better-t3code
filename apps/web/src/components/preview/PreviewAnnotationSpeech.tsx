@@ -1,7 +1,9 @@
+import { useSplitPane } from "../chat/splitPane";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type {
+  DesktopPreviewBridge,
   DesktopPreviewAnnotationVoiceConfig,
   DesktopPreviewAnnotationVoiceEvent,
   ScopedThreadRef,
@@ -28,13 +30,17 @@ export function PreviewAnnotationSpeech({
   threadRef,
   tabId,
   config,
+  annotationVoice: suppliedVoice,
   keybindings,
 }: {
   threadRef: ScopedThreadRef;
   tabId: string;
   config: DesktopPreviewAnnotationVoiceConfig;
+  annotationVoice?: DesktopPreviewBridge["annotationVoice"];
   keybindings: Parameters<typeof useDictationShortcut>[0]["keybindings"];
 }) {
+  const annotationVoice = suppliedVoice ?? previewBridge?.annotationVoice;
+  const pane = useSplitPane();
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
@@ -87,7 +93,7 @@ export function PreviewAnnotationSpeech({
     terminalOpen: false,
     modelPickerOpen: false,
     previewFocus: true,
-    ownsFocus: () => guestFocused.current,
+    ownsFocus: () => pane?.active !== false && guestFocused.current,
     subscribeKeys,
   });
   const { available, state, preview, freezesEditor, blocksSubmission, level } = speech;
@@ -112,7 +118,7 @@ export function PreviewAnnotationSpeech({
   const publish = useStableCallback(
     async (voice: typeof voiceState, nextDraft: { text: string; cursor: number } | null) => {
       try {
-        await previewBridge?.annotationVoice.update({ ...voice, draft: nextDraft });
+        await annotationVoice?.update({ ...voice, draft: nextDraft });
       } catch (error) {
         current.current.speech.cancel();
         toastManager.add({
@@ -130,53 +136,51 @@ export function PreviewAnnotationSpeech({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to gestures the preview guest relays for this session
   useEffect(
     () =>
-      previewBridge?.annotationVoice.onEvent(
-        (eventTabId, event: DesktopPreviewAnnotationVoiceEvent) => {
-          if (eventTabId !== tabId || event.sessionId !== config.sessionId) return;
-          draft.current = {
-            text: event.text,
-            cursor: Math.min(event.cursor, event.text.length),
-            selectionEnd: Math.min(event.selectionEnd ?? event.cursor, event.text.length),
-          };
-          if (event.action === "focus" || event.action === "key" || event.action === "start")
-            guestFocused.current = true;
-          if (event.action === "blur") guestFocused.current = false;
-          const value = current.current.speech;
-          switch (event.action) {
-            case "focus":
-            case "sync":
-              void publish(current.current.voiceState, null);
-              break;
-            case "start":
-              void value.start();
-              break;
-            case "stop":
-              void value.stop();
-              break;
-            case "cancel":
-              value.cancel();
-              break;
-            case "settings":
-              value.cancel();
-              void navigate({ to: "/settings/better-t3", search: { category: "voice" } });
-              break;
-            case "skip":
-              value.skipPostProcessing();
-              break;
-            case "blur":
-              keys.current?.blur();
-              break;
-            case "key": {
-              if (!event.keyboard) break;
-              keys.current?.[event.keyboard.type](
-                new KeyboardEvent(event.keyboard.type, event.keyboard),
-              );
-              break;
-            }
+      annotationVoice?.onEvent((eventTabId, event: DesktopPreviewAnnotationVoiceEvent) => {
+        if (eventTabId !== tabId || event.sessionId !== config.sessionId) return;
+        draft.current = {
+          text: event.text,
+          cursor: Math.min(event.cursor, event.text.length),
+          selectionEnd: Math.min(event.selectionEnd ?? event.cursor, event.text.length),
+        };
+        if (event.action === "focus" || event.action === "key" || event.action === "start")
+          guestFocused.current = true;
+        if (event.action === "blur") guestFocused.current = false;
+        const value = current.current.speech;
+        switch (event.action) {
+          case "focus":
+          case "sync":
+            void publish(current.current.voiceState, null);
+            break;
+          case "start":
+            void value.start();
+            break;
+          case "stop":
+            void value.stop();
+            break;
+          case "cancel":
+            value.cancel();
+            break;
+          case "settings":
+            value.cancel();
+            void navigate({ to: "/settings/better-t3", search: { category: "voice" } });
+            break;
+          case "skip":
+            value.skipPostProcessing();
+            break;
+          case "blur":
+            keys.current?.blur();
+            break;
+          case "key": {
+            if (!event.keyboard) break;
+            keys.current?.[event.keyboard.type](
+              new KeyboardEvent(event.keyboard.type, event.keyboard),
+            );
+            break;
           }
-        },
-      ),
-    [tabId, config.sessionId, publish, navigate],
+        }
+      }),
+    [tabId, config.sessionId, publish, navigate, annotationVoice],
   );
   return (
     <VoiceInputSetup

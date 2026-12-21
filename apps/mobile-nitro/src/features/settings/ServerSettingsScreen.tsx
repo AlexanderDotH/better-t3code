@@ -1,3 +1,8 @@
+import { SettingReset } from "./SettingReset.tsx";
+import {
+  mobileResetScope,
+  planMobileSettingReset,
+} from "@t3tools/client-runtime/mobile-setting-reset";
 import { supportsSharedSettingsSync } from "@t3tools/client-runtime/state/shared-settings";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -256,6 +261,10 @@ function AutoSettleDaysField(props: {
 }
 
 function BranchNamingSettings(props: {
+  readonly reset: (
+    key: "branchNamingMode" | "branchNamePrefix" | "branchNameInstructions",
+    label: string,
+  ) => ReactNode;
   readonly mode: BranchNamingMode | null;
   readonly prefix: string | null;
   readonly instructions: string | null;
@@ -349,6 +358,7 @@ function BranchNamingSettings(props: {
           onPress={() => props.onChange({ branchNamingMode: mode })}
         />
       ))}
+      {props.reset("branchNamingMode", m(msg("Worktree branch naming")))}
       {props.mode === "static" ? (
         <View
           key={`prefix:${props.prefix ?? "mixed"}`}
@@ -383,6 +393,7 @@ function BranchNamingSettings(props: {
           ) : null}
         </View>
       ) : null}
+      {props.reset("branchNamePrefix", m(msg("Branch prefix")))}
       {props.mode === "custom" ? (
         <View
           key={`instructions:${props.instructions ?? "mixed"}`}
@@ -422,6 +433,7 @@ function BranchNamingSettings(props: {
           ) : null}
         </View>
       ) : null}
+      {props.reset("branchNameInstructions", m(msg("Branch naming instructions")))}
     </GroupedSection>
   );
 }
@@ -524,9 +536,16 @@ export function ServerSettingsScreen() {
     });
   };
 
-  const clearProjectOverrides = () => {
-    if (writeInFlight.current || !canWrite) return;
-    const writes = planMobileScopedSettingsClear(targets, PAGE_PROJECT_KEYS[page]);
+  const clearProjectOverrides = (keys: readonly ProjectScopedServerSettingKey[]) => {
+    if (
+      writeInFlight.current ||
+      !canWrite ||
+      !targets.every(({ environment }) =>
+        readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope),
+      )
+    )
+      return;
+    const writes = planMobileScopedSettingsClear(targets, keys);
     executeWrites(writes, () => {
       queuedPatch.current = null;
     });
@@ -607,6 +626,28 @@ export function ServerSettingsScreen() {
           })),
         );
 
+  const reset = (key: keyof ServerSettings, label: string) => {
+    const plan = planMobileSettingReset(targets, key, !disabledFor(key));
+    if (!plan) return null;
+    return (
+      <SettingReset
+        label={label}
+        scope={plan.scope}
+        disabled={plan.disabled}
+        onReset={() => {
+          if (
+            writeInFlight.current ||
+            !targets.every(({ environment }) =>
+              readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope),
+            )
+          )
+            return;
+          if (plan.action.kind === "clear") clearProjectOverrides([plan.action.key]);
+          else write(plan.action.patch);
+        }}
+      />
+    );
+  };
   const choices = <K extends keyof ServerSettings>(
     key: K,
     title: string,
@@ -631,6 +672,7 @@ export function ServerSettingsScreen() {
             onPress={() => write({ [key]: option.value } as ServerSettingsPatch)}
           />
         ))}
+        {reset(key, title)}
       </GroupedSection>
     );
   };
@@ -643,13 +685,16 @@ export function ServerSettingsScreen() {
         ? m(msg("Environment-wide setting. Select All projects to change it."))
         : description;
     return (
-      <ToggleRow
-        title={title}
-        description={lockedReason ?? envOnlyNote}
-        value={uniform(key)}
-        disabled={disabledFor(key)}
-        onChange={(value) => write({ [key]: value } as ServerSettingsPatch)}
-      />
+      <>
+        <ToggleRow
+          title={title}
+          description={lockedReason ?? envOnlyNote}
+          value={uniform(key)}
+          disabled={disabledFor(key)}
+          onChange={(value) => write({ [key]: value } as ServerSettingsPatch)}
+        />
+        {reset(key, title)}
+      </>
     );
   };
 
@@ -692,11 +737,16 @@ export function ServerSettingsScreen() {
                 {selectedProject?.label ?? m(msg("Unavailable project"))}
               </Text>
               {!pending && hasProjectOverrides ? (
-                <Button
-                  label={m(msg("Use defaults"))}
-                  tone="text"
-                  disabled={!canWrite}
-                  onPress={clearProjectOverrides}
+                <SettingReset
+                  label={`${m(SERVER_SETTINGS_TITLES[page])} · ${selectedProject?.label ?? m(msg("Unavailable project"))}`}
+                  scope={mobileResetScope(targets)}
+                  disabled={
+                    !canWrite ||
+                    PAGE_PROJECT_KEYS[page].some(
+                      (key) => planMobileSettingReset(targets, key, canWrite)?.disabled,
+                    )
+                  }
+                  onReset={() => clearProjectOverrides(PAGE_PROJECT_KEYS[page])}
                 />
               ) : null}
             </View>
@@ -745,6 +795,8 @@ export function ServerSettingsScreen() {
                   disabled={disabledFor("sidebarAutoSettleOnMerge")}
                   onChange={(value) => write({ sidebarAutoSettleOnMerge: value })}
                 />
+                {reset("sidebarAutoSettleOnMerge", m(msg("Auto-settle merged threads")))}
+
                 <ToggleRow
                   title={m(msg("Auto-settle inactive threads"))}
                   value={afterDays !== null}
@@ -753,6 +805,8 @@ export function ServerSettingsScreen() {
                     write({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
                   }
                 />
+                {reset("sidebarAutoSettleAfterDays", m(msg("Auto-settle inactive threads")))}
+
                 {afterDays !== null ? (
                   <View
                     layout={{
@@ -852,6 +906,7 @@ export function ServerSettingsScreen() {
             </GroupedSection>
             {choices("worktreeSubmodules", m(msg("Worktree submodules")), SUBMODULE_CHOICES, true)}
             <BranchNamingSettings
+              reset={reset}
               key={targetsKey}
               mode={uniform("branchNamingMode")}
               prefix={uniform("branchNamePrefix")}

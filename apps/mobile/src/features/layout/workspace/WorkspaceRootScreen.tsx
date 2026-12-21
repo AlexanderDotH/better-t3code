@@ -33,6 +33,7 @@ import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { PullRequestsScreen } from "../../pull-requests/PullRequestsScreen";
 import { IssuesScreen } from "../../issues/IssuesScreen";
 import {
+  WorkspaceDockHeightContext,
   WorkspaceTabsContext,
   WorkspaceTabsProvider,
   useWorkspaceTabControls,
@@ -124,14 +125,20 @@ function WorkspaceRootContent() {
     />
   );
   const tab = state.tabs[settingsOpen ? "settings" : state.selectedTab];
+  const dockHeight = use(WorkspaceDockHeightContext)?.height ?? 64;
+  const dockClearance = workspaceDockBottomClearance({
+    bottomInset: insets.bottom,
+    keyboardHeight,
+    dockHeight,
+  });
   const bottomClearance =
     layout.variant === "medium" && !workspaceUsesColumns(state.selectedTab)
-      ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
+      ? dockClearance
       : isDuoDevice(deviceType)
         ? // The column's safe area holds the Duo's search toolbar, but not the sidebar's own tab bar.
-          Math.max(insets.bottom + (sidebarPicker ? 64 : 0), keyboardHeight) + 16
+          Math.max(insets.bottom + (sidebarPicker ? dockHeight : 0), keyboardHeight) + 16
         : compactTabs || deviceType === "pad"
-          ? workspaceDockBottomClearance({ bottomInset: insets.bottom, keyboardHeight })
+          ? dockClearance
           : Math.max(insets.bottom, keyboardHeight) +
             (systemTabBar || sidebarTabs || tab.searchMode !== "resting"
               ? sidebarPicker

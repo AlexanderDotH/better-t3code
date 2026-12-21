@@ -64,6 +64,12 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       : null,
     m,
   );
+  const icons = useEnvironmentQuery(
+    tab === "mcp" && settings?.mcpGatewayEnabled
+      ? serverEnvironment.mcpServerIcons({ environmentId, input: {} })
+      : null,
+    m,
+  );
   const skills = useEnvironmentQuery(
     tab === "skills"
       ? agentSettingsEnvironment.skills.listQuery({
@@ -106,6 +112,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
     tab,
     settings,
     providers,
+    version: config?.environment.capabilities.toolsBoardVersion ?? 1,
     agentServers: agents.data?.servers ?? [],
     skills: skills.data?.skills ?? [],
   }).map((lane) => {
@@ -120,9 +127,28 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       ...lane,
       label:
         (duplicate ? `${name} · ${lane.provider?.instanceId}` : name) ??
-        (lane.id === "all" ? gt`All providers` : gt`Only in T3`),
+        (lane.id === "all"
+          ? gt`All providers`
+          : lane.id === "disabled"
+            ? gt`Disabled`
+            : gt`Only in T3`),
     };
   });
+  const logos = new Map(
+    (agents.data?.servers ?? []).flatMap((server) =>
+      server.icon && server.transport?.type === "http"
+        ? [[server.transport.url, server.icon] as const]
+        : [],
+    ),
+  );
+  const serverIcons = Object.fromEntries(
+    Object.entries(settings.mcpServers).flatMap(([name, server]) => {
+      const icon =
+        icons.data?.icons[name] ??
+        (server.transport.type === "http" ? logos.get(server.transport.url) : undefined);
+      return icon ? [[name, icon]] : [];
+    }),
+  );
   const selected = lanes.flatMap((l) => l.cards).find((c) => c.id === selection);
   const canAdd =
     tab === "skills"
@@ -235,9 +261,15 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        {tab === "mcp"
-          ? gt`Drag a server to choose where T3 uses it in new sessions. Provider files stay unchanged.`
-          : gt`Drag a skill to share its folder. Open a card to choose several providers.`}
+        {(config?.environment.capabilities.toolsBoardVersion ?? 0) < 2
+          ? gt`Update this environment to copy servers and skills.`
+          : gt`Drag from All providers to create a copy. Drag between accounts to move a card.`}
+        {tab === "mcp" ? (
+          <>
+            {" "}
+            <T>Provider files stay unchanged.</T>
+          </>
+        ) : null}
       </p>
       {query.error ? (
         <p role="alert" className="text-sm text-destructive">
@@ -250,6 +282,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       ) : null}
       <BoardLanes
         lanes={lanes}
+        icons={serverIcons}
         environmentId={environmentId}
         runtime={tab === "mcp" && (config?.environment.capabilities.mcpWorkspaceVersion ?? 0) >= 1}
         canChange={canChange}

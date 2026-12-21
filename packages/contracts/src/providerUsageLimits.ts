@@ -20,6 +20,13 @@ export const ServerProviderUsageWindow = Schema.Struct({
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  /**
+   * `usedPercent` plus the part a provider's whole number leaves out, estimated from the tokens
+   * used since that number last changed. Display only: limits and budgets act on `usedPercent`.
+   */
+  estimatedUsedPercent: Schema.optional(
+    Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
+  ),
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
   usageHistorySource: Schema.optional(Schema.Literals(["codex", "observed"])),

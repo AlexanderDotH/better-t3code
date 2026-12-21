@@ -142,8 +142,9 @@ export const WORKSPACE_DOCK = { height: 48, tabsWidth: 176, gap: 12, bottomGap: 
 export function workspaceDockBottomClearance(input: {
   readonly bottomInset: number;
   readonly keyboardHeight: number;
+  readonly dockHeight?: number;
 }) {
-  return 64 + Math.max(input.bottomInset, input.keyboardHeight) + 16;
+  return Math.max(input.bottomInset + (input.dockHeight ?? 64), input.keyboardHeight) + 16;
 }
 
 export function workspaceSearchBottomClearance(input: {

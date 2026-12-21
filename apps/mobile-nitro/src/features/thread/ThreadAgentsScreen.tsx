@@ -32,6 +32,7 @@ import * as DateTime from "effect/DateTime";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import { useEffect, useMemo, useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -55,6 +56,8 @@ import { useThreadInspectorPreviewOpener } from "./threadInspectorContext.ts";
 import { ThreadWorkflowGroup } from "./ThreadWorkflowGroup.tsx";
 
 type Subagent = OrchestrationV2Subagent;
+
+const CONTROL_HEIGHT = Platform.OS === "android" ? 48 : 44;
 
 const NO_LINK_NAMES = Atom.make(AsyncResult.initial<{ readonly links: [] }>());
 
@@ -157,7 +160,12 @@ function StopButton(props: { readonly environmentId: EnvironmentId; readonly sub
       onPress={() => {
         if (!stopping) void stop();
       }}
-      layout={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+      layout={{
+        width: CONTROL_HEIGHT,
+        height: CONTROL_HEIGHT,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
       <View
         layout={{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }}
@@ -373,7 +381,7 @@ export function ThreadAgentsScreen(props?: { readonly inspector?: ThreadAgentsIn
               />
             ) : (
               <ThreadWorkflowGroup
-                key={subagent.id}
+                key={`${subagent.id}:${subagent.status === "completed"}`}
                 environmentId={threadRef.environmentId}
                 subagent={subagent}
                 group={group}
@@ -417,7 +425,7 @@ export function ThreadInlineWorkflowCards(props: { readonly threadRef: ScopedThr
     <View layout={{ paddingLeft: 12, paddingRight: 12 }}>
       {workflowEntries.map(({ subagent, group }) => (
         <ThreadWorkflowGroup
-          key={subagent.id}
+          key={`${subagent.id}:${subagent.status === "completed"}`}
           environmentId={props.threadRef.environmentId}
           subagent={subagent}
           group={group}
@@ -471,7 +479,7 @@ export function ThreadStatusPills(props: {
             : navigation.push("ThreadAgents", props.threadRef)
         }
         layout={{
-          height: 44,
+          minHeight: CONTROL_HEIGHT,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,

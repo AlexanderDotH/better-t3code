@@ -15,6 +15,7 @@ import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg } from "gt-i18n";
 import { useState, type ReactNode } from "react";
+import { Platform } from "nitro-ui-core";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 
 import { useMessages } from "../../i18n/messages.ts";
@@ -33,6 +34,8 @@ import {
   type SubagentRowTone,
   type WorkflowRailTone,
 } from "./threadAgentsPresentation.ts";
+
+const CONTROL_HEIGHT = Platform.OS === "android" ? 48 : 44;
 
 const RAIL_ICON: Record<WorkflowRailTone, string> = {
   working: "circle.inset.filled",
@@ -136,8 +139,8 @@ export function ThreadWorkflowGroup(props: {
         {props.stopButton ?? null}
       </View>
 
-      {rail.length > 0 ? (
-        <ScrollView layout={{ flex: undefined, flexDirection: "row", height: 42 }}>
+      {rail.length > 0 && (presentation.tone !== "completed" || open !== undefined) ? (
+        <ScrollView layout={{ flex: undefined, flexDirection: "row", height: CONTROL_HEIGHT + 12 }}>
           <ScrollViewContent
             layout={{
               flexDirection: "row",
@@ -158,7 +161,7 @@ export function ThreadWorkflowGroup(props: {
                   key={item.key}
                   onPress={() => setSelected(nextWorkflowSelection(rail, selected, item.key))}
                   layout={{
-                    height: 30,
+                    height: CONTROL_HEIGHT,
                     flexDirection: "row",
                     alignItems: "center",
                     gap: 5,
@@ -265,6 +268,7 @@ function WorkflowMemberRow(props: {
     <View
       layout={{
         flexDirection: "row",
+        minHeight: CONTROL_HEIGHT,
         gap: 10,
         paddingLeft: 14,
         paddingRight: 14,

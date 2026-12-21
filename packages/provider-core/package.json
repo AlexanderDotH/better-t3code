@@ -187,6 +187,10 @@
       "types": "./src/server/usage.ts",
       "import": "./src/server/usage.ts"
     },
+    "./server/usageEstimate": {
+      "types": "./src/server/usageEstimate.ts",
+      "import": "./src/server/usageEstimate.ts"
+    },
     "./server/usageLimits": {
       "types": "./src/server/usageLimits.ts",
       "import": "./src/server/usageLimits.ts"

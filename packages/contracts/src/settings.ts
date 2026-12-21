@@ -629,6 +629,10 @@ export const ClientSettingsSchema = Schema.Struct({
   composerUsageLimitsVisible: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
+  /** The usage limits sit in the docked thread details card instead of above the composer. */
+  usageLimitsInThreadDetails: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   /** The branch picker moves only the chat, into a worktree, instead of its shared checkout. */
   branchPicksOnlyThisChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   usagePacingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
@@ -3461,6 +3465,7 @@ export function requiredScopesForProjectMutation(
 
 export const ClientSettingsPatch = Schema.Struct({
   composerUsageLimitsVisible: Schema.optionalKey(Schema.Boolean),
+  usageLimitsInThreadDetails: Schema.optionalKey(Schema.Boolean),
   branchPicksOnlyThisChat: Schema.optionalKey(Schema.Boolean),
   usagePacingEnabled: Schema.optionalKey(Schema.Boolean),
   usagePacingWorkdayHours: Schema.optionalKey(UsagePacingWorkdayHours),

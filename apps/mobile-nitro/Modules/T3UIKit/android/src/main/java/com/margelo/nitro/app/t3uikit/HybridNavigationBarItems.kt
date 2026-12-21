@@ -14,6 +14,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.widget.ActionMenuView
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.BaseAdapter
@@ -636,6 +637,7 @@ private constructor(
     val signature = buildString {
       append(iconTint).append('|').append(palette.headerBg).append('|')
       append(searchPlaceholder ?: "").append('|')
+      append(menuTitle ?: "").append('|')
       append(filterCustomized).append('|')
       filters.forEach { append(it.id).append(':').append(it.on).append(',') }
       append('|')
@@ -735,6 +737,24 @@ private constructor(
         item.isChecked = true
       }
       item.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)
+    }
+
+    // Toolbar creates the overflow button while laying out the action menu, after menu.add().
+    toolbar.post {
+      if (activeOwnerByToolbar[toolbar] !== this) return@post
+      val target = dp(toolbar.context, 48f)
+      for (i in 0 until toolbar.childCount) {
+        val buttons = toolbar.getChildAt(i) as? ActionMenuView ?: continue
+        for (j in 0 until buttons.childCount) {
+          val button = buttons.getChildAt(j)
+          if (button !is ImageView && button !is TextView) continue
+          if (button.minimumWidth < target) button.minimumWidth = target
+          if (button.minimumHeight < target) button.minimumHeight = target
+          if (button is ImageView && button.id == View.NO_ID) {
+            menuTitle?.let { button.contentDescription = it }
+          }
+        }
+      }
     }
 
     toolbar.setOnMenuItemClickListener { item ->

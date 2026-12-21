@@ -85,7 +85,12 @@ export const makeUsagePaceHistory = Effect.fn("UsagePaceHistory.make")(function*
     const previous = cache.get(input.key);
     const next =
       resolveUsageLimitsAfterProbe({ published: previous, probed: input.limits }) ?? input.limits;
-    const saved = { checkedAt: next.checkedAt, windows: next.windows.filter(isObservedWindow) };
+    const saved = {
+      checkedAt: next.checkedAt,
+      windows: next.windows
+        .filter(isObservedWindow)
+        .map(({ estimatedUsedPercent: _estimate, ...window }) => window),
+    };
     if (!Equal.equals(previous?.windows, saved.windows)) {
       yield* writeFileStringAtomically({ filePath, contents: encodeHistory(saved) }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),

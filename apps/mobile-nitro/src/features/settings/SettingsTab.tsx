@@ -127,7 +127,7 @@ export function SettingsTab() {
         name="General"
         component={StandardGeneralScreen}
         getId={() => "General"}
-        options={{ title: m(msg("General")) }}
+        options={{ title: m(msg("Language & behavior")) }}
       />
       <SettingsStack.Screen
         name="Language"
@@ -138,7 +138,7 @@ export function SettingsTab() {
         name="Appearance"
         component={StandardAppearanceScreen}
         getId={() => "Appearance"}
-        options={{ title: m(msg("Appearance")) }}
+        options={{ title: m(msg("Theme & text")) }}
       />
       <SettingsStack.Screen
         name="ThreadRows"
@@ -156,7 +156,7 @@ export function SettingsTab() {
         name="Chat"
         component={StandardChatScreen}
         getId={() => "Chat"}
-        options={{ title: m(msg("Chat")) }}
+        options={{ title: m(msg("Messages & feedback")) }}
       />
       <SettingsStack.Screen
         name="Keyboard"
@@ -234,7 +234,7 @@ export function SettingsTab() {
         name="Projects"
         component={StandardProjectsScreen}
         getId={() => "Projects"}
-        options={{ title: m(msg("Projects")) }}
+        options={{ title: m(msg("Project overview")) }}
       />
       <SettingsStack.Screen
         name="Project"
@@ -311,13 +311,13 @@ export function SettingsTab() {
         name="OverflowExtensions"
         component={ExtensionsScreen}
         getId={() => "OverflowExtensions"}
-        options={{ title: m(msg("Extensions")) }}
+        options={{ title: m(msg("Manage extensions")) }}
       />
       <SettingsStack.Screen
         name="OverflowUsage"
         component={UsageScreen}
         getId={() => "OverflowUsage"}
-        options={{ title: m(msg({ context: "navigation tab, provider usage limits" })`Usage`) }}
+        options={{ title: m(msg("Costs, tokens & limits")) }}
       />
       <SettingsStack.Screen
         name="UsageAccount"

@@ -164,6 +164,7 @@ it.effect.each([
       {
         threadId: "thread",
         tabId: "tab",
+        documentOwner: "stream-test",
         maxWidth: 1280,
         maxHeight: 800,
         quality: 70,
@@ -634,6 +635,7 @@ it.effect("pauses and resumes frame streaming over the wire for read-only viewer
       {
         threadId: "thread",
         tabId: "tab",
+        documentOwner: "stream-test",
         maxWidth: 1280,
         maxHeight: 800,
         quality: 70,

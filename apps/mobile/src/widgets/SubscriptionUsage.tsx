@@ -135,7 +135,7 @@ function SubscriptionUsage(
                 ? text.windowAccessibility
                     .replace("{provider}", provider.name)
                     .replace("{window}", tightest.label)
-                    .replace("{remaining}", String(tightest.remaining))
+                    .replace("{remaining}", tightest.remainingLabel ?? String(tightest.remaining))
                     .replace("{reset}", tightest.reset)
                     .replace("{detail}", provider.detail)
                 : text.providerAccessibility
@@ -165,7 +165,10 @@ function SubscriptionUsage(
               ]}
             >
               {tightest
-                ? text.percentLeft.replace("{remaining}", String(tightest.remaining))
+                ? text.percentLeft.replace(
+                    "{remaining}",
+                    tightest.remainingLabel ?? String(tightest.remaining),
+                  )
                 : period !== "auto" && !stale && provider.windows.length > 0
                   ? text.notApplicable
                   : text.openApp}
@@ -214,7 +217,7 @@ function SubscriptionUsage(
                 text.windowAccessibility
                   .replace("{provider}", provider.name)
                   .replace("{window}", window.label)
-                  .replace("{remaining}", String(window.remaining))
+                  .replace("{remaining}", window.remainingLabel ?? String(window.remaining))
                   .replace("{reset}", window.reset)
                   .replace("{detail}", provider.detail),
               ),
@@ -247,7 +250,10 @@ function SubscriptionUsage(
                   ),
                 ]}
               >
-                {text.percentLeft.replace("{remaining}", String(window.remaining))}
+                {text.percentLeft.replace(
+                  "{remaining}",
+                  window.remainingLabel ?? String(window.remaining),
+                )}
               </Text>
             </HStack>
             <ProgressView value={window.remaining / 100} modifiers={barModifiers} />

@@ -1,3 +1,4 @@
+import { SettingReset } from "./components/SettingReset";
 import { msg, T, useGT, useMessages, type Msg } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
@@ -69,6 +70,14 @@ export function SettingsKeyboardRouteScreen() {
               }}
             />
           ))}
+          {preferencesReady && selectedBehavior !== DEFAULT_COMPOSER_ENTER_BEHAVIOR ? (
+            <SettingReset
+              label={gt`Return key`}
+              onReset={() =>
+                void savePreferences({ composerEnterBehavior: DEFAULT_COMPOSER_ENTER_BEHAVIOR })
+              }
+            />
+          ) : null}
         </SettingsSection>
         <Text className="px-2 text-sm text-foreground-muted">
           <T>Applies to the composer when a hardware keyboard is connected.</T>

@@ -1,4 +1,9 @@
-import { flattenThemeColor, themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
+import {
+  flattenThemeColor,
+  themeColorWithAlpha,
+  themeColorWithContrast,
+} from "@t3tools/shared/mobileTheme";
+import { Platform } from "nitro-ui-core";
 import { SegmentedControlView } from "app-t3uikit";
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { registerView, type SharedViewProps, viewPropsSetters } from "nitro-ui-renderer";
@@ -69,7 +74,13 @@ function segmentedColors(theme: Theme) {
       ? flattenThemeColor(themeColorWithAlpha(theme.foreground, 0.12), theme.groupedCard)
       : "",
     textColor: theme.foreground,
-    mutedColor: themeColorWithAlpha(theme.foreground, dark ? 0.68 : 0.62),
+    mutedColor: themeColorWithContrast(
+      flattenThemeColor(
+        themeColorWithAlpha(theme.foreground, dark ? 0.68 : 0.62),
+        theme.groupedCard,
+      ),
+      [theme.groupedCard, theme.screen],
+    ),
   };
 }
 
@@ -88,7 +99,7 @@ export function SegmentedControl<Value extends string | number>(props: {
 }) {
   const theme = useTheme();
   const colors = segmentedColors(theme);
-  const height = props.compact === true ? 34 : 38;
+  const height = Platform.OS === "android" ? 48 : 44;
   const fontSize =
     props.fontSize ?? (props.compact === true ? 13 : props.options.length >= 5 ? 13 : 14);
   const apportionsByContent = props.apportionsSegmentWidthsByContent ?? props.options.length >= 4;

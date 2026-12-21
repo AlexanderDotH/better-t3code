@@ -138,7 +138,7 @@ const rememberSnapshotUrl = (
   recentlySeenUrls: string[],
   snapshot: PreviewSessionSnapshot,
 ): string[] =>
-  snapshot.navStatus._tag === "Idle"
+  snapshot.document === true || snapshot.navStatus._tag === "Idle"
     ? recentlySeenUrls
     : dedupeRecentUrls(recentlySeenUrls, snapshot.navStatus.url);
 
@@ -146,6 +146,7 @@ const latestSnapshot = (
   sessions: Record<string, PreviewSessionSnapshot>,
 ): PreviewSessionSnapshot | null =>
   Object.values(sessions)
+    .filter((snapshot) => snapshot.document !== true)
     .toSorted((a, b) => a.updatedAt.localeCompare(b.updatedAt))
     .at(-1) ?? null;
 
@@ -196,11 +197,9 @@ export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEven
         case "resized": {
           const snapshot = event.snapshot;
           if (current.suppressedTabIds.has(snapshot.tabId)) return current;
-          const recentlySeenUrls =
-            snapshot.navStatus._tag === "Idle"
-              ? current.recentlySeenUrls
-              : dedupeRecentUrls(current.recentlySeenUrls, snapshot.navStatus.url);
           const sessions = { ...current.sessions, [snapshot.tabId]: snapshot };
+          if (snapshot.document === true) return { ...current, sessions };
+          const recentlySeenUrls = rememberSnapshotUrl(current.recentlySeenUrls, snapshot);
           const activeTabId = event.type === "opened" ? snapshot.tabId : current.activeTabId;
           const activeSnapshot = sessions[activeTabId ?? snapshot.tabId] ?? snapshot;
           return {
@@ -231,6 +230,7 @@ export function applyPreviewServerEvent(ref: ScopedThreadRef, event: PreviewEven
             updatedAt: event.createdAt,
           };
           const sessions = { ...current.sessions, [event.tabId]: failedSnapshot };
+          if (existing.document === true) return { ...current, sessions };
           const activeTabId = current.activeTabId ?? event.tabId;
           const activeSnapshot = sessions[activeTabId] ?? failedSnapshot;
           return {
@@ -266,25 +266,32 @@ export function applyPreviewServerSnapshot(
   snapshot: PreviewSessionSnapshot | null,
 ): void {
   updateThreadPreviewState(ref, (current) => {
-    if (!snapshot && current.snapshot === null) return current;
     if (!snapshot) {
+      if (current.snapshot === null) return current;
+      const sessions = Object.fromEntries(
+        Object.entries(current.sessions).filter(([, entry]) => entry.document === true),
+      );
       return {
         ...current,
         snapshot: null,
-        sessions: {},
+        sessions,
         activeTabId: null,
         desktopOverlay: null,
-        desktopByTabId: {},
+        desktopByTabId: Object.fromEntries(
+          Object.entries(current.desktopByTabId).filter(([tabId]) => sessions[tabId] !== undefined),
+        ),
       };
     }
     if (current.suppressedTabIds.has(snapshot.tabId)) return current;
     const existing = current.sessions[snapshot.tabId];
     if (existing && existing.updatedAt > snapshot.updatedAt) return current;
+    const sessions = { ...current.sessions, [snapshot.tabId]: snapshot };
+    if (snapshot.document === true) return { ...current, sessions };
     const recentlySeenUrls = rememberSnapshotUrl(current.recentlySeenUrls, snapshot);
     return {
       ...current,
       snapshot,
-      sessions: { ...current.sessions, [snapshot.tabId]: snapshot },
+      sessions,
       activeTabId: snapshot.tabId,
       desktopOverlay: current.desktopByTabId[snapshot.tabId] ?? null,
       recentlySeenUrls,
@@ -302,6 +309,7 @@ export function updatePreviewServerSnapshot(
     const existing = current.sessions[snapshot.tabId];
     if (existing && existing.updatedAt > snapshot.updatedAt) return current;
     const sessions = { ...current.sessions, [snapshot.tabId]: snapshot };
+    if (snapshot.document === true) return { ...current, sessions };
     const activeTabId =
       current.activeTabId && sessions[current.activeTabId] ? current.activeTabId : snapshot.tabId;
     const activeSnapshot = sessions[activeTabId] ?? snapshot;
@@ -504,14 +512,13 @@ export function cancelPreviewSessionClose(
     if (!snapshot) {
       return { ...current, suppressedTabIds };
     }
-    const recentlySeenUrls =
-      snapshot.navStatus._tag !== "Idle"
-        ? dedupeRecentUrls(current.recentlySeenUrls, snapshot.navStatus.url)
-        : current.recentlySeenUrls;
+    const sessions = { ...current.sessions, [snapshot.tabId]: snapshot };
+    if (snapshot.document === true) return { ...current, sessions, suppressedTabIds };
+    const recentlySeenUrls = rememberSnapshotUrl(current.recentlySeenUrls, snapshot);
     return {
       ...current,
       snapshot,
-      sessions: { ...current.sessions, [snapshot.tabId]: snapshot },
+      sessions,
       suppressedTabIds,
       activeTabId: snapshot.tabId,
       desktopOverlay: current.desktopByTabId[snapshot.tabId] ?? null,
@@ -523,7 +530,7 @@ export function cancelPreviewSessionClose(
 export function setActivePreviewTab(ref: ScopedThreadRef, tabId: string): void {
   updateThreadPreviewState(ref, (current) => {
     const snapshot = current.sessions[tabId];
-    if (!snapshot || current.activeTabId === tabId) return current;
+    if (!snapshot || snapshot.document === true || current.activeTabId === tabId) return current;
     return {
       ...current,
       activeTabId: tabId,

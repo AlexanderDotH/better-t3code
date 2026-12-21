@@ -8,6 +8,7 @@ private val REVIEW_DIFF_EVENTS = arrayOf(
   "onDebug",
   "onVisibleFileChange",
   "onToggleFile",
+  "onNavigateFile",
   "onToggleViewedFile",
   "onPressLine",
   "onToggleComment",
@@ -19,6 +20,9 @@ class T3ReviewDiffModule : Module() {
     Name("T3ReviewDiffSurface")
 
     View(T3ReviewDiffView::class) {
+      Prop("fileNavigationEnabled") { view: T3ReviewDiffView, enabled: Boolean ->
+        view.fileNavigationEnabled = enabled
+      }
       Prop("tokensResetKey") { view: T3ReviewDiffView, tokensResetKey: String ->
         view.setTokensResetKey(tokensResetKey)
       }

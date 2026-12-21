@@ -3127,6 +3127,156 @@ it.effect("a page's file picker goes to the controller and takes its uploaded fi
 );
 
 /** A controlling viewer on a real Chromium page; `click` presses and releases at a point. */
+it.live(
+  "keeps a document annotation private and captures the painted selection only on trusted submission",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const chromiumBrowser = yield* Effect.acquireRelease(
+          Effect.promise(() => chromium.launch({ headless: true })),
+          (launched) => Effect.promise(() => launched.close()),
+        );
+        const context = yield* Effect.promise(() => chromiumBrowser.newContext());
+        realContextOverride = context;
+        const token = "payload." + "a".repeat(43);
+        const url = "https://preview.test/api/assets/" + token + "/index.html";
+        yield* Effect.promise(() =>
+          context.route("**/*", (route) =>
+            route.fulfill({
+              contentType: "text/html",
+              headers: {
+                "Content-Security-Policy":
+                  "sandbox allow-scripts allow-forms allow-popups allow-downloads",
+              },
+              body: `<title>${token}</title><body style="height:3000px"><button id="save" style="position:absolute;top:200px;left:120px;width:120px;height:80px">Save</button>`,
+            }),
+          ),
+        );
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const manager = yield* Manager.PreviewManager;
+        const { tabId } = yield* manager.open({
+          threadId: testThread.threadId,
+          runtime: "server",
+          document: true,
+          documentOwner: "owner",
+          url,
+        });
+        const input = viewerInput(tabId, true);
+        const viewer = yield* browser.attachViewer({ ...input, documentOwner: "owner" });
+        const page = context.pages()[0]!;
+        yield* Effect.promise(() => page.waitForURL(url));
+        expect(
+          yield* Effect.flip(browser.attachViewer({ ...input, documentOwner: "other" })),
+        ).toMatchObject({ _tag: "ServerBrowserTabNotFoundError" });
+        const theme = {
+          colorScheme: "light",
+          radius: "4px",
+          background: "white",
+          foreground: "black",
+          popover: "white",
+          popoverForeground: "black",
+          primary: "blue",
+          primaryForeground: "white",
+          muted: "gray",
+          mutedForeground: "black",
+          accent: "gray",
+          accentForeground: "black",
+          border: "gray",
+          input: "gray",
+          ring: "gray",
+          fontSans: "system-ui",
+          fontMono: "monospace",
+        };
+        const pick = (id: string) =>
+          viewer.input({
+            type: "annotation",
+            id,
+            theme,
+            enabled: true,
+            voice: { sessionId: id, shortcuts: [] },
+          });
+        const result = Effect.gen(function* () {
+          for (;;) {
+            const item = yield* Queue.take(viewer.output);
+            if (item._tag === "frame") yield* item.ack;
+            if (item._tag === "annotation") return item.result;
+            if (item._tag === "annotationVoice")
+              expect(["focus", "sync", "blur"]).toContain(item.event.action);
+          }
+        });
+        const select = Effect.promise(async () => {
+          await page.mouse.click(150, 225);
+          await page.locator("[data-t3code-annotation-ui]:focus").waitFor();
+        });
+        yield* viewer.input({ type: "navigate", url: "https://preview.test/another.html" });
+        expect(page.url()).toBe(url);
+        yield* pick("cancel");
+        yield* viewer.input({ type: "annotationCancel", id: "cancel" });
+        expect(yield* result).toBeNull();
+        yield* pick("pick");
+        yield* select;
+        yield* Effect.promise(() =>
+          page.evaluate(
+            `document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}))`,
+          ),
+        );
+        yield* viewer.input({
+          type: "annotationVoice",
+          id: "pick",
+          state: {
+            tabId,
+            sessionId: "pick",
+            available: true,
+            phase: "idle",
+            status: null,
+            errorAction: null,
+            preview: null,
+            level: 0,
+            shortcutLabel: null,
+            freezesEditor: false,
+            blocksSubmission: false,
+            draft: { text: "Keep this", cursor: 9 },
+          },
+        });
+        yield* Effect.promise(() => page.keyboard.press("Control+Enter"));
+        const submitted = yield* result;
+        expect(submitted).toMatchObject({
+          submission: "send",
+          annotation: {
+            comment: "Keep this",
+            elements: [{ element: { selector: "#save" } }],
+            screenshot: {
+              width: 160,
+              height: 120,
+              dataUrl: expect.stringMatching(/^data:image\/png;base64,/),
+            },
+          },
+        });
+        expect(JSON.stringify(submitted)).not.toContain(token);
+        yield* pick("offscreen");
+        yield* select;
+        yield* Effect.promise(async () => {
+          await page.evaluate('document.querySelector("#save").style.left = "-500px"');
+          await page.keyboard.press("Enter");
+        });
+        expect(yield* result).toMatchObject({
+          submission: "attach",
+          screenshotFailed: true,
+          annotation: { screenshot: null },
+        });
+        const revision = url + "?v=2";
+        yield* Effect.promise(() => page.evaluate("scrollTo(0,320)"));
+        yield* manager.navigate({ threadId: testThread.threadId, tabId, url: revision });
+        yield* Effect.promise(() => page.waitForURL(revision));
+        // A queued viewer action drains the revision and its isolated-world scroll restoration.
+        yield* pick("after-revision");
+        expect(yield* Effect.promise(() => page.evaluate("scrollY"))).toBe(320);
+        yield* viewer.input({ type: "annotationCancel", id: "after-revision" });
+        expect(yield* result).toBeNull();
+      }),
+    ).pipe(Effect.provide(layer)),
+);
+
 const realSelectPage = (html: string) =>
   Effect.gen(function* () {
     const chromiumBrowser = yield* Effect.acquireRelease(

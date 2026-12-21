@@ -18,7 +18,8 @@ import { useContentTopInset } from "../../components/ui/useBarInset";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useAtomMount } from "@effect/atom-react";
 import { msg, T, useGT, useMessages } from "gt-react-native";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { use, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { InspectorCloseContext } from "../layout/inspector-bar-store";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -321,8 +322,38 @@ function useTerminalAccess(environmentId: EnvironmentId | null) {
 }
 
 export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps) {
+  return <ThreadTerminalContent params={props.route.params} />;
+}
+
+interface TerminalPaneActions {
+  readonly onSelectTerminal: (id: string) => void;
+  readonly close: () => void;
+}
+
+export function ThreadTerminalPane(
+  props: ThreadTerminalRouteScreenProps["route"]["params"] & {
+    readonly active: boolean;
+    readonly onSelectTerminal: (id: string) => void;
+  },
+) {
+  const close = use(InspectorCloseContext);
+  if (!close || !props.active) return null;
+  return (
+    <ThreadTerminalContent
+      params={props}
+      pane={{ close, onSelectTerminal: props.onSelectTerminal }}
+    />
+  );
+}
+
+function ThreadTerminalContent({
+  params,
+  pane,
+}: {
+  readonly params: ThreadTerminalRouteScreenProps["route"]["params"];
+  readonly pane?: TerminalPaneActions;
+}) {
   const connectionsReady = useConnectionsReady();
-  const params = props.route.params;
   const selection = useThreadSelection();
   const { selectedThread } = selection;
   const routeEnvironmentIdRaw = firstRouteParam(params.environmentId);
@@ -355,7 +386,12 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
   const terminalId = explicitTerminalId ?? DEFAULT_TERMINAL_ID;
   const gt = useGT();
 
-  if (!selectedThread) {
+  if (
+    !selectedThread ||
+    (pane &&
+      (selectedThread.id !== params.threadId ||
+        selectedThread.environmentId !== params.environmentId))
+  ) {
     if (!connectionsReady) {
       return <LoadingScreen message={gt`Opening terminal…`} />;
     }
@@ -374,6 +410,7 @@ export function ThreadTerminalRouteScreen(props: ThreadTerminalRouteScreenProps)
     <ThreadTerminal
       key={`${selectedThread.environmentId}:${selectedThread.id}:${terminalId}`}
       params={params}
+      pane={pane}
       routeEnvironmentId={routeEnvironmentId}
       selection={selection}
       thread={selectedThread}
@@ -405,6 +442,7 @@ function readLiveTerminalSessions(
 }
 
 function ThreadTerminal(props: {
+  readonly pane: TerminalPaneActions | undefined;
   readonly params: ThreadTerminalRouteScreenProps["route"]["params"];
   readonly routeEnvironmentId: EnvironmentId | null;
   readonly selection: ThreadSelection;
@@ -484,6 +522,7 @@ function ThreadTerminal(props: {
   );
   const [pasteSession] = useState(createTerminalPasteSession);
   const exitNavigation = useTerminalExitNavigation({
+    pane: props.pane,
     environmentId: String(selectedThread.environmentId),
     threadId: String(selectedThread.id),
     readFallbackTerminalId: () =>
@@ -736,6 +775,7 @@ function ThreadTerminal(props: {
       return;
     }
 
+    if (props.pane) return props.pane.onSelectTerminal(nextTerminalId);
     navigation.dispatch(
       StackActions.replace("ThreadTerminal", {
         environmentId: String(selectedThread.environmentId),
@@ -746,6 +786,7 @@ function ThreadTerminal(props: {
   };
 
   const handleBack = () => {
+    if (props.pane) return props.pane.close();
     if (navigation.canGoBack()) {
       navigation.goBack();
       return;
@@ -781,18 +822,14 @@ function ThreadTerminal(props: {
       return;
     }
 
-    navigation.dispatch(
-      StackActions.replace("ThreadTerminal", {
-        environmentId: String(selectedThread.environmentId),
-        threadId: String(selectedThread.id),
-        terminalId: nextOpenTerminalId({
-          listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
-          activeRouteTerminalId: terminalId,
-          ...(knownSessions === null ||
-          !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
-            ? { uniqueSuffix: uuidv4() }
-            : {}),
-        }),
+    handleSelectTerminal(
+      nextOpenTerminalId({
+        listedTerminalIds: terminalMenuSessions.map((session) => session.terminalId),
+        activeRouteTerminalId: terminalId,
+        ...(knownSessions === null ||
+        !readEnvironmentScope(selectedThread.environmentId, AuthTerminalReadScope)
+          ? { uniqueSuffix: uuidv4() }
+          : {}),
       }),
     );
   };
@@ -888,7 +925,8 @@ function ThreadTerminal(props: {
           onClose={() => setCapturedOutput(null)}
           onAttach={() => {
             setCapturedOutput(null);
-            if (navigation.canGoBack()) navigation.goBack();
+            if (props.pane) props.pane.close();
+            else if (navigation.canGoBack()) navigation.goBack();
           }}
         />
       ) : null}

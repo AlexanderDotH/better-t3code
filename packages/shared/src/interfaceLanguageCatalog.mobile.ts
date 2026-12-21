@@ -723,7 +723,12 @@ export const mobileInterfaceCatalog = defineLocalizedInterfaceCatalog({
     "Standard-Textmodell",
     "Modèle de texte par défaut",
   ],
-  "mobile.settings.agents.providers": ["Providers", "Provider", "Fournisseurs"],
+  "mobile.settings.agents.providers": ["Providers", "Anbieter", "Fournisseurs"],
+  "mobile.settings.agents.providerEnabled": [
+    "{{name}} enabled",
+    "{{name}} aktiviert",
+    "{{name}} activé",
+  ],
   "mobile.settings.agents.refreshing": ["Refreshing…", "Wird aktualisiert…", "Actualisation…"],
   "mobile.settings.agents.refreshStatus": [
     "Refresh provider status",

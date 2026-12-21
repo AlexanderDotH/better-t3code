@@ -118,7 +118,10 @@ export function McpServerEditor(props: {
           ? toolsBoardRemoveServer(props.server.name)
           : toolsBoardSaveServer(
               draft.name.trim(),
-              mcpServerFromDraft(draft, props.existingNames, props.server?.name),
+              {
+                ...props.server?.config,
+                ...mcpServerFromDraft(draft, props.existingNames, props.server?.name),
+              },
               draft.target,
             );
       const previous = props.server?.config.transport;

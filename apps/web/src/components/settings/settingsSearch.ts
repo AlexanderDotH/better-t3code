@@ -1426,6 +1426,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("phone tablet iPhone iPad iOS Android App Store Google Play QR")],
   },
   {
+    id: "better-t3-tour",
+    title: msg("Better T3 Code tour"),
+    to: "/settings/about",
+    searchTerms: [
+      msg(
+        "Better T3 tour demo extensions Fetch timing project knowledge Deep Plan 1Password apps Git project memory",
+      ),
+    ],
+  },
+  {
     id: "welcome-page",
     title: msg("Welcome page"),
     to: "/settings/about",
@@ -1563,6 +1573,14 @@ export const SETTINGS_SEARCH_ITEMS = [
       msg("refresh availability versions auth state models background probes seconds off"),
     ],
     providerSettingsOnly: true,
+  },
+  {
+    id: "usage-limits-placement",
+    title: msg("Usage limits in thread details"),
+    to: "/settings/better-t3",
+    searchTerms: [
+      msg("usage limits widget banner composer thread details card panel move place quota"),
+    ],
   },
   {
     id: "cursor-keychain-usage",

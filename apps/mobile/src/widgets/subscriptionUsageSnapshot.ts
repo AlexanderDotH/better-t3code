@@ -3,6 +3,7 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   remainingPercent,
+  remainingPercentLabel,
   type LimitAccount,
   type LimitPoolWindow,
   type LimitPresentations,
@@ -41,6 +42,7 @@ export interface WidgetLimitAccount {
   color?: string;
   /** Absent when this account does not report the window. */
   remaining?: number;
+  remainingLabel?: string;
   refill?: number;
   resetsAt?: number;
   reset?: string;
@@ -60,6 +62,7 @@ export interface SubscriptionUsageSnapshot {
       kind?: string;
       label: string;
       remaining: number;
+      remainingLabel?: string;
       reset: string;
       accounts?: WidgetLimitAccount[];
     }>;
@@ -143,6 +146,9 @@ function widgetAccounts(window: LimitPoolWindow, resolve: MessageResolver): Widg
     return {
       ...account,
       remaining: remainingPercent(column.window),
+      ...(column.window.estimatedUsedPercent === undefined
+        ? {}
+        : { remainingLabel: String(remainingPercentLabel(column.window)) }),
       refill: reset ? column.refillPercent : 0,
       ...(reset && {
         resetsAt,
@@ -286,7 +292,12 @@ function subscriptionUsageProps(
             ? selectedWindows.map((window) => ({
                 kind: window.kind,
                 label: window.label,
-                remaining: Math.round(window.remainingPercent),
+                remaining: window.remainingPercent,
+                ...(window.members.some(
+                  (member) => member.window.estimatedUsedPercent !== undefined,
+                )
+                  ? { remainingLabel: String(remainingPercentLabel(window)) }
+                  : {}),
                 reset: window.resets[0]
                   ? isUpcoming(window.resets[0])
                     ? resolve(msg`Next reset ${{ time: resetTime(window.resets[0].at) }}`)

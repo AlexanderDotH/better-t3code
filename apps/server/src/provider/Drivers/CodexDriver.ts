@@ -187,6 +187,7 @@ export const CodexDriver: ProviderDriver<
     accentColor,
     environment,
     enabled,
+    usageAccess = Effect.succeed(false),
     config,
   }) {
     if (config.setupMode === "managed")
@@ -313,7 +314,13 @@ export const CodexDriver: ProviderDriver<
             Effect.flatMap(
               Effect.fnUntraced(function* (draft) {
                 if (draft.usageLimits === undefined) return draft;
-                return { ...draft, usageLimits: yield* readUsageHistory(draft.usageLimits) };
+                return {
+                  ...draft,
+                  usageLimits: yield* readUsageHistory(
+                    draft.usageLimits,
+                    homeLayout.mode === "direct" && (yield* usageAccess),
+                  ),
+                };
               }),
             ),
           ),
@@ -348,6 +355,7 @@ export const CodexDriver: ProviderDriver<
         ),
       checkProvider,
       checkUsageLimits,
+      historyRates: readUsageHistory.historyRates,
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(

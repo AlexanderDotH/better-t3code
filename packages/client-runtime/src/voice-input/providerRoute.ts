@@ -9,12 +9,15 @@ export type ProviderVoiceRoute = "audio-message" | "transcription" | "assembly-a
 export function resolveProviderVoiceRoute(input: {
   readonly provider: Pick<ServerProvider, "voiceInput" | "models"> | null | undefined;
   readonly model: string | null | undefined;
+  /** Live uses the transcript for the stop word and the on-screen echo when available. */
+  readonly mode?: "dictation" | "live";
   /** False for editors whose text goes out without attachments. */
   readonly acceptsRecordings: boolean;
   /** AssemblyAI is set up and the person allowed it to step in. */
   readonly assemblyAiFallback: boolean;
 }): ProviderVoiceRoute | null {
   const { voiceInput, models } = input.provider ?? {};
+  if (input.mode === "live" && voiceInput?.transcription) return "transcription";
   const modelHears = models
     ?.find((model) => model.slug === input.model)
     ?.capabilities?.inputModalities?.includes("audio");

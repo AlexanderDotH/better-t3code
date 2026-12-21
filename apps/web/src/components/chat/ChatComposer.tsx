@@ -39,6 +39,7 @@ import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferenc
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
+import { useSplitPane } from "./splitPane";
 import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
@@ -206,6 +207,7 @@ import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import { useEnvironmentSpeechInput } from "../../speech/useEnvironmentSpeechInput";
 import { useVoiceModeSnapshot } from "../../speech/voiceModeSession";
+import type { VoiceSentence } from "../../speech/voiceModeTranscribers";
 import { useVoiceMode } from "../../speech/useVoiceMode";
 import { VoiceModeButton } from "./VoiceModeButton";
 import type { ComposerDetachedOverride } from "./useComposerSend";
@@ -687,6 +689,17 @@ const LazyComposerAddProviderDialog = lazy(() =>
 
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
+
+function voiceAttachment(file: File): ComposerFileAttachment {
+  return {
+    type: "file",
+    id: randomUUID(),
+    name: file.name,
+    mimeType: file.type,
+    sizeBytes: file.size,
+    file,
+  };
+}
 
 // Component-local cursor clamp cache: avoids re-tokenizing unchanged prompts on caret moves
 // and reuses already-bounded selections emitted by the Tiptap editor on edits.
@@ -1414,6 +1427,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
+  const splitPane = useSplitPane();
+  const inactivePane = splitPane !== null && (!splitPane.active || !splitPane.visible);
+  const focusEditorAt = useStableCallback((cursor: number) => {
+    if (!inactivePane) composerEditorRef.current?.focusAt(cursor);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to keydown, window blur and the desktop paste-as-text event to arm plain-text paste
   useEffect(() => {
     // A background composer listens on its own form, so it never hears the main composer's keys.
@@ -2234,7 +2252,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (options?.focusEditorAfterReplace !== false) {
       window.requestAnimationFrame(() => {
         if (promptRef.current !== next.text) return;
-        composerEditorRef.current?.focusAt(nextCursor);
+        focusEditorAt(nextCursor);
       });
     }
     return true;
@@ -2309,20 +2327,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           attachStoredRecording: async (recording) => {
             const live = resolveLiveComposerDraftTarget(composerDraftTarget);
             if (live === null) return false;
-            const { committedIds } = addComposerDraftFiles(
-              live,
-              [
-                {
-                  type: "file",
-                  id: randomUUID(),
-                  name: recording.name,
-                  mimeType: recording.type,
-                  sizeBytes: recording.size,
-                  file: recording,
-                },
-              ],
-              { appendReference: true },
-            );
+            const { committedIds } = addComposerDraftFiles(live, [voiceAttachment(recording)], {
+              appendReference: true,
+            });
             return committedIds.length > 0;
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.
@@ -2356,14 +2363,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (!applied) return;
       const cursor = collapseExpandedComposerCursor(text, selection.start, isLiteralPendingAnswer);
       setComposerCursor(cursor);
-      window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
+      window.requestAnimationFrame(() => focusEditorAt(cursor));
     },
   });
   // A voice sentence is its own message: no draft attachments, no approvals declined, never Deep Plan.
-  const sendVoiceSentence = async (text: string, messageId: MessageId) => {
+  const sendVoiceSentence = async (sentence: VoiceSentence, messageId: MessageId) => {
     const detachedSend = captureDetachedSend?.();
     const context = composerRef.current?.getSendContext();
     if (!detachedSend || !context) return false;
+    const text = typeof sentence === "string" ? sentence : "";
+    const recording = typeof sentence === "string" ? null : sentence;
+    if (
+      recording &&
+      (context.selectedModelSelection.instanceId !== recording.instanceId ||
+        context.selectedModelSelection.model !== recording.model ||
+        fileStagingLimit === null ||
+        recording.file.size > fileStagingLimit)
+    )
+      return false;
     let started = false;
     await detachedSend(
       undefined,
@@ -2385,7 +2402,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           answeringPendingUserInput: false,
           prompt: text,
           images: [],
-          files: [],
+          files: recording ? [voiceAttachment(recording.file)] : [],
           terminalContexts: [],
           previewAnnotations: [],
           reviewComments: [],
@@ -2403,8 +2420,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
     return started;
   };
-  const restoreVoiceSentence = (text: string) => {
+  const restoreVoiceSentence = (sentence: VoiceSentence) => {
     const live = resolveLiveComposerDraftTarget(composerDraftTarget);
+    if (typeof sentence !== "string") {
+      const restored =
+        live &&
+        addComposerDraftFiles(live, [voiceAttachment(sentence.file)], { appendReference: true });
+      toastManager.add({
+        type: "warning",
+        title: gt`Voice message not sent`,
+        description:
+          restored && restored.committedIds.length > 0
+            ? gt`The recording is in your draft.`
+            : gt`The recording could not be added to your draft.`,
+      });
+      return;
+    }
+    const text = sentence;
     if (live !== null) {
       const current = readComposerDraftPrompt(composerDraftTarget) ?? "";
       const separator = current.length === 0 || /\s$/u.test(current) ? "" : " ";
@@ -2421,7 +2453,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : null;
   const voiceMode = useVoiceMode({
     ownerKey: voiceModeOwnerKey,
-    presented: !hiddenThread && !backgroundThread,
+    presented: !hiddenThread && !backgroundThread && !inactivePane,
     environmentId,
     route: speechInput.voiceMode.route,
     readOptions: speechInput.voiceMode.readOptions,
@@ -2441,7 +2473,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isRunning: useStableCallback(() => phase === "running" || phase === "connecting"),
     interrupt: useStableCallback(() => void onInterrupt()),
     send: useStableCallback(sendVoiceSentence),
-    restoreDraft: useStableCallback(restoreVoiceSentence),
+    restoreDraft: restoreVoiceSentence,
   });
   const showVoiceMode = voiceMode.visible && !backgroundThread;
   const voiceModeActive = showVoiceMode && voiceMode.active && voiceModePhase !== "error";
@@ -2912,7 +2944,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       submitComposerStable(undefined, mode, intent, options);
   }, [submitComposerRef, submitComposerStable]);
   useDictationSubmissionShortcut({
-    enabled: voiceInputActive && !speechInput.preparing,
+    enabled: !inactivePane && voiceInputActive && !speechInput.preparing,
     formRef: composerFormRef,
     onKeyDown: (event) => {
       const intent = composerSubmissionIntentForKey({
@@ -4260,10 +4292,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerTrigger(null);
       },
       focusAtEnd: () => {
+        if (inactivePane) return;
         scrollCollapse.expandForEditorChange();
         composerEditorRef.current?.focusAtEnd();
       },
       focusAt: (cursor: number) => {
+        if (inactivePane) return;
         scrollCollapse.expandForEditorChange();
         composerEditorRef.current?.focusAt(cursor);
       },
@@ -4472,7 +4506,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         setComposerCursor(nextCollapsedCursor);
         setComposerTrigger(detectComposerTrigger(insertion.prompt, insertion.cursor));
         window.requestAnimationFrame(() => {
-          composerEditorRef.current?.focusAt(nextCollapsedCursor);
+          focusEditorAt(nextCollapsedCursor);
         });
       },
       getSendContext: () => ({
@@ -4573,6 +4607,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerThreadContexts,
       composerEnvironmentContexts,
       focusComposer,
+      focusEditorAt,
+      inactivePane,
       environmentId,
       primaryEnvironmentId,
       isLiteralPendingAnswer,
@@ -5281,7 +5317,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {!dictationTakesFooter && (narrowFooter || composerAttachButton) ? (
+                {!dictationTakesFooter &&
+                (narrowFooter || composerAttachButton || showVoiceMode) ? (
                   <div
                     className={cn(
                       "flex shrink-0 items-center gap-1",

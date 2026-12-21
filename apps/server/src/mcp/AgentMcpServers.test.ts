@@ -245,8 +245,24 @@ env_http_headers = { "X-Rider" = "RIDER_KEY" }
         Effect.provideService(HostProcess.Environment, {}),
       );
 
+      yield* adoptMcpServer({
+        source: { kind: "saved", name: "tasks", override: true },
+        name: "tasks-2",
+        providers,
+      });
       const saved = yield* settings.getSettings;
-      assert.deepStrictEqual(saved.mcpServerProviders, { docs: providers });
+      assert.deepStrictEqual(saved.mcpServerProviders, { docs: providers, "tasks-2": providers });
+      assert.deepStrictEqual(saved.mcpServers["tasks-2"], {
+        ...saved.mcpServers.tasks!,
+        overrideOf: "tasks",
+      });
+      yield* Effect.flip(
+        adoptMcpServer({
+          source: { kind: "saved", name: "tasks", override: true },
+          name: "tasks-3",
+          providers,
+        }),
+      );
       assert.isUndefined(saved.mcpServers.other);
       assert.deepStrictEqual(saved.mcpServers.rider?.transport, {
         type: "http",

@@ -534,7 +534,7 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
         let goUsageReads = 0;
         const usageStarted = yield* Deferred.make<void>();
         const server = HttpClient.make((request) => {
-          if (request.url === "https://opencode.ai/zen/go/v1/usage") {
+          if (request.url === "https://opencode.ai/inference/go/v1/usage") {
             goUsageReads += 1;
             assert.strictEqual(request.headers.authorization, "Bearer test-go-key");
             const window = { percent: 10, resetsAt: "2026-11-01T00:00:00.000Z" };

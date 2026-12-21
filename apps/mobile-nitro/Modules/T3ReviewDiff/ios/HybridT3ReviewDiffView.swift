@@ -60,6 +60,18 @@ final class HybridT3ReviewDiffView: HybridT3ReviewDiffViewSpec {
     view.scrollToTop(animated: animated)
   }
 
+  func setOnViewportWidth(listener: (any Callback<(Double), Void>)?) throws {
+    view.onViewportWidth = listener.map { listener in
+      { width in listener.callAndForget(width) }
+    }
+  }
+
+  func setOnFileSwipe(listener: (any Callback<(String, Bool), Void>)?) throws {
+    view.onFileSwipe = listener.map { listener in
+      { fileId, forward in listener.callAndForget((fileId, forward)) }
+    }
+  }
+
   func setOnVisibleFileChange(listener: (any Callback<(String), Void>)?) throws {
     view.onVisibleFileChange.handler = listener.map { listener in
       { payload in listener.callAndForget(payload["fileId"] as? String ?? "") }

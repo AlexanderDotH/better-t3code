@@ -1,3 +1,4 @@
+import { mobileSettingsSections } from "@t3tools/client-runtime/better-t3-settings-layout";
 import { overflowNavigationTabs } from "../layout/workspace/navigation-tab-order";
 import {
   NAVIGATION_TAB_ICONS,
@@ -70,7 +71,7 @@ function useSettingsListPlacement() {
 }
 
 function SettingsListContent() {
-  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <LocalSettingsRouteScreen />;
+  return hasCloudPublicConfig() ? <ConfiguredSettingsRouteScreen /> : <SettingsList />;
 }
 
 export function SettingsListScreen(props: {
@@ -118,7 +119,6 @@ function ConfiguredSettingsRouteScreen() {
   const navigation = useNavigation();
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
   const { user } = useUser();
-  const { savedConnectionsById } = useSavedRemoteConnections();
   const accountLabel = !isLoaded
     ? gt`Checking`
     : !isSignedIn
@@ -127,57 +127,20 @@ function ConfiguredSettingsRouteScreen() {
 
   return (
     <SettingsList
-      connections={[
-        {
-          id: "account",
-          icon: "person.crop.circle",
-          label: gt`T3 Account`,
-          value: accountLabel,
-          disabled: !isLoaded,
-          onPress: () => navigation.navigate("SettingsAuth"),
-        },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-      ]}
+      account={{
+        id: "account",
+        icon: "person.crop.circle",
+        label: gt`T3 Account`,
+        value: accountLabel,
+        disabled: !isLoaded,
+        searchTerms: [gt`Connections`],
+        onPress: () => navigation.navigate("SettingsAuth"),
+      }}
     />
   );
 }
 
-function LocalSettingsRouteScreen() {
-  const gt = useGT();
-  const { savedConnectionsById } = useSavedRemoteConnections();
-  return (
-    <SettingsList
-      connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
-        {
-          id: "SettingsNotifications",
-          icon: "bell.badge",
-          label: gt`Notifications`,
-          target: "SettingsNotifications",
-        },
-      ]}
-    />
-  );
-}
-
-function environmentsRow(label: string, count: number): SettingsListRow {
-  return {
-    id: "SettingsEnvironments",
-    icon: "desktopcomputer",
-    label,
-    value: `${count}`,
-    valuePosition: "trailing",
-    target: "SettingsEnvironments",
-  };
-}
-
-function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+function SettingsList(props: { readonly account?: SettingsListRow }) {
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -190,12 +153,8 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections();
-  const sections = filterSettingsSections(
-    [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
-    query,
-    m,
-  );
+  const indexSections = useSettingsIndexSections(props.account);
+  const sections = filterSettingsSections([{ rows: overflowRows }, ...indexSections], query, m);
 
   return (
     <View collapsable={false} className="flex-1">
@@ -234,7 +193,9 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   );
 }
 
-function useSettingsIndexSections(): SettingsListSection[] {
+function useSettingsIndexSections(account: SettingsListRow | undefined): SettingsListSection[] {
+  const { savedConnectionsById } = useSavedRemoteConnections();
+  const resolve = useMessages();
   const gt = useGT();
   const translator = useMobileInterfaceTranslator();
   const { selectedTargets, projectGroups, selectedProjectKey } = useSettingsEnvironmentFilter();
@@ -262,96 +223,92 @@ function useSettingsIndexSections(): SettingsListSection[] {
   ): SettingsListRow => ({ id: target, icon, label, target, ...extra });
   const serverPage = (target: SettingsPageTarget, icon: SettingsListRow["icon"], label: string) =>
     page(target, icon, label, { disabled: noServerTargets });
-  // The same pages and groups as Settings on web, minus what mobile has no setting for.
-  return [
+  const codePage = (row: SettingsListRow) => ({ ...row, searchTerms: [gt`Code`] });
+  return mobileSettingsSections<SettingsListRow>(
     {
-      rows: [
-        page("SettingsOrganization", "gearshape", gt`General`),
-        page("SettingsAppearance", "paintbrush", gt`Appearance`),
-        page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
-        page("SettingsFollowUp", "bubble.left.and.bubble.right", gt`Chat`),
-        page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
-        page("SettingsKeyboard", "keyboard", gt`Keyboard`),
-        page(
-          "SettingsDiffs",
-          "chevron.left.forwardslash.chevron.right",
-          translator.message("mobile.prefs.diffs"),
-        ),
-        page("SettingsVoice", "mic", gt`Voice`),
-      ],
-    },
-    {
-      title: gt`Agents`,
-      rows: [
-        serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
-        serverPage("SettingsThreads", "text.bubble", gt`Threads`),
-        serverPage(
-          "SettingsAgents",
-          "person.2",
-          translator.message("mobile.settings.agentSettings"),
-        ),
-        serverPage(
-          "SettingsDevices",
-          "iphone",
-          translator.message("mobile.projects.devices.title"),
-        ),
-        ...(isMobileSecretsFeatureEnabled
-          ? [serverPage("SettingsSecrets", "lock", gt`Secrets`)]
-          : []),
-        page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
-      ],
-    },
-    {
-      title: gt`Code`,
-      rows: [
+      ...buildBetterT3SettingsRows({
+        translate: translator.message,
+        resolve,
+        ...(selectedTargets.length === 1
+          ? { environmentId: selectedTargets[0]!.environmentId }
+          : {}),
+      }),
+      notifications: {
+        ...page("SettingsNotifications", "bell.badge", gt`Notifications`),
+        searchTerms: [gt`Connections`],
+      },
+      ...(account ? { account } : {}),
+      environments: {
+        ...page("SettingsEnvironments", "desktopcomputer", gt`Environments`),
+        value: String(Object.keys(savedConnectionsById).length),
+        valuePosition: "trailing",
+        searchTerms: [gt`Connections`],
+      },
+      "thread-rows": page("SettingsThreadRows", "text.alignleft", gt`Thread rows`),
+      "navigation-tabs": page("SettingsNavigation", "line.3.horizontal", gt`Navigation tabs`),
+      keyboard: page("SettingsKeyboard", "keyboard", gt`Keyboard`),
+      providers: serverPage("SettingsProviderAccounts", "person.crop.circle", gt`Providers`),
+      threads: serverPage("SettingsThreads", "text.bubble", gt`Threads`),
+      "agent-settings": serverPage(
+        "SettingsAgents",
+        "person.2",
+        translator.message("mobile.settings.agentSettings"),
+      ),
+      "scheduled-tasks": page("SettingsScheduledTasks", "clock", gt`Scheduled tasks`),
+      projects: codePage(
         page(
           "SettingsProjectOverview",
           "folder",
-          gt`Projects`,
+          gt`Project overview`,
           selectedProjectKey !== null ? { value: projectLabel } : undefined,
         ),
+      ),
+      "source-control": codePage(
         serverPage(
           "SettingsEnvironmentSourceControl",
           "arrow.triangle.branch",
           gt`Source control & issues`,
         ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
-        serverPage("SettingsProjectScripts", "gearshape", gt`Project scripts`),
-      ],
+      ),
+      diffs: page(
+        "SettingsDiffs",
+        "chevron.left.forwardslash.chevron.right",
+        translator.message("mobile.prefs.diffs"),
+      ),
+      worktrees: codePage(serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`)),
+      scripts: codePage(serverPage("SettingsProjectScripts", "gearshape", gt`Project scripts`)),
+      import: page(
+        "SettingsProjects",
+        "text.bubble",
+        translator.message("settings.application.title.importChats"),
+      ),
+      apps: serverPage(
+        "SettingsApps",
+        "square.grid.2x2",
+        gt({ context: "settings row, list of saved agent apps" })`Apps`,
+      ),
+      extensions: serverPage("SettingsExtensions", "cube", gt`Manage extensions`),
+      statistics: {
+        ...page("SettingsUsage", "chart.bar.xaxis", gt`Costs, tokens & limits`),
+        searchTerms: [gt`Costs`, gt`Tokens`, gt`Limits`],
+      },
+      devices: serverPage(
+        "SettingsDevices",
+        "iphone",
+        translator.message("mobile.projects.devices.title"),
+      ),
+      ...(isMobileSecretsFeatureEnabled
+        ? { secrets: serverPage("SettingsSecrets", "lock", gt`Secrets`) }
+        : {}),
+      maintenance: serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
+      labs: page("SettingsLabs", "flask", gt`Labs`),
+      about: page("SettingsAbout", "info.circle", gt`About`),
+      updates: serverPage("SettingsUpdateEverything", "arrow.clockwise", gt`Update everything`),
+      diagnostics: serverPage("SettingsServerDiagnostics", "waveform", gt`Server diagnostics`),
+      archive: page("SettingsArchive", "archivebox", gt`Archive`),
     },
-    {
-      title: gt`Better T3`,
-      rows: [
-        ...buildBetterT3SettingsRows({
-          translate: translator.message,
-          ...(selectedTargets.length === 1
-            ? { environmentId: selectedTargets[0]!.environmentId }
-            : {}),
-        }),
-        page(
-          "SettingsProjects",
-          "text.bubble",
-          translator.message("settings.application.title.importChats"),
-        ),
-        serverPage(
-          "SettingsApps",
-          "square.grid.2x2",
-          gt({ context: "settings row, list of saved agent apps" })`Apps`,
-        ),
-        serverPage("SettingsExtensions", "cube", gt`Extensions`),
-      ],
-    },
-    {
-      rows: [
-        serverPage("SettingsEnvironmentMaintenance", "arrow.clockwise", gt`Maintenance`),
-        page("SettingsLabs", "flask", gt`Labs`),
-        page("SettingsAbout", "info.circle", gt`About`),
-        serverPage("SettingsUpdateEverything", "arrow.clockwise", gt`Update everything`),
-        serverPage("SettingsServerDiagnostics", "waveform", gt`Server diagnostics`),
-        page("SettingsArchive", "archivebox", gt`Archive`),
-      ],
-    },
-  ];
+    resolve,
+  );
 }
 
 function useOverflowRows(): SettingsListRow[] {
@@ -362,10 +319,12 @@ function useOverflowRows(): SettingsListRow[] {
   const tabs =
     Platform.OS === "android" && layout.usesSplitView ? [] : overflowNavigationTabs(order, hidden);
   const selectTab = useSelectWorkspaceTab();
-  return tabs.map((tab) => ({
-    id: tab,
-    icon: NAVIGATION_TAB_ICONS[tab],
-    label: m(WORKSPACE_TAB_LABELS[tab]),
-    onPress: () => selectTab(tab),
-  }));
+  return tabs
+    .filter((tab) => tab !== "usage")
+    .map((tab) => ({
+      id: tab,
+      icon: NAVIGATION_TAB_ICONS[tab],
+      label: m(WORKSPACE_TAB_LABELS[tab]),
+      onPress: () => selectTab(tab),
+    }));
 }

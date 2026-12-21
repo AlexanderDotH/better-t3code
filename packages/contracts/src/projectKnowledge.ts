@@ -229,6 +229,7 @@ export const ProjectKnowledgeFailureReason = Schema.Literals([
   "invalid_path",
   "write_forbidden",
   "search_failed",
+  "workspace_too_broad",
 ]);
 export type ProjectKnowledgeFailureReason = typeof ProjectKnowledgeFailureReason.Type;
 

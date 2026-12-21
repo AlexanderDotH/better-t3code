@@ -242,6 +242,8 @@ export interface Preferences {
   readonly loadBalancingWeights?: Readonly<Record<string, number>>;
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
+  readonly workspaceSidebarWidth?: number | null;
+  readonly workspaceInspectorWidth?: number | null;
   readonly hiddenNavigationTabs?: readonly string[];
   /** Whether pull requests or issues last held the tab bar slot they share. */
   readonly sharedSlotTab?: "pullRequests" | "issues";
@@ -400,6 +402,12 @@ export function sanitizeMobilePreferences(
   const preferences: { -readonly [Key in keyof Preferences]: Preferences[Key] } = {};
 
   if (isReadAloudSettings(parsed.readAloud)) preferences.readAloud = parsed.readAloud;
+  for (const key of ["workspaceSidebarWidth", "workspaceInspectorWidth"] as const) {
+    const width = parsed[key];
+    if (width === null || (typeof width === "number" && Number.isFinite(width) && width > 0)) {
+      preferences[key] = width;
+    }
+  }
   if (Array.isArray(parsed.hiddenNavigationTabs)) {
     preferences.hiddenNavigationTabs = parsed.hiddenNavigationTabs.filter(
       (tab): tab is string => typeof tab === "string",

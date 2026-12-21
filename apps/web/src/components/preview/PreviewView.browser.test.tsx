@@ -1,4 +1,5 @@
 import {
+  AuthOrchestrationOperateScope,
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_PREVIEW_APPEARANCE,
@@ -25,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   cancelPickElement: vi.fn(async (_tabId: string) => undefined),
   openPictureInPicture: vi.fn(async (_tabId: string): Promise<void> => undefined),
   closePictureInPicture: vi.fn(async (_tabId: string): Promise<void> => undefined),
+  openDocument: vi.fn(),
+  navigateDocument: vi.fn(),
+  closeDocument: vi.fn(),
   pickElement: vi.fn(),
   addPreviewAnnotation: vi.fn(),
   addImage: vi.fn(),
@@ -97,6 +101,25 @@ vi.mock(import("~/state/session"), async (original) => ({
   readEnvironmentScope: mocks.readEnvironmentScope,
   useEnvironmentScope: mocks.readEnvironmentScope,
 }));
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: () =>
+    new Map([
+      ["environment-1", { environment: { capabilities: { htmlDocumentAnnotation: true } } }],
+    ]) as never,
+}));
+vi.mock(import("~/state/use-atom-command"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useAtomCommand: ((command: { label: string }) => {
+      if (command.label === "environment-data:preview:open") return mocks.openDocument;
+      if (command.label === "environment-data:preview:navigate") return mocks.navigateDocument;
+      if (command.label === "environment-data:preview:close") return mocks.closeDocument;
+      return vi.fn();
+    }) as never,
+  };
+});
 vi.mock(import("~/browser/browserDefaults"), async (original) => ({
   ...(await original()),
   useBrowserDefaults: () => STUB_BROWSER_DEFAULTS,
@@ -201,7 +224,8 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { useBrowserPointerStore } from "~/browser/browserPointerStore";
 import { previewRuntimeTabId } from "~/browser/previewRuntimeTabId";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
-import { PreviewView } from "./PreviewView";
+import { BrowserDocumentFrame } from "../files/BrowserDocumentFrame";
+import { AnnotatableDocument, PreviewView } from "./PreviewView";
 import { ToastProvider } from "~/components/ui/toast";
 import { ComposerHandleContext } from "~/composerHandleContext";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
@@ -251,6 +275,146 @@ function setup() {
 }
 
 describe("PreviewView", () => {
+  it.each([
+    { source: { _tag: "workspace-file", path: "report.html" }, canSend: true },
+    {
+      source: { _tag: "attachment", attachmentId: "report-attachment", fileName: "report.html" },
+      canSend: true,
+    },
+    { source: { _tag: "workspace-file", path: "report.html" }, canSend: false },
+  ] as const)(
+    "keeps the $source._tag guest during annotation (can send: $canSend)",
+    async ({ source, canSend }) => {
+      setup();
+      mocks.readEnvironmentScope.mockImplementation(
+        (_, scope) => canSend || scope !== AuthOrchestrationOperateScope,
+      );
+      const src = "https://example.com/report.html";
+      const next = src + "?file-revision=2";
+      const snapshot = (url: string) => ({
+        _tag: "Success",
+        value: {
+          threadId: "thread-1",
+          tabId: "tab-1",
+          document: true,
+          runtime: "desktop",
+          navStatus: { _tag: "Success", url, title: "Report" },
+          updatedAt: "2026-07-13T00:00:00.000Z",
+        },
+      });
+      mocks.openDocument.mockResolvedValue(snapshot(src));
+      mocks.navigateDocument.mockResolvedValue(snapshot(next));
+      const attached = Promise.withResolvers<void>();
+      mocks.addImage.mockImplementationOnce(() => attached.resolve());
+      const send = vi.fn();
+      const target = document.createElement("div");
+      const renderFile = (url: string) => (
+        <AnnotatableDocument
+          threadRef={TEST_THREAD_REF}
+          visible
+          draftTarget={TEST_THREAD_REF}
+          onSendAnnotation={send}
+          actionsTarget={target}
+          src={url}
+          source={source}
+          fallback="Fallback"
+        />
+      );
+      await using screen = await render(renderFile(src));
+      screen.container.appendChild(target);
+      const button = screen.getByRole("button", { name: "Annotate preview" });
+      await expect.element(button).toBeEnabled();
+      expect(mocks.openDocument).toHaveBeenCalledWith({
+        environmentId: TEST_THREAD_REF.environmentId,
+        input: expect.objectContaining({ document: true, reveal: false, url: src }),
+      });
+      const result = {
+        submission: "send",
+        annotation: {
+          id: "note",
+          comment: "Make this wider",
+          pageTitle: "Report",
+          pageUrl: src,
+          styleChanges: [],
+          elements: [],
+          regions: [],
+          strokes: [],
+          screenshot: {
+            dataUrl:
+              "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+            width: 1,
+            height: 1,
+            cropRect: { x: 0, y: 0, width: 1, height: 1 },
+          },
+        },
+      };
+      mocks.pickElement.mockResolvedValueOnce(result);
+      await button.click();
+      await attached.promise;
+      expect(mocks.addPreviewAnnotation).toHaveBeenCalledWith(
+        TEST_THREAD_REF,
+        expect.objectContaining({ documentSource: source, pageUrl: "" }),
+      );
+      const crop = expect.objectContaining({
+        id: "note",
+        mimeType: "image/png",
+        file: expect.any(File),
+      });
+      expect(mocks.addImage).toHaveBeenCalledWith(TEST_THREAD_REF, crop);
+      expect(mocks.setAnnotationSendEnabled).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID, canSend);
+      if (canSend) {
+        expect(send).toHaveBeenCalledWith(
+          expect.objectContaining({ documentSource: source }),
+          crop,
+        );
+      } else {
+        expect(send).not.toHaveBeenCalled();
+      }
+      expect(mocks.navigate).not.toHaveBeenCalled();
+      const pick = Promise.withResolvers<typeof result>();
+      mocks.pickElement.mockReturnValueOnce(pick.promise);
+      await button.click();
+      await expect.element(screen.getByRole("button", { name: "Cancel annotation" })).toBeVisible();
+      await screen.rerender(renderFile(next));
+      expect(mocks.cancelPickElement).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID);
+      expect(mocks.navigate).toHaveBeenCalledWith(TEST_RUNTIME_TAB_ID, next);
+      pick.resolve(result);
+      await pick.promise;
+      expect(send).toHaveBeenCalledTimes(canSend ? 1 : 0);
+      expect(mocks.openDocument).toHaveBeenCalledTimes(1);
+      await screen.unmount();
+      expect(mocks.closeDocument).toHaveBeenCalledWith({
+        environmentId: TEST_THREAD_REF.environmentId,
+        input: { threadId: TEST_THREAD_REF.threadId, tabId: "tab-1" },
+      });
+    },
+  );
+
+  it("keeps the sandboxed attachment preview when browser access is denied", async () => {
+    setup();
+    mocks.readEnvironmentScope.mockReturnValue(false);
+    await using screen = await render(
+      <BrowserDocumentFrame
+        src="about:blank"
+        title="report.html"
+        pdf={false}
+        annotation={{
+          threadRef: TEST_THREAD_REF,
+          draftTarget: TEST_THREAD_REF,
+          actionsTarget: null,
+          visible: true,
+          source: { _tag: "attachment", attachmentId: "report", fileName: "report.html" },
+          onSendAnnotation: vi.fn(),
+        }}
+      />,
+    );
+    await expect.element(screen.getByText(/Read-only access/)).toBeVisible();
+    const frame = screen.container.querySelector("iframe");
+    expect(frame?.sandbox.contains("allow-scripts")).toBe(true);
+    expect(frame?.sandbox.contains("allow-same-origin")).toBe(false);
+    expect(mocks.openDocument).not.toHaveBeenCalled();
+  });
+
   const savedCapture = (kind: "screenshot" | "recording", sizeBytes = 3) => {
     const artifact =
       kind === "screenshot"

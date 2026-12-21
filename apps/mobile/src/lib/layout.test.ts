@@ -5,9 +5,10 @@ import { deriveLayout, deriveWorkspacePaneLayout, nativeInspectorColumnWidth } f
 describe("native workspace sizing", () => {
   it.each([
     { width: 669, height: 951, hasHinge: true, nativeWorkspace: true, overlay: true },
-    { width: 669, height: 951, hasHinge: false, nativeWorkspace: true, overlay: false },
+    { width: 669, height: 951, hasHinge: false, nativeWorkspace: true, overlay: true },
+    { width: 951, height: 669, hasHinge: false, nativeWorkspace: true, overlay: false },
   ])(
-    "overlays only a native unfolded portrait Duo sidebar: %j",
+    "floats medium sidebars and keeps expanded columns beside one another: %j",
     ({ overlay, nativeWorkspace, ...size }) => {
       const nativeMetrics = {
         ...size,
@@ -66,6 +67,26 @@ describe("width classes", () => {
 });
 
 describe("deriveWorkspacePaneLayout", () => {
+  it("preserves the main pane when a saved layout moves to a narrower window and back", () => {
+    const render = (width: number) => {
+      const layout = deriveLayout({ width, height: 900, sidebarWidth: 402 });
+      return deriveWorkspacePaneLayout({
+        layout,
+        viewportWidth: width,
+        primarySidebarPreferredVisible: true,
+        auxiliaryPanePreferredVisible: true,
+        auxiliaryPanePreferredWidth: 490,
+      });
+    };
+    expect(render(819)).toMatchObject({ supportsAuxiliaryPane: false, contentPaneWidth: 417 });
+    expect(render(820)).toMatchObject({ primarySidebarVisible: false, auxiliaryPaneWidth: 490 });
+    expect(render(1280)).toMatchObject({
+      primarySidebarVisible: true,
+      contentPaneWidth: 878,
+      auxiliaryPaneWidth: 490,
+    });
+    expect(deriveLayout({ width: 1280, height: 900, sidebarWidth: null }).listPaneWidth).toBe(380);
+  });
   it.each([
     { width: 1_194, height: 834, horizontalSafeArea: 0, fraction: 0.4, suppressed: false },
     { width: 1_032, height: 1_376, horizontalSafeArea: 0, fraction: 0.4, suppressed: true },

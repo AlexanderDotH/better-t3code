@@ -14,9 +14,13 @@ lists an old-to-new skill name in its GitHub release notes, the preview resolves
 shows the current version before installation. If no confirmed replacement exists, browse the
 repository's current skills from the preview.
 
-Open a card to select providers, or drag it to **All providers**. On mobile, tap the skill and
-choose a destination. See [Share MCP servers and skills](./better-t3.md#share-mcp-servers-and-skills)
-for how T3 links the shared folder. Read-only skills show their source.
+Drag a skill from **All providers** to an account to create an independent copy with its supporting files.
+Drag the copy between accounts to move it. Right-click a card and choose **Duplicate** to create a separate skill with a new name.
+T3 stops the copy if a supporting file is a symbolic link.
+
+Drag a T3 skill to **Disabled** to turn it off. Drag it back to reactivate it.
+Open a card to select several providers. On mobile, tap the skill and choose a destination.
+See [how T3 links the shared folder](./better-t3.md#share-mcp-servers-and-skills). Read-only skills show their source.
 
 Keep a skill focused on one reusable workflow. Give it a clear name and description so an agent can
 recognize when it applies. Enable or disable a skill without deleting its instructions.

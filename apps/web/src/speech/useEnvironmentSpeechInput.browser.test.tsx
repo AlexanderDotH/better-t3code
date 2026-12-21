@@ -23,6 +23,7 @@ import { act, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
+import { createVoiceModeTranscriber } from "./voiceModeTranscribers";
 import { useEnvironmentSpeechInput } from "./useEnvironmentSpeechInput";
 import { toastManager } from "../components/ui/toast";
 import type { AssemblyAiVoiceInput } from "./assemblyAiVoiceInput";
@@ -895,6 +896,19 @@ it("adds the recording itself for a model that hears audio, before a queued send
   expect(attachRecording.mock.calls[0]?.[0]).toMatchObject({ type: "audio/wav", size: 48 });
   expect(mocks.transcribeCalls).toEqual([]);
   expect(mocks.committed).not.toHaveBeenCalled();
+
+  const { route, readOptions } = mocks.voice.voiceMode;
+  expect(route.kind).toBe("provider");
+  if (route.kind !== "provider") return;
+  const live = createVoiceModeTranscriber(route, {
+    hasAudioConsent: bindAudioGrant(route.grantId),
+    readOptions,
+  });
+  expect(live.kind).toBe("sentences");
+  if (live.kind !== "sentences") return;
+  expect(await live.transcribe(new Float32Array(2), new AbortController().signal)).toBe("dictated");
+  expect(mocks.transcribeCalls).toEqual([`codex via ${THREAD_ENV}`]);
+  expect(attachRecording).toHaveBeenCalledOnce();
 });
 
 it("asks AssemblyAI to stand in for a provider without voice only when allowed", async () => {
@@ -917,6 +931,7 @@ it("asks AssemblyAI to stand in for a provider without voice only when allowed",
   setChatProviderVoice(true);
   await using screen = await render(view());
   expect(mocks.voice.available).toBe(true);
+  expect(mocks.voice.voiceMode.route.kind).toBe("unavailable");
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("idle");
   expect(streaming).not.toHaveBeenCalled();
@@ -924,6 +939,7 @@ it("asks AssemblyAI to stand in for a provider without voice only when allowed",
 
   setChatProviderVoice(true, true);
   await screen.rerender(view());
+  expect(mocks.voice.voiceMode.route.kind).toBe("assembly-ai");
   await act(() => mocks.voice.start());
   expect(mocks.voice.state.phase).toBe("recording");
   expect(streaming).toHaveBeenCalledOnce();

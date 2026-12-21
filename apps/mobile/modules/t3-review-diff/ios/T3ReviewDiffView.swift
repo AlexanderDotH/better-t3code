@@ -365,6 +365,13 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
   let onDebug = EventDispatcher()
   let onVisibleFileChange = EventDispatcher()
   let onToggleFile = EventDispatcher()
+  let onNavigateFile = EventDispatcher()
+  var fileNavigationEnabled = false {
+    didSet {
+      contentView.fileNavigationEnabled = fileNavigationEnabled
+      contentView.setNeedsDisplay()
+    }
+  }
   let onToggleViewedFile = EventDispatcher()
   let onPressLine = EventDispatcher()
   let onToggleComment = EventDispatcher()
@@ -392,6 +399,9 @@ public final class T3ReviewDiffView: ExpoView, UIScrollViewDelegate {
     contentView.backgroundColor = contentView.theme.background
     contentView.onToggleFile = { [weak self] fileId in
       self?.onToggleFile(["fileId": fileId])
+    }
+    contentView.onNavigateFile = { [weak self] fileId, direction in
+      self?.onNavigateFile(["fileId": fileId, "direction": direction])
     }
     contentView.onToggleViewedFile = { [weak self] fileId in
       self?.onToggleViewedFile(["fileId": fileId])
@@ -1271,6 +1281,8 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   private var lastDrawMetricsTimestamp: CFTimeInterval = 0
   var isVerticalScrollActive = false
   var onToggleFile: ((String) -> Void)?
+  var fileNavigationEnabled = false
+  var onNavigateFile: ((String, Int) -> Void)?
   var onToggleViewedFile: ((String) -> Void)?
   var onPressLine: (([String: Any]) -> Void)?
   var onToggleComment: ((String) -> Void)?
@@ -1589,6 +1601,9 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return false
     }
 
+    if fileNavigationEnabled && panTarget.kind == .fileHeaderPath {
+      return horizontalPanGesture.location(in: self).x > 24
+    }
     let currentOffset = horizontalOffset(for: panTarget.fileId, kind: panTarget.kind)
     if velocity.x > 0 && currentOffset <= 0.5 {
       return false
@@ -1715,6 +1730,16 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
         return
       }
       let translation = gesture.translation(in: self)
+      if fileNavigationEnabled && activePanKind == .fileHeaderPath {
+        if gesture.state == .ended && abs(translation.x) >= 48 {
+          onNavigateFile?(activePanFileId, translation.x < 0 ? 1 : -1)
+        }
+        if gesture.state != .changed {
+          self.activePanFileId = nil
+          self.activePanKind = nil
+        }
+        return
+      }
       setHorizontalOffset(
         min(
           max(panStartHorizontalOffset - translation.x, 0),
@@ -2237,6 +2262,28 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     }
 
     let pathLayout = fileHeaderPathLayout(for: row, cardRect: cardRect)
+    if fileNavigationEnabled, let path = row.filePath {
+      let folder = (path as NSString).deletingLastPathComponent
+      let detail = row.previousPath.flatMap { previous in
+        previous.isEmpty || previous == path ? nil : "\(previous) → \(folder)"
+      } ?? folder
+      let label = NSMutableParagraphStyle()
+      label.lineBreakMode = .byTruncatingMiddle
+      let name = (path as NSString).lastPathComponent
+      let nameY = centerY - fileHeaderFont.lineHeight / 2 - (detail.isEmpty ? 0 : fileHeaderSubtextFont.lineHeight / 2)
+      (name as NSString).draw(
+        in: CGRect(x: pathLayout.rect.minX, y: nameY, width: pathLayout.rect.width, height: ceil(fileHeaderFont.lineHeight)),
+        withAttributes: [.font: fileHeaderFont, .foregroundColor: theme.text, .paragraphStyle: label]
+      )
+      if !detail.isEmpty {
+        label.lineBreakMode = .byTruncatingHead
+        (detail as NSString).draw(
+          in: CGRect(x: pathLayout.rect.minX, y: nameY + fileHeaderFont.lineHeight, width: pathLayout.rect.width, height: ceil(fileHeaderSubtextFont.lineHeight)),
+          withAttributes: [.font: fileHeaderSubtextFont, .foregroundColor: theme.mutedText, .paragraphStyle: label]
+        )
+      }
+      return
+    }
     let pathOffset = horizontalOffset(for: resolvedFileId(for: row), kind: .fileHeaderPath)
     drawSingleLineText(
       pathLayout.displayPath,

@@ -1,10 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID, type PreviewEvent, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
+import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
@@ -255,6 +258,73 @@ it.layer(layer)("PreviewManager", (it) => {
 
       const list = yield* manager.list({ threadId });
       expect(list.sessions.map((s) => s.tabId)).toEqual([b.tabId]);
+    }),
+  );
+
+  it.effect("keeps document sessions private and cleans up only the disconnected connection", () =>
+    Effect.gen(function* () {
+      const threadId = freshThreadId();
+      const manager = yield* PreviewManager.PreviewManager;
+      const firstEventFor = (owner: string) =>
+        manager
+          .eventsForOwner(owner)
+          .pipe(Stream.runHead, Effect.forkChild({ startImmediately: true }));
+      const otherEvent = yield* firstEventFor("other");
+      const ownerEvent = yield* firstEventFor("owner");
+      const first = yield* manager.open({
+        threadId,
+        runtime: "server",
+        document: true,
+        documentOwner: "owner",
+        documentConnectionId: "first",
+        profileId: "work",
+        url: "http://localhost:5173/api/assets/file",
+      });
+      const active = yield* manager.open({
+        threadId,
+        document: true,
+        documentOwner: "owner",
+        documentConnectionId: "reconnected",
+      });
+      const input = { threadId, tabId: first.tabId };
+      const navigated = yield* manager.navigate({
+        ...input,
+        url: "http://localhost:5173/revision",
+      });
+      yield* manager.reportStatus({
+        ...input,
+        serverControlled: true,
+        navStatus: {
+          _tag: "LoadFailed",
+          url: "http://localhost:5173/revision",
+          title: "",
+          code: -2,
+          description: "failed",
+        },
+        canGoBack: false,
+        canGoForward: false,
+      });
+      const publicTab = yield* manager.open({ threadId });
+
+      expect(first.profileId).toBe(INCOGNITO_BROWSER_PROFILE_ID);
+      expect(navigated.navStatus).toMatchObject({ _tag: "Loading" });
+      expect((yield* manager.list({ threadId })).sessions).toEqual([publicTab]);
+      expect((yield* manager.list({ threadId }, { documentOwner: "other" })).sessions).toEqual([
+        publicTab,
+      ]);
+      expect(yield* manager.assertDocumentAccess(input, "owner")).toBe(true);
+      expect((yield* manager.assertDocumentAccess(input, "other").pipe(Effect.flip))._tag).toBe(
+        "PreviewSessionLookupError",
+      );
+      expect(Option.getOrThrow(yield* Fiber.join(ownerEvent)).tabId).toBe(first.tabId);
+      expect(Option.getOrThrow(yield* Fiber.join(otherEvent)).tabId).toBe(publicTab.tabId);
+
+      yield* manager.closeDocumentConnection("first");
+      const remaining = yield* manager.list({ threadId }, { documentOwner: "owner" });
+      expect(remaining.sessions.map((snapshot) => snapshot.tabId)).toEqual([
+        active.tabId,
+        publicTab.tabId,
+      ]);
     }),
   );
 });

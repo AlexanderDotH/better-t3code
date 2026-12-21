@@ -91,6 +91,29 @@ const paceAt = (snapshot: ServerProviderUsageLimits) =>
   dailyUsagePace(snapshot.windows[0]!, Date.parse(limits.checkedAt), 8);
 
 describe("Codex native usage history", () => {
+  it.effect("calibrates tenths from completed steps and realigns after a change or reset", () =>
+    withCodexHome((home, transcript) =>
+      Effect.gen(function* () {
+        const read = reader(home);
+        const steps = Array.from({ length: 8 }, (_, index) =>
+          usage(at(13, 9, index), index, 995 + index),
+        );
+        yield* writeFile(transcript, metadata + steps.join("") + usage(at(13, 10), 7, 195));
+        const first = yield* read(withUsed(7));
+        expect(first.windows[0]).toMatchObject({ usedPercent: 7, estimatedUsedPercent: 7.2 });
+        expect((yield* read(withUsed(8))).windows[0]?.estimatedUsedPercent).toBeUndefined();
+        expect((yield* read(withUsed(7.6))).windows[0]?.estimatedUsedPercent).toBeUndefined();
+        expect((yield* read(withUsed(7), false)).windows[0]?.estimatedUsedPercent).toBeUndefined();
+        yield* appendFile(transcript, usage(at(13, 11), 0, 100, at(21, 12)));
+        const reset = yield* read({
+          ...limits,
+          windows: [{ ...limits.windows[0]!, usedPercent: 0, resetsAt: at(21, 12) }],
+        });
+        expect(reset.windows[0]?.estimatedUsedPercent).toBeUndefined();
+      }),
+    ),
+  );
+
   it.effect("keeps today's baseline through stale readings and lets the hard budget decide", () =>
     withCodexHome((home, transcript) =>
       Effect.gen(function* () {

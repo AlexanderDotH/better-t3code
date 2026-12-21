@@ -20,7 +20,6 @@ import { IssuesScreen } from "../../issues/IssuesScreen";
 import { useAdaptiveWorkspaceLayout } from "../AdaptiveWorkspaceLayout";
 import { WorkspaceSettledContentWidthContext } from "../workspace-content-width";
 import { AndroidWorkspaceNavigation, FloatingWorkspaceTabs } from "./AndroidWorkspaceNavigation";
-import { FLOATING_TABS } from "./floating-workspace-tabs";
 import {
   WorkspaceTabsContext,
   useWorkspaceTabControls,
@@ -51,20 +50,16 @@ function WorkspaceRoot() {
   );
   const enabled = useEnabledNavigationTabs();
   const insets = useSafeAreaInsets();
-  const { fabClearance, fabSize } = useAndroidControlSizing();
+  const { fabClearance } = useAndroidControlSizing();
   const paneInsets = useMemo(
     () => (layout.usesSplitView || floatingTabsEnabled ? insets : { ...insets, bottom: 0 }),
     [layout.usesSplitView, floatingTabsEnabled, insets],
   );
   // Keep context references stable across tab switches so hidden panes do not re-render.
   const paneContext = useMemo(() => {
-    const bottomClearance = layout.usesSplitView
-      ? controls.bottomClearance
-      : floatingTabsEnabled
-        ? insets.bottom + FLOATING_TABS.bottom + FLOATING_TABS.edge + fabSize
-        : fabClearance + 16;
-    return { ...controls, bottomClearance };
-  }, [controls, layout.usesSplitView, floatingTabsEnabled, insets.bottom, fabClearance, fabSize]);
+    if (layout.usesSplitView || floatingTabsEnabled) return controls;
+    return { ...controls, bottomClearance: fabClearance + 16 };
+  }, [controls, layout.usesSplitView, floatingTabsEnabled, fabClearance]);
   const selectTab = useSelectWorkspaceTab();
   // Tabs are panes of Home, not routes, so Back has nothing to pop and would leave the app.
   // An open search keeps Back for itself.

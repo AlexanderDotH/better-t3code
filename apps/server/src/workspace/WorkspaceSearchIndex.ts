@@ -86,6 +86,8 @@ export class WorkspaceSearchIndexCreateFailed extends Schema.TaggedError<Workspa
   }
 }
 
+export const isWorkspaceSearchIndexCreateFailed = Schema.is(WorkspaceSearchIndexCreateFailed);
+
 export class WorkspaceSearchIndexScanTimedOut extends Schema.TaggedError<WorkspaceSearchIndexScanTimedOut>()(
   "WorkspaceSearchIndexScanTimedOut",
   {

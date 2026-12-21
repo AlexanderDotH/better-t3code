@@ -1,3 +1,4 @@
+import { MOBILE_INSPECTOR_BREAKPOINT } from "@t3tools/client-runtime/mobile-workspace-widths";
 import type { SplitDisplayMode, StackNavigationProp } from "nitro-ui-navigation";
 
 import type { TabRoutes } from "../routes.ts";
@@ -134,7 +135,7 @@ export function reconcileMountedInspectorPanes(
 }
 
 /** Minimum viewport width (pt) to host the side-by-side 3rd Inspector column; narrower windows present it in a bottom sheet. Matches apps/mobile's FILE_INSPECTOR_MIN_VIEWPORT_WIDTH. */
-export const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = 820;
+export const FILE_INSPECTOR_MIN_VIEWPORT_WIDTH = MOBILE_INSPECTOR_BREAKPOINT;
 
 export interface InspectorVisibilityState {
   /** Root detail route key (`base[1]?.key ?? null`) the inspector was opened under; a different one resets visibility. */
@@ -163,6 +164,7 @@ export function reconcileInspectorVisibility(
   input: {
     readonly rootDetailKey: string | null;
     readonly baseRouteKeys: ReadonlySet<string>;
+    readonly previousColumnRoute?: string | undefined;
     readonly inspectorColumnSupported: boolean;
   },
 ): InspectorVisibilityState {
@@ -185,6 +187,13 @@ export function reconcileInspectorVisibility(
   }
   let showsColumn = current.showsColumn;
   let sheetRouteKey = current.sheetRouteKey;
+  if (
+    !input.inspectorColumnSupported &&
+    current.showsColumn &&
+    input.previousColumnRoute !== undefined
+  ) {
+    sheetRouteKey = input.previousColumnRoute;
+  }
   let autoRevealedRouteKey = current.autoRevealedRouteKey;
 
   if (autoRevealedRouteKey !== null && !input.baseRouteKeys.has(autoRevealedRouteKey)) {

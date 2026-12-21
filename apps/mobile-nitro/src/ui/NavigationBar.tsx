@@ -1,3 +1,4 @@
+import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import {
   type NavigationAction,
   NavigationBarItems,
@@ -138,6 +139,7 @@ export function NavigationBar(props: {
   readonly title?: {
     readonly text: string;
     readonly subtitle?: string;
+    readonly connectionPhase?: EnvironmentConnectionPhase;
     readonly brand?: boolean;
     readonly menu?: {
       readonly items: ReadonlyArray<NavigationFilter>;
@@ -245,7 +247,8 @@ export function NavigationBar(props: {
       : visibleMenus.flatMap((entry) => entry.items.map((item) => toNativeMenuItem(item)))),
   ];
   const effectiveMenuTitle =
-    menu?.title ?? (encodeInlineMenus ? undefined : visibleMenus[0]?.title);
+    menu?.title ??
+    (encodeInlineMenus || effectiveMenuItems.length === 0 ? undefined : m(msg("More actions")));
   const onAction = (id: string) => {
     if (id === "inspector-close" && inspectorPane !== null) {
       inspectorPane.close();
@@ -263,6 +266,16 @@ export function NavigationBar(props: {
           if (search.debounceMs === undefined) return search.onChange(text);
           timer.current = setTimeout(() => search.onChange(text), search.debounceMs);
         };
+  // UIKit before iOS 26 has no subtitle. Keep the indicator on its title on iOS.
+  const phase = title?.connectionPhase;
+  const dot =
+    phase === undefined
+      ? ""
+      : phase === "connected"
+        ? "🟢 "
+        : phase === "connecting" || phase === "reconnecting" || phase === "available"
+          ? "🟡 "
+          : "🔴 ";
   const baseMinimization = props.minimization ?? "never";
   const nativeMinimization =
     Platform.OS === "ios" && props.itemStyle === "standard"
@@ -276,8 +289,12 @@ export function NavigationBar(props: {
       actions={effectiveActions}
       menuItems={effectiveMenuItems}
       {...(effectiveMenuTitle === undefined ? {} : { menuTitle: effectiveMenuTitle })}
-      {...(title === undefined ? {} : { leadingTitle: title.text })}
-      {...(title?.subtitle === undefined ? {} : { leadingSubtitle: title.subtitle })}
+      {...(title === undefined
+        ? {}
+        : { leadingTitle: Platform.OS === "ios" ? dot + title.text : title.text })}
+      {...(title?.subtitle === undefined
+        ? {}
+        : { leadingSubtitle: Platform.OS === "android" ? dot + title.subtitle : title.subtitle })}
       leadingTitleBrand={title?.brand ?? false}
       titleMenu={title?.menu === undefined ? [] : [...title.menu.items]}
       railCompose={props.railCompose ?? false}

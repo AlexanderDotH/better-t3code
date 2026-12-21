@@ -20,6 +20,7 @@ import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { useEffect, useRef, useState } from "react";
+import { Platform } from "nitro-ui-core";
 import { renderRoot, Text, View, ViewController } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -342,7 +343,7 @@ export function QueuedPill(props: { readonly target: QueueTarget; readonly count
       <Pressable
         onPress={() => openQueueSheet(props.target)}
         layout={{
-          height: 44,
+          minHeight: Platform.OS === "android" ? 48 : 44,
           flexDirection: "row",
           alignItems: "center",
           gap: 8,

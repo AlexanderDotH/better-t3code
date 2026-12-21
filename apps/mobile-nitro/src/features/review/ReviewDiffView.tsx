@@ -93,6 +93,8 @@ export interface ReviewDiffHandle {
 }
 
 interface ReviewDiffEvents {
+  readonly onViewportWidth?: (width: number) => void;
+  readonly onFileSwipe?: (id: string, forward: boolean) => void;
   readonly onVisibleFileChange?: (fileId: string | null) => void;
   readonly onToggleFile?: (fileId: string) => void;
   readonly onToggleViewedFile?: (fileId: string) => void;
@@ -180,6 +182,10 @@ export function ReviewDiffView(
   const [attach] = useState(() => (native: T3ReviewDiffView | null) => {
     if (native === null) return;
     setView(native);
+    if (events.current.onViewportWidth)
+      native.setOnViewportWidth((width) => events.current.onViewportWidth?.(width));
+    if (events.current.onFileSwipe)
+      native.setOnFileSwipe((id, forward) => events.current.onFileSwipe?.(id, forward));
     native.setOnVisibleFileChange((fileId) =>
       events.current.onVisibleFileChange?.(fileId === "" ? null : fileId),
     );
@@ -197,6 +203,8 @@ export function ReviewDiffView(
     return () => {
       setView(null);
       native.setOnVisibleFileChange(undefined);
+      native.setOnViewportWidth(undefined);
+      native.setOnFileSwipe(undefined);
       native.setOnToggleFile(undefined);
       native.setOnToggleViewedFile(undefined);
       native.setOnPressLine(undefined);

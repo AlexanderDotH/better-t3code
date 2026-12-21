@@ -382,7 +382,10 @@ function androidNavColors(colors: MobileThemeVariables, rail: boolean, floating:
           flattenThemeColor(colors["--color-secondary-foreground"], containerColor),
           containerColor,
         )
-      : flattenThemeColor(colors["--color-header-foreground"], containerColor),
+      : themeColorWithContrast(
+          flattenThemeColor(colors["--color-header-foreground"], containerColor),
+          containerColor,
+        ),
   };
 }
 
@@ -397,7 +400,10 @@ export function buildAndroidChromeConfigJson(input: {
   const screen = v["--color-screen"];
   const headerBg = flattenThemeColor(v["--color-header"], screen);
   const headerFg = flattenThemeColor(v["--color-header-foreground"], headerBg);
-  const headerMuted = flattenThemeColor(v["--color-foreground-muted"], headerBg);
+  const headerMuted = themeColorWithContrast(
+    flattenThemeColor(v["--color-foreground-muted"], headerBg),
+    headerBg,
+  );
   const subtleBg = flattenThemeColor(v["--color-subtle"], headerBg);
   const borderColor = flattenThemeColor(v["--color-border"], headerBg);
   const floating = androidNavColors(v, false, true);

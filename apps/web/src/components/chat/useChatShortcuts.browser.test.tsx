@@ -1,4 +1,10 @@
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  EnvironmentId,
+  ThreadId,
+  type KeybindingCommand,
+  type ResolvedKeybindingsConfig,
+} from "@t3tools/contracts";
 import { useEffect, useState } from "react";
 import { expect, it } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -10,6 +16,7 @@ import { render } from "../../../test/render";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { useChatShortcuts } from "./useChatShortcuts";
+import { SplitPaneContext } from "./splitPane";
 
 const shortcutContext = {
   terminalFocus: false,
@@ -107,6 +114,35 @@ function Chat(props: {
 
 // router: false because the chat shortcuts and the launcher stand-in never navigate.
 const options = { router: false } as const;
+
+it("routes typing and stop to the selected pane even with equal thread IDs", async () => {
+  const keys = { left: [] as string[], right: [] as string[] };
+  const stops = { left: [] as string[], right: [] as string[] };
+  const sides = ["left", "right"] as const;
+  const panes = (active: (typeof sides)[number]) =>
+    sides.map((side) => (
+      <SplitPaneContext
+        key={side}
+        value={{
+          threadRef: scopeThreadRef(EnvironmentId.make(side), ThreadId.make("same")),
+          active: active === side,
+          visible: true,
+          width: 900,
+        }}
+      >
+        <Chat composerKeys={keys[side]} stops={stops[side]} />
+      </SplitPaneContext>
+    ));
+  await using screen = await render(<>{panes("right")}</>, options);
+  await userEvent.keyboard("a{Control>}{Shift>}X{/Shift}{/Control}");
+  expect(keys).toEqual({ left: [], right: ["a"] });
+  expect(stops).toEqual({ left: [], right: ["main"] });
+
+  await screen.rerender(<>{panes("left")}</>);
+  await userEvent.keyboard("b{Control>}{Shift>}X{/Shift}{/Control}");
+  expect(keys).toEqual({ left: ["b"], right: ["a"] });
+  expect(stops).toEqual({ left: ["main"], right: ["main"] });
+});
 
 it("leaves the launcher's letters to the launcher, in either case", async () => {
   const composerKeys: string[] = [];

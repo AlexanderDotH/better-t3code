@@ -12,6 +12,8 @@ private struct ReviewDiffNativeRow: Decodable, Sendable {
   let fileId: String?
   let filePath: String?
   let previousPath: String?
+  let splitCell: String?
+  let isFolder: Bool?
   let changeType: String?
   let additions: Int?
   let deletions: Int?
@@ -375,6 +377,12 @@ final class T3ReviewDiffView: UIView, UIScrollViewDelegate {
   private var tokensDecodeCancellation: ReviewDiffRowPreparation?
 
   let onDebug = ReviewDiffEvent()
+  var onViewportWidth: ((Double) -> Void)? {
+    didSet { if bounds.width > 0 { onViewportWidth?(Double(bounds.width)) } }
+  }
+  var onFileSwipe: ((String, Bool) -> Void)? {
+    didSet { contentView.onFileSwipe = onFileSwipe }
+  }
   let onVisibleFileChange = ReviewDiffEvent()
   let onToggleFile = ReviewDiffEvent()
   let onToggleViewedFile = ReviewDiffEvent()
@@ -434,6 +442,7 @@ final class T3ReviewDiffView: UIView, UIScrollViewDelegate {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    if contentView.viewportWidth != bounds.width { onViewportWidth?(Double(bounds.width)) }
     let anchor = contentView.viewportWidth != bounds.width ? contentView.viewportRowAnchor() : nil
     scrollView.frame = bounds
     updateContentMetrics(rowAnchor: anchor)
@@ -1249,6 +1258,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   private var lastDecelerationTimestamp: CFTimeInterval = 0
   private var lastDrawMetricsTimestamp: CFTimeInterval = 0
   var isVerticalScrollActive = false
+  var onFileSwipe: ((String, Bool) -> Void)?
   var onToggleFile: ((String) -> Void)?
   var onToggleViewedFile: ((String) -> Void)?
   var onPressLine: (([String: Any]) -> Void)?
@@ -1279,9 +1289,13 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     ceil(codeFont.lineHeight)
   }
 
-  private func codeLayoutWidthLimit(font: UIFont) -> CGFloat? {
+  private func codeColumnWidth(for rows: [ReviewDiffNativeRow]) -> CGFloat {
+    rows.first?.splitCell == "header" ? viewportWidth / 2 : viewportWidth
+  }
+
+  private func codeLayoutWidthLimit(font: UIFont, rows: [ReviewDiffNativeRow]) -> CGFloat? {
     guard style.wordWrap else { return ReviewDiffCodeLayout.unboundedWidth }
-    let width = viewportWidth - codeStartX - style.codePadding
+    let width = codeColumnWidth(for: rows) - codeStartX - style.codePadding
     let characterWidth = monospaceCharacterWidth(font: font)
     return characterWidth > 0 && width >= characterWidth ? width : nil
   }
@@ -1332,7 +1346,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let configuration = geometryConfiguration
     let font = codeFont
     let characterWidth = monospaceCharacterWidth(font: font)
-    let width = codeLayoutWidthLimit(font: font)
+    let width = codeLayoutWidthLimit(font: font, rows: rows)
     let hunkFont = self.hunkFont
     let cached = codeLayoutWidth == width && codeLayoutFont == font ? codeLayoutsByRowId : [:]
     let input = ReviewDiffRowGeometryInput(
@@ -1361,7 +1375,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   private func rebuildRowLayout() {
     let font = codeFont
     let characterWidth = monospaceCharacterWidth(font: font)
-    let layoutWidth = codeLayoutWidthLimit(font: font)
+    let layoutWidth = codeLayoutWidthLimit(font: font, rows: rows)
     let cached = codeLayoutWidth == layoutWidth && codeLayoutFont == font ? codeLayoutsByRowId : [:]
     let input = ReviewDiffRowGeometryInput(
       configuration: geometryConfiguration, font: font, hunkFont: hunkFont,
@@ -1411,7 +1425,14 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       default:
         break
       }
-      offset += rowHeight
+      // Share a visual line without merging the source IDs that selection and syntax use.
+      if row.splitCell == "pairRight", index > 0 {
+        let start = nextOffsets[index - 1]
+        nextOffsets[index] = start
+        offset = max(offset, start + rowHeight)
+      } else {
+        offset += rowHeight
+      }
     }
     guard !isCancelled() else { return nil }
     return ReviewDiffRowGeometry(
@@ -1573,12 +1594,23 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return false
     }
 
+    if panTarget.kind == .fileHeaderPath && onFileSwipe != nil {
+      return horizontalPanGesture.location(in: self).x > 24
+    }
     let currentOffset = horizontalOffset(for: panTarget.fileId, kind: panTarget.kind)
     if velocity.x > 0 && currentOffset <= 0.5 {
       return false
     }
 
     return maxHorizontalOffset(for: panTarget) > 0
+  }
+
+  private func cell(at index: Int, x: CGFloat) -> ReviewDiffNativeRow? {
+    let row = rows[index]
+    let left = x < viewportWidth / 2
+    if row.splitCell == "pairRight", left, index > 0 { return rows[index - 1] }
+    if row.splitCell == "right" && left || row.splitCell == "left" && !left { return nil }
+    return row
   }
 
   @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
@@ -1597,7 +1629,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return
     }
 
-    let row = rows[rowIndex]
+    guard let row = cell(at: rowIndex, x: point.x) else { return }
     if row.kind == "comment" {
       onToggleComment?(row.id)
       return
@@ -1637,8 +1669,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return
     }
 
-    let row = rows[rowIndex]
-    guard row.kind == "line" else {
+    guard let row = cell(at: rowIndex, x: point.x), row.kind == "line" else {
       return
     }
 
@@ -1669,7 +1700,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let interactiveRects = fileHeaderInteractiveRects(for: row, cardRect: rect)
     let fileId = resolvedFileId(for: row)
 
-    if interactiveRects.checkboxHitTarget.contains(point) {
+    if row.isFolder != true && interactiveRects.checkboxHitTarget.contains(point) {
       onToggleViewedFile?(fileId)
       return
     }
@@ -1699,6 +1730,16 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
         return
       }
       let translation = gesture.translation(in: self)
+      if activePanKind == .fileHeaderPath, let onFileSwipe {
+        if gesture.state == .ended || gesture.state == .cancelled {
+          self.activePanFileId = nil
+          self.activePanKind = nil
+          if gesture.state == .ended && abs(translation.x) >= 48 {
+            onFileSwipe(activePanFileId, translation.x < 0)
+          }
+        }
+        return
+      }
       setHorizontalOffset(
         min(
           max(panStartHorizontalOffset - translation.x, 0),
@@ -1726,7 +1767,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
 
   private func horizontalPanTarget(at point: CGPoint) -> (fileId: String, kind: ReviewDiffHorizontalPanKind)? {
     if let stickyHeader = stickyFileHeaderTarget(), stickyHeader.rect.contains(point) {
-      return (resolvedFileId(for: stickyHeader.row), .fileHeaderPath)
+      return stickyHeader.row.isFolder == true ? nil : (resolvedFileId(for: stickyHeader.row), .fileHeaderPath)
     }
 
     guard let row = row(at: point) else {
@@ -1742,7 +1783,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
 
     let fileId = resolvedFileId(for: row)
     if row.kind == "file" {
-      return (fileId, .fileHeaderPath)
+      return row.isFolder == true ? nil : (fileId, .fileHeaderPath)
     }
 
     return (fileId, .code)
@@ -1989,7 +2030,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       return 0
     }
 
-    return max(0, contentWidth(for: target.fileId) - max(0, viewportWidth - codeStartX))
+    return max(0, contentWidth(for: target.fileId) - max(0, codeColumnWidth(for: rows) - codeStartX))
   }
 
   private func contentWidth(for fileId: String) -> CGFloat {
@@ -2177,7 +2218,24 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     case "comment":
       drawCommentRow(row, rect: fullRect, context: context)
     default:
-      drawCodeRow(row, rect: fullRect, context: context)
+      guard let side = row.splitCell else {
+        drawCodeRow(row, rect: fullRect, context: context)
+        return
+      }
+      let column = CGRect(x: 0, y: rowY, width: fullRect.width / 2, height: fullRect.height)
+      func drawCell(_ cell: ReviewDiffNativeRow, left: Bool) {
+        context.saveGState()
+        if !left { context.translateBy(x: column.width, y: 0) }
+        context.clip(to: column)
+        drawCodeRow(cell, rect: column, context: context, left: left)
+        context.restoreGState()
+      }
+      if side != "right" {
+        drawCell(side == "pairRight" && rowIndex > 0 ? rows[rowIndex - 1] : row, left: true)
+      }
+      if side != "left" { drawCell(row, left: false) }
+      theme.border.setFill()
+      context.fill(CGRect(x: column.width, y: rowY, width: 1, height: column.height))
     }
   }
 
@@ -2210,6 +2268,12 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       collapsed: collapsedFileIds.contains(fileId)
     )
 
+    if row.isFolder == true {
+      let x = interactiveRects.icon.minX
+      drawPath(row.filePath ?? "", x: x, width: max(0, rect.width - x - 16), centerY: centerY,
+               font: fileHeaderFont, color: theme.text)
+      return
+    }
     drawFileIcon(rect: interactiveRects.icon, changeType: row.changeType)
 
     drawViewedCheckbox(rect: interactiveRects.checkbox, checked: viewedFileIds.contains(fileId))
@@ -2237,6 +2301,14 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     )
 
     let pathLayout = fileHeaderPathLayout(for: row, cardRect: cardRect)
+    if let folder = row.text, !folder.isEmpty {
+      let path = pathLayout.rect
+      drawPath(row.filePath ?? "", x: path.minX, width: path.width, centerY: centerY - 9,
+               font: fileHeaderFont, color: theme.text)
+      drawPath(folder, x: path.minX, width: path.width, centerY: centerY + 9,
+               font: fileHeaderSubtextFont, color: theme.mutedText)
+      return
+    }
     let pathOffset = horizontalOffset(for: resolvedFileId(for: row), kind: .fileHeaderPath)
     drawSingleLineText(
       pathLayout.displayPath,
@@ -2246,6 +2318,15 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       horizontalOffset: pathOffset
     )
     drawFileHeaderPathScrollFade(row, pathRect: pathLayout.rect, horizontalOffset: pathOffset, context: context)
+  }
+
+  private func drawPath(_ path: String, x: CGFloat, width: CGFloat, centerY: CGFloat,
+                        font: UIFont, color: UIColor) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byTruncatingMiddle
+    let rect = CGRect(x: x, y: centerY - font.lineHeight / 2, width: width, height: ceil(font.lineHeight))
+    (path as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color,
+                                                     .paragraphStyle: paragraph])
   }
 
   private func drawNoticeRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext) {
@@ -2555,7 +2636,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     context.restoreGState()
   }
 
-  private func drawCodeRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext) {
+  private func drawCodeRow(_ row: ReviewDiffNativeRow, rect: CGRect, context: CGContext, left: Bool = false) {
     let fileId = resolvedFileId(for: row)
     let horizontalOffset = horizontalOffset(for: fileId)
     let contentWidth = contentWidth(for: fileId)
@@ -2582,7 +2663,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
 
     drawSelectionOverlay(row, rect: rect, context: context)
 
-    let lineNumber = row.newLineNumber ?? row.oldLineNumber
+    let lineNumber = left ? row.oldLineNumber : (row.newLineNumber ?? row.oldLineNumber)
     if let lineNumber {
       drawRightAlignedText(
         "\(lineNumber)",

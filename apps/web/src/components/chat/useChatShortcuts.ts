@@ -12,6 +12,7 @@ import type { ComposerHandleRef } from "../../composerHandleContext";
 import { isRightPanelShortcutBlockedByContextMenu } from "../../shortcuts/rightPanelShortcuts";
 import type { BranchToolbarHandle } from "../BranchToolbar";
 import { isInsideComposerFloatingLayer } from "./composerEventScope";
+import { useSplitPane } from "./splitPane";
 import {
   shouldTypeToFocusComposer,
   TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
@@ -120,6 +121,7 @@ interface ChatShortcutsInput {
  */
 export function useChatShortcuts(input: ChatShortcutsInput) {
   const embedded = input.embedded === true;
+  const inactivePane = useSplitPane()?.active === false;
   const composerElement = embedded ? (input.composerElement ?? null) : null;
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
     if (event.target instanceof Element && event.target.closest("[data-keybinding-capture]")) {
@@ -249,6 +251,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches window capture shortcut/popup-owner listeners and pane/window bubble find-dismissal listeners
   useEffect(() => {
+    if (inactivePane) return;
     const pane = embedded
       ? (composerElement?.closest<HTMLElement>("[data-side-chat-pane]") ?? null)
       : null;
@@ -281,5 +284,5 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         }
       }
     };
-  }, [composerElement, embedded]);
+  }, [composerElement, embedded, inactivePane]);
 }

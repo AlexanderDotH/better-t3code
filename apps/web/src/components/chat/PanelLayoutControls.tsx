@@ -299,7 +299,8 @@ export function WorkspaceTitlebarControls(props: {
     previous.current = { rightPanelOpen, maximized };
     if (!wasOpen || rightPanelOpen || wasMaximized) return;
     const toggle = controlsRef.current?.querySelector("[data-thread-panel-toggle]");
-    const panel = toggle?.ownerDocument.querySelector("[data-preview-panel-mode='inline']");
+    const scope = toggle?.closest("[data-split-pane]") ?? toggle?.ownerDocument;
+    const panel = scope?.querySelector("[data-preview-panel-mode='inline']");
     const timing = panel?.getAnimations()[0]?.effect?.getTiming();
     if (!toggle || !panel || !timing) return;
     // The header's toggle was just removed, so slide this one in from where it sat.
@@ -315,7 +316,7 @@ export function WorkspaceTitlebarControls(props: {
   useLayoutEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
-    const root = document.documentElement;
+    const root = controls.closest<HTMLElement>("[data-split-pane]") ?? document.documentElement;
     const publish = () =>
       root.style.setProperty("--workspace-titlebar-controls-width", `${controls.offsetWidth}px`);
     publish();

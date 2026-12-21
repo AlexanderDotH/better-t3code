@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -28,6 +30,13 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   private val onDebug by EventDispatcher()
   private val onVisibleFileChange by EventDispatcher()
   private val onToggleFile by EventDispatcher()
+  private val onNavigateFile by EventDispatcher()
+  var fileNavigationEnabled = false
+    set(value) {
+      field = value
+      canvasView.fileNavigationEnabled = value
+      canvasView.invalidate()
+    }
   private val onToggleViewedFile by EventDispatcher()
   private val onPressLine by EventDispatcher()
   private val onToggleComment by EventDispatcher()
@@ -59,6 +68,7 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
   private var scrollEnabled = true
   private var horizontalDragTarget: HorizontalPanTarget? = null
   private var lastTouchX = 0f
+  private var dragStartX = 0f
   private var lastTouchY = 0f
   private var velocityTracker: VelocityTracker? = null
 
@@ -282,6 +292,7 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
         horizontalScroller.forceFinished(true)
         dragAxis = null
         horizontalDragTarget = canvasView.horizontalPanTarget(event.y)
+        dragStartX = event.x
         lastTouchX = event.x
         lastTouchY = event.y
         parent?.requestDisallowInterceptTouchEvent(scrollEnabled)
@@ -296,7 +307,7 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
               if (scrollEnabled) DragAxis.VERTICAL else null
             } else {
               horizontalDragTarget
-                ?.takeIf { canvasView.maxHorizontalOffset(it) > 0 }
+                ?.takeIf { (fileNavigationEnabled && it.kind == HorizontalPanKind.FILE_HEADER_PATH) || canvasView.maxHorizontalOffset(it) > 0 }
                 ?.let { DragAxis.HORIZONTAL }
             }
           }
@@ -341,7 +352,11 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
         if (axis == DragAxis.VERTICAL) {
           canvasView.scrollByVertical(deltaY)
         } else {
-          horizontalDragTarget?.let { canvasView.scrollByHorizontal(deltaX, it) }
+          horizontalDragTarget?.let {
+            if (!fileNavigationEnabled || it.kind == HorizontalPanKind.CODE) {
+              canvasView.scrollByHorizontal(deltaX, it)
+            }
+          }
         }
         lastTouchX = event.x
         lastTouchY = event.y
@@ -363,6 +378,13 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
                 canvasView.maxVerticalOffset(),
               )
               postInvalidateOnAnimation()
+            }
+          } else if (fileNavigationEnabled && horizontalDragTarget?.kind == HorizontalPanKind.FILE_HEADER_PATH) {
+            val distance = event.x - dragStartX
+            if (abs(distance) >= 48f * resources.displayMetrics.density) {
+              horizontalDragTarget?.let { target ->
+                onNavigateFile(mapOf("fileId" to target.fileId, "direction" to if (distance < 0) 1 else -1))
+              }
             }
           } else if (horizontalDragTarget?.kind == HorizontalPanKind.CODE) {
             val velocity = -(velocityTracker?.xVelocity ?: 0f).toInt()
@@ -768,6 +790,8 @@ internal data class DiffStyle(
 
 private class DiffCanvasView(context: Context) : View(context) {
   private val density = resources.displayMetrics.density
+  var fileNavigationEnabled = false
+  private val headerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
   private val drawing = ReviewDiffCanvasDrawing(context)
   private val backgroundPaint = drawing.backgroundPaint
   private val borderPaint = drawing.borderPaint
@@ -1113,6 +1137,24 @@ private class DiffCanvasView(context: Context) : View(context) {
     }
 
     val pathLayout = fileHeaderPathLayout(row, top, bottom, iconRect, countsX)
+    if (fileNavigationEnabled) {
+      val path = row.filePath
+      val folder = path.substringBeforeLast('/', "")
+      val previous = row.previousPath?.takeIf { it.isNotEmpty() && it != path }
+      val detail = if (previous != null) "$previous → $folder" else folder
+      val rect = pathLayout.rect
+      val mid = (top + bottom) / 2
+      headerPaint.set(boldTextPaint)
+      val name = TextUtils.ellipsize(path.substringAfterLast('/'), headerPaint, rect.width(), TextUtils.TruncateAt.MIDDLE)
+      canvas.drawText(name.toString(), rect.left, centeredBaseline(top, if (detail.isEmpty()) bottom else mid, headerPaint), headerPaint)
+      if (detail.isNotEmpty()) {
+        drawing.configureUiPaint(headerPaint, theme.mutedText, style.fileHeaderSubtextFontSizePx, style.fileHeaderSubtextFontWeight)
+        val label = TextUtils.ellipsize(detail, headerPaint, rect.width(), TextUtils.TruncateAt.START)
+        canvas.drawText(label.toString(), rect.left, centeredBaseline(mid, bottom, headerPaint), headerPaint)
+      }
+      drawBottomBorder(canvas, bottom)
+      return
+    }
     val maxPathOffset = maxHeaderPathOffset(pathLayout)
     val pathOffset = (headerPathOffsetsByFileId[row.resolvedFileId] ?: 0)
       .coerceIn(0, maxPathOffset)

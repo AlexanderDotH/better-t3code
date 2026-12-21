@@ -92,6 +92,8 @@ import {
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
   type AuthEnvironmentScope,
+  PreviewInvalidUrlError,
+  PreviewPickElementError,
   ProviderDriverKind,
   type ScheduledTaskListResult,
   WorkflowRequestError,
@@ -304,7 +306,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
-import { issueAssetUrl } from "./assets/AssetAccess.ts";
+import { isHtmlDocumentAssetUrl, issueAssetUrl } from "./assets/AssetAccess.ts";
 import {
   attachmentRelativePath,
   chatAttachmentStableKey,
@@ -2208,6 +2210,9 @@ export const layerWsRpc = (
         threadManagement.getThreadShell,
       );
       const previewManager = yield* PreviewManager.PreviewManager;
+      const previewConnectionId = yield* random.uuidV4();
+      yield* Effect.addFinalizer(() => previewManager.closeDocumentConnection(previewConnectionId));
+      const previewOwner = { documentOwner: currentSessionId };
       const portDiscovery = yield* PortScanner.PortDiscovery;
       const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
       const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -2297,6 +2302,18 @@ export const layerWsRpc = (
         currentSession.scopes.includes(requiredScope)
           ? effect
           : Effect.fail(rpcAuthorizationError(requiredScope));
+
+      const authorizePreviewDocumentUrl = Effect.fnUntraced(function* (input: {
+        readonly url?: string | undefined;
+      }) {
+        if (!(yield* isHtmlDocumentAssetUrl(input.url))) {
+          return yield* new PreviewInvalidUrlError({
+            inputLength: input.url?.length ?? 0,
+            reason: "unexpected",
+            cause: "A document preview requires an inline HTML asset.",
+          });
+        }
+      });
 
       const listAcpRegistrySessions = Effect.fn("ws.acpRegistry.listSessions")(function* (
         input: AcpRegistryListSessionsInput,
@@ -3177,8 +3194,17 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
-        [WS_METHODS.previewNavigate]: (input) => previewManager.navigate(input),
-        [WS_METHODS.previewRefresh]: (input) => previewManager.refresh(input),
+        [WS_METHODS.previewNavigate]: (input) =>
+          previewManager.assertDocumentAccess(input, currentSessionId).pipe(
+            Effect.flatMap((document) =>
+              document ? authorizePreviewDocumentUrl(input) : Effect.void,
+            ),
+            Effect.andThen(previewManager.navigate(input)),
+          ),
+        [WS_METHODS.previewRefresh]: (input) =>
+          previewManager
+            .assertDocumentAccess(input, currentSessionId)
+            .pipe(Effect.andThen(previewManager.refresh(input))),
         [WS_METHODS.previewAutomationConnect]: (input) =>
           Stream.unwrap(previewAutomationBroker.connect(input)),
         [WS_METHODS.previewAutomationRespond]: (input) => previewAutomationBroker.respond(input),
@@ -3235,7 +3261,18 @@ export const layerWsRpc = (
         [WS_METHODS.vaultReadItem]: (input) => onePasswordVault.readItem(input),
         [WS_METHODS.vaultReveal]: (input) => onePasswordVault.reveal(input),
         [WS_METHODS.vaultReload]: (_input) => onePasswordVault.reload,
-        [WS_METHODS.previewPickElementAt]: (input) => serverBrowser.pickElementAt(input),
+        [WS_METHODS.previewPickElementAt]: (input) =>
+          previewManager.assertDocumentAccess(input, currentSessionId).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PreviewPickElementError({
+                  threadId: input.threadId,
+                  tabId: input.tabId,
+                  cause,
+                }),
+            ),
+            Effect.andThen(serverBrowser.pickElementAt(input)),
+          ),
         [WS_METHODS.subscribeResourceProtection]: () =>
           Stream.unwrap(
             Effect.map(resourceProtection.subscribe, ({ latest, changes }) =>
@@ -4954,15 +4991,44 @@ export const layerWsRpc = (
               (unsubscribe) => Effect.sync(unsubscribe),
             ),
           ),
-        [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
-        [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
-        [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
-        [WS_METHODS.previewClose]: (input) => previewManager.close(input),
-        [WS_METHODS.previewList]: (input) => previewManager.list(input),
+        [WS_METHODS.previewOpen]: (input) =>
+          input.document
+            ? authorizePreviewDocumentUrl(input).pipe(
+                Effect.andThen(
+                  previewManager.open({
+                    ...input,
+                    documentOwner: currentSessionId,
+                    documentConnectionId: previewConnectionId,
+                  }),
+                ),
+              )
+            : previewManager.open(input),
+        [WS_METHODS.previewResize]: (input) =>
+          previewManager
+            .assertDocumentAccess(input, currentSessionId)
+            .pipe(Effect.andThen(previewManager.resize(input))),
+        [WS_METHODS.previewAdjust]: (input) =>
+          previewManager
+            .assertDocumentAccess(input, currentSessionId)
+            .pipe(Effect.andThen(previewManager.adjust(input))),
+        [WS_METHODS.previewClose]: (input) =>
+          input.tabId === undefined
+            ? previewManager.close(input)
+            : previewManager
+                .assertDocumentAccess(
+                  { threadId: input.threadId, tabId: input.tabId },
+                  currentSessionId,
+                )
+                .pipe(Effect.andThen(previewManager.close(input, previewOwner))),
+        [WS_METHODS.previewList]: (input) => previewManager.list(input, previewOwner),
         [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
         [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
-        [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
-        [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
+        [WS_METHODS.previewReportStatus]: (input) =>
+          previewManager
+            .assertDocumentAccess(input, currentSessionId)
+            .pipe(Effect.andThen(previewManager.reportStatus(input))),
+        [WS_METHODS.subscribePreviewEvents]: (_input) =>
+          previewManager.eventsForOwner(currentSessionId),
         [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
           threadViewers.watchPreviewTheme(threadId, theme),
         [WS_METHODS.deviceConfigure]: (input) => deviceService.configure(input),

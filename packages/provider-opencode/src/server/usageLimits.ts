@@ -36,10 +36,14 @@ const decodeStoredKey = Schema.decodeOption(Schema.fromJsonString(StoredKey));
 const UsageWindow = Schema.Struct({
   percent: Schema.Finite,
   resetsAt: Schema.DateTimeUtcFromString,
+  status: Schema.optionalKey(Schema.String),
 });
 const UsageResponse = Schema.Struct({
   usage: Schema.Struct({ rolling: UsageWindow, weekly: UsageWindow, monthly: UsageWindow }),
 });
+
+const goUsedPercent = (window: typeof UsageWindow.Type) =>
+  window.status === "rate-limited" ? 100 : clampPercent(window.percent);
 
 // Select before decoding so an OAuth or self-hosted connection cannot fall
 // through to another stored account. NULL-active rows predate the selection flag.
@@ -136,7 +140,8 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
     const client = yield* HttpClient.HttpClient;
     const readUsage = (key: string) =>
       client.execute(
-        HttpClientRequest.get("https://opencode.ai/zen/go/v1/usage").pipe(
+        HttpClientRequest.get("https://opencode.ai/inference/go/v1/usage").pipe(
+          HttpClientRequest.acceptJson,
           HttpClientRequest.bearerToken(key),
         ),
       );
@@ -155,9 +160,9 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
       {
         id: "go_rolling",
         kind: "session",
-        label: "Go · Session",
+        label: "Go · 5-hour",
         windowDurationMins: 5 * 60,
-        usedPercent: clampPercent(body.usage.rolling.percent),
+        usedPercent: goUsedPercent(body.usage.rolling),
         resetsAt: DateTime.formatIso(body.usage.rolling.resetsAt),
       },
       {
@@ -165,14 +170,14 @@ export const readOpenCodeGoUsageLimits = Effect.fn("readOpenCodeGoUsageLimits")(
         kind: "weekly",
         label: "Go · Weekly",
         windowDurationMins: 7 * 24 * 60,
-        usedPercent: clampPercent(body.usage.weekly.percent),
+        usedPercent: goUsedPercent(body.usage.weekly),
         resetsAt: DateTime.formatIso(body.usage.weekly.resetsAt),
       },
       {
         id: "go_monthly",
         kind: "monthly",
         label: "Go · Monthly",
-        usedPercent: clampPercent(body.usage.monthly.percent),
+        usedPercent: goUsedPercent(body.usage.monthly),
         resetsAt: DateTime.formatIso(body.usage.monthly.resetsAt),
       },
     ];

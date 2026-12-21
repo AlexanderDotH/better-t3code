@@ -1359,7 +1359,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
    }
  
    private fun updateBadge(itemId: Int, badge: String?) {
-@@ -204,6 +340,436 @@ private constructor(
+@@ -204,6 +340,453 @@ private constructor(
      selectingFromCode = false
    }
  
@@ -1387,7 +1387,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +    val start = railProgress
 +    val end = if (expanded) 1f else 0f
 +    railAnimator = ValueAnimator.ofFloat(start, end).apply {
-+      duration = 220L
++      duration = if (ValueAnimator.areAnimatorsEnabled()) 180L else 0L
 +      interpolator = DecelerateInterpolator()
 +      addUpdateListener { anim ->
 +        railProgress = anim.animatedValue as Float
@@ -1439,7 +1439,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +      styleDockedBar(palette)
 +    }
 +
-+    // 3. One UI floating icon-only pill (One UI compact & expanded).
++    // 3. Floating destinations and their reserved bottom row.
 +    floatingPill.visibility = if (showFloatingPill) View.VISIBLE else View.GONE
 +    var pillLeftPx = max(insetLeft, dp(FLOATING_EDGE_DP))
 +    var pillWidthPx = 0
@@ -1458,7 +1458,8 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +      }
 +      paneWidthPx = (paneWidthDp * density).roundToInt()
 +      val edgeLeftDp = max(insetLeft / density, FLOATING_EDGE_DP.toFloat())
-+      val barWidthDp = paneWidthDp - (edgeLeftDp - FLOATING_EDGE_DP)
++      val edgeRightDp = if (wide) FLOATING_EDGE_DP.toFloat() else max(insetRight / density, FLOATING_EDGE_DP.toFloat())
++      val barWidthDp = paneWidthDp - (edgeLeftDp + edgeRightDp - 2 * FLOATING_EDGE_DP)
 +      val spacingDp = 2 * FLOATING_EDGE_DP + FLOATING_GAP_DP
 +      val pillHeightDp = max(48f, min(FAB_SIZE_DP.toFloat(), (barWidthDp - spacingDp) / (count + 1)))
 +      val roomDp = (barWidthDp - (spacingDp + pillHeightDp)).coerceAtLeast(0f)
@@ -1475,6 +1476,10 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +      floatingPill.layoutParams = pillLp
 +      renderFloatingPill(palette, fabSizePx)
 +    }
++
++    // Keep the content viewport above the controls, including when the compose button is hidden.
++    val reservedBottom = if (showFloatingPill) insetBottom + dp(FLOATING_BOTTOM_DP + 8) + fabSizePx else 0
++    if (contentColumn.paddingBottom != reservedBottom) contentColumn.setPadding(0, 0, 0, reservedBottom)
 +
 +    // 4. Floating Compose FAB (One UI compact/expanded, Material compact).
 +    // Matches RN AndroidHomeFab: only shown when a connection exists (rail shows dimmed FAB instead).
@@ -1572,8 +1577,8 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +    floatingPill.clipToOutline = true
 +
 +    floatingPill.removeAllViews()
-+    val pad = dp(4)
-+    val iconSize = dp(24)
++    val pad = dp(3)
++    val iconSize = dp(20)
 +    screens.forEachIndexed { index, screen ->
 +      val tabSelected = index == selected
 +      val tint = if (tabSelected) palette.floatingSelected else palette.floatingUnselected
@@ -1583,7 +1588,9 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +        isSelected = tabSelected
 +        setOnClickListener { selectTab(index) }
 +      }
-+      val indicator = FrameLayout(context).apply {
++      val indicator = LinearLayout(context).apply {
++        orientation = LinearLayout.VERTICAL
++        gravity = Gravity.CENTER
 +        background = if (tabSelected) {
 +          GradientDrawable().apply {
 +            shape = GradientDrawable.RECTANGLE
@@ -1601,10 +1608,20 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
 +        drawable?.setTint(tint)
 +        setImageDrawable(drawable)
 +      }
-+      indicator.addView(
-+        iconView,
-+        FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER),
-+      )
++      indicator.addView(iconView, LinearLayout.LayoutParams(iconSize, iconSize))
++      val label = TextView(context).apply {
++        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++        text = screen.title
++        setTextColor(tint)
++        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
++        setTextSize(TypedValue.COMPLEX_UNIT_PX, min(textSize, (heightPx - 2 * pad - iconSize) * 0.75f))
++        typeface = Typeface.create(if (tabSelected) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
++        includeFontPadding = false
++        maxLines = 1
++        ellipsize = TextUtils.TruncateAt.END
++        gravity = Gravity.CENTER
++      }
++      indicator.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 +      slot.addView(
 +        indicator,
 +        FrameLayout.LayoutParams(
@@ -1796,7 +1813,7 @@ index 800bdfacee8b0420eda6e148b4ebd39a4ac08869..f95965ea4c15728dba3df48ab33fc356
    private fun updateScreens() {
      val parent = parentController ?: return
      if (!parent.fragment.isAdded) return
-@@ -234,18 +800,98 @@ private constructor(
+@@ -234,18 +817,98 @@ private constructor(
    companion object : HybridNavigationTabsSpec.Companion {
      override fun constructor(): HybridNavigationTabs {
        val context = AndroidHost.context

@@ -1,5 +1,6 @@
 import { readHtmlRenderContentHeight } from "@t3tools/shared/htmlRender";
 
+import { INACTIVE_SPLIT_PANE_SELECTOR } from "./splitPane";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { registerCommands } from "../../shortcuts/dispatcher";
 import {
@@ -144,7 +145,8 @@ export function attachTimelineViewport(
       !(event.target instanceof Node) ||
       (!scrollNode.contains(event.target) &&
         ((event.target !== document.body && event.target !== document.documentElement) ||
-          isInSideChatPane(scrollNode))) ||
+          isInSideChatPane(scrollNode) ||
+          scrollNode.closest(INACTIVE_SPLIT_PANE_SELECTOR) !== null)) ||
       event.isComposing ||
       event.altKey ||
       event.ctrlKey ||

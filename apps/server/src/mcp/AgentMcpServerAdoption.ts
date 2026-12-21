@@ -3,6 +3,8 @@ import type {
   AdoptMcpServerResult,
   McpServerConfig,
 } from "@t3tools/contracts";
+import { isManagedSettingPath } from "@t3tools/contracts";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Effect from "effect/Effect";
 
 import * as ServerSettings from "../serverSettings.ts";
@@ -30,7 +32,22 @@ export const adoptMcpServer = Effect.fn("AgentMcpServerAdoption.adoptMcpServer")
   }
 
   let config: McpServerConfig;
-  if (source.kind === "file") {
+  if (source.kind === "saved") {
+    const original = current.mcpServers[source.name];
+    if (
+      !Object.hasOwn(current.mcpServers, source.name) ||
+      !original ||
+      isManagedSettingPath(settings.managedPolicy, `mcpServers.${source.name}`) ||
+      isManagedSettingPath(settings.managedPolicy, `mcpServerProviders.${source.name}`)
+    ) {
+      return yield* mcpConfigError("This MCP server cannot be copied.");
+    }
+    config = {
+      enabled: original.enabled,
+      transport: original.transport,
+      ...(source.override ? { overrideOf: source.name } : {}),
+    };
+  } else if (source.kind === "file") {
     const agents = yield* AgentMcpServers.AgentMcpServers;
     const entry = yield* agents.readForAdoption(source);
     if (!entry) return yield* mcpConfigError("The agent no longer lists this MCP server.");
@@ -54,17 +71,47 @@ export const adoptMcpServer = Effect.fn("AgentMcpServerAdoption.adoptMcpServer")
         "A saved value is missing. Restore it before importing the server.",
       );
     }
-    config = converted;
+    config = source.copy === "override" ? { ...converted, overrideOf: entry.name } : converted;
   }
 
   yield* settings
-    .updateSettings({
-      mcpServers: { [name]: config },
-      mcpServerProviders: { [name]: providers === undefined ? null : [...new Set(providers)] },
+    .modifySettings((latest) => {
+      if (Object.hasOwn(latest.mcpServers, name)) {
+        return Effect.fail(mcpConfigError("An MCP server with this name already exists."));
+      }
+      if (config.overrideOf) {
+        if (
+          !providers?.length ||
+          (source.kind === "saved" &&
+            (!Object.hasOwn(latest.mcpServers, source.name) ||
+              Object.hasOwn(latest.mcpServerProviders, source.name))) ||
+          Object.entries(latest.mcpServers).some(
+            ([key, server]) =>
+              server.overrideOf === config.overrideOf &&
+              latest.mcpServerProviders[key]?.some((id) => providers.includes(id)),
+          )
+        ) {
+          return Effect.fail(
+            mcpConfigError("This provider cannot take another copy of this server."),
+          );
+        }
+      }
+      return Effect.succeed(
+        applyServerSettingsPatch(latest, {
+          mcpServers: { [name]: config },
+          mcpServerProviders: { [name]: providers === undefined ? null : [...new Set(providers)] },
+        }),
+      );
     })
-    .pipe(Effect.mapError(() => mcpConfigError("Could not save the MCP server.")));
+    .pipe(
+      Effect.mapError((error) =>
+        error._tag === "ServerSettingsError"
+          ? mcpConfigError("Could not save the MCP server.")
+          : error,
+      ),
+    );
 
-  if (source.kind === "legacy") {
+  if (source.kind === "legacy" && !source.copy) {
     const legacy = yield* McpConfigService.McpConfigEngine;
     yield* legacy
       .delete(source.id)

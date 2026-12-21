@@ -3,6 +3,7 @@ import {
   buildToolsBoard,
   toolsBoardBlockMessage,
   toolsBoardDrop,
+  toolsBoardDuplicate,
   toolsBoardRemoveServer,
   toolsBoardSetTarget,
   type ToolsBoardAction,
@@ -89,7 +90,7 @@ function useLaneLabel() {
   return (lane: ToolsBoardLane) =>
     lane.provider?.displayName ||
     lane.provider?.instanceId ||
-    (lane.id === "all" ? gt`All providers` : gt`T3 only`);
+    (lane.id === "all" ? gt`All providers` : lane.id === "disabled" ? gt`Disabled` : gt`T3 only`);
 }
 
 function ToolsBoard({
@@ -131,6 +132,7 @@ function ToolsBoard({
   const lanes = config
     ? buildToolsBoard({
         tab,
+        version: config.environment.capabilities.toolsBoardVersion ?? 1,
         settings: config.settings,
         providers: config.providers,
         agentServers: agentServers.data?.servers ?? [],
@@ -425,13 +427,26 @@ function CardActions({
             {card.kind === "file" ? card.source.file : card.skill.path}
           </AppText>
         ) : null}
+        {canMove && card.copyName && !card.blocked ? (
+          <ListActionRow
+            label={gt`Duplicate`}
+            disabled={task.pending}
+            onPress={() => move(toolsBoardDuplicate(card))}
+          />
+        ) : null}
         {card.blocked ? (
           <AppText className="text-sm text-foreground-muted">
             {toolsBoardBlockMessage(card.blocked, resolve)}
           </AppText>
         ) : canMove ? (
           <SettingsSection
-            title={isImport ? gt`Add ${{ name: card.targetName }} to` : gt`Move to`}
+            title={
+              isImport && lane.id !== "all"
+                ? gt`Add ${{ name: card.targetName }} to`
+                : lane.id === "all"
+                  ? gt`Copy to provider`
+                  : gt`Move to`
+            }
             footer={
               card.kind === "file"
                 ? gt`T3 imports the server and its credentials. The original file stays unchanged.`

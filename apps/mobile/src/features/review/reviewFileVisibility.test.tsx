@@ -3,6 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { buildReviewParsedDiff, type ReviewRenderableFile } from "./reviewModel";
 import { useReviewFileVisibility } from "./reviewFileVisibility";
+import { visibleReviewDiff } from "./review-preferences";
+import { adjacentReviewFileId, reviewFileParts } from "@t3tools/client-runtime/mobile-review-files";
 
 const stored = vi.hoisted(() => ({
   expanded: undefined as ReadonlyArray<string> | undefined,
@@ -68,4 +70,29 @@ it("keeps files the reader left open expanded when the section's diff changes", 
     (id) => after.find((file) => file.id === id)!.path,
   );
   expect(collapsedPaths).not.toContain("b.ts");
+});
+
+it("navigates only visible files in folder order and preserves reviewed ids across filters", () => {
+  stored.viewed = undefined;
+  const parsed = buildReviewParsedDiff(
+    patch("src/a.ts", "one") + patch("docs/a.ts", "two") + patch("src/b.ts", "three"),
+    "turn:4",
+  );
+  if (parsed.kind !== "files") throw new Error("Expected structured diff");
+  const [a, docs, b] = parsed.files;
+  visibility(parsed.files).toggleViewedFile(b!.id);
+  const remaining = visibleReviewDiff(parsed, stored.viewed);
+  if (remaining.kind !== "files") throw new Error("Expected visible files");
+  const ids = remaining.files.map((file) => file.id);
+  expect(adjacentReviewFileId(ids, a!.id, 1)).toBe(docs!.id);
+  expect(adjacentReviewFileId(ids, docs!.id, 1)).toBeNull();
+  expect(adjacentReviewFileId(ids, a!.id, -1)).toBeNull();
+  expect(visibility(parsed.files).viewedFileIds).toEqual([b!.id]);
+  const restored = visibleReviewDiff(parsed);
+  expect(restored.kind === "files" && restored.files.map((file) => file.path)).toEqual([
+    "src/a.ts",
+    "src/b.ts",
+    "docs/a.ts",
+  ]);
+  expect(reviewFileParts("src/a.ts")).toEqual({ name: "a.ts", folder: "src" });
 });

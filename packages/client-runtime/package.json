@@ -89,6 +89,9 @@
       "types": "./src/imageAttachmentSize.ts",
       "default": "./src/imageAttachmentSize.ts"
     },
+    "./mobile-review-files": "./src/mobileReviewFiles.ts",
+    "./mobile-workspace-widths": "./src/mobileWorkspaceWidths.ts",
+    "./mobile-setting-reset": "./src/mobileSettingReset.ts",
     "./diff-file-order": {
       "types": "./src/diffFileOrder.ts",
       "default": "./src/diffFileOrder.ts"

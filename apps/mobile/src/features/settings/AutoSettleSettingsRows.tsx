@@ -1,3 +1,5 @@
+import { SettingReset } from "./components/SettingReset";
+import { useEnvironmentsWithScope, readEnvironmentScope } from "../../state/session";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
@@ -7,6 +9,8 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironments } from "../../state/environments";
 import {
+  AuthSettingsWriteScope,
+  isManagedSettingPath,
   DEFAULT_SERVER_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
   MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
@@ -38,6 +42,7 @@ export function AutoSettleSettingsRows() {
   });
 
   const syncTargets = environments.filter(supportsSharedSettingsSync);
+  const writable = useEnvironmentsWithScope(syncTargets, AuthSettingsWriteScope);
   const reference = syncTargets[0] ?? null;
   const referenceSettings = reference?.serverConfig?.settings ?? null;
 
@@ -47,12 +52,35 @@ export function AutoSettleSettingsRows() {
     return null;
   }
 
+  const disabledFor = (key: string) =>
+    syncTargets.some(
+      (env) =>
+        !writable.has(env.environmentId) ||
+        isManagedSettingPath(env.serverConfig?.managedPolicy, key),
+    );
   const writeToAll = (patch: ServerSettingsPatch) => {
+    if (
+      Object.keys(patch).some(disabledFor) ||
+      syncTargets.some((env) => !readEnvironmentScope(env.environmentId, AuthSettingsWriteScope))
+    )
+      return;
     for (const environment of syncTargets) {
       void updateSettings({ environmentId: environment.environmentId, input: { patch } });
     }
   };
 
+  const reset = (key: "sidebarAutoSettleOnMerge" | "sidebarAutoSettleAfterDays", label: string) =>
+    syncTargets.some((env) => env.serverConfig?.settings[key] !== DEFAULT_SERVER_SETTINGS[key]) ? (
+      <SettingReset
+        label={label}
+        disabled={disabledFor(key)}
+        scope={{
+          id: JSON.stringify(syncTargets.map((t) => t.environmentId)),
+          environment: syncTargets.map((t) => t.label).join(", "),
+        }}
+        onReset={() => writeToAll({ [key]: DEFAULT_SERVER_SETTINGS[key] })}
+      />
+    ) : null;
   const mismatches = findSharedSettingsMismatches({
     primaryEnvironmentId: reference.environmentId,
     primarySettings: referenceSettings,
@@ -88,20 +116,32 @@ export function AutoSettleSettingsRows() {
       <SettingsSwitchRow
         icon="arrow.triangle.branch"
         label={translator.message("mobile.settings.autoSettleMergedThreads")}
+        disabled={disabledFor("sidebarAutoSettleOnMerge")}
         value={referenceSettings.sidebarAutoSettleOnMerge}
         onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
       />
+      {reset(
+        "sidebarAutoSettleOnMerge",
+        translator.message("mobile.settings.autoSettleMergedThreads"),
+      )}
+
       <SettingsSwitchRow
         icon="clock"
         label={translator.message("settings.application.title.autoSettleInactive")}
         subtitle={
           afterDays === null ? undefined : gt`After ${{ days: afterDays }} days without activity`
         }
+        disabled={disabledFor("sidebarAutoSettleAfterDays")}
         value={afterDays !== null}
         onValueChange={(value) =>
           writeToAll({ sidebarAutoSettleAfterDays: value ? AUTO_SETTLE_DEFAULT_DAYS : null })
         }
       />
+      {reset(
+        "sidebarAutoSettleAfterDays",
+        translator.message("settings.application.title.autoSettleInactive"),
+      )}
+
       {afterDays !== null ? (
         <View className="flex-row items-center gap-4 border-t border-border-subtle p-4">
           <Text className="flex-1 text-lg text-foreground">
@@ -111,6 +151,7 @@ export function AutoSettleSettingsRows() {
             className="min-h-10 w-20 rounded-xl px-3 py-2 text-center text-base"
             keyboardType="number-pad"
             returnKeyType="done"
+            editable={!disabledFor("sidebarAutoSettleAfterDays")}
             value={daysDraft ?? String(afterDays)}
             onChangeText={setDaysDraft}
             onBlur={commitDays}
@@ -131,6 +172,7 @@ export function AutoSettleSettingsRows() {
           </View>
           <Pressable
             accessibilityRole="button"
+            disabled={Object.keys(pickSharedServerSettings(referenceSettings)).some(disabledFor)}
             onPress={() => {
               const patch = pickSharedServerSettings(referenceSettings);
               for (const mismatch of mismatches) {

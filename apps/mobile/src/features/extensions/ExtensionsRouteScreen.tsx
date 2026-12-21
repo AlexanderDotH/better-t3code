@@ -253,7 +253,7 @@ function Catalog({ environmentId }: { environmentId: EnvironmentId }) {
           <Text>{gt`No installed extensions`}</Text>
         )
       ) : null}
-      {busy || session.isPending ? (
+      {busy || (session.isPending && !data) ? (
         <Text className="text-sm text-foreground-muted">{gt`Loading…`}</Text>
       ) : null}
     </>

@@ -1,4 +1,3 @@
-import { useGT } from "gt-react-native";
 import {
   createNavigatorFactory,
   NavigationContext,
@@ -27,7 +26,7 @@ import {
   workspaceSelectionCheck,
 } from "./workspace/workspace-selection-store";
 import { workspaceTabColumns, workspaceTabPage } from "./workspace/workspace-tab-navigation";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Split, Stack, type SplitHostCommands } from "react-native-screens";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -204,7 +203,6 @@ function EmptyDetailHeader() {
 function WorkspaceColumns(
   props: ViewProps & { readonly primary: Route; readonly detail: Route[] },
 ) {
-  const gt = useGT();
   const {
     layout,
     setPrimarySidebarVisible,
@@ -212,12 +210,11 @@ function WorkspaceColumns(
     startNewTask,
     openWorkspaceTab,
     nativeInspectorWidth,
-    setNativeInspectorWidth,
   } = useAdaptiveWorkspaceLayout();
   const { panes, sidebarByOrientation } = useWorkspacePaneState();
   const deviceType = useDeviceType();
   const inspectorWidth = nativeInspectorWidth;
-  const resizeStartWidth = useRef(inspectorWidth);
+  const { width: availableWidth } = useWindowDimensions();
   const settingsDetailIn = (detail: readonly Route[]) =>
     layout.usesSplitView && detail[0] && isSettingsRoute(detail[0].name) ? detail[0] : undefined;
   // Split screens must remain mounted while UIKit animates a detached route away.
@@ -371,9 +368,8 @@ function WorkspaceColumns(
       showInspector={inspector.visible}
       onInspectorHide={hideInspector}
       columnMetrics={{
-        minimumPrimaryColumnWidth: layout.variant === "medium" ? primaryColumnWidth : 280,
-        maximumPrimaryColumnWidth:
-          layout.variant === "medium" ? primaryColumnWidth : Math.max(380, primaryColumnWidth),
+        minimumPrimaryColumnWidth: primaryColumnWidth,
+        maximumPrimaryColumnWidth: primaryColumnWidth,
         preferredPrimaryColumnWidthOrFraction: primaryColumnWidth,
         minimumSecondaryColumnWidth: INSPECTOR_MIN_MAIN_WIDTH,
         // UIKit can retain its automatic width despite a new preference; constrain both edges.
@@ -387,7 +383,29 @@ function WorkspaceColumns(
           <ColumnScreen
             descriptor={primary}
             primary
-            footer={deviceType === "pad" ? <WorkspaceTabDock placement="column" /> : undefined}
+            footer={
+              <>
+                {deviceType === "pad" ? <WorkspaceTabDock placement="column" /> : null}
+                {layout.variant === "expanded" && layout.listPaneGap === undefined ? (
+                  <GestureHandlerRootView
+                    style={[StyleSheet.absoluteFill, { zIndex: 100 }]}
+                    pointerEvents="box-none"
+                    collapsable={false}
+                  >
+                    <View
+                      className="absolute inset-y-0 right-0 w-[44px] flex-row justify-center"
+                      pointerEvents="box-none"
+                    >
+                      <WorkspacePaneDivider
+                        column="sidebar"
+                        currentWidth={primaryColumnWidth}
+                        availableWidth={availableWidth}
+                      />
+                    </View>
+                  </GestureHandlerRootView>
+                ) : null}
+              </>
+            }
             selectedThreadKey={selectedThreadKey}
             selectedPullRequestKey={selectedPullRequestKey}
             selectedIssueKey={selectedIssueKey}
@@ -448,19 +466,13 @@ function WorkspaceColumns(
               <SafeAreaView style={{ flex: 1 }} edges={["left", "right"]} pointerEvents="box-none">
                 <View className="flex-1" pointerEvents="box-none">
                   <View
-                    className="absolute inset-y-0 left-0 w-[22px] flex-row"
+                    className="absolute inset-y-0 left-0 w-[44px] flex-row justify-center"
                     pointerEvents="box-none"
                   >
                     <WorkspacePaneDivider
-                      accessibilityLabel={gt`Resize inspector`}
+                      column="inspector"
                       currentWidth={inspectorWidth}
-                      resizeDirection={-1}
-                      onResizeStart={() => {
-                        resizeStartWidth.current = inspectorWidth;
-                      }}
-                      onResizeBy={(delta) =>
-                        setNativeInspectorWidth(resizeStartWidth.current + delta)
-                      }
+                      availableWidth={availableWidth}
                     />
                   </View>
                 </View>

@@ -1,12 +1,11 @@
+import { BetterT3SettingsSections } from "./SettingsBetterT3RouteScreen";
 import { useGT } from "gt-react-native";
 import { Platform } from "react-native";
 import { AndroidNavigationAppearanceSection } from "./appearance/sections/AndroidNavigationAppearanceSection";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { SettingsRow } from "./components/SettingsRow";
 import { SettingsScreen } from "./components/SettingsScreen";
-import { SettingsSection } from "./components/SettingsSection";
 import { CodeAppearanceSection } from "./appearance/sections/CodeAppearanceSection";
 import { InterfaceAppearanceSection } from "./appearance/sections/InterfaceAppearanceSection";
 import { ChatVisualsAppearanceSection } from "./appearance/sections/ChatVisualsAppearanceSection";
@@ -21,7 +20,7 @@ export function SettingsAppearanceRouteScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={gt`Appearance`}>
+    <SettingsScreen title={gt`Theme & text`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -35,13 +34,11 @@ export function SettingsAppearanceRouteScreen() {
         <ThreadListAppearanceSection />
         <ProjectThreadPreviewCountSection />
         <ChatVisualsAppearanceSection />
+        <BetterT3SettingsSections category="appearance" />
         <TextAppearanceSection />
         <TerminalAppearanceSection />
         <CodeAppearanceSection />
         <ToolCallsAppearanceSection />
-        <SettingsSection>
-          <SettingsRow icon="text.alignleft" label={gt`Thread rows`} target="SettingsThreadRows" />
-        </SettingsSection>
       </ScrollView>
     </SettingsScreen>
   );

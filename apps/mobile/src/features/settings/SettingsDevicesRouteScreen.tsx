@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { SettingReset } from "./components/SettingReset";
+import { Fragment, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAtomValue } from "@effect/atom-react";
 import {
+  DEFAULT_SERVER_SETTINGS,
   DeviceHostId,
   AuthSettingsWriteScope,
   isManagedSettingPath,
@@ -132,14 +134,23 @@ function DeviceServiceSettings(props: { readonly target: SettingsTarget }) {
     <View className="gap-4">
       <SettingsSection title={label}>
         {(["enableDeviceSupport", "enableAgentDeviceAccess"] as const).map((key) => (
-          <SettingsSwitchRow
-            key={key}
-            icon="iphone"
-            label={translator.message(`mobile.projects.devices.${key}`)}
-            value={settings[key]}
-            disabled={disabledFor(key)}
-            onValueChange={(value) => void write({ [key]: value })}
-          />
+          <Fragment key={key}>
+            <SettingsSwitchRow
+              icon="iphone"
+              label={translator.message(`mobile.projects.devices.${key}`)}
+              value={settings[key]}
+              disabled={disabledFor(key)}
+              onValueChange={(value) => void write({ [key]: value })}
+            />
+            {settings[key] !== DEFAULT_SERVER_SETTINGS[key] ? (
+              <SettingReset
+                label={translator.message(`mobile.projects.devices.${key}`)}
+                disabled={disabledFor(key)}
+                scope={{ id: environmentId, environment: label }}
+                onReset={() => void write({ [key]: DEFAULT_SERVER_SETTINGS[key] })}
+              />
+            ) : null}
+          </Fragment>
         ))}
         <AppText className="px-4 pb-3 text-sm text-foreground-muted">
           {translator.message("mobile.projects.devices.serverHosts")}

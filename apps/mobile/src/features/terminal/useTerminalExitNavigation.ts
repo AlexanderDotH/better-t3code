@@ -8,6 +8,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
  * is focused again.
  */
 export function useTerminalExitNavigation(target: {
+  readonly pane?:
+    | { readonly close: () => void; readonly onSelectTerminal: (id: string) => void }
+    | undefined;
   readonly environmentId: string;
   readonly threadId: string;
   readonly readFallbackTerminalId: () => string | null;
@@ -17,6 +20,11 @@ export function useTerminalExitNavigation(target: {
 
   const navigateAway = useEffectEvent(() => {
     const fallbackTerminalId = target.readFallbackTerminalId();
+    if (target.pane) {
+      if (fallbackTerminalId === null) target.pane.close();
+      else target.pane.onSelectTerminal(fallbackTerminalId);
+      return;
+    }
     if (fallbackTerminalId !== null) {
       navigation.dispatch(
         StackActions.replace("ThreadTerminal", {

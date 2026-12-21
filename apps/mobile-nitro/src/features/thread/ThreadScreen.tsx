@@ -7,6 +7,7 @@ import {
   threadCanStartHandoff,
   threadHandoffClosesComposer,
 } from "@t3tools/client-runtime/state/peerLinks";
+import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -108,7 +109,7 @@ import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
-import { NavigationBar } from "../../ui/NavigationBar.tsx";
+import { NavigationBar, type MenuItem } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import {
@@ -130,6 +131,7 @@ import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands
 import { prewarmMarkdown } from "../markdown/Markdown.tsx";
 import { PendingReviewComments } from "../review/PendingReviewComments.tsx";
 import { ThreadReviewScreen } from "../review/ThreadReviewScreen.tsx";
+import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
 import { settingsTargetsAtom } from "../settings/EnvironmentPicker.tsx";
 import { ThreadTerminalScreen } from "../terminal/ThreadTerminalScreen.tsx";
 import { useThreadTerminalMenu } from "../terminal/useThreadTerminalMenu.ts";
@@ -329,7 +331,7 @@ export type ThreadInspectorPreviewProps = DetailRoutes["Thread"] & {
  * connected, shown once that has lasted `SYNCING_SHOW_DELAY_MS`. A thread that reads live can
  * still be behind while its socket has not answered since the app came back.
  */
-function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
+function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean, connected: boolean) {
   const { environmentId, threadId } = threadRef;
   // A stream error keeps `cached` but shows as an error, so it never reads as syncing.
   const status = useAtomValue(environmentThreads.stateAtom(environmentId, threadId), (result) => {
@@ -337,8 +339,6 @@ function useSyncingMessages(threadRef: ScopedThreadRef, hasDetail: boolean) {
     return Option.isSome(state.error) ? null : state.status;
   });
   const unconfirmed = useAtomValue(unconfirmedEnvironmentAtom(environmentId));
-  const connected =
-    useAtomValue(environmentPresentations.connectionPhaseAtom(environmentId)) === "connected";
   const checkingIn =
     hasDetail &&
     connected &&
@@ -377,7 +377,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
 
   const items = useAtomValue(environmentThreadDetails.timelineVisibleTurnItemsAtom(threadRef));
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
-  const syncingMessages = useSyncingMessages(threadRef, thread !== null);
+  const connection = useAtomValue(
+    environmentPresentations.presentationAtom(environmentId),
+    (presentation) => presentation?.connection,
+  );
+  const connected = connection?.phase === "connected";
+  const syncingMessages = useSyncingMessages(threadRef, thread !== null, connected);
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
   const windowsHost =
@@ -988,83 +993,127 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         ],
       };
 
-  // apps/mobile shows these beside its floating working control; here they are header buttons.
-  const headerActions = [
-    ...(showKnowledge
-      ? [
-          {
-            id: "project-knowledge",
-            title: m(msg("Project knowledge")),
-            systemImage: "doc.text",
-          },
-        ]
-      : []),
-    ...(showExtensions
-      ? [{ id: "extensions", title: m(msg("Extensions")), systemImage: "cube" }]
-      : []),
-    ...(inspectorPreview === undefined
-      ? []
-      : [
-          {
-            id: "maximize",
-            title: m(msg("Expand")),
-            systemImage: "arrow.up.left.and.arrow.down.right",
-          },
-        ]),
-    ...(hostPressure === null
-      ? []
-      : [
-          {
-            id: "host-pressure",
-            title: hostPressure.title,
-            systemImage: "exclamationmark.triangle",
-          },
-        ]),
-    ...(devicePreviewCount > 0 && inspectorPreview === undefined
-      ? [
-          {
-            id: "devices",
-            title: m(
-              msg`${plural({ count: devicePreviewCount }, { "=1": "View device", other: part`View ${{ count: devicePreviewCount }} devices` })}`,
-            ),
-            systemImage: "iphone",
-          },
-        ]
-      : []),
-    ...(browserTabCount > 0 && inspectorPreview === undefined
-      ? [
-          {
-            id: "browser",
-            title: m(
-              msg`${plural({ count: browserTabCount }, { "=1": "View browser", other: part`View ${{ count: browserTabCount }} browser tabs` })}`,
-            ),
-            systemImage: "globe",
-          },
-        ]
-      : []),
-    ...(cwd === null || inspectorPreview !== undefined
-      ? []
-      : [
-          { id: "files", title: m(msg("Files")), systemImage: "folder" },
-          ...(Platform.OS === "android"
-            ? [
-                {
-                  id: "git",
-                  title: m(msg({ context: "screen title" })`Git`),
-                  systemImage: "arrow.triangle.branch",
-                },
-                {
-                  id: "terminal",
-                  title: m(msg({ context: "screen title" })`Terminal`),
-                  systemImage: "terminal",
-                },
-              ]
-            : []),
-        ]),
-    ...(canUseInspectorColumn && cwd === null
-      ? [{ id: "inspector", title: m(msg("Toggle inspector")), systemImage: "sidebar.right" }]
-      : []),
-  ];
+  const compactHeader = contentSides.contentWidth < 600;
+  const headerActions: MenuItem[] = [];
+  const overflow: MenuItem[] = [];
+  const secondary = compactHeader ? overflow : headerActions;
+  const statusLabel = connection ? connectionStatusTitle(connection, m) : m(msg("Offline"));
+  const subtitle = !connected
+    ? statusLabel
+    : (gitMenu.busy ??
+      (syncingMessages
+        ? m(msg("Syncing messages…"))
+        : environmentLabel !== undefined
+          ? `${projectTitle} · ${environmentLabel}`
+          : projectTitle));
+  if (
+    connection?.phase === "offline" ||
+    connection?.phase === "error" ||
+    connection?.phase === "available" ||
+    (connection?.phase === "reconnecting" && !connection.awaitingApproval)
+  ) {
+    overflow.push({
+      id: "thread-reconnect",
+      title: m(msg("Reconnect")),
+      subtitle: statusLabel,
+      icon: "arrow.clockwise",
+      onPress: () => reconnectEnvironment(environmentId),
+    });
+  }
+  if (showKnowledge) {
+    secondary.push({
+      id: "project-knowledge",
+      title: m(msg("Project knowledge")),
+      icon: "doc.text",
+      onPress: () =>
+        navigation.push("ProjectKnowledge", { ...threadRef, projectId: shell.projectId }),
+    });
+  }
+  if (showExtensions) {
+    // Android has no cube toolbar drawable and would show the entire label instead.
+    (Platform.OS === "android" ? overflow : secondary).push({
+      id: "extensions",
+      title: m(msg("Extensions")),
+      icon: "cube",
+      onPress: () => navigation.push("ThreadExtensions", threadRef),
+    });
+  }
+  if (inspectorPreview !== undefined) {
+    headerActions.push({
+      id: "maximize",
+      title: m(msg("Expand")),
+      icon: "arrow.up.left.and.arrow.down.right",
+      onPress: inspectorPreview.onMaximize,
+    });
+  }
+  if (hostPressure !== null) {
+    secondary.push({
+      id: "host-pressure",
+      title: hostPressure.title,
+      icon: "exclamationmark.triangle",
+      onPress: () => showThreadHostPressureNote(hostPressure),
+    });
+  }
+  if (devicePreviewCount > 0 && inspectorPreview === undefined) {
+    secondary.push({
+      id: "devices",
+      title: m(
+        msg`${plural({ count: devicePreviewCount }, { "=1": "View device", other: part`View ${{ count: devicePreviewCount }} devices` })}`,
+      ),
+      icon: "iphone",
+      onPress: openDevicePreview,
+    });
+  }
+  if (browserTabCount > 0 && inspectorPreview === undefined) {
+    secondary.push({
+      id: "browser",
+      title: m(
+        msg`${plural({ count: browserTabCount }, { "=1": "View browser", other: part`View ${{ count: browserTabCount }} browser tabs` })}`,
+      ),
+      icon: "globe",
+      onPress: openBrowserPreview,
+    });
+  }
+  if (cwd !== null && inspectorPreview === undefined) {
+    headerActions.push({
+      id: "files",
+      title: m(msg("Files")),
+      icon: "folder",
+      onPress: () =>
+        canUseInspector ? toggleInspectorMode("files") : navigation.push("ThreadFiles", threadRef),
+    });
+    if (Platform.OS === "android") {
+      headerActions.push({
+        id: "git",
+        title: m(msg({ context: "screen title" })`Git`),
+        icon: "arrow.triangle.branch",
+        onPress: () =>
+          canUseInspector ? toggleInspectorMode("git") : navigation.push("GitOverview", threadRef),
+      });
+      if (!compactHeader && terminalMenuItems.length > 0) {
+        headerActions.push({
+          id: "terminal",
+          title: m(msg({ context: "screen title" })`Terminal`),
+          icon: "terminal",
+          onPress: () =>
+            canUseInspectorColumn
+              ? toggleInspectorMode("terminal")
+              : navigation.push("ThreadTerminal", threadRef),
+        });
+      }
+    }
+  } else if (canUseInspectorColumn) {
+    headerActions.push({
+      id: "inspector",
+      title: m(msg("Toggle inspector")),
+      icon: "sidebar.right",
+      onPress: () => toggleInspectorMode(activeInspectorMode),
+    });
+  }
+  if (inspectorPreview === undefined) {
+    if (compactHeader) overflow.push(...terminalMenuItems);
+    overflow.push(...threadMenuItems);
+  }
 
   const { latestRun, runlessWorkStartedAt, activeWorkStartedAt, providerSubagentStatus } =
     useMemo(() => {
@@ -1444,26 +1493,28 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
             minimization="automatic"
             title={{
               text: shell?.title ?? params.title,
-              // A running git action shows here, like apps/mobile's progress toast.
-              subtitle:
-                gitMenu.busy ??
-                (syncingMessages
-                  ? m(msg("Syncing messages…"))
-                  : environmentLabel !== undefined
-                    ? `${projectTitle} · ${environmentLabel}`
-                    : projectTitle),
+              subtitle,
+              connectionPhase: connection?.phase ?? "offline",
             }}
-            {...(inspectorPreview !== undefined
-              ? {}
-              : {
-                  menus: [
+            actions={{
+              items: headerActions.map(({ id, title, icon }) => ({ id, title, systemImage: icon })),
+              onSelect: (id) => headerActions.find((item) => item.id === id)?.onPress(),
+            }}
+            menu={{
+              title: `${m(msg("More actions"))} · ${statusLabel}`,
+              items: overflow,
+            }}
+            menus={
+              inspectorPreview !== undefined
+                ? []
+                : [
                     {
                       id: "git",
                       title: gitMenu.title,
                       icon: "point.topleft.down.curvedto.point.bottomright.up",
-                      items: [...gitMenu.items, ...threadMenuItems],
+                      items: gitMenu.items,
                     },
-                    ...(terminalMenuItems.length === 0
+                    ...(compactHeader || terminalMenuItems.length === 0
                       ? []
                       : [
                           {
@@ -1473,45 +1524,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                             items: terminalMenuItems,
                           },
                         ]),
-                  ],
-                })}
-            {...(headerActions.length === 0
-              ? {}
-              : {
-                  actions: {
-                    items: headerActions,
-                    onSelect: (id) => {
-                      if (id === "project-knowledge" && showKnowledge) {
-                        navigation.push("ProjectKnowledge", {
-                          ...threadRef,
-                          projectId: shell.projectId,
-                        });
-                      } else if (id === "extensions") {
-                        navigation.push("ThreadExtensions", threadRef);
-                      } else if (id === "maximize") {
-                        inspectorPreview?.onMaximize();
-                      } else if (id === "host-pressure" && hostPressure !== null) {
-                        showThreadHostPressureNote(hostPressure);
-                      } else if (id === "devices") {
-                        openDevicePreview();
-                      } else if (id === "browser") {
-                        openBrowserPreview();
-                      } else if (id === "git") {
-                        if (canUseInspector) toggleInspectorMode("git");
-                        else navigation.push("GitOverview", { environmentId, threadId });
-                      } else if (id === "terminal") {
-                        if (canUseInspectorColumn) toggleInspectorMode("terminal");
-                        else navigation.push("ThreadTerminal", { environmentId, threadId });
-                      } else if (id === "inspector") {
-                        toggleInspectorMode(activeInspectorMode);
-                      } else if (canUseInspector) {
-                        toggleInspectorMode("files");
-                      } else {
-                        navigation.push("ThreadFiles", { environmentId, threadId });
-                      }
-                    },
-                  },
-                })}
+                  ]
+            }
           />
           {showExtensions ? (
             <ThreadExtensionChips threadRef={threadRef} slot="chat.header" />

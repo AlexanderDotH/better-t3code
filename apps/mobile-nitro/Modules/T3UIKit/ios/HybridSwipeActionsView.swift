@@ -456,6 +456,12 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
 
   private func settle(to target: CGFloat, velocity: CGFloat) {
     animator?.stopAnimation(true)
+    if UIAccessibility.isReduceMotionEnabled {
+      animator = nil
+      reveal = target
+      apply()
+      return
+    }
     let distance = target - reveal
     // Matches apps/mobile's spring: damping 26, mass 0.7, stiffness 330.
     let initial = distance == 0 ? 0 : -velocity / distance
@@ -477,6 +483,13 @@ final class SwipeActionsHostView: UIView, UIGestureRecognizerDelegate {
     dismissed = true
     if Self.openRow === self { Self.openRow = nil }
     reveal = max(reveal, bounds.width)
+    if UIAccessibility.isReduceMotionEnabled {
+      animator = nil
+      actionsView.alpha = 0
+      apply()
+      onAction?.callAndForget(action.id)
+      return
+    }
     let animator = UIViewPropertyAnimator(
       duration: 0.22, controlPoint1: CGPoint(x: 0.215, y: 0.61), controlPoint2: CGPoint(x: 0.355, y: 1))
     animator.addAnimations { [weak self] in
@@ -515,7 +528,7 @@ private final class SwipeActionButton: UIButton {
     label.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
       for: .systemFont(ofSize: 10, weight: .medium), maximumPointSize: 11)
     label.adjustsFontForContentSizeCategory = true
-    label.lineBreakMode = .byClipping
+    label.lineBreakMode = .byTruncatingTail
     for view in [pill, icon, label] as [UIView] {
       view.isUserInteractionEnabled = false
       addSubview(view)

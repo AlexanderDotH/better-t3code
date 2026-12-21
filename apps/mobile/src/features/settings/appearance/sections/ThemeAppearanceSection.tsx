@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { memo, useId } from "react";
 import { Pressable, View } from "react-native";
@@ -9,6 +10,8 @@ import { mixThemePreviewBase, THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared
 import { SymbolView } from "../../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../../components/ui/AppText";
 import {
+  DEFAULT_MOBILE_THEME_ID,
+  normalizeMobileThemeMode,
   getMobileThemePreviewColors,
   MOBILE_THEME_OPTIONS,
   type MobileThemeAppearance,
@@ -341,6 +344,13 @@ export function ThemeAppearanceSection() {
             />
           ))}
         </View>
+        {themeMode !== normalizeMobileThemeMode(undefined) ? (
+          <SettingReset
+            label={gt`Color scheme`}
+            disabled={!isReady}
+            onReset={() => setThemeMode(normalizeMobileThemeMode(undefined))}
+          />
+        ) : null}
       </View>
 
       <View className="gap-3">
@@ -361,6 +371,22 @@ export function ThemeAppearanceSection() {
             />
           ))}
         </View>
+        {themeIds.light !== DEFAULT_MOBILE_THEME_ID ? (
+          <SettingReset
+            showLabel
+            label={gt`Light`}
+            disabled={!isReady}
+            onReset={() => setThemeIdForAppearance("light", DEFAULT_MOBILE_THEME_ID)}
+          />
+        ) : null}
+        {themeIds.dark !== DEFAULT_MOBILE_THEME_ID ? (
+          <SettingReset
+            showLabel
+            label={gt`Dark`}
+            disabled={!isReady}
+            onReset={() => setThemeIdForAppearance("dark", DEFAULT_MOBILE_THEME_ID)}
+          />
+        ) : null}
       </View>
     </View>
   );

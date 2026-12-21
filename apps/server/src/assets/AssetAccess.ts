@@ -1096,10 +1096,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
-export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
-  token: string,
-  relativePath: string,
-) {
+const verifyAssetToken = Effect.fn("AssetAccess.verifyAssetToken")(function* (token: string) {
   const [encodedPayload, signature] = token.split(".");
   if (!encodedPayload || !signature) return null;
 
@@ -1112,6 +1109,47 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
 
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
+  return { claims, encodedPayload, signer };
+});
+
+export const isHtmlDocumentAssetUrl = Effect.fn("AssetAccess.isHtmlDocumentAssetUrl")(function* (
+  address: string | undefined,
+) {
+  if (address === undefined || !URL.canParse(address)) return false;
+  const url = new URL(address);
+  const prefix = `${ASSET_ROUTE_PREFIX}/`;
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    url.username ||
+    url.password ||
+    !url.pathname.startsWith(prefix)
+  )
+    return false;
+  const [token, encodedName, remainder] = url.pathname.slice(prefix.length).split("/");
+  if (!token || !encodedName || remainder !== undefined) return false;
+  const name = decodeRelativePath(encodedName);
+  if (!name || /[/\\]/.test(name)) return false;
+  const verified = yield* verifyAssetToken(token);
+  const claims = verified?.claims;
+  if (claims?.kind === "workspace-file") {
+    return claims.entryFileName === name && /\.html?$/i.test(name);
+  }
+  return (
+    claims?.kind === "attachment" &&
+    !claims.download &&
+    claims.mimeType === "text/html" &&
+    claims.renderIntent === undefined &&
+    (claims.fileName === undefined || claims.fileName === name)
+  );
+});
+
+export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
+  token: string,
+  relativePath: string,
+) {
+  const verified = yield* verifyAssetToken(token);
+  if (verified === null) return null;
+  const { claims, encodedPayload, signer } = verified;
 
   if (claims.kind === "attachment") {
     const config = yield* ServerConfig.ServerConfig;

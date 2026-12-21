@@ -61,6 +61,24 @@ describe("workspace area focus", () => {
     expect(document.activeElement).toBe(panel.button);
   });
 
+  it("returns to the active chat but lets F6 move to the other visible pane", () => {
+    using fixture = setup();
+    const left = fixture.area(
+      "composer",
+      2,
+      fixture.append('<div data-split-pane="left" data-active="false"></div>'),
+    );
+    const right = fixture.area(
+      "composer",
+      2,
+      fixture.append('<div data-split-pane="right" data-active="true"></div>'),
+    );
+    expect(fixture.controller.focus("content")).toBe(true);
+    expect(document.activeElement).toBe(right.button);
+    fixture.controller.move(-1);
+    expect(document.activeElement).toBe(left.button);
+  });
+
   it("skips hidden, inert, and maximized-away areas", () => {
     using fixture = setup();
     const sidebar = fixture.area("sidebar", 0);

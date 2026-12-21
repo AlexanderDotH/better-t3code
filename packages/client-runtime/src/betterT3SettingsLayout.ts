@@ -1,5 +1,6 @@
 import type { BetterT3FeatureId } from "@t3tools/contracts";
 import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
+import { msg, type M } from "gt-i18n";
 
 const subgroupDefinitions = [
   {
@@ -131,7 +132,7 @@ const subgroupDefinitions = [
     id: "usage-display",
     categoryId: "usage",
     featureIds: [],
-    targetIds: ["usage-pacing"],
+    targetIds: ["usage-pacing", "usage-limits-placement"],
   },
   {
     id: "daily-budget",
@@ -362,6 +363,62 @@ export function getBetterT3SettingsSubgroupForTarget(
 export const BETTER_T3_SETTINGS_CATEGORY_IDS: ReadonlyArray<BetterT3SettingsCategoryId> = [
   ...new Set(BETTER_T3_SETTINGS_SUBGROUPS.map((group) => group.categoryId)),
 ];
+
+const mobileSettingsGroups = [
+  { title: msg("General"), pages: ["general", "notifications"] },
+  { title: msg("Appearance"), pages: ["appearance", "thread-rows", "sidebar", "navigation-tabs"] },
+  { title: msg("Chat"), pages: ["chat", "composer", "keyboard", "voice"] },
+  {
+    title: msg("Agents"),
+    pages: ["providers", "threads", "agent-settings", "agents", "scheduled-tasks"],
+  },
+  {
+    title: msg("Projects"),
+    pages: [
+      "projects",
+      "source-control",
+      "diffs",
+      "worktrees",
+      "scripts",
+      "workspace",
+      "knowledge",
+      "import",
+    ],
+  },
+  { title: msg("Extensions"), pages: ["apps", "extensions", "integrations"] },
+  { title: msg("Usage"), pages: ["statistics", "usage"] },
+  {
+    title: msg("System"),
+    pages: [
+      "account",
+      "environments",
+      "devices",
+      "secrets",
+      "system",
+      "maintenance",
+      "updates",
+      "diagnostics",
+      "labs",
+      "archive",
+      "about",
+    ],
+  },
+] as const;
+
+export type MobileSettingsPage = (typeof mobileSettingsGroups)[number]["pages"][number];
+
+export function mobileSettingsSections<Row>(
+  pages: Partial<Record<MobileSettingsPage, Row>>,
+  resolve: M,
+) {
+  return mobileSettingsGroups.flatMap(({ title, pages: keys }) => {
+    const rows = keys.flatMap((key) => {
+      const row = pages[key];
+      return row === undefined ? [] : [row];
+    });
+    return rows.length ? [{ title: resolve(title), rows }] : [];
+  });
+}
 
 const CATEGORY_TARGET_PREFIX = "better-t3-group-";
 

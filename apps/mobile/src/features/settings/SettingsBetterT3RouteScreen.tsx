@@ -1,5 +1,6 @@
+import { SettingReset } from "./components/SettingReset";
 import { SliderRow } from "../../components/ui/SliderRow";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   MIN_ANIMATION_SPEED,
@@ -8,7 +9,9 @@ import {
   AuthSettingsWriteScope,
   BETTER_T3_FEATURE_REGISTRY,
   DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_REPLY_PRESENTATION,
+  DEFAULT_SERVER_SETTINGS,
   DEFAULT_SIDEBAR_PROJECT_SORT_ORDER,
   DEFAULT_SIDEBAR_THREAD_SORT_ORDER,
   isManagedSettingPath,
@@ -54,7 +57,7 @@ import {
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AsyncResult } from "effect/reactivity";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import {
   Alert,
   Modal,
@@ -86,10 +89,12 @@ import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/
 import { serverEnvironment } from "../../state/server";
 import { agentSettingsEnvironment } from "../../state/agent-settings";
 import { onePasswordVaultEnvironment } from "../../state/onePasswordVault";
-import { useEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
 import { SettingsSection } from "./components/SettingsSection";
+import { useSettingsEnvironmentFilter } from "./settings-environment-filter";
+import { mobileCategoryLabel } from "./SettingsRouteScreen.logic";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { ToolsBoardEntry } from "./tools-board/ToolsBoardEntry";
 import { ModelSelectionModal, modelSelectionLabel } from "./SettingsAgentEnvironmentsRouteScreen";
@@ -111,6 +116,7 @@ import {
   createMobileBetterT3DevicePreferencePatch,
   createMobileBetterT3EnvironmentControlPatch,
   createMobileBetterT3EnvironmentPatch,
+  mobileBetterT3ResetValue,
   mobileBetterT3PreparedStatusDetail,
   mobileBetterT3PreparedStatusInput,
   mobileBetterT3PreparedStatusMessageKey,
@@ -246,13 +252,14 @@ function BetterT3ChoiceModal<T extends BetterT3ChoiceValue>(props: {
 
 function BetterT3ActionRow(props: {
   readonly control: MobileBetterT3Control;
+  readonly disabled?: boolean;
   readonly label: string;
   readonly description?: string;
   readonly status?: string;
   readonly onPress: () => void;
 }) {
   const interactive = props.control.controlKind !== "status-only";
-  const unavailable = props.control.availability.state !== "available";
+  const unavailable = props.disabled === true || props.control.availability.state !== "available";
   return (
     <Pressable
       accessibilityHint={props.description}
@@ -513,9 +520,20 @@ export function SettingsBetterT3CategoryRouteScreen({
   );
 }
 
+export function BetterT3SettingsSections(props: {
+  readonly category: "general" | "appearance" | "chat" | "voice";
+}) {
+  return <BetterT3SettingsPage category={props.category} initialEnvironmentId={null} inline />;
+}
+
+function InlineSettingsPage({ children }: { readonly children: ReactNode }) {
+  return <>{children}</>;
+}
+
 function BetterT3SettingsPage(props: {
   readonly category: BetterT3SettingsCategoryId | null;
   readonly initialEnvironmentId: EnvironmentId | null;
+  readonly inline?: boolean;
 }) {
   const navigation = useNavigation<BetterT3SettingsNavigation>();
   const { width } = useWindowDimensions();
@@ -527,7 +545,12 @@ function BetterT3SettingsPage(props: {
   const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
-  const { environments } = useEnvironments();
+  const { environments: knownEnvironments } = useEnvironments();
+  const { selectedTargets } = useSettingsEnvironmentFilter();
+  const environments =
+    props.initialEnvironmentId !== null || props.category === null
+      ? knownEnvironments
+      : selectedTargets;
   const projects = useProjects();
   const [requestedEnvironmentId, setSelectedEnvironmentId] = useState(props.initialEnvironmentId);
   const [selectedProjectId, setSelectedProjectId] = useState<ProjectId | null>(null);
@@ -543,11 +566,8 @@ function BetterT3SettingsPage(props: {
   const [autoReasoningModelPickerOpen, setAutoReasoningModelPickerOpen] = useState(false);
   const [contextCompactionModelPickerOpen, setContextCompactionModelPickerOpen] = useState(false);
 
-  const selectedEnvironmentId = environments.some(
-    (environment) => environment.environmentId === requestedEnvironmentId,
-  )
-    ? requestedEnvironmentId
-    : (environments[0]?.environmentId ?? null);
+  const selectedEnvironmentId =
+    requestedEnvironmentId ?? (environments.length === 1 ? environments[0]!.environmentId : null);
 
   const selectedEnvironment =
     environments.find((environment) => environment.environmentId === selectedEnvironmentId) ?? null;
@@ -564,13 +584,22 @@ function BetterT3SettingsPage(props: {
   });
   const environmentAvailable = environmentTargetId !== null;
   const canWriteSettings = useEnvironmentScope(environmentTargetId, AuthSettingsWriteScope);
+  const sharedScope =
+    selectedEnvironment && environmentTargetId !== null
+      ? { id: environmentTargetId, environment: selectedEnvironment.label }
+      : null;
+  const writable = (key: string) =>
+    environmentAvailable &&
+    canWriteSettings &&
+    !isManagedSettingPath(serverConfig?.managedPolicy, key);
   const welcome = useEnvironmentQuery(
-    environmentTargetId !== null
+    props.category === "integrations" && environmentTargetId !== null
       ? serverEnvironment.welcome({ environmentId: environmentTargetId, input: {} })
       : null,
   );
   const loadedSkills = useEnvironmentQuery(
-    environmentTargetId !== null &&
+    props.category === "integrations" &&
+      environmentTargetId !== null &&
       (serverConfig?.environment.capabilities.environmentSettingsVersion ?? 0) >= 1
       ? agentSettingsEnvironment.skills.listQuery({
           environmentId: environmentTargetId,
@@ -627,11 +656,11 @@ function BetterT3SettingsPage(props: {
     reasoningWorkingOverlay: reasoningMode === "working",
     reasoningInMessage: reasoningMode === "message",
   });
-  const projectSortOrder =
-    devicePreferences?.sidebarProjectSortOrder ??
-    (DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
+  const defaultProjectOrder =
+    DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
       ? "updated_at"
-      : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER);
+      : DEFAULT_SIDEBAR_PROJECT_SORT_ORDER;
+  const projectSortOrder = devicePreferences?.sidebarProjectSortOrder ?? defaultProjectOrder;
   const threadSortOrder =
     devicePreferences?.sidebarThreadSortOrder ?? DEFAULT_SIDEBAR_THREAD_SORT_ORDER;
   const autoReasoningModelSelection = serverConfig?.settings.autoReasoningModelSelection ?? null;
@@ -687,7 +716,12 @@ function BetterT3SettingsPage(props: {
   });
 
   const updateEnvironmentSettings = async (patch: ServerSettingsPatch): Promise<boolean> => {
-    if (environmentTargetId === null) return false;
+    if (
+      environmentTargetId === null ||
+      !readEnvironmentScope(environmentTargetId, AuthSettingsWriteScope) ||
+      Object.keys(patch).some((key) => isManagedSettingPath(serverConfig?.managedPolicy, key))
+    )
+      return false;
     const result = await updateServerSettings({
       environmentId: environmentTargetId,
       input: { patch },
@@ -709,13 +743,14 @@ function BetterT3SettingsPage(props: {
   const setSwitch = async (control: MobileBetterT3Control, enabled: boolean) => {
     const featureId = control.id as BetterT3SwitchFeatureId;
     if (control.descriptor.scope === "device") {
-      savePreferences(
-        createMobileBetterT3DevicePreferencePatch({
-          settings: deviceSettings,
-          featureId,
-          enabled,
-        }),
-      );
+      savePreferences({
+        transform: (current) =>
+          createMobileBetterT3DevicePreferencePatch({
+            settings: current.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+            featureId,
+            enabled,
+          }),
+      });
       return;
     }
     await updateEnvironmentSettings(
@@ -769,6 +804,110 @@ function BetterT3SettingsPage(props: {
     }
   };
 
+  const setReasoningMode = (mode: ReasoningDisplayMode) =>
+    savePreferences({
+      transform: (current) => {
+        const settings = current.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1;
+        return {
+          betterT3Device: {
+            ...settings,
+            flags: { ...settings.flags, ...reasoningDisplayModeFlags(mode) },
+          },
+        };
+      },
+    });
+
+  const resetControl = (control: MobileBetterT3Control) => {
+    const label = translator.message(
+      messageKey(control.descriptor.labelMessageId, "settings.betterT3.title"),
+    );
+    const disabled = control.availability.state !== "available";
+    if (control.id === "chat.contextWindowSelector") {
+      return devicePreferences?.contextWindowMeterEnabled === false ? (
+        <SettingReset
+          label={label}
+          disabled={disabled}
+          onReset={() =>
+            savePreferences({
+              contextWindowMeterEnabled: DEFAULT_CLIENT_SETTINGS.contextWindowMeterEnabled,
+            })
+          }
+        />
+      ) : null;
+    }
+    if (control.id === "chat.replyPresentation") {
+      return replyPresentation !== DEFAULT_REPLY_PRESENTATION ? (
+        <SettingReset
+          label={label}
+          disabled={disabled}
+          onReset={() => savePreferences({ replyPresentation: DEFAULT_REPLY_PRESENTATION })}
+        />
+      ) : null;
+    }
+    if (control.id === "agent.reasoningVisibility") {
+      const initial = resolveMobileReasoningDisplayMode(undefined);
+      return reasoningMode !== initial ? (
+        <SettingReset label={label} disabled={disabled} onReset={() => setReasoningMode(initial)} />
+      ) : null;
+    }
+    if (control.id === "chat.classicSidebar") {
+      return sidebarStyle !== "standard" ? (
+        <SettingReset
+          label={label}
+          disabled={disabled}
+          onReset={() =>
+            savePreferences({
+              transform: (current) => ({
+                ...createMobileBetterT3DevicePreferencePatch({
+                  settings: current.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
+                  featureId: "chat.classicSidebar",
+                  enabled: false,
+                }),
+                boringThreadListEnabled: false,
+              }),
+            })
+          }
+        />
+      ) : null;
+    }
+    if (
+      control.id === "agent.contextCompactionModel" ||
+      control.id === "agent.autoReasoningModel"
+    ) {
+      const key =
+        control.id === "agent.contextCompactionModel"
+          ? "contextCompactionModelSelection"
+          : "autoReasoningModelSelection";
+      return sharedScope && serverConfig?.settings[key] != null ? (
+        <SettingReset
+          label={label}
+          scope={sharedScope}
+          disabled={disabled || !writable(key)}
+          onReset={() => void updateEnvironmentSettings({ [key]: DEFAULT_SERVER_SETTINGS[key] })}
+        />
+      ) : null;
+    }
+    const initial = mobileBetterT3ResetValue(control, deviceSettings, environmentSettings);
+    if (initial === null) return null;
+    if (control.descriptor.scope === "device") {
+      return (
+        <SettingReset
+          label={label}
+          disabled={disabled}
+          onReset={() => void setSwitch(control, initial)}
+        />
+      );
+    }
+    return sharedScope ? (
+      <SettingReset
+        label={label}
+        disabled={disabled || !writable("betterT3Environment")}
+        scope={sharedScope}
+        onReset={() => void setSwitch(control, initial)}
+      />
+    ) : null;
+  };
+
   const renderControl = (control: MobileBetterT3Control) => {
     const label = translator.message(
       messageKey(control.descriptor.labelMessageId, "settings.betterT3.title"),
@@ -786,7 +925,11 @@ function BetterT3SettingsPage(props: {
     const preparedStatus = mobileBetterT3PreparedStatusInput(preparedStatusModel, control.id);
     const preparedStatusLabel =
       preparedStatus === null ? null : preparedStatusText(preparedStatus, translator.message);
-    const available = control.availability.state === "available";
+    const available =
+      control.availability.state === "available" &&
+      (control.descriptor.scope === "device" ||
+        control.descriptor.controlKind !== "switch" ||
+        writable("betterT3Environment"));
     if (control.id === "integration.mcp" || control.id === "integration.skills") {
       return (
         <ToolsBoardEntry
@@ -821,6 +964,7 @@ function BetterT3SettingsPage(props: {
           control={control}
           description={description}
           label={label}
+          disabled={!writable("betterT3Environment")}
           onPress={() => setActiveChoice("context-compaction")}
           status={
             available
@@ -910,7 +1054,7 @@ function BetterT3SettingsPage(props: {
       return (
         <SettingsSwitchRow
           key={control.id}
-          disabled={control.availability.state !== "available"}
+          disabled={!available}
           icon={SECTION_ICONS[control.descriptor.section]}
           label={label}
           onValueChange={(enabled) => void setSwitch(control, enabled)}
@@ -929,6 +1073,7 @@ function BetterT3SettingsPage(props: {
           control={control}
           description={description}
           label={label}
+          disabled={!writable("contextCompactionModelSelection")}
           onPress={() => setContextCompactionModelPickerOpen(true)}
           status={
             !available || serverConfig === null
@@ -947,6 +1092,7 @@ function BetterT3SettingsPage(props: {
           control={control}
           description={description}
           label={label}
+          disabled={!writable("autoReasoningModelSelection")}
           onPress={() => setAutoReasoningModelPickerOpen(true)}
           status={
             !available || serverConfig === null
@@ -973,6 +1119,14 @@ function BetterT3SettingsPage(props: {
                   : "settings.betterT3.value.created",
             )}
           />
+          {projectSortOrder !== defaultProjectOrder ? (
+            <SettingReset
+              label={translator.message("settings.betterT3.value.projectSort")}
+              disabled={!available}
+              onReset={() => savePreferences({ sidebarProjectSortOrder: defaultProjectOrder })}
+            />
+          ) : null}
+
           <BetterT3ActionRow
             control={control}
             label={translator.message("settings.betterT3.value.threadSort")}
@@ -983,6 +1137,15 @@ function BetterT3SettingsPage(props: {
                 : "settings.betterT3.value.created",
             )}
           />
+          {threadSortOrder !== DEFAULT_SIDEBAR_THREAD_SORT_ORDER ? (
+            <SettingReset
+              label={translator.message("settings.betterT3.value.threadSort")}
+              disabled={!available}
+              onReset={() =>
+                savePreferences({ sidebarThreadSortOrder: DEFAULT_SIDEBAR_THREAD_SORT_ORDER })
+              }
+            />
+          ) : null}
         </View>
       );
     }
@@ -1013,22 +1176,32 @@ function BetterT3SettingsPage(props: {
     );
   };
 
+  const resolve = useMessages();
   const pageTitle =
     props.category === null
       ? translator.message("settings.betterT3.title")
-      : translator.message(`settings.betterT3.tab.${props.category}`);
+      : mobileCategoryLabel(props.category, translator.message, resolve);
   // Usage and Integrations (1Password) have hand-written rows the registry does not list.
   const openCategories = BETTER_T3_SETTINGS_CATEGORY_IDS.filter(
     (id) =>
       id === "usage" || id === "integrations" || categories.some((category) => category.id === id),
   );
   const pageGroups = categories.find((category) => category.id === props.category)?.groups ?? [];
+  const needsEnvironment =
+    props.category === "usage" ||
+    props.category === "workspace" ||
+    props.category === "integrations" ||
+    pageGroups.some((group) =>
+      group.controls.some((control) => control.descriptor.scope !== "device"),
+    );
 
+  const Page = props.inline ? InlineSettingsPage : AndroidScreenScaffold;
+  const Content = props.inline ? Fragment : ScreenScaffoldScrollView;
   return (
-    <AndroidScreenScaffold title={pageTitle}>
-      <NativeStackScreenOptions options={{ title: pageTitle }} />
-      <ScreenScaffoldScrollView>
-        {props.category !== "appearance" ? (
+    <Page title={pageTitle}>
+      {props.inline ? null : <NativeStackScreenOptions options={{ title: pageTitle }} />}
+      <Content>
+        {!props.inline && props.category !== "appearance" ? (
           <Text className="px-2 text-sm leading-normal text-foreground-muted">
             {props.category === null
               ? translator.message("settings.betterT3.description")
@@ -1036,90 +1209,90 @@ function BetterT3SettingsPage(props: {
           </Text>
         ) : null}
 
-        {props.category === null ? (
-          <>
-            <SettingsSection card title={translator.message("settings.betterT3.environmentScope")}>
-              {environments.length === 0 ? (
-                <Text className="p-4 text-sm text-foreground-muted">
-                  {translator.message("settings.betterT3.noEnvironment")}
-                </Text>
-              ) : (
-                <ScrollView
-                  horizontal
-                  contentContainerClassName="gap-2 p-3"
-                  showsHorizontalScrollIndicator={false}
-                >
-                  {environments.map((environment) => {
-                    const selected = environment.environmentId === selectedEnvironmentId;
-                    return (
-                      <Pressable
-                        key={environment.environmentId}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked: selected }}
+        {props.category === null ||
+        (needsEnvironment &&
+          props.initialEnvironmentId === null &&
+          (environments.length > 1 || selectedEnvironment === null)) ? (
+          <SettingsSection card title={translator.message("settings.betterT3.environmentScope")}>
+            {environments.length === 0 ? (
+              <Text className="p-4 text-sm text-foreground-muted">
+                {translator.message("settings.betterT3.noEnvironment")}
+              </Text>
+            ) : (
+              <ScrollView
+                horizontal
+                contentContainerClassName="gap-2 p-3"
+                showsHorizontalScrollIndicator={false}
+              >
+                {environments.map((environment) => {
+                  const selected = environment.environmentId === selectedEnvironmentId;
+                  return (
+                    <Pressable
+                      key={environment.environmentId}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      className={
+                        selected
+                          ? "min-h-12 justify-center rounded-full bg-primary px-4 py-2.5"
+                          : "min-h-12 justify-center rounded-full border border-border bg-subtle px-4 py-2.5"
+                      }
+                      onPress={() => {
+                        setSelectedProjectId(null);
+                        setSelectedEnvironmentId(environment.environmentId);
+                      }}
+                    >
+                      <Text
                         className={
                           selected
-                            ? "rounded-full bg-primary px-4 py-2.5"
-                            : "rounded-full border border-border bg-subtle px-4 py-2.5"
+                            ? "font-t3-semibold text-primary-foreground"
+                            : "font-t3-semibold text-foreground"
                         }
-                        onPress={() => {
-                          setSelectedProjectId(null);
-                          setSelectedEnvironmentId(environment.environmentId);
-                        }}
                       >
-                        <Text
-                          className={
-                            selected
-                              ? "font-t3-semibold text-primary-foreground"
-                              : "font-t3-semibold text-foreground"
-                          }
-                        >
-                          {environment.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )}
-            </SettingsSection>
-
-            <SettingsSection card>
-              {openCategories.map((id) => {
-                const label = translator.message(`settings.betterT3.tab.${id}`);
-                return (
-                  <Pressable
-                    key={id}
-                    accessibilityLabel={label}
-                    accessibilityRole="button"
-                    onPress={() =>
-                      navigation.navigate("SettingsBetterT3Category", {
-                        category: id,
-                        ...(selectedEnvironmentId === null
-                          ? {}
-                          : { environmentId: selectedEnvironmentId }),
-                      })
+                        {environment.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </SettingsSection>
+        ) : null}
+        {props.category === null ? (
+          <SettingsSection card>
+            {openCategories.map((id) => {
+              const label = mobileCategoryLabel(id, translator.message, resolve);
+              return (
+                <Pressable
+                  key={id}
+                  accessibilityLabel={label}
+                  accessibilityRole="button"
+                  onPress={() =>
+                    navigation.navigate("SettingsBetterT3Category", {
+                      category: id,
+                      ...(selectedEnvironmentId === null
+                        ? {}
+                        : { environmentId: selectedEnvironmentId }),
+                    })
+                  }
+                >
+                  <ListRowLayout
+                    icon={BETTER_T3_CATEGORY_ICONS[id]}
+                    label={label}
+                    description={translator.message(`settings.betterT3.category.${id}.description`)}
+                    accessory={
+                      <SymbolView
+                        name="chevron.right"
+                        size={15}
+                        tintColorClassName="accent-icon"
+                        type="monochrome"
+                        weight="semibold"
+                      />
                     }
-                  >
-                    <ListRowLayout
-                      icon={BETTER_T3_CATEGORY_ICONS[id]}
-                      label={label}
-                      description={translator.message(
-                        `settings.betterT3.category.${id}.description`,
-                      )}
-                      accessory={
-                        <SymbolView
-                          name="chevron.right"
-                          size={15}
-                          tintColorClassName="accent-icon"
-                          type="monochrome"
-                          weight="semibold"
-                        />
-                      }
-                    />
-                  </Pressable>
-                );
-              })}
-            </SettingsSection>
-          </>
+                  />
+                </Pressable>
+              );
+            })}
+          </SettingsSection>
         ) : null}
 
         {props.category === "usage" ? (
@@ -1132,16 +1305,44 @@ function BetterT3SettingsPage(props: {
               value={devicePreferences?.usagePacingEnabled ?? true}
               onValueChange={(usagePacingEnabled) => savePreferences({ usagePacingEnabled })}
             />
+            {devicePreferences?.usagePacingEnabled === false ? (
+              <SettingReset
+                label={translator.message("mobile.ui.showUsagePace")}
+                disabled={!deviceAvailable}
+                onReset={() =>
+                  savePreferences({
+                    usagePacingEnabled: DEFAULT_CLIENT_SETTINGS.usagePacingEnabled,
+                  })
+                }
+              />
+            ) : null}
+
             <SettingsSwitchRow
               icon="lock"
               label={translator.message("mobile.ui.hardDailyBudget")}
               subtitle={translator.message("mobile.ui.stopRequestsAtTheDailyAllowanceIncluding")}
-              disabled={!environmentAvailable}
+              disabled={!writable("usageHardBudgetEnabled")}
               value={serverConfig?.settings.usageHardBudgetEnabled ?? false}
               onValueChange={(usageHardBudgetEnabled) => {
                 void updateEnvironmentSettings({ usageHardBudgetEnabled });
               }}
             />
+            {sharedScope &&
+            serverConfig &&
+            serverConfig.settings.usageHardBudgetEnabled !==
+              DEFAULT_SERVER_SETTINGS.usageHardBudgetEnabled ? (
+              <SettingReset
+                label={translator.message("mobile.ui.hardDailyBudget")}
+                scope={sharedScope}
+                disabled={!writable("usageHardBudgetEnabled")}
+                onReset={() =>
+                  void updateEnvironmentSettings({
+                    usageHardBudgetEnabled: DEFAULT_SERVER_SETTINGS.usageHardBudgetEnabled,
+                  })
+                }
+              />
+            ) : null}
+
             <SettingsSwitchRow
               icon="clock"
               label={gt`8-hour workday`}
@@ -1152,6 +1353,17 @@ function BetterT3SettingsPage(props: {
                 savePreferences({ usagePacingWorkdayHours: enabled ? 8 : 24 })
               }
             />
+            {devicePreferences?.usagePacingWorkdayHours === 24 ? (
+              <SettingReset
+                label={gt`8-hour workday`}
+                disabled={!deviceAvailable}
+                onReset={() =>
+                  savePreferences({
+                    usagePacingWorkdayHours: DEFAULT_CLIENT_SETTINGS.usagePacingWorkdayHours,
+                  })
+                }
+              />
+            ) : null}
           </SettingsSection>
         ) : null}
 
@@ -1173,6 +1385,20 @@ function BetterT3SettingsPage(props: {
                 void updateEnvironmentSettings({ cursorKeychainUsageEnabled });
               }}
             />
+            {sharedScope &&
+            serverConfig.settings.cursorKeychainUsageEnabled !==
+              DEFAULT_SERVER_SETTINGS.cursorKeychainUsageEnabled ? (
+              <SettingReset
+                label={translator.message("mobile.agents.cursorKeychain")}
+                scope={sharedScope}
+                disabled={!writable("cursorKeychainUsageEnabled")}
+                onReset={() =>
+                  void updateEnvironmentSettings({
+                    cursorKeychainUsageEnabled: DEFAULT_SERVER_SETTINGS.cursorKeychainUsageEnabled,
+                  })
+                }
+              />
+            ) : null}
           </SettingsSection>
         ) : null}
 
@@ -1270,9 +1496,26 @@ function BetterT3SettingsPage(props: {
                   }
                 />
               ) : null}
+              {group.definition.id === "response-metrics" &&
+              devicePreferences?.responseMetricsEnabled ? (
+                <SettingReset
+                  label={translator.message("settings.responseMetrics.label")}
+                  disabled={!deviceAvailable}
+                  onReset={() =>
+                    savePreferences({
+                      responseMetricsEnabled: DEFAULT_CLIENT_SETTINGS.responseMetricsEnabled,
+                    })
+                  }
+                />
+              ) : null}
               {group.controls.map((control) => (
                 <Fragment key={control.id}>
-                  {renderControl(control)}
+                  {props.inline && control.id === "chat.presentationMotion" ? null : (
+                    <>
+                      {renderControl(control)}
+                      {resetControl(control)}
+                    </>
+                  )}
                   {control.id === "chat.presentationMotion" ? (
                     <SliderRow
                       icon="timer"
@@ -1294,19 +1537,28 @@ function BetterT3SettingsPage(props: {
                       maximumIcon="plus"
                     />
                   ) : null}
-                  <BetterT3FeaturePreview
-                    speed={speed}
-                    controls={[
-                      {
-                        id: control.id,
-                        value:
-                          control.id === "voice.outputLanguage"
-                            ? (devicePreferences?.voiceInputOutputLanguage ?? "native")
-                            : control.value,
-                      },
-                    ]}
-                    model={previewModel}
-                  />
+                  {control.id === "chat.presentationMotion" && speed !== 1 ? (
+                    <SettingReset
+                      label={gt`Speed`}
+                      disabled={!deviceAvailable}
+                      onReset={() => savePreferences({ presentationAnimationSpeed: 1 })}
+                    />
+                  ) : null}
+                  {props.inline && control.id === "chat.presentationMotion" ? null : (
+                    <BetterT3FeaturePreview
+                      speed={speed}
+                      controls={[
+                        {
+                          id: control.id,
+                          value:
+                            control.id === "voice.outputLanguage"
+                              ? (devicePreferences?.voiceInputOutputLanguage ?? "native")
+                              : control.value,
+                        },
+                      ]}
+                      model={previewModel}
+                    />
+                  )}
                 </Fragment>
               ))}
               <BetterT3FeaturePreview
@@ -1330,7 +1582,7 @@ function BetterT3SettingsPage(props: {
             onBrowse={(environmentId) => navigation.navigate("SettingsVault", { environmentId })}
           />
         ) : null}
-      </ScreenScaffoldScrollView>
+      </Content>
       <BetterT3ChoiceModal<typeof sidebarStyle>
         choices={(["standard", "classic", "boring"] as const).map((value) => ({
           value,
@@ -1369,19 +1621,7 @@ function BetterT3SettingsPage(props: {
         }))}
         current={resolveMobileReasoningDisplayMode(devicePreferences?.betterT3Device)}
         onClose={() => setActiveChoice(null)}
-        onSelect={(mode) =>
-          savePreferences({
-            transform: (current) => {
-              const settings = current.betterT3Device ?? DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1;
-              return {
-                betterT3Device: {
-                  ...settings,
-                  flags: { ...settings.flags, ...reasoningDisplayModeFlags(mode) },
-                },
-              };
-            },
-          })
-        }
+        onSelect={setReasoningMode}
         title={translator.message("betterT3.agent.reasoningVisibility.label")}
         visible={activeChoice === "reasoning"}
       />
@@ -1499,6 +1739,6 @@ function BetterT3SettingsPage(props: {
           />
         </>
       )}
-    </AndroidScreenScaffold>
+    </Page>
   );
 }

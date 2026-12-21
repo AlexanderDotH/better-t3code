@@ -2,7 +2,8 @@ import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import type { PreviewPickElementResult } from "@t3tools/contracts";
 import { PROVIDER_SEND_TURN_MAX_IMAGE_BYTES } from "@t3tools/contracts";
-import { useEffectEvent } from "react";
+import { use, useEffectEvent } from "react";
+import { InspectorCloseContext } from "../layout/inspector-bar-store";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SheetHeader } from "../../components/ui/SheetHeader";
@@ -96,6 +97,27 @@ export function BrowserPreviewRouteScreen({ route }: BrowserPreviewRouteScreenPr
   );
 }
 
+export function BrowserPreviewPane(props: {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly tabId?: string | null | undefined;
+  readonly onSelectTab: (tabId: string) => void;
+  readonly active: boolean;
+}) {
+  const close = use(InspectorCloseContext);
+  if (!close) return null;
+  return (
+    <BrowserPreviewScreen
+      environmentId={EnvironmentId.make(props.environmentId)}
+      threadId={ThreadId.make(props.threadId)}
+      initialTabId={props.tabId ?? null}
+      onSelectTab={props.onSelectTab}
+      active={props.active}
+      onClose={close}
+    />
+  );
+}
+
 function BrowserUnavailableScreen({ onClose }: { readonly onClose: () => void }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
@@ -118,11 +140,15 @@ function BrowserPreviewScreen({
   environmentId,
   threadId,
   initialTabId,
+  onSelectTab,
+  active = true,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly initialTabId: string | null;
+  readonly onSelectTab?: (tabId: string) => void;
+  readonly active?: boolean;
   readonly onClose: () => void;
 }) {
   const gt = useGT();
@@ -133,7 +159,7 @@ function BrowserPreviewScreen({
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
   const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
-  const focused = useIsFocused();
+  const focused = useIsFocused() && active;
   const foreground = useAppForeground();
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);
   const [pictureInPicture, setPictureInPicture] = useState(NO_PICTURE_IN_PICTURE);
@@ -286,6 +312,7 @@ function BrowserPreviewScreen({
     setCanControl(false);
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
+    onSelectTab?.(next);
   };
   const live = (focused && foreground) || pictureInPicture.active;
 

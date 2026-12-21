@@ -8,7 +8,7 @@ import {
   formatDayShort,
   formatHourShort,
   formatPercent,
-  formatTokens,
+  formatMobileTokens,
   formatUsd,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
@@ -18,7 +18,10 @@ import { collectExternalUsageLinks } from "@t3tools/shared/usageLimitsCopy";
 import { isModelCostUnknown, type DailyTotals, type MergedUsage } from "@t3tools/shared/usageMerge";
 import { msg, part, plural, type Msg } from "gt-i18n";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Platform } from "nitro-ui-core";
+import { mobileUsageColumns } from "@t3tools/shared/mobileUsage";
+import { useScreenSize } from "../thread/embedWidth.ts";
+import { useAppearanceTypography } from "../../ui/fonts.ts";
+import { DEFAULT_BASE_FONT_SIZE } from "../../state/preferences.logic.ts";
 import { useNavigation } from "nitro-ui-navigation";
 import { createListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
 
@@ -82,6 +85,9 @@ export function UsageScreen() {
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const insets = useSafeArea("left", "right", "bottom");
+  const { width } = useScreenSize();
+  const fontScale = useAppearanceTypography().appearance.baseFontSize / DEFAULT_BASE_FONT_SIZE;
+  const columns = mobileUsageColumns(width - insets.left - insets.right - 40, fontScale);
   const [view, setView] = useState<UsageView>("limits");
   const [windowSelection, setWindowSelection] = useState(() => ({
     days: 30,
@@ -236,7 +242,10 @@ export function UsageScreen() {
           ? m(msg("Connect an environment to see usage."))
           : m(msg("Select an environment to see usage.")),
       );
-    } else if (!canReadDiagnostics) {
+    } else if (
+      !canReadDiagnostics ||
+      !selectedEnvironments.some((environment) => environment.summary !== null)
+    ) {
       add(
         "denied",
         <View layout={{ gap: 8, paddingTop: 64, paddingBottom: 64 }}>
@@ -248,7 +257,7 @@ export function UsageScreen() {
               textAlign="center"
               numberOfLines={0}
             >
-              {`${selectedEnvironments.length > 1 ? `${environment.label}: ` : ""}${environment.error ?? ""}`}
+              {`${selectedEnvironments.length > 1 ? `${environment.label}: ` : ""}${environment.error ?? m(msg("This environment could not report usage."))}`}
             </Text>
           ))}
         </View>,
@@ -278,13 +287,17 @@ export function UsageScreen() {
             untilDay={window.untilDay}
             timeZone={window.timeZone}
             progressLabel={progress.label}
+            chartHeight={columns >= 3 ? 260 : CHART_HEIGHT}
           />,
         ),
       );
       if (merged.providers.length > 0) {
         add("providers", dim(<ProviderSection merged={merged} metric={metric} />));
       }
-      add("totals", dim(<TotalsSection merged={merged} isPast24Hours={isPast24Hours} />));
+      add(
+        "totals",
+        dim(<TotalsSection columns={columns} merged={merged} isPast24Hours={isPast24Hours} />),
+      );
       if (merged.costUsd > 0) add("cost", dim(<CostSection merged={merged} />));
       if (merged.models.length > 0) {
         add("models", dim(<ModelsSection merged={merged} metric={metric} />));
@@ -316,7 +329,7 @@ export function UsageScreen() {
           left: insets.left + 20,
           right: insets.right + 20,
           top: 8,
-          bottom: Platform.OS === "android" ? insets.bottom + 88 : 18,
+          bottom: insets.bottom + 16,
         }}
         layout={{ flex: 1 }}
         {...(showingLimits || canReadDiagnostics
@@ -408,10 +421,10 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
       <Text fontSize={14} color={theme.secondary}>
         {metric === "cost" ? m(msg("Raw token cost")) : m(msg("Processed tokens"))}
       </Text>
-      <Text fontSize={36} fontWeight="bold" color={theme.foreground}>
+      <Text fontSize={36} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
         {metric === "cost"
           ? `${formatUsd(merged.costUsd, locale)}*`
-          : formatTokens(merged.totalTokens, locale)}
+          : formatMobileTokens(merged.totalTokens, locale)}
       </Text>
       <Text fontSize={14} color={theme.secondary}>
         {metric === "cost"
@@ -434,6 +447,7 @@ function ChartCard(props: {
   readonly untilDay: string;
   readonly timeZone: string;
   readonly progressLabel: string | null;
+  readonly chartHeight: number;
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -464,10 +478,10 @@ function ChartCard(props: {
               <Text fontSize={14} color={theme.secondary}>
                 {axisLabel(scrubIndex!, scrubbed.day)}
               </Text>
-              <Text fontSize={36} fontWeight="bold" color={theme.foreground}>
+              <Text fontSize={36} fontWeight="bold" color={theme.foreground} numberOfLines={0}>
                 {props.metric === "cost"
                   ? formatUsd(scrubbed.total, locale)
-                  : formatTokens(scrubbed.total, locale)}
+                  : formatMobileTokens(scrubbed.total, locale)}
               </Text>
               <Text fontSize={14} color={theme.secondary} numberOfLines={1} iosRenderer="label">
                 {scrubbed.values.length > 0
@@ -477,7 +491,7 @@ function ChartCard(props: {
                           `${PROVIDER_LABEL[entry.provider]} ${
                             props.metric === "cost"
                               ? formatUsd(entry.value, locale)
-                              : formatTokens(entry.value, locale)
+                              : formatMobileTokens(entry.value, locale)
                           }`,
                       )
                       .join(" · ")
@@ -505,11 +519,13 @@ function ChartCard(props: {
           days={props.days}
           daily={props.daily}
           metric={props.metric}
-          height={CHART_HEIGHT}
+          height={props.chartHeight}
           onSelectIndex={setScrubIndex}
         />
       ) : (
-        <View layout={{ height: CHART_HEIGHT, justifyContent: "center", alignItems: "center" }}>
+        <View
+          layout={{ height: props.chartHeight, justifyContent: "center", alignItems: "center" }}
+        >
           <Text fontSize={16} color={theme.secondary}>
             {m(msg("No activity in this window."))}
           </Text>
@@ -591,14 +607,14 @@ function ProviderSection(props: {
                 <Text fontSize={18} color={theme.foreground}>
                   {metric === "cost"
                     ? formatUsd(provider.costUsd, locale)
-                    : formatTokens(provider.totalTokens, locale)}
+                    : formatMobileTokens(provider.totalTokens, locale)}
                 </Text>
               </View>
               <ShareBar share={share} color={colors[provider.provider]} />
               <Text fontSize={14} color={theme.secondary}>
                 {metric === "cost"
                   ? m(
-                      msg`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(provider.totalTokens, locale) }} tokens`,
+                      msg`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(provider.totalTokens, locale) }} tokens`,
                     )
                   : m(
                       msg`${{ share: formatPercent(share, undefined, locale) }} of tokens · ${{ cost: formatUsd(provider.costUsd, locale) }}`,
@@ -620,10 +636,10 @@ function MetricCell(props: {
   const theme = useTheme();
   return (
     <View layout={{ flex: 1, gap: 2, padding: 16 }}>
-      <Text fontSize={14} color={theme.secondary}>
+      <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
         {props.label}
       </Text>
-      <Text fontSize={20} fontWeight="medium" color={theme.foreground}>
+      <Text fontSize={20} fontWeight="medium" color={theme.foreground} numberOfLines={0}>
         {props.value}
       </Text>
       <Text fontSize={12} color={theme.tertiary} numberOfLines={0}>
@@ -633,7 +649,11 @@ function MetricCell(props: {
   );
 }
 
-function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24Hours: boolean }) {
+function TotalsSection(props: {
+  readonly columns: number;
+  readonly merged: MergedUsage;
+  readonly isPast24Hours: boolean;
+}) {
   const { merged } = props;
   const m = useMessages();
   const locale = useFormattingLocale();
@@ -646,10 +666,10 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
   const cells = [
     {
       label: m(msg("Processed tokens")),
-      value: formatTokens(merged.totalTokens, locale),
+      value: formatMobileTokens(merged.totalTokens, locale),
       detail: props.isPast24Hours
-        ? m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active hour`)
-        : m(msg`${{ tokens: formatTokens(periodAverage, locale) }} per active day`),
+        ? m(msg`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active hour`)
+        : m(msg`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active day`),
     },
     {
       label: m(msg("Cache savings")),
@@ -672,18 +692,22 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
     },
     {
       label: m(msg("Cached input")),
-      value: formatTokens(merged.cachedInputTokens, locale),
+      value: formatMobileTokens(merged.cachedInputTokens, locale),
       detail: m(msg`${{ share: formatPercent(cachedShare, undefined, locale) }} of observed input`),
     },
     {
       label: m(msg("Uncached input")),
-      value: formatTokens(merged.uncachedInputTokens, locale),
-      detail: m(msg`${{ tokens: formatTokens(merged.cacheCreationTokens, locale) }} cache writes`),
+      value: formatMobileTokens(merged.uncachedInputTokens, locale),
+      detail: m(
+        msg`${{ tokens: formatMobileTokens(merged.cacheCreationTokens, locale) }} cache writes`,
+      ),
     },
     {
       label: m(msg({ context: "output tokens" })`Output`),
-      value: formatTokens(merged.outputTokens, locale),
-      detail: m(msg`incl. ${{ tokens: formatTokens(merged.reasoningTokens, locale) }} reasoning`),
+      value: formatMobileTokens(merged.outputTokens, locale),
+      detail: m(
+        msg`incl. ${{ tokens: formatMobileTokens(merged.reasoningTokens, locale) }} reasoning`,
+      ),
     },
     {
       label: m(msg({ context: "share of usage records with no known price" })`Unpriced`),
@@ -695,12 +719,14 @@ function TotalsSection(props: { readonly merged: MergedUsage; readonly isPast24H
       ),
     },
   ];
-  const pairs = [cells.slice(0, 2), cells.slice(2, 4), cells.slice(4, 6)];
+  const rows = Array.from({ length: Math.ceil(cells.length / props.columns) }, (_, index) =>
+    cells.slice(index * props.columns, (index + 1) * props.columns),
+  );
   return (
     <SectionCard title={m(msg("Totals"))}>
-      {pairs.map((pair) => (
-        <View key={pair[0]!.label} layout={{ flexDirection: "row" }}>
-          {pair.map((cell) => (
+      {rows.map((row) => (
+        <View key={row[0]!.label} layout={{ flexDirection: "row" }}>
+          {row.map((cell) => (
             <MetricCell key={cell.label} {...cell} />
           ))}
         </View>
@@ -848,10 +874,10 @@ function ModelsSection(props: { readonly merged: MergedUsage; readonly metric: U
                 )
             : unknown
               ? m(
-                  msg`no known rates · ${{ tokens: formatTokens(model.totalTokens, locale) }} tokens`,
+                  msg`no known rates · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} tokens`,
                 )
               : m(
-                  msg`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatTokens(model.totalTokens, locale) }} tokens`,
+                  msg`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} tokens`,
                 );
         return (
           <View key={`${model.provider}:${model.model}`}>
@@ -868,7 +894,7 @@ function ModelsSection(props: { readonly merged: MergedUsage; readonly metric: U
               </View>
               <Text fontSize={16} color={theme.foreground}>
                 {metric === "tokens"
-                  ? formatTokens(model.totalTokens, locale)
+                  ? formatMobileTokens(model.totalTokens, locale)
                   : unknown
                     ? m(msg({ context: "model with no known price" })`Unpriced`)
                     : formatUsd(model.costUsd, locale)}

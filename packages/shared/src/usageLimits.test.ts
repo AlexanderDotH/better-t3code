@@ -781,7 +781,7 @@ describe("pools", () => {
     );
     const [pooledWeekly] = pool?.windows ?? [];
     // Pro 20x holds 20 of the pool's 21 capacity parts.
-    expect(pooledWeekly?.remainingPercent).toBe(5);
+    expect(pooledWeekly?.remainingPercent).toBe(4.8);
     expect(
       pooledWeekly?.resets.map(({ member, restoresPercent }) => [
         member.account.email,
@@ -924,8 +924,8 @@ describe("pools", () => {
 
     // Changing reset order must preserve the rounded percentages for the same readings.
     for (const { readings, used, left } of [
-      { readings: [94, 94.3, 97.9, 99.8], used: 97, left: 4 },
-      { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 49, left: 51 },
+      { readings: [94, 94.3, 97.9, 99.8], used: 96.5, left: 3.5 },
+      { readings: [70, 87, 85.50000000000001, 1e-30, 1e-30], used: 48.5, left: 51.5 },
     ]) {
       const resetTimes = readings.map((_, index) => `2026-09-03T1${3 + index}:00:00.000Z`);
       for (const order of [resetTimes, [...resetTimes].reverse()]) {
@@ -1138,7 +1138,7 @@ describe("pooled account columns", () => {
     ];
     const snapshot = structuredClone(accounts);
     const [claude, cursor] = collectLimitPools(accounts, now);
-    expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 1, 70]);
+    expect.soft(claude?.windows.map((row) => row.remainingPercent)).toEqual([40, 0.5, 70]);
     expect.soft(cursor?.windows.map((row) => row.remainingPercent)).toEqual([60, 0, 80]);
     expect(accounts).toEqual(snapshot);
   });
@@ -1644,7 +1644,8 @@ describe("remainingPercent", () => {
     expect(remainingPercent(window)).toBe(60);
     expect(remainingPercent({ ...window, usedPercent: 0 })).toBe(100);
     expect(remainingPercent({ ...window, usedPercent: 100 })).toBe(0);
-    expect(remainingPercent({ ...window, usedPercent: 33.4 })).toBe(67);
+    expect(remainingPercent({ ...window, usedPercent: 33.4 })).toBe(66.6);
+    expect(remainingPercent({ ...window, usedPercent: 89, estimatedUsedPercent: 89.8 })).toBe(10.2);
   });
 });
 

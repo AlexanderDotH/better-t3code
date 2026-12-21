@@ -1,3 +1,5 @@
+import { BetterT3SettingsSections } from "./SettingsBetterT3RouteScreen";
+import { SettingReset } from "./components/SettingReset";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAtomValue } from "@effect/atom-react";
@@ -7,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SettingsScreen } from "./components/SettingsScreen";
 import {
+  DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS,
   mobileProjectGroupingModePatch,
   resolveMobileProjectGroupingSettings,
 } from "../../state/project-grouping";
@@ -52,7 +55,7 @@ export function SettingsProjectGroupingRouteScreen() {
     : null;
 
   return (
-    <SettingsScreen title={gt`General`}>
+    <SettingsScreen title={gt`Language & behavior`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -75,10 +78,24 @@ export function SettingsProjectGroupingRouteScreen() {
               }}
             />
           ))}
+          {preferencesReady &&
+          selectedMode !== DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS.sidebarProjectGroupingMode ? (
+            <SettingReset
+              label={gt`Project grouping`}
+              onReset={() =>
+                void savePreferences(
+                  mobileProjectGroupingModePatch(
+                    DEFAULT_MOBILE_PROJECT_GROUPING_SETTINGS.sidebarProjectGroupingMode,
+                  ),
+                )
+              }
+            />
+          ) : null}
         </SettingsSection>
         <WorkingSectionSettings />
         <NewThreadSettingsSection />
         <MobileClientPreferenceRows group="general" />
+        <BetterT3SettingsSections category="general" />
       </ScrollView>
     </SettingsScreen>
   );

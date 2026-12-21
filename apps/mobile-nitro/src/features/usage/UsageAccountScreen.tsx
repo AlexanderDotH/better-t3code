@@ -1,3 +1,4 @@
+import { mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
 import { useAtomValue } from "@effect/atom-react";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -13,16 +14,15 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   paceRemainingPercent,
-  remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { resetCreditChoices } from "@t3tools/shared/usageLimitsCopy";
+import { resetCreditChoices, usageWindowDisplayLabel } from "@t3tools/shared/usageLimitsCopy";
 import { msg } from "gt-i18n";
 import { type ReactNode, useState } from "react";
 import { useRoute } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
-import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { m as mNow, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -35,7 +35,7 @@ import {
 import { Pressable } from "../../ui/Pressable.tsx";
 import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
-import { selectPresentations, useNowMinuteMs } from "./UsageLimits.tsx";
+import { DailyBudget, selectPresentations, useNowMinuteMs } from "./UsageLimits.tsx";
 
 const OUTCOME_TEXT: Record<ProviderConsumeResetCreditOutcome, string> = {
   reset: msg("Reset applied. Your windows have cleared."),
@@ -68,7 +68,7 @@ function PillButton(props: {
         if (props.disabled !== true) props.onPress();
       }}
       layout={{
-        minHeight: 36,
+        minHeight: 48,
         justifyContent: "center",
         paddingLeft: 14,
         paddingRight: 14,
@@ -169,6 +169,7 @@ export function ResetCredits(props: {
 }
 
 export function UsageAccountScreen() {
+  const locale = useFormattingLocale();
   const theme = useTheme();
   const m = useMessages();
   const { accountKey, windowId, windowKind, environmentIds } = useRoute()
@@ -210,7 +211,7 @@ export function UsageAccountScreen() {
             {account.email ? (
               <Pressable
                 onPress={() => setRevealed((value) => !value)}
-                layout={{ minHeight: 44, justifyContent: "center" }}
+                layout={{ minHeight: 48, justifyContent: "center" }}
               >
                 <Text fontSize={14} color={theme.secondary}>
                   {revealed ? account.email : "••••••@••••••"}
@@ -225,23 +226,28 @@ export function UsageAccountScreen() {
           </View>
           <Card>
             <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
-              {window.label}
+              {usageWindowDisplayLabel(window.label, m)}
             </Text>
             <Text fontSize={30} fontWeight="bold" color={theme.foreground}>
-              {m(msg`${{ remaining: remainingPercent(window) }}% left`)}
+              {m(msg`${{ remaining: mobileRemainingLabel(window, locale) }}% left`)}
             </Text>
             {window.resetsAt ? (
               <Text fontSize={14} color={theme.secondary}>
                 {m(
                   msg`Resets ${{
-                    time: new Date(window.resetsAt).toLocaleString(undefined, {
+                    time: new Date(window.resetsAt).toLocaleString(locale, {
                       dateStyle: "medium",
                       timeStyle: "short",
                     }),
                   }}`,
                 )}
               </Text>
-            ) : null}
+            ) : (
+              <Text fontSize={14} color={theme.secondary}>
+                {m(msg("Reset time unavailable"))}
+              </Text>
+            )}
+            <DailyBudget window={window} expanded account={null} now={now} />
             {evenPace === null ? null : (
               <Text fontSize={14} color={theme.secondary}>
                 {m(msg`Even pace: ${{ evenPace }}% left by now`)}

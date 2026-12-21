@@ -1,3 +1,4 @@
+import { SettingReset } from "../../components/SettingReset";
 import { useGT } from "gt-react-native";
 import { useFormattingLocale } from "../../../../i18n/formattingLocale";
 import {
@@ -52,6 +53,13 @@ export function TerminalAppearanceSection() {
           step={TERMINAL_FONT_SIZE_STEP}
           value={appearance.terminalFontSize}
           valueLabel={gt`${{ size: fontSizeFormat.format(appearance.terminalFontSize) }} pt`}
+        />
+      ) : null}
+      {custom ? (
+        <SettingReset
+          label={gt`Font size`}
+          disabled={!isReady}
+          onReset={() => setTerminalFontSize(null)}
         />
       ) : null}
     </SettingsSection>

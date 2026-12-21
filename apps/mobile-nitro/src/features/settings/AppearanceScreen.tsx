@@ -1,3 +1,4 @@
+import { usePreferenceReset } from "./SettingReset.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
@@ -548,6 +549,7 @@ export function AppearanceScreen() {
   const theme = useTheme();
   const m = useMessages();
   const locale = useFormattingLocale();
+  const reset = usePreferenceReset();
   const terminalFontSizeFormat = new Intl.NumberFormat(locale, {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
@@ -587,6 +589,7 @@ export function AppearanceScreen() {
             />
           ))}
         </View>
+        {reset("theme", preferences.theme, m(msg("Color scheme")))}
       </View>
 
       <View key="themes" layout={{ gap: 12 }}>
@@ -605,6 +608,10 @@ export function AppearanceScreen() {
             ))}
           </View>
         ))}
+
+        {reset("lightThemeId", preferences.lightThemeId, m(msg("Light")))}
+
+        {reset("darkThemeId", preferences.darkThemeId, m(msg("Dark")))}
       </View>
 
       {Platform.OS === "android" ? (
@@ -624,6 +631,12 @@ export function AppearanceScreen() {
             selected={androidNavStyle === "material"}
             onPress={() => void savePreferences({ androidNavigationStyle: "material" })}
           />
+
+          {reset(
+            "androidNavigationStyle",
+            preferences.androidNavigationStyle,
+            m(msg("Navigation")),
+          )}
         </GroupedSection>
       ) : null}
 
@@ -637,6 +650,12 @@ export function AppearanceScreen() {
               onPress={() => void savePreferences({ toolCallVisibility: option.value })}
             />
           ))}
+
+          {reset(
+            "toolCallVisibility",
+            preferences.toolCallVisibility,
+            m(msg("Tool calls in chat")),
+          )}
         </GroupedSection>
         <Note>
           {m(
@@ -662,6 +681,8 @@ export function AppearanceScreen() {
           valueLabel={m(msg`${{ size: appearance.baseFontSize }} pt`)}
           onChange={(baseFontSize) => void savePreferences({ baseFontSize })}
         />
+
+        {reset("baseFontSize", preferences.baseFontSize, m(msg("Text size")))}
         <FontMenuRow
           icon="textformat"
           label={m(msg({ context: "settings row for the app typeface" })`Font`)}
@@ -669,6 +690,8 @@ export function AppearanceScreen() {
           selected={typography.fontId}
           onSelect={(fontId) => void savePreferences({ fontId })}
         />
+
+        {reset("fontId", preferences.fontId, m(msg("Font")))}
         <FontMenuRow
           icon="chevron.left.forwardslash.chevron.right"
           label={m(
@@ -680,6 +703,8 @@ export function AppearanceScreen() {
           selected={typography.monoFontId}
           onSelect={(monoFontId) => void savePreferences({ monoFontId })}
         />
+
+        {reset("monoFontId", preferences.monoFontId, m(msg("Monospace font")))}
       </GroupedSection>
 
       <GroupedSection key="code" title={m(msg("Code & Diffs"))}>
@@ -703,11 +728,15 @@ export function AppearanceScreen() {
             onChange={(codeFontSize) => void savePreferences({ codeFontSize })}
           />
         ) : null}
+
+        {reset("codeFontSize", preferences.codeFontSize, m(msg("Font size")))}
         <ToggleRow
           title={m(msg("Word break"))}
           value={appearance.codeWordBreak}
           onChange={(codeWordBreak) => void savePreferences({ codeWordBreak })}
         />
+
+        {reset("codeWordBreak", preferences.codeWordBreak, m(msg("Word break")))}
       </GroupedSection>
 
       <GroupedSection
@@ -738,6 +767,8 @@ export function AppearanceScreen() {
             onChange={(terminalFontSize) => void savePreferences({ terminalFontSize })}
           />
         ) : null}
+
+        {reset("terminalFontSize", preferences.terminalFontSize, m(msg("Font size")))}
       </GroupedSection>
     </ScrollPage>
   );

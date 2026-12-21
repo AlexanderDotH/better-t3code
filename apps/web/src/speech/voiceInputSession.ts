@@ -31,6 +31,7 @@ import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
   createProviderVoiceInputPlatform,
+  voiceRecordingFile,
   type ProviderVoiceInput,
 } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
@@ -382,11 +383,7 @@ export class VoiceInputSession {
 
   private async attachRecording(wav: ArrayBuffer): Promise<void> {
     const target = this.target;
-    // The time keeps names apart: drafts drop a second file with the same name, type and size.
-    const time = new Date().toTimeString().slice(0, 8).replaceAll(":", ".");
-    const recording = new File([wav], `${m(msg("Voice recording"))} ${time}.wav`, {
-      type: "audio/wav",
-    });
+    const recording = voiceRecordingFile(wav);
     if (!target || !(await target.attachRecording(recording)))
       throw new VoiceTranscriptionError({
         code: "transcription-failed",

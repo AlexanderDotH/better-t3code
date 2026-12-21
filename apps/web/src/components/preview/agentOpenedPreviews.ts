@@ -76,7 +76,7 @@ export function followPreviewSessions(
   previous?: ThreadPreviewState,
 ): void {
   if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
-  const sessions = Object.values(state.sessions);
+  const sessions = Object.values(state.sessions).filter((session) => session.document !== true);
   // A closed popup returns to the tab that opened it, while that tab is still open.
   const openerTabIds = new Map<string, string>();
   for (const closed of Object.values(previous?.sessions ?? {})) {
@@ -124,7 +124,9 @@ function freshlyRevealedServerTabs(
 ): ReadonlyArray<PreviewSessionSnapshot> {
   if (!previous.listLoaded || previous.sessions === next.sessions) return [];
   return Object.values(next.sessions).filter((session) => {
-    if (session.runtime !== "server" || session.reveal !== true) return false;
+    if (session.document === true || session.runtime !== "server" || session.reveal !== true) {
+      return false;
+    }
     if (previous.suppressedTabIds.has(session.tabId)) return false;
     const before = previous.sessions[session.tabId];
     const requested = session.revealRequest;

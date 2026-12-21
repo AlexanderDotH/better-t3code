@@ -1,7 +1,8 @@
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { cacheHitRate, costPerMillionTokens } from "@t3tools/client-runtime/usage-model-stats";
 import { useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
-import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
+import { formatPercent, formatMobileTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import {
   isModelCostUnknown,
   mergeUsage,
@@ -31,6 +32,7 @@ export function UsageBreakdown(props: {
   readonly onSetPrice: (model?: string) => void;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const locale = useFormattingLocale();
   const [breakdown, setBreakdown] = useState<"model" | "project" | "time">("model");
   const [selected, setSelected] = useState<ModelTotals | null>(null);
   const models = useMemo(
@@ -69,15 +71,15 @@ export function UsageBreakdown(props: {
                 <View className="min-w-0 flex-1">
                   <Text className="text-base text-foreground">{model.model}</Text>
                   <Text className="text-xs text-foreground-muted">
-                    {model.provider} · {formatTokens(model.totalTokens)}
+                    {model.provider} · {formatMobileTokens(model.totalTokens, locale)}
                   </Text>
                 </View>
                 <Text className="text-sm tabular-nums text-foreground">
                   {props.metric === "tokens"
-                    ? formatTokens(model.totalTokens)
+                    ? formatMobileTokens(model.totalTokens, locale)
                     : isModelCostUnknown(model)
                       ? translator.message("mobile.usage.unpriced")
-                      : formatUsd(model.costUsd)}
+                      : formatUsd(model.costUsd, locale)}
                 </Text>
               </Pressable>
             ))
@@ -93,7 +95,7 @@ export function UsageBreakdown(props: {
                   <View key={label} className="border-b border-border-subtle py-2">
                     <InsightValue
                       label={label}
-                      value={`${formatUsd(period.costUsd)} · ${formatTokens(period.totalTokens)}`}
+                      value={`${formatUsd(period.costUsd, locale)} · ${formatMobileTokens(period.totalTokens, locale)}`}
                     />
                     {[...period.byProvider].map(([provider, totals]) => (
                       <InsightValue
@@ -101,8 +103,8 @@ export function UsageBreakdown(props: {
                         label={provider}
                         value={
                           props.metric === "cost"
-                            ? formatUsd(totals.costUsd)
-                            : formatTokens(totals.totalTokens)
+                            ? formatUsd(totals.costUsd, locale)
+                            : formatMobileTokens(totals.totalTokens, locale)
                         }
                       />
                     ))}
@@ -147,6 +149,7 @@ function UsageProjects({
   "merged" | "environments" | "speed" | "hourly" | "days"
 >) {
   const translator = useMobileInterfaceTranslator();
+  const locale = useFormattingLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const project = merged.projects.find(({ key }) => key === selectedKey) ?? merged.projects[0];
   const usage = useMemo(
@@ -179,7 +182,7 @@ function UsageProjects({
           onPress={() => setSelectedKey(entry.key)}
           className={`min-h-12 justify-center rounded-xl px-3 py-2 ${entry.key === project?.key ? "bg-muted" : ""}`}
         >
-          <InsightValue label={entry.title} value={formatTokens(entry.totalTokens)} />
+          <InsightValue label={entry.title} value={formatMobileTokens(entry.totalTokens, locale)} />
           {showEnvironment ? (
             <Text className="text-xs text-foreground-muted">{entry.environmentLabel}</Text>
           ) : null}
@@ -188,7 +191,7 @@ function UsageProjects({
       {merged.unassignedProjectTokens > 0 ? (
         <InsightValue
           label={translator.message("mobile.insights.unassignedTokens")}
-          value={formatTokens(merged.unassignedProjectTokens)}
+          value={formatMobileTokens(merged.unassignedProjectTokens, locale)}
         />
       ) : null}
       {usage !== null && daily !== undefined ? (
@@ -203,7 +206,7 @@ function UsageProjects({
               <InsightValue
                 key={`${model.provider}:${model.model}`}
                 label={model.model}
-                value={formatTokens(model.totalTokens)}
+                value={formatMobileTokens(model.totalTokens, locale)}
               />
             ))}
         </View>
@@ -223,6 +226,7 @@ function UsageModelDetails(props: {
   readonly onSetPrice: () => void;
 }) {
   const translator = useMobileInterfaceTranslator();
+  const locale = useFormattingLocale();
   const usage = useMemo(
     () => mergeModelUsage(props.environments, props.model.provider, props.model.model, props.speed),
     [props.environments, props.model.provider, props.model.model, props.speed],
@@ -239,28 +243,30 @@ function UsageModelDetails(props: {
       <Text className="text-sm text-foreground-muted">{props.model.provider}</Text>
       <InsightValue
         label={translator.message("mobile.usage.cost")}
-        value={unknown ? translator.message("mobile.usage.unpriced") : formatUsd(usage.costUsd)}
+        value={
+          unknown ? translator.message("mobile.usage.unpriced") : formatUsd(usage.costUsd, locale)
+        }
       />
       <InsightValue
         label={translator.message("mobile.usage.tokens")}
-        value={formatTokens(usage.totalTokens)}
+        value={formatMobileTokens(usage.totalTokens, locale)}
       />
       {perMillion !== null ? (
         <InsightValue
           label={translator.message("mobile.insights.perMillion")}
-          value={formatUsd(perMillion)}
+          value={formatUsd(perMillion, locale)}
         />
       ) : null}
       {hitRate !== null ? (
         <InsightValue
           label={translator.message("mobile.insights.cacheHit")}
-          value={formatPercent(hitRate)}
+          value={formatPercent(hitRate, undefined, locale)}
         />
       ) : null}
       {model.unpricedTokens > 0 ? (
         <InsightValue
           label={translator.message("mobile.insights.unpricedTokens")}
-          value={formatTokens(model.unpricedTokens)}
+          value={formatMobileTokens(model.unpricedTokens, locale)}
         />
       ) : null}
       <UsageDailyChart
@@ -281,7 +287,7 @@ function UsageModelDetails(props: {
         <InsightValue
           key={key}
           label={translator.message(`mobile.insights.${key}`)}
-          value={formatTokens(usage[key])}
+          value={formatMobileTokens(usage[key], locale)}
         />
       ))}
       {!unknown
@@ -289,7 +295,7 @@ function UsageModelDetails(props: {
             <InsightValue
               key={key}
               label={translator.message(`mobile.insights.cost.${key}`)}
-              value={formatUsd(usage.categoryCost[key])}
+              value={formatUsd(usage.categoryCost[key], locale)}
             />
           ))
         : null}
@@ -298,7 +304,7 @@ function UsageModelDetails(props: {
             <InsightValue
               key={key}
               label={translator.message(`mobile.insights.speed.${key}`)}
-              value={formatUsd(usage.speedCost[key])}
+              value={formatUsd(usage.speedCost[key], locale)}
             />
           ))
         : null}

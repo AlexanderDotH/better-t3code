@@ -137,6 +137,9 @@ import {
   useWorkspacePaneState,
 } from "../layout/AdaptiveWorkspaceLayout";
 import { ThreadFileNavigatorPane } from "../files/thread-file-navigator-pane";
+import { ThreadTerminalPane } from "../terminal/ThreadTerminalRouteScreen";
+import { BrowserPreviewPane } from "../browser/BrowserPreviewRouteScreen";
+import { ReviewInspectorPane } from "../review/ReviewSheet";
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import type { InspectorContent } from "../layout/inspector-panes";
 import {
@@ -747,6 +750,7 @@ function ThreadRouteContent(
   const gt = useGT();
   const m = useMessages();
   const { layout, showInspector, toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
+  const { fileInspector, panes } = useWorkspacePaneState();
   const { connectionState } = useRemoteConnectionStatus();
   const { onReconnectEnvironment } = useRemoteConnections();
   const {
@@ -907,9 +911,35 @@ function ThreadRouteContent(
   // The chosen mode survives thread switches; "route" only applies while the route
   // supplies an inspector, which is also the default whenever it does.
   const [chosenInspectorMode, setChosenInspectorMode] = useState<ThreadInspectorMode | null>(null);
+  const [toolSelection, setToolSelection] = useState<{
+    owner: string;
+    terminalId: string | undefined;
+    tabId: string | null;
+  } | null>(null);
+  const tools = toolSelection?.owner === routeThreadIdentity ? toolSelection : null;
+  const canDockTool = fileInspector.supported && !props.inspectorPresentation;
+  const toolVisible = !fileInspector.supported || panes.auxiliaryPaneVisible;
+  const openTool = (mode: "terminal" | "browser" | "review", id?: string) => {
+    if (!routeThreadIdentity) return;
+    navigation.setParams({ inspector: undefined });
+    setToolSelection({
+      owner: routeThreadIdentity,
+      terminalId: mode === "terminal" ? id : tools?.terminalId,
+      tabId: tools?.tabId ?? null,
+    });
+    setChosenInspectorMode(mode);
+    showInspector();
+  };
   const previewTarget = props.inspectorPresentation ? undefined : params.inspector;
   const inspectorMode = (() => {
     if (previewTarget) return "preview";
+    if (
+      (chosenInspectorMode === "terminal" ||
+        chosenInspectorMode === "browser" ||
+        chosenInspectorMode === "review") &&
+      tools === null
+    )
+      return null;
     const mode =
       props.renderInspector === undefined
         ? chosenInspectorMode === "route"
@@ -1026,9 +1056,11 @@ function ThreadRouteContent(
     };
     navigation.navigate("ThreadFile", params);
   };
+  const openReviewInspector = canDockTool ? () => openTool("review") : undefined;
   const renderGitInspector = () => (
     <GitOverviewSheet
       presentation="inspector"
+      onOpenReviewInspector={openReviewInspector}
       route={{ params: { environmentId: environmentId!, threadId: threadId! } }}
     />
   );
@@ -1086,6 +1118,61 @@ function ThreadRouteContent(
               : []),
             { key: "files", render: renderFilesInspector, prewarm: true },
             { key: "git", render: renderGitInspector, prewarm: true },
+            ...(tools && environmentId && threadId
+              ? [
+                  {
+                    key: "terminal",
+                    render: () => (
+                      <ThreadTerminalPane
+                        key={routeThreadIdentity}
+                        environmentId={environmentId}
+                        threadId={threadId}
+                        {...(tools.terminalId ? { terminalId: tools.terminalId } : {})}
+                        onSelectTerminal={(terminalId) =>
+                          setToolSelection((current) =>
+                            current &&
+                            current.owner === tools.owner &&
+                            current.terminalId !== terminalId
+                              ? { ...current, terminalId }
+                              : current,
+                          )
+                        }
+                        active={inspectorMode === "terminal" && toolVisible}
+                      />
+                    ),
+                  },
+                  {
+                    key: "browser",
+                    render: () => (
+                      <BrowserPreviewPane
+                        key={routeThreadIdentity}
+                        environmentId={environmentId}
+                        threadId={threadId}
+                        tabId={tools.tabId}
+                        onSelectTab={(tabId) =>
+                          setToolSelection((current) =>
+                            current && current.owner === tools.owner && current.tabId !== tabId
+                              ? { ...current, tabId }
+                              : current,
+                          )
+                        }
+                        active={inspectorMode === "browser" && toolVisible}
+                      />
+                    ),
+                  },
+                  {
+                    key: "review",
+                    render: () =>
+                      inspectorMode === "review" && toolVisible ? (
+                        <ReviewInspectorPane
+                          key={routeThreadIdentity}
+                          environmentId={environmentId}
+                          threadId={ThreadId.make(threadId)}
+                        />
+                      ) : null,
+                  },
+                ]
+              : []),
             ...(props.renderInspector ? [{ key: "route", render: props.renderInspector }] : []),
           ],
         };
@@ -1152,6 +1239,7 @@ function ThreadRouteContent(
       return;
     }
 
+    if (canDockTool) return openTool("terminal", nextTerminalId ?? undefined);
     void navigation.navigate("ThreadTerminal", {
       environmentId: String(selectedThread.environmentId),
       threadId: String(selectedThread.id),
@@ -1175,6 +1263,7 @@ function ThreadRouteContent(
         ? { uniqueSuffix: uuidv4() }
         : {}),
     });
+    if (canDockTool) return openTool("terminal", nextId);
     void navigation.navigate("ThreadTerminal", {
       environmentId: String(selectedThread.environmentId),
       threadId: String(selectedThread.id),
@@ -1228,6 +1317,7 @@ function ThreadRouteContent(
       },
     });
 
+    if (canDockTool) return openTool("terminal", targetTerminalId);
     void navigation.navigate("ThreadTerminal", {
       environmentId: String(selectedThread.environmentId),
       threadId: String(selectedThread.id),
@@ -1239,6 +1329,7 @@ function ThreadRouteContent(
     threadId: threadId ?? "",
     onOpenFilesInspector: selectedThreadCwd !== null ? handleOpenFilesInspector : undefined,
     onOpenGitInspector: handleOpenGitInspector,
+    onOpenReviewInspector: openReviewInspector,
     onMergeBack:
       mergeBackTargetThreadId !== null && mergeBackRun !== null
         ? () => void handleMergeBack()
@@ -1541,6 +1632,7 @@ function ThreadRouteContent(
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
               inspectorMode={inspectorMode}
               onOpenFilesInspector={handleOpenFilesInspector}
+              onOpenBrowserInspector={canDockTool ? () => openTool("browser") : undefined}
               onOpenProjectKnowledge={
                 projectKnowledgeTarget
                   ? () =>

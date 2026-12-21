@@ -222,5 +222,5 @@ export function configOf(draft: McpServerDraft, previous?: McpServerConfig): Mcp
             return oauth === undefined ? {} : { oauth };
           })(),
         };
-  return { enabled: previous?.enabled ?? true, transport };
+  return { ...previous, enabled: previous?.enabled ?? true, transport };
 }

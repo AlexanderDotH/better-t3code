@@ -1,3 +1,8 @@
+import { SettingReset } from "./components/SettingReset";
+import {
+  mobileResetScope,
+  planMobileSettingReset,
+} from "@t3tools/client-runtime/mobile-setting-reset";
 import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
 import { SettingsRow } from "./components/SettingsRow";
@@ -12,6 +17,7 @@ import {
   type ServerSettingsPatch,
   type ThreadEnvMode,
   type WorktreeSubmodules,
+  DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
   type ProjectScopedServerSettingKey,
 } from "@t3tools/contracts";
@@ -298,7 +304,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       if (queued?.key === targetsKey) write({ ...patch, ...queued.patch });
     });
   };
-  const clearProjectOverrides = () => {
+  const clearProjectOverrides = (keys: readonly ProjectScopedServerSettingKey[]) => {
     if (
       writeInFlight.current ||
       !targets.every((target) =>
@@ -306,7 +312,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
       )
     )
       return;
-    const writes = planMobileScopedSettingsClear(targets, PAGE_PROJECT_KEYS[props.page]);
+    const writes = planMobileScopedSettingsClear(targets, keys);
     if (writes.length === 0) return;
     writeInFlight.current = true;
     setPendingTargets(targets);
@@ -362,6 +368,28 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
         key as (typeof PROJECT_SCOPED_SERVER_SETTING_KEYS)[number],
       ));
 
+  const reset = (key: keyof ServerSettings, label: string) => {
+    const plan = planMobileSettingReset(targets, key, !disabledFor(key));
+    if (!plan) return null;
+    return (
+      <SettingReset
+        label={label}
+        scope={plan.scope}
+        disabled={plan.disabled}
+        onReset={() => {
+          if (
+            writeInFlight.current ||
+            !targets.every(({ environment }) =>
+              readEnvironmentScope(environment.environmentId, AuthSettingsWriteScope),
+            )
+          )
+            return;
+          if (plan.action.kind === "clear") clearProjectOverrides([plan.action.key]);
+          else write(plan.action.patch);
+        }}
+      />
+    );
+  };
   return (
     <SettingsScreen title={m(PAGE_TITLES[props.page])} menus={[environmentMenu]}>
       <ScrollView
@@ -387,8 +415,15 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   PAGE_PROJECT_KEYS[props.page].some((key) => target.sources[key] === "project"),
                 )}
                 pending={pendingWrites > 0}
-                disabled={!canWriteSettings}
-                onClear={clearProjectOverrides}
+                disabled={
+                  !canWriteSettings ||
+                  PAGE_PROJECT_KEYS[props.page].some(
+                    (key) => planMobileSettingReset(targets, key, canWriteSettings)?.disabled,
+                  )
+                }
+                scope={mobileResetScope(targets)}
+                page={m(PAGE_TITLES[props.page])}
+                onClear={() => clearProjectOverrides(PAGE_PROJECT_KEYS[props.page])}
               />
             ) : null}
             {props.page === "threads" ? (
@@ -418,6 +453,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ defaultThreadEnvMode: choice.mode })}
                     />
                   ))}
+
+                  {reset("defaultThreadEnvMode", gt`Default workspace`)}
                 </SettingsSection>
                 <SettingsSection
                   title={gt`Default permissions`}
@@ -441,6 +478,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ defaultRuntimeMode: choice.mode })}
                     />
                   ))}
+
+                  {reset("defaultRuntimeMode", gt`Default permissions`)}
                 </SettingsSection>
                 <SettingsSection
                   title={gt`Response streaming`}
@@ -462,6 +501,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ responseStreamingMode: choice.mode })}
                     />
                   ))}
+
+                  {reset("responseStreamingMode", gt`Response streaming`)}
                 </SettingsSection>
                 <SettingsSection title={gt`Preview browser`}>
                   <SettingsSwitchRow
@@ -475,9 +516,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("enableAgentBrowserAccess")}
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
+
+                  {reset("enableAgentBrowserAccess", gt`Agent browser access`)}
                 </SettingsSection>
                 <BrowserSearchSettings />
-                <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
+                <AutoSettleSettingsRows reset={reset} write={write} pending={pendingWrites > 0} />
                 {!projectSelected ? (
                   <SnoozePresetsSettings
                     key={`${targetsKey}:${JSON.stringify(reference.settings.snoozePresets)}`}
@@ -502,6 +545,10 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   disabled={disabledFor("threadTitleInstructions")}
                   onCommit={(threadTitleInstructions) => write({ threadTitleInstructions })}
                 />
+                {reset(
+                  "threadTitleInstructions",
+                  translator.message("mobile.ui.threadTitleInstructions"),
+                )}
               </>
             ) : null}
 
@@ -526,6 +573,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("removeAgentCreditsOnMerge")}
                     onValueChange={(value) => write({ removeAgentCreditsOnMerge: value })}
                   />
+
+                  {reset("removeAgentCreditsOnMerge", gt`Remove agent credits when merging`)}
                 </SettingsSection>
                 <SettingsSection title={translator.message("mobile.projects.merge.title")}>
                   <ProjectSettingsSelect
@@ -544,8 +593,14 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       write({ pullRequestMergeMethod: value === "last" ? null : value })
                     }
                   />
+
+                  {reset(
+                    "pullRequestMergeMethod",
+                    translator.message("mobile.projects.merge.title"),
+                  )}
                 </SettingsSection>
                 <SourceControlWritingSettings
+                  reset={reset}
                   key={targetsKey}
                   targets={displayTargets}
                   projectSelected={projectSelected}
@@ -566,6 +621,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("defaultAutoPull")}
                     onValueChange={(value) => write({ defaultAutoPull: value })}
                   />
+
+                  {reset("defaultAutoPull", gt`Automatically pull`)}
                 </SettingsSection>
                 <SettingsSection title={gt`Clones`}>
                   <SettingsSwitchRow
@@ -576,6 +633,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("ghqCloneLayout")}
                     onValueChange={(value) => write({ ghqCloneLayout: value })}
                   />
+
+                  {reset("ghqCloneLayout", gt`Clone into host folders`)}
                 </SettingsSection>
               </>
             ) : null}
@@ -594,6 +653,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("newWorktreesStartFromOrigin")}
                     onValueChange={(value) => write({ newWorktreesStartFromOrigin: value })}
                   />
+
+                  {reset("newWorktreesStartFromOrigin", gt`Start from remote`)}
                 </SettingsSection>
                 <SettingsSection
                   title={gt`Worktree submodules`}
@@ -620,8 +681,11 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       onPress={() => write({ worktreeSubmodules: choice.mode })}
                     />
                   ))}
+
+                  {reset("worktreeSubmodules", gt`Worktree submodules`)}
                 </SettingsSection>
                 <BranchNamingSettings
+                  reset={reset}
                   key={targetsKey}
                   mode={uniform("branchNamingMode")}
                   prefix={uniform("branchNamePrefix")}
@@ -634,6 +698,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   onChange={write}
                 />
                 <WorktreeCleanupSettings
+                  reset={reset}
                   key={`worktree-cleanup:${targetsKey}`}
                   targets={displayTargets}
                   projectSelected={projectSelected}
@@ -641,20 +706,26 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                   writeEach={writeEach}
                 />
                 {!projectSelected ? (
-                  <SettingsTextFieldSection
-                    key={`worktrees-path:${targetsKey}`}
-                    title={translator.message("mobile.projects.cleanup.directory")}
-                    label={translator.message("mobile.projects.cleanup.directory")}
-                    footer={
-                      managed("worktreesDirectory") ??
-                      translator.message("mobile.projects.cleanup.directoryDescription")
-                    }
-                    placeholder=""
-                    mixedPlaceholder={translator.message("git.operation.mixed")}
-                    value={uniform("worktreesDirectory")}
-                    disabled={disabledFor("worktreesDirectory")}
-                    onCommit={(worktreesDirectory) => write({ worktreesDirectory })}
-                  />
+                  <>
+                    <SettingsTextFieldSection
+                      key={`worktrees-path:${targetsKey}`}
+                      title={translator.message("mobile.projects.cleanup.directory")}
+                      label={translator.message("mobile.projects.cleanup.directory")}
+                      footer={
+                        managed("worktreesDirectory") ??
+                        translator.message("mobile.projects.cleanup.directoryDescription")
+                      }
+                      placeholder=""
+                      mixedPlaceholder={translator.message("git.operation.mixed")}
+                      value={uniform("worktreesDirectory")}
+                      disabled={disabledFor("worktreesDirectory")}
+                      onCommit={(worktreesDirectory) => write({ worktreesDirectory })}
+                    />
+                    {reset(
+                      "worktreesDirectory",
+                      translator.message("mobile.projects.cleanup.directory"),
+                    )}
+                  </>
                 ) : null}
               </>
             ) : null}
@@ -712,6 +783,22 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                         }
                       />
                     ))}
+                    {uniformBackgroundActivityProfile(displayTargets) !==
+                    DEFAULT_BACKGROUND_ACTIVITY_PROFILE ? (
+                      <SettingReset
+                        label={translator.message("settings.general.backgroundActivity")}
+                        scope={mobileResetScope(targets)}
+                        disabled={disabledFor("backgroundActivity")}
+                        onReset={() =>
+                          writeEach((settings) =>
+                            buildBackgroundActivityProfilePatch(
+                              settings,
+                              DEFAULT_BACKGROUND_ACTIVITY_PROFILE,
+                            ),
+                          )
+                        }
+                      />
+                    ) : null}
                   </SettingsSection>
                 ) : null}
                 {!projectSelected ? (
@@ -744,6 +831,8 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("enableProviderUpdateChecks")}
                     onValueChange={(value) => write({ enableProviderUpdateChecks: value })}
                   />
+                  {reset("enableProviderUpdateChecks", gt`Check provider updates`)}
+
                   <View className="border-t border-border-subtle">
                     <SettingsSwitchRow
                       icon="arrow.uturn.forward"
@@ -756,6 +845,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       disabled={disabledFor("continueThreadsAfterServerUpdate")}
                       onValueChange={(value) => write({ continueThreadsAfterServerUpdate: value })}
                     />
+                    {reset("continueThreadsAfterServerUpdate", gt`Continue after restart`)}
                   </View>
                   <View className="border-t border-border-subtle">
                     <SettingsSwitchRow
@@ -771,6 +861,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       disabled={disabledFor("keepAwakeWhileAgentsWork")}
                       onValueChange={(value) => write({ keepAwakeWhileAgentsWork: value })}
                     />
+                    {reset("keepAwakeWhileAgentsWork", gt`Keep awake while agents work`)}
                   </View>
                 </SettingsSection>
               </>

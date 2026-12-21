@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import {
   SourceControlWritingStyleMode,
   type EnvironmentId,
   type ModelSelection,
   type ServerSettingsPatch,
+  type ServerSettings,
 } from "@t3tools/contracts";
 
 import { ListChoiceRow as SettingsChoiceRow } from "../../../components/ui/ListChoiceRow";
@@ -37,6 +39,7 @@ const MODE_MESSAGES = {
  * show for one target, since each environment lists its own models.
  */
 export function SourceControlWritingSettings(props: {
+  readonly reset: (key: keyof ServerSettings, label: string) => ReactNode;
   readonly targets: readonly ScopedMobileSettingsTarget[];
   readonly projectSelected: boolean;
   readonly pending: boolean;
@@ -57,12 +60,16 @@ export function SourceControlWritingSettings(props: {
     label: string,
   ) =>
     only === undefined ? null : (
-      <ModelRow
-        environmentId={only.environment.environmentId}
-        label={label}
-        selection={only.settings[key]}
-        onSelect={(selection) => write({ [key]: selection })}
-      />
+      <>
+        <ModelRow
+          environmentId={only.environment.environmentId}
+          disabled={disabledFor(key)}
+          label={label}
+          selection={only.settings[key]}
+          onSelect={(selection) => write({ [key]: selection })}
+        />
+        {props.reset(key, label)}
+      </>
     );
 
   return (
@@ -134,6 +141,7 @@ export function SourceControlWritingSettings(props: {
             disabled={disabledFor("reviewGuidesEnabled")}
             onValueChange={(value) => write({ reviewGuidesEnabled: value })}
           />
+          {props.reset("reviewGuidesEnabled", translator.message("mobile.ui.reviewGuides"))}
         </SettingsSection>
       )}
       {reviewGuidesEnabled === false ? null : (
@@ -161,6 +169,10 @@ export function SourceControlWritingSettings(props: {
             disabled={disabledFor("reviewGuideInstructions")}
             onCommit={(reviewGuideInstructions) => write({ reviewGuideInstructions })}
           />
+          {props.reset(
+            "reviewGuideInstructions",
+            translator.message("mobile.ui.reviewGuideInstructions"),
+          )}
         </>
       )}
     </>
@@ -168,6 +180,7 @@ export function SourceControlWritingSettings(props: {
 }
 
 function ModelRow(props: {
+  readonly disabled: boolean;
   readonly environmentId: EnvironmentId;
   readonly label: string;
   readonly selection: ModelSelection | null;
@@ -179,6 +192,7 @@ function ModelRow(props: {
   return (
     <ModelSelectionSetting
       config={config}
+      disabled={props.disabled}
       icon="text.bubble"
       label={props.label}
       purpose="text-generation"
