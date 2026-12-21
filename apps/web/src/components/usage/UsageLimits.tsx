@@ -86,12 +86,12 @@ function WindowBar({
   color,
   window,
   now,
-  slim = false,
+  className,
 }: {
   readonly color: string;
   readonly window: ServerProviderUsageWindow;
   readonly now: number;
-  readonly slim?: boolean;
+  readonly className?: string | undefined;
 }) {
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
@@ -120,8 +120,8 @@ function WindowBar({
           aria-label={summary}
           tabIndex={0}
           className={cn(
-            "relative cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            slim ? "h-5" : "h-6",
+            "relative h-6 cursor-default rounded-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            className,
           )}
         />
       }
@@ -169,76 +169,83 @@ export function LimitWindows({
   accentColor,
   windows,
   now,
-  compact = false,
   stacked = false,
+  separateWindows = false,
 }: {
   readonly driver: ServerProvider["driver"];
   readonly accentColor?: string | undefined;
   readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
   readonly now: number;
-  readonly compact?: boolean;
-  /** One column for a narrow container: each window's label, bar and reset sit on their own lines. */
+  /** Keep each window stacked even when there is room for a horizontal layout. */
   readonly stacked?: boolean;
+  readonly separateWindows?: boolean;
 }) {
   const color = normalizeProviderAccentColor(accentColor) ?? barColor(driver);
   const gt = useGT();
   const m = useMessages();
   const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   return (
-    <div
-      className={
-        stacked
-          ? "flex flex-col gap-2"
-          : compact
-            ? "grid grid-cols-[minmax(0,9rem)_minmax(3rem,1fr)_auto] gap-x-3 gap-y-0.5"
-            : pacingEnabled
-              ? "grid grid-cols-[11rem_minmax(0,1fr)_auto] gap-x-4 gap-y-1"
-              : "grid grid-cols-[11rem_minmax(0,1fr)_7rem] gap-x-4 gap-y-1"
-      }
-    >
-      {windows.map((window) => {
-        const pace = paceOf(window, now);
-        const resetsIn = formatResetsIn(window, now, m);
-        const cells = (
-          <>
-            <span className="flex min-w-0 items-center gap-2 text-xs">
-              <span className="truncate text-muted-foreground">
-                {usageWindowDisplayLabel(window.label, m)}
-              </span>
-              <span className="ms-auto shrink-0 font-medium text-foreground tabular-nums">
-                {gt`${{ remaining: remainingPercentLabel(window) }}% left`}
-              </span>
-            </span>
-            <WindowBar color={color} window={window} now={now} slim={stacked} />
-            <span className="flex items-center gap-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-              {pacingEnabled ? (
-                <UsageWindowDetails window={window} now={now} split={stacked} />
-              ) : stacked ? (
-                <>
-                  <span>{resetsIn ?? ""}</span>
-                  {pace ? (
-                    <span className="ms-auto">
-                      <PaceIcon pace={pace} />
-                    </span>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  {pace ? <PaceIcon pace={pace} /> : null}
-                  <span className="ms-auto shrink-0">{resetsIn ?? ""}</span>
-                </>
-              )}
-            </span>
-          </>
-        );
-        return stacked ? (
-          <div key={window.id} className="flex min-w-0 flex-col">
-            {cells}
-          </div>
-        ) : (
-          <Fragment key={window.id}>{cells}</Fragment>
-        );
-      })}
+    <div className="@container/limit-windows min-w-0">
+      <div
+        className={cn(
+          "grid grid-cols-1",
+          separateWindows ? "gap-y-1" : "gap-y-2",
+          !stacked &&
+            "@min-[28rem]/limit-windows:grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] @min-[28rem]/limit-windows:gap-x-3 @min-[28rem]/limit-windows:gap-y-0.5",
+        )}
+      >
+        {windows.map((window, index) => {
+          const pace = paceOf(window, now);
+          const resetsIn = formatResetsIn(window, now, m);
+          return (
+            <Fragment key={window.id}>
+              {separateWindows && index > 0 ? (
+                <div aria-hidden className="col-span-full my-1 h-px bg-foreground/45" />
+              ) : null}
+              <div
+                className={cn(
+                  "flex min-w-0 flex-col",
+                  !stacked && "@min-[28rem]/limit-windows:contents",
+                )}
+              >
+                <span className="flex min-w-0 items-baseline gap-2 text-xs">
+                  <span
+                    className={cn(
+                      "min-w-0 wrap-anywhere text-muted-foreground",
+                      !stacked && "@min-[28rem]/limit-windows:truncate",
+                    )}
+                  >
+                    {usageWindowDisplayLabel(window.label, m)}
+                  </span>
+                  <span className="ms-auto shrink-0 font-medium whitespace-nowrap text-foreground tabular-nums">
+                    {gt`${{ remaining: remainingPercentLabel(window) }}% left`}
+                  </span>
+                </span>
+                <WindowBar
+                  color={color}
+                  window={window}
+                  now={now}
+                  className={cn("h-5", !stacked && "@min-[28rem]/limit-windows:h-6")}
+                />
+                <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                  {pacingEnabled ? (
+                    <UsageWindowDetails window={window} now={now} split />
+                  ) : (
+                    <>
+                      <span>{resetsIn ?? ""}</span>
+                      {pace ? (
+                        <span className="ms-auto">
+                          <PaceIcon pace={pace} />
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                </span>
+              </div>
+            </Fragment>
+          );
+        })}
+      </div>
     </div>
   );
 }
