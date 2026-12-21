@@ -33,6 +33,11 @@ vi.mock("react-native", () => {
     Platform: { OS: "android" },
   };
 });
+vi.mock("react-native-svg", () => ({
+  default: "svg",
+  Circle: "circle",
+  Polyline: "polyline",
+}));
 const navigation = vi.hoisted(() => ({ dispatch: vi.fn(), goBack: vi.fn() }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => navigation,
