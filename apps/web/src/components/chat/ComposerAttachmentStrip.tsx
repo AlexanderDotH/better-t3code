@@ -15,6 +15,7 @@ import {
   ImageIcon,
   PaperclipIcon,
   PlayIcon,
+  PlusIcon,
   XIcon,
 } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
@@ -47,7 +48,8 @@ import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
+import { useComposerExtensionActions } from "../extensions/ChatExtensions";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
 import { ComposerImageThumbnail } from "./ComposerImageThumbnail";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import type { PreparingComposerImage } from "./preparingComposerImages";
@@ -789,72 +791,86 @@ export function ComposerAttachInput({
 }
 
 export function ComposerAttachButton({
+  compact,
+  thread,
   onOpenPicker,
   onPickFolder,
 }: {
+  readonly compact: boolean;
+  readonly thread: ScopedThreadRef | null;
   readonly onOpenPicker: () => void;
   /** Present when a folder can be attached; the button then opens a Files / Folder menu. */
   readonly onPickFolder?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
-  const icon = <PaperclipIcon className="translate-y-px" />;
-  if (onPickFolder === undefined) {
-    return (
-      <SharedTooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={onOpenPicker}
-            aria-label={gt`Attach files`}
-          />
-        }
-        label={
-          <>
-            <T>Attach files</T>
-          </>
-        }
-      >
-        {icon}
-      </SharedTooltipTrigger>
-    );
-  }
+  const extensions = useComposerExtensionActions(thread, compact);
+  const menuExtensions = compact ? extensions : null;
+  const icon = compact ? <PlusIcon /> : <PaperclipIcon className="translate-y-px" />;
+  const label = menuExtensions ? gt`Attachments and extensions` : gt`Attach files or a folder`;
   return (
-    <Menu>
-      <SharedTooltipTrigger
-        render={
-          <MenuTrigger
+    <>
+      {!onPickFolder && !menuExtensions ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              data-footer-action="attach"
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={onOpenPicker}
+              aria-label={gt`Attach files`}
+            />
+          }
+          label={
+            <>
+              <T>Attach files</T>
+            </>
+          }
+        >
+          {icon}
+        </SharedTooltipTrigger>
+      ) : (
+        <Menu>
+          <SharedTooltipTrigger
             render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={gt`Attach files or a folder`}
+              <MenuTrigger
+                render={
+                  <Button
+                    data-footer-action="attach"
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={label}
+                  />
+                }
               />
             }
-          />
-        }
-        label={
-          <>
-            <T>Attach files or a folder</T>
-          </>
-        }
-      >
-        {icon}
-      </SharedTooltipTrigger>
-      <MenuPopup align="start" {...composerFloatingLayerProps}>
-        <MenuItem onClick={onOpenPicker}>
-          <FileIcon />
-          <T context="attach menu item, opens a file picker">Files…</T>
-        </MenuItem>
-        <MenuItem onClick={onPickFolder}>
-          <FolderIcon />
-          <T context="attach menu item, opens a folder picker">Folder…</T>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+            label={label}
+          >
+            {icon}
+          </SharedTooltipTrigger>
+          <MenuPopup
+            align="start"
+            side={compact ? "top" : "bottom"}
+            {...composerFloatingLayerProps}
+          >
+            <MenuItem onClick={onOpenPicker}>
+              <FileIcon />
+              <T context="attach menu item, opens a file picker">Files…</T>
+            </MenuItem>
+            {onPickFolder ? (
+              <MenuItem onClick={onPickFolder}>
+                <FolderIcon />
+                <T context="attach menu item, opens a folder picker">Folder…</T>
+              </MenuItem>
+            ) : null}
+            {menuExtensions ? <MenuSeparator /> : null}
+            {menuExtensions}
+          </MenuPopup>
+        </Menu>
+      )}
+      {compact ? null : extensions}
+    </>
   );
 }

@@ -37,6 +37,7 @@ type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 
 export interface ContextWindowPickerProps {
   readonly size?: ComposerControlSize;
+  readonly compact?: boolean;
   readonly hidden?: boolean;
   readonly isComposerOwned?: boolean;
   readonly provider: ProviderDriverKind;
@@ -355,14 +356,22 @@ export const ContextWindowPicker = memo(function ContextWindowPicker(
             aria-label={translate("chat.contextWindow.pickerLabel", {
               label: selection.slider.currentLabel,
             })}
-            className="min-w-16 shrink-0 justify-between whitespace-nowrap px-2.5"
+            className={
+              props.compact
+                ? "shrink-0 gap-1 whitespace-nowrap px-2 text-muted-foreground @max-[12rem]/composer-controls:gap-0.5 @max-[12rem]/composer-controls:px-1 @max-[12rem]/composer-controls:text-xs!"
+                : "min-w-16 shrink-0 justify-between whitespace-nowrap px-2.5"
+            }
             data-chat-context-window-picker="true"
             variant="ghost"
           />
         }
       >
         <span className="tabular-nums">{selection.slider.triggerLabel}</span>
-        <ComposerControlChevron size={props.size ?? "sm"} />
+        <span
+          className={props.compact ? "contents @max-[7.5rem]/composer-controls:hidden" : "contents"}
+        >
+          <ComposerControlChevron size={props.size ?? "sm"} />
+        </span>
       </PopoverTrigger>
       <PopoverPopup
         align="start"

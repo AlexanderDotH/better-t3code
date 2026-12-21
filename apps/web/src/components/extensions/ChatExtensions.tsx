@@ -204,11 +204,36 @@ export function ChatExtensionDetails({ thread }: { thread: ScopedThreadRef }) {
   );
 }
 
-export function ComposerExtensionActions({ thread }: { thread: ScopedThreadRef }) {
+export function useComposerExtensionActions(thread: ScopedThreadRef | null, compact: boolean) {
   const gt = useGT();
   const { active } = useThreadExtensions(thread);
   const rows = active.filter(({ pkg }) => pkg.manifest.contributes.includes("chat.composer"));
-  if (!rows.length) return null;
+  if (!thread || !rows.length) return null;
+  const items = rows.map(({ pkg, status }) => (
+    <div key={pkg.name}>
+      <MenuItem onClick={() => requestChatExtension(thread, pkg)}>{pkg.manifest.title}</MenuItem>
+      {pkg.manifest.actions
+        .filter((action) => !action.requiresInput)
+        .map((action) => (
+          <MenuItem
+            key={action.id}
+            disabled={status.busy}
+            onClick={() => requestChatExtension(thread, pkg, action)}
+          >
+            {action.title}
+            {action.shortcut && <MenuShortcut>{action.shortcut}</MenuShortcut>}
+          </MenuItem>
+        ))}
+    </div>
+  ));
+  if (compact) {
+    return (
+      <MenuGroup>
+        <MenuGroupLabel>{gt`Extension actions`}</MenuGroupLabel>
+        {items}
+      </MenuGroup>
+    );
+  }
   return (
     <Menu>
       <MenuTrigger
@@ -217,6 +242,7 @@ export function ComposerExtensionActions({ thread }: { thread: ScopedThreadRef }
             type="button"
             size="icon-sm"
             variant="ghost-muted"
+            data-footer-action="extensions"
             aria-label={gt`Extension actions`}
           />
         }
@@ -224,25 +250,7 @@ export function ComposerExtensionActions({ thread }: { thread: ScopedThreadRef }
         <BlocksIcon />
       </MenuTrigger>
       <MenuPopup align="start" side="top">
-        {rows.map(({ pkg, status }) => (
-          <div key={pkg.name}>
-            <MenuItem onClick={() => requestChatExtension(thread, pkg)}>
-              {pkg.manifest.title}
-            </MenuItem>
-            {pkg.manifest.actions
-              .filter((action) => !action.requiresInput)
-              .map((action) => (
-                <MenuItem
-                  key={action.id}
-                  disabled={status.busy}
-                  onClick={() => requestChatExtension(thread, pkg, action)}
-                >
-                  {action.title}
-                  {action.shortcut && <MenuShortcut>{action.shortcut}</MenuShortcut>}
-                </MenuItem>
-              ))}
-          </div>
-        ))}
+        {items}
       </MenuPopup>
     </Menu>
   );

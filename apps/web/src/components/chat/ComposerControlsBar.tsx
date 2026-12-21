@@ -70,6 +70,7 @@ export function ComposerControlsBar(props: {
   defaultRuntimeMode: RuntimeMode | undefined;
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   handleRuntimeModeChange: (mode: RuntimeMode) => void;
+  narrowFooter: boolean;
   composerControlsCollapsed: boolean;
   composerControlsCompact: boolean;
   composerLayout?: "current" | "classic" | undefined;
@@ -125,6 +126,7 @@ export function ComposerControlsBar(props: {
     defaultRuntimeMode,
     compatibleRuntimeModeOptions,
     handleRuntimeModeChange,
+    narrowFooter,
     composerControlsCollapsed,
     composerControlsHidden,
     restingHiddenBlockCount: measuredHiddenBlockCount,
@@ -272,6 +274,12 @@ export function ComposerControlsBar(props: {
         "group/model-trigger",
         MODEL_TRIGGER_STATES,
         composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        narrowFooter &&
+          "@max-[12rem]/composer-controls:px-1 @max-[12rem]/composer-controls:text-xs!",
+        narrowFooter &&
+          (showContextWindowPicker
+            ? "@max-[10rem]/composer-controls:[&_[data-chat-provider-model-picker-icon]]:hidden"
+            : "@max-[6rem]/composer-controls:[&_[data-chat-provider-model-picker-icon]]:hidden"),
       )}
       triggerRoutedModel={
         routedModel?.instanceId === selectedInstanceId && routedModel.model === selectedModel
@@ -333,14 +341,43 @@ export function ComposerControlsBar(props: {
     </ComposerControl>
   ) : (
     <>
-      {composerModelPicker}
+      {narrowFooter && showContextWindowPicker ? (
+        <div data-footer-action="model-group" className="flex min-w-0 items-center">
+          {composerModelPicker}
+          <div data-composer-fixed-controls className="flex shrink-0 items-center ps-0.5">
+            <ContextWindowPicker {...contextWindowProps} compact />
+          </div>
+        </div>
+      ) : (
+        composerModelPicker
+      )}
       {showClassicTraits && traitsInput ? (
-        <TraitsPicker {...traitsInput} size={controlSize} hidden={composerControlsHidden} />
+        <div
+          data-composer-fixed-controls
+          data-footer-action="traits"
+          className={narrowFooter ? "flex shrink-0 items-center" : "contents"}
+        >
+          {narrowFooter && showContextWindowPicker ? (
+            <ComposerControlSeparator size={controlSize} />
+          ) : null}
+          <TraitsPicker
+            {...traitsInput}
+            size={controlSize}
+            hidden={composerControlsHidden}
+            triggerClassName={
+              narrowFooter
+                ? "@max-[24rem]/composer-controls:[&_[data-composer-control-label]]:hidden"
+                : ""
+            }
+          />
+        </div>
       ) : null}
-      {showClassicTraits && showContextWindowPicker ? (
+      {!narrowFooter && showClassicTraits && showContextWindowPicker ? (
         <ComposerControlSeparator size={controlSize} />
       ) : null}
-      {showContextWindowPicker ? <ContextWindowPicker {...contextWindowProps} /> : null}
+      {!narrowFooter && showContextWindowPicker ? (
+        <ContextWindowPicker {...contextWindowProps} />
+      ) : null}
 
       <>
         {restingBlockDefs.map((def, index) => {
