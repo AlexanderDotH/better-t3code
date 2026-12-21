@@ -16,6 +16,8 @@ What you type into a form stays while you scroll through the thread, but it is n
 
 Use **Expand** on a block to give it the whole window. It keeps what you typed; **Close** or Escape brings you back to the same place in the thread.
 
+Set the map height in a reply or saved app with the fifth argument in OpenUI Lang. The call `Map(points, "Route", true, null, 560)` makes the map 560 pixels high. Pass a number from 1 to 2048. Omit it to keep the default height.
+
 Blocks can do more than show a fixed layout: filter and sort a list as you type, add up totals, show a warning only when something is off, and save a form and then load the fresh data. They cannot run timers (other than refreshing data every few seconds), run code of their own, or read the clock.
 
 ## Apps you want to keep

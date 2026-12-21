@@ -17,7 +17,7 @@ import {
   isAgentThreadButton,
   plainFenceMarkdown,
 } from "@t3tools/shared/agentUiTools";
-import { agentMapPoints, chartMapPoints } from "@t3tools/shared/agentUiMap";
+import { agentMapHeight, agentMapPoints, chartMapPoints } from "@t3tools/shared/agentUiMap";
 import { T, useGT } from "gt-react";
 import {
   ChartNoAxesCombinedIcon,
@@ -503,6 +503,7 @@ const MapRenderer: Renderers["Map"] = ({ props }) => {
         points={agentMapPoints(props.points)}
         title={props.title}
         connect={props.connect}
+        height={agentMapHeight(props.height)}
         selected={
           selected.isReactive && typeof selected.value === "string" ? selected.value : undefined
         }

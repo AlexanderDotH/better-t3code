@@ -6,6 +6,14 @@ export interface AgentMapPoint {
   readonly time: string;
 }
 
+export const MAX_AGENT_MAP_HEIGHT = 2048;
+
+export function agentMapHeight(value: unknown): number | undefined {
+  return typeof value === "number" && value >= 1 && value <= MAX_AGENT_MAP_HEIGHT
+    ? value
+    : undefined;
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

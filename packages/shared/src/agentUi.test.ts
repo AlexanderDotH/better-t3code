@@ -90,6 +90,18 @@ describe("answerAgentUiManual validate", () => {
     );
   });
 
+  it("accepts an optional numeric fifth argument for maps in chat and saved apps", () => {
+    const document = 'root = Stack([Map([{lat: 49, lon: 12}], "Route", true, null, 560)])';
+    expect(validate(document)).toBe("Valid.");
+    expect(validate(`name: Route\ndescription: A map of the route\n---\n${document}`)).toBe(
+      "Valid.",
+    );
+    expect(validate(document.replace(", null, 560", ""))).toBe("Valid.");
+    expect(validate(document.replace("560", '"560px"'))).toContain(
+      'field "/height" expects number but got string',
+    );
+  });
+
   it("gives both manual and offline sessions a single savable, valid app example", () => {
     for (const reference of [answerAgentUiManual({ action: "apps" }), AGENT_UI_PROMPT_SECTION]) {
       const blocks = splitAgentAppBlocks(reference).flatMap((part) =>

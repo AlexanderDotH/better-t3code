@@ -15,6 +15,7 @@ interface MapProps {
   readonly title?: string | undefined;
   readonly connect?: boolean | undefined;
   readonly selected?: string | undefined;
+  readonly height?: number | undefined;
   readonly onSelect?: ((id: string) => void) | undefined;
 }
 
@@ -39,7 +40,7 @@ function fit(map: L.Map, positions: L.LatLngTuple[]) {
   map.fitBounds(positions, { padding: [32, 32], maxZoom: 16, animate: false });
 }
 
-function MapCanvas({ points, title, connect, selected, onSelect }: MapProps) {
+function MapCanvas({ points, title, connect, selected, height, onSelect }: MapProps) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
   const leaflet = useRef<L.Map | null>(null);
@@ -158,6 +159,7 @@ function MapCanvas({ points, title, connect, selected, onSelect }: MapProps) {
           aria-label={title || gt`Map`}
           ref={container}
           className="h-80 w-full bg-muted!"
+          style={{ height }}
         />
         <div className="absolute end-3 top-3 z-[1001] flex flex-col gap-1">
           <Button
