@@ -1814,6 +1814,7 @@ export function createServerEnvironmentAtoms<R, E>(
       const providers = get(providersValueAtom(environmentId));
       return {
         mcpServers: settings?.mcpServers ?? null,
+        mcpServerProviders: settings?.mcpServerProviders ?? null,
         disabledSkills: settings?.disabledSkills ?? null,
         projectToolOverrides:
           settings === null
@@ -2142,6 +2143,14 @@ export function createServerEnvironmentAtoms<R, E>(
     agentMcpServers: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:agent-mcp-servers",
       tag: WS_METHODS.toolsAgentMcpServers,
+    }),
+    adoptMcpServer: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:adopt-mcp-server",
+      tag: WS_METHODS.toolsAdoptMcpServer,
+    }),
+    shareSkill: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:share-skill",
+      tag: WS_METHODS.skillsShare,
     }),
     mcpGatewaySignInStart: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:mcp-gateway-sign-in-start",
@@ -2649,6 +2658,10 @@ export function createServerEnvironmentAtoms<R, E>(
     createAssemblyAiStreamingToken: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:create-assembly-ai-streaming-token",
       tag: WS_METHODS.serverCreateAssemblyAiStreamingToken,
+    }),
+    getVoiceModelRanking: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:get-voice-model-ranking",
+      tag: WS_METHODS.serverGetVoiceModelRanking,
     }),
     startSpeechStreamingSession: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:speech:start-streaming-session",

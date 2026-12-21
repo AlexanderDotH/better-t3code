@@ -2,7 +2,11 @@
 import * as NodeNet from "node:net";
 import * as NodeReadline from "node:readline";
 import * as NodeURL from "node:url";
-import type { ExtensionHandler, ExtensionRequest } from "@better-t3/extension-sdk";
+import type {
+  ExtensionHandler,
+  ExtensionProgress,
+  ExtensionRequest,
+} from "@better-t3/extension-sdk";
 
 /** Loaded directly from source in development and through the CLI bootstrap in packaged builds. */
 export async function runExtensionHost(entry: string) {
@@ -20,10 +24,20 @@ export async function runExtensionHost(entry: string) {
   const dispatch = async (id: number, request: ExtensionRequest) => {
     let active = true;
     let remaining = 1_000;
-    const progress = (line: string) => {
-      if (!active || remaining-- <= 0 || typeof line !== "string" || channel.writableNeedDrain)
-        return;
-      channel.write(JSON.stringify({ id, progress: line.slice(0, 2048) }) + "\n");
+    const progress = (update: string | ExtensionProgress) => {
+      if (!active || remaining-- <= 0 || !update || channel.writableNeedDrain) return;
+      const frame =
+        typeof update === "string"
+          ? { progress: update.slice(0, 2048) }
+          : {
+              status: {
+                title: update.title,
+                steps: update.steps,
+                detail: update.detail,
+                html: update.html,
+              },
+            };
+      channel.write(JSON.stringify({ id, ...frame }) + "\n");
     };
     try {
       const response = await (await handler)(request, progress);

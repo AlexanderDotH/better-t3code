@@ -91,6 +91,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { ConnectionFormField } from "../connection/ConnectionFormField";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+import { ToolsBoardEntry } from "./tools-board/ToolsBoardEntry";
 import { ModelSelectionModal, modelSelectionLabel } from "./SettingsAgentEnvironmentsRouteScreen";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
 import { BETTER_T3_CATEGORY_ICONS } from "./better-t3-category-icons";
@@ -664,7 +665,9 @@ function BetterT3SettingsPage(props: {
       serverConfig === null
         ? null
         : {
-            configuredCount: serverConfig.settings.mcp.servers.length,
+            configuredCount:
+              Object.keys(serverConfig.settings.mcpServers).length +
+              serverConfig.settings.mcp.servers.length,
             runtimeServers: null,
           },
     skills:
@@ -784,6 +787,16 @@ function BetterT3SettingsPage(props: {
     const preparedStatusLabel =
       preparedStatus === null ? null : preparedStatusText(preparedStatus, translator.message);
     const available = control.availability.state === "available";
+    if (control.id === "integration.mcp" || control.id === "integration.skills") {
+      return (
+        <ToolsBoardEntry
+          key={control.id + ":" + environmentTargetId}
+          environmentId={environmentTargetId}
+          initialTab={control.id === "integration.skills" ? "skills" : "mcp"}
+          status={available ? preparedStatusLabel : status}
+        />
+      );
+    }
     if (control.id === "chat.contextWindowSelector") {
       return (
         <ContextWindowMeterSettingsPreview

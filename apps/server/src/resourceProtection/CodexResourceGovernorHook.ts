@@ -41,7 +41,7 @@ export function codexResourceGovernorHookLaunchConfiguration(input: {
     readonly timeout: number;
     readonly statusMessage: string;
   }) =>
-    `hooks.${input.event}=[{${input.matcher ? `matcher=${JSON.stringify(input.matcher)},` : ""}hooks=[{type="command",command=${JSON.stringify(command)},command_windows=${JSON.stringify(commandWindows)},timeout=${input.timeout},status_message=${JSON.stringify(input.statusMessage)}}]}]`;
+    `hooks.${input.event}=[{${input.matcher ? `matcher=${JSON.stringify(input.matcher)},` : ""}hooks=[{type="command",command=${JSON.stringify(command)},command_windows=${JSON.stringify(commandWindows)},timeout=${input.timeout},statusMessage=${JSON.stringify(input.statusMessage)}}]}]`;
   const overrides = [
     override({
       event: "PreToolUse",

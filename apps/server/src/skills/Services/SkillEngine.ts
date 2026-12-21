@@ -10,6 +10,8 @@ import type {
   SkillMutationResult,
   SkillRenameInput,
   SkillSetEnabledInput,
+  SkillShareInput,
+  SkillShareResult,
   SkillUpdateInput,
   SkillRegistryInstallInput,
 } from "@t3tools/contracts";
@@ -17,6 +19,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
 export interface SkillEngineShape {
+  readonly share: (input: SkillShareInput) => Effect.Effect<SkillShareResult, SkillEngineError>;
   readonly list: (input: SkillListInput) => Effect.Effect<SkillListResult, SkillEngineError>;
   readonly discoverImportSources: Effect.Effect<SkillDiscoverImportSourcesResult, SkillEngineError>;
   readonly importSources: (

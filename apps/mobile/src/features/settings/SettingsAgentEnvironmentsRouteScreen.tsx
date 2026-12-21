@@ -60,8 +60,6 @@ import {
   mobileAiEndpointDraft,
   type MobileAiEndpointKind,
 } from "./mobile-ai-endpoint-settings";
-import { McpSettingsEntry as McpSettings } from "./mcp/McpManagementScreen";
-import { SkillsSettingsEntry as SkillSettings } from "./skills/SkillsManagementScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
@@ -879,9 +877,6 @@ function EnvironmentAgentSettings(props: {
         projects={props.projects}
       />
       <EnvironmentChatImportSettings environmentId={props.environmentId} />
-
-      <SkillSettings environmentId={props.environmentId} />
-      <McpSettings environmentId={props.environmentId} />
     </View>
   );
 }

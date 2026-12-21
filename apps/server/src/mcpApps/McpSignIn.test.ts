@@ -102,7 +102,11 @@ const harness = (options: {
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getThreadShell: () =>
-          Effect.succeed({ projectId: null, toolOverrides: undefined } as never),
+          Effect.succeed({
+            projectId: null,
+            toolOverrides: undefined,
+            providerInstanceId: claude,
+          } as never),
         getThreadRecords: () =>
           Effect.succeed({ runtimeRequests: [], providerThreads: [] } as never),
       }),
@@ -343,7 +347,11 @@ const toolsHarness = (
     Layer.provide(
       Layer.mock(ProjectionStore.ProjectionStoreV2)({
         getThreadShell: () =>
-          Effect.succeed({ projectId: null, toolOverrides: undefined } as never),
+          Effect.succeed({
+            projectId: null,
+            toolOverrides: undefined,
+            providerInstanceId: claude,
+          } as never),
         getThreadRecords: () =>
           Effect.succeed({
             runs: [
@@ -451,7 +459,11 @@ it.effect("asks an agent's thread to sign in to a server it adds, and forgets on
       enabled: true,
       transport: { type: "http" as const, url: "https://added.example/mcp", headers: [] },
     };
-    yield* service.saveServer({ threadId, name, config: added });
+    const providers = [ProviderInstanceId.make("codex")];
+    const restricted = yield* service.saveServer({ threadId, name, config: added, providers });
+    assert.deepStrictEqual(restricted.mcpServerProviders[name], providers);
+    assert.deepStrictEqual(calls.notices, []);
+    yield* service.saveServer({ threadId, name, config: added, providers: null });
     // `docs` takes no sign-in, so saving it again asks its thread nothing.
     yield* service.saveServer({
       threadId,

@@ -1,12 +1,10 @@
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { AgentImportSource, McpProviderRouting, ServerProvider } from "@t3tools/contracts";
+import type { ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
 import { Pressable, View } from "react-native";
 
 import { AppText, AppTextInput } from "../../../components/ui/AppText";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
-import { useMobileInterfaceTranslator } from "../../../localization/useMobileInterfaceTranslator";
-import type { ManagementScope } from "./mcp-form";
+import { useGT } from "gt-react-native";
 
 export function ManagementField(props: {
   readonly label: string;
@@ -96,82 +94,14 @@ export function ManagementChoices<Value extends string>(props: {
   );
 }
 
-export function ManagementScopeFields(props: {
-  readonly value: ManagementScope;
-  readonly projects: readonly EnvironmentProject[];
-  readonly onChange: (value: ManagementScope) => void;
-  readonly disabled?: boolean;
-}) {
-  const translator = useMobileInterfaceTranslator();
-  return (
-    <View className="gap-4">
-      <ManagementChoices
-        label={translator.message("settings.mcp.editor.scope")}
-        value={props.value.scope}
-        choices={[
-          { value: "global", label: translator.message("settings.mcp.editor.global") },
-          { value: "project", label: translator.message("settings.mcp.editor.project") },
-        ]}
-        disabled={props.disabled}
-        onChange={(scope) => {
-          const project = !props.value.projectCwd && scope === "project" ? props.projects[0] : null;
-          props.onChange(
-            project
-              ? { scope, projectId: project.id, projectCwd: project.workspaceRoot }
-              : { ...props.value, scope },
-          );
-        }}
-      />
-      {props.value.scope === "project" ? (
-        <>
-          {props.projects.length > 0 ? (
-            <ManagementChoices
-              label={translator.message("settings.mcp.editor.project")}
-              value={props.value.projectId}
-              choices={props.projects.map((project) => ({
-                value: project.id,
-                label: project.title,
-              }))}
-              disabled={props.disabled}
-              onChange={(projectId) => {
-                const project = props.projects.find((entry) => entry.id === projectId);
-                if (project)
-                  props.onChange({
-                    scope: "project",
-                    projectId,
-                    projectCwd: project.workspaceRoot,
-                  });
-              }}
-            />
-          ) : null}
-          <ManagementField
-            label={translator.message("mobile.mcp.projectDirectory")}
-            value={props.value.projectCwd}
-            disabled={props.disabled}
-            onChangeText={(projectCwd) =>
-              props.onChange({ ...props.value, projectCwd, projectId: "" })
-            }
-          />
-          <ManagementField
-            label={translator.message("mobile.mcp.projectIdentifier")}
-            value={props.value.projectId}
-            disabled={props.disabled}
-            onChangeText={(projectId) => props.onChange({ ...props.value, projectId })}
-          />
-        </>
-      ) : null}
-    </View>
-  );
-}
-
 export function McpProviderRoutingFields(props: {
-  readonly value: McpProviderRouting;
+  readonly value: "all" | readonly ProviderInstanceId[];
   readonly providers: readonly ServerProvider[];
-  readonly onChange: (routing: McpProviderRouting) => void;
+  readonly onChange: (routing: "all" | readonly ProviderInstanceId[]) => void;
   readonly disabled?: boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
-  const selectedIds = props.value.mode === "selected" ? props.value.instanceIds : [];
+  const gt = useGT();
+  const selectedIds = props.value === "all" ? [] : props.value;
   const providers = props.providers.map((provider) => ({
     id: provider.instanceId,
     label: provider.displayName ?? provider.instanceId,
@@ -180,14 +110,12 @@ export function McpProviderRoutingFields(props: {
   return (
     <View className="gap-2">
       <ManagementToggle
-        label={translator.message("settings.mcp.import.allAccounts")}
-        value={props.value.mode === "all"}
+        label={gt`All providers`}
+        value={props.value === "all"}
         disabled={props.disabled}
-        onChange={(enabled) =>
-          props.onChange(enabled ? { mode: "all" } : { mode: "selected", instanceIds: [] })
-        }
+        onChange={(enabled) => props.onChange(enabled ? "all" : [])}
       />
-      {props.value.mode === "selected"
+      {props.value !== "all"
         ? [...providers, ...missingIds.map((id) => ({ id, label: id }))].map((provider) => (
             <ManagementToggle
               key={provider.id}
@@ -195,61 +123,15 @@ export function McpProviderRoutingFields(props: {
               value={selectedIds.includes(provider.id)}
               disabled={props.disabled}
               onChange={(enabled) =>
-                props.onChange({
-                  mode: "selected",
-                  instanceIds: enabled
+                props.onChange(
+                  enabled
                     ? [...selectedIds, provider.id]
                     : selectedIds.filter((id) => id !== provider.id),
-                })
+                )
               }
             />
           ))
         : null}
-    </View>
-  );
-}
-
-export function ManagementImportSources(props: {
-  readonly sources: readonly AgentImportSource[];
-  readonly selectedIds: readonly string[];
-  readonly kind: "mcp" | "skills";
-  readonly onChange: (ids: readonly string[]) => void;
-  readonly disabled?: boolean;
-}) {
-  const translator = useMobileInterfaceTranslator();
-  return (
-    <View className="gap-3">
-      {props.sources.length === 0 ? (
-        <AppText className="text-sm text-foreground-muted">
-          {translator.message("settings.skills.noSources")}
-        </AppText>
-      ) : (
-        props.sources.map((source) => {
-          const count = props.kind === "mcp" ? source.mcpServerCount : source.skillCount;
-          return (
-            <View key={source.id} className="rounded-xl border border-border-subtle p-3">
-              <ManagementToggle
-                label={`${source.label} (${count})`}
-                disabled={props.disabled || count === 0}
-                value={props.selectedIds.includes(source.id)}
-                onChange={(selected) =>
-                  props.onChange(
-                    selected
-                      ? [...props.selectedIds, source.id]
-                      : props.selectedIds.filter((id) => id !== source.id),
-                  )
-                }
-              />
-              <AppText className="text-xs text-foreground-muted" selectable>
-                {source.path}
-              </AppText>
-              {source.message ? (
-                <AppText className="text-sm text-foreground-muted">{source.message}</AppText>
-              ) : null}
-            </View>
-          );
-        })
-      )}
     </View>
   );
 }

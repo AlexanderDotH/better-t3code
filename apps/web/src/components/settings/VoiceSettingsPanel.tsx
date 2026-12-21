@@ -1243,7 +1243,9 @@ export function VoiceSettingsPanel({
   assemblyAiSettings,
   environmentControl,
   transcriptTransfer,
+  voiceMode,
 }: {
+  readonly voiceMode?: ReactNode;
   readonly chatProvider?: ReactNode;
   readonly assemblyAiFallback?: ReactNode;
   readonly assemblyAiSettings?: ReactNode;
@@ -1395,6 +1397,12 @@ export function VoiceSettingsPanel({
           }
         />
       </SettingsSection>
+
+      {voiceMode ? (
+        <SettingsSection id={setting("voice-mode").id} title={setting("voice-mode").title}>
+          {voiceMode}
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection
         id="voice-transcription"

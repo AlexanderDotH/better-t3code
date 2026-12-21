@@ -312,6 +312,7 @@ export const make = Effect.gen(function* () {
       gitWorkbenchVersion: 1,
       threadAiSearch: true,
       mcpWorkspaceVersion: 1,
+      toolsBoardVersion: 1,
       ...(serverSettings.managedPolicy?.limits?.extensions === false
         ? {}
         : { betterT3ExtensionsVersion: 3 }),
@@ -322,6 +323,7 @@ export const make = Effect.gen(function* () {
       environmentSettingsVersion: 6,
       supportsSpeechDictationProcessing: true,
       supportsAdvancedVoiceDictation: true,
+      supportsVoiceMode: true,
       aiEndpointDiscovery: true,
       visualizationsVersion: 1,
       agentUiVersion: 1,

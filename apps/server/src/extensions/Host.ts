@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import type { ExtensionRequest } from "@better-t3/extension-sdk";
 import {
   type ExtensionPackage,
+  type ExtensionProgress,
   type ExtensionStatus,
   type ExtensionsCommand,
   type ExtensionsResult,
@@ -51,7 +52,11 @@ interface Proposal {
   fingerprint: string;
   signature: string;
   expires: number;
+  /** Settles with the person's decision, so a waiting agent gets the result in the same turn. */
+  decision: PromiseWithResolvers<ExtensionsResult>;
 }
+/** Below the five minutes after which Node's fetch, used by several providers, drops a silent call. */
+const AGENT_WAIT_MS = 4 * 60_000;
 const digest = (data: unknown) =>
   NodeCrypto.createHash("sha256").update(JSON.stringify(data)).digest("hex");
 const keyOf = (pkg: string, thread: ThreadId) => JSON.stringify([pkg, thread]);
@@ -64,6 +69,7 @@ const safeSegment = (value: string) => {
   const hash = NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 12);
   return `${cleaned || "item"}-${hash}`;
 };
+const capabilities = ["busy"] as const;
 const errorMessage = (e: unknown) =>
   e instanceof Error ? e.message.slice(0, 2048) : "Extension failed.";
 const requireName = (input: ExtensionsCommand) => {
@@ -77,6 +83,8 @@ export class ExtensionHost {
   private readonly entries = new Map<string, string>();
   private readonly states = new Map<string, State>();
   private readonly live = new Map<string, Live>();
+  /** Chats whose latest extension reply said `busy`, independent of host-run operations. */
+  private readonly reported = new Set<string>();
   private readonly proposals = new Map<string, Proposal>();
   private readonly revisions = new Map<string, string>();
   private readonly listeners = new Set<(id?: ThreadId) => void>();
@@ -194,7 +202,8 @@ export class ExtensionHost {
       if (this.covers(state, thread)) continue;
       const key = keyOf(name, thread);
       this.live.delete(key);
-      this.proposals.delete(key);
+      this.reported.delete(key);
+      this.withdraw(key, "The extension was turned off before the request was approved.");
       this.revisions.delete(key);
     }
     if (!state.threads.length && !state.projects?.length) {
@@ -202,6 +211,13 @@ export class ExtensionHost {
       this.entries.delete(name);
     }
     this.syncModelProjects(name);
+  }
+  private withdraw(key: string, reason: string) {
+    const proposal = this.proposals.get(key);
+    if (!proposal) return false;
+    this.proposals.delete(key);
+    proposal.decision.reject(new Error(reason));
+    return true;
   }
   private activeProjectsForState(state: State) {
     const projects = new Set<ProjectId>(state.projects ?? []);
@@ -258,6 +274,7 @@ export class ExtensionHost {
         busy: false,
         progress: [],
         ...live,
+        ...(active && key && this.reported.has(key) ? { busy: true } : {}),
         ...(error ? { error } : {}),
         ...(proposal && proposal.expires > this.now()
           ? {
@@ -318,6 +335,7 @@ export class ExtensionHost {
     this.watches.clear();
     this.listeners.clear();
     for (const name of this.modelTokens.keys()) this.forgetModelToken(name);
+    for (const key of this.proposals.keys()) this.withdraw(key, "Extension host is closed.");
     this.packages.git.close();
     this.runtime.close();
   }
@@ -482,11 +500,21 @@ export class ExtensionHost {
       const prior = this.proposals.get(key);
       if (!prior || prior.token !== input.token)
         throw new Error("This request is no longer pending.");
+      if (input.op === "reject") {
+        this.withdraw(key, "The person declined this action. Ask before proposing it again.");
+        this.notify(id);
+        return {};
+      }
+      if (prior.expires <= this.now()) {
+        this.withdraw(key, "This request has expired.");
+        this.notify(id);
+        throw new Error("This request has expired.");
+      }
       this.proposals.delete(key);
       this.notify(id);
-      if (input.op === "reject") return {};
-      if (prior.expires <= this.now()) throw new Error("This request has expired.");
-      return this.run(pkg, id, "action", prior.action, prior.args, prior);
+      const reply = this.run(pkg, id, "action", prior.action, prior.args, prior);
+      reply.then(prior.decision.resolve, prior.decision.reject);
+      return reply;
     }
     if (input.op === "refresh") return this.run(pkg, id, "refresh");
     const action = pkg.manifest.actions.find((a) => a.id === input.action);
@@ -504,6 +532,27 @@ export class ExtensionHost {
       throw new Error("Resolve the pending request first.");
     return this.run(pkg, id, action.kind === "write" ? "prepare" : "action", action.id, input.args);
   }
+  /**
+   * An agent's action. One that needs approval returns the outcome once the person decides. A call
+   * that takes longer than a provider keeps its request open returns early; the work goes on.
+   */
+  async agentAction(input: ExtensionsCommand): Promise<ExtensionsResult> {
+    const key = input.name && input.threadId ? keyOf(input.name, input.threadId) : "";
+    const work = this.command(input, true).then((reply) =>
+      reply.pending ? (this.proposals.get(key)?.decision.promise ?? reply) : reply,
+    );
+    const { promise: limit, resolve } = Promise.withResolvers<ExtensionsResult>();
+    const timer = setTimeout(
+      () => resolve(this.proposals.has(key) ? { pending: true } : { result: { running: true } }),
+      AGENT_WAIT_MS,
+    );
+    timer.unref();
+    try {
+      return await Promise.race([work, limit]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   async tools(id: ThreadId) {
     await this.ready();
     if (!(await this.active(id))) return [];
@@ -518,7 +567,7 @@ export class ExtensionHost {
     pkg: ExtensionPackage,
     id: ThreadId,
     request: ExtensionRequest,
-    progress: (line: string) => void,
+    progress: (update: string | ExtensionProgress) => void,
   ) {
     let entry = this.entries.get(pkg.name);
     if (!entry || !this.runtime.isRunning(pkg.name)) {
@@ -559,6 +608,7 @@ export class ExtensionHost {
             ...scope,
             threadId: id,
             dataDir: await this.dataDir(name, scope.projectId),
+            capabilities,
             event,
             storage: {
               chat: state.chat[id] ?? {},
@@ -579,17 +629,20 @@ export class ExtensionHost {
     const { promise, resolve } = Promise.withResolvers<void>();
     this.operations.set(key, { done: promise, explicit });
     const last = this.live.get(key);
+    const reported = this.reported.has(key);
     let progress: string[] = explicit ? [] : [...(last?.progress ?? [])];
     let publish: ReturnType<typeof setTimeout> | undefined;
-    const report = (line: string) => {
+    const report = (update: string | ExtensionProgress) => {
       if (!this.enabled(pkg, id)) return;
-      progress = [...progress.slice(-79), line.slice(0, 1024)];
+      if (typeof update === "string") progress = [...progress.slice(-79), update.slice(0, 1024)];
+      this.live.set(key, {
+        ...this.live.get(key),
+        ...(typeof update === "string" ? {} : update),
+        progress,
+      });
       publish ??= setTimeout(() => {
         publish = undefined;
-        if (this.enabled(pkg, id)) {
-          this.live.set(key, { ...this.live.get(key), progress });
-          this.notify(id);
-        }
+        if (this.enabled(pkg, id)) this.notify(id);
       }, 200);
     };
     if (explicit) {
@@ -606,7 +659,12 @@ export class ExtensionHost {
       const changed = prev !== undefined && prev !== revision;
       if (
         (changed || (this.proposals.get(key)?.expires ?? Infinity) <= this.now()) &&
-        this.proposals.delete(key)
+        this.withdraw(
+          key,
+          changed
+            ? "The workspace changed before the request was approved."
+            : "This request has expired.",
+        )
       )
         this.notify(id);
       const storage = {
@@ -618,6 +676,7 @@ export class ExtensionHost {
         ...scope,
         threadId: id,
         dataDir: await this.dataDir(name, scope.projectId),
+        capabilities,
         storage,
         event: changed && event === "refresh" ? "branch" : event,
         ...(action ? { action, args } : {}),
@@ -650,11 +709,20 @@ export class ExtensionHost {
       }
       const response = await this.invoke(pkg, id, request, report);
       if (!this.enabled(pkg, id)) throw new Error("Extension access revoked.");
+      if (event !== "context") {
+        if (response.busy) this.reported.add(key);
+        else this.reported.delete(key);
+      }
       check(response.result);
       if (event === "prepare" && action) {
         if (!response.confirmation || !response.fingerprint)
           throw new Error("Extension did not provide an approval summary.");
+        const decision = Promise.withResolvers<ExtensionsResult>();
+        // Requests from the app have no waiting agent to observe a rejection.
+        decision.promise.catch(() => undefined);
+        this.withdraw(key, "A newer request replaced this one.");
         this.proposals.set(key, {
+          decision,
           token: NodeCrypto.randomUUID(),
           action,
           args,
@@ -700,8 +768,10 @@ export class ExtensionHost {
       const result = event === "context" ? response.context : response.result;
       return result === undefined ? {} : { result };
     } catch (error) {
+      // A failed or timed-out reply cannot confirm the work is still running.
+      if (event !== "context") this.reported.delete(key);
       if (this.enabled(pkg, id))
-        this.live.set(key, { ...last, error: errorMessage(error), progress });
+        this.live.set(key, { ...this.live.get(key), error: errorMessage(error), progress });
       throw error;
     } finally {
       clearTimeout(publish);
@@ -710,7 +780,12 @@ export class ExtensionHost {
       if (this.enabled(pkg, id)) {
         const live = this.live.get(key);
         if (explicit) this.live.set(key, { ...live, busy: false, progress });
-        if (explicit || digest(last ?? {}) !== digest(this.live.get(key) ?? {})) this.notify(id);
+        if (
+          explicit ||
+          reported !== this.reported.has(key) ||
+          digest(last ?? {}) !== digest(this.live.get(key) ?? {})
+        )
+          this.notify(id);
       }
     }
   }

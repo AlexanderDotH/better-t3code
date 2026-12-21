@@ -709,6 +709,8 @@ export const layer: Layer.Layer<
         );
       if (isAutoReasoningEnabled(run.modelSelection) && run.resolvedModelSelection === undefined)
         return;
+      // The voice live-model reactor always answers with `prepared-run.voice-model.complete`.
+      if (run.voiceMode === true && run.resolvedModelSelection === undefined) return;
       const effectiveModelSelection = run.resolvedModelSelection ?? run.modelSelection;
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
@@ -1572,14 +1574,16 @@ export const layer: Layer.Layer<
       );
       const handoffContextForThread = (loadedProviderThread: OrchestrationV2ProviderThread) => {
         const measuredContext = latestNativeContextUsage(projection, providerThread);
+        const previousRun = projection.runs.findLast(
+          (source) =>
+            source.ordinal < run.ordinal &&
+            source.startedAt !== null &&
+            source.providerThreadId === providerThread.id,
+        );
         const previousSelection =
           measuredContext?.modelSelection ??
-          projection.runs.findLast(
-            (source) =>
-              source.ordinal < run.ordinal &&
-              source.startedAt !== null &&
-              source.providerThreadId === providerThread.id,
-          )?.modelSelection;
+          previousRun?.resolvedModelSelection ??
+          previousRun?.modelSelection;
         const sameSelection =
           previousSelection === undefined ||
           modelSelectionsEqual(previousSelection, effectiveModelSelection);

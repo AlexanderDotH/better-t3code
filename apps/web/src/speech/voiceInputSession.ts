@@ -464,6 +464,14 @@ export function hasActiveVoiceInput(ownerKey: string): boolean {
   return false;
 }
 
+/** One microphone: voice mode does not start while any dictation records or transcribes. */
+export function hasAnyActiveVoiceInput(): boolean {
+  for (const session of sessions.keys()) {
+    if (voiceInputBlocksSubmission(session.state)) return true;
+  }
+  return false;
+}
+
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (
     session.key.assemblyAi === key.assemblyAi &&

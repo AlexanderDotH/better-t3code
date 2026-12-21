@@ -31,6 +31,7 @@ import { make as makeProcessRunner } from "../../processRunner.ts";
 import { SubagentResourceGovernor } from "../../resourceProtection/SubagentResourceGovernor.ts";
 import { makeOpenAiCompatibleTextGeneration } from "../../textGeneration/OpenAiCompatibleTextGeneration.ts";
 import { ProviderDriverError } from "../Errors.ts";
+import { makeFireworksUsageLimitsReader } from "../fireworksUsageLimits.ts";
 import { nativeHarnessCommandEnvironment } from "../nativeHarness/NativeHarnessTools.ts";
 import { makeNativeProviderHarness } from "../nativeHarness/NativeProviderHarness.ts";
 import { makeNativeProviderMcpToolBridge } from "../nativeHarness/NativeProviderMcpToolBridge.ts";
@@ -148,6 +149,20 @@ function makeOpenAiCompatibleDriver<Config extends EndpointConfig>(input: {
           accentColor,
           continuationGroupKey: continuationIdentity.continuationKey,
         });
+        const checkStatus = checkOpenAiCompatibleProviderStatus(effectiveConfig, {
+          displayName: profile.displayName,
+          profile,
+          resolveCredential: credentialStore.resolve,
+          listModels: transport.listModels,
+        });
+        const checkUsageLimits =
+          profile.planUsage === undefined || !enabled
+            ? undefined
+            : yield* makeFireworksUsageLimitsReader({
+                resolveApiKey: credentialStore.resolve.pipe(
+                  Effect.map(Option.map((credential) => credential.apiKey)),
+                ),
+              });
         const snapshot = yield* makeManagedServerProvider({
           resolveMaintenance: () => Effect.succeed(maintenance),
           getSettings: Effect.succeed(effectiveConfig),
@@ -157,12 +172,20 @@ function makeOpenAiCompatibleDriver<Config extends EndpointConfig>(input: {
             makePendingOpenAiCompatibleProvider(settings, profile.displayName, profile).pipe(
               Effect.map(stampIdentity),
             ),
-          checkProvider: checkOpenAiCompatibleProviderStatus(effectiveConfig, {
-            displayName: profile.displayName,
-            profile,
-            resolveCredential: credentialStore.resolve,
-            listModels: transport.listModels,
-          }).pipe(Effect.map(stampIdentity)),
+          checkProvider: (checkUsageLimits === undefined
+            ? checkStatus
+            : Effect.all([checkStatus, checkUsageLimits], { concurrency: "unbounded" }).pipe(
+                // A key the service rejected has no plan to read, and its bars would outlive it.
+                Effect.map(([provider, usageLimits]) =>
+                  provider.auth.status === "unauthenticated"
+                    ? provider
+                    : { ...provider, usageLimits },
+                ),
+              )
+          ).pipe(Effect.map(stampIdentity)),
+          ...(checkUsageLimits === undefined
+            ? {}
+            : { checkUsageLimits, recoverUsageOnInterval: true }),
         });
         const authentication = makeOpenAiCompatibleAuthentication({
           scope: yield* Scope.Scope,

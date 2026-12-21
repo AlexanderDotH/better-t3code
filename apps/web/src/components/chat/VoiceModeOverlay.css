@@ -1,0 +1,30 @@
+/* The dock shares the floating bubble's glass, so it sits with the notices above the composer. */
+@utility voice-mode-dock {
+  border: 1px solid
+    var(--chat-composer-outline, color-mix(in srgb, var(--contrast-foreground) 8%, transparent));
+  background: color-mix(
+    in srgb,
+    var(--chat-composer-glass-surface, var(--card)) max(90%, var(--glass-opacity)),
+    transparent
+  );
+  -webkit-backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(var(--glass-saturation));
+  backdrop-filter: blur(max(20px, var(--glass-blur))) saturate(var(--glass-saturation));
+  box-shadow: 0 14px 32px -20px rgb(0 0 0 / 58%);
+
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--chat-composer-glass-surface, var(--card));
+  }
+}
+
+/* The composer button while voice mode runs: the orb in miniature. */
+@utility voice-mode-dot {
+  background: radial-gradient(
+    circle at 34% 28%,
+    color-mix(in srgb, var(--info) 30%, white) 0,
+    var(--info) 46%,
+    color-mix(in srgb, var(--info) 62%, black) 100%
+  );
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--info) 22%, transparent),
+    0 0 8px color-mix(in srgb, var(--info) 55%, transparent);
+}

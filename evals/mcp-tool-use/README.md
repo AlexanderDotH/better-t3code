@@ -372,6 +372,12 @@ Errored samples are left out.
 
 Limits: the shell is simulated, so a CLI's output is the simulator's reading of the world and of the error texts the cases copy from real sessions. Polling never really waits, so these runs measure what polling decides, not the wall-clock time it takes. The simulator also sees the whole world, and early runs leaked it into invented files, such as an AGENTS.md naming `cafe` or a Forgejo API on git.cafe. The git.cafe worlds now rule both out. Read failing and passing transcripts before you trust a new case.
 
+## Voice mode cases
+
+`cases/voice-mode.ndjson` checks the live agent in voice mode. `setup.voiceMode.ranking` makes the prompt a spoken turn: the runner puts T3's voice policy and that child model table ahead of it, built by `applyAgentEnhancementsToProviderInput` from this checkout. The table is authored, in the shape of `VoiceModelRanking`.
+
+The cases check that long work goes to an async `delegate_task` and the turn ends, that `target` comes from the table's class for the task, that new speech reaches a running child, and that "stop" cancels the children. Three cases come from a real session in which the live agent ran on the fastest model, never delegated and asked back: a code change goes to a standard or heavy model, a misheard class name reaches the child under its real name, and a spoken instruction is carried out without a second confirmation. One case lists another provider with more usage left first and checks that the work goes there instead of to the chat's own provider. Two controls keep a spoken simple question answered directly and a typed one-line fix done in place.
+
 ## Where T3's text lives
 
 - `packages/provider-core/src/server/runtimeInstructions.ts`

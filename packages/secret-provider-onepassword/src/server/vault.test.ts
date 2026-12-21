@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- the fake `op` reads the template createItem wrote.
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
@@ -10,11 +12,11 @@ import * as Redacted from "effect/Redacted";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeFS from "node:fs";
 
 import { OnePasswordAccount } from "../shared/definition.ts";
-import { createItem, editItem, listItems, readItem, totp } from "./vault.ts";
+import { createItem, editItem, listItems, readItem, readItems, totp } from "./vault.ts";
 
 const encoder = new TextEncoder();
 const account = OnePasswordAccount.make("my.1password.com");
@@ -303,6 +305,90 @@ describe("listItems", () => {
   });
 });
 
+describe("readItems", () => {
+  const items = [LOGIN_ID, API_ID].map((id) => ({ id, vaultId: vault.id }));
+  it.live("gives a POSIX child a real pipe for batch input", () =>
+    Effect.gen(function* () {
+      if (yield* HostProcess.isWindows) return;
+      const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const node = yield* HostProcess.ExecutablePath;
+      const probe = ChildProcessSpawner.make((command) => {
+        if (command._tag !== "StandardCommand") return Effect.die("unexpected pipeline");
+        const argv = [command.command, ...command.args];
+        const index = argv.indexOf("op");
+        assert.isAtLeast(index, 0);
+        // Substitute a probe for the CLI. It echoes only the test identifiers, and refuses sockets.
+        argv.splice(
+          index,
+          1,
+          node,
+          "-e",
+          `
+          const fs = require("node:fs");
+          if (!fs.fstatSync(0).isFIFO()) process.exit(42);
+          fs.writeFileSync(1, fs.readFileSync(0));
+        `,
+          "--",
+        );
+        return real.spawn(ChildProcess.make(String(argv[0]), argv.slice(1), command.options));
+      });
+      const result = yield* readItems({ account, items }).pipe(
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, probe),
+      );
+      assert.deepStrictEqual(
+        result.map((item) => item.summary.id),
+        [LOGIN_ID, API_ID],
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.each(
+    [
+      [loginItem],
+      [loginItem, loginItem],
+      [loginItem, { ...apiItem, id: "n".repeat(26) }],
+      [loginItem, { ...apiItem, vault: { id: "other" } }],
+      [loginItem, apiItem, apiItem],
+    ].map((response) => ({ response })),
+  )("rejects partial, duplicate or unrequested results", ({ response }) => {
+    const op = fakeOp(() => ({ stdout: JSON.stringify(response) }));
+    return Effect.gen(function* () {
+      const error = yield* readItems({ account, items }).pipe(Effect.flip);
+      assert.strictEqual(error.reason, "parse_failed");
+      assert.notInclude(JSON.stringify(error), SECRETS.password);
+      assert.strictEqual(op.invocations.length, 1);
+    }).pipe(Effect.provide(op.layer));
+  });
+
+  it.effect(
+    "sends only requested identifiers on stdin, including each vault and the selected account",
+    () => {
+      const op = fakeOp(() => ({ stdout: JSON.stringify([apiItem, loginItem]) }));
+      return Effect.gen(function* () {
+        const result = yield* readItems({ account, items });
+        assert.strictEqual(result.length, 2);
+        assert.strictEqual(op.invocations.length, 1);
+        const invocation = op.invocations[0]!;
+        assert.deepStrictEqual(invocation.args.slice(invocation.args.indexOf("--cache=false")), [
+          "--cache=false",
+          "item",
+          "get",
+          "-",
+          "--format=json",
+          "--reveal",
+          "--account=my.1password.com",
+        ]);
+        const input = invocation.stdin as Stream.Stream<Uint8Array>;
+        const bytes = Buffer.concat(yield* Stream.runCollect(input));
+        assert.deepStrictEqual(
+          JSON.parse(bytes.toString()),
+          items.map(({ id, vaultId }) => ({ id, vault: { id: vaultId } })),
+        );
+      }).pipe(Effect.provide(op.layer));
+    },
+  );
+});
+
 describe("readItem", () => {
   it.effect("reads one item with its values and keeps them out of the summary", () => {
     const op = fakeOp(({ args }) => ({
@@ -404,6 +490,18 @@ describe("readItem", () => {
       }).pipe(Effect.provide(op.layer));
     },
   );
+
+  it.effect("keeps a Secure Note body out of metadata even when it arrives outside fields", () => {
+    const op = fakeOp(() => ({
+      stdout: JSON.stringify({ id: API_ID, category: "SECURE_NOTE", notesPlain: SECRETS.notes }),
+    }));
+    return Effect.gen(function* () {
+      const item = yield* readItem({ itemId: API_ID });
+      assert.deepStrictEqual(item.secrets, [{ fieldId: "notesPlain", value: SECRETS.notes }]);
+      assert.strictEqual(item.summary.fields[0]?.purpose, "NOTES");
+      assert.notInclude(JSON.stringify(item.summary), SECRETS.notes);
+    }).pipe(Effect.provide(op.layer));
+  });
 
   it.effect("seals an SSH key's OpenSSH form without listing it as a field", () => {
     const sshItem = {

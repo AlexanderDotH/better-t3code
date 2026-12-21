@@ -215,6 +215,7 @@
   .output,
   .warn {
     white-space: pre-wrap;
+    overflow-wrap: anywhere;
     max-height: 240px;
     overflow: auto;
     line-height: 1.55;
@@ -390,8 +391,8 @@
       );
     if (gate === "G4")
       return t(
-        "Check that G3 covers the current commit. Address open findings and ask the reviewer to record the review.",
-        "G3 für den aktuellen Commit prüfen. Offene Befunde beheben und den Review dokumentieren lassen.",
+        "Check the report before approving. If it’s missing, Strivion sends the story, plan, G3 results and committed changes to the T3 text model for review.",
+        "Prüfe den Bericht vor der Freigabe. Fehlt er, sendet Strivion die Story, den Plan, die G3-Ergebnisse und die Änderungen am Commit zur Prüfung an das T3-Textmodell.",
       );
     if (gate === "G3")
       return t(
@@ -460,7 +461,7 @@
     input.required = required;
     return input;
   }
-  function form(parent, action, submit) {
+  function form(parent, action, submit, args = {}) {
     const el = node("form", parent, "", "stack");
     const fields = stack(el);
     const controls = row(el);
@@ -480,15 +481,21 @@
         input.key = input.text.trim().toUpperCase();
       if (action === "start" && input.source === "local") input.local = true;
       delete input.source;
-      send(action, input);
+      send(action, { ...input, ...args });
     };
     return fields;
   }
   let results;
+  let reviewReady;
   window.addEventListener("message", (event) => {
     if (event.source !== parent || event.data?.type !== "better-t3-result") return;
     const { action, result, error } = event.data;
     const issue = error || result?.error;
+    if (action === "g4-review") {
+      const receive = reviewReady;
+      reviewReady = undefined;
+      return receive?.(result, issue);
+    }
     if (action === "ask-agent") {
       if (issue) return show(issue, true);
       if (result?.pending) return show(t("Review the message in T3.", "Nachricht in T3 prüfen."));
@@ -544,7 +551,17 @@
       node("pre", notice, result.terminal, "output");
     } else if (
       result &&
-      ["check", "story-check", "g3", "start", "done", "profile", "reopen"].includes(action)
+      [
+        "check",
+        "story-check",
+        "g3",
+        "start",
+        "done",
+        "profile",
+        "reopen",
+        "gate-approve",
+        "gate-edit",
+      ].includes(action)
     ) {
       show(t("Result", "Ergebnis"));
       node("pre", notice, JSON.stringify(result, null, 2), "output");
@@ -586,6 +603,218 @@
     const pin = node("button", row(search), t("Pin story", "Story festlegen"));
     pin.onclick = () => send("link", { key: search.querySelector("[name=manual]").value });
   }
+  function gateActions(body, gate) {
+    if (!data.started || gate.state === "skipped") return;
+    if (gate.state === "pending") {
+      const first = data.gates.find((item) => item.state === "active");
+      if (first)
+        node(
+          "small",
+          body,
+          t("Complete " + first.label + " first.", "Schließe zuerst " + first.label + " ab."),
+        );
+      return;
+    }
+    const done = gate.state === "done";
+    const checks = gate.label === "G3";
+    const actions = row(body);
+    const editor = stack(body);
+    editor.hidden = true;
+    const args = { gate: gate.label, revision: data.revision };
+    function reviewG4() {
+      const trigger = node("button", actions, t("Approve G4", "G4 freigeben"), "cta");
+      trigger.type = "button";
+      trigger.onclick = () => {
+        actions.hidden = true;
+        editor.hidden = false;
+        editor.replaceChildren();
+        node(
+          "p",
+          editor,
+          t("Preparing the review…", "Strivion bereitet den Bericht vor…"),
+        ).setAttribute("role", "status");
+        reviewReady = (review, error) => {
+          editor.replaceChildren();
+          if (error || !review?.report) {
+            actions.hidden = false;
+            node("p", editor, error || t("Review unavailable.", "Bericht fehlt."), "warn");
+            return;
+          }
+          node(
+            "h3",
+            editor,
+            review.existing
+              ? t("Existing review", "Vorhandener Bericht")
+              : t("Draft review", "Entwurf des Reviewberichts"),
+          );
+          node("small", editor, review.evidence, "mono");
+          const preview = node("pre", editor, review.report, "output");
+          preview.tabIndex = 0;
+          preview.focus();
+          if (review.blocked) {
+            node(
+              "p",
+              editor,
+              t(
+                "G4 remains open. Resolve the major findings and review the changes again.",
+                "G4 bleibt offen. Behebe die schweren Befunde und prüfe die Änderungen erneut.",
+              ),
+              "warn",
+            ).setAttribute("role", "alert");
+            actions.hidden = false;
+            return;
+          }
+          const fields = form(
+            editor,
+            "gate-approve",
+            review.existing
+              ? t("Approve G4", "G4 freigeben")
+              : t("Save report and approve G4", "Bericht speichern und G4 freigeben"),
+            { ...args, reviewId: review.reviewId, evidence: review.evidence },
+          );
+          field(fields, "by", t("Your name", "Dein Name"), "", true).value = review.by;
+          const cancel = node(
+            "button",
+            editor.querySelector(".row"),
+            t("Cancel", "Abbrechen"),
+            "link",
+          );
+          cancel.type = "button";
+          cancel.onclick = () => {
+            editor.hidden = true;
+            actions.hidden = false;
+            trigger.focus();
+          };
+        };
+        send("g4-review", { ...args, language: de ? "de" : "en" });
+      };
+    }
+    function edit(title, action, submit, style = "") {
+      const trigger = node("button", actions, title, style);
+      trigger.type = "button";
+      trigger.onclick = () => {
+        actions.hidden = true;
+        editor.hidden = false;
+        editor.replaceChildren();
+        const fields = form(editor, action, submit, args);
+        const reopen = action === "reopen";
+        if (!reopen) {
+          field(
+            fields,
+            "by",
+            checks && !done ? "Name (optional)" : t("Your name", "Dein Name"),
+            "",
+            done || !checks,
+          ).value = done ? gate.by : "";
+          if (gate.evidenceDir) {
+            const label =
+              gate.label === "G2" ? t("Plan file", "Plandatei") : t("Review file", "Reviewbericht");
+            field(fields, "evidence", label, "", true).value =
+              (done && gate.evidence) ||
+              gate.evidenceDir.replace(/\/$/, "") + "/" + data.key + ".md";
+          }
+          if (gate.label === "G1")
+            node(
+              "small",
+              fields,
+              t(
+                "Strivion uses the local story as evidence.",
+                "Die lokale Story dient als Nachweis.",
+              ),
+            );
+        }
+        if (done) {
+          field(fields, "reason", t("Reason for the change", "Grund für die Änderung"), "", true);
+          const later = data.gates
+            .slice(data.gates.indexOf(gate) + 1)
+            .filter((item) => item.state === "done")
+            .map((item) => item.label);
+          if (!reopen)
+            node(
+              "small",
+              fields,
+              checks
+                ? t(
+                    "Strivion reopens G3 and runs the checks again.",
+                    "Strivion öffnet G3 und führt die Checks erneut aus.",
+                  )
+                : t(
+                    "You reopen this gate and approve it again. The previous record stays in the history.",
+                    "Du öffnest das Gate und gibst es erneut frei. Der bisherige Eintrag bleibt im Verlauf.",
+                  ),
+            );
+          if (later.length)
+            node(
+              "small",
+              fields,
+              t("These gates will reopen and stay open", "Diese Gates bleiben danach offen") +
+                " · " +
+                later.join(", "),
+              "warn",
+            );
+          node(
+            "small",
+            fields,
+            t(
+              "Strivion may post your reason in Jira.",
+              "Strivion kann den Grund in Jira als Kommentar veröffentlichen.",
+            ),
+          );
+        }
+        const cancel = node(
+          "button",
+          editor.querySelector(".row"),
+          t("Cancel", "Abbrechen"),
+          "link",
+        );
+        cancel.type = "button";
+        cancel.onclick = () => {
+          editor.hidden = true;
+          actions.hidden = false;
+          trigger.focus();
+        };
+        fields.querySelector("input").focus();
+      };
+    }
+    if (done) {
+      edit(
+        t("Edit metadata", "Metadaten ändern"),
+        "gate-edit",
+        t("Review change", "Änderung prüfen"),
+      );
+      edit(
+        t("Reopen gate", "Gate wieder öffnen"),
+        "reopen",
+        t("Review reopening", "Öffnen prüfen"),
+      );
+    } else if (checks) {
+      edit(t("Run G3", "G3 durchführen"), "g3", t("Run checks", "Checks starten"), "cta");
+    } else {
+      if (gate.label === "G4") {
+        reviewG4();
+        edit(
+          t("Use another report", "Anderen Bericht verwenden"),
+          "gate-approve",
+          t("Review approval", "Freigabe prüfen"),
+          "link",
+        );
+      } else
+        edit(
+          t("Approve ", "Freigabe für ") + gate.label,
+          "gate-approve",
+          t("Review approval", "Freigabe prüfen"),
+          "cta",
+        );
+      button(
+        actions,
+        t("Prepare command for reviewer", "Befehl für Freigabe vorbereiten"),
+        "handoff",
+        { gate: gate.label },
+        "link",
+      );
+    }
+    if (!done) askAgent(actions, gate.label);
+  }
   function gates(parent) {
     const list = node("div", parent);
     const labels = {
@@ -596,6 +825,7 @@
     };
     for (const gate of data.gates) {
       const area = node("details", list, "", "gate " + gate.state);
+      if (gate.label === "G4" && gate.state === "active") area.open = true;
       const summary = node("summary", area);
       node("strong", summary, gate.label, "mark");
       node("span", summary, gate.role, "grow");
@@ -614,7 +844,6 @@
           );
         }
         node("p", body, remedy(gate.label, gate.missing || ""));
-        askAgent(row(body), gate.label);
       }
       const metadata = [
         gate.by,
@@ -629,19 +858,11 @@
           node("small", body, t("Previous check results", "Frühere Prüfergebnisse"));
         node("pre", body, gate.checks, "output");
       }
-      if (gate.label === "G3") {
-        if (data.g3Checks.length) node("small", body, data.g3Checks.join(" · "));
-        button(row(body), t("Run G3", "G3 durchführen"), "g3");
-      } else {
-        if (gate.labelInJira)
-          node("small", body, t("Jira label", "Jira-Label") + " · " + gate.labelInJira);
-        button(
-          row(body),
-          t("Prepare command for reviewer", "Befehl für Freigabe vorbereiten"),
-          "handoff",
-          { gate: gate.label },
-        );
-      }
+      if (gate.label === "G3" && data.g3Checks.length)
+        node("small", body, data.g3Checks.join(" · "));
+      if (gate.labelInJira)
+        node("small", body, t("Jira label", "Jira-Label") + " · " + gate.labelInJira);
+      gateActions(body, gate);
     }
   }
   function storyPanel() {
@@ -733,13 +954,6 @@
     ]).value = data.profile || "standard";
     field(profile, "by", "Name", "", true);
     field(profile, "reason", t("Reason", "Begründung"), "", true);
-    const reopen = form(
-      group(operations, t("Reopen gate", "Gate wieder öffnen")),
-      "reopen",
-      t("Review change", "Änderung prüfen"),
-    );
-    field(reopen, "gate", "Gate", ["G1", "G2", "G3", "G4"]);
-    field(reopen, "reason", t("Reason", "Begründung"), "", true);
     button(row(operations), t("Finish story", "Story abschließen"), "done");
   }
   storyPanel();

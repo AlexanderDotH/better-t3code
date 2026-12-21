@@ -136,7 +136,10 @@ describe("CodexResourceGovernorHook", () => {
     expect(configuration?.appServerArgs[0]).toBe("-c");
     expect(configuration?.appServerArgs[1]).toContain("hooks.PreToolUse=");
     expect(configuration?.appServerArgs[1]).toContain("spawn_agent|Agent");
-    expect(configuration?.appServerArgs[1]).toContain("Subagent wartet auf freien Speicher");
+    // Codex 0.178 exits on unknown -c fields; its hook schema spells this one in camelCase.
+    expect(configuration?.appServerArgs[1]).toContain(
+      'statusMessage="Subagent wartet auf freien Speicher"',
+    );
     expect(configuration?.appServerArgs[1]).toContain("resource-governor-hook");
     expect(configuration?.appServerArgs.join(" ")).toContain("hooks.UserPromptSubmit=");
     expect(configuration?.appServerArgs.join(" ")).toContain("hooks.Stop=");

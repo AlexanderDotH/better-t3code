@@ -1,5 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { extensionAgentPrompt } from "@t3tools/client-runtime/state/extensions";
+import {
+  extensionAgentPrompt,
+  extensionSteps,
+  extensionViewDocument,
+} from "@t3tools/client-runtime/state/extensions";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   createKeybindingShortcutMatcher,
@@ -28,6 +32,7 @@ import {
 } from "lucide-react";
 import { use, useEffect, useState } from "react";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { useHtmlRenderTheme } from "~/hooks/useHtmlRenderTheme";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
@@ -85,14 +90,24 @@ import {
 type Active = ReturnType<typeof useThreadExtensions>["active"][number];
 const isExtensionsError = Schema.is(ExtensionsError);
 
-function Steps({ status, wrap = false }: { status: ExtensionStatus; wrap?: boolean }) {
+type Step = NonNullable<ExtensionStatus["steps"]>[number];
+
+const stepFill: Record<Step["state"], string> = {
+  done: "bg-success",
+  active: "bg-info",
+  failed: "bg-destructive",
+  skipped: "bg-muted-foreground/25",
+  pending: "bg-muted-foreground/25",
+};
+
+function StepChips({ steps }: { steps: readonly Step[] }) {
   return (
-    <span className={cn("inline-flex items-center gap-1", wrap && "flex-wrap")}>
-      {status.steps?.map((step) => (
+    <span className="inline-flex items-center gap-1">
+      {steps.map((step) => (
         <span
           key={step.label}
           className={cn(
-            "max-w-full rounded px-1 text-3xs font-medium tabular-nums wrap-anywhere",
+            "rounded px-1 text-3xs font-medium tabular-nums",
             step.state === "done"
               ? "bg-success/10 text-success-foreground"
               : step.state === "active"
@@ -108,6 +123,50 @@ function Steps({ status, wrap = false }: { status: ExtensionStatus; wrap?: boole
         </span>
       ))}
     </span>
+  );
+}
+
+function Steps({ status, className }: { status: ExtensionStatus; className: string }) {
+  const gt = useGT();
+  const steps = status.steps ?? [];
+  const { chips, finished, unfinished } = extensionSteps(steps);
+  if (chips) return <StepChips steps={steps} />;
+  if (!unfinished) return null;
+  return (
+    <span
+      role="img"
+      aria-label={gt`${{ finished }} of ${{ total: steps.length }} steps done`}
+      className={cn("flex gap-0.5", className)}
+    >
+      {steps.map((step) => (
+        <span
+          key={step.label}
+          className={cn("h-1 min-w-0 flex-1 rounded-full", stepFill[step.state])}
+        />
+      ))}
+    </span>
+  );
+}
+
+function StepList({ steps }: { steps: readonly Step[] }) {
+  return (
+    <ul className="space-y-1.5 text-sm">
+      {steps.map((step) => (
+        <li key={step.label} className="flex items-baseline gap-2.5">
+          <span className={cn("size-1.5 shrink-0 rounded-full", stepFill[step.state])} />
+          <span
+            className={cn(
+              "min-w-0 wrap-anywhere",
+              step.state === "failed" && "text-destructive-foreground",
+              step.state === "pending" && "text-muted-foreground",
+              step.state === "skipped" && "text-muted-foreground line-through",
+            )}
+          >
+            {step.label}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -132,10 +191,10 @@ export function ChatExtensionDetails({ thread }: { thread: ScopedThreadRef }) {
               </span>
               <ChevronRightIcon />
             </ThreadDetailsControl>
-            <div className="space-y-1 px-2.5 text-xs text-muted-foreground">
-              <Steps status={status} wrap />
-              <p className="line-clamp-3 whitespace-pre-wrap wrap-anywhere">
-                {status.error ?? status.detail}
+            <div className="space-y-1.5 ps-9 pe-2.5 pb-1 text-xs text-muted-foreground">
+              <Steps status={status} className="w-full" />
+              <p className="line-clamp-2 whitespace-pre-wrap wrap-anywhere">
+                {status.error ?? status.detail ?? extensionSteps(status.steps).current?.label}
               </p>
             </div>
           </div>
@@ -478,7 +537,7 @@ export function ChatExtensionsHost({
                   {first.status.title || first.pkg.manifest.title}
                 </span>
                 <span className="hidden @4xl/chat-column:contents">
-                  <Steps status={first.status} />
+                  <Steps status={first.status} className="w-14" />
                 </span>
               </Button>
             </div>
@@ -691,12 +750,16 @@ function ExtensionDialog({
   const href =
     data && "openUrl" in data && typeof data.openUrl === "string" ? URL.parse(data.openUrl) : null;
   const url = href && href.protocol === "https:" && !href.username && !href.password ? href : null;
+  const theme = useHtmlRenderTheme();
   const html = pkg.manifest.contributes.includes("views") ? status.html : undefined;
+  const view = html ? extensionViewDocument(html, theme) : null;
+  const steps = status.steps ?? [];
+  const { chips } = extensionSteps(steps);
   const heading = (
     <span className="flex items-center gap-2 pe-6">
       {pkg.manifest.title}
       {status.busy ? <Spinner /> : null}
-      <Steps status={status} />
+      {chips && <StepChips steps={steps} />}
     </span>
   );
   const content = (
@@ -739,13 +802,14 @@ function ExtensionDialog({
           {gt`Open ${{ host: url.host }}`}
         </Button>
       )}
-      {html ? (
-        <ExtensionView key={html} html={html} pkg={pkg} invoke={invoke} decision={decision} />
+      {view ? (
+        <ExtensionView key={view} view={view} pkg={pkg} invoke={invoke} decision={decision} />
       ) : (
         <>
           <p className="text-sm whitespace-pre-wrap wrap-anywhere">
             {status.detail ?? status.title}
           </p>
+          {!chips && <StepList steps={steps} />}
           <div className="flex flex-wrap gap-2">
             {pkg.manifest.actions.map((action) => (
               <Button

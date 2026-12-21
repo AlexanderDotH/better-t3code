@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ProjectId,
-  ProviderInstanceId,
-  type CatalogMcpConnection,
-  type ExtensionCatalogEntry,
-} from "@t3tools/contracts";
-import { catalogMcpServer, catalogSourceUrl } from "./extensionStore.logic";
+import { type CatalogMcpConnection, type ExtensionCatalogEntry } from "@t3tools/contracts";
+import { catalogMcpServer, catalogServerName, catalogSourceUrl } from "./extensionStore.logic";
 
 it("only opens valid HTTP source pages without embedded credentials", () => {
   expect(catalogSourceUrl("https://github.com/example/tool")).toBe(
@@ -73,26 +68,19 @@ describe("MCP store setup", () => {
     description: "",
     connections: [connection],
   };
-  it("preserves argument boundaries, secrets, and the selected project and provider", () => {
+  it("preserves argument boundaries and marks secrets for the environment store", () => {
     const input = {
-      entry,
       connection,
       values: { directory: "/a directory/with spaces", token: "secret" },
-      scope: "project" as const,
-      projectId: ProjectId.make("project-1"),
-      projectCwd: "/workspace",
-      providerRouting: {
-        mode: "selected" as const,
-        instanceIds: [ProviderInstanceId.make("codex")],
-      },
     };
-    expect(catalogMcpServer(input)).toMatchObject({
-      scope: "project",
-      projectCwd: "/workspace",
-      providerRouting: input.providerRouting,
+    expect(catalogServerName(entry)).toBe("example");
+    expect(catalogMcpServer(input).transport).toMatchObject({
       args: ["-y", "@example/server@1.0.0", "--root", "/a directory/with spaces"],
-      env: { TOKEN: { value: "secret", sensitive: true } },
+      env: [{ name: "TOKEN", value: "secret", sensitive: true }],
     });
     expect(() => catalogMcpServer({ ...input, values: {} })).toThrow("Directory is required");
+    expect(() =>
+      catalogMcpServer({ ...input, connection: { ...connection, args: [{ value: "{token}" }] } }),
+    ).toThrow("Secrets must");
   });
 });

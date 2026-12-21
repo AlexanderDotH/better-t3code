@@ -147,7 +147,7 @@ export const layer = Layer.effect(
     const command = Effect.fn("Extensions.command")((input: ExtensionsCommand, agent = false) =>
       call(async () => {
         if (input.op === "activate" && input.projectId) await run(requireProject(input.projectId));
-        return host.command(input, agent);
+        return agent ? host.agentAction(input) : host.command(input);
       }),
     );
     const subscribe = (id?: ThreadId) =>

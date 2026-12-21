@@ -53,6 +53,24 @@ In **Settings → Better T3 → Voice → Transcription**, filter by language, d
 - With live transcription, your words appear as normal text where the cursor is. A word that gets corrected lights up briefly. The text becomes part of your draft when you stop.
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
 
+## Voice mode
+
+Talk to a chat on web and desktop without typing or pressing Send. Each sentence you finish goes to the chat as a message, and the chat’s agent answers briefly while other agents do longer work.
+
+- **Turn it on**: Enable **Voice mode** under **Settings → Better T3 → Voice**. The chat’s environment must support it.
+- **Start and stop**: Select the voice mode button in the composer, press `mod+alt+v`, or use the command palette. Do the same again or press `Esc` to stop.
+- **Pauses**: A sentence ends after one second of silence. Change this under **Pause before sending**.
+- **Stop word**: Say only “Stop” to interrupt the agent; the word itself is not sent. A longer sentence that starts with “Stop” goes to the chat like any other.
+- **Where audio goes**: Only to the destination under **Transcribe with**, as with dictation, without transcript cleanup. If that destination changes or its connection drops, voice mode stops and tells you why.
+- **Who answers**: The chat’s own agent, on the chat’s model, leads the conversation. It does short things itself and hands longer work to other agents, which it picks from the model table under **Settings → Better T3 → Voice**. Code changes always go to a standard or heavy model. Under **Live model**, **Fastest model** lets a faster model answer first instead; it reacts sooner and understands less.
+- **Which provider gets the work**: Every provider you have set up takes part, including ones billed per use. Within each class the provider with the most usage left comes first, and one that has reached its limit drops out until the limit resets. A provider whose limits T3 Code cannot read comes after those known to have more than a quarter left. Switch a provider off in the same settings section to keep work away from it.
+- **Misheard words**: The agent reads each sentence by its meaning and matches odd words to names from the chat and the project. Names it keeps getting wrong belong in the project’s key terms.
+- **While it runs**: Your spoken messages stay hidden and appear with a microphone icon once voice mode ends. You can still type, and questions and approvals show as usual. Plan mode is not offered for spoken messages.
+- **Other windows and chats**: Voice mode keeps listening while you work in another window. Opening another chat pauses it until you come back.
+- **Mute**: Muting turns the microphone off until you unmute.
+- **Unsent text**: If a sentence cannot be sent, it goes into your draft.
+- **When it is unavailable**: Voice mode needs text. It does not work while dictation records, with several models selected, or when the chat’s provider only accepts recordings.
+
 ## Improve recognition and cleanup
 
 - **Language & translation**: Pick a language or **Auto** (plus **Translate to English** where supported).

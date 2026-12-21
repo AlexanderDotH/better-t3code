@@ -103,6 +103,7 @@ import * as PairingGrantStore from "../src/auth/PairingGrantStore.ts";
 import * as ServerSecretStore from "../src/auth/ServerSecretStore.ts";
 import * as SessionStore from "../src/auth/SessionStore.ts";
 import * as BackgroundPolicy from "../src/background/BackgroundPolicy.ts";
+import * as VoiceModelRanking from "../src/provider/modelRanking/VoiceModelRanking.ts";
 import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
 import * as NpmRelease from "../src/cloud/npmRelease.ts";
@@ -1030,6 +1031,7 @@ const collectUntil = Effect.fn("wireBench.collectUntil")(function* <T>(
 const layerUnusedForkRpcServices = Layer.mergeAll(
   Layer.mock(AiEndpointDiscovery.AiEndpointDiscovery)({}),
   Layer.mock(AssemblyAiDictation.AssemblyAiDictation)({}),
+  Layer.mock(VoiceModelRanking.VoiceModelRanking)({}),
   Layer.mock(DeepPlanWorkflow.DeepPlanWorkflow)({}),
   Layer.mock(GitWorkbenchService.GitWorkbenchService)({}),
   IdAllocator.layer,

@@ -178,6 +178,8 @@ describe("searchSettings", () => {
       ).map((item) => item.to);
       expect(navPaths.includes("/settings/tools")).toBe(enabled);
       expect(searchPaths.includes("/settings/tools")).toBe(enabled);
+      expect(searchPaths).toContain("/settings/better-t3");
+      expect(navPaths).not.toContain("/settings/mcp");
     }
   });
 

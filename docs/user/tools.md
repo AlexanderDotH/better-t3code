@@ -1,5 +1,9 @@
 # MCP servers and skills
 
+The [MCP servers and skills board](./mcp-servers.md) lets you assign servers to individual provider
+accounts and import credentials directly from the provider’s file. The **Tools** page described here
+also offers manual import and project switches.
+
 T3 Code can add MCP servers to the agent sessions on an environment and hide skills from its
 agents. Add, edit and remove servers in **Settings → Tools**, or ask an agent to add one: it asks you
 for any key in a private card. Either way, a value marked **Secret** goes to T3 Code's secret store,
@@ -7,7 +11,7 @@ never into settings.json. You can also edit the environment's `<t3-home>/userdat
 (`~/.t3/userdata/settings.json` by default) yourself. T3 Code reads the file as soon as it's saved.
 Agent sessions get the change when they next start.
 
-**Found in your agents** in Settings → Tools lists the servers Claude, Codex, Grok Build, Kiro,
+**Found in your agents** in Settings → Tools lists the servers Claude, Codex, OpenCode, Grok Build, Kiro,
 Antigravity and fx load from their own config files on that environment. **Add** copies one
 into T3 Code's list, so every agent gets it. `${NAME}` references come along; keys and other values
 written into the agent's config don't, so the form asks for them again. T3 Code never changes those

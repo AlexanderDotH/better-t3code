@@ -68,8 +68,6 @@ export const SETTINGS_DEVICE_ONLY_PATHS: ReadonlySet<string> = new Set([
   // These pick their environment or project on the page itself.
   "/settings/access",
   "/settings/better-t3",
-  "/settings/mcp",
-  "/settings/skills",
   "/settings/about",
 ]);
 

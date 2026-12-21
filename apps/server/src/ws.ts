@@ -57,6 +57,7 @@ import {
 import * as Context from "effect/Context";
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import { adoptMcpServer } from "./mcp/AgentMcpServerAdoption.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
@@ -275,6 +276,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import { userFacingDispatchErrorMessage } from "./orchestration-v2/UserFacingErrors.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
+import * as VoiceModelRanking from "./provider/modelRanking/VoiceModelRanking.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as AcpRegistrySessions from "./provider/AcpRegistrySessions.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
@@ -1272,6 +1274,8 @@ type SplitWsRpc = Extract<
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
 const TOOL_WS_RPC_PREFIXES = [
+  "tools",
+  "agentApps",
   "speech",
   "mcp",
   "skills",
@@ -2114,6 +2118,9 @@ export const layerWsRpc = (
       const mcpAppRequests = yield* McpAppRequests.McpAppRequests;
       const mcpSignIn = yield* McpSignIn.McpSignIn;
       const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
+      const adoptionContext = yield* Effect.context<
+        ServerSettings.ServerSettingsService | McpConfigEngine | AgentMcpServers.AgentMcpServers
+      >();
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -2818,6 +2825,7 @@ export const layerWsRpc = (
       const projectSpeechProfiles = yield* ProjectSpeechProfiles.make;
       const projectTextTransforms = yield* ProjectTextTransforms.make;
       const assemblyAiDictation = yield* AssemblyAiDictation;
+      const voiceModelRanking = yield* VoiceModelRanking.VoiceModelRanking;
       const deepPlanWorkflow = yield* DeepPlanWorkflow;
       const planParallelismReview = yield* PlanParallelismReview.PlanParallelismReview;
       const t3ChatImport = yield* makeT3ChatImport();
@@ -2953,6 +2961,8 @@ export const layerWsRpc = (
           assemblyAiDictation.createStreamingConfiguration(input),
         [WS_METHODS.serverReportHostPowerState]: (input) => hostPowerMonitor.report(input),
         [WS_METHODS.serverGetBackgroundPolicy]: (_input) => backgroundPolicy.snapshot,
+        [WS_METHODS.serverGetVoiceModelRanking]: (input) =>
+          voiceModelRanking.get({ refresh: input.refresh }),
         [WS_METHODS.speechStartStreamingSession]: (input) =>
           assemblyAiStreamingSessions.start(input),
         [WS_METHODS.speechPushStreamingAudio]: (input) => assemblyAiStreamingSessions.push(input),
@@ -3063,6 +3073,7 @@ export const layerWsRpc = (
         [WS_METHODS.skillsDiscoverImportSources]: (_input) => skillEngine.discoverImportSources,
         [WS_METHODS.skillsImportSources]: (input) => skillEngine.importSources(input),
         [WS_METHODS.skillsCreate]: (input) => skillEngine.create(input),
+        [WS_METHODS.skillsShare]: (input) => skillEngine.share(input),
         [WS_METHODS.skillsUpdate]: (input) => skillEngine.update(input),
         [WS_METHODS.skillsRename]: (input) => skillEngine.rename(input),
         [WS_METHODS.skillsDelete]: (input) => skillEngine.delete(input),
@@ -4194,6 +4205,8 @@ export const layerWsRpc = (
             Effect.andThen(peerLinkRequests.answer(input)),
           ),
         [WS_METHODS.toolsAgentMcpServers]: () => agentMcpServers.list,
+        [WS_METHODS.toolsAdoptMcpServer]: (input) =>
+          adoptMcpServer(input).pipe(Effect.provide(adoptionContext)),
         [WS_METHODS.toolsList]: Effect.fnUntraced(function* (input) {
           const thread =
             input.threadId === undefined
@@ -4237,6 +4250,7 @@ export const layerWsRpc = (
           return listAgentTools({
             settings: yield* serverSettings.getSettings,
             projectId,
+            providerInstanceId: thread?.providerInstanceId,
             overrides: thread?.toolOverrides,
             providers: yield* providerRegistry.getProviders,
             cwd,

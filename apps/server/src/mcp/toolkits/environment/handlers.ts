@@ -45,7 +45,10 @@ export function preferences(settings: ServerSettings) {
 type McpServerEntry = McpServerConfig | McpServerProjectOverride;
 
 /** MCP servers as `t3_mcp_servers_read` shows them: a secret only as `{ stored }`. */
-function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
+function mcpServersView(
+  servers: { readonly [name: string]: McpServerEntry },
+  routes?: ServerSettings["mcpServerProviders"],
+) {
   const values = (variables: ReadonlyArray<McpServerVariable>) =>
     Object.fromEntries(
       variables.map((variable) => [
@@ -55,37 +58,46 @@ function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => [
-        name,
-        transport === undefined
-          ? { enabled }
-          : transport.type === "stdio"
-            ? {
-                enabled,
-                command: transport.command,
-                args: transport.args,
-                env: values(transport.env),
-              }
+      Object.entries(servers).map(([name, { enabled, transport }]) => {
+        const base =
+          routes === undefined
+            ? { enabled }
             : {
                 enabled,
-                url: transport.url,
-                headers: values(transport.headers),
-                ...(transport.oauth === undefined
-                  ? {}
-                  : {
-                      oauth: {
-                        clientId: transport.oauth.clientId,
-                        ...(transport.oauth.clientSecret === undefined
-                          ? {}
-                          : {
-                              clientSecret: transport.oauth.clientSecret.sensitive
-                                ? { stored: transport.oauth.clientSecret.value !== "" }
-                                : transport.oauth.clientSecret.value,
-                            }),
-                      },
-                    }),
-              },
-      ]),
+                providers: Object.hasOwn(routes, name) ? routes[name]! : ("all" as const),
+              };
+        return [
+          name,
+          transport === undefined
+            ? base
+            : transport.type === "stdio"
+              ? {
+                  ...base,
+                  command: transport.command,
+                  args: transport.args,
+                  env: values(transport.env),
+                }
+              : {
+                  ...base,
+                  url: transport.url,
+                  headers: values(transport.headers),
+                  ...(transport.oauth === undefined
+                    ? {}
+                    : {
+                        oauth: {
+                          clientId: transport.oauth.clientId,
+                          ...(transport.oauth.clientSecret === undefined
+                            ? {}
+                            : {
+                                clientSecret: transport.oauth.clientSecret.sensitive
+                                  ? { stored: transport.oauth.clientSecret.value !== "" }
+                                  : transport.oauth.clientSecret.value,
+                              }),
+                        },
+                      }),
+                },
+        ] as const;
+      }),
     ),
   };
 }
@@ -317,7 +329,8 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
     Effect.gen(function* () {
       const { settings } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
-      if (projectId === undefined) return mcpServersView(current.mcpServers);
+      if (projectId === undefined)
+        return mcpServersView(current.mcpServers, current.mcpServerProviders);
       yield* requireProject(projectId);
       return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
     }),
@@ -331,6 +344,10 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         const { settings } = yield* access;
         const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
         if (projectId !== undefined) {
+          if (server?.providers !== undefined)
+            return yield* invalid(
+              "Provider routing applies to the whole environment. Omit projectId.",
+            );
           yield* requireProject(projectId);
           const entry =
             server === null
@@ -346,12 +363,26 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
             .pipe(Effect.mapError(unavailable));
           return mcpServersView(saved.projectSettingsOverrides[projectId]?.mcpServers ?? {});
         }
+        const providers = server?.providers === "all" ? null : server?.providers;
+        if (server !== null && providers !== undefined && Object.keys(server).length === 1) {
+          if (!Object.hasOwn(current.mcpServers, name))
+            return yield* invalid("The environment has no server by that name to route.");
+          const saved = yield* settings
+            .updateSettings({ mcpServerProviders: { [name]: providers } })
+            .pipe(Effect.mapError(unavailable));
+          return mcpServersView(saved.mcpServers, saved.mcpServerProviders);
+        }
         const config =
           server === null
             ? null
             : yield* mcpServerConfig(server, current.mcpServers[name], caller?.projectId);
         const saved = yield* (yield* McpSignIn.McpSignIn)
-          .saveServer({ threadId: scope.thread?.threadId, name, config })
+          .saveServer({
+            threadId: scope.thread?.threadId,
+            name,
+            config,
+            ...(providers === undefined ? {} : { providers }),
+          })
           .pipe(
             Effect.mapError((error) =>
               error._tag === "ProviderMcpSignInError"
@@ -359,7 +390,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
                 : unavailable(),
             ),
           );
-        return mcpServersView(saved.mcpServers);
+        return mcpServersView(saved.mcpServers, saved.mcpServerProviders);
       });
       return yield* scope.thread === undefined
         ? update

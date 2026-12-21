@@ -808,6 +808,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "notification.delivery.accept":
     case "thread.context-compaction.update":
     case "prepared-run.reasoning.complete":
+    case "prepared-run.voice-model.complete":
     case "prepared-run.fetch.complete":
     case "prepared-run.release":
     case "prepared-run.progress":
@@ -3599,6 +3600,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(queuedMessage.idleCompaction === undefined
             ? {}
             : { idleCompaction: queuedMessage.idleCompaction }),
+          ...(queuedMessage.voiceMode === true ? { voiceMode: true as const } : {}),
         }),
         ...(freshContext ? { freshContext: true } : {}),
         providerThreadId: queuedProviderThread.id,
@@ -4167,6 +4169,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: message.scheduledTaskId }),
         ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
         ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+        ...(message.voiceMode === true ? { voiceMode: true } : {}),
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -7439,6 +7442,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
     readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
+    readonly voiceMode?: OrchestrationV2ConversationMessage["voiceMode"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
     readonly forceRestart: boolean;
@@ -7594,6 +7598,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
+          ...(input.voiceMode === true ? { voiceMode: true as const } : {}),
           id: input.messageId,
           threadId: input.command.threadId,
           runId: messageInput.runId,
@@ -7615,6 +7620,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
+          ...(input.voiceMode === true ? { voiceMode: true as const } : {}),
           id: idAllocator.derive.userTurnItem({ messageId: input.messageId }),
           threadId: input.command.threadId,
           runId: messageInput.runId,
@@ -7746,7 +7752,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThreadId: providerThread.id,
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
-            ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
+            ...(steerCarriesSelection
+              ? {
+                  // A voice run keeps its live model unless the steer picked another selection.
+                  modelSelection:
+                    targetRun.voiceMode === true &&
+                    targetRun.resolvedModelSelection !== undefined &&
+                    !selectionChanged
+                      ? targetRun.resolvedModelSelection
+                      : input.modelSelection,
+                }
+              : {}),
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
               ...input.projection.runs.map((run) => run.ordinal),
@@ -8386,6 +8402,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.scheduledTaskId === undefined &&
       !command.text.trimStart().startsWith("/") &&
       (command.allowAgentPlanMode ?? continuationRun?.allowAgentPlanMode) === true;
+    const spokenInVoiceMode =
+      command.voiceMode === true &&
+      command.createdBy === "user" &&
+      command.scheduledTaskId === undefined &&
+      !command.text.trimStart().startsWith("/");
+    // Wake-ups, continuations and retries of a voice run stay on the live model.
+    const voiceMode =
+      spokenInVoiceMode ||
+      (retrying && command.voiceMode === true) ||
+      continuationRun?.voiceMode === true;
     const ownedDeepPlan = projection.thread.deepPlan;
     const deepPlanRunId =
       trustedDeepPlanRunId ??
@@ -9207,6 +9233,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
         ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
           ? {}
           : { fetchMode: command.fetchMode }),
@@ -9483,6 +9510,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         contextHandoffId: null,
         interactionMode,
         ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
+        ...(voiceMode ? { voiceMode: true as const } : {}),
         ...(planModeContinuationOfRunId === undefined ? {} : { planModeContinuationOfRunId }),
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
@@ -9543,6 +9571,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
         ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
           ? {}
           : { fetchMode: command.fetchMode }),
@@ -9968,6 +9997,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         contextHandoffId: legacyImportHandoff?.id ?? null,
         interactionMode,
         ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
+        ...(voiceMode ? { voiceMode: true as const } : {}),
         ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
         ...(command.additionalContext === undefined
           ? {}
@@ -10031,6 +10061,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
         ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
           ? {}
           : { fetchMode: command.fetchMode }),
@@ -10060,6 +10091,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+        ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
         ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
           ? {}
           : { fetchMode: command.fetchMode }),
@@ -10885,6 +10917,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         null,
       interactionMode,
       ...(allowAgentPlanMode ? { allowAgentPlanMode: true as const } : {}),
+      ...(voiceMode ? { voiceMode: true as const } : {}),
       ...(deepPlanRunId === undefined ? {} : { deepPlanRunId }),
       ...(command.additionalContext === undefined
         ? {}
@@ -10942,6 +10975,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
       ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
       ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+      ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
       ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
         ? {}
         : { fetchMode: command.fetchMode }),
@@ -10968,6 +11002,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
       ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
       ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
+      ...(spokenInVoiceMode ? { voiceMode: true as const } : {}),
       ...(command.fetchMode === undefined || command.text.trimStart().startsWith("/")
         ? {}
         : { fetchMode: command.fetchMode }),
@@ -14152,6 +14187,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
+      ...(queuedMessage.voiceMode === true ? { voiceMode: true as const } : {}),
       forceRestart: false,
     });
   });
@@ -18481,6 +18517,47 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ]);
         break;
       }
+      case "prepared-run.voice-model.complete": {
+        const projection = yield* projectionStore
+          .getThreadRecords(command.threadId, ["runs"])
+          .pipe(mapDispatchError(command));
+        const run = projection.runs.find((run) => run.id === command.runId);
+        if (
+          !run ||
+          run.status !== "starting" ||
+          run.voiceMode !== true ||
+          run.resolvedModelSelection !== undefined
+        )
+          break;
+        // The live model may differ from the run's model, but never its provider instance.
+        if (run.providerInstanceId !== command.selection.instanceId)
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "The voice live model must use the run's provider instance.",
+          });
+        const now = yield* DateTime.now;
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: command.threadId,
+          runId: run.id,
+          occurredAt: now,
+          payload: { ...run, resolvedModelSelection: command.selection },
+        });
+        yield* Ref.update(effects, (current) => [
+          ...current,
+          {
+            id: `effect:${command.commandId}:provider-turn.start:${run.id}`,
+            commandId: command.commandId,
+            threadId: command.threadId,
+            request: { type: "provider-turn.start", runId: run.id },
+          } satisfies PendingOrchestrationEffectV2,
+        ]);
+        break;
+      }
       case "prepared-run.fetch.complete": {
         const projection = yield* projectionStore
           .getThreadRecords(command.threadId, ["runs", "messages"])
@@ -19159,6 +19236,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           modelSelection:
             command.modelSelection ?? sourceRun?.modelSelection ?? projection.thread.modelSelection,
           ...(sourceRun?.allowAgentPlanMode === true ? { allowAgentPlanMode: true } : {}),
+          ...(sourceRun?.voiceMode === true ? { voiceMode: true } : {}),
           ...(sourceRun?.interactionMode === "plan"
             ? { deepPlanning: sourceRun.deepPlanRunId !== undefined }
             : {}),

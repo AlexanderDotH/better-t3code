@@ -88,7 +88,7 @@ describe("OpenAI-compatible endpoint drivers", () => {
     expect(decodeFireworksSettings({})).toEqual(fireworksDefaults);
   });
 
-  it.effect("checks the Fireworks plan catalog with the instance environment key", () =>
+  it.effect("checks the Fireworks plan catalog and usage with the instance environment key", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const requests: Array<{ url: string; authorization: string | undefined }> = [];
@@ -122,9 +122,11 @@ describe("OpenAI-compatible endpoint drivers", () => {
           driver: "fireworks",
           status: "ready",
           auth: { status: "authenticated", capabilities: { canDisconnect: false } },
+          // The key names no seat here, so it has no plan and shows no limits.
+          usageLimits: { windows: [], unavailable: { reason: "unsupported" } },
         });
         expect(new Set(requests.map(({ url }) => url))).toEqual(
-          new Set([FIREWORKS_SERVERLESS_MODELS_URL]),
+          new Set([FIREWORKS_SERVERLESS_MODELS_URL, "https://api.fireworks.ai/verifyApiKey"]),
         );
         expect(new Set(requests.map(({ authorization }) => authorization))).toEqual(
           new Set(["Bearer fw_test_key"]),

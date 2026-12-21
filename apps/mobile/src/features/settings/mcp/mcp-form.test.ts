@@ -1,82 +1,67 @@
-import { McpServerDefinition, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
+import { type McpServerConfig, ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  EMPTY_MANAGEMENT_SCOPE,
-  managementScopeInput,
-  mcpDraftFromServer,
-  mcpServerFromDraft,
-  validateMcpImportJson,
-} from "./mcp-form";
-
-const decodeServer = Schema.decodeUnknownSync(McpServerDefinition);
+import { mcpDraftFromServer, mcpServerFromDraft } from "./mcp-form";
 
 describe("mobile MCP forms", () => {
-  it.each(["stdio", "sse", "http"] as const)(
-    "round trips %s with scope, routing and redacted secrets",
-    (transport) => {
-      const secret = { value: "", sensitive: true, valueRedacted: true };
-      const server = decodeServer({
-        id: "docs",
-        name: "Documentation",
-        enabled: false,
-        scope: "project",
-        projectId: ProjectId.make("project-1"),
-        projectCwd: "/host/project",
-        providerRouting: { mode: "selected", instanceIds: [ProviderInstanceId.make("codex")] },
-        transport,
-        ...(transport === "stdio"
-          ? {
-              command: "npx",
-              cwd: "/host/tools",
-              args: ["-y", "two words", ""],
-              env: { TOKEN: secret },
-            }
-          : { url: "https://example.com/mcp", headers: { Authorization: secret } }),
-      });
-      expect(mcpServerFromDraft(mcpDraftFromServer(server), [server.id], server.id)).toEqual(
-        server,
-      );
-    },
-  );
-
-  it("preserves stored secrets until replaced and rejects renaming a redacted key", () => {
-    const draft = mcpDraftFromServer(
-      decodeServer({
-        id: "docs",
-        name: "Docs",
-        transport: "stdio",
+  const secret = { value: "", sensitive: true, valueRedacted: true };
+  const servers: readonly McpServerConfig[] = [
+    {
+      enabled: false,
+      transport: {
+        type: "stdio",
         command: "docs",
-        env: { TOKEN: { value: "hidden", sensitive: true, valueRedacted: true } },
-      }),
-    );
-    expect(draft.env[0]?.value).toBe("");
-    const row = draft.env[0]!;
+        args: ["-y", "two words", ""],
+        env: [{ name: "TOKEN", ...secret }],
+      },
+    },
+    {
+      enabled: true,
+      transport: {
+        type: "http",
+        url: "https://example.com/mcp",
+        headers: [{ name: "Authorization", ...secret }],
+        oauth: { clientId: "docs", clientSecret: secret, issuer: "https://example.com" },
+      },
+    },
+  ];
+
+  it("preserves exact arguments, provider IDs, OAuth registration and stored secrets on edit", () => {
+    const target = [ProviderInstanceId.make("codex")];
+    for (const server of servers) {
+      const draft = mcpDraftFromServer("docs", server, target);
+      expect(draft.target).toEqual(target);
+      expect(mcpServerFromDraft(draft, ["docs"], "docs")).toEqual(server);
+    }
+  });
+
+  it("keeps the original source for a renamed secret and drops it when the value changes", () => {
+    const draft = mcpDraftFromServer("docs", servers[0]);
+    const entry = { ...draft.env[0]!, name: "NEW_TOKEN" };
+    expect(mcpServerFromDraft({ ...draft, env: [entry] }, []).transport).toMatchObject({
+      env: [{ name: "NEW_TOKEN", ...secret, storedAs: { server: "docs", variable: "TOKEN" } }],
+    });
     expect(() =>
-      mcpServerFromDraft({ ...draft, env: [{ ...row, name: "NEW_TOKEN" }] }, []),
-    ).toThrow("mobile.mcp.secretReenter");
+      mcpServerFromDraft({ ...draft, env: [{ ...entry, sensitive: false }] }, []),
+    ).toThrow("secretReenter");
     expect(
       mcpServerFromDraft(
-        { ...draft, env: [{ ...row, value: "replacement", valueRedacted: false }] },
+        { ...draft, env: [{ ...entry, value: "replacement", valueRedacted: false }] },
         [],
-      ),
+      ).transport,
     ).toMatchObject({
-      env: { TOKEN: { value: "replacement", sensitive: true } },
+      env: [{ name: "NEW_TOKEN", sensitive: true, value: "replacement" }],
     });
   });
 
-  it("validates identifiers, project scope, routing, transport fields and duplicate secrets", () => {
-    const draft = { ...mcpDraftFromServer(null), id: "docs", name: "Docs", command: "docs" };
+  it("rejects reserved names, duplicates, empty targets and invalid transports", () => {
+    const draft = { ...mcpDraftFromServer("docs"), command: "docs" };
     const cases = [
-      { patch: { id: "1-invalid" }, error: "identifierInvalid" },
+      { patch: { name: "t3-code" }, error: "invalidConfig" },
+      { patch: { name: "Uppercase" }, error: "invalidConfig" },
       { patch: { name: " " }, error: "nameRequired" },
       { patch: { command: " " }, error: "commandRequired" },
-      { patch: { scope: "project" as const }, error: "projectRequired" },
-      {
-        patch: { providerRouting: { mode: "selected" as const, instanceIds: [] } },
-        error: "providerRequired",
-      },
+      { patch: { target: [] }, error: "providerRequired" },
       { patch: { transport: "http" as const, url: "file:///private" }, error: "urlInvalid" },
     ];
     for (const { patch, error } of cases) {
@@ -101,23 +86,5 @@ describe("mobile MCP forms", () => {
         [],
       ),
     ).toThrow("secretNameDuplicate");
-    expect(
-      managementScopeInput({
-        ...EMPTY_MANAGEMENT_SCOPE,
-        projectCwd: "/ignored",
-        projectId: "ignored",
-      }),
-    ).toEqual({ scope: "global" });
-  });
-
-  it("accepts pasted or file JSON with a BOM, and rejects invalid envelopes", () => {
-    const jsonFromFile = '\uFEFF{"mcpServers":{"docs":{"command":"docs"}}}';
-    expect(JSON.parse(validateMcpImportJson(jsonFromFile))).toEqual({
-      mcpServers: { docs: { command: "docs" } },
-    });
-    for (const json of ["null", "[]", "{}", '{"mcpServers":[]}', '{"mcpServers":null}']) {
-      expect(() => validateMcpImportJson(json)).toThrow("mobile.mcp.invalidImport");
-    }
-    expect(() => validateMcpImportJson("{")).toThrow("mobile.mcp.invalidJson");
   });
 });

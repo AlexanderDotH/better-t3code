@@ -304,6 +304,85 @@ describe("startAssemblyAiStreamingTranscription", () => {
     expect(resources.socket.close).toHaveBeenCalledOnce();
   });
 
+  it("reports each finished turn once from a caller-owned feed and keeps the unfinished one on Stop", async () => {
+    const getUserMedia = vi.fn(async () => makeMediaStream());
+    const resources = makeBrowserDependencies({
+      getUserMedia,
+      createToken: async () => ({
+        ...tokenConfig,
+        speechModel: "universal-streaming-multilingual",
+      }),
+    });
+    let url = "";
+    const dependencies = {
+      ...resources.dependencies,
+      createWebSocket: (value: string) => {
+        url = value;
+        return resources.socket as AssemblyAiWebSocket;
+      },
+    };
+    const preRoll = new ArrayBuffer(4);
+    const unsubscribe = vi.fn();
+    const onSentence = vi.fn();
+    const starting = startAssemblyAiStreamingTranscription(
+      {
+        onTranscript: vi.fn(),
+        onError: vi.fn(),
+        onSentence,
+        turnSilenceMs: { min: 1_000, max: 2_000 },
+        audio: {
+          sampleRate: 16_000,
+          subscribe: (send) => {
+            send(preRoll);
+            return unsubscribe;
+          },
+        },
+      },
+      dependencies,
+    );
+    await resources.socketListening;
+    resources.socket.readyState = 1;
+    resources.emitSocket("open", {});
+    const session = await starting;
+    const turn = async (fields: Record<string, unknown>) => {
+      resources.emitSocket("message", { data: JSON.stringify({ type: "Turn", ...fields }) });
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(resources.socket.send).toHaveBeenCalledWith(preRoll);
+    expect(new URL(url).searchParams.get("min_turn_silence")).toBe("1000");
+    expect(new URL(url).searchParams.get("max_turn_silence")).toBe("2000");
+    await turn({ transcript: "hello there", end_of_turn: false, turn_order: 0 });
+    await turn({
+      transcript: "hello there",
+      end_of_turn: true,
+      turn_order: 0,
+      turn_is_formatted: false,
+    });
+    await turn({
+      transcript: "Hello there.",
+      end_of_turn: true,
+      turn_order: 0,
+      turn_is_formatted: true,
+    });
+    await turn({
+      transcript: "Hello there.",
+      end_of_turn: true,
+      turn_order: 0,
+      turn_is_formatted: true,
+    });
+    await turn({ transcript: "and one more", end_of_turn: false, turn_order: 1 });
+    expect(onSentence.mock.calls).toEqual([["Hello there."]]);
+
+    const stopping = session.stop();
+    resources.emitSocket("message", { data: JSON.stringify({ type: "Termination" }) });
+    await stopping;
+    expect(onSentence.mock.calls).toEqual([["Hello there."], ["and one more"]]);
+    expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
   it("distinguishes session-limit socket closure", async () => {
     const resources = makeBrowserDependencies();
     const onError = vi.fn();

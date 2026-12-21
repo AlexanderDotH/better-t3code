@@ -4,6 +4,7 @@
 @import "./components/chat/ChatPresentation.css";
 @import "./components/chat/ComposerFloatingBubble.css";
 @import "./components/chat/ComposerReasoningScroller.css";
+@import "./components/chat/VoiceModeOverlay.css";
 @import "./components/git-workbench/GitWorkspaceDeck.css";
 @import "./components/mcp-workspace/ExtensionStore.css";
 @import "./components/mcp-workspace/McpWorkspaceCard.css";

@@ -65,6 +65,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  AudioLinesIcon,
   BugIcon,
   AppWindowIcon,
   PuzzleIcon,
@@ -117,6 +118,8 @@ import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useBetterT3DeviceFeature } from "../hooks/useBetterT3Feature";
+import { requestVoiceModeToggle } from "../speech/voiceModeSession";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 
 import { useInterfaceTranslator } from "../hooks/useInterfaceTranslator";
@@ -906,6 +909,7 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const { projectByKey } = useProjectLookups();
+  const voiceLiveModeEnabled = useBetterT3DeviceFeature("voice.liveMode");
 
   const activeThreadKey = activeThread
     ? scopedThreadKey(scopeThreadRef(activeThread.environmentId, activeThread.id))
@@ -923,6 +927,10 @@ function OpenCommandPaletteDialog(props: {
       ?.serverConfig?.threadFind === true;
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
+  const voiceModeOffered =
+    voiceLiveModeEnabled &&
+    environments.find((environment) => environment.environmentId === currentProjectEnvironmentId)
+      ?.serverConfig?.environment.capabilities.supportsVoiceMode === true;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
   const scratchTargetEnvironmentId = scratchEnvironmentId(currentProjectEnvironmentId);
   const supportsTriage = (environmentId: EnvironmentId | null) =>
@@ -1634,6 +1642,18 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         openThreadFind(activeThreadKey);
       },
+    });
+  }
+
+  if (voiceModeOffered) {
+    actionItems.push({
+      kind: "action",
+      value: "action:voice-mode",
+      searchTerms: ["voice", "voice mode", "talk", "speak", "live", "microphone", "conversation"],
+      title: gt`Start or stop voice mode`,
+      icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "composer.voiceMode",
+      run: async () => requestVoiceModeToggle(),
     });
   }
 

@@ -84,6 +84,22 @@ const LOADED_ITEMS = [
   },
 ];
 
+const emptyNote = {
+  id: "n".repeat(26),
+  category: "SECURE_NOTE",
+  title: "Empty note",
+  vault: { id: "vault-private", name: "Private" },
+  fields: [
+    {
+      id: "notesPlain",
+      label: "notesPlain",
+      purpose: "NOTES",
+      type: "STRING",
+      reference: "op://test/item/notesPlain",
+    },
+  ],
+};
+
 const sshKeyItem = {
   id: SSH_ID,
   title: "Deploy key",
@@ -201,8 +217,9 @@ const withVault = <A, E>(
     const layerSpawner = Layer.succeed(
       ChildProcessSpawner.ChildProcessSpawner,
       ChildProcessSpawner.make((command) =>
-        Effect.suspend(() => {
-          if (command._tag !== "StandardCommand") return Effect.die("unexpected piped command");
+        Effect.gen(function* () {
+          if (command._tag !== "StandardCommand")
+            return yield* Effect.die("unexpected piped command");
           const args = command.args.map(String);
           const line = [command.command, ...args].join(" ");
           spawns.push(line);
@@ -214,34 +231,44 @@ const withVault = <A, E>(
           const items = options.items ?? LOADED_ITEMS;
           const load = line.includes("item list");
           const readId = /item get (\S+)/.exec(line)?.[1];
+          const stdin = command.options.stdin;
+          const batch =
+            readId === "-" && typeof stdin === "object" && !("stream" in stdin)
+              ? (JSON.parse(
+                  new TextDecoder().decode(Buffer.concat(yield* Stream.runCollect(stdin))),
+                ) as Array<{ id: string }>)
+              : undefined;
           // Like `op`, the list carries no fields; `item get` returns the whole item.
           const stdout = load
             ? JSON.stringify(items.map(({ fields: _fields, ...listed }) => listed))
-            : readId !== undefined
-              ? JSON.stringify(items.find((item) => item.id === readId) ?? {})
-              : line.includes("item create")
-                ? JSON.stringify(createdItem)
-                : "";
+            : batch
+              ? batch
+                  .toReversed()
+                  .map(({ id }) => JSON.stringify(items.find((item) => item.id === id) ?? {}))
+                  .join("\n")
+              : readId !== undefined
+                ? JSON.stringify(items.find((item) => item.id === readId) ?? {})
+                : line.includes("item create")
+                  ? JSON.stringify(createdItem)
+                  : "";
           const exitCode =
             load && options.gate === true
               ? Deferred.await(release).pipe(Effect.as(ChildProcessSpawner.ExitCode(0)))
               : Effect.succeed(ChildProcessSpawner.ExitCode(0));
-          return Effect.succeed(
-            ChildProcessSpawner.makeHandle({
-              pid: ChildProcessSpawner.ProcessId(1),
-              exitCode,
-              exitStatus: exitCode.pipe(Effect.map((code) => ({ _tag: "Exited" as const, code }))),
-              isRunning: Effect.succeed(false),
-              kill: () => Effect.void,
-              unref: Effect.succeed(Effect.void),
-              stdin: Sink.drain,
-              stdout: Stream.make(encoder.encode(stdout)),
-              stderr: Stream.empty,
-              all: Stream.empty,
-              getInputFd: () => Sink.drain,
-              getOutputFd: () => Stream.empty,
-            }),
-          );
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(1),
+            exitCode,
+            exitStatus: exitCode.pipe(Effect.map((code) => ({ _tag: "Exited" as const, code }))),
+            isRunning: Effect.succeed(false),
+            kill: () => Effect.void,
+            unref: Effect.succeed(Effect.void),
+            stdin: Sink.drain,
+            stdout: Stream.make(encoder.encode(stdout)),
+            stderr: Stream.empty,
+            all: Stream.empty,
+            getInputFd: () => Sink.drain,
+            getOutputFd: () => Stream.empty,
+          });
         }),
       ),
     );
@@ -687,6 +714,100 @@ describe("OnePasswordVault", () => {
     ),
   );
 
+  it.effect("reports a missing note body at prepare time without repeating the read", () =>
+    withVault(
+      {
+        settings: { enabled: true, agentAccess: true },
+        items: [emptyNote],
+      },
+      ({ vault, spawns }) =>
+        Effect.gen(function* () {
+          yield* loaded(vault);
+          const items = [{ itemId: emptyNote.id }];
+          const prepared = yield* vault.agentUse(scope, { action: "prepare", items });
+          assert.include(JSON.stringify(prepared), "returned no note text");
+          for (const entry of [items[0]!, { itemId: emptyNote.id, fieldId: "notesPlain" }]) {
+            const failure = yield* vault
+              .agentUse(scope, { action: "file", items: [entry] })
+              .pipe(Effect.flip);
+            assert.strictEqual(failure.reason, "field_not_found");
+            assert.include(failure.message, "returned no note text");
+          }
+          assert.deepStrictEqual(reads(spawns), [emptyNote.id]);
+        }),
+    ),
+  );
+
+  it.effect(
+    "prepares four secure notes in one read and reuses their exact text in request order",
+    () => {
+      const notes = ["b", "c", "d", "e"].map((letter) => ({
+        id: letter.repeat(26),
+        vault: { id: "vault-private", name: "Private" },
+        title: "Callback " + letter,
+        category: "SECURE_NOTE",
+        fields: [
+          {
+            id: "notesPlain",
+            type: "STRING",
+            purpose: "NOTES",
+            value: "https://example.test/" + letter + "\nsecond line\n",
+          },
+        ],
+      }));
+      return withVault(
+        { settings: { enabled: true, agentAccess: true }, items: [...LOADED_ITEMS, ...notes] },
+        ({ vault, spawns }) =>
+          Effect.gen(function* () {
+            const fs = yield* FileSystem.FileSystem;
+            yield* loaded(vault);
+            const items = notes.map(({ id }) => ({ itemId: id }));
+            const prepared = yield* vault.agentUse(scope, { action: "prepare", items });
+            assert.deepStrictEqual(reads(spawns), ["-"]);
+            assert.notInclude(JSON.stringify(prepared), "example.test");
+            assert.notInclude(
+              JSON.stringify(yield* vault.agentSearch(scope, { query: "callback" })),
+              "example.test",
+            );
+            const files = fileResults(yield* vault.agentUse(scope, { action: "file", items }));
+            assert.deepStrictEqual(
+              files.map((file) => file.itemId),
+              notes.map((note) => note.id),
+            );
+            assert.deepStrictEqual(
+              yield* Effect.forEach(files, (file) => fs.readFileString(file.file)),
+              notes.map((note) => note.fields[0]!.value),
+            );
+            assert.notInclude(JSON.stringify(files), "example.test");
+            assert.deepStrictEqual(reads(spawns), ["-"]);
+          }),
+      );
+    },
+  );
+
+  it.effect(
+    "combines uncached items once while preserving duplicate requests and cached results",
+    () =>
+      withVault(
+        { settings: { enabled: true, agentAccess: true }, items: [...LOADED_ITEMS, sshKeyItem] },
+        ({ vault, spawns }) =>
+          Effect.gen(function* () {
+            yield* loaded(vault);
+            yield* vault.readItem({ itemId: AWS_ID });
+            const ids = [GITHUB_ID, AWS_ID, GITHUB_ID, SSH_ID];
+            const prepared = yield* vault.agentUse(scope, {
+              action: "prepare",
+              items: ids.map((itemId) => ({ itemId })),
+            });
+            assert.deepStrictEqual(
+              prepared.results.map((entry) => entry.itemId),
+              ids,
+            );
+            assert.deepStrictEqual(reads(spawns), [AWS_ID, "-"]);
+          }),
+      ),
+  );
+
   it.effect("answers script references only from items already read, without running op", () =>
     withVault(
       { settings: { enabled: true, agentAccess: true }, items: [...LOADED_ITEMS, sshKeyItem] },
@@ -715,8 +836,8 @@ describe("OnePasswordVault", () => {
 
           const result = yield* vault.scriptRead({ refs: [...Object.keys(hits), ...misses] });
           assert.deepStrictEqual(result, { values: hits });
-          assert.strictEqual(spawns.length, 3);
-          assert.deepStrictEqual(reads(spawns), [GITHUB_ID, SSH_ID]);
+          assert.strictEqual(spawns.length, 2);
+          assert.deepStrictEqual(reads(spawns), ["-"]);
 
           yield* setVaultSettings({ agentAccess: false });
           const denied = yield* vault.scriptRead({ refs: Object.keys(hits) }).pipe(Effect.flip);

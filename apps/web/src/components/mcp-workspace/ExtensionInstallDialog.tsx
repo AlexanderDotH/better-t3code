@@ -1,3 +1,6 @@
+import { serverEnvironment } from "~/state/server";
+import { toolsBoardSaveServer } from "@t3tools/client-runtime/tools-board";
+import { useGT } from "gt-react";
 import { useEnvironmentProviders } from "~/state/environments";
 import type {
   EnvironmentId,
@@ -24,12 +27,11 @@ import {
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { catalogMcpServer } from "./extensionStore.logic";
+import { catalogMcpServer, catalogServerName } from "./extensionStore.logic";
 import {
   deriveMcpProviderTabs,
   mcpInstallationTargets,
-  mcpMutationToastPresentation,
-} from "../settings/McpServersSettings.logic";
+} from "../mcp-management/providerPresentation";
 import { toastManager } from "../ui/toast";
 
 export function ExtensionInstallDialog(props: {
@@ -44,6 +46,7 @@ export function ExtensionInstallDialog(props: {
   isSkillInstalled?: (name: string) => boolean;
   onBrowseRepository?: () => void;
 }) {
+  const gt = useGT();
   const t = useInterfaceTranslator().message;
   const projects = useProjects();
   const config = useServerConfigs().get(props.environmentId);
@@ -52,7 +55,9 @@ export function ExtensionInstallDialog(props: {
       candidate.environmentId === props.environmentId &&
       candidate.workspaceRoot === props.projectCwd,
   );
-  const [scope, setScope] = useState<SkillMutationScope>(project ? "project" : "global");
+  const [scope, setScope] = useState<SkillMutationScope>(
+    project && props.entry.kind === "skill" ? "project" : "global",
+  );
   const [connectionIndex, setConnectionIndex] = useState("0");
   const [selectedProviderId, setProviderId] = useState<string>(props.providerInstanceId ?? "all");
   const [values, setValues] = useState<Record<string, string>>({});
@@ -100,7 +105,7 @@ export function ExtensionInstallDialog(props: {
       ? "https://github.com/" + preview.data.source.split("/").slice(0, 2).join("/")
       : props.entry.sourceUrl;
   const installSkill = useSettingsCommand(agentSettingsEnvironment.skills.installRegistry);
-  const addServer = useSettingsCommand(agentSettingsEnvironment.mcp.create);
+  const addServer = useSettingsCommand(serverEnvironment.updateSettings);
   const install = useSettingsMutation({
     mutationFn: async () => {
       if (props.readOnly) throw new Error(t("settings.mcp.store.readOnly"));
@@ -124,22 +129,21 @@ export function ExtensionInstallDialog(props: {
         });
       } else {
         if (!connection) return;
-        const server = catalogMcpServer({
-          entry: props.entry,
-          connection,
-          values,
-          scope,
-          ...projectScope,
-          providerRouting: {
-            mode: "selected",
-            instanceIds:
-              providerId === "all"
-                ? providers.map((provider) => provider.instanceId as ProviderInstanceId)
-                : [providerId as ProviderInstanceId],
+        const name = catalogServerName(props.entry);
+        if (!config || Object.hasOwn(config.settings.mcpServers, name))
+          throw new Error(t("settings.mcp.store.installed"));
+        const server = catalogMcpServer({ connection, values });
+        await addServer({
+          environmentId: props.environmentId,
+          input: {
+            patch: toolsBoardSaveServer(
+              name,
+              server,
+              providerId === "all" ? "all" : [providerId as ProviderInstanceId],
+            ),
           },
         });
-        const result = await addServer({ environmentId: props.environmentId, input: { server } });
-        toastManager.add(mcpMutationToastPresentation(result, t("settings.mcp.store.installed")));
+        toastManager.add({ type: "success", title: t("settings.mcp.store.installed") });
       }
     },
     onMutate: () => setError(null),
@@ -156,6 +160,7 @@ export function ExtensionInstallDialog(props: {
     (skill
       ? Boolean(preview.data) && !preview.isPending && !preview.error
       : Boolean(connection) &&
+        connection?.transport !== "sse" &&
         !missingRequired &&
         providers.length > 0 &&
         !providerStatus.isPending &&
@@ -203,7 +208,7 @@ export function ExtensionInstallDialog(props: {
                   </SelectTrigger>
                   <SelectPopup>
                     <SelectItem value="global">{t("settings.mcp.store.global")}</SelectItem>
-                    {project ? (
+                    {skill && project ? (
                       <SelectItem value="project">
                         {t("settings.mcp.store.project")} · {project.title}
                       </SelectItem>
@@ -306,6 +311,12 @@ export function ExtensionInstallDialog(props: {
               </>
             ) : (
               <>
+                {connection?.transport === "sse" ? (
+                  <p
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >{gt`T3 does not support SSE connections.`}</p>
+                ) : null}
                 {props.entry.connections.length > 1 ? (
                   <div className="grid gap-2">
                     <Label>{t("settings.mcp.store.connection")}</Label>

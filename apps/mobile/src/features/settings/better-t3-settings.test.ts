@@ -478,8 +478,8 @@ describe("mobile Better T3 settings", () => {
     );
     expect(resolveMobileBetterT3Destination("workspace.checkpoints")).toBe("SettingsProjects");
     expect(resolveMobileBetterT3Destination("knowledge.graph")).toBe("SettingsProjects");
-    expect(resolveMobileBetterT3Destination("integration.mcp")).toBe("SettingsAgents");
-    expect(resolveMobileBetterT3Destination("integration.skills")).toBe("SettingsAgents");
+    expect(resolveMobileBetterT3Destination("integration.mcp")).toBeNull();
+    expect(resolveMobileBetterT3Destination("integration.skills")).toBeNull();
     expect(
       BETTER_T3_FEATURE_REGISTRY.find(({ id }) => id === "resource.diagnostics")?.availability,
     ).toEqual({

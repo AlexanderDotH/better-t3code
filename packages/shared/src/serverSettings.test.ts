@@ -475,6 +475,26 @@ describe("serverSettings helpers", () => {
     ).toBeUndefined();
   });
 
+  it("replaces individual provider lists and forgets routing when a server is removed", () => {
+    const current = decodeServerSettings({
+      mcpServers: {
+        a: { transport: { type: "stdio", command: "one" } },
+        b: { transport: { type: "stdio", command: "two" } },
+      },
+      mcpServerProviders: { a: ["claudeAgent", "codex"], b: ["codex"] },
+    });
+    const updated = applyServerSettingsPatch(current, {
+      mcpServerProviders: { a: [ProviderInstanceId.make("opencode")] },
+    });
+    expect(updated.mcpServerProviders).toEqual({ a: ["opencode"], b: ["codex"] });
+    const removed = applyServerSettingsPatch(updated, {
+      mcpServers: { a: null },
+      mcpServerProviders: { b: null },
+    });
+    expect(removed.mcpServerProviders).toEqual({});
+    expect(Object.keys(removed.mcpServers)).toEqual(["b"]);
+  });
+
   it("upserts and removes secretProviders per entry so concurrent edits cannot clobber", () => {
     const personal = SecretProviderId.make("personal");
     const work = SecretProviderId.make("work");

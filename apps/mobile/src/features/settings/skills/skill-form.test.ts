@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { skillCreateFromDraft, skillDraftFromDescriptor, skillUpdateFromDraft } from "./skill-form";
 
 describe("mobile skill forms", () => {
-  it("serializes metadata and preserves instruction whitespace for both scopes", () => {
+  it("serializes metadata and preserves instruction whitespace for a new environment skill", () => {
     const draft = {
       name: " reviewer ",
       description: " Review changes ",
@@ -12,11 +12,7 @@ describe("mobile skill forms", () => {
       shortDescription: " Review ",
       body: "\n  Keep this indentation.\n",
     };
-    const global = skillCreateFromDraft(draft, {
-      scope: "global",
-      projectId: "ignored",
-      projectCwd: "/ignored",
-    });
+    const global = skillCreateFromDraft(draft);
     expect(global).toEqual({
       name: "reviewer",
       description: "Review changes",
@@ -25,23 +21,10 @@ describe("mobile skill forms", () => {
       body: draft.body,
       scope: "global",
     });
-    expect(
-      skillCreateFromDraft(draft, {
-        scope: "project",
-        projectId: "p1",
-        projectCwd: "/host/project",
-      }),
-    ).toEqual({ ...global, scope: "project", projectId: "p1", projectCwd: "/host/project" });
-    expect(() =>
-      skillCreateFromDraft(draft, { scope: "project", projectId: "p1", projectCwd: " " }),
-    ).toThrow("projectRequired");
     for (const patch of [{ name: " " }, { description: " " }]) {
-      expect(() =>
-        skillCreateFromDraft(
-          { ...draft, ...patch },
-          { scope: "global", projectId: "", projectCwd: "" },
-        ),
-      ).toThrow("settings.skills.required");
+      expect(() => skillCreateFromDraft({ ...draft, ...patch })).toThrow(
+        "settings.skills.required",
+      );
     }
   });
 

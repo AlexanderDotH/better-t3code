@@ -1,17 +1,11 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  ProviderDriverKind,
-  type McpMutationResult,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, ProviderDriverKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   deriveMcpProviderTabs,
   mcpInstallationTargets,
-  isMcpServerEnabledForProvider,
-  mcpMutationToastPresentation,
   runtimeStatePresentation,
-} from "./McpServersSettings.logic";
+} from "./providerPresentation";
 
 describe("deriveMcpProviderTabs", () => {
   it("disambiguates duplicate account names without changing unique labels", () => {
@@ -119,35 +113,9 @@ describe("deriveMcpProviderTabs", () => {
       },
     ]);
 
+    expect(mcpInstallationTargets(tabs)).toEqual([tabs[0]]);
     expect(tabs[0]?.supportsUserMcp).toBe(true);
     expect(tabs[1]?.supportsUserMcp).toBe(false);
-  });
-});
-
-describe("isMcpServerEnabledForProvider", () => {
-  it("treats legacy servers as enabled for every instance", () => {
-    expect(isMcpServerEnabledForProvider({ enabled: true }, "claude_work")).toBe(true);
-  });
-
-  it("combines the global switch with selected instance routing", () => {
-    expect(
-      isMcpServerEnabledForProvider(
-        {
-          enabled: true,
-          providerRouting: { mode: "selected", instanceIds: ["codex"] },
-        },
-        "claude_work",
-      ),
-    ).toBe(false);
-    expect(
-      isMcpServerEnabledForProvider(
-        {
-          enabled: false,
-          providerRouting: { mode: "all" },
-        },
-        "codex",
-      ),
-    ).toBe(false);
   });
 });
 
@@ -167,62 +135,4 @@ describe("runtimeStatePresentation", () => {
     expect(runtimeStatePresentation("unsupported").tone).toBe("neutral");
     expect(runtimeStatePresentation("unknown").tone).toBe("neutral");
   });
-});
-
-describe("mcpMutationToastPresentation", () => {
-  it("distinguishes future-session persistence when no live runtime matched", () => {
-    expect(
-      mcpMutationToastPresentation(
-        { servers: [], liveApplyResults: [] } as McpMutationResult,
-        "MCP server updated",
-      ),
-    ).toEqual({
-      type: "info",
-      title: "MCP server updated, applies to the next session",
-      description: "No matching live runtime required an update.",
-    });
-  });
-
-  it("identifies provider-specific live and deferred outcomes", () => {
-    const presentation = mcpMutationToastPresentation(
-      {
-        servers: [],
-        liveApplyResults: [
-          {
-            providerInstanceId: "codex_work",
-            threadId: "thread-1",
-            runtimeSessionId: "runtime-1",
-            outcome: "applied",
-          },
-          {
-            providerInstanceId: "claude_personal",
-            threadId: "thread-2",
-            runtimeSessionId: "runtime-2",
-            outcome: "pending-next-session",
-          },
-        ],
-      } as unknown as McpMutationResult,
-      "MCP servers imported",
-    );
-
-    expect(presentation.type).toBe("info");
-    expect(presentation.title).toContain("some changes apply next session");
-    expect(presentation.description).toContain("codex_work: updated now");
-    expect(presentation.description).toContain("claude_personal: next session");
-  });
-});
-
-it("offers only active, installed, compatible providers as installation targets", () => {
-  const provider = { driver: "codex", enabled: true, installed: true };
-  const targets = mcpInstallationTargets(
-    deriveMcpProviderTabs([
-      { ...provider, instanceId: "active" },
-      { ...provider, instanceId: "disabled", enabled: false },
-      { ...provider, instanceId: "disabled-status", status: "disabled" },
-      { ...provider, instanceId: "missing", installed: false },
-      { ...provider, instanceId: "unavailable", availability: "unavailable" },
-      { ...provider, instanceId: "unsupported", mcpCapability: "unsupported" },
-    ]),
-  );
-  expect(targets.map((target) => target.instanceId)).toEqual(["active"]);
 });

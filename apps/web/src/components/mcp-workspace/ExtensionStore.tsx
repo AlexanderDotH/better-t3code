@@ -1,4 +1,5 @@
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { catalogServerName } from "./extensionStore.logic";
+import { AuthOrchestrationOperateScope, AuthProvidersManageScope } from "@t3tools/contracts";
 import { useEnvironmentScope } from "~/state/session";
 import type { EnvironmentId, ExtensionCatalogEntry, ProviderInstanceId } from "@t3tools/contracts";
 import { BoxIcon, CheckIcon, SearchIcon, ShoppingBagIcon, UnplugIcon } from "lucide-react";
@@ -19,6 +20,7 @@ interface ExtensionStoreProps {
   projectCwd?: string | null | undefined;
   providerInstanceId?: ProviderInstanceId | null | undefined;
   initialKind?: "mcp" | "skill";
+  onInstalled?: () => void;
   onManageInstalled?: (kind: "mcp" | "skill") => void;
 }
 
@@ -50,10 +52,15 @@ export function ExtensionStore(props: ExtensionStoreProps) {
         })
       : null,
   );
-  const readOnly = !useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const operate = useEnvironmentScope(props.environmentId, AuthOrchestrationOperateScope);
+  const manage = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  const readOnly =
+    (config?.environment.capabilities.toolsBoardVersion ?? 0) < 1 ||
+    (kind === "skill" ? !operate : !manage);
   const isInstalled = (entry: ExtensionCatalogEntry) =>
     (entry.kind === "mcp"
-      ? config?.settings.mcp.servers.some((server) => server.id === entry.id)
+      ? Object.hasOwn(config?.settings.mcpServers ?? {}, catalogServerName(entry)) ||
+        config?.settings.mcp.servers.some((server) => server.id === entry.id)
       : skills.data?.skills.some((skill) => skill.name === entry.id.split("/").at(-1))) === true;
   const updateSearch = (value: string) => {
     setQuery(value);
@@ -290,6 +297,7 @@ export function ExtensionStore(props: ExtensionStoreProps) {
             setNotice(selected.kind);
             setSelected(null);
             skills.refresh();
+            if (selected.kind === "skill") props.onInstalled?.();
           }}
         />
       ) : null}

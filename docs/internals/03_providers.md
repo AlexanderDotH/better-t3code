@@ -75,6 +75,11 @@ and permission claims match what the protocol can enforce.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
 
+T3 leaves provider MCP configuration files untouched. An assignment limits what T3 injects into a
+session, so a provider can still load its own copy. Skill sharing changes the filesystem on the
+environment host. It links one folder into the selected skill directories and tracks the links T3
+owns. Providers that scan the shared root directly cannot be excluded by removing a link.
+
 ## Model manifest
 
 The bundled [`model-manifest.json`](../../apps/server/src/provider/model-manifest.json) enables

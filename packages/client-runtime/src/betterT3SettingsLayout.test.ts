@@ -17,6 +17,10 @@ describe("Better T3 settings layout", () => {
     expect(resolveBetterT3SettingsCategoryForTarget("voice-cleanup-model")).toBe("voice");
     expect(resolveBetterT3SettingsCategoryForTarget("agent.deepPlanReviewModel")).toBe("agents");
     expect(resolveBetterT3SettingsCategoryForTarget("better-t3-group-usage")).toBe("usage");
+    expect(resolveBetterT3SettingsCategoryForTarget("better-t3-mcp-workspace")).toBe(
+      "integrations",
+    );
+    expect(resolveBetterT3SettingsCategoryForTarget("integration.skills")).toBe("integrations");
     expect(resolveBetterT3SettingsCategoryForTarget("one-password-vault")).toBe("integrations");
     expect(resolveBetterT3SettingsCategoryForTarget("better-t3-group-missing")).toBeNull();
     expect(resolveBetterT3SettingsCategoryForTarget("")).toBeNull();

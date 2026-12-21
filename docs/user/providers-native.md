@@ -129,6 +129,10 @@ Fireworks and are fixed in your Fireworks account.
 Choose the **Reasoning** effort, from Low to Max, in the model options. Conversations are text
 only; image and audio attachments are not supported.
 
+With a Nexus Pro or Team key, [Usage → Limits](./usage.md#subscription-limits) shows how much of
+the plan's 5-hour window and of its billing period is used. Other Fireworks keys have no plan and
+show no limits.
+
 ## Tools and existing conversations
 
 ChatGPT, OpenAI, OpenRouter, OpenAI Compatible, LM Studio, and Fireworks support configured

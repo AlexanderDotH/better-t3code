@@ -214,6 +214,8 @@ overrides:
   "@opencode/protocol>effect": "catalog:"
   "@opencode/schema>effect": "catalog:"
   node-abi: 4.33.0
+  # Blume 2.2.7 uses markdown-satteri 0.4. MDX 8.2 requires 0.5.
+  "blume@2.2.7>@astrojs/mdx": 8.1.6
   # react-native-worklets peers on any version, so a fresh resolve takes the newest
   # one; React Native's CLI plugin wants exactly its own. Move with react-native.
   "@react-native/metro-config": 0.88.1

@@ -19,6 +19,8 @@ vi.mock(
 
 it.each([
   ["/settings/better-t3", "general", ""],
+  ["/settings/mcp", "integrations", "better-t3-mcp-workspace"],
+  ["/settings/better-t3#better-t3-mcp-workspace", "integrations", "better-t3-mcp-workspace"],
   ["/settings/better-t3?category=chat", "chat", ""],
   ["/settings/better-t3#better-t3-sidebar-icons", "sidebar", "better-t3-sidebar-icons"],
   ["/settings/better-t3#agent.fetchModel", "agents", "agent.fetchModel"],
@@ -31,3 +33,15 @@ it.each([
   expect(router.state.location.search).toMatchObject({ category });
   expect(router.state.location.hash).toBe(hash);
 });
+
+it.each(["/settings/skills", "/settings/mcp?tab=skills", "/settings/better-t3#integration.skills"])(
+  "keeps the Skills tab after handling the search target from %s",
+  async (entry) => {
+    using _environment = installFakeEnvironment([]);
+    const router = getRouter(createMemoryHistory({ initialEntries: [entry] }));
+    await router.load();
+    expect(router.state.location.pathname).toBe("/settings/better-t3");
+    await router.navigate({ search: true, hash: "", replace: true });
+    expect(router.state.location.search).toMatchObject({ category: "integrations", tab: "skills" });
+  },
+);

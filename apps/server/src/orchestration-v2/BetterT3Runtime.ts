@@ -1,5 +1,6 @@
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as AutoReasoningPreparation from "./AutoReasoningPreparation.ts";
+import * as VoiceLiveModelPreparation from "./VoiceLiveModelPreparation.ts";
 import * as ReplyThreadLifecycle from "./ReplyThreadLifecycle.ts";
 import * as ContextCompactionRuntime from "../contextCompaction/ContextCompactionRuntime.ts";
 import * as DecisionGeneration from "../decisionGeneration/DecisionGeneration.ts";
@@ -44,6 +45,7 @@ export const layer = Layer.mergeAll(
   conductor,
   GeneralSubagentCoordinatorLive,
   FetchPreparation.layer,
+  VoiceLiveModelPreparation.layer,
   ReplyThreadLifecycle.layer,
   planParallelismReviewLayer,
   ProjectAgentCoordinatorLive.pipe(

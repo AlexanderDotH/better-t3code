@@ -7,6 +7,7 @@ import {
   type McpServerConfig,
   type McpServerTransport,
   type McpServerName,
+  type ProviderInstanceId,
   type ServerSettings as ServerSettingsValue,
   mcpServerTransportSummary,
   mcpServerVariableRecord,
@@ -89,6 +90,7 @@ export class McpSignIn extends Context.Service<
       readonly threadId: ThreadId | undefined;
       readonly name: McpServerName;
       readonly config: McpServerConfig | null;
+      readonly providers?: ReadonlyArray<ProviderInstanceId> | null;
     }) => Effect.Effect<ServerSettingsValue, ServerSettingsError | ProviderMcpSignInError>;
   }
 >()("t3/mcpApps/McpSignIn") {}
@@ -183,10 +185,14 @@ const make = Effect.gen(function* () {
     // same way now. One added since isn't routed yet: signed in, its session reopens with it.
     // Configured differently since, the route gives way to the server as it is now.
     const candidate =
-      routed !== undefined && gatewayStillAllows(current, thread, routed)
+      routed !== undefined &&
+      gatewayStillAllows(current, thread, routed, providerThread.providerInstanceId)
         ? routed
-        : gatewayCandidate(current, thread, input.server);
-    if (candidate === undefined || !gatewayStillAllows(current, thread, candidate)) {
+        : gatewayCandidate(current, thread, input.server, providerThread.providerInstanceId);
+    if (
+      candidate === undefined ||
+      !gatewayStillAllows(current, thread, candidate, providerThread.providerInstanceId)
+    ) {
       return undefined;
     }
     const [server] = routed === candidate ? [candidate] : yield* expanded([candidate]);
@@ -358,7 +364,7 @@ const make = Effect.gen(function* () {
         settings.value.getSettings,
         projections.getThreadShell(input.threadId),
       ]);
-      return gatewayStillAllows(current, thread, routed);
+      return gatewayStillAllows(current, thread, routed, providerThread.providerInstanceId);
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );
@@ -778,6 +784,7 @@ const make = Effect.gen(function* () {
     readonly threadId: ThreadId | undefined;
     readonly name: McpServerName;
     readonly config: McpServerConfig | null;
+    readonly providers?: ReadonlyArray<ProviderInstanceId> | null;
   }) {
     if (Option.isNone(settings)) {
       return yield* fail(input.name, "This environment's settings aren't available.");
@@ -792,6 +799,9 @@ const make = Effect.gen(function* () {
     return yield* Effect.gen(function* () {
       const saved = yield* settings.value.updateSettings({
         mcpServers: { [input.name]: input.config },
+        ...(input.providers === undefined
+          ? {}
+          : { mcpServerProviders: { [input.name]: input.providers } }),
       });
       yield* serverSaved({
         current,

@@ -91,8 +91,13 @@ const presentation = {
   detail: Schema.optionalKey(Schema.String),
   html: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(500000))),
 };
+/** What a running action shows in the chat before it returns. */
+export const ExtensionProgress = Schema.Struct(presentation);
+export type ExtensionProgress = typeof ExtensionProgress.Type;
 export const ExtensionResponse = Schema.Struct({
   ...presentation,
+  /** Work the extension observed outside a host-run action, such as a CLI an agent started. */
+  busy: Schema.optionalKey(Schema.Boolean),
   context: Schema.optionalKey(Schema.String),
   result: Schema.optionalKey(Schema.Unknown),
   confirmation: Schema.optionalKey(Schema.String),

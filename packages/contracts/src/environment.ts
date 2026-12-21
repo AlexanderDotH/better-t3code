@@ -204,6 +204,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
       Missing on older servers, so clients retain configuration-only MCP UI
       and do not issue workspace-specific runtime requests. */
   mcpWorkspaceVersion: Schema.optionalKey(PositiveInt),
+  toolsBoardVersion: Schema.optionalKey(PositiveInt),
   betterT3ExtensionsVersion: Schema.optionalKey(PositiveInt),
   extensionStoreVersion: Schema.optionalKey(PositiveInt),
   /** Versioned Fetch, prompt-improvement, plan-review, subagent, and transcript surface.
@@ -214,6 +215,7 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   environmentSettingsVersion: Schema.optionalKey(PositiveInt),
   supportsSpeechDictationProcessing: Schema.optionalKey(Schema.Boolean),
   supportsAdvancedVoiceDictation: Schema.optionalKey(Schema.Boolean),
+  supportsVoiceMode: Schema.optionalKey(Schema.Boolean),
   visualizationsVersion: Schema.optionalKey(PositiveInt),
   /** Agent UI response guidance (`chat.agentUi`). Missing on older servers, which never send it. */
   agentUiVersion: Schema.optionalKey(PositiveInt),

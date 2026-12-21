@@ -10,7 +10,7 @@ import type {
 import { msg, part, plural } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
-import { deriveMcpProviderTabs } from "../settings/McpServersSettings.logic";
+import { deriveMcpProviderTabs } from "../mcp-management/providerPresentation";
 
 export type McpWorkspaceState =
   | "live"
@@ -170,7 +170,7 @@ const ROW_ORDER: Record<McpServerRowState, number> = {
  * matched by T3 server id, then provider key, then name; T3 Code's own system server is left out.
  */
 function mergeMcpServerRows(input: {
-  readonly configuredServers: readonly McpServerDefinition[];
+  readonly configuredServers: readonly { id: string; name: string }[];
   readonly nativeServers: readonly McpNativeServer[];
   readonly runtimeSnapshot: McpRuntimeSnapshot | null;
   readonly reportsRuntimeStatus: boolean;
@@ -201,6 +201,8 @@ function mergeMcpServerRows(input: {
     if (server.source === "t3-built-in") continue;
     const existingKey =
       (server.serverId === undefined ? undefined : t3ById.get(String(server.serverId))) ??
+      t3ById.get(server.providerKey) ??
+      t3ById.get(server.name) ??
       nativeByName.get(server.providerKey) ??
       nativeByName.get(server.name);
     const existing = existingKey === undefined ? undefined : rows.get(existingKey);
@@ -247,6 +249,7 @@ function liveStatusLabel(rows: readonly McpServerRow[], resolve: MessageResolver
 export function deriveMcpWorkspaceSummary(
   input: {
     readonly configuredServers: readonly McpServerDefinition[];
+    readonly settings?: Pick<ServerSettings, "mcpServers" | "mcpServerProviders"> | undefined;
     readonly nativeServers?: readonly McpNativeServer[];
     readonly projectCwd: string | null;
     readonly providerDriver?: string | null;
@@ -259,8 +262,17 @@ export function deriveMcpWorkspaceSummary(
   const snapshot = input.workspaceSupported ? input.runtimeSnapshot : null;
   const reportsRuntimeStatus =
     snapshot !== null || mcpProviderReportsRuntimeStatus(input.providerDriver ?? null);
+  const environmentServers = Object.entries(input.settings?.mcpServers ?? {}).flatMap(
+    ([name, config]) => {
+      const routes = input.settings?.mcpServerProviders;
+      const route = routes && Object.hasOwn(routes, name) ? routes[name] : undefined;
+      return config.enabled && (!route || route.some((id) => id === input.providerInstanceId))
+        ? [{ id: name, name }]
+        : [];
+    },
+  );
   const rows = mergeMcpServerRows({
-    configuredServers: applicableMcpServerDefinitions(input),
+    configuredServers: [...applicableMcpServerDefinitions(input), ...environmentServers],
     nativeServers: input.nativeServers ?? [],
     runtimeSnapshot: snapshot,
     reportsRuntimeStatus,

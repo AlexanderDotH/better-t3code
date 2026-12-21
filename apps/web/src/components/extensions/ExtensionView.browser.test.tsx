@@ -22,7 +22,7 @@ it("accepts only declared actions from the mounted package frame and disconnects
     },
   };
   const invoke = vi.fn(async () => ({ result: true }));
-  const html = `<script>
+  const view = `<script>
    let sent=false;
    addEventListener("message",event=>{
      if(event.data==="leave"){location.href="about:blank";return;}
@@ -32,7 +32,7 @@ it("accepts only declared actions from the mounted package frame and disconnects
    parent.postMessage({type:"better-t3-action",action:"inspect",args:{first:true}},"*");
   </script>`;
   await using screen = await render(
-    <ExtensionView pkg={pkg} html={html} invoke={invoke} decision={null} />,
+    <ExtensionView pkg={pkg} view={view} invoke={invoke} decision={null} />,
   );
   const frame = screen.getByTitle("Example").element() as HTMLIFrameElement;
   expect(frame.sandbox.contains("allow-same-origin")).toBe(false);

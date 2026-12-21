@@ -48,6 +48,8 @@ export const layer = Layer.effectDiscard(
         !run ||
         run.status !== "starting" ||
         run.resolvedModelSelection !== undefined ||
+        // Voice runs get a manual reasoning level from VoiceLiveModelPreparation.
+        run.voiceMode === true ||
         !isAutoReasoningEnabled(run.modelSelection) ||
         !message
       )
@@ -134,7 +136,12 @@ export const layer = Layer.effectDiscard(
                   runIds: [runId],
                 });
                 const run = projection.runs[0];
-                if (!run || run.status !== "starting" || run.resolvedModelSelection !== undefined)
+                if (
+                  !run ||
+                  run.status !== "starting" ||
+                  run.voiceMode === true ||
+                  run.resolvedModelSelection !== undefined
+                )
                   return;
                 const fallback = applyAutoReasoningDecisionResult({
                   agentModelSelection: run.modelSelection,
@@ -172,6 +179,7 @@ export const layer = Layer.effectDiscard(
           return (event.type === "run.created" || event.type === "run.updated") &&
             event.payload.status === "starting" &&
             event.payload.resolvedModelSelection === undefined &&
+            event.payload.voiceMode !== true &&
             isAutoReasoningEnabled(event.payload.modelSelection)
             ? enqueue(event.threadId, event.payload.id)
             : Effect.void;

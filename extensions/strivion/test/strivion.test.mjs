@@ -7,7 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTest from "node:test";
 
-import handle from "../index.mjs";
+import handle, { gateRunning } from "../index.mjs";
 
 const binding =
   `---
@@ -52,7 +52,15 @@ gates:
         by: Demo
         evidence: demo.md
 `;
-const serverVars = ["HOME", "PATH", "JIRA_EMAIL", "JIRA_BASE_URL", "JIRA_API_TOKEN"];
+const serverVars = [
+  "HOME",
+  "PATH",
+  "JIRA_EMAIL",
+  "JIRA_BASE_URL",
+  "JIRA_API_TOKEN",
+  "T3_MODEL_URL",
+  "T3_MODEL_TOKEN",
+];
 async function fixture(t) {
   const cwd = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-strivion-"));
   const home = NodePath.join(cwd, "home");
@@ -149,7 +157,7 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "commands require the original approval, never run a human gate and only pass arguments to Strivion",
+  "commands require the original approval and reviewer handoffs never pass a gate",
   { skip: NodeProcess.platform === "win32" && "Uses a POSIX fixture for the Strivion CLI." },
   async (t) => {
     const req = await fixture(t);
@@ -221,6 +229,221 @@ echo '{"ok":true}'
 );
 
 NodeTest.test(
+  "personal approvals bind the evidence and edits report a failed second step",
+  { skip: NodeProcess.platform === "win32" && "Uses a POSIX fixture for the Strivion CLI." },
+  async (t) => {
+    const req = await fixture(t);
+    const manifest = JSON.parse(
+      await NodeFSP.readFile(new URL("../package.json", import.meta.url), "utf8"),
+    );
+    for (const id of ["gate-approve", "gate-edit"]) {
+      const action = manifest.betterT3.actions.find((item) => item.id === id);
+      NodeAssert.equal(action.kind, "write");
+      NodeAssert.ok(!action.agent);
+    }
+    const preview = manifest.betterT3.actions.find((item) => item.id === "g4-review");
+    NodeAssert.equal(preview.kind, "local");
+    NodeAssert.ok(!preview.agent);
+    NodeAssert.ok(manifest.betterT3.permissions.includes("models"));
+    await NodeFSP.writeFile(
+      NodePath.join(req.cwd, "strivion"),
+      `#!/bin/sh
+echo "$*" >> calls
+if [ "$3" = reopen ] && [ -f change-plan ]; then
+  echo "Revised" >> .dev-project-ops/plans/DEMO-1.md
+fi
+if [ "$3" = pass ]; then
+  echo '{"ok":false,"error":"Review incomplete"}'
+  exit 1
+fi
+echo '{"ok":true}'
+`,
+      { mode: 0o755 },
+    );
+    const evidence = ".dev-project-ops/plans/DEMO-1.md";
+    const path = NodePath.join(req.cwd, evidence);
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, "Plan");
+    const args = { gate: "G2", by: "Alex", evidence };
+    const prepare = (change) =>
+      handle({ ...req, event: "prepare", action: "gate-approve", args: { ...args, ...change } });
+    for (const change of [
+      { gate: "G1" },
+      { gate: "G4" },
+      { by: "" },
+      { evidence: "../other.md" },
+      { evidence: evidence + ".missing" },
+    ])
+      NodeAssert.ok((await prepare(change)).result.error);
+    const approved = await prepare({});
+    NodeAssert.match(approved.confirmation, /gate pass G2 DEMO-1 --by Alex/);
+    await NodeFSP.writeFile(path, "Changed plan");
+    const stale = await handle({
+      ...req,
+      event: "action",
+      action: "gate-approve",
+      args,
+      fingerprint: approved.fingerprint,
+    });
+    NodeAssert.match(stale.result.error, /changed/);
+    await NodeFSP.appendFile(
+      NodePath.join(req.cwd, ".dev-governance/gates/DEMO-1.yaml"),
+      "    G2:\n        passed_at: 2026-03-01T11:30:00Z\n        by: Demo\n    G3:\n        passed_at: 2026-03-01T11:40:00Z\n",
+    );
+    const edit = { ...req, action: "gate-edit", args: { ...args, reason: "Correction" } };
+    const prepared = await handle({ ...edit, event: "prepare" });
+    NodeAssert.match(prepared.confirmation, /stay open: G3/);
+    const result = await handle({ ...edit, event: "action", fingerprint: prepared.fingerprint });
+    NodeAssert.match(result.result.error, /G2 reopened.*Review incomplete/);
+    await NodeFSP.writeFile(NodePath.join(req.cwd, "change-plan"), "");
+    const changed = await handle({ ...edit, event: "action", fingerprint: prepared.fingerprint });
+    NodeAssert.match(changed.result.error, /G2 reopened.*evidence changed/);
+    NodeAssert.deepEqual(
+      (await NodeFSP.readFile(NodePath.join(req.cwd, "calls"), "utf8")).trim().split("\n"),
+      [
+        "--json gate reopen G2 DEMO-1 --reason Correction",
+        "--json gate pass G2 DEMO-1 --by Alex --evidence " + evidence,
+        "--json gate reopen G2 DEMO-1 --reason Correction",
+      ],
+    );
+  },
+);
+
+NodeTest.test(
+  "G4 previews a review of the checked commit and creates exactly that report only on approval",
+  { skip: NodeProcess.platform === "win32" && "Uses a POSIX fixture for the Strivion CLI." },
+  async (t) => {
+    const req = await fixture(t);
+    const { cwd } = req;
+    const git = (...args) =>
+      NodeChildProcess.execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Demo Reviewer");
+    git("config", "user.email", "demo@example.invalid");
+    git("commit", "-qm", "base", "--allow-empty");
+    git("switch", "-qc", req.branch);
+    await NodeFSP.writeFile(NodePath.join(cwd, "cart.js"), "export const total = 42;\n");
+    git("add", "cart.js");
+    git("commit", "-qm", "remember cart total");
+    req.commit = git("rev-parse", "HEAD");
+    await NodeFSP.writeFile(NodePath.join(cwd, "cart.js"), "uncommitted change\n");
+    const evidence = ".dev-governance/reviews/DEMO-1.md";
+    const path = NodePath.join(cwd, evidence);
+    const plan = ".dev-project-ops/plans/DEMO-1.md";
+    const planPath = NodePath.join(cwd, plan);
+    await NodeFSP.mkdir(NodePath.dirname(planPath), { recursive: true });
+    await NodeFSP.writeFile(planPath, "Keep the cart total.");
+    await NodeFSP.appendFile(
+      NodePath.join(cwd, ".dev-governance/gates/DEMO-1.yaml"),
+      `    G2:
+        passed_at: 2026-03-01T11:30:00Z
+        evidence: ${plan}
+    G3:
+        passed_at: 2026-03-01T11:40:00Z
+        commit: ${req.commit.slice(0, 7)}
+        checks:
+            lint: ok
+            test: ok
+`,
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(cwd, "strivion"),
+      `#!/bin/sh
+test -z "$T3_MODEL_TOKEN" && test -s "${evidence}" || exit 1
+echo "$*" >> calls
+echo '{"ok":true}'
+`,
+      { mode: 0o755 },
+    );
+    NodeProcess.env.T3_MODEL_URL = "http://127.0.0.1/internal/model/complete";
+    NodeProcess.env.T3_MODEL_TOKEN = "test-only";
+    const review = {
+      summary: "The cart total is now constant.",
+      risk: "Standard fits this change.",
+      tests: "G3 recorded passing checks.",
+      majors: ["The total never changes."],
+      notes: [],
+    };
+    const model = t.mock.method(globalThis, "fetch", async (url, init) => {
+      NodeAssert.equal(url, NodeProcess.env.T3_MODEL_URL);
+      const { projectId, prompt } = JSON.parse(init.body);
+      NodeAssert.equal(projectId, req.projectId);
+      NodeAssert.match(prompt, /export const total = 42/);
+      NodeAssert.match(prompt, /Keep the cart total/);
+      NodeAssert.match(prompt, /lint: ok/);
+      NodeAssert.doesNotMatch(prompt, /uncommitted change/);
+      return Response.json({ text: JSON.stringify(review), model: "fixture" });
+    });
+    const preview = async () =>
+      (await handle({ ...req, event: "action", action: "g4-review" })).result;
+    const input = (draft) => ({
+      ...req,
+      event: "prepare",
+      action: "gate-approve",
+      args: { gate: "G4", by: "Demo Reviewer", evidence, reviewId: draft.reviewId },
+    });
+    const stale = await handle({
+      ...req,
+      commit: "a".repeat(40),
+      event: "action",
+      action: "g4-review",
+    });
+    NodeAssert.ok(stale.result.error);
+    const blocked = await preview();
+    NodeAssert.equal(blocked.blocked, true, blocked.error);
+    NodeAssert.match(blocked.report, /The total never changes/);
+    NodeAssert.ok((await handle(input(blocked))).result.error);
+    review.majors = [];
+    const draft = await preview();
+    NodeAssert.equal(draft.blocked, false, draft.error);
+    NodeAssert.match(draft.report, /The cart total is now constant/);
+    NodeAssert.match(draft.report, new RegExp(req.commit));
+    const prepared = await handle(input(draft));
+    NodeAssert.match(prepared.confirmation, /gate pass G4 DEMO-1/);
+    NodeAssert.deepEqual(await handle(input(draft)), prepared);
+    NodeAssert.ok((await handle({ ...input(draft), event: "action" })).result.error);
+    const confirm = () =>
+      handle({ ...input(draft), event: "action", fingerprint: prepared.fingerprint });
+    await NodeAssert.rejects(NodeFSP.stat(path), { code: "ENOENT" });
+    await NodeFSP.appendFile(planPath, "Changed");
+    NodeAssert.ok((await confirm()).result.error);
+    await NodeFSP.writeFile(planPath, "Keep the cart total.");
+    const dir = NodePath.dirname(path);
+    await NodeFSP.symlink(NodePath.join(cwd, "home"), dir);
+    NodeAssert.ok((await confirm()).result.error);
+    await NodeAssert.rejects(NodeFSP.stat(NodePath.join(cwd, "home/DEMO-1.md")), {
+      code: "ENOENT",
+    });
+    await NodeFSP.unlink(dir);
+    await NodeFSP.mkdir(dir);
+    await NodeFSP.writeFile(path, "Other review");
+    NodeAssert.ok((await confirm()).result.error);
+    NodeAssert.equal(await NodeFSP.readFile(path, "utf8"), "Other review");
+    await NodeFSP.rm(dir, { recursive: true });
+    const result = await confirm();
+    NodeAssert.equal(result.result.ok, true, result.result.error);
+    NodeAssert.equal(await NodeFSP.readFile(path, "utf8"), draft.report);
+    const existing = await preview();
+    NodeAssert.equal(existing.report, draft.report);
+    NodeAssert.equal(existing.existing, true);
+    NodeAssert.match((await handle(input(existing))).confirmation, /gate pass G4/);
+    NodeAssert.equal(model.mock.callCount(), 2);
+    await NodeFSP.writeFile(path, draft.report.replace(req.commit, "b".repeat(40)));
+    NodeAssert.ok((await handle(input(existing))).result.error);
+    const revised = await preview();
+    NodeAssert.equal(
+      revised.evidence,
+      ".dev-governance/reviews/DEMO-1-" + req.commit.slice(0, 12) + ".md",
+    );
+    NodeAssert.equal(revised.existing, false);
+    NodeAssert.equal(
+      await NodeFSP.readFile(NodePath.join(cwd, "calls"), "utf8"),
+      "--json gate pass G4 DEMO-1 --by Demo Reviewer --evidence " + evidence + "\n",
+    );
+  },
+);
+
+NodeTest.test(
   "installed CLI returns real gate, check and Jira JSON with only a local fake Jira endpoint",
   async (t) => {
     try {
@@ -286,6 +509,30 @@ NodeTest.test(
     });
     NodeAssert.match(human.result.agentPrompt, /G2 · Architect/);
     NodeAssert.match(human.result.agentPrompt, /Plan/);
+    const evidence = ".dev-project-ops/plans/DEMO-1.md";
+    const path = NodePath.join(req.cwd, evidence);
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, "# Plan\n\nExample change.\n");
+    const confirm = async (action, args) => {
+      const input = { ...req, action, args };
+      const prepared = await handle({ ...input, event: "prepare" });
+      return handle({ ...input, event: "action", fingerprint: prepared.fingerprint });
+    };
+    const approval = { gate: "G2", by: "Demo", evidence };
+    const passed = await confirm("gate-approve", approval);
+    NodeAssert.equal(passed.steps?.[1].state, "done", passed.result.error);
+    const corrected = await confirm("gate-edit", {
+      ...approval,
+      by: "Ada Demo",
+      reason: "Correct name",
+    });
+    NodeAssert.equal(corrected.steps?.[2].state, "active", corrected.result.error);
+    NodeAssert.equal((await run("details")).result.gates[1].by, "Ada Demo");
+    const updated = await NodeFSP.readFile(
+      NodePath.join(req.cwd, ".dev-governance/gates/DEMO-1.yaml"),
+      "utf8",
+    );
+    NodeAssert.match(updated, /history:[\s\S]*reason: Correct name[\s\S]*by: Demo/);
     await NodeFSP.writeFile(
       NodePath.join(req.cwd, ".dev-governance/binding.md"),
       binding.replace("echo lint", "echo cart.ts:38 validation-error >&2; exit 1"),
@@ -368,3 +615,47 @@ exit 1
     NodeAssert.match((await ask()).result.error, /result changed/);
   },
 );
+
+NodeTest.test("reports a gate run only for the strivion process of the linked story", async (t) => {
+  const ps = (...lines) => lines.join("\n");
+  for (const line of [
+    "strivion gate pass G3 LDS-44",
+    "/Users/alex/.local/bin/strivion --json gate pass G3 LDS-44",
+    'strivion gate pass G2 LDS-44 --by "Alex" --evidence plan.md',
+  ])
+    NodeAssert.equal(gateRunning(ps("/sbin/launchd", line), "LDS-44"), true, line);
+  for (const line of [
+    "/bin/zsh -c strivion gate pass G3 LDS-44",
+    "zsh -c strivion gate pass G3 LDS-44",
+    "ps -A -ww -o args=",
+    "strivion gate pass G3 LDS-4",
+    "strivion gate status LDS-44",
+    "strivion gate pass G5 LDS-44",
+    "/opt/strivion-tools/bin/check gate pass G3 LDS-44",
+  ])
+    NodeAssert.equal(gateRunning(ps(line), "LDS-44"), false, line);
+  NodeAssert.equal(gateRunning("strivion gate pass G3 LDS-44", "LDS-4"), false);
+
+  if (NodeProcess.platform === "win32") return;
+  const req = await fixture(t);
+  NodeProcess.env.PATH = req.cwd + NodePath.delimiter + "/bin:/usr/bin";
+  const gate = NodeChildProcess.spawn(
+    NodeProcess.execPath,
+    ["--eval=setTimeout(()=>{},60e3)", "gate", "pass", "G3", "DEMO-1"],
+    { argv0: "strivion", stdio: "ignore" },
+  );
+  t.after(() => gate.kill("SIGKILL"));
+  await new Promise((resolve) => gate.once("spawn", resolve));
+  NodeAssert.equal((await handle({ ...req, event: "refresh", capabilities: ["busy"] })).busy, true);
+  NodeAssert.equal("busy" in (await handle({ ...req, event: "refresh" })), false);
+  NodeAssert.equal(
+    "busy" in
+      (await handle({
+        ...req,
+        event: "refresh",
+        capabilities: ["busy"],
+        branch: "feature/DEMO-2",
+      })),
+    false,
+  );
+});

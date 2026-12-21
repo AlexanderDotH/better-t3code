@@ -2,7 +2,7 @@
 // Only the bytes pass through, never T3's schemas, so foreign payloads and SSE reach the agent
 // as the upstream sent them. The session's T3 bearer stops here; the upstream's own token is
 // added here and goes nowhere else.
-import { mcpServerVariableRecord, type ThreadId } from "@t3tools/contracts";
+import { mcpServerVariableRecord } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -23,6 +23,7 @@ import { requestUrl } from "../requestUrl.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpClientOAuth from "./McpClientOAuth.ts";
 import * as McpGateway from "./McpGateway.ts";
+import type { McpThreadCaller } from "./McpInvocationContext.ts";
 import * as McpInvocationPolicy from "./McpInvocationPolicy.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
 import { gatewayStillAllows } from "./mcpGatewayPolicy.ts";
@@ -101,11 +102,12 @@ const makeHandler = Effect.gen(function* () {
    * recorded when a session is prepared; settings or the thread's switches may have changed since.
    */
   const stillAllowed = Effect.fn("McpGatewayHttp.stillAllowed")(
-    function* (threadId: ThreadId, upstream: McpGateway.McpGatewayUpstream) {
+    function* (thread: McpThreadCaller, upstream: McpGateway.McpGatewayUpstream) {
       return gatewayStillAllows(
         yield* settings.getSettings,
-        yield* projections.getThreadShell(threadId),
+        yield* projections.getThreadShell(thread.threadId),
         upstream,
+        thread.providerInstanceId,
       );
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
@@ -150,8 +152,7 @@ const makeHandler = Effect.gen(function* () {
       return HttpServerResponse.empty({ status: 403 });
     }
     const route = yield* gateway.upstream(scope, name);
-    const allowed =
-      route !== undefined && (yield* stillAllowed(scope.thread.threadId, route.upstream));
+    const allowed = route !== undefined && (yield* stillAllowed(scope.thread, route.upstream));
     if (route === undefined || !allowed) {
       yield* Effect.logWarning("mcp-gateway.refused", {
         threadId: scope.thread.threadId,
@@ -235,7 +236,7 @@ const makeHandler = Effect.gen(function* () {
         current.thread.threadId === scope.thread.threadId &&
         !McpInvocationPolicy.blocksExternalMcp(current) &&
         (yield* route.active) &&
-        (yield* stillAllowed(scope.thread.threadId, upstream))
+        (yield* stillAllowed(scope.thread, upstream))
       );
     });
     const revokedResponse = HttpServerResponse.empty({ status: 404 });

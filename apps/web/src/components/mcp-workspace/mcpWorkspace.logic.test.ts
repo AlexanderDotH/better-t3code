@@ -5,6 +5,7 @@ import type {
   McpServerDefinition,
   ServerProvider,
 } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { deriveMcpWorkspaceProviderOptions, deriveMcpWorkspaceSummary } from "./mcpWorkspace.logic";
@@ -153,6 +154,28 @@ describe("deriveMcpWorkspaceSummary", () => {
     expect(summary.statusLabel).toBe("1 connected · 1 connecting · 1 not started");
   });
 
+  it("merges environment servers with runtime reports only for the routed provider", () => {
+    const server = {
+      enabled: true,
+      transport: { type: "stdio" as const, command: "test", args: [], env: [] },
+    };
+    const summary = deriveMcpWorkspaceSummary({
+      ...codexInput,
+      configuredServers: [],
+      settings: {
+        mcpServers: { shared: server, personal: server, work: server },
+        mcpServerProviders: {
+          work: [ProviderInstanceId.make("codex_work")],
+          personal: [ProviderInstanceId.make("codex_personal")],
+        },
+      },
+      runtimeSnapshot: runtimeSnapshot([runtimeServer("work", "connected")]),
+    });
+    expect(summary.rows.map((row) => [row.name, row.state])).toEqual([
+      ["work", "connected"],
+      ["shared", "not-started"],
+    ]);
+  });
   it("counts T3 and provider configuration before the first turn", () => {
     const summary = deriveMcpWorkspaceSummary({
       ...codexInput,

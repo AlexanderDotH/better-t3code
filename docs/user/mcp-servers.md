@@ -1,23 +1,22 @@
 # MCP servers
 
-Open **Settings > MCP Servers** or expand the **Tools & skills** workspace card in a web or desktop chat to
-manage tool servers under **Installed > MCP servers**. Definitions belong to the environment that runs them. Select a provider account
-and choose whether a server applies globally or only to a project.
+Open **Settings** and choose **Integrations** under **Better T3**. Select the environment you want
+to change. Under **MCP and skills**, choose **MCP servers** or **Skills**.
 
-A definition can be assigned to every provider account or only selected accounts. **All** also
-includes accounts created later. The master switch disables a server for every account without
-removing its configuration. Create separate definitions when accounts need different credentials.
+The board lists the enabled provider accounts on that environment. Drag a card by its handle or
+choose a destination in its menu. On mobile, tap the card and choose a destination.
 
-Only provider accounts enabled in Settings appear in the MCP provider picker. Existing MCP servers
-in Codex, Claude, Cursor, Grok, and local OpenCode configuration files are discovered automatically
-on the selected environment. Choose **Global** or **Project** to inspect the corresponding files.
-They appear under **Provider-managed servers**, with their source file, even before a session starts.
-Edit them through their provider, or use **Import** to copy a configuration into T3-managed definitions.
-Plugins, provider compatibility layers, and remote OpenCode servers appear when a live session reports them.
+- Move a server to **All providers** to include it in new sessions, including sessions for accounts you add later.
+- Move it to one account to replace the assignment you dragged it from. Open the card to select several accounts.
+- Turn a server off to keep its settings. Removing the last account asks you to confirm deletion from T3.
 
-Export produces Cursor-compatible
-JSON. Shared definition edits affect every assigned account; account assignment changes affect only
-that account.
+A card with a file path comes from the provider. Moving it imports the server into T3, including
+environment variables and headers. T3 stores literal credentials in the environment’s secret store.
+The original file stays in place. Its card now says **Covered by T3**. The provider can still load
+that file independently, even if you later remove the server from T3. Sign in again if the server uses OAuth.
+
+Moving a legacy card replaces the old entry after T3 saves the new one. Servers that use Server-Sent Events (SSE) or
+require a working directory stay in the old format.
 
 Configured MCP servers are supported by Codex, Claude, Cursor, OpenCode, ChatGPT, OpenAI,
 OpenRouter, OpenAI Compatible, LM Studio, and Fireworks. Gemini, Grok, and Antigravity currently do
@@ -30,18 +29,16 @@ Open **Browse** in the chat card or MCP settings to search the
 [GitHub MCP Registry](https://github.com/mcp). Discovery requires no registry account or API key.
 Choose **Set up**, review the
 source, select a connection and provider, and fill in the requested configuration. Catalog setup
-offers active providers only; **All active providers** selects the accounts available at install time.
-Remote servers
-may need an account; local packages require Node.js or uv on the environment host. The installation
-result tells you whether a live session was updated or a new session is needed.
+lists active providers. Choosing all providers also covers future accounts.
+Remote servers may need an account. Local packages require Node.js or uv on the environment host.
 
 Servers with other installation methods link to their source instructions for manual setup through
-**New**. The store runs against the selected environment, including remote environments. Update an
+**Add server**. The store runs against the selected environment, including remote environments. Update an
 older environment's server if its store is unavailable.
 
 ## Inspect a running session
 
-Open the card's **Diagnostics** tab to inspect a
+Open a server card to inspect a
 specific provider session, view tools and connection issues, or use the provider's supported refresh,
 reconnect, and authorization actions. Selecting another provider here does not change Chat's
 provider. An ended session is not silently replaced with another session.
@@ -52,10 +49,9 @@ provider does not expose server health. Unknown tool inventory is not treated as
 Configuration changes are applied live when supported; T3 Code does not restart a session to apply
 them. The internal T3 server is locked and excluded from user-server totals.
 
-Read access permits inspection; configuration and runtime actions require operate access. Remote
+Managing servers requires provider management access. Runtime actions require operate access. Remote
 clients must complete host-only authorization on the environment's host. Credentials remain there.
-Older servers retain configuration management and show when an upgrade is needed for live status.
+Update older environments before using the board.
 
 To inspect Model Context Protocol (MCP) connections on mobile, open **MCP servers** in the chat menu.
 The tool total includes tools reported by connected user servers. After the session ends, you can still see the last reported inventory.
-In mobile settings, open **Agents & Servers** to manage configured servers and find global provider servers.

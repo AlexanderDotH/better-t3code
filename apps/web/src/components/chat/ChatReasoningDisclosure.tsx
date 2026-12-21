@@ -74,7 +74,9 @@ export function ChatReasoningDisclosure({
           </span>
           <span className="min-w-0 truncate">{label}</span>
           {traces.length > 1 ? (
-            <span className="text-muted-foreground tabular-nums">{traces.length}</span>
+            <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
+              {traces.length}
+            </span>
           ) : null}
           <ChevronRightIcon
             aria-hidden

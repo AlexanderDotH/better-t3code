@@ -95,6 +95,31 @@ describe("listAgentTools", () => {
   });
 });
 
+it("keeps the session and thread list scoped to an instance even when the thread enables a restricted server", () => {
+  const personal = ProviderInstanceId.make("codex-personal");
+  const routed = { ...settings, mcpServerProviders: { github: [codex] } };
+  const overrides = { mcpServers: { github: true } };
+  for (const providerInstanceId of [codex, personal]) {
+    const tools = resolveAgentTools(routed, projectId, overrides, { providerInstanceId });
+    const listed = listAgentTools({
+      settings: routed,
+      projectId,
+      overrides,
+      providerInstanceId,
+      providers: [],
+    });
+    const names =
+      providerInstanceId === codex ? ["docs", "github", "tracker"] : ["docs", "tracker"];
+    expect(tools.servers.map(({ name }) => name)).toEqual(names);
+    expect(listed.mcpServers.map(({ name }) => name)).toEqual(names);
+  }
+  expect(
+    resolveAgentTools(routed, projectId, overrides, { providerInstanceId: personal }).fingerprint,
+  ).toBe(
+    resolveAgentTools(settings, projectId, undefined, { providerInstanceId: personal }).fingerprint,
+  );
+});
+
 it("exposes legacy servers only to their configured project and provider without overriding an upstream setting", () => {
   const legacy = (name: string) =>
     McpStdioServerDefinition.make({
