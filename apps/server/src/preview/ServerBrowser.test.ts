@@ -387,7 +387,11 @@ function makeEncoderPage() {
     },
     atob,
     btoa,
-    Uint8Array: { fromBase64: (data: string) => Buffer.from(data, "base64") },
+    Uint8Array: class extends Uint8Array {
+      static override fromBase64(data: string) {
+        return new Uint8Array(Buffer.from(data, "base64"));
+      }
+    },
     Blob,
     performance,
     setInterval,
