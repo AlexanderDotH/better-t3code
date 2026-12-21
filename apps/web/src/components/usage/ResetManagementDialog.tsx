@@ -141,7 +141,6 @@ function AccountDetails({
           <p className="text-sm text-muted-foreground">{notice}</p>
         ) : (
           <LimitWindows
-            compact
             driver={account.driver}
             accentColor={account.accentColor}
             windows={limits.windows}

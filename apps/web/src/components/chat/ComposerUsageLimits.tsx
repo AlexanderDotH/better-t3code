@@ -100,7 +100,7 @@ export function modelFallbackBannerItem(
 function UsageLimitsBannerBody({ report }: { readonly report: UsageLimitsReport }) {
   return (
     <ComposerBanner.Scroll>
-      <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pb-1.5 pe-2">
+      <ComposerBanner.Body className="flex flex-col gap-2 pt-1 pe-2 pb-1.5 ps-2 sm:ps-2">
         <UsageLimitsAccounts report={report} />
       </ComposerBanner.Body>
     </ComposerBanner.Scroll>

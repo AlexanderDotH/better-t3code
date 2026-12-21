@@ -41,7 +41,6 @@ export function UsageLimitsAccounts({
               <span className="text-xs text-muted-foreground">{notice}</span>
             ) : (
               <LimitWindows
-                compact
                 stacked={stacked}
                 driver={account.driver}
                 accentColor={account.accentColor}
