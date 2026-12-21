@@ -30,7 +30,7 @@ Under an app in the reply, T3 Code asks **Save as app?** and lists the websites 
 
 On web and desktop, select the puzzle icon next to **Usage** at the bottom of the sidebar to browse saved apps. Search by name, description or environment. Previews show the saved layout with default values. Open an app to load live data.
 
-Apps start unpinned. Right-click a card or open its three-dot menu and choose **Pin to sidebar**. Choose **Unpin from sidebar** to remove the shortcut. The star adds an app to **Favorites** independently of its sidebar shortcut. Both choices are saved on the environment.
+Apps appear alphabetically within each environment. Right-click a card or open its three-dot menu and choose **Pin to sidebar**. Choose **Unpin from sidebar** to remove the shortcut. The environment saves this choice.
 
 Choose **Source chat** to return to the conversation where you saved the app. The three-dot menu on each card lets you manage, edit or delete the app. To switch apps, select **Apps** in the page header or choose another app in the sidebar.
 
@@ -138,4 +138,4 @@ Some things stay on web and desktop:
 
 - Charts show as a placeholder; **Show source** shows their data.
 - You cannot drop a file on an app. Tap the upload button to choose one.
-- **Edit in chat** is not on the phone, and buttons inside a saved app that talk to the agent are turned off there. **Agents** shows jobs and their results there too. **Manage** also lets you mark the app as a favorite and pin it to the web and desktop sidebar.
+- **Edit in chat** is not on the phone, and buttons inside a saved app that talk to the agent are turned off there. **Agents** shows jobs and their results there too. In **Manage**, you can pin the app to the web and desktop sidebar.

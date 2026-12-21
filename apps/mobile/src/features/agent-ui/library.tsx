@@ -14,6 +14,8 @@ import {
   AGENT_UI_COMPONENTS,
   AGENT_UI_FUNCTIONS,
 } from "@t3tools/shared/agentUiLibrary";
+import { agentMapPoints, mapPositions } from "@t3tools/shared/agentUiMap";
+import Svg, { Circle, Polyline } from "react-native-svg";
 import { agentUiSelectOptions, isAgentThreadButton } from "@t3tools/shared/agentUiTools";
 import { useGT } from "gt-react-native";
 import { lazy, Suspense, use, useState, type ReactNode } from "react";
@@ -621,6 +623,85 @@ const AgentUiChart: Renderers["Chart"] = ({ props }) => {
   );
 };
 
+const AgentUiMap: Renderers["Map"] = ({ props }) => {
+  const gt = useGT();
+  const { openUrl } = use(AgentUiActionHostContext);
+  const field = useStateField("", props.selected);
+  const [id, setId] = useState("");
+  const points = agentMapPoints(props.points);
+  const positions = mapPositions(points).map(([lat, lon]) => ({
+    x: (lon * Math.PI) / 180,
+    y: -Math.asinh(Math.tan((lat * Math.PI) / 180)),
+  }));
+  const active = points.find((p) => p.id === (field.isReactive ? field.value : id)) ?? points[0];
+  if (!active)
+    return <Text className="text-sm text-foreground-muted">{gt`No valid coordinates.`}</Text>;
+  const xs = positions.map((p) => p.x),
+    ys = positions.map((p) => p.y);
+  const left = Math.min(...xs),
+    right = Math.max(...xs),
+    top = Math.min(...ys),
+    bottom = Math.max(...ys);
+  const scale = Math.min(288 / (right - left || 1e-10), 168 / (bottom - top || 1e-10));
+  const coords = positions.map((p) => ({
+    x: 160 + (p.x - (right + left) / 2) * scale,
+    y: 100 + (p.y - (top + bottom) / 2) * scale,
+  }));
+  function select(key: string) {
+    if (field.isReactive) field.setValue(key);
+    else setId(key);
+  }
+  return (
+    <View className="gap-2">
+      <Text className="text-sm font-t3-medium text-foreground">{props.title || gt`Map`}</Text>
+      <View className="overflow-hidden rounded-lg bg-input">
+        <Svg width="100%" height={200} viewBox="0 0 320 200">
+          {props.connect && coords.length > 1 ? (
+            <Polyline
+              points={coords.map((p) => p.x + "," + p.y).join(" ")}
+              stroke="#0d9488"
+              strokeWidth={2}
+              fill="none"
+            />
+          ) : null}
+          {coords.map((p, i) => (
+            <Circle
+              key={points[i]!.id}
+              cx={p.x}
+              cy={p.y}
+              r={points[i] === active ? 7 : 4}
+              fill={points[i] === active ? "#ea580c" : "#0f766e"}
+              stroke="white"
+              onPress={() => select(points[i]!.id)}
+            />
+          ))}
+        </Svg>
+      </View>
+      <Menu
+        accessibilityRole="button"
+        accessibilityLabel={gt`Map point`}
+        actions={points.map((p, i) => ({
+          id: p.id,
+          title: [i + 1, p.time, p.label].filter(Boolean).join(" · "),
+        }))}
+        onPressAction={({ nativeEvent }) => select(nativeEvent.event)}
+      >
+        <Text className="text-sm text-foreground">
+          {[active.time, active.label, active.lat + ", " + active.lon].filter(Boolean).join(" · ")}
+        </Text>
+      </Menu>
+      <Pressable
+        accessibilityRole="link"
+        onPress={() =>
+          openUrl("https://www.openstreetmap.org/?mlat=" + active.lat + "&mlon=" + active.lon)
+        }
+      >
+        <Text className="text-sm text-primary-text">{gt`Open in OpenStreetMap`}</Text>
+      </Pressable>
+    </View>
+  );
+};
+
 const TONE_TEXT = {
   default: "text-foreground-secondary",
   info: "text-primary-text",
@@ -842,6 +923,7 @@ const renderers: Renderers = {
       </View>
     );
   },
+  Map: AgentUiMap,
   Chart: AgentUiChart,
   FileUpload: AgentUiFileUpload,
   FileDownload: AgentUiFileDownload,

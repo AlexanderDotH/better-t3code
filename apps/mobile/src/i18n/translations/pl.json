@@ -12571,7 +12571,6 @@
   "aadbf80d886c6d1b": "Zaktualizuj T3 Code w tym środowisku, aby otwierać zapisane aplikacje.",
   "7adad869728feac4": "Ta aplikacja została usunięta.",
   "62d108a1c0910cf0": "Aplikacje",
-  "a67c5bc7c93f6537": "Ulubiona",
   "53edc01845a57a8b": "Przypnij do paska bocznego",
   "1e7dc82e32b3f98f": "Zapisz",
   "da3913c91333793c": "Dozwolone hosty",
@@ -15719,5 +15718,9 @@
   "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
   "3f642bde78cedc8c": "Nie można tu przenieść tej karty.",
   "59ae8adc37d6edc8": "Duplikuj",
-  "b92c80d3f7cf830c": "Kopiuj do dostawcy"
+  "b92c80d3f7cf830c": "Kopiuj do dostawcy",
+  "8b9a39a233072202": "Mapa",
+  "a48da30b5b84aa1e": "Punkt na mapie",
+  "34596f220457fae2": "Brak prawidłowych współrzędnych.",
+  "fad65e491ef75157": "Otwórz w OpenStreetMap"
 }

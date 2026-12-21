@@ -180,6 +180,16 @@ export const AGENT_UI_COMPONENTS = {
       variant: z.enum(["info", "success", "warning", "error"]).optional(),
     }),
   ),
+  Map: define(
+    "Map",
+    "Interactive locations. Each point has numeric lat and lon, optional label, time and string id. Connect only ordered tracks. Selecting a point sets the bound id. Street tiles require a click on web and desktop.",
+    z.object({
+      points: z.array(z.any()),
+      title: z.string().optional(),
+      connect: z.boolean().optional(),
+      selected: field(z.string().optional()),
+    }),
+  ),
   Chart: define("Chart", "Vega-Lite chart; spec is the JSON spec", z.object({ spec: z.any() })),
   FileUpload: define(
     "FileUpload",

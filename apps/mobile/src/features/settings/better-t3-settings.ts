@@ -30,7 +30,10 @@ import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connect
 import type { InterfaceMessageKey } from "@t3tools/shared/interfaceLanguage";
 import { stripAutoReasoning } from "@t3tools/shared/model";
 
-type MobileVisiblePreparedStatusFeatureId = keyof BetterT3PreparedStatusModel;
+type MobileVisiblePreparedStatusFeatureId = Exclude<
+  keyof BetterT3PreparedStatusModel,
+  "integration.analyticsRemoval"
+>;
 export type MobilePreparedStatusInput = {
   [FeatureId in MobileVisiblePreparedStatusFeatureId]: {
     readonly featureId: FeatureId;
@@ -46,8 +49,6 @@ export function mobileBetterT3PreparedStatusInput(
     case "workspace.checkpoints":
       return { featureId, status: model[featureId] };
     case "integration.remoteReadiness":
-      return { featureId, status: model[featureId] };
-    case "integration.analyticsRemoval":
       return { featureId, status: model[featureId] };
     case "integration.lifecycleHealth":
       return { featureId, status: model[featureId] };
@@ -81,8 +82,6 @@ export function mobileBetterT3PreparedStatusMessageKey(
       return input.status.state === "ready"
         ? "settings.betterT3.status.remoteReady"
         : unavailableStatusMessageKey(input.status.state);
-    case "integration.analyticsRemoval":
-      return "settings.betterT3.status.analyticsRemoved";
     case "integration.lifecycleHealth":
       if (input.status.state === "ready") return "settings.betterT3.status.lifecycleHealthy";
       if (
@@ -232,7 +231,6 @@ export function resolveMobileBetterT3Destination(
     featureId === "integration.mcp" ||
     featureId === "integration.skills" ||
     featureId === "integration.remoteReadiness" ||
-    featureId === "integration.analyticsRemoval" ||
     featureId === "integration.lifecycleHealth" ||
     featureId === "integration.compatibility"
   ) {

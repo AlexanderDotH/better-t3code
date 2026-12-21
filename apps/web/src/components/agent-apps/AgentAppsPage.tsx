@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT } from "gt-react";
-import { PuzzleIcon, SearchIcon, StarIcon, XIcon } from "lucide-react";
+import { PuzzleIcon, SearchIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -51,7 +51,6 @@ export function AgentAppsPage() {
   const { apps, pending, failed } = useAtomValue(agentAppCatalogAtom);
   const { environments, isReady } = useEnvironments();
   const [query, setQuery] = useState("");
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const search = query.trim().toLocaleLowerCase();
   const labelOf = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ||
@@ -60,15 +59,13 @@ export function AgentAppsPage() {
   const filtered = groups
     .map((group) => ({
       ...group,
-      apps: group.apps
-        .filter((app) => !favoritesOnly || app.favorite)
-        .filter(
-          (app) =>
-            !search ||
-            [app.name, app.description, group.label].some((value) =>
-              value.toLocaleLowerCase().includes(search),
-            ),
-        ),
+      apps: group.apps.filter(
+        (app) =>
+          !search ||
+          [app.name, app.description, group.label].some((value) =>
+            value.toLocaleLowerCase().includes(search),
+          ),
+      ),
     }))
     .filter((group) => group.apps.length > 0);
 
@@ -132,17 +129,6 @@ export function AgentAppsPage() {
                     <Badge variant="secondary">{apps.length}</Badge>
                   </h2>
                   <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
-                    <Button
-                      size="sm"
-                      variant={favoritesOnly ? "secondary" : "outline"}
-                      aria-pressed={favoritesOnly}
-                      onClick={() => setFavoritesOnly(!favoritesOnly)}
-                    >
-                      <StarIcon
-                        className={favoritesOnly ? "fill-current text-warning" : undefined}
-                      />
-                      {gt`Favorites`}
-                    </Button>
                     <AgentAppImport />
                     <div className="min-w-0 flex-1 sm:w-64">
                       <InputGroup>

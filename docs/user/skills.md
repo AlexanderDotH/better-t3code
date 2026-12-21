@@ -14,6 +14,7 @@ lists an old-to-new skill name in its GitHub release notes, the preview resolves
 shows the current version before installation. If no confirmed replacement exists, browse the
 repository's current skills from the preview.
 
+Search by skill or account name. Click a skill's icon to choose a destination.
 Drag a skill from **All providers** to an account to create an independent copy with its supporting files.
 Drag the copy between accounts to move it. Right-click a card and choose **Duplicate** to create a separate skill with a new name.
 T3 stops the copy if a supporting file is a symbolic link.

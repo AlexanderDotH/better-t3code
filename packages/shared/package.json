@@ -33,6 +33,10 @@
       "types": "./src/agentUiLibrary.ts",
       "import": "./src/agentUiLibrary.ts"
     },
+    "./agentUiMap": {
+      "types": "./src/agentUiMap.ts",
+      "import": "./src/agentUiMap.ts"
+    },
     "./agentUiTools": {
       "types": "./src/agentUiTools.ts",
       "import": "./src/agentUiTools.ts"

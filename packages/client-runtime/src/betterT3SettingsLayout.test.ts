@@ -26,10 +26,12 @@ describe("Better T3 settings layout", () => {
     expect(resolveBetterT3SettingsCategoryForTarget("")).toBeNull();
   });
 
-  it("assigns every registry feature to exactly one subgroup", () => {
+  it("assigns every settings feature to exactly one subgroup and omits the analytics build status", () => {
     const featureIds = BETTER_T3_SETTINGS_SUBGROUPS.flatMap((group) => group.featureIds);
     expect(featureIds.toSorted()).toEqual(
-      BETTER_T3_FEATURE_REGISTRY.map((feature) => feature.id).toSorted(),
+      BETTER_T3_FEATURE_REGISTRY.map((feature) => feature.id)
+        .filter((id) => id !== "integration.analyticsRemoval")
+        .toSorted(),
     );
     expect(new Set(featureIds).size).toBe(featureIds.length);
   });

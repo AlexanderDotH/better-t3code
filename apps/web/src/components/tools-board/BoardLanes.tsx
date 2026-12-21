@@ -4,7 +4,7 @@ import {
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  closestCenter,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
@@ -24,7 +24,6 @@ import { T, useGT, useMessages } from "gt-react";
 import {
   BanIcon,
   BookOpenIcon,
-  ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   EllipsisIcon,
@@ -32,12 +31,12 @@ import {
   LayersIcon,
   BoxIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { observeResize } from "~/lib/observeResize";
+import { useState, type ReactNode } from "react";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import { McpServerIcon } from "../McpServerIcon";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import {
   Menu,
   MenuTrigger,
@@ -47,9 +46,7 @@ import {
   MenuGroup,
   MenuSeparator,
 } from "../ui/menu";
-import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { ProviderInstanceIcon, providerLogoColor } from "../chat/ProviderInstanceIcon";
-import { PROVIDER_PRESENTATION } from "../usage/usageProviders";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { aggregateMcpRuntimeStatus } from "../mcp-management/mcpRuntimePresentation";
 import { useRuntimeServers } from "./BoardRuntime";
 
@@ -58,112 +55,111 @@ type BoardProps = {
   environmentId: EnvironmentId;
   lanes: readonly Lane[];
   runtime: boolean;
+  search: string;
   icons: Readonly<Record<string, string>>;
   canChange: (card: ToolsBoardCard) => boolean;
   onDetails: (card: ToolsBoardCard) => void;
-  onMove: (action: ToolsBoardAction) => void;
+  isMoving: (card: ToolsBoardCard) => boolean;
+  onMove: (action: ToolsBoardAction, card: ToolsBoardCard) => void;
 };
 
 const stepLane: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
-  const direction = event.code === "ArrowRight" ? 1 : event.code === "ArrowLeft" ? -1 : 0;
+  const backwards = event.code === "ArrowUp" || event.code === "ArrowLeft";
+  if (!backwards && event.code !== "ArrowDown" && event.code !== "ArrowRight") return;
   const { droppableRects, collisionRect, over } = context;
-  if (!direction || !collisionRect) return;
+  if (!collisionRect || !over) return;
   event.preventDefault();
-  const rows = [...droppableRects.entries()];
-  const current = rows.findIndex(([id]) => id === over?.id);
-  const next = rows[current + direction]?.[1];
+  const rows = [...droppableRects.entries()].sort((a, b) => a[1].top - b[1].top);
+  const current = rows.findIndex(([id]) => id === over.id);
+  const next = rows[current + (backwards ? -1 : 1)]?.[1];
   if (!next) return;
   return {
-    x:
-      currentCoordinates.x +
-      next.left +
-      next.width / 2 -
-      collisionRect.left -
-      collisionRect.width / 2,
-    y: currentCoordinates.y,
+    x: currentCoordinates.x,
+    y:
+      currentCoordinates.y +
+      next.top +
+      next.height / 2 -
+      collisionRect.top -
+      collisionRect.height / 2,
   };
 };
 
-const providerColors = new Map(
-  Object.values(PROVIDER_PRESENTATION).map(({ driverKind, color }) => [driverKind, color]),
-);
+function LaneIcon({ lane }: { lane: Lane }) {
+  if (lane.provider) {
+    return (
+      <ProviderInstanceIcon
+        driverKind={lane.provider.driver}
+        displayName={lane.label}
+        accentColor={lane.provider.accentColor}
+        size="compact"
+      />
+    );
+  }
+  if (lane.id === "all") return <LayersIcon className="size-4 shrink-0 text-muted-foreground" />;
+  if (lane.id === "disabled") return <BanIcon className="size-4 shrink-0 text-muted-foreground" />;
+  return <BoxIcon className="size-4 shrink-0 text-muted-foreground" />;
+}
 
-function LaneColumn({ lane, render }: { lane: Lane; render: (card: ToolsBoardCard) => ReactNode }) {
+function LaneRow({
+  lane,
+  cards,
+  searching,
+  drop,
+  render,
+}: {
+  lane: Lane;
+  cards: readonly ToolsBoardCard[];
+  searching: boolean;
+  drop: ToolsBoardAction | undefined;
+  render: (card: ToolsBoardCard) => ReactNode;
+}) {
   const gt = useGT();
   const [expanded, setExpanded] = useState(false);
-  const covered = lane.cards.filter((card) => card.kind === "file" && card.covered);
-  const primary = lane.cards.filter((card) => card.kind !== "file" || !card.covered);
   const { setNodeRef, isOver } = useDroppable({ id: lane.id });
-  const color = lane.provider
-    ? (normalizeProviderAccentColor(lane.provider.accentColor) ??
-      providerLogoColor(lane.provider.driver) ??
-      providerColors.get(lane.provider.driver))
-    : undefined;
+  const covered = cards.filter((card) => card.kind === "file" && card.covered);
+  const primary = cards.filter((card) => card.kind !== "file" || !card.covered);
+  const count = searching ? cards.length : primary.length;
+  const target = drop !== undefined && drop.kind !== "blocked";
   return (
     <section
       ref={setNodeRef}
       data-board-lane={lane.id}
-      style={
-        color && !isOver
-          ? { borderColor: `color-mix(in srgb, ${color} 68%, var(--border))` }
-          : undefined
-      }
       aria-label={lane.label}
       className={cn(
-        "relative isolate flex max-h-[min(60dvh,38rem)] min-h-56 w-48 shrink-0 flex-col rounded-xl border bg-background p-2 before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit]",
-        lane.id === "all"
-          ? "border-primary/25 before:bg-primary/[0.04]"
-          : "border-border/65 before:bg-muted/25",
-        lane.id === "disabled" &&
-          "@min-[38rem]/board:sticky @min-[38rem]/board:start-0 @min-[38rem]/board:z-10",
-        lane.id === "all" &&
-          "@min-[38rem]/board:sticky @min-[38rem]/board:start-50 @min-[38rem]/board:z-10 @min-[38rem]/board:after:absolute @min-[38rem]/board:after:-inset-y-px @min-[38rem]/board:after:-start-2.25 @min-[38rem]/board:after:w-2 @min-[38rem]/board:after:bg-background",
-        isOver && "border-ring before:bg-primary/10 ring-1 ring-inset ring-ring",
+        "grid min-w-0 items-start gap-2 p-2.5 @min-[35rem]/board:grid-cols-[9rem_minmax(0,1fr)] @min-[35rem]/board:gap-3",
+        target && "bg-muted/35",
+        isOver && target && "bg-primary/10 ring-2 ring-inset ring-ring",
       )}
     >
-      <h3 className="relative flex items-center gap-1.5 px-1 pt-0.5 pb-2.5 text-sm font-medium">
-        {lane.provider ? (
-          <ProviderInstanceIcon
-            driverKind={lane.provider.driver}
-            displayName={lane.label}
-            accentColor={lane.provider.accentColor}
-            size="compact"
-          />
-        ) : lane.id === "all" ? (
-          <LayersIcon className="size-4 shrink-0 text-primary" />
-        ) : lane.id === "disabled" ? (
-          <BanIcon className="size-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <BoxIcon className="size-4" />
-        )}
-        <SharedTooltipTrigger render={<span className="truncate" />} label={lane.label}>
-          {lane.label}
-        </SharedTooltipTrigger>
-        <span className="ms-auto text-xs tabular-nums text-muted-foreground">{primary.length}</span>
+      <h3 className="flex min-w-0 items-center gap-2 px-1 py-0.5 text-sm font-medium @min-[35rem]/board:py-2.5">
+        <LaneIcon lane={lane} />
+        <span className="min-w-0 wrap-anywhere">{lane.label}</span>
+        <span className="ms-auto text-xs tabular-nums text-muted-foreground">{count}</span>
       </h3>
-      <div className="relative space-y-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-        {primary.length ? (
-          primary.map(render)
-        ) : (
-          <div className="rounded-lg border border-dashed py-3 text-center text-xs text-muted-foreground">
+      <div className="grid max-h-[min(50dvh,22.75rem)] min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,12rem),1fr))] gap-2 overflow-y-auto [scrollbar-width:thin]">
+        {primary.map(render)}
+        {count === 0 ? (
+          <div className="col-span-full flex min-h-10 items-center justify-center rounded-lg border border-dashed text-xs text-muted-foreground">
             <T>Drop here</T>
           </div>
-        )}
-        {covered.length ? (
-          <>
-            <button
-              type="button"
-              className="flex w-full items-center gap-1 rounded-md py-1 text-start text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-              aria-expanded={expanded}
-              onClick={() => setExpanded(!expanded)}
-            >
-              <ChevronRightIcon className={cn("size-3 shrink-0", expanded && "rotate-90")} />
-              <span className="truncate">{gt`Covered by T3`}</span>
-              <span className="ms-auto pe-1 tabular-nums">{covered.length}</span>
-            </button>
-            {expanded ? covered.map(render) : null}
-          </>
         ) : null}
+        {covered.length > 0 && (
+          <>
+            {!searching && (
+              <button
+                type="button"
+                className="col-span-full flex w-full cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-start text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                aria-expanded={expanded}
+                onClick={() => setExpanded(!expanded)}
+              >
+                <ChevronRightIcon className={cn("size-3 shrink-0", expanded && "rotate-90")} />
+                <span className="truncate">{gt`Covered by T3`}</span>
+                <span className="tabular-nums">{covered.length}</span>
+              </button>
+            )}
+            {expanded || searching ? covered.map(render) : null}
+          </>
+        )}
       </div>
     </section>
   );
@@ -196,6 +192,7 @@ function BoardCard({
   const gt = useGT();
   const m = useMessages();
   const [menuOpen, setMenuOpen] = useState(false);
+  const moving = board.isMoving(card);
   const disabled = !!card.blocked || !board.canChange(card);
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, isDragging } = useDraggable({
     id: cardId(lane, card),
@@ -213,11 +210,12 @@ function BoardCard({
           ? card.skill.description
           : serverCaption(card);
   const reason = card.blocked ? toolsBoardBlockMessage(card.blocked, m) : undefined;
-  const off =
-    (card.kind === "server" && !card.config.enabled) ||
-    (card.kind === "skill" && !card.skill.enabled) ||
-    (card.kind === "legacy" && !card.server.enabled) ||
-    (card.kind === "file" && card.source.disabled);
+  const off = moving
+    ? lane.id === "disabled"
+    : (card.kind === "server" && !card.config.enabled) ||
+      (card.kind === "skill" && !card.skill.enabled) ||
+      (card.kind === "legacy" && !card.server.enabled) ||
+      (card.kind === "file" && card.source.disabled);
   const icon = card.kind === "file" ? card.server.icon : board.icons[card.name];
   const command =
     card.kind === "server"
@@ -247,13 +245,13 @@ function BoardCard({
   return (
     <div
       ref={setNodeRef}
+      aria-busy={moving}
       onContextMenu={(event) => {
         event.preventDefault();
-        setMenuOpen(true);
+        if (!moving) setMenuOpen(true);
       }}
       className={cn(
-        "flex items-center gap-0.5 rounded-lg border bg-background px-1 py-1.5 shadow-xs hover:border-foreground/30",
-        override && lane.provider && "border-primary/30",
+        "flex min-w-0 items-center gap-1 rounded-lg border border-border/80 bg-card px-1.5 py-1.5 hover:border-foreground/25",
         off && "text-muted-foreground",
         isDragging && "opacity-30",
         card.kind === "file" && card.covered && "opacity-60",
@@ -266,6 +264,7 @@ function BoardCard({
         {...listeners}
         disabled={disabled}
         aria-label={gt`Move ${{ name: card.name }}`}
+        onClick={() => setMenuOpen(true)}
         className={cn(
           "shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
           !disabled && "group/handle cursor-grab touch-none active:cursor-grabbing",
@@ -304,6 +303,7 @@ function BoardCard({
             onPointerDown={(event) => {
               if (event.pointerType === "mouse") listeners?.onPointerDown?.(event);
             }}
+            disabled={moving}
             onClick={() => board.onDetails(card)}
           />
         }
@@ -322,96 +322,68 @@ function BoardCard({
           {state ? <span className="sr-only">{state}</span> : null}
         </span>
       </SharedTooltipTrigger>
-      <Menu open={menuOpen} onOpenChange={setMenuOpen}>
-        <MenuTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost-muted"
-              aria-label={gt`Actions for ${{ name: card.name }}`}
-            />
-          }
-        >
-          <EllipsisIcon />
-        </MenuTrigger>
-        <MenuPopup align="end">
-          <MenuItem onClick={() => board.onDetails(card)}>
-            <T>Details</T>
-          </MenuItem>
-          {!disabled && card.copyName ? (
-            <MenuItem onClick={() => board.onMove(toolsBoardDuplicate(card))}>
-              <CopyIcon />
-              <T>Duplicate</T>
+      {moving ? (
+        <span className="grid size-6 shrink-0 place-items-center">
+          <Spinner size="sm" tone="muted" />
+        </span>
+      ) : (
+        <Menu open={menuOpen} onOpenChange={setMenuOpen}>
+          <MenuTrigger
+            render={
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Actions for ${{ name: card.name }}`}
+              />
+            }
+          >
+            <EllipsisIcon />
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuItem onClick={() => board.onDetails(card)}>
+              <T>Details</T>
             </MenuItem>
-          ) : null}
-          {disable ? (
-            <MenuItem onClick={() => board.onMove(disable.action)}>
-              <BanIcon />
-              <T>Disable</T>
-            </MenuItem>
-          ) : null}
-          {destinations.length ? (
-            <>
-              <MenuSeparator />
-              <MenuGroup>
-                <MenuGroupLabel>
-                  {card.kind === "file" || (card.kind === "legacy" && lane.id !== "all")
-                    ? gt`Add to T3`
-                    : lane.id === "all"
-                      ? gt`Copy to provider`
-                      : gt`Move to`}
-                </MenuGroupLabel>
-                {destinations.map(({ target, action }) => (
-                  <MenuItem key={target.id} onClick={() => board.onMove(action)}>
-                    {target.label}
-                  </MenuItem>
-                ))}
-              </MenuGroup>
-            </>
-          ) : null}
-        </MenuPopup>
-      </Menu>
+            {!disabled && card.copyName ? (
+              <MenuItem onClick={() => board.onMove(toolsBoardDuplicate(card), card)}>
+                <CopyIcon />
+                <T>Duplicate</T>
+              </MenuItem>
+            ) : null}
+            {disable ? (
+              <MenuItem onClick={() => board.onMove(disable.action, card)}>
+                <BanIcon />
+                <T>Disable</T>
+              </MenuItem>
+            ) : null}
+            {destinations.length ? (
+              <>
+                <MenuSeparator />
+                <MenuGroup>
+                  <MenuGroupLabel>
+                    {card.kind === "file" || (card.kind === "legacy" && lane.id !== "all")
+                      ? gt`Add to T3`
+                      : lane.id === "all"
+                        ? gt`Copy to provider`
+                        : gt`Move to`}
+                  </MenuGroupLabel>
+                  {destinations.map(({ target, action }) => (
+                    <MenuItem key={target.id} onClick={() => board.onMove(action, card)}>
+                      <LaneIcon lane={target} />
+                      {target.label}
+                    </MenuItem>
+                  ))}
+                </MenuGroup>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      )}
     </div>
   );
 }
 
 export function BoardLanes(props: BoardProps) {
   const gt = useGT();
-  const scroller = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observe the native scroll bounds and translate vertical wheel deltas on platforms that leave Shift to the app.
-  useEffect(() => {
-    const node = scroller.current;
-    if (!node || !props.lanes.length) return;
-    const measure = () => {
-      const left = node.scrollLeft > 1;
-      const right = node.scrollLeft + node.clientWidth < node.scrollWidth - 1;
-      setEdges((old) => (old.left === left && old.right === right ? old : { left, right }));
-    };
-    const wheel = (event: WheelEvent) => {
-      if (!event.shiftKey || event.deltaX || !event.deltaY || node.scrollWidth <= node.clientWidth)
-        return;
-      event.preventDefault();
-      node.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
-    };
-    const resize = observeResize(node, measure);
-    node.addEventListener("scroll", measure);
-    node.addEventListener("wheel", wheel, { passive: false });
-    measure();
-    return () => {
-      resize();
-      node.removeEventListener("scroll", measure);
-      node.removeEventListener("wheel", wheel);
-    };
-  }, [props.lanes.length]);
-  const scroll = (direction: number) => {
-    const node = scroller.current;
-    if (!node?.firstElementChild) return;
-    const step =
-      node.firstElementChild.getBoundingClientRect().width +
-      parseFloat(getComputedStyle(node).columnGap);
-    node.scrollBy({ left: direction * step, behavior: "smooth" });
-  };
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: stepLane }),
@@ -426,17 +398,35 @@ export function BoardLanes(props: BoardProps) {
       ? undefined
       : props.lanes.find((l) => l.cards.some((c) => cardId(l, c) === activeId));
   const active = source?.cards.find((c) => cardId(source, c) === activeId);
+  // Keep every destination and its full contents for routing and duplicate checks.
+  const rows = props.lanes.map((lane) => ({
+    lane,
+    cards:
+      !props.search || lane.label.toLocaleLowerCase().includes(props.search)
+        ? lane.cards
+        : lane.cards.filter((card) => card.name.toLocaleLowerCase().includes(props.search)),
+  }));
+  if (props.search && rows.every(({ cards }) => cards.length === 0)) {
+    return (
+      <p
+        role="status"
+        className="py-4 text-center text-sm text-muted-foreground"
+      >{gt`No results found.`}</p>
+    );
+  }
   return (
     <DndContext
       sensors={sensors}
       collisionDetection={(args) => {
-        const point = args.pointerCoordinates;
-        if (!point) return closestCenter(args);
-        // A scrolled column can be behind a sticky one. The browser knows which one is visible.
-        const id = document
-          .elementFromPoint(point.x, point.y)
-          ?.closest<HTMLElement>("[data-board-lane]")?.dataset.boardLane;
-        return id ? [{ id }] : [];
+        // A tall row's first card can be closer to the preceding row's center than its own.
+        const rect = args.collisionRect;
+        return pointerWithin({
+          ...args,
+          pointerCoordinates: args.pointerCoordinates ?? {
+            x: rect.left + rect.width / 2,
+            y: rect.top + rect.height / 2,
+          },
+        });
       }}
       onDragStart={({ active }) => setActiveId(String(active.id))}
       onDragCancel={() => setActiveId(null)}
@@ -444,63 +434,36 @@ export function BoardLanes(props: BoardProps) {
         setActiveId(null);
         const target = props.lanes.find((l) => l.id === over?.id);
         if (source && active && target && props.canChange(active) && source !== target)
-          props.onMove(toolsBoardDrop(active, source, target));
+          props.onMove(toolsBoardDrop(active, source, target), active);
       }}
     >
-      <div className="@container/board min-w-0">
-        <div
-          ref={scroller}
-          className="isolate flex gap-2 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin] @min-[38rem]/board:scroll-ps-100"
-        >
-          {props.lanes.map((lane) => (
-            <LaneColumn
-              key={lane.id}
-              lane={lane}
-              render={(card) => (
-                <BoardCard
-                  key={card.id}
-                  board={props}
-                  lane={lane}
-                  card={card}
-                  servers={servers.filter(
-                    (server) =>
-                      (!lane.provider || server.providerInstanceId === lane.provider.instanceId) &&
-                      (server.name === card.name ||
-                        server.providerKey === card.name ||
-                        (card.kind === "legacy" && server.serverId === card.server.id)),
-                  )}
-                />
-              )}
-            />
-          ))}
-        </div>
-        {edges.left || edges.right ? (
-          <div className="flex items-center justify-between gap-2 pt-1.5">
-            <span className="text-xs text-muted-foreground">
-              <T>Shift + scroll to move sideways</T>
-            </span>
-            <div className="flex gap-1">
-              <Button
-                size="icon-xs"
-                variant="outline"
-                aria-label={gt`Scroll left`}
-                disabled={!edges.left}
-                onClick={() => scroll(-1)}
-              >
-                <ChevronLeftIcon />
-              </Button>
-              <Button
-                size="icon-xs"
-                variant="outline"
-                aria-label={gt`Scroll right`}
-                disabled={!edges.right}
-                onClick={() => scroll(1)}
-              >
-                <ChevronRightIcon />
-              </Button>
-            </div>
-          </div>
-        ) : null}
+      <div className="@container/board min-w-0 divide-y divide-border/70 overflow-hidden rounded-xl border border-border/70">
+        {rows.map(({ lane, cards }) => (
+          <LaneRow
+            key={lane.id}
+            lane={lane}
+            cards={cards}
+            searching={Boolean(props.search)}
+            drop={
+              active && source && source !== lane ? toolsBoardDrop(active, source, lane) : undefined
+            }
+            render={(card) => (
+              <BoardCard
+                key={card.id}
+                board={props}
+                lane={lane}
+                card={card}
+                servers={servers.filter(
+                  (server) =>
+                    (!lane.provider || server.providerInstanceId === lane.provider.instanceId) &&
+                    (server.name === card.name ||
+                      server.providerKey === card.name ||
+                      (card.kind === "legacy" && server.serverId === card.server.id)),
+                )}
+              />
+            )}
+          />
+        ))}
       </div>
       <DragOverlay className="pointer-events-none" dropAnimation={null}>
         {active ? (

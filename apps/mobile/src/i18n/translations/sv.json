@@ -11471,7 +11471,6 @@
   "aadbf80d886c6d1b": "Uppdatera T3 Code i den här miljön för att öppna sparade appar.",
   "7adad869728feac4": "Den här appen har tagits bort.",
   "62d108a1c0910cf0": "Appar",
-  "a67c5bc7c93f6537": "Favorit",
   "53edc01845a57a8b": "Fäst i sidofältet",
   "1e7dc82e32b3f98f": "Spara",
   "da3913c91333793c": "Tillåtna värdar",
@@ -14462,5 +14461,9 @@
   "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
   "3f642bde78cedc8c": "Det går inte att flytta kortet hit.",
   "59ae8adc37d6edc8": "Duplicera",
-  "b92c80d3f7cf830c": "Kopiera till leverantör"
+  "b92c80d3f7cf830c": "Kopiera till leverantör",
+  "8b9a39a233072202": "Karta",
+  "a48da30b5b84aa1e": "Kartpunkt",
+  "34596f220457fae2": "Inga giltiga koordinater.",
+  "fad65e491ef75157": "Öppna i OpenStreetMap"
 }

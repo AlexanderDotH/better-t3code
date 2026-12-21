@@ -302,12 +302,6 @@ const subgroupDefinitions = [
     targetIds: ["better-t3-mcp-workspace"],
   },
   {
-    id: "privacy",
-    categoryId: "integrations",
-    featureIds: ["integration.analyticsRemoval"],
-    targetIds: [],
-  },
-  {
     id: "one-password",
     categoryId: "integrations",
     featureIds: [],

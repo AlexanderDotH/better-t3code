@@ -11564,7 +11564,6 @@
   "aadbf80d886c6d1b": "Actualiza T3 Code en este entorno para abrir apps guardadas.",
   "7adad869728feac4": "Esta app se eliminó.",
   "62d108a1c0910cf0": "Aplicaciones",
-  "a67c5bc7c93f6537": "Favorita",
   "53edc01845a57a8b": "Anclar a la barra lateral",
   "1e7dc82e32b3f98f": "Guardar",
   "da3913c91333793c": "Hosts permitidos",
@@ -14604,5 +14603,9 @@
   "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
   "3f642bde78cedc8c": "No puedes mover esta tarjeta aquí.",
   "59ae8adc37d6edc8": "Duplicar",
-  "b92c80d3f7cf830c": "Copiar al proveedor"
+  "b92c80d3f7cf830c": "Copiar al proveedor",
+  "8b9a39a233072202": "Mapa",
+  "a48da30b5b84aa1e": "Punto del mapa",
+  "34596f220457fae2": "No hay coordenadas válidas.",
+  "fad65e491ef75157": "Abrir en OpenStreetMap"
 }

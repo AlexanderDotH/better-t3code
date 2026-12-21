@@ -14,6 +14,33 @@ vi.mock("../hooks/useVisualizationsEnabled", () => ({
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
+import { AgentUiView } from "./agent-ui/AgentUiView";
+
+it("keeps map locations local until consent and drops that consent for a different location", async () => {
+  const urls: string[] = [];
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src")!.set!;
+  using _images = vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(function (
+    this: HTMLImageElement,
+    url: string,
+  ) {
+    if (url.startsWith("https://tile.openstreetmap.org/")) urls.push(url);
+    else src.call(this, url);
+  });
+  const view = (lon: number) => (
+    <AgentUiView document={"root = Stack([Map([{lat: 0, lon: " + lon + "}])])"} streaming={false} />
+  );
+  await using screen = await render(view(0));
+  const load = screen.getByRole("button", { name: "Load streets" });
+  await expect.element(load).toBeVisible();
+  expect(urls).toHaveLength(0);
+  await load.click();
+  await expect.element(screen.getByRole("button", { name: "Hide streets" })).toBeVisible();
+  expect(urls.length).toBeGreaterThan(0);
+  const before = urls.length;
+  await screen.rerender(view(60));
+  await expect.element(load).toBeVisible();
+  expect(urls).toHaveLength(before);
+});
 
 it("stops the real preview bridge and releases its SVG when the feature switches off", async () => {
   feature.enabled = false;
@@ -166,22 +193,33 @@ it("explains why a chat card cannot load archive data when expanded", async () =
     'root = Stack([Text(overview.view == "error" ? overview.message : "Loading archive")])',
     "```",
   ].join("\n");
-  const container = document.createElement("div");
-  container.style.setProperty("--background", "rgb(0 0 0 / 22%)");
-  await using screen = await render(
-    <ChatMarkdown
-      text={text}
-      cwd="/tmp/project"
-      environmentId={EnvironmentId.make("archive-test")}
-    />,
-    { container },
-  );
-  await screen.getByRole("button", { name: "Expand" }).click();
-  await expect
-    .element(page.getByText("Save and open this app to access its archive."))
-    .toBeVisible();
-  await expect.element(page.getByText("Loading archive")).not.toBeInTheDocument();
-  const overlay = container.querySelector("[data-agent-ui-overlay]:popover-open");
-  expect(overlay).not.toBeNull();
-  expect(getComputedStyle(overlay!, "::backdrop").backgroundColor).toBe("color(srgb 0 0 0)");
+  const root = document.documentElement;
+  const wasDark = root.classList.contains("dark");
+  root.classList.add("dark");
+  try {
+    await using screen = await render(
+      <div data-chat-presentation="better-t3" className="macos-vibrancy bg-background">
+        <div className="better-chat-bubble" data-presentation-bubble="assistant">
+          <ChatMarkdown
+            text={text}
+            cwd="/tmp/project"
+            environmentId={EnvironmentId.make("archive-test")}
+          />
+        </div>
+      </div>,
+    );
+    await screen.getByRole("button", { name: "Expand" }).click();
+    await expect
+      .element(page.getByText("Save and open this app to access its archive."))
+      .toBeVisible();
+    await expect.element(page.getByText("Loading archive")).not.toBeInTheDocument();
+    const overlay = screen.container.querySelector("[data-agent-ui-overlay]:popover-open");
+    expect(overlay).not.toBeNull();
+    expect(getComputedStyle(overlay!, "::backdrop").backgroundColor).toBe("color(srgb 0 0 0)");
+    expect(getComputedStyle(overlay!).backgroundColor).toBe(
+      getComputedStyle(screen.container.firstElementChild!).backgroundColor,
+    );
+  } finally {
+    root.classList.toggle("dark", wasDark);
+  }
 });

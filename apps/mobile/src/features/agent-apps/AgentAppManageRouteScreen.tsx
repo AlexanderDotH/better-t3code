@@ -99,14 +99,6 @@ export function AgentAppManageRouteScreen(props: Props) {
             {app.version >= 3 ? (
               <ListSection title={gt`Apps`}>
                 <ListToggleRow
-                  label={gt`Favorite`}
-                  value={!!summary.favorite}
-                  disabled={!writable}
-                  onValueChange={(favorite) =>
-                    void organize({ environmentId, input: { id: appId, favorite } })
-                  }
-                />
-                <ListToggleRow
                   label={gt`Pin to sidebar`}
                   value={!!summary.pinned}
                   disabled={!writable}
