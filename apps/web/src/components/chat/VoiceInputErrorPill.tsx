@@ -50,46 +50,26 @@ export function VoiceInputErrorPill(props: {
         }
       : { label: gt`Record again`, text: gt`Record again` };
   return (
-    <VoiceInputPill tone="error" size={props.size}>
-      <SharedTooltipTrigger
-        render={
-          <Button
-            type="button"
-            size={compact ? "icon-xs-pill" : "icon-sm-pill"}
-            variant="ghost"
-            aria-label={gt`Dismiss voice input error`}
-            onPointerDown={(event) => event.preventDefault()}
-            onClick={props.onDismiss}
-            className="shrink-0"
-          >
-            <XIcon />
-          </Button>
-        }
-        label={
-          props.cancelShortcutLabel
-            ? gt`Dismiss (${{ shortcut: props.cancelShortcutLabel }})`
-            : gt`Dismiss`
-        }
-      />
+    <VoiceInputPill size={props.size}>
       <SharedTooltipTrigger
         render={
           <span
             tabIndex={0}
             role="status"
             aria-label={message}
-            className="flex min-w-0 items-center gap-1.5 rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className="flex min-w-0 items-center gap-1.5 rounded-sm ps-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           />
         }
         label={message}
       >
-        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0" />
+        <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-destructive-foreground" />
         <span className="truncate">{errorLabel ? m(errorLabel) : gt`Voice input failed`}</span>
       </SharedTooltipTrigger>
       {props.errorAction ? (
         <Button
           type="button"
           size={compact ? "xs-pill" : "sm-pill"}
-          variant="outline"
+          variant="ghost"
           aria-label={action.label}
           disabled={props.disabled}
           onPointerDown={(event) => event.preventDefault()}
@@ -105,9 +85,27 @@ export function VoiceInputErrorPill(props: {
         >
           {action.text}
         </Button>
-      ) : (
-        <span aria-hidden className="w-1.5 shrink-0" />
-      )}
+      ) : null}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size={compact ? "icon-xs-pill" : "icon-sm-pill"}
+            variant="ghost-muted"
+            aria-label={gt`Dismiss voice input error`}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={props.onDismiss}
+            className="shrink-0"
+          >
+            <XIcon />
+          </Button>
+        }
+        label={
+          props.cancelShortcutLabel
+            ? gt`Dismiss (${{ shortcut: props.cancelShortcutLabel }})`
+            : gt`Dismiss`
+        }
+      />
     </VoiceInputPill>
   );
 }
