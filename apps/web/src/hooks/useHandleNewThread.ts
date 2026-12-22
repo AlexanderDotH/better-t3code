@@ -11,6 +11,7 @@ import {
 import { getProviderInteractionMode } from "@t3tools/client-runtime/deep-planning";
 import {
   DEFAULT_SERVER_SETTINGS,
+  type AgentAppId,
   type ScopedProjectRef,
   type T3ProjectFile,
   type ThreadGroup,
@@ -120,6 +121,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      editedAppId?: AgentAppId;
       /**
        * Opens the project's draft for this thread group, which joins the group when sent. It is
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
@@ -150,9 +152,14 @@ export function createNewThreadHandler(router: AnyRouter) {
     } = useComposerDraftStore.getState();
     // Never over text the user wrote: a draft can gain some while this awaits.
     const seedPrompt = (draftId: DraftId) => {
-      if (options?.prompt === undefined) return;
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
-      setPrompt(draftId, options.prompt);
+      if (options?.editedAppId || getDraftSession(draftId)?.editedAppId) {
+        setDraftThreadContext(draftId, {
+          editedAppId: options?.editedAppId ?? null,
+          ...(options?.editedAppId ? { environmentSelection: "manual" } : {}),
+        });
+      }
+      if (options?.prompt !== undefined) setPrompt(draftId, options.prompt);
     };
     const currentRouteTarget = getCurrentRouteTarget();
     const carrySourceShell =

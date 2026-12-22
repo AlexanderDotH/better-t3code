@@ -182,33 +182,6 @@ export function createAgentAppArchive(input: {
   };
 }
 
-const foldName = (name: string) => name.trim().toLocaleLowerCase();
-
-interface SavedAppIdentity {
-  readonly id: AgentAppId;
-  readonly name: string;
-  readonly sourceThreadId?: string | undefined;
-}
-
-/** The saved app a chat block updates: one with the same name saved from this thread. */
-export function findSameAgentApp<A extends SavedAppIdentity>(
-  apps: ReadonlyArray<A>,
-  block: Pick<AgentAppBlock, "name">,
-  threadId: string | null,
-  savedAppId: AgentAppId | null,
-): A | null {
-  if (savedAppId !== null) {
-    const saved = apps.find((app) => app.id === savedAppId);
-    if (saved) return saved;
-  }
-  if (threadId === null) return null;
-  return (
-    apps.find(
-      (app) => app.sourceThreadId === threadId && foldName(app.name) === foldName(block.name),
-    ) ?? null
-  );
-}
-
 /** What an update would change in the app's approvals: hosts, keys, agents and permissions. */
 export function agentAppApprovalChanges(
   saved: {

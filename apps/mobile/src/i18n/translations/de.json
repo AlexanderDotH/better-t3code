@@ -11673,10 +11673,9 @@
   "7571ccbbe885bc0f": "Diese Version fragt nach anderen Zugangsdaten.",
   "4b81a490ab99c498": "Als App speichern",
   "4a5b6859298a0323": ["Gespeichert als ", ["name"]],
-  "89187931b2a9b4d1": [
-    ["name"],
-    " wurde aus diesem Thread gespeichert. Mit dieser Version aktualisieren?"
-  ],
+  "8e27ebaa2abede9a": "Die Liste der gespeicherten Apps ist nicht verfügbar.",
+  "9dc82cb954393e3d": "Mehrere gespeicherte Apps heißen so. Öffne die gewünschte App und wähle „Im Chat bearbeiten“.",
+  "411a263654e670b9": [["name"], " mit dieser Version aktualisieren?"],
   "4f058c0ad911e49b": [["name"], " als App speichern?"],
   "74500d8c3091bac3": "Zugangsdaten, die sie braucht, gespeichert in der Umgebung:",
   "a270af0d518f25e9": [

@@ -5,6 +5,7 @@ import {
 } from "./components/chat/composerAttachmentFiles";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
+  AgentAppId,
   ComposerMode,
   DeepPlanSourceRef,
   ResponseContextRecord,
@@ -118,6 +119,7 @@ import { UnifiedSettings } from "@t3tools/contracts/settings";
 
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
+const isAgentAppId = Schema.is(AgentAppId);
 const isComposerMode = Schema.is(ComposerMode);
 const isDeepPlanSourceRef = Schema.is(DeepPlanSourceRef);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
@@ -441,6 +443,7 @@ type LegacyPersistedComposerDraftStoreState = PersistedComposerDraftStoreState &
 
 const PersistedDraftThreadState = Schema.Struct({
   threadId: ThreadId,
+  editedAppId: Schema.optionalKey(AgentAppId),
   environmentId: Schema.String,
   projectId: ProjectId,
   logicalProjectKey: Schema.optionalKey(Schema.String),
@@ -549,6 +552,7 @@ export function composerDraftHasUserContent(
 
 export interface DraftSessionState {
   threadId: ThreadId;
+  editedAppId?: AgentAppId;
   environmentId: EnvironmentId;
   projectId: ProjectId;
   logicalProjectKey: string;
@@ -680,6 +684,7 @@ interface ComposerDraftStoreState {
       branch?: string | null;
       worktreePath?: string | null;
       projectRef?: ScopedProjectRef;
+      editedAppId?: AgentAppId | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
@@ -1903,6 +1908,9 @@ function createDraftThreadState(
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
     ...(group ? { group } : {}),
+    ...(existingThread?.environmentId === projectRef.environmentId && existingThread.editedAppId
+      ? { editedAppId: existingThread.editedAppId }
+      : {}),
     promotedTo: null,
   };
 }
@@ -1968,6 +1976,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     left.group?.id === right.group?.id &&
     left.group?.name === right.group?.name &&
+    left.editedAppId === right.editedAppId &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2105,6 +2114,9 @@ function normalizePersistedDraftThreads(
       const normalizedEnvironmentId = environmentId as EnvironmentId;
       draftThreadsByThreadKey[threadKey] = {
         threadId,
+        ...(isAgentAppId(candidateDraftThread.editedAppId)
+          ? { editedAppId: candidateDraftThread.editedAppId }
+          : {}),
         environmentId: normalizedEnvironmentId,
         projectId: projectId as ProjectId,
         logicalProjectKey:
@@ -3005,6 +3017,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    ...(persistedDraftThread.editedAppId ? { editedAppId: persistedDraftThread.editedAppId } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3276,6 +3289,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const editedAppId =
+              options.editedAppId === undefined
+                ? nextProjectRef.environmentId === existing.environmentId
+                  ? existing.editedAppId
+                  : undefined
+                : (options.editedAppId ?? undefined);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3305,6 +3324,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(editedAppId ? { editedAppId } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3321,6 +3341,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.envMode === existing.envMode &&
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&
               nextDraftThread.workspaceExplicit === existing.workspaceExplicit &&
+              nextDraftThread.editedAppId === existing.editedAppId &&
               checkoutPullRequestsEqual(
                 nextDraftThread.checkoutPullRequest,
                 existing.checkoutPullRequest,

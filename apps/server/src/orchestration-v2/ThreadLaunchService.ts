@@ -4,6 +4,7 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  type AgentAppId,
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -117,6 +118,7 @@ export interface ThreadLaunchInitialMessage {
 export interface ThreadLaunchInput {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
+  readonly editedAppId?: AgentAppId;
   readonly reuseExistingThread?: boolean;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -1647,6 +1649,7 @@ const make = Effect.gen(function* () {
                 type: "thread.create",
                 commandId: input.commandId,
                 threadId: candidateThreadId,
+                ...(input.editedAppId === undefined ? {} : { editedAppId: input.editedAppId }),
                 projectId: input.projectId,
                 title: input.title,
                 ...(input.titleRenamed === true ? { titleRenamed: true } : {}),

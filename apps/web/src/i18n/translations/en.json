@@ -9461,13 +9461,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is saved from this thread. Update it with this version?"
-  ],
+  "8e27ebaa2abede9a": "The saved apps list is unavailable.",
+  "7adad869728feac4": "This app was deleted.",
+  "9dc82cb954393e3d": "Several saved apps have this name. Open the app you want to update and choose Edit in chat.",
+  "1c8d93871a8d8388": ["Update ", { "i": 1, "v": "v" }, " with this version?"],
   "1b8ca65df5a15227": [
     "Save ",
     {

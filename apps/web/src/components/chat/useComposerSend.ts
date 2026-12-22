@@ -1872,6 +1872,9 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     createThread: {
                       projectId: activeProject.id,
+                      ...(draftThread?.environmentId === environmentId && draftThread.editedAppId
+                        ? { editedAppId: draftThread.editedAppId }
+                        : {}),
                       title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,

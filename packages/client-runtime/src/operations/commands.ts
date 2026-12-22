@@ -2,6 +2,7 @@ import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
+  type AgentAppId,
   type ThreadLinkedPullRequest,
   type ThreadForkBoundary,
   type ThreadForkWorkspace,
@@ -192,6 +193,7 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
 interface StartThreadBootstrap {
   readonly createThread?: {
     readonly projectId: ProjectId;
+    readonly editedAppId?: AgentAppId;
     readonly title: string;
     readonly modelSelection: ModelSelection;
     readonly runtimeMode: RuntimeMode;
@@ -954,6 +956,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.editedAppId === undefined ? {} : { editedAppId: bootstrap.editedAppId }),
       initialMessage: {
         ...featureMetadata,
         messageId: input.message.messageId,

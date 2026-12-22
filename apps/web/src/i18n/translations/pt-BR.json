@@ -9644,13 +9644,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " foi salvo a partir desta conversa. Atualizar com esta versão?"
-  ],
+  "8e27ebaa2abede9a": "A lista de aplicativos salvos está indisponível.",
+  "7adad869728feac4": "Este aplicativo foi excluído.",
+  "9dc82cb954393e3d": "Há vários aplicativos salvos com esse nome. Abra o que você quer atualizar e selecione “Editar no chat”.",
+  "1c8d93871a8d8388": ["Atualizar ", { "i": 1, "v": "v" }, " com esta versão?"],
   "1b8ca65df5a15227": [
     "Salvar ",
     {

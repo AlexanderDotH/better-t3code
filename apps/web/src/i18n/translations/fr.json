@@ -9666,13 +9666,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " est enregistrée depuis ce fil. La mettre à jour avec cette version ?"
-  ],
+  "8e27ebaa2abede9a": "La liste des applications enregistrées est indisponible.",
+  "7adad869728feac4": "Cette application a été supprimée.",
+  "9dc82cb954393e3d": "Plusieurs applications enregistrées portent ce nom. Ouvrez celle à mettre à jour et choisissez « Modifier dans le chat ».",
+  "1c8d93871a8d8388": ["Mettre à jour ", { "i": 1, "v": "v" }, " avec cette version ?"],
   "1b8ca65df5a15227": [
     "Enregistrer ",
     {

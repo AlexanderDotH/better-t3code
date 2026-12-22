@@ -12653,7 +12653,9 @@
   "7571ccbbe885bc0f": "Ta wersja prosi o inne dane uwierzytelniające.",
   "4b81a490ab99c498": "Zapisz jako aplikację",
   "4a5b6859298a0323": ["Zapisano jako ", ["name"]],
-  "89187931b2a9b4d1": [["name"], " zapisano z tego wątku. Zaktualizować do tej wersji?"],
+  "8e27ebaa2abede9a": "Lista zapisanych aplikacji jest niedostępna.",
+  "9dc82cb954393e3d": "Kilka zapisanych aplikacji ma tę nazwę. Otwórz tę, którą chcesz zaktualizować, i wybierz „Edytuj w czacie”.",
+  "411a263654e670b9": ["Zaktualizować ", ["name"], " do tej wersji?"],
   "4f058c0ad911e49b": ["Zapisać ", ["name"], " jako aplikację?"],
   "74500d8c3091bac3": "Dane uwierzytelniające, o które prosi, przechowywane w środowisku:",
   "a270af0d518f25e9": [

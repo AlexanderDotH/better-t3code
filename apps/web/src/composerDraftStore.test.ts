@@ -18,6 +18,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import {
+  AgentAppId,
   defaultInstanceIdForDriver,
   DEFAULT_MODEL_BY_PROVIDER,
   EnvironmentId,
@@ -722,6 +723,23 @@ describe("composerDraftStore project draft thread mapping", () => {
 
   beforeEach(() => {
     resetComposerDraftStore();
+  });
+
+  it("hydrates a saved app edit draft and drops its app ID when moving to another environment", () => {
+    const store = useComposerDraftStore.getState();
+    const editedAppId = AgentAppId.make("weather-app");
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    store.setDraftThreadContext(draftId, { editedAppId });
+    const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
+    const restored = useComposerDraftStore.persist.getOptions().merge!(
+      JSON.parse(JSON.stringify(persisted)),
+      store,
+    );
+    expect(restored.draftThreadsByThreadKey[draftId]?.editedAppId).toBe(editedAppId);
+
+    useComposerDraftStore.setState(restored);
+    store.setDraftThreadContext(draftId, { projectRef: remoteProjectRef });
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)?.editedAppId).toBeUndefined();
   });
 
   it("clears composer data for one environment without touching another", () => {

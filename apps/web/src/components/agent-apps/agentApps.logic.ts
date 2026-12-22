@@ -4,7 +4,6 @@ import {
   AGENT_APP_EXPORT_VERSION,
   type AgentAppCredentialSpec,
   AgentAppExport,
-  type AgentAppId,
   type AgentAppPermission,
 } from "@t3tools/contracts";
 import { AGENT_APP_FENCE_LANGUAGE, type AgentAppBlock } from "@t3tools/shared/agentUi";
@@ -13,36 +12,6 @@ import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
-
-const foldName = (name: string) => name.trim().toLocaleLowerCase();
-
-interface SavedAppIdentity {
-  readonly id: AgentAppId;
-  readonly name: string;
-  readonly sourceThreadId?: string | undefined;
-}
-
-/**
- * The saved app a chat block updates: the one "Edit in chat" opened this thread for, or one
- * with the same name saved from this thread.
- */
-export function findSameAgentApp<A extends SavedAppIdentity>(
-  apps: ReadonlyArray<A>,
-  block: Pick<AgentAppBlock, "name">,
-  threadId: string | null,
-  editedAppId: AgentAppId | null,
-): A | null {
-  if (editedAppId !== null) {
-    const edited = apps.find((app) => app.id === editedAppId);
-    if (edited) return edited;
-  }
-  if (threadId === null) return null;
-  return (
-    apps.find(
-      (app) => app.sourceThreadId === threadId && foldName(app.name) === foldName(block.name),
-    ) ?? null
-  );
-}
 
 /** What an update would change in the app's approvals: hosts, keys, agents and permissions. */
 export function agentAppApprovalChanges(

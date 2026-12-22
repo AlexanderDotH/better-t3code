@@ -11707,10 +11707,9 @@
   "7571ccbbe885bc0f": "Cette version demande d’autres identifiants.",
   "4b81a490ab99c498": "Enregistrer comme app",
   "4a5b6859298a0323": ["Enregistrée sous ", ["name"]],
-  "89187931b2a9b4d1": [
-    ["name"],
-    " a été enregistrée depuis ce fil. La mettre à jour avec cette version ?"
-  ],
+  "8e27ebaa2abede9a": "La liste des applications enregistrées est indisponible.",
+  "9dc82cb954393e3d": "Plusieurs applications enregistrées portent ce nom. Ouvrez celle à mettre à jour et choisissez « Modifier dans le chat ».",
+  "411a263654e670b9": ["Mettre à jour ", ["name"], " avec cette version ?"],
   "4f058c0ad911e49b": ["Enregistrer ", ["name"], " comme app ?"],
   "74500d8c3091bac3": "Identifiants demandés, stockés dans l’environnement :",
   "a270af0d518f25e9": [
