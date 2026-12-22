@@ -82,10 +82,12 @@ import {
 
 /** Set by AgentUiView: how links open and why `@ToAssistant` cannot send right now. */
 export interface AgentUiActionHost {
+  readonly allowStreetTiles: boolean;
   readonly openUrl: (url: string) => void;
   readonly continueDisabledReason: string | null;
 }
 export const AgentUiActionHostContext = createContext<AgentUiActionHost>({
+  allowStreetTiles: false,
   openUrl: () => undefined,
   continueDisabledReason: null,
 });
@@ -496,6 +498,7 @@ const AgentUiLink: Renderers["Link"] = ({ props }) => {
 const MapView = lazy(() => import("./AgentUiMap").then((m) => ({ default: m.AgentUiMap })));
 
 const MapRenderer: Renderers["Map"] = ({ props }) => {
+  const { allowStreetTiles } = use(AgentUiActionHostContext);
   const selected = useStateField("", props.selected);
   return (
     <Suspense fallback={null}>
@@ -504,6 +507,7 @@ const MapRenderer: Renderers["Map"] = ({ props }) => {
         title={props.title}
         connect={props.connect}
         height={agentMapHeight(props.height)}
+        autoLoadStreets={allowStreetTiles && props.autoLoadStreets === true}
         selected={
           selected.isReactive && typeof selected.value === "string" ? selected.value : undefined
         }

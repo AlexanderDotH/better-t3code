@@ -1,5 +1,5 @@
 import "leaflet/dist/leaflet.css";
-import { mapPositions, type AgentMapPoint } from "@t3tools/shared/agentUiMap";
+import { AGENT_MAP_TILE_HOST, mapPositions, type AgentMapPoint } from "@t3tools/shared/agentUiMap";
 import { useGT } from "gt-react";
 import * as L from "leaflet";
 import { CrosshairIcon, MapIcon, MinusIcon, PlusIcon } from "lucide-react";
@@ -16,6 +16,7 @@ interface MapProps {
   readonly connect?: boolean | undefined;
   readonly selected?: string | undefined;
   readonly height?: number | undefined;
+  readonly autoLoadStreets?: boolean | undefined;
   readonly onSelect?: ((id: string) => void) | undefined;
 }
 
@@ -120,11 +121,19 @@ function bindMapZoom(map: L.Map) {
   };
 }
 
-function MapCanvas({ points, title, connect, selected, height, onSelect }: MapProps) {
+function MapCanvas({
+  points,
+  title,
+  connect,
+  selected,
+  height,
+  autoLoadStreets,
+  onSelect,
+}: MapProps) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
   const leaflet = useRef<L.Map | null>(null);
-  const [streets, setStreets] = useState(false);
+  const [streets, setStreets] = useState(autoLoadStreets ?? false);
   const [failed, setFailed] = useState(false);
   const [current, setCurrent] = useState("");
   const [locations] = useState(points);
@@ -187,7 +196,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
   useEffect(() => {
     const map = leaflet.current;
     if (!map || !streets) return;
-    const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const layer = L.tileLayer(`https://${AGENT_MAP_TILE_HOST}/{z}/{x}/{y}.png`, {
       maxZoom: 19,
       updateWhenIdle: true,
       keepBuffer: 1,
@@ -326,5 +335,10 @@ export function AgentUiMap(props: MapProps) {
   if (!props.points.length)
     return <p className="text-sm text-muted-foreground">{gt`No valid coordinates.`}</p>;
   // Polling can return identical records in a fresh array. Reset the viewport and tile consent only for new data.
-  return <MapCanvas key={JSON.stringify([props.points, props.connect])} {...props} />;
+  return (
+    <MapCanvas
+      key={JSON.stringify([props.points, props.connect, props.autoLoadStreets])}
+      {...props}
+    />
+  );
 }

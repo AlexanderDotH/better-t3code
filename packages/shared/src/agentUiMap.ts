@@ -7,6 +7,7 @@ export interface AgentMapPoint {
 }
 
 export const MAX_AGENT_MAP_HEIGHT = 2048;
+export const AGENT_MAP_TILE_HOST = "tile.openstreetmap.org";
 
 export function agentMapHeight(value: unknown): number | undefined {
   return typeof value === "number" && value >= 1 && value <= MAX_AGENT_MAP_HEIGHT
