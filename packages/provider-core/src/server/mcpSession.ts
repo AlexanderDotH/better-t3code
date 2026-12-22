@@ -39,11 +39,13 @@ export function parseMcpToolExposureMode(
 export interface McpProviderSessionTools {
   /** Enabled servers with secrets materialized, sorted by name. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
+  /** Names to switch off even if the provider loads its own copy. */
+  readonly disabledServers?: ReadonlyArray<string>;
   readonly legacyServers?: ReadonlyArray<McpServerDefinition>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
   /**
-   * Changes whenever `servers` or `disabledSkills` do, without exposing a
+   * Changes whenever the effective servers or skill switches do, without exposing a
    * secret. Adapters compare it to decide when a live process is stale.
    */
   readonly fingerprint: string;

@@ -648,6 +648,7 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
             },
           },
         ],
+        disabledServers: ["rider"],
         disabledSkills: ["grill-me"],
         fingerprint: "a",
       },
@@ -684,7 +685,10 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
         gmail,
         ...T3_MCP_SERVERS,
       },
-      sdkSettings: { skillOverrides: { "grill-me": "off" } },
+      sdkSettings: {
+        deniedMcpServers: [{ serverName: "rider" }],
+        skillOverrides: { "grill-me": "off" },
+      },
     });
 
     const initialKey = ClaudeAdapterV2.claudeEffectiveQueryPolicyKey(queryPolicy, overrides);
@@ -5410,6 +5414,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       for (const [name, userOnly] of [
         ["interrogate", true],
         ["implement", true],
+        ["off", true],
         ["review", false],
       ] as const) {
         const directory = path.join(homePath, "skills", name);
@@ -5421,6 +5426,16 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       }
       const harness = yield* makeWakeHarnessWithOptions({
         settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("skill-dispatch"),
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        threadId: harness.threadId,
+        providerSessionId: "skill-dispatch",
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer fixture",
+        browserToolsAvailable: false,
+        tools: { servers: [], disabledSkills: ["off"], fingerprint: "off" },
       });
       const attachment = ChatFileAttachment.make({
         type: "file",
@@ -5434,7 +5449,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         providerThread: harness.providerThread,
         now: yield* DateTime.now,
         attemptId: RunAttemptId.make("skill-dispatch"),
-        text: "$interrogate then $review then $implement the fixes",
+        text: "$interrogate then $review then $off then $implement the fixes",
         attachments: [attachment],
         runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: homePath },
       });
@@ -5444,7 +5459,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.deepEqual(harness.offeredMessages[0]?.message.content, [
         {
           type: "text",
-          text: `Ultrathink:\n/interrogate [The user invoked this skill. Follow the instructions at: ${path.join(homePath, "skills", "interrogate", "SKILL.md")}] then /review then /implement the fixes${attachmentNote}`,
+          text: `Ultrathink:\n/interrogate [The user invoked this skill. Follow the instructions at: ${path.join(homePath, "skills", "interrogate", "SKILL.md")}] then /review then $off then /implement the fixes${attachmentNote}`,
         },
         { type: "text", text: `/implement the fixes${attachmentNote}` },
       ]);

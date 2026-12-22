@@ -139,6 +139,8 @@ const make = Effect.gen(function* () {
             ? skills
                 .rewritePromptForProvider({
                   providerInstanceId: input.modelSelection.instanceId,
+                  projectId: input.thread.projectId,
+                  toolOverrides: input.thread.toolOverrides,
                   projectCwd: input.workspaceRoot,
                   prompt: input.text,
                 })

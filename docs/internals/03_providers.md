@@ -76,7 +76,10 @@ and permission claims match what the protocol can enforce.
   keep turns working if that server is unreachable.
 
 T3 leaves provider MCP configuration files untouched. An assignment limits what T3 injects into a
-session, so a provider can still load its own copy. Skill sharing changes the filesystem on the
+session. Explicitly disabled names also travel to adapters because a provider can load its own
+copy. Codex needs a matching entry in its workspace configuration before it can accept a disable
+override. A loaded Codex thread retains its overrides until it unloads, including skill switches.
+Skill sharing changes the filesystem on the
 environment host. It links one folder into the selected skill directories and tracks the links T3
 owns. Providers that scan the shared root directly cannot be excluded by removing a link.
 

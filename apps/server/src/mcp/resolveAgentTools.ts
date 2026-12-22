@@ -80,14 +80,16 @@ export function resolveAgentTools(
     threadOverrides,
   );
   const hidden = providerOverrides(settings, effective.mcpServers, context?.providerInstanceId);
-  const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
-    .filter(
-      ([name, server]) =>
-        server.enabled &&
-        !hidden.has(name) &&
-        assignedToProvider(settings, name, context?.providerInstanceId),
-    )
-    .map(([name, server]) => ({ name, transport: server.transport }));
+  const disabledServers: string[] = [];
+  const servers: ResolvedMcpServer[] = [];
+  for (const [name, server] of Object.entries(effective.mcpServers)) {
+    const assigned = assignedToProvider(settings, name, context?.providerInstanceId);
+    if (!server.enabled || (!assigned && settings.mcpServers[name]?.enabled === false)) {
+      disabledServers.push(name);
+    } else if (assigned && !hidden.has(name)) {
+      servers.push({ name, transport: server.transport });
+    }
+  }
   const legacyServers: McpServerDefinition[] = [];
   if (context !== undefined) {
     const claimed = new Set(Object.keys(effective.mcpServers));
@@ -113,6 +115,7 @@ export function resolveAgentTools(
     servers.toSorted((left, right) => left.name.localeCompare(right.name)),
     [...effective.disabledSkills, ...assignments.disabled],
     legacyServers.toSorted((left, right) => left.name.localeCompare(right.name)),
+    disabledServers.toSorted(),
   );
 }
 
@@ -120,16 +123,22 @@ export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
   legacyServers: ReadonlyArray<McpServerDefinition> = [],
+  disabledServers: ReadonlyArray<string> = [],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
+  const switches = disabledServers.length === 0 ? {} : { disabledServers };
   const fingerprint =
-    servers.length === 0 && disabledSkills.length === 0 && legacyServers.length === 0
+    servers.length === 0 &&
+    disabledSkills.length === 0 &&
+    legacyServers.length === 0 &&
+    disabledServers.length === 0
       ? ""
       : NodeCrypto.createHash("sha256")
-          .update(JSON.stringify({ servers, disabledSkills, legacyServers }))
+          .update(JSON.stringify({ servers, disabledSkills, legacyServers, ...switches }))
           .digest("hex");
   return {
     servers,
+    ...switches,
     disabledSkills,
     fingerprint,
     ...(legacyServers.length === 0 ? {} : { legacyServers }),

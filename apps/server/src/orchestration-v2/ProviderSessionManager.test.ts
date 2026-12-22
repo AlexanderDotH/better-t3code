@@ -2995,6 +2995,10 @@ it.effect.each([
           "private-notes": [ProviderInstanceId.make("codex-other")],
         },
         mcpServers: {
+          rider: {
+            enabled: false,
+            transport: { type: "http", url: "http://localhost:9000/mcp", headers: [] },
+          },
           "private-notes": {
             enabled: true,
             transport: { type: "stdio", command: "notes", args: [], env: [] },
@@ -3039,6 +3043,7 @@ it.effect.each([
           },
         },
       ]);
+      assert.deepEqual(captured?.tools?.disabledServers, ["rider"]);
     }),
 );
 

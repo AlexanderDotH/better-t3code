@@ -10,6 +10,8 @@ import {
   type SkillTarget,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Effect from "effect/Effect";
 import * as Semaphore from "effect/Semaphore";
 import * as FileSystem from "effect/FileSystem";
@@ -961,10 +963,17 @@ const makeSkillEngine = Effect.fn("makeSkillEngine")(function* (): Effect.fn.Ret
           settings.skills,
           input.providerInstanceId,
         );
+        const { disabledSkills } = applyThreadToolOverrides(
+          resolveProjectSettings(settings, input.projectId ?? null).settings,
+          input.toolOverrides,
+        );
         const skills = result.success.skills.filter(
-          (skill) => skill.scope !== "global" || !disabled.has(skill.name),
+          (skill) =>
+            !isSkillDisabled(disabledSkills, skill.name) &&
+            (skill.scope !== "global" || !disabled.has(skill.name)),
         );
         for (const [source, copy] of replacements) {
+          if (isSkillDisabled(disabledSkills, source)) continue;
           const skill = skills.find((item) => item.name === copy && item.scope === "global");
           if (skill) skills.push({ ...skill, name: source });
         }

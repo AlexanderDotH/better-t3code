@@ -3092,6 +3092,7 @@ describe("CursorAdapterV2", () => {
             "env-file": { "command": "node", "args": ["\${workspaceFolder}/server.mjs"], "envFile": ".env.mcp" },
             "tool-filter": { "command": "node", "args": ["\${workspaceFolder}/server.mjs"], "enabledTools": ["read_file"] },
             "off": { "command": "node", "args": ["\${workspaceFolder}/off.mjs"] },
+            "board-off": { "command": "node", "args": ["\${workspaceFolder}/board-off.mjs"] },
             "typed": { "type": "\${env:MCP_TYPE}", "command": "node", "args": ["server.mjs"] },
             "plugin-docs-search": { "command": "node", "args": ["\${workspaceFolder}/search.mjs"] },
           },
@@ -3131,6 +3132,12 @@ describe("CursorAdapterV2", () => {
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer synthetic-cursor-token",
           browserToolsAvailable: false,
+          tools: {
+            servers: [],
+            disabledServers: ["board-off"],
+            disabledSkills: [],
+            fingerprint: "board-off",
+          },
         });
         const t3Servers = cursorMcpServers(yield* mcpSessions.read(threadId));
         const modelSelection = { instanceId, model: "composer-2.5" };
