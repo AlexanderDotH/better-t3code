@@ -31,6 +31,7 @@ export interface AgentUiViewProps {
   /** OpenUI Lang program; may be partial while `streaming`. */
   readonly document: string;
   readonly streaming: boolean;
+  readonly allowStreetTiles?: boolean | undefined;
   readonly initialState?: Record<string, unknown> | undefined;
   readonly onStateUpdate?: ((state: Record<string, unknown>) => void) | undefined;
   /** Defaults to tools that reject, so a Query shows its default value. */
@@ -119,6 +120,7 @@ function SlowQueryLoader() {
 export function AgentUiView({
   document,
   streaming,
+  allowStreetTiles = false,
   initialState,
   onStateUpdate,
   tools,
@@ -139,6 +141,7 @@ export function AgentUiView({
     createArchiveLists((query) => (tools ?? UNSAVED_TOOLS).archive?.(query) ?? unsavedTool()),
   );
   const actionHost = {
+    allowStreetTiles,
     openUrl: (url: string) => {
       if (isWebUrl(url)) onOpenUrl?.(url);
     },

@@ -6,10 +6,11 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AppWindowIcon, BotIcon, TriangleAlertIcon } from "lucide-react";
 import { use, useState } from "react";
 
-import { agentAppEditThreads, agentAppsAtom, agentAppsEnvironment } from "../../state/agentApps";
+import { agentAppsListedAtom, agentAppsAtom, agentAppsEnvironment } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
+import { resolveAgentAppSaveTarget } from "@t3tools/shared/agentUi";
 import { AGENT_UI_ARCHIVE_VERSION, agentAppModelNames } from "@t3tools/shared/agentUiTools";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -21,7 +22,7 @@ import {
   AgentAppHostList,
   AgentAppPermissionList,
 } from "./AgentAppPermissions";
-import { agentAppApprovalChanges, agentAppErrorText, findSameAgentApp } from "./agentApps.logic";
+import { agentAppApprovalChanges, agentAppErrorText } from "./agentApps.logic";
 
 const dismissedBlocks = new Set<string>();
 
@@ -41,12 +42,15 @@ function AgentAppOpenAction({ block }: AgentAppSaveSlotProps) {
   const environmentId = host?.environmentId ?? null;
   const threadId = host?.threadId ?? null;
   const apps = useAtomValue(agentAppsAtom);
+  const thread = useThreadShell(
+    environmentId === null || threadId === null ? null : scopeThreadRef(environmentId, threadId),
+  );
   if (environmentId === null) return null;
-  const existing = findSameAgentApp(
+  const { app: existing } = resolveAgentAppSaveTarget(
     apps.filter((entry) => entry.environmentId === environmentId).map((entry) => entry.app),
     block,
     threadId,
-    agentAppEditThreads.read(threadId),
+    thread?.editedAppId ?? null,
   );
   if (existing === null) return null;
   return (
@@ -130,6 +134,7 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
   const threadShell = useThreadShell(
     environmentId !== null && threadId !== null ? scopeThreadRef(environmentId, threadId) : null,
   );
+  const listed = useAtomValue(agentAppsListedAtom(environmentId));
   const projects = useProjects();
 
   if (dismissed || environmentId === null) return null;
@@ -149,12 +154,19 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
   const environmentApps = apps
     .filter((entry) => entry.environmentId === environmentId)
     .map((entry) => entry.app);
-  const existing = findSameAgentApp(
+  const { app: existing, status } = resolveAgentAppSaveTarget(
     environmentApps,
     block,
     threadId,
-    savedId ?? agentAppEditThreads.read(threadId),
+    savedId ?? threadShell?.editedAppId ?? null,
   );
+  const targetIssue = !listed
+    ? gt`The saved apps list is unavailable.`
+    : status === "missing"
+      ? gt`This app was deleted.`
+      : status === "ambiguous"
+        ? gt`Several saved apps have this name. Open the app you want to update and choose Edit in chat.`
+        : null;
   const changes = existing ? agentAppApprovalChanges(existing, block) : null;
   const agentProjectId = existing?.agentProjectId ?? threadShell?.projectId ?? null;
   const agentProject =
@@ -179,7 +191,7 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
         agents: block.agents,
         permissions: [...block.permissions],
         credentials: block.credentials.map(({ name, label }) => ({ name, label })),
-        ...(threadId === null ? {} : { sourceThreadId: threadId }),
+        ...(existing || threadId === null ? {} : { sourceThreadId: threadId }),
       },
     });
     setBusy(false);
@@ -218,13 +230,15 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
               </T>
             ) : (
               <T>
-                <Var>{existing.name}</Var> is saved from this thread. Update it with this version?
+                Update <Var>{existing.name}</Var> with this version?
               </T>
             )
           ) : (
-            <T>
-              Save <Var>{block.name}</Var> as an app?
-            </T>
+            (targetIssue ?? (
+              <T>
+                Save <Var>{block.name}</Var> as an app?
+              </T>
+            ))
           )}
         </span>
       </div>
@@ -280,7 +294,7 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
               <Button
                 type="button"
                 size="xs"
-                disabled={busy || unavailable !== null}
+                disabled={busy || unavailable !== null || targetIssue !== null}
                 onClick={() => void submit()}
               >
                 {busy ? gt`Updating…` : gt({ context: "verb, replaces a saved app" })`Update`}
@@ -291,7 +305,7 @@ function AgentAppSaveFooter({ block, messageId }: AgentAppSaveSlotProps) {
           <Button
             type="button"
             size="xs"
-            disabled={busy || unavailable !== null}
+            disabled={busy || unavailable !== null || targetIssue !== null}
             onClick={() => void submit()}
           >
             {busy ? gt`Saving…` : gt({ context: "verb, saves an app" })`Save`}

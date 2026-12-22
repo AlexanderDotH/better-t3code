@@ -13,6 +13,7 @@ import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import { assert, it, vi } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
+  AgentAppId,
   ChatAttachmentId,
   ComposerContextId,
   type ChatAttachment,
@@ -478,6 +479,24 @@ it.effect.each(
     }).pipe(Effect.provide(Layer.mergeAll(harness.layer, layerScheduledTasks)));
   },
 );
+
+it.effect("retains the saved app being edited in a freshly read thread shell", () => {
+  const harness = makeHarness();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const editedAppId = AgentAppId.make("app:weather");
+    const launched = yield* launches.launch({
+      ...launchInput({ command: "command:edit-app", thread: "thread:edit-app" }),
+      editedAppId,
+    });
+    const snapshot = yield* threads.getShellSnapshot({ threadIds: [launched.threadId] });
+    assert.equal(
+      snapshot.threads.find((thread) => thread.id === launched.threadId)?.editedAppId,
+      editedAppId,
+    );
+  }).pipe(Effect.provide(harness.layer));
+});
 
 it.effect("leaves delegated tasks and workflow agent steps out of the top-level list", () => {
   const harness = makeHarness();

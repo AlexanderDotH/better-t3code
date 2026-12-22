@@ -11646,7 +11646,9 @@
   "7571ccbbe885bc0f": "Esta versión pide credenciales diferentes.",
   "4b81a490ab99c498": "Guardar como app",
   "4a5b6859298a0323": ["Guardada como ", ["name"]],
-  "89187931b2a9b4d1": [["name"], " se guardó desde este hilo. ¿Actualizarla con esta versión?"],
+  "8e27ebaa2abede9a": "La lista de aplicaciones guardadas no está disponible.",
+  "9dc82cb954393e3d": "Hay varias aplicaciones guardadas con este nombre. Abre la que quieras actualizar y elige «Editar en el chat».",
+  "411a263654e670b9": ["¿Actualizar ", ["name"], " con esta versión?"],
   "4f058c0ad911e49b": ["¿Guardar ", ["name"], " como app?"],
   "74500d8c3091bac3": "Credenciales que pide, guardadas en el entorno:",
   "a270af0d518f25e9": [

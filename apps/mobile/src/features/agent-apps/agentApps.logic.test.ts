@@ -14,7 +14,6 @@ import {
   agentAppUploadStatusError,
   createAgentAppArchive,
   createAgentAppTools,
-  findSameAgentApp,
 } from "./agentApps.logic";
 
 const id = AgentAppId.make("app-1");
@@ -205,19 +204,6 @@ describe("agent app archive", () => {
 });
 
 describe("saving agent apps", () => {
-  const apps = [
-    { id: AgentAppId.make("a"), name: "Weather", sourceThreadId: "thread-1" },
-    { id: AgentAppId.make("b"), name: "Weather", sourceThreadId: "thread-2" },
-  ];
-
-  it("updates the app saved from the same thread under the same name", () => {
-    expect(findSameAgentApp(apps, { name: " weather " }, "thread-2", null)?.id).toBe("b");
-    expect(findSameAgentApp(apps, { name: "Weather" }, "thread-3", null)).toBeNull();
-    expect(findSameAgentApp(apps, { name: "Other" }, "thread-3", AgentAppId.make("a"))?.id).toBe(
-      "a",
-    );
-  });
-
   it("reports what an update changes in the app's approvals", () => {
     expect(
       agentAppApprovalChanges(

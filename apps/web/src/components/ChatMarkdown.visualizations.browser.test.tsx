@@ -48,6 +48,24 @@ it("keeps map locations local until consent and drops that consent for a differe
   await expect.element(load).toBeVisible();
   await expect.element(canvas).toHaveStyle({ height: "320px" });
   expect(urls).toHaveLength(before);
+
+  const automatic = (allowStreetTiles: boolean) => (
+    <AgentUiView
+      document={'root = Map([{lat: 0, lon: 61}], "Map", false, null, 560, true)'}
+      streaming={false}
+      allowStreetTiles={allowStreetTiles}
+    />
+  );
+  await screen.rerender(automatic(false));
+  await expect.element(load).toBeVisible();
+  expect(urls).toHaveLength(before);
+
+  await screen.rerender(automatic(true));
+  const hide = screen.getByRole("button", { name: "Hide streets" });
+  await expect.element(hide).toBeVisible();
+  expect(urls.length).toBeGreaterThan(before);
+  await hide.click();
+  await expect.element(load).toBeVisible();
 });
 
 it("stops the real preview bridge and releases its SVG when the feature switches off", async () => {

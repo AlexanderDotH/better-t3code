@@ -25,6 +25,7 @@ import {
   createAgentUiRecordTools,
   createArchiveMediaLinks,
 } from "@t3tools/shared/agentUiTools";
+import { AGENT_MAP_TILE_HOST } from "@t3tools/shared/agentUiMap";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { msg, T, useGT, Var } from "gt-react";
 import {
@@ -439,6 +440,7 @@ export function AgentAppPage({
         key={`${manifest.updatedAt}:${generation}`}
         document={manifest.document}
         streaming={false}
+        allowStreetTiles={manifest.hosts.includes(AGENT_MAP_TILE_HOST)}
         initialState={agentAppInitialState(
           manifest.document,
           agentUiStateStore.read(stateKey),

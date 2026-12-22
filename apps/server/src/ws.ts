@@ -3623,6 +3623,9 @@ export const layerWsRpc = (
                       ThreadMessageIntake.launchThread({
                         commandId: input.commandId,
                         ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
+                        ...(input.editedAppId === undefined
+                          ? {}
+                          : { editedAppId: input.editedAppId }),
                         ...(input.reuseExistingThread === undefined
                           ? {}
                           : { reuseExistingThread: input.reuseExistingThread }),

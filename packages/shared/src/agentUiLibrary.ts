@@ -20,7 +20,7 @@ import * as z from "zod";
 
 import { parseAgentAppBlock, type AgentAppBlock } from "./agentUi.ts";
 import { AGENT_UI_FUNCTIONS } from "./agentUiFunctions.ts";
-import { MAX_AGENT_MAP_HEIGHT } from "./agentUiMap.ts";
+import { AGENT_MAP_TILE_HOST, MAX_AGENT_MAP_HEIGHT } from "./agentUiMap.ts";
 import { AGENT_UI_OPEN_THREAD_ACTION } from "./agentUiTools.ts";
 
 export { AGENT_UI_FUNCTIONS };
@@ -183,13 +183,14 @@ export const AGENT_UI_COMPONENTS = {
   ),
   Map: define(
     "Map",
-    `Interactive locations. Each point has numeric lat and lon, optional label, time and string id. Connect only ordered tracks. Selecting a point sets the bound id. Street tiles require a click on web and desktop. Height is optional, in pixels (1–${MAX_AGENT_MAP_HEIGHT}); use null for selected when no state is bound.`,
+    `Interactive locations. Each point has numeric lat and lon, optional label, time and string id. Connect only ordered tracks. Selecting a point sets the bound id. On web and desktop autoLoadStreets loads street tiles when the saved app allows ${AGENT_MAP_TILE_HOST}. Otherwise loading requires a click. Height is optional, in pixels (1–${MAX_AGENT_MAP_HEIGHT}); use null for selected when no state is bound.`,
     z.object({
       points: z.array(z.any()),
       title: z.string().optional(),
       connect: z.boolean().optional(),
       selected: field(z.string().optional()),
       height: z.number().min(1).max(MAX_AGENT_MAP_HEIGHT).optional(),
+      autoLoadStreets: z.boolean().optional(),
     }),
   ),
   Chart: define("Chart", "Vega-Lite chart; spec is the JSON spec", z.object({ spec: z.any() })),

@@ -10563,13 +10563,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " jest zapisana z tego wątku. Zaktualizować ją tą wersją?"
-  ],
+  "8e27ebaa2abede9a": "Lista zapisanych aplikacji jest niedostępna.",
+  "7adad869728feac4": "Ta aplikacja została usunięta.",
+  "9dc82cb954393e3d": "Kilka zapisanych aplikacji ma tę nazwę. Otwórz tę, którą chcesz zaktualizować, i wybierz „Edytuj w czacie”.",
+  "1c8d93871a8d8388": ["Zaktualizować ", { "i": 1, "v": "v" }, " do tej wersji?"],
   "1b8ca65df5a15227": [
     "Zapisać ",
     {

@@ -1,4 +1,5 @@
 import { DecisionUsage } from "./decision.ts";
+import { AgentAppId } from "./agentApps.ts";
 import {
   ClientThreadDeepPlanUpdateCommand,
   DeepPlanExecutionContext,
@@ -690,6 +691,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   ...BetterT3ThreadFields,
   ...OrchestrationV2CreationFields,
   id: ThreadId,
+  editedAppId: Schema.optionalKey(AgentAppId),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   providerInstanceId: ProviderInstanceId,
@@ -2897,6 +2899,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ...BetterT3ThreadFields,
   ...OrchestrationV2CreationFields,
   id: ThreadId,
+  editedAppId: OrchestrationV2AppThread.fields.editedAppId,
   projectId: ProjectId,
   title: Schema.String,
   providerInstanceId: ProviderInstanceId,
@@ -2995,6 +2998,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   replyRetryMessageId: OrchestrationV2ThreadShell.fields.replyRetryMessageId,
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),
   creationSource: Schema.optionalKey(OrchestrationV2ThreadShell.fields.creationSource),
+  editedAppId: OrchestrationV2ThreadShell.fields.editedAppId,
   projectId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.projectId),
   title: Schema.optionalKey(OrchestrationV2ThreadShell.fields.title),
   providerInstanceId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.providerInstanceId),
@@ -4000,6 +4004,7 @@ export const OrchestrationV2Command = Schema.Union([
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     threadId: ThreadId,
+    editedAppId: OrchestrationV2AppThread.fields.editedAppId,
     projectId: ProjectId,
     title: TrimmedNonEmptyString,
     titleRenamed: Schema.optional(Schema.Boolean),
@@ -5021,6 +5026,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   commandId: CommandId,
   creationSource: Schema.optional(OrchestrationV2CreationSource),
   threadId: Schema.optional(ThreadId),
+  editedAppId: OrchestrationV2AppThread.fields.editedAppId,
   reuseExistingThread: Schema.optional(Schema.Boolean),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,

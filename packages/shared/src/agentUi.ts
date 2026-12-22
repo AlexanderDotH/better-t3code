@@ -1,4 +1,4 @@
-import { AgentAppPermission } from "@t3tools/contracts";
+import { type AgentAppId, AgentAppPermission } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 export const AGENT_UI_FENCE_LANGUAGE = "openui";
@@ -19,6 +19,37 @@ export interface AgentAppBlock {
   /** `permissions: archive, media` in the header: what the app asks to do with an archive. */
   readonly permissions: ReadonlyArray<AgentAppPermission>;
   readonly document: string;
+}
+
+interface SavedAppIdentity {
+  readonly id: AgentAppId;
+  readonly name: string;
+  readonly sourceThreadId?: string | undefined;
+}
+
+export function resolveAgentAppSaveTarget<A extends SavedAppIdentity>(
+  apps: readonly A[],
+  block: Pick<AgentAppBlock, "name">,
+  threadId: string | null,
+  editedAppId: AgentAppId | null,
+):
+  | { readonly app: A; readonly status: "update" }
+  | {
+      readonly app: null;
+      readonly status: "new" | "missing" | "ambiguous";
+    } {
+  if (editedAppId !== null) {
+    const app = apps.find((entry) => entry.id === editedAppId);
+    return app ? { app, status: "update" } : { app: null, status: "missing" };
+  }
+  const normalize = (name: string) => name.trim().toLowerCase();
+  const name = normalize(block.name);
+  const named = apps.filter((app) => normalize(app.name) === name);
+  const fromThread =
+    threadId === null ? [] : named.filter((app) => app.sourceThreadId === threadId);
+  const candidates = fromThread.length ? fromThread : named;
+  if (candidates.length === 1) return { app: candidates[0]!, status: "update" };
+  return { app: null, status: candidates.length ? "ambiguous" : "new" };
 }
 
 const HEADER_LINE = /^([a-z]+)\s*:\s*(.*)$/i;

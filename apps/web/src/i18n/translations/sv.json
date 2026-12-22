@@ -9560,13 +9560,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är sparad från den här tråden. Uppdatera den med den här versionen?"
-  ],
+  "8e27ebaa2abede9a": "Listan över sparade appar är inte tillgänglig.",
+  "7adad869728feac4": "Den här appen har raderats.",
+  "9dc82cb954393e3d": "Flera sparade appar har det här namnet. Öppna appen du vill uppdatera och välj ”Redigera i chatten”.",
+  "1c8d93871a8d8388": ["Uppdatera ", { "i": 1, "v": "v" }, " med den här versionen?"],
   "1b8ca65df5a15227": [
     "Spara ",
     {

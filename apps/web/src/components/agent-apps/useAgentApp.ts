@@ -7,7 +7,7 @@ import { useContext, useEffect, useState } from "react";
 
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useScratchProject } from "../../hooks/useScratchProject";
-import { agentAppEditThreads, agentAppsEnvironment } from "../../state/agentApps";
+import { agentAppsEnvironment } from "../../state/agentApps";
 import { readThreadShell } from "../../state/entities";
 import { toastManager } from "../ui/toast";
 import { agentAppChatPrompt, agentAppErrorText } from "./agentApps.logic";
@@ -71,12 +71,12 @@ export function useEditAgentAppInChat() {
         );
     if (projectRef === null) return;
     const started = await handleNewThread(projectRef, {
+      editedAppId: manifest.id,
       prompt: agentAppChatPrompt({ ...manifest, agents: manifest.agents === true }, request),
     }).catch(() => null);
     if (started === null) {
       toastManager.add({ type: "error", title: gt`Could not open a new thread.` });
       return;
     }
-    agentAppEditThreads.remember(started.threadId, manifest.id);
   };
 }

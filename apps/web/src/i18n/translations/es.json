@@ -9604,13 +9604,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " está guardada desde este hilo. ¿Actualizarla con esta versión?"
-  ],
+  "8e27ebaa2abede9a": "La lista de aplicaciones guardadas no está disponible.",
+  "7adad869728feac4": "Esta aplicación se eliminó.",
+  "9dc82cb954393e3d": "Hay varias aplicaciones guardadas con este nombre. Abre la que quieras actualizar y elige «Editar en el chat».",
+  "1c8d93871a8d8388": ["¿Actualizar ", { "i": 1, "v": "v" }, " con esta versión?"],
   "1b8ca65df5a15227": [
     "¿Guardar ",
     {

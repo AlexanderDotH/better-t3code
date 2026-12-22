@@ -11630,7 +11630,9 @@
   "7571ccbbe885bc0f": "Esta versão pede credenciais diferentes.",
   "4b81a490ab99c498": "Salvar como app",
   "4a5b6859298a0323": ["Salvo como ", ["name"]],
-  "89187931b2a9b4d1": [["name"], " foi salvo a partir desta conversa. Atualizar com esta versão?"],
+  "8e27ebaa2abede9a": "A lista de aplicativos salvos está indisponível.",
+  "9dc82cb954393e3d": "Há vários aplicativos salvos com esse nome. Abra o que você quer atualizar e selecione “Editar no chat”.",
+  "411a263654e670b9": ["Atualizar ", ["name"], " com esta versão?"],
   "4f058c0ad911e49b": ["Salvar ", ["name"], " como app?"],
   "74500d8c3091bac3": "Credenciais que ele pede, armazenadas no ambiente:",
   "a270af0d518f25e9": [

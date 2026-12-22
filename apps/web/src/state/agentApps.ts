@@ -1,6 +1,6 @@
 import { createAgentAppsEnvironmentAtoms } from "@t3tools/client-runtime/state/agent-apps";
 import { AGENT_APP_ZIP_VERSION } from "@t3tools/shared/agentUiTools";
-import type { AgentAppId, AgentAppSummary, EnvironmentId } from "@t3tools/contracts";
+import type { AgentAppSummary, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -63,19 +63,11 @@ export const agentAppImportTargetsAtom = Atom.make((get) =>
 );
 
 /** Whether the environment's app list has arrived, so a missing app reads as deleted. */
-export const agentAppsListedAtom = Atom.family((environmentId: EnvironmentId) =>
+export const agentAppsListedAtom = Atom.family((environmentId: EnvironmentId | null) =>
   Atom.make((get) => {
+    if (environmentId === null) return false;
     const config = get(environmentServerConfigsAtom).get(environmentId);
     if (config?.environment.capabilities.agentAppsVersion === undefined) return false;
     return AsyncResult.isSuccess(get(agentAppsEnvironment.list({ environmentId, input: {} })));
   }),
 );
-
-const editedAppByThread = new Map<string, AgentAppId>();
-
-/** Remembers, for this session, which app an "Edit in chat" thread is changing. */
-export const agentAppEditThreads = {
-  remember: (threadId: string, appId: AgentAppId) => editedAppByThread.set(threadId, appId),
-  read: (threadId: string | null) =>
-    threadId === null ? null : (editedAppByThread.get(threadId) ?? null),
-};

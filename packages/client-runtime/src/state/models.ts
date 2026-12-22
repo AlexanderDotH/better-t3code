@@ -202,6 +202,7 @@ export interface EnvironmentThreadShell {
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
   readonly id: ThreadId;
+  readonly editedAppId?: OrchestrationV2ThreadShell["editedAppId"];
   readonly projectId: ProjectId;
   readonly title: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -376,6 +377,7 @@ export function presentThreadShell(
   return {
     environmentId,
     id: thread.id,
+    ...(thread.editedAppId === undefined ? {} : { editedAppId: thread.editedAppId }),
     ...(thread.deepPlan === undefined ? {} : { deepPlan: thread.deepPlan }),
     ...(thread.deepPlanExecution === undefined
       ? {}

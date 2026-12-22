@@ -1,5 +1,5 @@
 import "leaflet/dist/leaflet.css";
-import { mapPositions, type AgentMapPoint } from "@t3tools/shared/agentUiMap";
+import { AGENT_MAP_TILE_HOST, mapPositions, type AgentMapPoint } from "@t3tools/shared/agentUiMap";
 import { useGT } from "gt-react";
 import * as L from "leaflet";
 import { CrosshairIcon, MapIcon, MinusIcon, PlusIcon } from "lucide-react";
@@ -16,6 +16,7 @@ interface MapProps {
   readonly connect?: boolean | undefined;
   readonly selected?: string | undefined;
   readonly height?: number | undefined;
+  readonly autoLoadStreets?: boolean | undefined;
   readonly onSelect?: ((id: string) => void) | undefined;
 }
 
@@ -40,11 +41,99 @@ function fit(map: L.Map, positions: L.LatLngTuple[]) {
   map.fitBounds(positions, { padding: [32, 32], maxZoom: 16, animate: false });
 }
 
-function MapCanvas({ points, title, connect, selected, height, onSelect }: MapProps) {
+function bindMapZoom(map: L.Map) {
+  const el = map.getContainer();
+  const events = new AbortController();
+  const options = { passive: false, signal: events.signal };
+  let pending: { anchor: L.Point; delta: number } | undefined;
+  let frame = 0;
+  let pinch: { anchor: L.Point; scale: number } | undefined;
+
+  function zoom(anchor: L.Point, delta: number) {
+    pending = { anchor, delta: (pending?.delta ?? 0) + delta };
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const { anchor, delta } = pending!;
+      pending = undefined;
+      const current = map.getZoom();
+      const next = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), current + delta));
+      if (next !== current) map.setZoomAround(anchor, next, { animate: false });
+    });
+  }
+
+  el.addEventListener(
+    "wheel",
+    (event) => {
+      if (!event.metaKey && !event.ctrlKey) return;
+      const mode = event.deltaMode;
+      const delta = event.deltaY;
+      if (!delta) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (pinch) return;
+      // Chromium and Firefox report trackpad pinch as Ctrl+wheel. Safari uses gesture events.
+      const unit =
+        mode === WheelEvent.DOM_DELTA_LINE
+          ? 16
+          : mode === WheelEvent.DOM_DELTA_PAGE
+            ? el.clientHeight
+            : 1;
+      zoom(map.mouseEventToContainerPoint(event), (-delta * unit) / 100);
+    },
+    options,
+  );
+  el.addEventListener(
+    "gesturestart",
+    (event) => {
+      event.preventDefault();
+      const anchor =
+        event instanceof MouseEvent
+          ? map.mouseEventToContainerPoint(event)
+          : map.getSize().divideBy(2);
+      pinch = { anchor, scale: 1 };
+    },
+    options,
+  );
+  el.addEventListener(
+    "gesturechange",
+    (event) => {
+      if (!pinch) return;
+      event.preventDefault();
+      const scale = "scale" in event ? event.scale : undefined;
+      if (typeof scale !== "number" || !Number.isFinite(scale) || scale <= 0) return;
+      zoom(pinch.anchor, Math.log2(scale / pinch.scale));
+      pinch.scale = scale;
+    },
+    options,
+  );
+  el.addEventListener(
+    "gestureend",
+    () => {
+      pinch = undefined;
+    },
+    options,
+  );
+
+  return () => {
+    events.abort();
+    cancelAnimationFrame(frame);
+  };
+}
+
+function MapCanvas({
+  points,
+  title,
+  connect,
+  selected,
+  height,
+  autoLoadStreets,
+  onSelect,
+}: MapProps) {
   const gt = useGT();
   const container = useRef<HTMLDivElement>(null);
   const leaflet = useRef<L.Map | null>(null);
-  const [streets, setStreets] = useState(false);
+  const [streets, setStreets] = useState(autoLoadStreets ?? false);
   const [failed, setFailed] = useState(false);
   const [current, setCurrent] = useState("");
   const [locations] = useState(points);
@@ -64,6 +153,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
       zoomControl: false,
       attributionControl: false,
       scrollWheelZoom: false,
+      zoomSnap: 0,
       preferCanvas: true,
       zoomAnimation: false,
     });
@@ -94,7 +184,9 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
         .addTo(map);
     }
     const stop = observeResize(el, () => map.invalidateSize({ animate: false }));
+    const stopZoom = bindMapZoom(map);
     return () => {
+      stopZoom();
       stop();
       map.remove();
       leaflet.current = null;
@@ -104,7 +196,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
   useEffect(() => {
     const map = leaflet.current;
     if (!map || !streets) return;
-    const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const layer = L.tileLayer(`https://${AGENT_MAP_TILE_HOST}/{z}/{x}/{y}.png`, {
       maxZoom: 19,
       updateWhenIdle: true,
       keepBuffer: 1,
@@ -161,7 +253,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
           className="h-80 w-full bg-muted!"
           style={{ height }}
         />
-        <div className="absolute end-3 top-3 z-[1001] flex flex-col gap-1">
+        <div className="absolute start-3 top-3 z-[1001] flex flex-col gap-1">
           <Button
             type="button"
             size="icon-sm"
@@ -243,5 +335,10 @@ export function AgentUiMap(props: MapProps) {
   if (!props.points.length)
     return <p className="text-sm text-muted-foreground">{gt`No valid coordinates.`}</p>;
   // Polling can return identical records in a fresh array. Reset the viewport and tile consent only for new data.
-  return <MapCanvas key={JSON.stringify([props.points, props.connect])} {...props} />;
+  return (
+    <MapCanvas
+      key={JSON.stringify([props.points, props.connect, props.autoLoadStreets])}
+      {...props}
+    />
+  );
 }

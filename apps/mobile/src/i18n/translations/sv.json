@@ -11553,10 +11553,9 @@
   "7571ccbbe885bc0f": "Den här versionen ber om andra inloggningsuppgifter.",
   "4b81a490ab99c498": "Spara som app",
   "4a5b6859298a0323": ["Sparad som ", ["name"]],
-  "89187931b2a9b4d1": [
-    ["name"],
-    " sparades från den här tråden. Uppdatera den med den här versionen?"
-  ],
+  "8e27ebaa2abede9a": "Listan över sparade appar är inte tillgänglig.",
+  "9dc82cb954393e3d": "Flera sparade appar har det här namnet. Öppna appen du vill uppdatera och välj ”Redigera i chatten”.",
+  "411a263654e670b9": ["Uppdatera ", ["name"], " med den här versionen?"],
   "4f058c0ad911e49b": ["Spara ", ["name"], " som app?"],
   "74500d8c3091bac3": "Inloggningsuppgifter den ber om, sparade i miljön:",
   "a270af0d518f25e9": [

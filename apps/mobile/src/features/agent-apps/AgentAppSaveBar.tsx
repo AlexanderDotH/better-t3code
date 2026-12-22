@@ -7,7 +7,7 @@ import {
   type EnvironmentId,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { AgentAppBlock } from "@t3tools/shared/agentUi";
+import { resolveAgentAppSaveTarget, type AgentAppBlock } from "@t3tools/shared/agentUi";
 import { agentAppPermissionText } from "@t3tools/shared/agentAppPermissionsCopy";
 import { AGENT_UI_ARCHIVE_VERSION, agentAppModelNames } from "@t3tools/shared/agentUiTools";
 import { useNavigation } from "@react-navigation/native";
@@ -19,13 +19,13 @@ import { View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { agentAppsAtom, agentAppsEnvironment } from "../../state/agentApps";
+import { agentAppsAtom, agentAppsEnvironment, agentAppsListedAtom } from "../../state/agentApps";
 import { useProjects, useThreadShell } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { AgentAppPermissionList } from "./AgentAppPermissions";
-import { agentAppApprovalChanges, agentAppErrorText, findSameAgentApp } from "./agentApps.logic";
+import { agentAppApprovalChanges, agentAppErrorText } from "./agentApps.logic";
 import type { AgentAppRouteParams } from "./AgentAppRouteScreen";
 
 const dismissedBlocks = new Set<string>();
@@ -57,6 +57,7 @@ export function AgentAppSaveBar(props: {
   const canSave = useAtomValue(agentAppsEnvironment.save.permissionAtom(environmentId));
   const apps = useAtomValue(agentAppsAtom);
   const thread = useThreadShell(scopeThreadRef(environmentId, threadId));
+  const listed = useAtomValue(agentAppsListedAtom(environmentId));
   const projects = useProjects();
   const save = useAtomCommand(agentAppsEnvironment.save, { reportFailure: false });
 
@@ -77,12 +78,19 @@ export function AgentAppSaveBar(props: {
                   config.environment.capabilities.agentAppsVersion < AGENT_UI_ARCHIVE_VERSION
                 ? gt`Update T3 Code on this environment to save apps.`
                 : null;
-  const existing = findSameAgentApp(
+  const { app: existing, status } = resolveAgentAppSaveTarget(
     apps.filter((entry) => entry.environmentId === environmentId).map((entry) => entry.app),
     block,
     threadId,
-    savedId,
+    savedId ?? thread?.editedAppId ?? null,
   );
+  const targetIssue = !listed
+    ? gt`The saved apps list is unavailable.`
+    : status === "missing"
+      ? gt`This app was deleted.`
+      : status === "ambiguous"
+        ? gt`Several saved apps have this name. Open the app you want to update and choose Edit in chat.`
+        : null;
   const agentProjectId = existing?.agentProjectId ?? thread?.projectId ?? null;
   const agentProject =
     projects.find(
@@ -103,7 +111,7 @@ export function AgentAppSaveBar(props: {
         document: block.document,
         hosts: [...block.hosts],
         credentials: block.credentials.map(({ name, label }) => ({ name, label })),
-        sourceThreadId: threadId,
+        ...(existing ? {} : { sourceThreadId: threadId }),
         // Sent every time: an omitted value would keep what the saved app had.
         agents: block.agents,
         permissions: [...block.permissions],
@@ -164,8 +172,8 @@ export function AgentAppSaveBar(props: {
         {existing
           ? savedNow
             ? gt`Saved as ${{ name: existing.name }}`
-            : gt`${{ name: existing.name }} is saved from this thread. Update it with this version?`
-          : gt`Save ${{ name: block.name }} as an app?`}
+            : gt`Update ${{ name: existing.name }} with this version?`
+          : (targetIssue ?? gt`Save ${{ name: block.name }} as an app?`)}
       </Text>
       <View className="gap-1.5">
         <Text className="text-xs text-foreground-muted">
@@ -281,7 +289,7 @@ export function AgentAppSaveBar(props: {
                 label={gt({ context: "verb, replaces a saved app" })`Update`}
                 size="compact"
                 loading={busy}
-                disabled={busy || unavailable !== null}
+                disabled={busy || unavailable !== null || targetIssue !== null}
                 onPress={() => void submit()}
               />
             )}
@@ -291,7 +299,7 @@ export function AgentAppSaveBar(props: {
             label={gt({ context: "verb, saves an app" })`Save`}
             size="compact"
             loading={busy}
-            disabled={busy || unavailable !== null}
+            disabled={busy || unavailable !== null || targetIssue !== null}
             onPress={() => void submit()}
           />
         )}

@@ -11450,7 +11450,9 @@
   "7571ccbbe885bc0f": "This version asks for different credentials.",
   "4b81a490ab99c498": "Save as app",
   "4a5b6859298a0323": ["Saved as ", ["name"]],
-  "89187931b2a9b4d1": [["name"], " is saved from this thread. Update it with this version?"],
+  "8e27ebaa2abede9a": "The saved apps list is unavailable.",
+  "9dc82cb954393e3d": "Several saved apps have this name. Open the app you want to update and choose Edit in chat.",
+  "411a263654e670b9": ["Update ", ["name"], " with this version?"],
   "4f058c0ad911e49b": ["Save ", ["name"], " as an app?"],
   "74500d8c3091bac3": "Credentials it asks for, stored on the environment:",
   "a270af0d518f25e9": [

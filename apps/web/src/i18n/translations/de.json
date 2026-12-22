@@ -9693,13 +9693,10 @@
       "v": "v"
     }
   ],
-  "f2a72fe01bdfe568": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ist aus diesem Thread gespeichert. Mit dieser Version aktualisieren?"
-  ],
+  "8e27ebaa2abede9a": "Die Liste der gespeicherten Apps ist nicht verfügbar.",
+  "7adad869728feac4": "Diese App wurde gelöscht.",
+  "9dc82cb954393e3d": "Mehrere gespeicherte Apps heißen so. Öffne die gewünschte App und wähle „Im Chat bearbeiten“.",
+  "1c8d93871a8d8388": [{ "i": 1, "v": "v" }, " mit dieser Version aktualisieren?"],
   "1b8ca65df5a15227": [
     {
       "i": 1,

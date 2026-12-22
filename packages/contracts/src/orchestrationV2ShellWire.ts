@@ -52,6 +52,7 @@ const isObject = (value: unknown): value is JsonObject =>
 
 // Exhaustive against OrchestrationV2ThreadShell.Encoded; matches ProjectionStore.shellFromState defaults.
 export const THREAD_SHELL_WIRE_POLICY = {
+  editedAppId: "keep",
   contextCompaction: "keep",
   pendingHistoryEdit: "keep",
   deepPlanExecution: "keep",
