@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { AtomRegistry } from "effect/reactivity";
 import { requestConfirmDialog } from "~/confirmDialog";
+import { cn } from "~/lib/utils";
 import { agentSettingsEnvironment } from "~/state/agentSettings";
 import { useEnvironmentProviders } from "~/state/environments";
 import { useServerConfigs } from "~/state/entities";
@@ -272,7 +273,7 @@ function BoardSession({ environmentId, tab, embedded, onTabChange, onBrowseStore
       return true;
     });
   return (
-    <div className="min-w-0 space-y-4">
+    <div className={cn("min-w-0 space-y-4", embedded && "px-5 pb-5")}>
       <div className="flex flex-wrap items-center gap-2">
         {!embedded ? (
           <ToggleGroup
