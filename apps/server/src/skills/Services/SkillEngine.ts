@@ -1,4 +1,6 @@
 import type {
+  ProjectId,
+  ThreadToolOverrides,
   SkillEngineError,
   SkillCreateInput,
   SkillDeleteInput,
@@ -43,6 +45,8 @@ export interface SkillEngineShape {
   ) => Effect.Effect<SkillMutationResult, SkillEngineError>;
   readonly rewritePromptForProvider: (input: {
     readonly providerInstanceId: string;
+    readonly projectId?: ProjectId | undefined;
+    readonly toolOverrides?: ThreadToolOverrides | undefined;
     readonly projectCwd?: string | undefined;
     readonly prompt: string;
   }) => Effect.Effect<string, SkillEngineError>;

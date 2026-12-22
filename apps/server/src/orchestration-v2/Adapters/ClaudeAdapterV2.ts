@@ -109,6 +109,7 @@ import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { applyClaudePromptEffortPrefix } from "@t3tools/shared/model";
+import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -3176,16 +3177,23 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(tools.disabledSkills.length === 0
+    ...(tools.disabledSkills.length === 0 && !tools.disabledServers?.length
       ? {}
       : {
           // The flag-settings layer outranks the user's and project's
           // settings files, so an "off" here hides the skill from both the
           // model and the slash menu whatever those files say.
           sdkSettings: {
-            skillOverrides: Object.fromEntries(
-              tools.disabledSkills.map((name) => [name, "off" as const]),
-            ),
+            ...(tools.disabledServers?.length
+              ? { deniedMcpServers: tools.disabledServers.map((serverName) => ({ serverName })) }
+              : {}),
+            ...(tools.disabledSkills.length
+              ? {
+                  skillOverrides: Object.fromEntries(
+                    tools.disabledSkills.map((name) => [name, "off" as const]),
+                  ),
+                }
+              : {}),
           },
         }),
   };
@@ -4295,8 +4303,8 @@ function claudeSdkLaunchArgSettings(settings: ClaudeSdkSettings): ClaudeSdkSetti
     : (claudeSdkBypassSettings(decoded.value) as ClaudeSdkSettings);
 }
 
-/** --settings with the thread's skill switches on top: a skill either one turns off stays off. */
-function withThreadSkillSettings(
+/** A server or skill disabled in either settings layer stays disabled. */
+function withThreadToolSettings(
   launch: ClaudeSdkSettings | undefined,
   thread: ClaudeSdkSettings | undefined,
 ): ClaudeSdkSettings | undefined {
@@ -4304,6 +4312,9 @@ function withThreadSkillSettings(
   return {
     ...launch,
     ...thread,
+    ...(thread.deniedMcpServers
+      ? { deniedMcpServers: [...(launch.deniedMcpServers ?? []), ...thread.deniedMcpServers] }
+      : {}),
     skillOverrides: { ...launch.skillOverrides, ...thread.skillOverrides },
   };
 }
@@ -6890,8 +6901,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
     return "";
   });
 
-  const userInvocableSkills = (cwd: string | null) =>
-    discoverClaudeSkills(
+  const userInvocableSkills = Effect.fnUntraced(function* (cwd: string | null, threadId: ThreadId) {
+    const disabled = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
+    return yield* discoverClaudeSkills(
       adapterOptions.settings,
       cwd ?? undefined,
       adapterOptions.environment,
@@ -6900,13 +6912,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         (skills) =>
           new Map(
             skills
-              .filter((skill) => skill.enabled && skill.userInvocable !== false)
+              .filter(
+                (skill) =>
+                  skill.enabled &&
+                  skill.userInvocable !== false &&
+                  !isSkillDisabled(disabled, skill.name),
+              )
               .map((skill) => [skill.name, skill]),
           ),
       ),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
+  });
   // The skills each running turn loaded at its start, so promotion can check a message without disk I/O.
   const runningTurnSkills = new Map<
     string,
@@ -15396,7 +15414,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.interactionMode === "chat" ||
             turnInput.runtimePolicy.commandExecutionPolicy === "deny" ||
             mcpSession?.deepPlan?.phase === "review";
-          const sdkSettings = withThreadSkillSettings(
+          const sdkSettings = withThreadToolSettings(
             restrictMcp || launchArgSettings === undefined
               ? undefined
               : claudeSdkLaunchArgSettings(launchArgSettings),
@@ -15844,7 +15862,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             }
             // Plain prompts can launch Claude while skill discovery runs; promotion still needs the
             // installed names cached before the turn begins accepting steers.
-            const loadTurnSkills = userInvocableSkills(turnInput.runtimePolicy.cwd).pipe(
+            const loadTurnSkills = userInvocableSkills(
+              turnInput.runtimePolicy.cwd,
+              turnInput.threadId,
+            ).pipe(
               Effect.tap((loaded) =>
                 Effect.sync(() => {
                   runningTurnSkills.set(turnInput.providerThread.id, {
@@ -16490,7 +16511,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             // A skill expands only from a `/name` block, which Claude Code holds for a turn of its own,
             // so a steer naming one would sit unread until this turn ends. Declining runs it next.
             if (hasClaudeSkillMention(turnInput.message.text)) {
-              const skills = yield* userInvocableSkills(currentTurn.input.runtimePolicy.cwd);
+              const skills = yield* userInvocableSkills(
+                currentTurn.input.runtimePolicy.cwd,
+                currentTurn.input.threadId,
+              );
               if (planClaudeSkillDispatch(turnInput.message.text, skills) !== undefined) {
                 return yield* new ProviderAdapter.ProviderAdapterSteerDeclinedError({
                   driver: CLAUDE_PROVIDER,

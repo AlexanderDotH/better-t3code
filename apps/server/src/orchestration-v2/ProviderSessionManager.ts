@@ -561,7 +561,12 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(expanded.servers, tools.disabledSkills, tools.legacyServers);
+        return agentTools(
+          expanded.servers,
+          tools.disabledSkills,
+          tools.legacyServers,
+          tools.disabledServers,
+        );
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -631,9 +636,7 @@ export const layerWithOptions = (
                 settings,
                 thread.projectId,
                 thread.toolOverrides,
-                restrictUserMcp
-                  ? undefined
-                  : { providerInstanceId, cwd: policy?.cwd ?? thread.worktreePath, projectCwd },
+                { providerInstanceId, cwd: policy?.cwd ?? thread.worktreePath, projectCwd },
               );
               return restrictUserMcp
                 ? Effect.succeed(agentTools([], configured.disabledSkills))
@@ -675,7 +678,7 @@ export const layerWithOptions = (
                 );
                 // Servers can be withheld, but skills belong to the provider: every skill still
                 // known to be off stays off.
-                const lastKnown = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
+                const lastKnown = (yield* mcpSessions.read(threadId))?.tools;
                 const threadOff = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) =>
                     Object.entries(thread.toolOverrides?.skills ?? {}).flatMap(([name, on]) =>
@@ -688,7 +691,12 @@ export const layerWithOptions = (
                   browser: false,
                   device: false,
                   vault: false,
-                  tools: agentTools([], [...lastKnown, ...threadOff]),
+                  tools: agentTools(
+                    [],
+                    [...(lastKnown?.disabledSkills ?? []), ...threadOff],
+                    [],
+                    lastKnown?.disabledServers,
+                  ),
                 };
               }),
             ),

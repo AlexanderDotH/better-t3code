@@ -12,6 +12,9 @@ Drag a card to a row or click its icon to choose a destination. On mobile, tap t
 - Right-click a card or open its menu and choose **Duplicate** to create a separate entry with an unused name.
 - Drag a card to **Disabled** to keep its settings, then drag it back to use it again. Disabling an account copy restores the global server for that account.
 
+Codex and Claude also block a server with the same name in their own configuration while it is disabled in T3.
+An open Codex chat picks up changes on the next turn. Other providers may still load servers from their own files.
+
 A card with a file path comes from the provider. Moving it imports the server into T3, including
 environment variables and headers. T3 stores literal credentials in the environment’s secret store.
 The original file stays in place. Expand **Covered by T3** to see the original. The provider can still load
@@ -48,8 +51,8 @@ provider. An ended session is not silently replaced with another session.
 **Connected** means the selected runtime confirmed a usable connection. **Pending for next session**
 means configuration was saved but the runtime has not confirmed it. **Status unavailable** means the
 provider does not expose server health. Unknown tool inventory is not treated as zero tools.
-Configuration changes are applied live when supported; T3 Code does not restart a session to apply
-them. The internal T3 server is locked and excluded from user-server totals.
+T3 applies changes live when the provider supports it. Codex reloads the affected chat when its tool settings change.
+The internal T3 server is locked and excluded from user-server totals.
 
 Managing servers requires provider management access. Runtime actions require operate access. Remote
 clients must complete host-only authorization on the environment's host. Credentials remain there.

@@ -456,6 +456,12 @@ it.layer(NodeServices.layer)("SkillEngineLive", (it) => {
         enabled: true,
       });
       assert.equal(enabled.skill.enabled, true);
+      const threadOff = yield* skillEngine.rewritePromptForProvider({
+        providerInstanceId: "codex",
+        prompt: "/review $review",
+        toolOverrides: { skills: { review: false } },
+      });
+      assert.equal(threadOff, "/review $review");
 
       const listed = yield* skillEngine.list({ includeBody: true });
       assert.deepEqual(

@@ -3756,7 +3756,13 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
       for (const servers of [["docs", "docs_wiki"], ["docs"], ["docs"]]) {
         yield* setUserTools(servers, ["grill-me"]);
         const terminal = yield* terminalOf(runtime).pipe(Effect.forkScoped);
-        const started = yield* runtime.startTurn(turnInput(thread)).pipe(Effect.forkScoped);
+        const input = turnInput(thread);
+        const started = yield* runtime
+          .startTurn({
+            ...input,
+            message: { ...input.message, text: "$grill-me" },
+          })
+          .pipe(Effect.forkScoped);
         // Before 2.2.6 a turn that adds a server waits for OpenCode to load its tools.
         yield* TestClock.adjust("250 millis");
         yield* Fiber.join(started);

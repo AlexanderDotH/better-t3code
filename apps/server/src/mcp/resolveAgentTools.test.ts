@@ -89,9 +89,15 @@ describe("listAgentTools", () => {
       { name: "Review", providers: [claude, codex], settingsEnabled: true, enabled: true },
     ]);
     // Sessions get the same answer the list shows.
-    expect(
-      resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
-    ).toEqual(["github", "tracker"]);
+    const tools = resolveAgentTools(settings, projectId, overrides);
+    expect(tools.servers.map((server) => server.name)).toEqual(["github", "tracker"]);
+    expect(tools.disabledServers).toEqual(["docs"]);
+    const off = resolveAgentTools(
+      { ...DEFAULT_SERVER_SETTINGS, mcpServers: { github: settings.mcpServers.github } },
+      null,
+    );
+    expect(off.disabledServers).toEqual(["github"]);
+    expect(off.fingerprint).not.toBe(resolveAgentTools(DEFAULT_SERVER_SETTINGS, null).fingerprint);
   });
 });
 

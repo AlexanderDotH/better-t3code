@@ -1816,6 +1816,8 @@ export function createServerEnvironmentAtoms<R, E>(
         mcpServers: settings?.mcpServers ?? null,
         mcpServerProviders: settings?.mcpServerProviders ?? null,
         disabledSkills: settings?.disabledSkills ?? null,
+        disabledSkillIds: settings?.skills?.disabledSkillIds ?? null,
+        providerCopies: settings?.skills?.providerCopies ?? null,
         projectToolOverrides:
           settings === null
             ? null
