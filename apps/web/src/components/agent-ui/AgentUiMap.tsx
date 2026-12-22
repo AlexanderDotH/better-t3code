@@ -165,7 +165,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
           <Button
             type="button"
             size="icon-sm"
-            variant="outline"
+            variant="media-control"
             aria-label={gt`Zoom in`}
             onClick={() => leaflet.current?.zoomIn()}
           >
@@ -174,7 +174,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
           <Button
             type="button"
             size="icon-sm"
-            variant="outline"
+            variant="media-control"
             aria-label={gt`Zoom out`}
             onClick={() => leaflet.current?.zoomOut()}
           >
@@ -183,7 +183,7 @@ function MapCanvas({ points, title, connect, selected, height, onSelect }: MapPr
           <Button
             type="button"
             size="icon-sm"
-            variant="outline"
+            variant="media-control"
             aria-label={gt`Show all points`}
             onClick={() => {
               if (leaflet.current) fit(leaflet.current, positions);
