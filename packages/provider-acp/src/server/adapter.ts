@@ -96,6 +96,7 @@ import { betterT3ResponseMetrics } from "../betterT3/responseMetrics.ts";
 import {
   betterT3NativePolicy,
   makeBetterT3TurnPolicies,
+  withBetterT3ChatRule,
   withBetterT3NativePolicy,
 } from "../betterT3/turnPolicies.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -2695,7 +2696,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
-  const { flavor, selfInvocation: self } = options;
+  const { selfInvocation: self } = options;
+  const flavor = withBetterT3ChatRule(options.flavor, acpPermissionDisposition);
   const betterT3Policies = makeBetterT3TurnPolicies(flavor.driver);
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
