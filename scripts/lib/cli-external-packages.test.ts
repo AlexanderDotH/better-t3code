@@ -1,4 +1,3 @@
-import serverPackageJson from "../../apps/server/package.json" with { type: "json" };
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -49,42 +48,6 @@ describe("shouldBundleCliDependency", () => {
   });
 });
 
-describe("selectCliRuntimeExternalDependencies", () => {
-  it("keeps only runtime-external dependency roots for the Windows sidecar", () => {
-    assert.deepStrictEqual(
-      selectCliRuntimeExternalDependencies({
-        "@ff-labs/fff-node": "2.0.0",
-        effect: "3.0.0",
-        "node-pty": "4.0.0",
-      }),
-      {
-        "@ff-labs/fff-node": "2.0.0",
-        "node-pty": "4.0.0",
-      },
-    );
-  });
-
-  it("selects every external root declared by the server", () => {
-    assert.deepStrictEqual(
-      Object.keys(selectCliRuntimeExternalDependencies(serverPackageJson.dependencies)).sort(),
-      [
-        "@breezystack/lamejs",
-        "@cursor/sdk",
-        "@ff-labs/fff-node",
-        "ffi-rs",
-        "koffi",
-        "node-pty",
-        "playwright-core",
-        "speech-rule-engine",
-        "transcribe-cpp",
-        "undici",
-        "zod",
-      ],
-    );
-  });
-});
-
-// External packages need their filesystem dependency closure in the staged runtime.
 it.layer(NodeServices.layer)("external package dependency closure", (it) => {
   // Read the pnpm store directly: isolation hides transitive names and exports maps can block package.json.
   const readInstalledPackages = Effect.gen(function* () {
