@@ -1,6 +1,4 @@
-import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -30,8 +28,8 @@ import {
   withSourceProjectPath,
 } from "./gitLabMergeRequests.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import { makeBetterT3SignInFailure } from "../betterT3/signInFailures.ts";
 
-const SIGN_IN_CHECK_TTL = Duration.minutes(1);
 const DEFAULT_TIMEOUT_MS = 30_000;
 const isVcsProcessExitError = Schema.is(VcsProcessExitError);
 // GitLab allows ~1M-character descriptions; glab's JSON escaping (`\u003c`) can grow one sixfold.
@@ -557,35 +555,14 @@ export const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => true),
       );
 
-  const signInFailures = yield* Cache.make({
-    capacity: 64,
-    timeToLive: SIGN_IN_CHECK_TTL,
-    lookup: (key: string) => {
-      const [cwd, host] = JSON.parse(key) as [string, string];
-      return process
-        .run({
-          operation: "GitLabCli.execute",
-          command: "glab",
-          args: ["auth", "status", "--hostname", host],
-          cwd,
-          env: {
-            GITLAB_HOST: host,
-            ...(hostOf(host) === defaultGitLabHost ? {} : WITHOUT_ENVIRONMENT_TOKEN),
-          },
-          classifyFailure: classifyGlabFailure,
-          timeoutMs: DEFAULT_TIMEOUT_MS,
-        })
-        .pipe(
-          Effect.as(null),
-          Effect.catch((error) =>
-            Effect.succeed(
-              error._tag === "VcsProcessExitError" && error.failureKind === "authentication"
-                ? error
-                : null,
-            ),
-          ),
-        );
-    },
+  const betterT3SignInFailure = yield* makeBetterT3SignInFailure({
+    process,
+    probeEnv: (host) => ({
+      GITLAB_HOST: host,
+      ...(hostOf(host) === defaultGitLabHost ? {} : WITHOUT_ENVIRONMENT_TOKEN),
+    }),
+    classifyFailure: classifyGlabFailure,
+    timeoutMs: DEFAULT_TIMEOUT_MS,
   });
 
   // Untraced: every caller is a named `GitLabCli.*` span already.
@@ -594,7 +571,6 @@ export const make = Effect.gen(function* () {
     mapError: (error: VcsError) => GitLabCliError,
   ) {
     const namedHosts = [input.host, input.callerNamedHost].filter((host) => host !== undefined);
-    const requestHost = input.callerNamedHost ?? input.host;
     const withholdToken =
       namedHosts.length > 0
         ? namedHosts.some((host) => hostOf(host) !== defaultGitLabHost)
@@ -618,14 +594,7 @@ export const make = Effect.gen(function* () {
         ...(input.outputMode === undefined ? {} : { outputMode: input.outputMode }),
       })
       .pipe(
-        Effect.catchTags({
-          VcsProcessExitError: (error) =>
-            error.failureKind !== "not-found" || requestHost === undefined
-              ? Effect.fail(error)
-              : Cache.get(signInFailures, JSON.stringify([input.cwd, requestHost])).pipe(
-                  Effect.flatMap((signInFailure) => Effect.fail(signInFailure ?? error)),
-                ),
-        }),
+        betterT3SignInFailure(input.cwd, input.callerNamedHost ?? input.host),
         Effect.mapError(mapError),
       );
   });

@@ -22,6 +22,7 @@ import {
   type PullRequestProviderApi,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { definition } from "../shared/definition.ts";
+import { betterT3GitLabCheckLog } from "../betterT3/pipelineJobs.ts";
 
 const CAPABILITIES: PullRequestCapabilities = {
   diff: true,
@@ -347,29 +348,7 @@ export const make = Effect.gen(function* () {
     listChangeRequestStats: (input) =>
       cli.listMergeRequestStats(input).pipe(Effect.mapError(fail("listChangeRequestStats"))),
 
-    getCheckLog: Effect.fn("GitLabPullRequestProvider.getCheckLog")(function* (input) {
-      const mergeRequest = yield* cli
-        .getMergeRequestDetail({ ...input, downstreamChecks: false })
-        .pipe(Effect.mapError(fail("getCheckLog")));
-      const pipeline = mergeRequest.headPipeline;
-      if (!pipeline) {
-        return yield* new PullRequestProviderError({
-          provider: SourceControlProviderKind.make("gitlab"),
-          operation: "getCheckLog",
-          reason: "failed",
-          detail: "This merge request no longer has a pipeline.",
-        });
-      }
-      return yield* cli
-        .getJobLog({
-          cwd: input.cwd,
-          host: input.host,
-          repository: pipeline.projectId === null ? input.repository : String(pipeline.projectId),
-          pipelineId: pipeline.id,
-          jobId: input.checkId,
-        })
-        .pipe(Effect.mapError(fail("getCheckLog")));
-    }),
+    getCheckLog: betterT3GitLabCheckLog(cli, fail("getCheckLog")),
 
     getChangeRequestChecks: (input) =>
       mergeRequestDetail(input).pipe(

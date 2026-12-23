@@ -3,13 +3,15 @@ import * as Schema from "effect/Schema";
 
 import {
   RESOURCE_MONITOR_PROTOCOL_VERSION,
-  RESOURCE_PROTECTION_MAX_AFFECTED_THREAD_IDS,
   ResourceMonitorCommand,
   ResourceMonitorEvent,
   ResourceMonitorHelloEvent,
   ResourceMonitorSnapshotEvent,
-  ResourceProtectionSnapshot,
 } from "./resourceTelemetry.ts";
+import {
+  RESOURCE_PROTECTION_MAX_AFFECTED_THREAD_IDS,
+  ResourceProtectionSnapshot,
+} from "./betterT3/resourceProtection.ts";
 
 const decodeResourceMonitorCommand = Schema.decodeUnknownSync(ResourceMonitorCommand);
 const decodeResourceMonitorEvent = Schema.decodeUnknownSync(ResourceMonitorEvent);

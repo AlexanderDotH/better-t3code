@@ -11,25 +11,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
-import * as SchemaIssue from "effect/SchemaIssue";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as Struct from "effect/Struct";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import {
-  AssemblyAiVoiceSettings,
-  CloudSpeechModelId,
-  SpeechAcceleration,
-  SpeechCorrectionCue,
-  SpeechCustomWords,
-  SpeechLanguage,
-  SpeechModelUnloadTimeout,
-  SpeechPostProcessingPromptSettings,
-} from "./speech.ts";
-import { ComposerMode } from "./composerMode.ts";
-import {
   EnvironmentId,
   ForwardCompatibleNullable,
-  NonNegativeInt,
   CliArgsString,
   ForwardCompatibleOptional,
   OmittedWhenNull,
@@ -42,7 +29,6 @@ import { canonicalJsonDigest } from "./canonicalDigest.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
 import { UsageModelFilter } from "./usage.ts";
 import { SecretProviderId, SecretProviderSlug } from "./secretReference.ts";
-import { OnePasswordVaultSettings, OnePasswordVaultSettingsPatch } from "./vault.ts";
 import { containsSecretReference, SettingsSecretValue } from "./settingsSecretValue.ts";
 import {
   EnvironmentMachineKind,
@@ -52,15 +38,7 @@ import {
 } from "./environment.ts";
 import { KeybindingShortcut } from "./keybindings.ts";
 import {
-  BetterT3SettingsPatchV1,
-  BetterT3SettingsV1,
-  DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1,
-} from "./betterT3.ts";
-import { McpSettings, McpServerDefinition } from "./mcp.ts";
-import {
   CustomModelSetting,
-  AgentReasoningEffort,
-  DEFAULT_AGENT_REASONING_EFFORT,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   ProviderOptionSelections,
@@ -85,7 +63,15 @@ import {
   ProviderDriverKind,
 } from "./providerInstance.ts";
 import { PullRequestMergeMethod } from "./pullRequest.ts";
-
+import {
+  CloudSpeechModelId,
+  SpeechAcceleration,
+  SpeechCorrectionCue,
+  SpeechCustomWords,
+  SpeechLanguage,
+  SpeechModelUnloadTimeout,
+  SpeechPostProcessingPromptSettings,
+} from "./speech.ts";
 import {
   DisabledSkills,
   DisabledSkillsProjectOverride,
@@ -93,98 +79,27 @@ import {
   McpServerName,
   McpServerProjectOverrides,
   McpServers,
-  McpProviderSelection,
 } from "./agentTools.ts";
-import { SkillSettings } from "./skills.ts";
+import { betterT3ServerSettings } from "./betterT3/serverSettings.ts";
+import type {
+  BetterT3ProviderSettingsFormControl,
+  BetterT3ProviderSettingsFormFields,
+  ProviderSettingsFormOptions,
+  ProviderSettingsFormVisibilityCondition,
+} from "./betterT3/serverSettings.ts";
+import {
+  BETTER_T3_PROVIDER_SETTING_KEYS,
+  BetterT3ClientSettingsFields,
+  BetterT3ClientSettingsPatchFields,
+  betterT3DefaultEnabledForDriver,
+} from "./betterT3/settings.ts";
 
-// ── Synchronized Client Preferences ────────────────────────────
-
-export const MIN_PROJECT_THREAD_PREVIEW_COUNT = 1;
-export const MAX_PROJECT_THREAD_PREVIEW_COUNT = 15;
-export const ProjectThreadPreviewCount = Schema.Int.check(
-  Schema.isBetween({
-    minimum: MIN_PROJECT_THREAD_PREVIEW_COUNT,
-    maximum: MAX_PROJECT_THREAD_PREVIEW_COUNT,
-  }),
-);
-export type ProjectThreadPreviewCount = typeof ProjectThreadPreviewCount.Type;
-export const DEFAULT_PROJECT_THREAD_PREVIEW_COUNT: ProjectThreadPreviewCount = 3;
-
-export const ProjectThreadPreviewSyncRecord = Schema.Struct({
-  count: ProjectThreadPreviewCount,
-  updatedAt: NonNegativeInt,
-  updateId: TrimmedNonEmptyString,
-});
-export type ProjectThreadPreviewSyncRecord = typeof ProjectThreadPreviewSyncRecord.Type;
-
-// ── Synchronized Chat Visual Settings ──────────────────────────
-
-export const CHAT_VISUAL_MODES = ["current", "classic", "better-t3"] as const;
-export const ChatVisualMode = Schema.Literals(CHAT_VISUAL_MODES);
-export type ChatVisualMode = typeof ChatVisualMode.Type;
-export const DEFAULT_CHAT_VISUAL_MODE: ChatVisualMode = "current";
-
-export const LegacyChatVisualMode = Schema.Literals(["current", "classic"]);
-export type LegacyChatVisualMode = typeof LegacyChatVisualMode.Type;
-
-export const ChatVisualModeSyncRecord = Schema.Struct({
-  mode: LegacyChatVisualMode,
-  updatedAt: NonNegativeInt,
-  updateId: TrimmedNonEmptyString,
-});
-export type ChatVisualModeSyncRecord = typeof ChatVisualModeSyncRecord.Type;
-
-export const ChatVisualModeSyncRecordV2 = Schema.Struct({
-  mode: ChatVisualMode,
-  updatedAt: NonNegativeInt,
-  updateId: TrimmedNonEmptyString,
-});
-export type ChatVisualModeSyncRecordV2 = typeof ChatVisualModeSyncRecordV2.Type;
-
-export function chatVisualModeToLegacyRecord(
-  record: ChatVisualModeSyncRecordV2,
-): ChatVisualModeSyncRecord {
-  return { ...record, mode: record.mode === "better-t3" ? "current" : record.mode };
-}
-
-export function resolveChatVisualModeRecord(
-  legacy: ChatVisualModeSyncRecord | null | undefined,
-  v2: ChatVisualModeSyncRecordV2 | null | undefined,
-): ChatVisualModeSyncRecordV2 | null {
-  if (legacy == null) return v2 ?? null;
-  if (v2 == null) return legacy;
-  if (legacy.updatedAt !== v2.updatedAt) {
-    return legacy.updatedAt > v2.updatedAt ? legacy : v2;
-  }
-  // An identical clock identifies the V2 record's compatible legacy mirror.
-  return legacy.updateId > v2.updateId ? legacy : v2;
-}
-
-// ── Synchronized Interface Language ────────────────────────────
-
-export const InterfaceLanguagePreference = Schema.Literals(["system", "en", "de"]);
-export type InterfaceLanguagePreference = typeof InterfaceLanguagePreference.Type;
-export const DEFAULT_INTERFACE_LANGUAGE_PREFERENCE: InterfaceLanguagePreference = "system";
-
-export const InterfaceLanguageSyncRecord = Schema.Struct({
-  preference: InterfaceLanguagePreference,
-  updatedAt: NonNegativeInt,
-  updateId: TrimmedNonEmptyString,
-});
-export type InterfaceLanguageSyncRecord = typeof InterfaceLanguageSyncRecord.Type;
-
-const INTERFACE_LOCALE_SYNC_VERSION = 1 as const;
-export const InterfaceLocalePreferenceV1 = Schema.Literals(["system", "en", "de", "fr"]);
-export type InterfaceLocalePreferenceV1 = typeof InterfaceLocalePreferenceV1.Type;
-export const DEFAULT_INTERFACE_LOCALE_PREFERENCE_V1: InterfaceLocalePreferenceV1 = "system";
-
-export const InterfaceLocaleSyncRecordV1 = Schema.Struct({
-  version: Schema.Literal(INTERFACE_LOCALE_SYNC_VERSION),
-  preference: InterfaceLocalePreferenceV1,
-  updatedAt: NonNegativeInt,
-  updateId: TrimmedNonEmptyString,
-});
-export type InterfaceLocaleSyncRecordV1 = typeof InterfaceLocaleSyncRecordV1.Type;
+export * from "./betterT3/settings.ts";
+export type {
+  ProviderSettingsFormOptions,
+  ProviderSettingsFormSelectOption,
+  ProviderSettingsFormVisibilityCondition,
+} from "./betterT3/serverSettings.ts";
 
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
@@ -200,8 +115,6 @@ export const DEFAULT_SIDEBAR_PROJECT_SORT_ORDER: SidebarProjectSortOrder = "upda
 
 export const SidebarThreadSortOrder = Schema.Literals(["updated_at", "created_at"]);
 export type SidebarThreadSortOrder = typeof SidebarThreadSortOrder.Type;
-// Not exported: mobile was the last consumer of the value itself; the
-// wire field keeps its decoding default below.
 export const DEFAULT_SIDEBAR_THREAD_SORT_ORDER: SidebarThreadSortOrder = "updated_at";
 
 export const SidebarProjectGroupingMode = Schema.Literals([
@@ -211,10 +124,6 @@ export const SidebarProjectGroupingMode = Schema.Literals([
 ]);
 export type SidebarProjectGroupingMode = typeof SidebarProjectGroupingMode.Type;
 const DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE: SidebarProjectGroupingMode = "repository";
-export const SidebarThreadPreviewCount = ProjectThreadPreviewCount;
-export type SidebarThreadPreviewCount = ProjectThreadPreviewCount;
-const DEFAULT_SIDEBAR_THREAD_PREVIEW_COUNT: SidebarThreadPreviewCount =
-  DEFAULT_PROJECT_THREAD_PREVIEW_COUNT;
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -274,26 +183,6 @@ export const GlassOpacity = Schema.Int.check(
 );
 export type GlassOpacity = typeof GlassOpacity.Type;
 const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
-
-export const MIN_CHAT_WIDTH_ADJUSTMENT_PERCENT = -100;
-export const MAX_CHAT_WIDTH_ADJUSTMENT_PERCENT = 100;
-export const ChatWidthAdjustmentPercent = Schema.Int.check(
-  Schema.isBetween({
-    minimum: MIN_CHAT_WIDTH_ADJUSTMENT_PERCENT,
-    maximum: MAX_CHAT_WIDTH_ADJUSTMENT_PERCENT,
-  }),
-);
-export type ChatWidthAdjustmentPercent = typeof ChatWidthAdjustmentPercent.Type;
-export const DEFAULT_CHAT_WIDTH_ADJUSTMENT_PERCENT: ChatWidthAdjustmentPercent = 0;
-export const DEFAULT_CHAT_WIDTH_CUSTOMIZATION_ENABLED = false;
-
-const MIN_VOICE_MODE_PAUSE_MS = 400;
-const MAX_VOICE_MODE_PAUSE_MS = 3000;
-const DEFAULT_VOICE_MODE_PAUSE_MS = 1000;
-export const VoiceModePauseMs = Schema.Int.check(
-  Schema.isBetween({ minimum: MIN_VOICE_MODE_PAUSE_MS, maximum: MAX_VOICE_MODE_PAUSE_MS }),
-);
-export type VoiceModePauseMs = typeof VoiceModePauseMs.Type;
 
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
@@ -440,12 +329,6 @@ const LegacyConfirmQuit = Schema.Boolean.pipe(
 );
 
 const QuitConfirmationModeSetting = Schema.Union([QuitConfirmationMode, LegacyConfirmQuit]);
-export const VoiceInputOutputLanguage = Schema.Literals(["native", "english"]);
-export type VoiceInputOutputLanguage = typeof VoiceInputOutputLanguage.Type;
-
-export const SidebarPosition = Schema.Literals(["left", "right"]);
-export type SidebarPosition = typeof SidebarPosition.Type;
-const DEFAULT_SIDEBAR_POSITION: SidebarPosition = "left";
 
 export const FontFamilyPreference = Schema.String.check(Schema.isMaxLength(200));
 export type FontFamilyPreference = typeof FontFamilyPreference.Type;
@@ -500,43 +383,6 @@ export const LoadBalancingWeights = Schema.Record(
   TrimmedNonEmptyString,
   Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
 );
-
-export const ContextWindowSelector = Schema.Literals(["native", "better-t3"]);
-export type ContextWindowSelector = typeof ContextWindowSelector.Type;
-
-export const ReplyPresentation = Schema.Literals(["inline", "side-chat"]);
-export type ReplyPresentation = typeof ReplyPresentation.Type;
-export const DEFAULT_REPLY_PRESENTATION: ReplyPresentation = "inline";
-
-/** How the workspace card deck animates a card switch when card morphing is on. */
-export const CardSwitchStyle = Schema.Literals(["ride", "stack", "spring", "draw"]);
-export type CardSwitchStyle = typeof CardSwitchStyle.Type;
-const DEFAULT_CARD_SWITCH_STYLE: CardSwitchStyle = "ride";
-
-export const MIN_ANIMATION_SPEED = 0.5;
-export const MAX_ANIMATION_SPEED = 2;
-export const AnimationSpeed = Schema.Number.check(
-  Schema.isBetween({ minimum: MIN_ANIMATION_SPEED, maximum: MAX_ANIMATION_SPEED }),
-);
-const DefaultAnimationSpeed = AnimationSpeed.pipe(Schema.withDecodingDefault(Effect.succeed(1)));
-const AnimationSpeeds = Schema.Struct({
-  micro: DefaultAnimationSpeed,
-  large: DefaultAnimationSpeed,
-  send: DefaultAnimationSpeed,
-  scrollbar: DefaultAnimationSpeed,
-  presentation: DefaultAnimationSpeed,
-  streaming: DefaultAnimationSpeed,
-  cards: DefaultAnimationSpeed,
-});
-export type AnimationCategory = keyof typeof AnimationSpeeds.Type;
-
-export const FirstMessageTransition = Schema.Literals(["lift", "fold", "wave"]);
-export type FirstMessageTransition = typeof FirstMessageTransition.Type;
-
-const ComposerLayout = Schema.Literals(["current", "classic"]);
-
-export const UsagePacingWorkdayHours = Schema.Literals([8, 24]);
-export type UsagePacingWorkdayHours = typeof UsagePacingWorkdayHours.Type;
 
 export const DiffColorScheme = Schema.Literals(["red-green", "blue-orange"]);
 
@@ -605,6 +451,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
 export const ClientSettingsSchema = Schema.Struct({
+  ...BetterT3ClientSettingsFields,
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -613,32 +460,6 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("red-green" as const)),
   ),
   chatWidth: ChatWidth.pipe(Schema.withDecodingDefault(Effect.succeed("comfortable" as const))),
-  replyPresentation: ReplyPresentation.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_REPLY_PRESENTATION)),
-  ),
-  cardSwitchStyle: CardSwitchStyle.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CARD_SWITCH_STYLE)),
-  ),
-  animationSpeeds: AnimationSpeeds.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  microAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  largeTransitions: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  firstMessageTransition: FirstMessageTransition.pipe(
-    Schema.withDecodingDefault(Effect.succeed("lift" as const)),
-  ),
-  smoothScrollbar: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  composerUsageLimitsVisible: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-  /** The usage limits sit in the docked thread details card instead of above the composer. */
-  usageLimitsInThreadDetails: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-  /** The branch picker moves only the chat, into a worktree, instead of its shared checkout. */
-  branchPicksOnlyThisChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  usagePacingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  usagePacingWorkdayHours: UsagePacingWorkdayHours.pipe(
-    Schema.withDecodingDefault(Effect.succeed(8)),
-  ),
   htmlPreviewWidth: HtmlPreviewWidth.pipe(
     Schema.withDecodingDefault(Effect.succeed("chat" as const)),
   ),
@@ -651,10 +472,6 @@ export const ClientSettingsSchema = Schema.Struct({
   // Zero avoids per-frame layout work from width/height transitions.
   panelAnimationDurationMs: PanelAnimationDurationMs.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PANEL_ANIMATION_DURATION_MS)),
-  ),
-  macosWindowTransparency: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  betterT3Device: BetterT3SettingsV1.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1)),
   ),
   browserDefaultViewport: PreviewViewportSetting.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_BROWSER_VIEWPORT)),
@@ -710,34 +527,11 @@ export const ClientSettingsSchema = Schema.Struct({
   diffFilesCollapsed: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffIgnoreWhitespace: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   diffLayout: DiffLayout.pipe(Schema.withDecodingDefault(Effect.succeed(DEFAULT_DIFF_LAYOUT))),
-  experimentalFetch: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  experimentalParallelPlanImplementation: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
   environmentIdentificationMode: EnvironmentIdentificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE)),
   ),
-  chatVisualModeLocalRecord: Schema.NullOr(ChatVisualModeSyncRecord).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  chatVisualModeLocalRecordV2: Schema.NullOr(ChatVisualModeSyncRecordV2).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  /** Local cache participating in cross-environment interface-language sync. */
-  interfaceLanguageLocalRecord: Schema.NullOr(InterfaceLanguageSyncRecord).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  interfaceLocaleLocalRecordV1: Schema.NullOr(InterfaceLocaleSyncRecordV1).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
-  ),
-  chatWidthCustomizationEnabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH_CUSTOMIZATION_ENABLED)),
-  ),
-  chatWidthAdjustmentPercent: ChatWidthAdjustmentPercent.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_WIDTH_ADJUSTMENT_PERCENT)),
   ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
@@ -778,17 +572,6 @@ export const ClientSettingsSchema = Schema.Struct({
 
   pullRequestLinksOpenInApp: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 
-  planModeEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  contextWindowMeterEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  responseMetricsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  contextWindowSelector: ContextWindowSelector.pipe(
-    Schema.withDecodingDefault(Effect.succeed("better-t3" as const)),
-  ),
-  composerLayout: ComposerLayout.pipe(Schema.withDecodingDefault(Effect.succeed("current"))),
-  // Desktop resting composer: scrolling an existing thread's conversation
-  // settles the composer into its single-line layout. Losing focus never does.
-  composerCollapseOnScroll: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  // Rich text is the default; users can opt out for literal Markdown editing.
   composerRichTextEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   sendShortcut: Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"]).pipe(
     Schema.withDecodingDefault(Effect.succeed("enter")),
@@ -800,14 +583,6 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDE_THREAD_OPEN_TARGET)),
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  // Keep composer controls bundled by default; web and desktop users can opt
-  // into expanded controls when the available composer width supports them.
-  showExpandedComposerControls: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-  // Provider-supplied reasoning stays hidden by default.
-  // Users can opt into an expanded inline presentation on web and desktop.
-  showReasoning: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
@@ -827,9 +602,6 @@ export const ClientSettingsSchema = Schema.Struct({
   threadDetailsItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  // Mirrors Better T3's `chat.classicSidebar` feature. The classic sidebar
-  // shows only while both are on.
-  legacySidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // Thread details card section ids, top first. Sections missing here take their default place,
   // so new sections appear and unknown ids survive a downgrade. Empty means the default order.
   threadDetailsOrder: Schema.Array(Schema.String).pipe(
@@ -848,26 +620,11 @@ export const ClientSettingsSchema = Schema.Struct({
     TrimmedNonEmptyString,
     SidebarProjectGroupingMode,
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  // Scoped project ids (`environmentId:projectId`), so a folder added again later is not hidden.
-  sidebarHiddenProjects: Schema.Array(TrimmedNonEmptyString).pipe(
-    Schema.withDecodingDefault(Effect.succeed([])),
-  ),
-  // Scoped thread keys (`environmentId:threadId`) left out of this device's sidebar.
-  sidebarHiddenThreads: Schema.Array(TrimmedNonEmptyString).pipe(
-    Schema.withDecodingDefault(Effect.succeed([])),
-  ),
   sidebarProjectSortOrder: SidebarProjectSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_SORT_ORDER)),
   ),
   sidebarThreadSortOrder: SidebarThreadSortOrder.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_SORT_ORDER)),
-  ),
-  sidebarPosition: SidebarPosition.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_POSITION)),
-  ),
-  projectThreadPreviewMigrationVersion: Schema.optionalKey(Schema.Literal(1)),
-  sidebarThreadPreviewCount: SidebarThreadPreviewCount.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_PREVIEW_COUNT)),
   ),
   timestampFormat: TimestampFormat.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_TIMESTAMP_FORMAT)),
@@ -879,9 +636,6 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   voiceShortcutMode: VoiceShortcutMode.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
-  voiceModePauseMs: VoiceModePauseMs.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_VOICE_MODE_PAUSE_MS)),
-  ),
   readAloud: ReadAloudPreference,
   speechLanguage: SpeechLanguage.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   speechTranslateToEnglish: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -910,10 +664,6 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  voiceInputOutputLanguage: VoiceInputOutputLanguage.pipe(
-    Schema.withDecodingDefault(Effect.succeed("native" as const)),
-  ),
-  improvePromptBeforeSend: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
   // KaTeX out of the render path entirely.
@@ -955,39 +705,25 @@ export type ProviderSettingsFormControl =
   | "textarea"
   | "switch"
   | "select"
-  | "number"
-  | "ordered-string-list";
-
-export interface ProviderSettingsFormSelectOption {
-  readonly value: string;
-  readonly label: string;
-  readonly description?: string | undefined;
-}
-
-export type ProviderSettingsFormOptions =
-  | readonly ProviderSettingsFormSelectOption[]
-  | { readonly source: "models" };
-
-export type ProviderSettingsFormVisibilityCondition =
-  | { readonly field: string; readonly equals: string | number | boolean }
-  | { readonly field: string; readonly values: ReadonlyArray<string> };
+  | BetterT3ProviderSettingsFormControl;
 
 export interface ProviderSettingsFormOption {
   readonly value: string;
   readonly label: string;
 }
 
-export interface ProviderSettingsFormAnnotation {
+export interface ProviderSettingsFormAnnotation extends BetterT3ProviderSettingsFormFields {
   readonly control?: ProviderSettingsFormControl | undefined;
   readonly placeholder?: string | undefined;
   readonly hidden?: boolean | undefined;
   readonly clearWhenEmpty?: "omit" | "persist" | undefined;
+
   readonly options?: ProviderSettingsFormOptions | undefined;
-  readonly allowCustomValue?: boolean | undefined;
-  readonly min?: number | undefined;
-  readonly max?: number | undefined;
-  readonly step?: number | undefined;
-  readonly visibleWhen?: ProviderSettingsFormVisibilityCondition | undefined;
+  /** Shows the field only while the named select field holds one of these values. */
+  readonly visibleWhen?:
+    | { readonly field: string; readonly values: ReadonlyArray<string> }
+    | ProviderSettingsFormVisibilityCondition
+    | undefined;
 }
 
 export function secretSettingsFields(schema: {
@@ -1104,247 +840,6 @@ export const CodexSettings = makeProviderSettingsSchema(
 );
 export type CodexSettings = typeof CodexSettings.Type;
 
-export const ChatGptSettings = makeProviderSettingsSchema(
-  {
-    enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-    binaryPath: makeBinaryPathSetting("codex").pipe(
-      Schema.annotateKey({
-        title: "Auth broker binary path",
-        description: "Path to the Codex binary used only for ChatGPT subscription sign-in.",
-        providerSettingsForm: { placeholder: "codex", clearWhenEmpty: "omit" },
-      }),
-    ),
-  },
-  { order: ["binaryPath"] },
-);
-export type ChatGptSettings = typeof ChatGptSettings.Type;
-
-const OpenRouterProtocol = Schema.Literals(["chat-completions", "responses"]);
-const OpenRouterRoutingMode = Schema.Literals(["openrouter-default", "provider-order", "sort"]);
-const OpenRouterRoutingSort = Schema.Literals(["price", "throughput", "latency"]);
-const OpenRouterAllowFallbacks = Schema.Literals(["inherit", "enabled", "disabled"]);
-const OpenRouterDataCollection = Schema.Literals(["inherit", "allow", "deny"]);
-const OpenRouterNonNegativeNumber = Schema.Number.check(
-  Schema.isFinite(),
-  Schema.isGreaterThanOrEqualTo(0),
-);
-
-const optionalOpenRouterNumber = (title: string, description: string) =>
-  Schema.optionalKey(OpenRouterNonNegativeNumber).pipe(
-    Schema.annotateKey({
-      title,
-      description,
-      providerSettingsForm: { control: "number", min: 0 },
-    }),
-  );
-
-export const OpenRouterSettings = makeProviderSettingsSchema(
-  {
-    enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-    protocol: OpenRouterProtocol.pipe(
-      Schema.withDecodingDefault(Effect.succeed("chat-completions" as const)),
-      Schema.annotateKey({
-        title: "Protocol",
-        description: "Chat Completions is stable. Open Responses is beta.",
-        providerSettingsForm: {
-          control: "select",
-          options: [
-            { value: "chat-completions", label: "Chat Completions" },
-            { value: "responses", label: "Open Responses (Beta)" },
-          ],
-        },
-      }),
-    ),
-    defaultModel: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "Default model",
-        description: "Optional. Used when no OpenRouter model is selected.",
-        providerSettingsForm: {
-          control: "select",
-          options: { source: "models" },
-          clearWhenEmpty: "persist",
-        },
-      }),
-    ),
-    customModels: Schema.Array(TrimmedNonEmptyString).pipe(
-      Schema.withDecodingDefault(Effect.succeed([])),
-      Schema.annotateKey({
-        title: "Custom models and presets",
-        description: "Additional model or @preset slugs not returned by the model catalog.",
-        providerSettingsForm: {
-          control: "ordered-string-list",
-          placeholder: "@preset/t3",
-        },
-      }),
-    ),
-    contextCompression: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({
-        title: "Context compression",
-        description: "Allow OpenRouter to compress messages when the model context is exceeded.",
-        providerSettingsForm: { control: "switch" },
-      }),
-    ),
-    routingMode: OpenRouterRoutingMode.pipe(
-      Schema.withDecodingDefault(Effect.succeed("openrouter-default" as const)),
-      Schema.annotateKey({
-        title: "Routing mode",
-        description: "Choose OpenRouter routing, an ordered provider list, or metric sorting.",
-        providerSettingsForm: {
-          control: "select",
-          options: [
-            { value: "openrouter-default", label: "OpenRouter default" },
-            { value: "provider-order", label: "Provider order" },
-            { value: "sort", label: "Sort providers" },
-          ],
-        },
-      }),
-    ),
-    providerOrder: Schema.Array(TrimmedNonEmptyString).pipe(
-      Schema.withDecodingDefault(Effect.succeed([])),
-      Schema.annotateKey({
-        title: "Provider order",
-        description: "Try these OpenRouter provider slugs in order.",
-        providerSettingsForm: {
-          control: "ordered-string-list",
-          placeholder: "anthropic",
-          visibleWhen: { field: "routingMode", equals: "provider-order" },
-        },
-      }),
-    ),
-    routingSort: OpenRouterRoutingSort.pipe(
-      Schema.withDecodingDefault(Effect.succeed("price" as const)),
-      Schema.annotateKey({
-        title: "Provider sort",
-        description: "Sort eligible providers by price, throughput, or latency.",
-        providerSettingsForm: {
-          control: "select",
-          options: [
-            { value: "price", label: "Price" },
-            { value: "throughput", label: "Throughput" },
-            { value: "latency", label: "Latency" },
-          ],
-          visibleWhen: { field: "routingMode", equals: "sort" },
-        },
-      }),
-    ),
-    allowFallbacks: OpenRouterAllowFallbacks.pipe(
-      Schema.withDecodingDefault(Effect.succeed("inherit" as const)),
-      Schema.annotateKey({
-        title: "Endpoint fallbacks",
-        description: "Inherit the account setting or explicitly enable or disable fallbacks.",
-        providerSettingsForm: {
-          control: "select",
-          options: [
-            { value: "inherit", label: "Inherit account setting" },
-            { value: "enabled", label: "Enabled" },
-            { value: "disabled", label: "Disabled" },
-          ],
-        },
-      }),
-    ),
-    dataCollection: OpenRouterDataCollection.pipe(
-      Schema.withDecodingDefault(Effect.succeed("inherit" as const)),
-      Schema.annotateKey({
-        title: "Data collection",
-        description: "Inherit the account privacy setting or allow or deny data collection.",
-        providerSettingsForm: {
-          control: "select",
-          options: [
-            { value: "inherit", label: "Inherit account setting" },
-            { value: "allow", label: "Allow" },
-            { value: "deny", label: "Deny" },
-          ],
-        },
-      }),
-    ),
-    requireZdr: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({
-        title: "Require zero data retention",
-        description: "Only use endpoints that advertise zero data retention.",
-        providerSettingsForm: { control: "switch" },
-      }),
-    ),
-    preferredMinThroughput: optionalOpenRouterNumber(
-      "Preferred minimum throughput",
-      "Preferred minimum generation throughput in tokens per second.",
-    ),
-    preferredMaxLatency: optionalOpenRouterNumber(
-      "Preferred maximum latency",
-      "Preferred maximum generation latency in seconds.",
-    ),
-    maxPromptPriceUsdPerMillion: optionalOpenRouterNumber(
-      "Maximum prompt price",
-      "Maximum prompt price in USD per million tokens.",
-    ),
-    maxCompletionPriceUsdPerMillion: optionalOpenRouterNumber(
-      "Maximum completion price",
-      "Maximum completion price in USD per million tokens.",
-    ),
-    maxRequestPriceUsd: optionalOpenRouterNumber(
-      "Maximum request price",
-      "Maximum price in USD per request.",
-    ),
-  },
-  {
-    order: [
-      "protocol",
-      "defaultModel",
-      "customModels",
-      "contextCompression",
-      "routingMode",
-      "providerOrder",
-      "routingSort",
-      "allowFallbacks",
-      "dataCollection",
-      "requireZdr",
-      "preferredMinThroughput",
-      "preferredMaxLatency",
-      "maxPromptPriceUsdPerMillion",
-      "maxCompletionPriceUsdPerMillion",
-      "maxRequestPriceUsd",
-    ],
-  },
-);
-export type OpenRouterSettings = typeof OpenRouterSettings.Type;
-
-// Reject unsupported legacy OpenRouter base URLs before constructing a provider instance.
-export const OpenRouterDriverSettings = Schema.Unknown.pipe(
-  Schema.decodeTo(
-    OpenRouterSettings,
-    SchemaTransformation.transformEffect({
-      decode: (value) => {
-        if (
-          typeof value === "object" &&
-          value !== null &&
-          "legacyBaseUrlIncompatible" in value &&
-          value.legacyBaseUrlIncompatible === true
-        ) {
-          return Effect.fail(
-            new SchemaIssue.InvalidValue({
-              message:
-                "This legacy OpenRouter instance used a non-OpenRouter base URL and cannot be migrated to the native OpenRouter provider.",
-            }),
-          );
-        }
-        return Effect.succeed(value as typeof OpenRouterSettings.Encoded);
-      },
-      encode: (value) => Effect.succeed(value),
-    }),
-  ),
-);
-
-// Empty, or an integer from 100,000 to 1,000,000. Shared by the full
-// Claude settings schema and its patch so an out-of-range value fails at
-// the update that introduced it.
 const CLAUDE_AUTO_COMPACT_WINDOW_PATTERN = /^(?:|[1-9]\d{5}|1000000)$/;
 
 export const IDLE_COMPACTION_MODES = [
@@ -1438,36 +933,6 @@ export const ClaudeSettings = makeProviderSettingsSchema(
 );
 export type ClaudeSettings = typeof ClaudeSettings.Type;
 
-export const GrokSettings = makeProviderSettingsSchema(
-  {
-    // Off by default; users opt in from Settings.
-    enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-    binaryPath: makeBinaryPathSetting("grok").pipe(
-      Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Grok CLI binary.",
-        providerSettingsForm: { placeholder: "grok", clearWhenEmpty: "omit" },
-      }),
-    ),
-    customModels: Schema.Array(CustomModelSetting).pipe(
-      Schema.withDecodingDefault(Effect.succeed([])),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-  },
-  {
-    order: ["binaryPath"],
-  },
-);
-export type GrokSettings = typeof GrokSettings.Type;
-
-/**
- * Antigravity ACP auth methods. Personal and Enterprise open a Google sign-in
- * in the browser. The API key and Agent Platform methods take credentials from
- * the instance config and never open a browser.
- */
 export const ANTIGRAVITY_AUTH_METHODS = [
   { value: "oauth-personal", label: "Google account" },
   { value: "oauth-business", label: "Gemini Enterprise" },
@@ -1557,83 +1022,34 @@ export const AntigravitySettings = makeProviderSettingsSchema(
   { order: ["authMethod", "apiKey", "gcpProject", "gcpLocation", "binaryPath"] },
 );
 export type AntigravitySettings = typeof AntigravitySettings.Type;
-export const GeminiSettings = makeProviderSettingsSchema({
-  enabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-  ),
-  customModels: Schema.Array(Schema.String).pipe(
-    Schema.withDecodingDefault(Effect.succeed([])),
-    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-  ),
+
+const betterT3Settings = betterT3ServerSettings({
+  AntigravityAuthMethod,
+  AntigravitySettings,
+  claudeAutoCompactWindowPattern: CLAUDE_AUTO_COMPACT_WINDOW_PATTERN,
+  ClaudeSettings,
+  CodexSettings,
+  makeBinaryPathSetting,
+  makeProviderSettingsSchema,
 });
+export const {
+  ChatGptSettings,
+  CursorSettings,
+  GeminiSettings,
+  GrokSettings,
+  OpenAiSettings,
+  OpenCodeSettings,
+  OpenRouterDriverSettings,
+  OpenRouterSettings,
+} = betterT3Settings.providerSchemas;
+export type ChatGptSettings = typeof ChatGptSettings.Type;
+export type CursorSettings = typeof CursorSettings.Type;
 export type GeminiSettings = typeof GeminiSettings.Type;
-
-export const OpenAiSettings = makeProviderSettingsSchema({
-  enabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-    Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-  ),
-});
+export type GrokSettings = typeof GrokSettings.Type;
 export type OpenAiSettings = typeof OpenAiSettings.Type;
-
-export const OpenCodeSettings = makeProviderSettingsSchema(
-  {
-    // Off by default; users opt in from Settings.
-    enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-    binaryPath: makeBinaryPathSetting("opencode").pipe(
-      Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the OpenCode binary.",
-        providerSettingsForm: {
-          placeholder: "opencode",
-          clearWhenEmpty: "omit",
-        },
-      }),
-    ),
-    serverUrl: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "Server URL",
-        description: "Leave blank to let T3 Code spawn the server when needed.",
-        providerSettingsForm: {
-          placeholder: "http://127.0.0.1:4096",
-          clearWhenEmpty: "omit",
-        },
-      }),
-    ),
-    serverPassword: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "Server password",
-        description: "Stored in plain text on disk.",
-        providerSettingsForm: {
-          control: "password",
-          placeholder: "Optional",
-          clearWhenEmpty: "omit",
-        },
-      }),
-    ),
-    customModels: Schema.Array(CustomModelSetting).pipe(
-      Schema.withDecodingDefault(Effect.succeed([])),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-  },
-  {
-    order: ["binaryPath", "serverUrl", "serverPassword"],
-  },
-);
 export type OpenCodeSettings = typeof OpenCodeSettings.Type;
+export type OpenRouterSettings = typeof OpenRouterSettings.Type;
 
-/**
- * A read-only quota source outside this environment's provider CLIs. The
- * only kind today is a CLIProxyAPI hub, whose management API reports the
- * windows of every pooled account. The key travels in settings for now, like
- * provider environment secrets; it is redacted before reaching a client.
- */
 export const UsageLimitSourceConfig = Schema.Struct({
   kind: Schema.Literals(["cliproxy", "http"]),
   label: Schema.optional(TrimmedNonEmptyString),
@@ -1745,17 +1161,6 @@ export const ObservabilitySettings = Schema.Struct({
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
-export const AgentEnhancementSettings = Schema.Struct({
-  defaultReasoningEffort: AgentReasoningEffort.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_REASONING_EFFORT)),
-  ),
-});
-export type AgentEnhancementSettings = typeof AgentEnhancementSettings.Type;
-
-export const DEFAULT_AGENT_ENHANCEMENT_SETTINGS: AgentEnhancementSettings = Schema.decodeSync(
-  AgentEnhancementSettings,
-)({});
-
 export const SourceControlWritingStyleMode = Schema.Literals([
   "repo_conventions",
   "conventional_commits",
@@ -1774,58 +1179,6 @@ export const SourceControlWritingStyleSettings = Schema.Struct({
 });
 export type SourceControlWritingStyleSettings = typeof SourceControlWritingStyleSettings.Type;
 
-export const SecretSettingValue = Schema.Struct({
-  value: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  valueRedacted: Schema.optional(Schema.Boolean),
-});
-export type SecretSettingValue = typeof SecretSettingValue.Type;
-
-export const AssemblyAiSpeechTranscriptionSettings = Schema.Struct({
-  apiKey: SecretSettingValue.pipe(Schema.withDecodingDefault(Effect.succeed({ value: "" }))),
-  voice: AssemblyAiVoiceSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  projectOverrides: Schema.Record(ProjectId, AssemblyAiVoiceSettings).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
-});
-export type AssemblyAiSpeechTranscriptionSettings =
-  typeof AssemblyAiSpeechTranscriptionSettings.Type;
-
-export const SpeechTranscriptionSettings = Schema.Struct({
-  assemblyAi: AssemblyAiSpeechTranscriptionSettings.pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
-});
-export type SpeechTranscriptionSettings = typeof SpeechTranscriptionSettings.Type;
-
-export const VoiceModeLiveModel = Schema.Union([
-  Schema.Literal("auto"),
-  Schema.Literal("chat"),
-  Schema.Struct({ instanceId: ProviderInstanceId, model: TrimmedNonEmptyString }),
-]);
-export type VoiceModeLiveModel = typeof VoiceModeLiveModel.Type;
-
-export const VoiceModeSettings = Schema.Struct({
-  /** `chat`: the chat's own agent orchestrates. `auto`: the fastest quick model of its provider. */
-  liveModel: VoiceModeLiveModel.pipe(Schema.withDecodingDefault(Effect.succeed("chat" as const))),
-  /** Per provider instance id; a provider without an entry takes part. */
-  providers: Schema.Record(Schema.String, Schema.Boolean).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
-  /** Entries are `<providerInstanceId>/<model>`. */
-  excludedModels: Schema.Array(TrimmedNonEmptyString).pipe(
-    Schema.withDecodingDefault(Effect.succeed([])),
-  ),
-  allowFast: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-});
-export type VoiceModeSettings = typeof VoiceModeSettings.Type;
-
-export const VoiceModeSettingsPatch = Schema.Struct({
-  liveModel: Schema.optionalKey(VoiceModeLiveModel),
-  providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
-  excludedModels: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  allowFast: Schema.optionalKey(Schema.Boolean),
-});
-export type VoiceModeSettingsPatch = typeof VoiceModeSettingsPatch.Type;
 const LegacySourceControlWritingStyle = TrimmedString.pipe(
   Schema.decodeTo(
     Schema.toType(SourceControlWritingStyleSettings),
@@ -1897,27 +1250,7 @@ export const BackgroundActivitySettings = Schema.Struct({
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})));
 export type BackgroundActivitySettings = typeof BackgroundActivitySettings.Type;
 
-export const DEFAULT_PARALLEL_PLAN_REVIEW_MODEL_SELECTION: ModelSelection = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: DEFAULT_TEXT_GENERATION_MODEL,
-  options: [
-    { id: "reasoningEffort", value: "low" },
-    { id: "serviceTier", value: "priority" },
-  ],
-};
-
-/**
- * Server settings a project may override. Every other server setting is
- * environment-wide: providers, keybindings, observability, device hosts,
- * background activity, theme. UI, search and the write planner derive
- * eligibility from this list, so adding a key here is the whole opt-in.
- */
-/**
- * How assistant text reaches clients while a turn runs.
- * - `turn`: hold the whole message until the turn finishes or pauses.
- * - `paragraph`: deliver each finished paragraph or closed code block.
- * - `token`: forward every provider delta. Legacy, kept for compatibility.
- */
+/** `token` forwards every provider delta. Legacy, kept for compatibility. */
 export const ResponseStreamingMode = Schema.Literals(["turn", "paragraph", "token"]);
 export type ResponseStreamingMode = typeof ResponseStreamingMode.Type;
 
@@ -2038,20 +1371,6 @@ export const ProjectSettingsOverrides = Schema.Struct({
 } satisfies Record<ProjectScopedServerSettingKey | "providerInstances", unknown>);
 export type ProjectSettingsOverrides = typeof ProjectSettingsOverrides.Type;
 
-/** Missing fields use current project defaults; a present empty entry preserves that choice. */
-export const ProjectChatSettings = Schema.Struct({
-  modelSelection: Schema.optionalKey(ModelSelection),
-  runtimeMode: Schema.optionalKey(RuntimeMode),
-  composerMode: Schema.optionalKey(ComposerMode),
-});
-export type ProjectChatSettings = typeof ProjectChatSettings.Type;
-
-/**
- * Whether `null` is a stored override value for this key rather than "unset".
- * Clients writing a project override treat null for every other key as a
- * request to remove the override, so a picker's "Inherit" item and the row's
- * reset do the same thing.
- */
 // Whole-entry writers must round-trip unknown keys; keep the type closed to catch misspellings.
 const keepUnknownOverrideKeys = <Entry extends Schema.Struct<Schema.Struct.Fields>>(
   entry: Entry,
@@ -2159,48 +1478,6 @@ export const StorageCleanupSettings = Schema.Struct({
 });
 export type StorageCleanupSettings = typeof StorageCleanupSettings.Type;
 
-export const CursorSettings = makeProviderSettingsSchema(
-  {
-    // Off by default like Grok and OpenCode. Users opt in from Settings.
-    enabled: Schema.Boolean.pipe(
-      Schema.withDecodingDefault(Effect.succeed(false)),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-    binaryPath: makeBinaryPathSetting("cursor-agent").pipe(
-      Schema.annotateKey({
-        title: "Binary path",
-        description: "Path to the Cursor agent binary.",
-        providerSettingsForm: { placeholder: "cursor-agent", clearWhenEmpty: "omit" },
-      }),
-    ),
-    apiEndpoint: TrimmedString.pipe(
-      Schema.withDecodingDefault(Effect.succeed("")),
-      Schema.annotateKey({
-        title: "API endpoint",
-        description: "Override the Cursor API endpoint for this instance.",
-        providerSettingsForm: {
-          placeholder: "https://...",
-          clearWhenEmpty: "omit",
-        },
-      }),
-    ),
-    customModels: Schema.Array(CustomModelSetting).pipe(
-      Schema.withDecodingDefault(Effect.succeed([])),
-      Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
-    ),
-  },
-  {
-    order: ["binaryPath", "apiEndpoint"],
-  },
-);
-export type CursorSettings = typeof CursorSettings.Type;
-
-export const BitbucketSettings = Schema.Struct({
-  email: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  accessToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  apiToken: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-});
-export type BitbucketSettings = typeof BitbucketSettings.Type;
 export const DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT = 500;
 export const MAX_WORKFLOW_SKIPPED_RUNS_KEPT = 10_000;
 const WorkflowSkippedRunsKept = Schema.Int.check(
@@ -2223,15 +1500,6 @@ export const CloudSpeechCredentials = Schema.Struct({
 });
 
 export const ServerSettings = Schema.Struct({
-  betterT3Environment: BetterT3SettingsV1.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CLEAN_BETTER_T3_SETTINGS_V1)),
-  ),
-  projectThreadPreviewSyncRecord: Schema.optionalKey(ProjectThreadPreviewSyncRecord),
-  chatVisualModeSyncRecord: Schema.optionalKey(ChatVisualModeSyncRecord),
-  chatVisualModeSyncRecordV2: Schema.optionalKey(ChatVisualModeSyncRecordV2),
-  interfaceLanguageSyncRecord: Schema.optionalKey(InterfaceLanguageSyncRecord),
-  interfaceLocaleSyncRecordV1: Schema.optionalKey(InterfaceLocaleSyncRecordV1),
-  enableLegacyTokenStreaming: Schema.optionalKey(Schema.Boolean),
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   providerModelPreferences: Schema.NullOr(ProviderModelPreferences).pipe(
@@ -2252,8 +1520,6 @@ export const ServerSettings = Schema.Struct({
   responseStreamingMode: ResponseStreamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("paragraph" as const)),
   ),
-  /** @deprecated Read-only compatibility mirror for older clients. */
-  enableAssistantStreaming: Schema.optionalKey(Schema.Boolean),
   agentFeedback: Schema.Struct({
     mode: AgentFeedbackMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
   }).pipe(Schema.withDecodingDefault(Effect.succeed({ mode: "off" as const }))),
@@ -2317,9 +1583,6 @@ export const ServerSettings = Schema.Struct({
     keepUnknownOverrideKeys(ProjectSettingsOverrides),
   ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Fold once so restarts cannot undo later UI resets. */
-  projectChatSettings: Schema.Record(ProjectId, ProjectChatSettings).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
   projectSettingsFolded: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Rename old default provider names once so users can choose them again. */
   providerDisplayNamesMigrated: Schema.Boolean.pipe(
@@ -2443,24 +1706,6 @@ export const ServerSettings = Schema.Struct({
       }),
     ),
   ),
-  contextCompactionModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  autoReasoningModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  fetchModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  voiceTranslationModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  parallelPlanReviewModelSelection: ModelSelection.pipe(
-    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PARALLEL_PLAN_REVIEW_MODEL_SELECTION)),
-  ),
-  deepPlanReviewModelSelection: Schema.NullOr(ModelSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
@@ -2484,27 +1729,12 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
 
-  // Retained for saved configurations from before provider-instance migration.
-  providers: Schema.Struct({
-    codex: CodexSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    claudeAgent: ClaudeSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    cursor: CursorSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    grok: GrokSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    opencode: OpenCodeSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    antigravity: AntigravitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    gemini: GeminiSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    chatgpt: ChatGptSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    openrouter: OpenRouterSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-    openai: OpenAiSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  }).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  // Opaque driver configs preserve unsupported providers across upgrades and downgrades.
+  providers: betterT3Settings.providers,
+  // Schema.Unknown preserves unknown-driver configs across versions; see providerInstance.ts.
   providerInstances: Schema.Record(ProviderInstanceId, ProviderInstanceConfig).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  agentEnhancement: AgentEnhancementSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   observability: ObservabilitySettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  usageHardBudgetEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  bitbucket: BitbucketSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   sourceControlHosts: Schema.Record(Schema.String, SourceControlHostSettings).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
@@ -2526,20 +1756,10 @@ export const ServerSettings = Schema.Struct({
   usageHistoryRetentionDays: UsageHistoryRetentionDays.pipe(
     Schema.withDecodingDefault(Effect.succeed(92)),
   ),
-  cursorKeychainUsageEnabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-  onePasswordVault: OnePasswordVaultSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
   usagePriceOverrides: Schema.Record(TrimmedNonEmptyString, UsageModelPriceOverride).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  speechTranscription: SpeechTranscriptionSettings.pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
-  voiceMode: VoiceModeSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  mcp: McpSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  skills: SkillSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 
   usageModelAliases: Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
@@ -2547,13 +1767,11 @@ export const ServerSettings = Schema.Struct({
 
   /** Sent by the Usage tab with each summary request to this environment; edit in settings.json. Invalid values are ignored. */
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
-  /** MCP servers T3 adds to sessions. An absent routing entry includes all provider instances. */
+  /** MCP servers T3 adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
-  mcpServerProviders: Schema.Record(McpServerName, McpProviderSelection).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  ...betterT3Settings.fields,
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2812,28 +2030,16 @@ const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new S
   ),
 );
 
-export const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean => {
-  if (
-    driver === "grok" ||
-    driver === "openaiCompatible" ||
-    driver === "lmstudio" ||
-    driver === "fireworks"
-  )
-    return false;
-  if (DEFAULT_DISABLED_PROVIDER_DRIVERS.has(driver)) return false;
-  const legacyDefaults = DEFAULT_SERVER_SETTINGS.providers as Record<
-    string,
-    { readonly enabled?: boolean } | undefined
-  >;
-  return legacyDefaults[driver]?.enabled ?? true;
-};
-
 const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new Set(
   ["codex", "claudeAgent"].map((instanceId) => ProviderInstanceId.make(instanceId)),
 );
 
 export const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
   DEFAULT_ENABLED_DEFAULT_INSTANCES.has(instanceId);
+
+export const defaultEnabledForDriver = (driver: ProviderDriverKind): boolean =>
+  !DEFAULT_DISABLED_PROVIDER_DRIVERS.has(driver) &&
+  betterT3DefaultEnabledForDriver(driver, DEFAULT_SERVER_SETTINGS.providers);
 
 export const resolveProviderInstanceEnabled = (
   instance: Pick<ProviderInstanceConfig, "driver" | "enabled" | "config">,
@@ -3005,101 +2211,6 @@ const ModelSelectionPatch = Schema.Struct({
   options: Schema.optionalKey(ProviderOptionSelections),
 });
 
-const CodexSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  homePath: Schema.optionalKey(TrimmedString),
-  shadowHomePath: Schema.optionalKey(TrimmedString),
-  launchArgs: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-});
-
-const ChatGptSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-});
-
-const OpenRouterSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  protocol: Schema.optionalKey(OpenRouterProtocol),
-  defaultModel: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  contextCompression: Schema.optionalKey(Schema.Boolean),
-  routingMode: Schema.optionalKey(OpenRouterRoutingMode),
-  providerOrder: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  routingSort: Schema.optionalKey(OpenRouterRoutingSort),
-  allowFallbacks: Schema.optionalKey(OpenRouterAllowFallbacks),
-  dataCollection: Schema.optionalKey(OpenRouterDataCollection),
-  requireZdr: Schema.optionalKey(Schema.Boolean),
-  preferredMinThroughput: Schema.optionalKey(OpenRouterNonNegativeNumber),
-  preferredMaxLatency: Schema.optionalKey(OpenRouterNonNegativeNumber),
-  maxPromptPriceUsdPerMillion: Schema.optionalKey(OpenRouterNonNegativeNumber),
-  maxCompletionPriceUsdPerMillion: Schema.optionalKey(OpenRouterNonNegativeNumber),
-  maxRequestPriceUsd: Schema.optionalKey(OpenRouterNonNegativeNumber),
-});
-
-const ClaudeSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  homePath: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-  launchArgs: Schema.optionalKey(TrimmedString),
-  // Validated at the patch boundary so a typo fails the one update with a
-  // schema error instead of a generic whole-settings failure.
-  autoCompactWindow: Schema.optionalKey(
-    TrimmedString.check(Schema.isPattern(CLAUDE_AUTO_COMPACT_WINDOW_PATTERN)),
-  ),
-});
-
-const CursorSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  apiEndpoint: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-});
-
-const GrokSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-});
-
-const AntigravitySettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  authMethod: Schema.optionalKey(AntigravityAuthMethod),
-  apiKey: Schema.optionalKey(TrimmedString),
-  gcpProject: Schema.optionalKey(TrimmedString),
-  gcpLocation: Schema.optionalKey(TrimmedString),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-});
-
-const GeminiSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  customModels: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-
-const OpenAiSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-});
-
-const OpenCodeSettingsPatch = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  binaryPath: Schema.optionalKey(TrimmedString),
-  serverUrl: Schema.optionalKey(TrimmedString),
-  serverPassword: Schema.optionalKey(TrimmedString),
-  customModels: Schema.optionalKey(Schema.Array(CustomModelSetting)),
-});
-
-const AgentEnhancementSettingsPatch = Schema.Struct({
-  defaultReasoningEffort: Schema.optionalKey(AgentReasoningEffort),
-});
-
-const SecretSettingValuePatch = Schema.Struct({
-  value: Schema.optionalKey(TrimmedString),
-  valueRedacted: Schema.optionalKey(Schema.Boolean),
-});
-
 export const ServerSettingsPatch = Schema.Struct({
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
@@ -3149,16 +2260,6 @@ export const ServerSettingsPatch = Schema.Struct({
       logsAfterDays: Schema.optionalKey(StorageRetentionDays),
     }),
   ),
-  // Server settings
-  betterT3Environment: Schema.optionalKey(BetterT3SettingsPatchV1),
-  projectThreadPreviewSyncRecord: Schema.optionalKey(ProjectThreadPreviewSyncRecord),
-  chatVisualModeSyncRecord: Schema.optionalKey(ChatVisualModeSyncRecord),
-  chatVisualModeSyncRecordV2: Schema.optionalKey(ChatVisualModeSyncRecordV2),
-  interfaceLanguageSyncRecord: Schema.optionalKey(InterfaceLanguageSyncRecord),
-  interfaceLocaleSyncRecordV1: Schema.optionalKey(InterfaceLocaleSyncRecordV1),
-  enableLegacyTokenStreaming: Schema.optionalKey(Schema.Boolean),
-  /** @deprecated Use `enableLegacyTokenStreaming`. Kept for mixed-version clients. */
-  enableAssistantStreaming: Schema.optionalKey(Schema.Boolean),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   responseStreamingMode: Schema.optionalKey(ResponseStreamingMode),
@@ -3210,10 +2311,6 @@ export const ServerSettingsPatch = Schema.Struct({
       ),
     ),
   ),
-  /** Each entry replaces all remembered choices; `null` deletes it and `{}` uses defaults. */
-  projectChatSettings: Schema.optionalKey(
-    Schema.Record(ProjectId, Schema.NullOr(ProjectChatSettings)),
-  ),
   enableAgentDeviceAccess: Schema.optionalKey(Schema.Boolean),
   enableDeviceSupport: Schema.optionalKey(Schema.Boolean),
   deviceOnboardingCompleted: Schema.optionalKey(Schema.Boolean),
@@ -3262,15 +2359,6 @@ export const ServerSettingsPatch = Schema.Struct({
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
-  contextCompactionModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  autoReasoningModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  // Fetch selection is an atomic value: provider, model, and traits must
-  // always be replaced together so a patch cannot mix two runtimes.
-  fetchModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  voiceTranslationModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  parallelPlanReviewModelSelection: Schema.optionalKey(ModelSelectionPatch),
-  deepPlanReviewModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
-  agentEnhancement: Schema.optionalKey(AgentEnhancementSettingsPatch),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
   branchNamePrefix: Schema.optionalKey(TrimmedString),
@@ -3295,53 +2383,6 @@ export const ServerSettingsPatch = Schema.Struct({
       otlpLogsUrl: Schema.optionalKey(TrimmedString),
     }),
   ),
-  /** An empty token clears it; an omitted one keeps what the server has. */
-  bitbucket: Schema.optionalKey(
-    Schema.Struct({
-      email: Schema.optionalKey(TrimmedString),
-      accessToken: Schema.optionalKey(TrimmedString),
-      apiToken: Schema.optionalKey(TrimmedString),
-    }),
-  ),
-  speechTranscription: Schema.optionalKey(
-    Schema.Struct({
-      assemblyAi: Schema.optionalKey(
-        Schema.Struct({
-          apiKey: Schema.optionalKey(SecretSettingValuePatch),
-          voice: Schema.optionalKey(AssemblyAiVoiceSettings),
-          projectOverrides: Schema.optionalKey(
-            Schema.Record(ProjectId, Schema.NullOr(AssemblyAiVoiceSettings)),
-          ),
-        }),
-      ),
-    }),
-  ),
-  voiceMode: Schema.optionalKey(VoiceModeSettingsPatch),
-  mcp: Schema.optionalKey(
-    Schema.Struct({
-      servers: Schema.optionalKey(Schema.Array(McpServerDefinition)),
-    }),
-  ),
-  skills: Schema.optionalKey(
-    Schema.Struct({
-      disabledSkillIds: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-    }),
-  ),
-  providers: Schema.optionalKey(
-    Schema.Struct({
-      codex: Schema.optionalKey(CodexSettingsPatch),
-      claudeAgent: Schema.optionalKey(ClaudeSettingsPatch),
-      cursor: Schema.optionalKey(CursorSettingsPatch),
-      grok: Schema.optionalKey(GrokSettingsPatch),
-      opencode: Schema.optionalKey(OpenCodeSettingsPatch),
-      antigravity: Schema.optionalKey(AntigravitySettingsPatch),
-      gemini: Schema.optionalKey(GeminiSettingsPatch),
-      chatgpt: Schema.optionalKey(ChatGptSettingsPatch),
-      openrouter: Schema.optionalKey(OpenRouterSettingsPatch),
-      openai: Schema.optionalKey(OpenAiSettingsPatch),
-    }),
-  ),
-  usageHardBudgetEnabled: Schema.optionalKey(Schema.Boolean),
   /** Merges per host, replacing patched fields whole; redaction markers retain secrets, empty secrets remove them. A non-empty token map keeps the saved tokens of hosts it omits; an empty map clears them all. */
   sourceControlHosts: Schema.optionalKey(Schema.Record(Schema.String, SourceControlHostSettings)),
   offeredSourceControlProviders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Boolean)),
@@ -3358,8 +2399,6 @@ export const ServerSettingsPatch = Schema.Struct({
   secretProviders: Schema.optionalKey(
     Schema.Record(SecretProviderId, Schema.NullOr(SecretProviderConfigWrite)),
   ),
-  cursorKeychainUsageEnabled: Schema.optionalKey(Schema.Boolean),
-  onePasswordVault: Schema.optionalKey(OnePasswordVaultSettingsPatch),
 
   usageHistoryRetentionDays: Schema.optionalKey(UsageHistoryRetentionDays),
 
@@ -3375,10 +2414,9 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
-  mcpServerProviders: Schema.optionalKey(
-    Schema.Record(McpServerName, Schema.NullOr(McpProviderSelection)),
-  ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
+  ...betterT3Settings.patchFields,
+  parallelPlanReviewModelSelection: Schema.optionalKey(ModelSelectionPatch),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
@@ -3416,9 +2454,7 @@ export function requiredScopesForServerSettingsPatch(
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
       key === "mcpServers" ||
-      key === "mcpServerProviders" ||
-      key === "mcp" ||
-      key === "onePasswordVault"
+      BETTER_T3_PROVIDER_SETTING_KEYS.has(key)
     ) {
       changesProviders = true;
     } else {
@@ -3464,30 +2500,17 @@ export function requiredScopesForProjectMutation(
 }
 
 export const ClientSettingsPatch = Schema.Struct({
-  composerUsageLimitsVisible: Schema.optionalKey(Schema.Boolean),
-  usageLimitsInThreadDetails: Schema.optionalKey(Schema.Boolean),
-  branchPicksOnlyThisChat: Schema.optionalKey(Schema.Boolean),
-  usagePacingEnabled: Schema.optionalKey(Schema.Boolean),
-  usagePacingWorkdayHours: Schema.optionalKey(UsagePacingWorkdayHours),
+  ...BetterT3ClientSettingsPatchFields,
   notificationMode: Schema.optionalKey(NotificationMode),
   inAppNotificationsEnabled: Schema.optionalKey(Schema.Boolean),
   diffColorScheme: Schema.optionalKey(DiffColorScheme),
   chatWidth: Schema.optionalKey(ChatWidth),
-  replyPresentation: Schema.optionalKey(ReplyPresentation),
-  cardSwitchStyle: Schema.optionalKey(CardSwitchStyle),
-  animationSpeeds: Schema.optionalKey(AnimationSpeeds),
-  microAnimations: Schema.optionalKey(Schema.Boolean),
-  largeTransitions: Schema.optionalKey(Schema.Boolean),
-  firstMessageTransition: Schema.optionalKey(FirstMessageTransition),
-  smoothScrollbar: Schema.optionalKey(Schema.Boolean),
   htmlPreviewWidth: Schema.optionalKey(HtmlPreviewWidth),
   effortDisplay: Schema.optionalKey(EffortDisplay),
   loadBalancingEnabled: Schema.optionalKey(Schema.Boolean),
   loadBalancingWeights: Schema.optionalKey(LoadBalancingWeights),
   appearanceContrast: Schema.optionalKey(AppearanceContrast),
   panelAnimationDurationMs: Schema.optionalKey(PanelAnimationDurationMs),
-  macosWindowTransparency: Schema.optionalKey(Schema.Boolean),
-  betterT3Device: Schema.optionalKey(BetterT3SettingsPatchV1),
   browserDefaultViewport: Schema.optionalKey(PreviewViewportSetting),
   browserDefaultZoomFactor: Schema.optionalKey(PreviewZoomFactor),
   browserDefaultAppearance: Schema.optionalKey(PreviewAppearancePreference),
@@ -3508,16 +2531,8 @@ export const ClientSettingsPatch = Schema.Struct({
   diffFilesCollapsed: Schema.optionalKey(Schema.Boolean),
   diffIgnoreWhitespace: Schema.optionalKey(Schema.Boolean),
   diffLayout: Schema.optionalKey(DiffLayout),
-  experimentalFetch: Schema.optionalKey(Schema.Boolean),
-  experimentalParallelPlanImplementation: Schema.optionalKey(Schema.Boolean),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationMode),
-  chatVisualModeLocalRecord: Schema.optionalKey(Schema.NullOr(ChatVisualModeSyncRecord)),
-  chatVisualModeLocalRecordV2: Schema.optionalKey(Schema.NullOr(ChatVisualModeSyncRecordV2)),
-  interfaceLanguageLocalRecord: Schema.optionalKey(Schema.NullOr(InterfaceLanguageSyncRecord)),
-  interfaceLocaleLocalRecordV1: Schema.optionalKey(Schema.NullOr(InterfaceLocaleSyncRecordV1)),
   glassOpacity: Schema.optionalKey(GlassOpacity),
-  chatWidthCustomizationEnabled: Schema.optionalKey(Schema.Boolean),
-  chatWidthAdjustmentPercent: Schema.optionalKey(ChatWidthAdjustmentPercent),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   githubStarPromptDismissed: Schema.optionalKey(Schema.Boolean),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
@@ -3536,19 +2551,11 @@ export const ClientSettingsPatch = Schema.Struct({
     Schema.Record(TrimmedNonEmptyString, PullRequestMergeMethod),
   ),
   pullRequestLinksOpenInApp: Schema.optionalKey(Schema.Boolean),
-  planModeEnabled: Schema.optionalKey(Schema.Boolean),
-  contextWindowMeterEnabled: Schema.optionalKey(Schema.Boolean),
-  responseMetricsEnabled: Schema.optionalKey(Schema.Boolean),
-  contextWindowSelector: Schema.optionalKey(ContextWindowSelector),
-  composerLayout: Schema.optionalKey(ComposerLayout),
-  composerCollapseOnScroll: Schema.optionalKey(Schema.Boolean),
   composerRichTextEnabled: Schema.optionalKey(Schema.Boolean),
   sendShortcut: Schema.optionalKey(Schema.Literals(["enter", "mod-enter-multiline", "mod-enter"])),
   followUpBehavior: Schema.optionalKey(Schema.Literals(["queue", "steer"])),
   sideThreadOpenTarget: Schema.optionalKey(SideThreadOpenTarget),
   proactivePanelsEnabled: Schema.optionalKey(Schema.Boolean),
-  showExpandedComposerControls: Schema.optionalKey(Schema.Boolean),
-  showReasoning: Schema.optionalKey(Schema.Boolean),
   showSkillsInSlashMenu: Schema.optionalKey(Schema.Boolean),
   boringSidebarEnabled: Schema.optionalKey(Schema.Boolean),
   boringSidebarMultilineRows: Schema.optionalKey(Schema.Boolean),
@@ -3564,19 +2571,12 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),
   ),
-  legacySidebarEnabled: Schema.optionalKey(Schema.Boolean),
-  sidebarHiddenProjects: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  sidebarHiddenThreads: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   sidebarProjectSortOrder: Schema.optionalKey(SidebarProjectSortOrder),
   sidebarThreadSortOrder: Schema.optionalKey(SidebarThreadSortOrder),
-  sidebarPosition: Schema.optionalKey(SidebarPosition),
-  projectThreadPreviewMigrationVersion: Schema.optionalKey(Schema.Literal(1)),
-  sidebarThreadPreviewCount: Schema.optionalKey(SidebarThreadPreviewCount),
   timestampFormat: Schema.optionalKey(TimestampFormat),
   voiceMicrophone: Schema.optionalKey(Schema.String),
   voiceMicrophones: Schema.optionalKey(Schema.Array(VoiceMicrophoneEntry)),
   voiceShortcutMode: Schema.optionalKey(VoiceShortcutMode),
-  voiceModePauseMs: Schema.optionalKey(VoiceModePauseMs),
   readAloud: Schema.optionalKey(ReadAloudSettings),
   speechLanguage: Schema.optionalKey(SpeechLanguage),
   speechTranslateToEnglish: Schema.optionalKey(Schema.Boolean),
@@ -3594,8 +2594,6 @@ export const ClientSettingsPatch = Schema.Struct({
   snapShotSound: Schema.optionalKey(SnapShotSound),
   snapShotFlash: Schema.optionalKey(Schema.Boolean),
   snapShotAnimations: Schema.optionalKey(Schema.Boolean),
-  voiceInputOutputLanguage: Schema.optionalKey(VoiceInputOutputLanguage),
-  improvePromptBeforeSend: Schema.optionalKey(Schema.Boolean),
   wordWrap: Schema.optionalKey(Schema.Boolean),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
 });

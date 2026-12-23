@@ -2,10 +2,10 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import { MessageReplyReference } from "./messageReplies.ts";
+import { OrchestrationV2MessageReply } from "./betterT3/orchestrationV2.ts";
 import {
   OrchestrationV2Command,
   OrchestrationV2ConversationMessageJson,
-  OrchestrationV2MessageReply,
 } from "./orchestrationV2.ts";
 
 const replyTo = { messageId: "source", role: "assistant", text: "**Full** quoted context" };

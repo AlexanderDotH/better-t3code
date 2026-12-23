@@ -5,16 +5,10 @@ import {
 import { isThreadPullRequestDismissed, threadPullRequestsOf } from "../threadPullRequests.ts";
 import type {
   ThreadLinkedPullRequest,
-  StoredDeepPlanRun,
-  DeepPlanExecutionContext,
-  OrchestrationHarnessSyncState,
-  OrchestrationV2MessageReply,
   EnvironmentId,
   MessageId,
   OrchestrationProjectShell,
   OrchestrationV2ProviderGoal,
-  OrchestrationV2AutoReasoningDiagnostic,
-  ModelSelection,
   OrchestrationV2RunStatus,
   OrchestrationV2ProviderFailureClass,
   OrchestrationV2ThreadProjection,
@@ -32,6 +26,12 @@ import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import {
+  type BetterT3ThreadRunFields,
+  type BetterT3ThreadShellFields,
+  betterT3ThreadShellFields,
+} from "../betterT3/threadModels.ts";
+export { resolveThreadStatus, type ThreadListStatus } from "../betterT3/threadModels.ts";
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
   readonly environmentId: EnvironmentId;
@@ -90,9 +90,7 @@ export interface EnvironmentThreadStructure {
   readonly projection: ThreadStructure;
 }
 
-export interface ThreadRunSummary {
-  readonly resolvedModelSelection?: ModelSelection;
-  readonly autoReasoning?: OrchestrationV2AutoReasoningDiagnostic;
+export interface ThreadRunSummary extends BetterT3ThreadRunFields {
   readonly runId: RunId;
   readonly status: OrchestrationV2RunStatus;
   readonly requestedAt: string | null;
@@ -192,17 +190,12 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
   );
 }
 
-export interface EnvironmentThreadShell {
-  readonly deepPlan?: StoredDeepPlanRun | null;
-  readonly deepPlanExecution?: DeepPlanExecutionContext;
-  readonly harnessSync?: OrchestrationHarnessSyncState | null;
-  readonly messageReply?: OrchestrationV2MessageReply;
+export interface EnvironmentThreadShell extends BetterT3ThreadShellFields {
   readonly environmentId: EnvironmentId;
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
   /** A task it delegated to a linked environment is at work while it has no state of its own. */
   readonly remoteWorking?: boolean | undefined;
   readonly id: ThreadId;
-  readonly editedAppId?: OrchestrationV2ThreadShell["editedAppId"];
   readonly projectId: ProjectId;
   readonly title: string;
   readonly providerInstanceId: ProviderInstanceId;
@@ -377,13 +370,7 @@ export function presentThreadShell(
   return {
     environmentId,
     id: thread.id,
-    ...(thread.editedAppId === undefined ? {} : { editedAppId: thread.editedAppId }),
-    ...(thread.deepPlan === undefined ? {} : { deepPlan: thread.deepPlan }),
-    ...(thread.deepPlanExecution === undefined
-      ? {}
-      : { deepPlanExecution: thread.deepPlanExecution }),
-    ...(thread.harnessSync === undefined ? {} : { harnessSync: thread.harnessSync }),
-    ...(thread.messageReply === undefined ? {} : { messageReply: thread.messageReply }),
+    ...betterT3ThreadShellFields(thread),
     projectId: thread.projectId,
     title:
       thread.lineage.relationshipToParent === "subagent"
@@ -473,53 +460,6 @@ export function scopeThreadShell(
   thread: OrchestrationV2ThreadShell,
 ): EnvironmentThreadShell {
   return presentThreadShell(environmentId, thread);
-}
-
-export type ThreadListStatus =
-  | "approval"
-  | "input"
-  | "request"
-  | "working"
-  | "waiting"
-  | "failed"
-  | "limited"
-  | "ready";
-
-type ThreadStatusInput = Pick<
-  EnvironmentThreadShell,
-  | "hasPendingApprovals"
-  | "hasPendingUserInput"
-  | "pendingSubagentRequest"
-  | "pendingGuestMessageCount"
-  | "runtime"
-> & { readonly blockedOnThreadWait?: boolean | undefined };
-
-export function resolveThreadStatus(thread: ThreadStatusInput): ThreadListStatus {
-  if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
-    return "approval";
-  }
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
-    return "input";
-  }
-  if ((thread.pendingGuestMessageCount ?? 0) > 0) {
-    return "request";
-  }
-  if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
-    return "waiting";
-  }
-  if (
-    thread.runtime !== null &&
-    ["preparing", "queued", "starting", "running", "waiting"].includes(thread.runtime.status)
-  ) {
-    return "working";
-  }
-  if (thread.runtime?.status === "idle") {
-    return "waiting";
-  }
-  if (thread.runtime?.status === "failed") {
-    return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
-  }
-  return "ready";
 }
 
 const THREAD_PROVIDER_STACK_LIMIT = 3;

@@ -30,6 +30,7 @@ import {
   threadKey,
   threadRefsEqual,
 } from "./entities.ts";
+import { betterT3ReplyTopicsAtom } from "../betterT3/replyTopics.ts";
 
 const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([]);
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
@@ -40,7 +41,6 @@ const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
   ReadonlyArray<OrchestrationV2ThreadShell>
 > = new Map();
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = Object.freeze([]);
-const emptyReplyTopicsAtom = Atom.make(EMPTY_THREAD_SHELLS);
 const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ProjectId,
   ReadonlyArray<ScopedThreadRef>
@@ -999,26 +999,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-navigation-thread-shells"));
 
-  const replyTopicsAtomFamily = Atom.family((key: string) => {
-    const ref = parseThreadKey(key);
-    let previous = EMPTY_THREAD_SHELLS;
-    return Atom.make((get) => {
-      const next: EnvironmentThreadShell[] = [];
-      for (const thread of get(environmentThreadsAtom(ref.environmentId))) {
-        if (thread.messageReply?.sourceThreadId !== ref.threadId || thread.deletedAt != null)
-          continue;
-        const topic = get(
-          quietThreadShellAtomFamily(
-            threadKey({ environmentId: ref.environmentId, threadId: thread.id }),
-          ),
-        );
-        if (topic !== null) next.push(topic);
-      }
-      if (!arrayElementsEqual(previous, next)) previous = next;
-      return previous;
-    }).pipe(Atom.withLabel(`environment-reply-topics:${key}`));
-  });
-
   return {
     environmentThreadsAtom,
     environmentThreadIndexAtom,
@@ -1037,9 +1017,8 @@ export function createEnvironmentThreadShellAtoms(input: {
     threadShellsForProjectRefsAtom: (refs: ReadonlyArray<ScopedProjectRef>) =>
       threadShellsForProjectRefsAtomFamily(projectRefCollectionKey(refs)),
     threadShellAtom: (ref: ScopedThreadRef) => threadShellAtomFamily(threadKey(ref)),
+    replyTopicsAtom: betterT3ReplyTopicsAtom(environmentThreadsAtom, quietThreadShellAtomFamily),
     quietThreadShellAtom: (ref: ScopedThreadRef) => quietThreadShellAtomFamily(threadKey(ref)),
-    replyTopicsAtom: (ref: ScopedThreadRef | null) =>
-      ref === null ? emptyReplyTopicsAtom : replyTopicsAtomFamily(threadKey(ref)),
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
   };

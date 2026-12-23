@@ -17,11 +17,8 @@ import {
   AuthSettingsWriteScope,
   AuthSourceControlWriteScope,
   ThreadId,
-  CommandId,
-  MessageId,
   EnvironmentId,
   ScheduledTaskId,
-  ORCHESTRATION_V2_WS_METHODS,
   WS_METHODS,
   type AuthSessionState,
   type PeerLinkSummary,
@@ -244,14 +241,6 @@ it.effect(
         AuthOrchestrationOperateScope,
       );
       yield* prepare.authorize(registry, env, { ...input, threadId: undefined });
-      const createWorktree = createCommandPermissions(runtime, WS_METHODS.vcsCreateWorktree);
-      const worktree = { cwd: "/repo", refName: "feature", path: null };
-      yield* createWorktree.authorize(registry, env, worktree);
-      expect(
-        (yield* createWorktree
-          .authorize(registry, env, { ...worktree, threadId: ThreadId.make("thread") })
-          .pipe(Effect.flip)).requiredScope,
-      ).toBe(AuthOrchestrationOperateScope);
       registry.set(
         sessions(env),
         AsyncResult.success({
@@ -476,11 +465,6 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
     let writes = 0;
     const session = {
       client: {
-        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: () =>
-          Effect.sync(() => {
-            writes++;
-            return { sequence: 1 };
-          }),
         [WS_METHODS.scheduledTasksDelete]: () =>
           Effect.sync(() => {
             writes++;
@@ -508,14 +492,6 @@ it.effect("rejects protected unary and streamed RPCs outside a guarded command",
       action: "commit",
     }).pipe(Stream.runDrain, Effect.provideService(EnvironmentSupervisor, supervisor), Effect.flip);
     expect(streamed._tag).toBe("EnvironmentAuthorizationError");
-    const retry = yield* requestGuarded(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
-      type: "message.retry",
-      commandId: CommandId.make("retry"),
-      threadId: ThreadId.make("thread"),
-      messageId: MessageId.make("message"),
-      runId: null,
-    }).pipe(Effect.provideService(EnvironmentSupervisor, supervisor), Effect.flip);
-    expect(retry._tag).toBe("EnvironmentAuthorizationError");
     expect(writes).toBe(0);
   }),
 );

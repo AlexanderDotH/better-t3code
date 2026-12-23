@@ -17,6 +17,12 @@ import { unified } from "unified";
 import { expandAssistantCitationsForProvider } from "./assistantCitations.ts";
 import { graphemeCutIndex, trimCutPrefix } from "./String.ts";
 import { replaceThreadLinks, threadLinkCandidates, threadLinkLabelText } from "./threadLinks.ts";
+import {
+  betterT3AnnotationElement,
+  betterT3AnnotationPayload,
+  betterT3AnnotationSourceLines,
+} from "./betterT3/composerContextReferences.ts";
+export { redactPreviewDocumentAssetTokens } from "./betterT3/composerContextReferences.ts";
 
 const CONTEXT_PROTOCOL = "t3-context:";
 const COMPOSER_CONTEXT_HREF_PREFIX = `${CONTEXT_PROTOCOL}//v1/`;
@@ -355,17 +361,6 @@ function formatSourceLocation(source: {
   return `${source.fileName}:${source.lineNumber}${source.columnNumber != null ? `:${source.columnNumber}` : ""}`;
 }
 
-const assetPathSlash = String.raw`(?:/|%2f|\\/)`;
-const previewDocumentAssetToken = new RegExp(
-  `(${assetPathSlash}api${assetPathSlash}assets${assetPathSlash})` +
-    String.raw`[\w-]+(?:\.|%2e|\\\.)[\w-]{43}(?![\w-])`,
-  "gi",
-);
-
-export function redactPreviewDocumentAssetTokens(text: string): string {
-  return text.replace(previewDocumentAssetToken, "$1[redacted]");
-}
-
 function formatElementDetails(element: ElementContextDetails): string[] {
   const lines = [`tag: ${element.tagName}`];
   if (element.pageUrl) lines.unshift(`url: ${element.pageUrl}`);
@@ -400,20 +395,7 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
     case "element":
       return formatElementDetails(record).join("\n");
     case "preview-annotation": {
-      const { documentSource } = record;
-      const lines: string[] = [];
-      const page = record.pageTitle?.trim() || (documentSource === undefined ? record.pageUrl : "");
-      if (page) lines.push(`page: ${page}`);
-      if (documentSource?._tag === "workspace-file") {
-        lines.push(`workspace file: ${documentSource.path}`);
-      } else if (documentSource?._tag === "attachment") {
-        lines.push(
-          `file attachment: ${documentSource.fileName}`,
-          `attachmentId: ${documentSource.attachmentId}`,
-        );
-      } else {
-        lines.push(`url: ${record.pageUrl}`);
-      }
+      const lines = betterT3AnnotationSourceLines(record);
       if (record.comment.trim()) lines.push(`comment: ${record.comment.trim()}`);
       if (record.targetSummary) lines.push(`targets: ${record.targetSummary}`);
       if (record.styleChanges.length > 0) {
@@ -424,13 +406,10 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
       }
       if (record.screenshotContextId) lines.push(`screenshot: ref=${record.screenshotContextId}`);
       for (const [index, element] of (record.elements ?? []).entries()) {
-        const details = formatElementDetails(
-          documentSource === undefined ? element : { ...element, pageUrl: "" },
-        );
+        const details = formatElementDetails(betterT3AnnotationElement(record, element));
         lines.push(`element ${index + 1}:`, indent(details.join("\n")));
       }
-      const payload = lines.join("\n");
-      return documentSource === undefined ? payload : redactPreviewDocumentAssetTokens(payload);
+      return betterT3AnnotationPayload(record, lines.join("\n"));
     }
     case "review-comment": {
       const lines = [

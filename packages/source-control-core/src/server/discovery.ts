@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import type * as SourceControlProvider from "./SourceControlProvider.ts";
 import type * as SourceControlHost from "./SourceControlHost.ts";
+import { betterT3ProbeAuth } from "../betterT3/probeAuth.ts";
 
 export interface SourceControlAuthProbeInput {
   readonly stdout: string;
@@ -314,21 +315,7 @@ export function probeSourceControlProvider(input: {
       );
   const auth = Effect.gen(function* () {
     const environment = yield* HostProcess.Environment;
-    const [first, allHosts] = yield* Effect.all(
-      [
-        runAuth(spec.authArgs, environment),
-        spec.allHostsAuthArgs === undefined
-          ? Effect.undefined
-          : runAuth(spec.allHostsAuthArgs, environment),
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (first.status === "authenticated") {
-      return allHosts?.status === "authenticated"
-        ? { ...allHosts, account: first.account, host: first.host }
-        : first;
-    }
-    if (allHosts?.status === "authenticated") return allHosts;
+    const first = yield* betterT3ProbeAuth(spec, (args) => runAuth(args, environment));
     if (first.status !== "unauthenticated") return first;
     for (const retryArgs of spec.authRetryArgs?.(environment) ?? []) {
       const retry = yield* runAuth(retryArgs, environment);

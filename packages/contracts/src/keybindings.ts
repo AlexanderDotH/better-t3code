@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { ForwardCompatibleArray, TrimmedString } from "./baseSchemas.ts";
+import { BETTER_T3_KEYBINDING_COMMANDS } from "./betterT3/keybindings.ts";
 
 const MAX_KEYBINDING_VALUE_LENGTH = 64;
 const MAX_KEYBINDING_WHEN_LENGTH = 256;
@@ -56,6 +57,7 @@ const MODEL_PICKER_KEYBINDING_COMMANDS = [
 ] as const;
 
 export const STATIC_KEYBINDING_COMMANDS = [
+  ...BETTER_T3_KEYBINDING_COMMANDS,
   "workspace.focusNext",
   "workspace.focusPrevious",
   "sidebar.toggle",
@@ -86,16 +88,11 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "commandPalette.toggle",
   "filePicker.toggle",
   "projectSearch.toggle",
-  "threadSearch.toggle",
   "usage.open",
-  "apps.open",
-  "extensions.open",
   "theme.select",
   "appearance.cycle",
   "themeEditor.toggle",
   "composer.stash",
-  "composer.voiceInput",
-  "composer.voiceMode",
   "composer.sendAlternate",
   "composer.sendBackground",
   "composer.sendAndNewThread",

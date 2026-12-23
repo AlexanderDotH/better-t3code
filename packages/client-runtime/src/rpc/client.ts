@@ -30,6 +30,10 @@ import { RpcClientError } from "effect/rpc";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import type {
+  BetterT3StreamCommandRpcTag,
+  BetterT3SubscriptionRpcTag,
+} from "../betterT3/rpcTags.ts";
 
 export class EnvironmentRpcUnavailableError extends Schema.TaggedError<EnvironmentRpcUnavailableError>()(
   "EnvironmentRpcUnavailableError",
@@ -60,22 +64,15 @@ export type EnvironmentRpcTag = keyof WsRpcProtocolClient & string;
 type RpcMethod<TTag extends EnvironmentRpcTag> = WsRpcProtocolClient[TTag];
 
 export type EnvironmentSubscriptionRpcTag =
-  | typeof WS_METHODS.subscribeResourceProtection
-  | typeof WS_METHODS.extensionsSubscribe
-  | typeof WS_METHODS.agentAppsSubscribe
-  | typeof WS_METHODS.gitSubscribeWorkbench
-  | typeof WS_METHODS.mcpRuntimeContextChanges
-  | typeof WS_METHODS.mcpRuntimeChanges
+  | BetterT3SubscriptionRpcTag
   | typeof WS_METHODS.providerAuthSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
-  | typeof ORCHESTRATION_V2_WS_METHODS.subscribeInlineReplies
   | typeof WS_METHODS.peerLinksSubscribeThread
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion
   | typeof ORCHESTRATION_V2_WS_METHODS.searchThreadStream
-  | typeof ORCHESTRATION_V2_WS_METHODS.aiSearchThreads
   | typeof WS_METHODS.subscribeAuthAccess
   | typeof WS_METHODS.subscribeServerConfig
   | typeof WS_METHODS.subscribeServerLifecycle
@@ -84,7 +81,6 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.workflowsCounts
   | typeof WS_METHODS.serverGetStorageCleanupReport
   | typeof WS_METHODS.serverGetDatabaseStorage
-  | typeof WS_METHODS.vaultSubscribeStatus
   | typeof WS_METHODS.subscribeTerminalMetadata
   | typeof WS_METHODS.subscribePreviewEvents
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
@@ -101,9 +97,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.terminalObserve;
 
 export type EnvironmentStreamCommandRpcTag =
-  | typeof WS_METHODS.serverDiscoverAiEndpoints
-  | typeof WS_METHODS.serverProviderAuthConnect
-  | typeof WS_METHODS.gitRunWorkbenchOperation
+  | BetterT3StreamCommandRpcTag
   | typeof WS_METHODS.chatGptHandoffSubscribe
   | typeof WS_METHODS.cloudInstallRelayClient
   | typeof WS_METHODS.serverUpdateServerWithProgress

@@ -3,21 +3,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
-import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
-import { WS_METHODS, WsRpcGroup, WsSubscribeServerConfigRpc } from "./rpc.ts";
-
-const projectWriteRpc = WsRpcGroup.requests.get(WS_METHODS.projectsWriteFile);
-if (projectWriteRpc === undefined) throw new Error("projects.writeFile is not registered");
-const decodeProjectWriteError = Schema.decodeSync(projectWriteRpc.errorSchema);
-
-const projectKnowledgeFindRpc = WsRpcGroup.requests.get(WS_METHODS.projectKnowledgeFind);
-if (projectKnowledgeFindRpc === undefined)
-  throw new Error("projectKnowledge.find is not registered");
-const decodeProjectKnowledgeFind = Schema.decodeSync(projectKnowledgeFindRpc.payloadSchema);
-const decodeSubscribeServerConfig = Schema.decodeUnknownSync(
-  WsSubscribeServerConfigRpc.payloadSchema,
-);
+import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 describe("WebSocket RPC contracts", () => {
   it("only accepts asset and upload URLs on their own server routes", () => {
@@ -113,27 +100,6 @@ describe("WebSocket RPC contracts", () => {
     ).toBe(true);
   });
 
-  it("retains guards for vault operations and upstream credential resolution", () => {
-    expect(clientRpcRequiredScopes(WS_METHODS.vaultReadItem, undefined)).toEqual([
-      "providers:manage",
-    ]);
-    expect(clientRpcRequiredScopes(WS_METHODS.serverCheckSecretSource, undefined)).toEqual([
-      "settings:write",
-      "providers:manage",
-    ]);
-  });
-
-  it("carries revision conflicts through the project write RPC", () => {
-    const decoded = decodeProjectWriteError({
-      _tag: "ProjectWriteConflictError",
-      cwd: "/workspace",
-      relativePath: "notes.txt",
-      expectedRevision: "before",
-      actualRevision: "after",
-    });
-    expect(decoded).toMatchObject({ _tag: "ProjectWriteConflictError", actualRevision: "after" });
-  });
-
   it("lets the server pick a new worktree's folder", () => {
     const createWorktree = WsRpcGroup.requests.get(WS_METHODS.vcsCreateWorktree);
     if (createWorktree === undefined) throw new Error("vcs.createWorktree is not registered");
@@ -142,43 +108,5 @@ describe("WebSocket RPC contracts", () => {
 
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
-  });
-});
-
-describe("subscribeServerConfig payload compatibility", () => {
-  it("is accepted by a server whose schema predates the field", () => {
-    const oldServerPayload = Schema.Struct({});
-    const decoded = Schema.decodeExit(oldServerPayload)({ environmentThemes: true });
-    expect(Exit.isSuccess(decoded)).toBe(true);
-  });
-
-  it("is carried by a server that declares it", () => {
-    const decoded = decodeSubscribeServerConfig({
-      environmentThemes: true,
-    });
-    expect(decoded).toEqual({ environmentThemes: true });
-  });
-
-  it("stays optional, so a client that never sends it still subscribes", () => {
-    const decoded = decodeSubscribeServerConfig({});
-    expect(decoded).toEqual({});
-  });
-});
-
-describe("Project knowledge RPCs", () => {
-  it("drops client workspace roots from the scope and guards note writes", () => {
-    expect(
-      decodeProjectKnowledgeFind({
-        scope: { projectId: "project-1", threadId: "thread-1", workspaceRoot: "/untrusted" },
-        query: "authentication",
-      }),
-    ).toEqual({ scope: { projectId: "project-1", threadId: "thread-1" }, query: "authentication" });
-    expect(clientRpcRequiredScopes(WS_METHODS.projectKnowledgeFind, undefined)).toEqual([]);
-    for (const method of [
-      WS_METHODS.projectKnowledgeSaveNote,
-      WS_METHODS.projectKnowledgeDeleteNote,
-    ]) {
-      expect(clientRpcRequiredScopes(method, undefined)).toEqual(["orchestration:operate"]);
-    }
   });
 });

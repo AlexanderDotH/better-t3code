@@ -25,6 +25,7 @@ export {
   type ShortcutModifierStateLike,
   type ShortcutKeyboardLayoutMap,
 } from "./keybindingMatching.ts";
+import { BETTER_T3_DEFAULT_KEYBINDINGS } from "./betterT3/keybindings.ts";
 
 export const US_SHIFTED_TO_UNSHIFTED_KEYS: ReadonlyMap<string, string> = new Map([
   ["!", "1"],
@@ -75,8 +76,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+d", command: "terminal.split", when: "terminalFocus" },
   { key: "mod+shift+d", command: "terminal.splitVertical", when: "terminalFocus" },
   { key: "mod+shift+d", command: "composer.dictation", when: "!terminalFocus" },
-  // Off macOS, Ctrl+Shift+V is the system's plain-text paste; macOS uses Option+Shift+Command+V.
-  { key: "mod+shift+v", command: "composer.dictation", when: "!terminalFocus && isMac" },
+  ...BETTER_T3_DEFAULT_KEYBINDINGS,
   { key: "mod+n", command: "terminal.new", when: "terminalFocus" },
   { key: "mod+w", command: "terminal.close", when: "terminalFocus" },
   { key: "ctrl+alt+[", command: "terminal.previous", when: "terminalFocus && !isMac" },
@@ -95,14 +95,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+k", command: "commandPalette.toggle", when: "!terminalFocus" },
   { key: "mod+p", command: "filePicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+f", command: "projectSearch.toggle", when: "!terminalFocus" },
-  { key: "mod+alt+k", command: "threadSearch.toggle", when: "!terminalFocus" },
   { key: "mod+u", command: "usage.open", when: "!terminalFocus" },
   { key: "mod+alt+a", command: "theme.select", when: "!terminalFocus" },
   { key: "mod+alt+shift+a", command: "appearance.cycle", when: "!terminalFocus" },
   { key: "mod+alt+shift+t", command: "themeEditor.toggle" },
   { key: "mod+s", command: "composer.stash", when: "!terminalFocus" },
-  { key: "mod+alt+m", command: "composer.voiceInput", when: "!terminalFocus && !previewFocus" },
-  { key: "mod+alt+v", command: "composer.voiceMode", when: "!terminalFocus" },
   { key: "mod+shift+enter", command: "thread.steerQueuedMessage", when: "!terminalFocus" },
   { key: "alt+arrowup", command: "thread.editQueuedMessage", when: "composerFocus" },
   { key: "mod+enter", command: "composer.sendAlternate", when: "composerFocus && turnRunning" },

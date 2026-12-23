@@ -2041,62 +2041,6 @@ export function commandDisplayText(command: string): string {
   return withVisibleControlCharacters(withoutShellWrapper(command));
 }
 
-/** Leave room for the first command in a one-line label after a long environment setup. */
-export function commandPreviewText(label: string): string {
-  if (
-    label.length < 64 ||
-    label.length > 16_384 ||
-    !/^(?:export |unset |[a-zA-Z_]\w*=)/u.test(label)
-  ) {
-    return label;
-  }
-  let rest = label;
-  for (let index = 0; index < MAX_COMMAND_SEGMENTS; index++) {
-    const { firstCommand, separator, remainingCommand } = splitFirstShellCommand(rest);
-    if (!remainingCommand || separator !== ";" || /[<>#`]|\$\(/u.test(firstCommand)) break;
-    const tokens = tokenizeShellCommand(firstCommand);
-    if (!tokens?.length) break;
-    const unset = tokens[0] === "unset";
-    const assignments = unset || tokens[0] === "export" ? tokens.slice(1) : tokens;
-    const pattern = unset ? /^[A-Za-z_]\w*$/u : /^[A-Za-z_]\w*=/u;
-    if (!assignments.length || !assignments.every((token) => pattern.test(token))) break;
-    rest = remainingCommand;
-  }
-  return label.length - rest.length >= 40 ? `… ${rest}` : label;
-}
-
-/** Display only. Keep the original invocation for copying and inspecting shell flags. */
-export function commandDetailText(command: string): string {
-  const raw = command.trim();
-  if (raw.length > 16_384 || commandHighlightLanguage(raw) !== "shellscript") {
-    return withVisibleControlCharacters(raw);
-  }
-  const script = commandDisplayText(raw);
-  if (!script.includes(";") || script.includes("\n") || script.includes("<<")) return script;
-
-  // Use the shell scanner for boundaries, but slice the original so comments, quotes and
-  // pipeline operators are kept. Never split the two semicolons closing a case arm.
-  let rest = script;
-  let start = 0;
-  const lines: string[] = [];
-  for (let i = 0; i < MAX_COMMAND_SEGMENTS; i++) {
-    const { separator, remainingCommand } = splitFirstShellCommand(rest);
-    if (!separator || !remainingCommand) break;
-    const end = script.length - remainingCommand.length;
-    if (
-      separator === ";" &&
-      !remainingCommand.startsWith(";") &&
-      /;[ \t]+$/u.test(script.slice(start, end))
-    ) {
-      lines.push(script.slice(start, end).trimEnd());
-      start = end;
-    }
-    rest = remainingCommand;
-  }
-  lines.push(script.slice(start));
-  return lines.join("\n");
-}
-
 export function withVisibleControlCharacters(text: string): string {
   return text.replace(CONTROL_CHARACTERS, (character) =>
     character === "\u007f" ? "␡" : String.fromCharCode(0x2400 + character.charCodeAt(0)),
@@ -2190,3 +2134,14 @@ function isPowerShellScript(command: string): boolean {
   }
   return false;
 }
+
+import { betterT3CommandText } from "../betterT3/commandText.ts";
+
+export const { commandPreviewText, commandDetailText } = betterT3CommandText({
+  splitFirstShellCommand,
+  tokenizeShellCommand,
+  commandDisplayText,
+  commandHighlightLanguage,
+  withVisibleControlCharacters,
+  maxSegments: MAX_COMMAND_SEGMENTS,
+});

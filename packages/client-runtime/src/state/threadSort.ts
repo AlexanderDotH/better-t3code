@@ -322,8 +322,6 @@ export function sortActiveThreadsByOrderKey<
   T extends {
     readonly id: string;
     readonly createdAt: string;
-    readonly updatedAt?: string;
-    readonly latestUserMessageAt?: string | null;
     readonly unsettledAt?: string | null | undefined;
     readonly activeOrderKey?: string | null | undefined;
     readonly environmentId?: string | undefined;

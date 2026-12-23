@@ -1,9 +1,4 @@
-import {
-  DEEP_PLAN_VERSION_QUERY_PARAM,
-  DEEP_PLAN_VERSION_TEXT,
-  EnvironmentHttpCommonError,
-  OrchestrationV2ShellResumable,
-} from "@t3tools/contracts";
+import { EnvironmentHttpCommonError, OrchestrationV2ShellResumable } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,6 +19,7 @@ import {
   decodeShellSnapshotDeferringPullRequests,
   type DeferredShellSnapshot,
 } from "./shellPullRequests.ts";
+import { BETTER_T3_SNAPSHOT_QUERY } from "../betterT3/snapshotQuery.ts";
 
 export interface ShellSnapshotOptions {
   readonly omitIdleSubagents?: boolean;
@@ -60,7 +56,7 @@ export const fetchEnvironmentShellSnapshot = Effect.fn(
 ) {
   const endpoint = {
     query: {
-      [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
+      ...BETTER_T3_SNAPSHOT_QUERY,
       ...(input.omitIdleSubagents === true ? { omitIdleSubagents: "1" } : {}),
       ...(input.omitOlderSettled === true ? { omitOlderSettled: "1" } : {}),
       ...(input.resumeFrom === undefined ? {} : { resumeFrom: String(input.resumeFrom) }),

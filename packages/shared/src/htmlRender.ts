@@ -1,3 +1,5 @@
+import { betterT3BackdropScript } from "./betterT3/htmlRender.ts";
+export { HTML_RENDER_EMBED_PARAM } from "./betterT3/htmlRender.ts";
 import {
   T3_CODE_DARK_THEME_COLORS,
   T3_CODE_LIGHT_THEME_COLORS,
@@ -283,35 +285,7 @@ const KEY_DOWN_METHOD = "t3/notifications/keydown";
 const OPEN_IMAGE_METHOD = "t3/notifications/open-image";
 
 export const HTML_RENDER_FULLSCREEN_PARAM = "t3-fullscreen";
-export const HTML_RENDER_EMBED_PARAM = "t3-embed";
-
-// Serve alongside the saved HTML so renders published before the transparency setting work too.
-// Only clear the page canvas, keeping --background available to controls and nested cards.
-export const HTML_RENDER_BACKDROP_SCRIPT = `<script>
-(() => {
-  if (parent === window || !document.getElementById("t3-theme")) return;
-  const sheet = document.createElement("style");
-  sheet.style.color = "var(--background)";
-  document.head.append(sheet);
-  const update = () => {
-    sheet.textContent = "";
-    if (getComputedStyle(document.documentElement).getPropertyValue("--t3-page-background").trim() !== "transparent") return;
-    const canvas = getComputedStyle(sheet).color;
-    const selectors = [":root", "body", "body > #root", "body > #app", "body > main:only-of-type"];
-    const clear = selectors.filter(selector => {
-      const element = document.querySelector(selector);
-      if (!element) return false;
-      const color = getComputedStyle(element).backgroundColor;
-      return color === canvas || color === "rgb(0, 0, 0)";
-    });
-    if (clear.length) sheet.textContent = "@layer t3Canvas{" + clear.join(",") + "{background-color:transparent!important}}";
-  };
-  update();
-  window.addEventListener("message", event => {
-    if (event.source === parent && event.data?.method === ${JSON.stringify(HOST_CONTEXT_CHANGED_METHOD)}) update();
-  });
-})();
-</script>`;
+export const HTML_RENDER_BACKDROP_SCRIPT = betterT3BackdropScript(HOST_CONTEXT_CHANGED_METHOD);
 
 // Served with the fullscreen document so previously published pages get the bridge too.
 export const HTML_RENDER_ESCAPE_SCRIPT = `<script>
@@ -488,13 +462,14 @@ const BASE_CSS =
   ":where(:focus-visible){outline:2px solid var(--ring)}:focus-visible{outline-width:2px!important;outline-offset:-2px!important}" +
   ":where(img:not(a[href] img,button img)){cursor:zoom-in}";
 
-/** The theme as one `:root` rule, for a document T3 builds itself. */
-export function htmlRenderThemeRule(theme: HtmlRenderTheme): string {
+function rootRule(theme: HtmlRenderTheme): string {
   const declarations = Object.entries(theme.variables)
     .map(([name, value]) => `${name}:${value};`)
     .join("");
   return `:root{color-scheme:${theme.appearance};${declarations}}`;
 }
+/** The theme as one `:root` rule, for a document T3 builds itself. */
+export { rootRule as htmlRenderThemeRule };
 
 // Native scrollIntoView also scrolls every scroller outside a framed page, such as the chat around an
 // inline render. In a contained frame, it scrolls each scroller inside the page and then the page's own
@@ -535,7 +510,7 @@ function hasViewportMeta(markup: string): boolean {
 function bootstrapMarkup(markup: string): string {
   const dark = htmlRenderTheme(T3_CODE_DARK_THEME_COLORS, "dark");
   const light = htmlRenderTheme(T3_CODE_LIGHT_THEME_COLORS, "light");
-  const defaultCss = `${htmlRenderThemeRule(dark)}@media (prefers-color-scheme: light){${htmlRenderThemeRule(light)}}${BASE_CSS}`;
+  const defaultCss = `${rootRule(dark)}@media (prefers-color-scheme: light){${rootRule(light)}}${BASE_CSS}`;
   return [
     /<meta\s[^<>]*charset/i.test(markup.slice(0, 4096)) ? "" : '<meta charset="utf-8">',
     hasViewportMeta(markup)

@@ -40,14 +40,12 @@ import {
   editQueuedRun,
   interruptThreadTurn,
   forkSideChat,
-  forkThread,
   forkThreadFromRun,
   markThreadUnread,
   mergeThreadBack,
   promoteQueuedRun,
   resumeThreadQueue,
   retryWorkspacePreparation,
-  retryThreadTurn,
   linkThreadPullRequest,
   linkThreadIssue,
   respondToThreadApproval,
@@ -64,8 +62,6 @@ import {
   setThreadAutoSettle,
   settleThread,
   snoozeThread,
-  startThreadReply,
-  editThreadMessage,
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
@@ -84,6 +80,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
+import { betterT3ThreadCommands } from "../betterT3/threadCommands.ts";
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
@@ -281,12 +278,6 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    fork: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:fork",
-      execute: forkThread,
-      scheduler,
-      concurrency,
-    }),
     delete: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:delete",
       execute: deleteThread,
@@ -449,25 +440,6 @@ export function createThreadEnvironmentAtoms<R, E>(
     setToolOverrides: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-tool-overrides",
       execute: setThreadToolOverrides,
-      scheduler,
-      concurrency,
-    }),
-    startReply: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:start-reply",
-      execute: startThreadReply,
-      scheduler,
-      concurrency,
-    }),
-    editMessage: createEnvironmentCommand(runtime, {
-      label: "environment-data:commands:thread:edit-message",
-      execute: editThreadMessage,
-      scheduler,
-      concurrency,
-    }),
-    retryTurn: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:commands:thread:retry-turn",
-      tag: ORCHESTRATION_V2_WS_METHODS.dispatchCommand,
-      execute: retryThreadTurn,
       scheduler,
       concurrency,
     }),
@@ -682,8 +654,16 @@ export function createThreadEnvironmentAtoms<R, E>(
         ),
       ),
   };
+  const inThreadOrder = <Input extends { readonly threadId: ThreadId }, A, CE>(
+    command: AtomCommand<{ readonly environmentId: EnvironmentId; readonly input: Input }, A, CE>,
+  ): typeof command => ({
+    label: command.label,
+    run: (registry, target) =>
+      scheduler.schedule(registry, concurrency, target, command.run(registry, target)),
+  });
   return {
     ...commands,
+    ...betterT3ThreadCommands(runtime, inThreadOrder),
     regenerateTitle,
     rowActionsAtom,
     mcpSignedInAtom,

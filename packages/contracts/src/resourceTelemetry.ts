@@ -1,4 +1,3 @@
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import {
@@ -10,6 +9,11 @@ import {
 } from "./baseSchemas.ts";
 import { HostPowerSnapshot } from "./background.ts";
 import { DesktopUpdateChannelSchema, DesktopUpdateStateSchema } from "./ipc.ts";
+import {
+  betterT3ResourceMonitorMessages,
+  BetterT3ResourceMonitorCapabilityFields,
+  ResourceMonitorHostMemory,
+} from "./betterT3/resourceMonitor.ts";
 
 export const RESOURCE_MONITOR_PROTOCOL_VERSION = 4 as const;
 
@@ -162,6 +166,23 @@ export const ResourceTelemetryProcessIdentity = Schema.Struct({
 });
 export type ResourceTelemetryProcessIdentity = typeof ResourceTelemetryProcessIdentity.Type;
 
+export const {
+  ResourceMonitorSuspendProcessTreeCommand,
+  ResourceMonitorResumeProcessTreeCommand,
+  ResourceMonitorProcessControlCommand,
+  ResourceMonitorProcessControlResultEvent,
+} = betterT3ResourceMonitorMessages({
+  RESOURCE_MONITOR_PROTOCOL_VERSION,
+  ResourceTelemetryProcessIdentity,
+});
+export type ResourceMonitorSuspendProcessTreeCommand =
+  typeof ResourceMonitorSuspendProcessTreeCommand.Type;
+export type ResourceMonitorResumeProcessTreeCommand =
+  typeof ResourceMonitorResumeProcessTreeCommand.Type;
+export type ResourceMonitorProcessControlCommand = typeof ResourceMonitorProcessControlCommand.Type;
+export type ResourceMonitorProcessControlResultEvent =
+  typeof ResourceMonitorProcessControlResultEvent.Type;
+
 export const ResourceMonitorExternalProcess = Schema.Struct({
   pid: PositiveInt,
   startTimeMs: Schema.optionalKey(NonNegativeInt),
@@ -169,6 +190,7 @@ export const ResourceMonitorExternalProcess = Schema.Struct({
 export type ResourceMonitorExternalProcess = typeof ResourceMonitorExternalProcess.Type;
 
 export const ResourceMonitorCapabilities = Schema.Struct({
+  ...BetterT3ResourceMonitorCapabilityFields,
   cumulativeCpuTime: Schema.Boolean,
   currentCpuPercent: Schema.Boolean,
   residentMemory: Schema.Boolean,
@@ -176,7 +198,6 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   ioBytes: Schema.Boolean,
   processStartTime: Schema.Boolean,
   processTree: Schema.Boolean,
-  processSuspendResume: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   processIdentities: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
@@ -199,14 +220,6 @@ export const ResourceMonitorProcessSample = Schema.Struct({
   ioSemantics: Schema.Literals(["storage", "all-io"]),
 });
 export type ResourceMonitorProcessSample = typeof ResourceMonitorProcessSample.Type;
-
-export const ResourceMonitorHostMemory = Schema.Struct({
-  totalBytes: NonNegativeInt,
-  availableBytes: NonNegativeInt,
-  swapTotalBytes: NonNegativeInt,
-  swapFreeBytes: NonNegativeInt,
-});
-export type ResourceMonitorHostMemory = typeof ResourceMonitorHostMemory.Type;
 
 export const ResourceMonitorConfigureCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
@@ -263,31 +276,6 @@ export const ResourceMonitorReadHistoryCommand = Schema.Struct({
 });
 export type ResourceMonitorReadHistoryCommand = typeof ResourceMonitorReadHistoryCommand.Type;
 
-export const ResourceMonitorSuspendProcessTreeCommand = Schema.Struct({
-  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
-  type: Schema.Literal("suspendProcessTree"),
-  requestId: TrimmedNonEmptyString,
-  leaseId: TrimmedNonEmptyString,
-  processes: Schema.NonEmptyArray(ResourceTelemetryProcessIdentity),
-});
-export type ResourceMonitorSuspendProcessTreeCommand =
-  typeof ResourceMonitorSuspendProcessTreeCommand.Type;
-
-export const ResourceMonitorResumeProcessTreeCommand = Schema.Struct({
-  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
-  type: Schema.Literal("resumeProcessTree"),
-  requestId: TrimmedNonEmptyString,
-  leaseId: TrimmedNonEmptyString,
-  processes: Schema.NonEmptyArray(ResourceTelemetryProcessIdentity),
-});
-export type ResourceMonitorResumeProcessTreeCommand =
-  typeof ResourceMonitorResumeProcessTreeCommand.Type;
-
-export const ResourceMonitorProcessControlCommand = Schema.Union([
-  ResourceMonitorSuspendProcessTreeCommand,
-  ResourceMonitorResumeProcessTreeCommand,
-]);
-export type ResourceMonitorProcessControlCommand = typeof ResourceMonitorProcessControlCommand.Type;
 export const ResourceMonitorMemoryPressureCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("memoryPressure"),
@@ -302,6 +290,7 @@ export const ResourceMonitorShutdownCommand = Schema.Struct({
 export type ResourceMonitorShutdownCommand = typeof ResourceMonitorShutdownCommand.Type;
 
 export const ResourceMonitorCommand = Schema.Union([
+  ResourceMonitorProcessControlCommand,
   ResourceMonitorConfigureCommand,
   ResourceMonitorSetExternalProcessesCommand,
   ResourceMonitorSetSampleIntervalCommand,
@@ -309,7 +298,6 @@ export const ResourceMonitorCommand = Schema.Union([
   ResourceMonitorSampleNowCommand,
   ResourceMonitorProcessTableCommand,
   ResourceMonitorReadHistoryCommand,
-  ResourceMonitorProcessControlCommand,
   ResourceMonitorMemoryPressureCommand,
   ResourceMonitorShutdownCommand,
 ]);
@@ -386,30 +374,12 @@ export const ResourceMonitorErrorEvent = Schema.Struct({
 });
 export type ResourceMonitorErrorEvent = typeof ResourceMonitorErrorEvent.Type;
 
-export const ResourceMonitorProcessControlOperation = Schema.Literals(["suspend", "resume"]);
-export type ResourceMonitorProcessControlOperation =
-  typeof ResourceMonitorProcessControlOperation.Type;
-
-export const ResourceMonitorProcessControlResultEvent = Schema.Struct({
-  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
-  type: Schema.Literal("processControlResult"),
-  requestId: TrimmedNonEmptyString,
-  leaseId: TrimmedNonEmptyString,
-  operation: ResourceMonitorProcessControlOperation,
-  success: Schema.Boolean,
-  /** True only when the sidecar still owns suspend increments for this lease. */
-  resumeRequired: Schema.Boolean,
-  error: Schema.optionalKey(Schema.String),
-});
-export type ResourceMonitorProcessControlResultEvent =
-  typeof ResourceMonitorProcessControlResultEvent.Type;
-
 export const ResourceMonitorEvent = Schema.Union([
+  ResourceMonitorProcessControlResultEvent,
   ResourceMonitorHelloEvent,
   ResourceMonitorSnapshotEvent,
   ResourceMonitorProcessTableEvent,
   ResourceMonitorHistoryChunkEvent,
-  ResourceMonitorProcessControlResultEvent,
   ResourceMonitorMemoryPressureEvent,
   ResourceMonitorErrorEvent,
 ]);
@@ -485,6 +455,7 @@ export const DesktopUpdateStatusReport = Schema.Struct({
 export type DesktopUpdateStatusReport = typeof DesktopUpdateStatusReport.Type;
 
 export const ShellEnvironmentPatch = Schema.Struct({
+  T3CODE_GITHUB_APP_CLIENT_ID: Schema.optionalKey(Schema.NullOr(Schema.String)),
   PATH: Schema.optionalKey(Schema.NullOr(Schema.String)),
   ANDROID_HOME: Schema.optionalKey(Schema.NullOr(Schema.String)),
   ANDROID_SDK_ROOT: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -508,7 +479,6 @@ export const ShellEnvironmentPatch = Schema.Struct({
   SSL_CERT_DIR: Schema.optionalKey(Schema.NullOr(Schema.String)),
   NODE_EXTRA_CA_CERTS: Schema.optionalKey(Schema.NullOr(Schema.String)),
   T3CODE_TELEMETRY_ENABLED: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  T3CODE_GITHUB_APP_CLIENT_ID: Schema.optionalKey(Schema.NullOr(Schema.String)),
   DO_NOT_TRACK: Schema.optionalKey(Schema.NullOr(Schema.String)),
   T3CODE_FEATURE_FLAGS: Schema.optionalKey(Schema.NullOr(Schema.String)),
   T3CODE_RELEASE_BASE_URL: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -704,40 +674,6 @@ export const ResourceTelemetrySnapshot = Schema.Struct({
   health: ResourceTelemetryHealth,
 });
 export type ResourceTelemetrySnapshot = typeof ResourceTelemetrySnapshot.Type;
-
-export const ResourceProtectionState = Schema.Literals([
-  "normal",
-  "waiting",
-  "throttled",
-  "recovering",
-  "unavailable",
-]);
-export type ResourceProtectionState = typeof ResourceProtectionState.Type;
-
-export const RESOURCE_PROTECTION_MAX_AFFECTED_THREAD_IDS = 256;
-const ResourceProtectionAffectedThreadIds = Schema.Array(ThreadId).check(
-  Schema.isMaxLength(RESOURCE_PROTECTION_MAX_AFFECTED_THREAD_IDS),
-);
-
-/**
- * Ephemeral server authority for admission and provider throttling state.
- * Producers select the first bounded unique IDs in policy order and set the
- * truncation flag when further affected threads exist. Decoding rejects an
- * oversized array and never slices it silently.
- */
-export const ResourceProtectionSnapshot = Schema.Struct({
-  state: ResourceProtectionState,
-  totalMemoryBytes: NonNegativeInt,
-  availableMemoryBytes: NonNegativeInt,
-  reservedMemoryBytes: NonNegativeInt,
-  coreReserveBytes: NonNegativeInt,
-  waitingStarts: NonNegativeInt,
-  affectedThreadIds: ResourceProtectionAffectedThreadIds,
-  affectedThreadIdsTruncated: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
-  ),
-});
-export type ResourceProtectionSnapshot = typeof ResourceProtectionSnapshot.Type;
 
 export const ResourceTelemetryHistoryInput = Schema.Struct({
   windowMs: NonNegativeInt,

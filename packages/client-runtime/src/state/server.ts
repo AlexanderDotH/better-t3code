@@ -9,9 +9,6 @@ import {
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
-  type ProviderAuthConnectEvent,
-  type ProviderAuthConnectInput,
-  type ProjectId,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
@@ -88,9 +85,7 @@ import {
   type EnvironmentRpcInput,
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { followStreamInEnvironment, runStreamInEnvironment } from "./runtime.ts";
-import { createAiEndpointDiscoveryAtoms } from "./aiEndpoints.ts";
-import { createProjectChatSettingsState } from "./projectChatSettings.ts";
+import { followStreamInEnvironment } from "./runtime.ts";
 import {
   applyServerConfigProjection,
   reuseUnchanged,
@@ -100,6 +95,8 @@ import {
 import { mFallback, msg, select, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import { bumpMcpGatewayRevision, mcpGatewayRevision } from "./mcpGatewayRevision.ts";
+import { createBetterT3ServerAtoms } from "../betterT3/server.ts";
+export type { ProviderAuthConnectStateTarget } from "../betterT3/server.ts";
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 
@@ -269,19 +266,6 @@ export interface ServerUpdateTarget {
   readonly environmentId: EnvironmentId;
   readonly input: EnvironmentRpcInput<typeof WS_METHODS.serverUpdateServer>;
 }
-
-export interface ProviderAuthConnectStateTarget {
-  readonly environmentId: EnvironmentId;
-  readonly instanceId: ProviderAuthConnectInput["instanceId"];
-}
-
-const providerAuthConnectStateKey = (target: ProviderAuthConnectStateTarget): string =>
-  JSON.stringify([target.environmentId, target.instanceId]);
-
-const providerAuthCommandKey = (target: {
-  readonly environmentId: EnvironmentId;
-  readonly input: { readonly instanceId: ProviderAuthConnectInput["instanceId"] };
-}): string => `${target.environmentId}:${target.input.instanceId}`;
 
 const IDLE_SERVER_UPDATE_STATE: ServerUpdateState = { status: "idle" };
 const EMPTY_SERVER_UPDATE_STATE_ATOM = Atom.make<ServerUpdateState>(IDLE_SERVER_UPDATE_STATE).pipe(
@@ -1299,34 +1283,6 @@ export function createServerEnvironmentAtoms<R, E>(
     mode: "serial" as const,
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   };
-  const providerAuthConnectConcurrency = {
-    mode: "serial" as const,
-    key: (target: {
-      readonly environmentId: EnvironmentId;
-      readonly input: EnvironmentRpcInput<typeof WS_METHODS.serverProviderAuthConnect>;
-    }) => providerAuthCommandKey(target),
-  };
-  const providerAuthDisconnectConcurrency = {
-    mode: "serial" as const,
-    key: (target: {
-      readonly environmentId: EnvironmentId;
-      readonly input: EnvironmentRpcInput<typeof WS_METHODS.serverProviderAuthDisconnect>;
-    }) => providerAuthCommandKey(target),
-  };
-  const providerAuthSetCredentialConcurrency = {
-    mode: "serial" as const,
-    key: (target: {
-      readonly environmentId: EnvironmentId;
-      readonly input: EnvironmentRpcInput<typeof WS_METHODS.serverProviderAuthSetCredential>;
-    }) => providerAuthCommandKey(target),
-  };
-  const providerAuthConnectEventFamily = Atom.family((key: string) =>
-    Atom.make<ProviderAuthConnectEvent | null>(null).pipe(
-      Atom.withLabel(`environment-data:server:provider-auth-connect-event:${key}`),
-    ),
-  );
-  const providerAuthConnectEventAtom = (target: ProviderAuthConnectStateTarget) =>
-    providerAuthConnectEventFamily(providerAuthConnectStateKey(target));
   const requestKeybindingsOverridesOnly =
     options.omitKeybindings !== true && options.keybindingsOverridesOnly === true;
   const fetchedMachineCatalogsAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -1411,16 +1367,6 @@ export function createServerEnvironmentAtoms<R, E>(
         get(configValueAtom(environmentId))?.environment.serverVersion ?? null,
       ),
     ).pipe(Atom.withLabel(`environment-data:server:update-state-value:${environmentId}`)),
-  );
-  const aiEndpointDiscovery = createAiEndpointDiscoveryAtoms(
-    runtime,
-    Atom.family((environmentId: EnvironmentId) =>
-      Atom.make(
-        (get) =>
-          get(configValueAtom(environmentId))?.environment.capabilities.aiEndpointDiscovery ===
-          true,
-      ),
-    ),
   );
   const updateStateAtom = (environmentId: EnvironmentId | null) =>
     environmentId === null ? EMPTY_SERVER_UPDATE_STATE_ATOM : updateStateValueAtom(environmentId);
@@ -1993,69 +1939,11 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly input: EnvironmentRpcInput<typeof WS_METHODS.subscribeServerLifecycle>;
   }) => legacyThreadMigrationFamily(target.environmentId);
-  const connectProviderAuth = createRuntimeCommand(runtime, {
-    label: "environment-data:server:provider-auth-connect",
-    scheduler: configScheduler,
-    concurrency: providerAuthConnectConcurrency,
-    execute: (target, atomRegistry) => {
-      const eventAtom = providerAuthConnectEventAtom({
-        environmentId: target.environmentId,
-        instanceId: target.input.instanceId,
-      });
-      atomRegistry.set(eventAtom, null);
-      return runStreamInEnvironment(
-        target.environmentId,
-        runStream(WS_METHODS.serverProviderAuthConnect, target.input),
-      ).pipe(
-        Stream.tap((event) =>
-          Effect.sync(() => {
-            atomRegistry.set(eventAtom, event);
-          }),
-        ),
-        Stream.runLast,
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.fail(new Cause.NoSuchElementError()),
-            onSome: Effect.succeed,
-          }),
-        ),
-      );
-    },
-  });
-  const projectMemoryView = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:project-memory:view",
-    tag: WS_METHODS.projectMemoryView,
-    staleTimeMs: 0,
-  });
-  const refreshProjectMemory = (
-    target: {
-      readonly environmentId: EnvironmentId;
-      readonly input: { readonly projectId: ProjectId };
-    },
-    atomRegistry: AtomRegistry.AtomRegistry,
-  ) =>
-    Effect.sync(() => {
-      atomRegistry.refresh(
-        projectMemoryView({
-          environmentId: target.environmentId,
-          input: { projectId: target.input.projectId },
-        }),
-      );
-    });
-  const projectMemoryConcurrency = {
-    mode: "singleFlight" as const,
-    key: ({
-      environmentId,
-      input,
-    }: {
-      readonly environmentId: string;
-      readonly input: { readonly projectId: ProjectId };
-    }) => `${environmentId}:${input.projectId}`,
-  };
-
-  const updateSettingsRequest = createEnvironmentRpcCommand(runtime, {
+  const updateSettings = createEnvironmentRpcCommand(runtime, {
     label: "environment-data:server:update-settings",
     tag: WS_METHODS.serverUpdateSettings,
+    scheduler: configScheduler,
+    concurrency: configConcurrency,
     execute: (input) => {
       const requestSparse =
         input.sparseResult ?? (options.sparseSettings === true ? true : undefined);
@@ -2072,20 +1960,10 @@ export function createServerEnvironmentAtoms<R, E>(
       );
     },
   });
-  const updateSettings: typeof updateSettingsRequest = {
-    ...updateSettingsRequest,
-    run: (registry, target) =>
-      configScheduler.schedule(
-        registry,
-        configConcurrency,
-        target,
-        updateSettingsRequest.run(registry, target),
-      ),
-  };
-  const projectChatSettings = createProjectChatSettingsState({
+  const betterT3ServerAtoms = createBetterT3ServerAtoms(runtime, {
+    configScheduler,
     configValueAtom,
-    updateSettings: updateSettingsRequest,
-    scheduler: configScheduler,
+    sparseSettings: Effect.succeed(options.sparseSettings),
   });
 
   return {
@@ -2114,8 +1992,6 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     updateStateAtom,
     settingsValueAtom,
-    ...projectChatSettings,
-    projectMemoryView,
     hiddenThreadTagsAtom,
     threadGroupsEnabledAtom,
     usageModelFilterAtom,
@@ -2145,14 +2021,6 @@ export function createServerEnvironmentAtoms<R, E>(
     agentMcpServers: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:agent-mcp-servers",
       tag: WS_METHODS.toolsAgentMcpServers,
-    }),
-    adoptMcpServer: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:adopt-mcp-server",
-      tag: WS_METHODS.toolsAdoptMcpServer,
-    }),
-    shareSkill: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:share-skill",
-      tag: WS_METHODS.skillsShare,
     }),
     mcpGatewaySignInStart: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:mcp-gateway-sign-in-start",
@@ -2407,11 +2275,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.subscribeResourceTelemetry,
       idleTtlMs: 0,
     }),
-    resourceProtection: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:server:resource-protection",
-      tag: WS_METHODS.subscribeResourceProtection,
-      idleTtlMs: 0,
-    }),
     resourceTelemetryHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:resource-telemetry-history",
       tag: WS_METHODS.serverGetResourceTelemetryHistory,
@@ -2529,35 +2392,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:update-provider",
       tag: WS_METHODS.serverUpdateProvider,
     }),
-    connectProviderAuth,
-    providerAuthConnectEventAtom,
-    ...aiEndpointDiscovery,
-    setProviderAuthCredential: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:provider-auth-set-credential",
-      tag: WS_METHODS.serverProviderAuthSetCredential,
-      scheduler: configScheduler,
-      concurrency: providerAuthSetCredentialConcurrency,
-      onSuccess: ({ environmentId, input }, atomRegistry) =>
-        Effect.sync(() => {
-          atomRegistry.set(
-            providerAuthConnectEventAtom({ environmentId, instanceId: input.instanceId }),
-            null,
-          );
-        }),
-    }),
-    disconnectProviderAuth: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:provider-auth-disconnect",
-      tag: WS_METHODS.serverProviderAuthDisconnect,
-      scheduler: configScheduler,
-      concurrency: providerAuthDisconnectConcurrency,
-      onSuccess: ({ environmentId, input }, atomRegistry) =>
-        Effect.sync(() => {
-          atomRegistry.set(
-            providerAuthConnectEventAtom({ environmentId, instanceId: input.instanceId }),
-            null,
-          );
-        }),
-    }),
     updateServer,
     stageServerUpdate: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:stage-update",
@@ -2625,125 +2459,7 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     updateSettings,
     mutateProviderInstance: updateSettings,
-    compactThread: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:provider:compact-thread",
-      tag: WS_METHODS.providerCompactThread,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => `${environmentId}:${input.threadId}`,
-      },
-    }),
-    updateProjectMemorySettings: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:project-memory:update-settings",
-      tag: WS_METHODS.projectMemoryUpdateSettings,
-      concurrency: projectMemoryConcurrency,
-      onSuccess: refreshProjectMemory,
-    }),
-    replaceProjectMemory: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:project-memory:replace",
-      tag: WS_METHODS.projectMemoryReplace,
-      concurrency: projectMemoryConcurrency,
-      onSuccess: refreshProjectMemory,
-    }),
-    importProjectMemory: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:project-memory:import",
-      tag: WS_METHODS.projectMemoryImport,
-      concurrency: projectMemoryConcurrency,
-      onSuccess: refreshProjectMemory,
-    }),
-    clearProjectMemory: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:project-memory:clear",
-      tag: WS_METHODS.projectMemoryClear,
-      concurrency: projectMemoryConcurrency,
-      onSuccess: refreshProjectMemory,
-    }),
-    createAssemblyAiStreamingToken: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:create-assembly-ai-streaming-token",
-      tag: WS_METHODS.serverCreateAssemblyAiStreamingToken,
-    }),
-    getVoiceModelRanking: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:get-voice-model-ranking",
-      tag: WS_METHODS.serverGetVoiceModelRanking,
-    }),
-    startSpeechStreamingSession: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:start-streaming-session",
-      tag: WS_METHODS.speechStartStreamingSession,
-    }),
-    pushSpeechStreamingAudio: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:push-streaming-audio",
-      tag: WS_METHODS.speechPushStreamingAudio,
-    }),
-    finishSpeechStreamingSession: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:finish-streaming-session",
-      tag: WS_METHODS.speechFinishStreamingSession,
-    }),
-    cancelSpeechStreamingSession: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:cancel-streaming-session",
-      tag: WS_METHODS.speechCancelStreamingSession,
-    }),
-    getProjectSpeechProfile: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:get-project-profile",
-      tag: WS_METHODS.speechGetProjectProfile,
-    }),
-    listProjectSpeechProfiles: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:list-project-profiles",
-      tag: WS_METHODS.speechListProjectProfiles,
-    }),
-    projectSpeechProfileQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:speech:project-profile-query",
-      tag: WS_METHODS.speechGetProjectProfile,
-    }),
-    learnedSpeechVocabularyQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:speech:learned-vocabulary-query",
-      tag: WS_METHODS.speechGetLearnedVocabulary,
-      staleTimeMs: 0,
-    }),
-    clearLearnedSpeechVocabulary: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:clear-learned-vocabulary",
-      tag: WS_METHODS.speechClearLearnedVocabulary,
-    }),
-    indexProjectSpeechProfile: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:index-project",
-      tag: WS_METHODS.speechIndexProject,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId, input }) => `${environmentId}:${input.projectId}`,
-      },
-    }),
-    createBasicProjectSpeechProfile: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:create-basic-project-profile",
-      tag: WS_METHODS.speechCreateBasicProjectProfile,
-    }),
-    translateSpeechTranscript: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:translate-transcript",
-      tag: WS_METHODS.speechTranslateTranscript,
-    }),
-    processSpeechDictation: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:process-dictation",
-      tag: WS_METHODS.speechProcessDictation,
-    }),
-    listAssemblyAiModels: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:speech:list-assembly-ai-models",
-      tag: WS_METHODS.speechListAssemblyAiModels,
-    }),
-    assemblyAiModelsQuery: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:speech:assembly-ai-models-query",
-      tag: WS_METHODS.speechListAssemblyAiModels,
-      staleTimeMs: 0,
-    }),
-    improvePrompt: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:prompt:improve",
-      tag: WS_METHODS.promptImprove,
-    }),
-    getDeepPlanRun: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:deep-plan:get-run",
-      tag: WS_METHODS.deepPlanGetRun,
-    }),
-    reviewPlanParallelism: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:plan:review-parallelism",
-      tag: WS_METHODS.planReviewParallelism,
-    }),
-
+    ...betterT3ServerAtoms,
     prepareAcpRegistryAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:acp-registry:prepare",
       tag: WS_METHODS.serverPrepareAcpRegistryAgent,

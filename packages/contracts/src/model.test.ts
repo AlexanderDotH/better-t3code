@@ -2,20 +2,22 @@ import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
 import {
-  AgentReasoningEffort,
   CLAUDE_DRIVER_KIND,
   CODEX_DRIVER_KIND,
   CURSOR_DRIVER_KIND,
-  DEFAULT_AGENT_REASONING_EFFORT,
   DEFAULT_MODEL_BY_PROVIDER,
   GEMINI_DRIVER_KIND,
   GROK_DRIVER_KIND,
-  LEGACY_MODEL_SELECTION_SUPPORT,
   ModelCapabilities,
-  ModelSelectionPurpose,
   OPENCODE_DRIVER_KIND,
   PROVIDER_DISPLAY_NAMES,
 } from "./model.ts";
+import {
+  AgentReasoningEffort,
+  DEFAULT_AGENT_REASONING_EFFORT,
+  LEGACY_MODEL_SELECTION_SUPPORT,
+  ModelSelectionPurpose,
+} from "./betterT3/modelSupport.ts";
 
 const decodeAgentReasoningEffort = Schema.decodeUnknownSync(AgentReasoningEffort);
 const decodeModelCapabilities = Schema.decodeUnknownSync(ModelCapabilities);

@@ -21,6 +21,7 @@ import {
 } from "../connection/presentation.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "./connections.ts";
 import { hasRelayRoute } from "../connection/routes.ts";
+import { sameBetterT3ConnectionFields } from "../betterT3/connectionPresentation.ts";
 
 function mapsEqual<K, V>(left: ReadonlyMap<K, V>, right: ReadonlyMap<K, V>): boolean {
   if (left.size !== right.size) {
@@ -77,20 +78,8 @@ function sameConnection(
   left: EnvironmentConnectionPresentation,
   right: EnvironmentConnectionPresentation,
 ): boolean {
-  return (
-    left.phase === right.phase &&
-    left.error === right.error &&
-    left.traceId === right.traceId &&
-    left.network === right.network &&
-    left.stage === right.stage &&
-    left.attempt === right.attempt &&
-    left.retry.mode === right.retry.mode &&
-    left.retry.at === right.retry.at &&
-    left.failure?.kind === right.failure?.kind &&
-    left.failure?.reason === right.failure?.reason &&
-    left.failure?.detail === right.failure?.detail &&
-    left.failure?.traceId === right.failure?.traceId
-  );
+  if (!sameBetterT3ConnectionFields(left, right)) return false;
+  return left.phase === right.phase && left.error === right.error && left.traceId === right.traceId;
 }
 
 function sameRouteIds(left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean {

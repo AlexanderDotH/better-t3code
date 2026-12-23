@@ -1,8 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { ForwardCompatibleArray, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
+import { BetterT3ModelCapabilityFields } from "./betterT3/modelSupport.ts";
 
 export const ProviderOptionDescriptorType = Schema.Literals(["select", "boolean"]);
 export type ProviderOptionDescriptorType = typeof ProviderOptionDescriptorType.Type;
@@ -58,10 +59,6 @@ export const ProviderOptionSelection = Schema.Struct({
 });
 export type ProviderOptionSelection = typeof ProviderOptionSelection.Type;
 
-export const CODEX_REASONING_EFFORT_OPTION_ID = "reasoningEffort";
-export const T3_AUTO_REASONING_OPTION_ID = "t3AutoReasoning";
-
-// Older settings files can retain option objects after database migrations convert rows to arrays.
 const LegacyProviderOptionSelectionsObject = Schema.Record(Schema.String, Schema.Unknown);
 
 const ProviderOptionSelectionsFromLegacyObject = LegacyProviderOptionSelectionsObject.pipe(
@@ -107,69 +104,9 @@ function canonicalSelectionsToLegacyObject(
   return out;
 }
 
-const AGENT_REASONING_EFFORT_VALUES = ["minimal", "low", "medium", "high", "xhigh"] as const;
-export const AgentReasoningEffort = Schema.Literals(AGENT_REASONING_EFFORT_VALUES);
-export type AgentReasoningEffort = typeof AgentReasoningEffort.Type;
-export const DEFAULT_AGENT_REASONING_EFFORT: AgentReasoningEffort = "medium";
-
-const NonNegativeFiniteNumber = Schema.Number.check(
-  Schema.isFinite(),
-  Schema.isGreaterThanOrEqualTo(0),
-);
-
-export const ModelDecisionSupport = Schema.Literals(["none", "prompted", "native"]);
-export type ModelDecisionSupport = typeof ModelDecisionSupport.Type;
-
-export const ModelSelectionSupport = Schema.Struct({
-  agent: Schema.Boolean,
-  textGeneration: Schema.Boolean,
-  decision: ModelDecisionSupport,
-});
-export type ModelSelectionSupport = typeof ModelSelectionSupport.Type;
-
-export const ModelSelectionPurpose = Schema.Literals([
-  "agent",
-  "text-generation",
-  "decision",
-  "context-compaction",
-  "extension",
-]);
-export type ModelSelectionPurpose = typeof ModelSelectionPurpose.Type;
-
-/** Capability assumptions for selectable models advertised by older servers. */
-export const LEGACY_MODEL_SELECTION_SUPPORT: ModelSelectionSupport = {
-  agent: true,
-  textGeneration: true,
-  decision: "prompted",
-};
-
 export const ModelCapabilities = Schema.Struct({
-  selectionSupport: Schema.optional(ModelSelectionSupport),
+  ...BetterT3ModelCapabilityFields,
   optionDescriptors: Schema.optional(Schema.Array(ProviderOptionDescriptor)),
-  contextWindow: Schema.optional(
-    Schema.Struct({
-      defaultTokens: PositiveInt,
-      maxTokens: PositiveInt,
-      effectivePercent: Schema.optional(
-        Schema.Number.check(Schema.isBetween({ minimum: 1, maximum: 100 })),
-      ),
-    }),
-  ),
-  inputModalities: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  outputModalities: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  pricing: Schema.optional(
-    Schema.Struct({
-      promptUsdPerMillion: Schema.optional(NonNegativeFiniteNumber),
-      completionUsdPerMillion: Schema.optional(NonNegativeFiniteNumber),
-    }),
-  ),
-  toolSupport: Schema.optional(
-    Schema.Struct({
-      tools: Schema.Boolean,
-      parallelToolCalls: Schema.Boolean,
-      toolChoice: Schema.Boolean,
-    }),
-  ),
   /** Sent in place of `optionDescriptors` to clients that ask for `modelCapabilityProfiles`. */
   optionProfileId: Schema.optionalKey(TrimmedNonEmptyString),
 });
@@ -195,14 +132,14 @@ export const CODEX_DRIVER_KIND = ProviderDriverKind.make("codex");
 export const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 export const CURSOR_DRIVER_KIND = ProviderDriverKind.make("cursor");
 export const GROK_DRIVER_KIND = ProviderDriverKind.make("grok");
-export const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
-export const GEMINI_DRIVER_KIND = ProviderDriverKind.make("gemini");
-export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
 const KIRO_DRIVER_KIND = ProviderDriverKind.make("kiro");
 const MUSE_DRIVER_KIND = ProviderDriverKind.make("muse");
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
+export const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
+export const GEMINI_DRIVER_KIND = ProviderDriverKind.make("gemini");
+export const GEMINI_DEFAULT_MODEL = "gemini-3.6-flash";
 
 export const DEFAULT_MODEL = "gpt-6-astra";
 

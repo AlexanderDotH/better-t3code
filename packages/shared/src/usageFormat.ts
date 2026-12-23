@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 
 import { sourceIdentity } from "./usageMerge.ts";
+import { betterT3MobileTokens } from "./betterT3/usageFormat.ts";
 
 const CURRENCY = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -54,12 +55,12 @@ export function usageSourceMessages(
   const messages = new Set<string>();
   const malformedBySource = new Map<string, number>();
   for (const source of sources) {
+    if (source.action) continue;
     if (
-      source.action ||
-      (source.status !== "partial" &&
-        source.status !== "failed" &&
-        source.fingerprint.provider !== "cursor" &&
-        !(source.status === "missing" && source.malformedRecords > 0))
+      source.status !== "partial" &&
+      source.status !== "failed" &&
+      source.fingerprint.provider !== "cursor" &&
+      !(source.status === "missing" && source.malformedRecords > 0)
     ) {
       continue;
     }
@@ -95,34 +96,18 @@ export function formatCount(value: number, locale?: string): string {
 const TOKEN_SUFFIXES = ["K", "M", "B", "T"] as const;
 
 export function formatTokens(value: number, locale?: string): string {
-  return formatScaledTokens(value, locale, TOKEN_SUFFIXES);
-}
-
-const GERMAN_MOBILE_TOKEN_SUFFIXES = [" Tsd.", " Mio.", " Mrd.", " Bio."] as const;
-
-export function formatMobileTokens(value: number, locale?: string): string {
-  return formatScaledTokens(
-    value,
-    locale,
-    locale?.split("-")[0] === "de" ? GERMAN_MOBILE_TOKEN_SUFFIXES : TOKEN_SUFFIXES,
-  );
-}
-
-function formatScaledTokens(
-  value: number,
-  locale: string | undefined,
-  suffixes: readonly string[],
-): string {
   if (Math.abs(Math.round(value)) < 1e3) return INTEGER.format(Math.round(value));
   let scaled = value / 1e3;
   let unit = 0;
   // Choose the unit after rounding, so 999,999 reads 1M rather than 1000K.
-  while (Math.abs(Number(trim(scaled))) >= 1e3 && unit < suffixes.length - 1) {
+  while (Math.abs(Number(trim(scaled))) >= 1e3 && unit < TOKEN_SUFFIXES.length - 1) {
     scaled /= 1e3;
     unit += 1;
   }
-  return `${trim(scaled, formatLocale(locale))}${suffixes[unit]}`;
+  return `${trim(scaled, formatLocale(locale))}${TOKEN_SUFFIXES[unit]}`;
 }
+
+export const formatMobileTokens = betterT3MobileTokens(formatTokens);
 
 const tokenFormatters = new Map<string, Intl.NumberFormat>();
 

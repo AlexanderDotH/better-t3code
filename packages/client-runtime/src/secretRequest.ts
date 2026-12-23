@@ -13,6 +13,14 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mFallback, msg, type Msg } from "gt-i18n";
 import type { M } from "gt-i18n";
+import {
+  type BetterT3SecretRequestReply,
+  betterT3ApprovalDisplay,
+  betterT3ApprovalNote,
+  betterT3SecretRequestAnswer,
+  isBetterT3SecretRequestReply,
+} from "./betterT3/secretRequest.ts";
+export { SECRET_REQUEST_APPROVAL_PROMPT } from "./betterT3/secretRequest.ts";
 
 export type SecretRequestItem = Extract<
   OrchestrationV2TurnItem,
@@ -23,25 +31,18 @@ export type SecretRequestItem = Extract<
 export const secretRequestPrivacyNote = (
   item: Pick<SecretRequestItem, "delivery" | "fields" | "confirm">,
   resolve: M = mFallback,
-) => {
-  if (item.confirm !== undefined) {
-    return resolve(
-      msg(
-        "Nothing secret is shown here. Approving lets the agent run 1Password on the server's computer",
-      ),
-    );
-  }
-  if (item.delivery !== "file") return resolve(msg("Stored securely, never shown to the agent"));
-  return item.fields === undefined
-    ? resolve(
-        msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
-      )
-    : resolve(
-        msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
-      );
-};
-const secretRequestDefaultPlaceholder = msg("Paste the secret");
-export const SECRET_REQUEST_APPROVAL_PROMPT = mFallback(msg("Approve this change?"));
+) =>
+  betterT3ApprovalNote(item, resolve) ??
+  (item.delivery !== "file"
+    ? resolve(msg("Stored securely, never shown to the agent"))
+    : item.fields === undefined
+      ? resolve(
+          msg("Kept out of chat, in a private file this agent's commands can read for 24 hours"),
+        )
+      : resolve(
+          msg("Kept out of chat, in private files this agent's commands can read for 24 hours"),
+        ));
+const SECRET_REQUEST_DEFAULT_PLACEHOLDER = msg("Paste the secret");
 
 export interface SecretRequestInput {
   /** Key in the card's values: the field name, or "" for a request without fields. */
@@ -62,7 +63,7 @@ export function secretRequestInputs(
       {
         key: "",
         label: item.label,
-        placeholder: item.placeholder ?? resolve(secretRequestDefaultPlaceholder),
+        placeholder: item.placeholder ?? resolve(SECRET_REQUEST_DEFAULT_PLACEHOLDER),
         secret: true,
       },
     ];
@@ -148,24 +149,21 @@ export function secretRequestDisplay(
   visibility: "local" | "inherited" | "synthetic",
   resolve: M = mFallback,
 ): SecretRequestDisplay {
-  const approval = item.confirm !== undefined;
+  const betterT3Display = betterT3ApprovalDisplay(item, visibility, resolve);
+  if (betterT3Display !== undefined) return betterT3Display;
   switch (item.secretStatus) {
     case "pending":
       return visibility === "local"
         ? PENDING_DISPLAY
         : {
             kind: "pending-elsewhere",
-            label: approval
-              ? resolve(msg("Waiting for approval in the original thread"))
-              : resolve(msg("Waiting for an answer in the original thread")),
+            label: resolve(msg("Waiting for an answer in the original thread")),
           };
     case "saved":
       return {
         kind: "answered",
         outcome: "saved",
-        label: approval
-          ? resolve(msg("Approved"))
-          : resolve(msg("Saved securely and kept private")),
+        label: resolve(msg("Saved securely and kept private")),
       };
     case "declined":
       return { kind: "answered", outcome: "declined", label: resolve(msg("Declined")) };
@@ -265,8 +263,7 @@ export const secretRequestValue = (values: Readonly<Record<string, string>>, key
 export type SecretRequestReply =
   /** Keyed by `SecretRequestInput.key`. */
   | { readonly type: "save"; readonly values: Readonly<Record<string, string>> }
-  | { readonly type: "save"; readonly secret: string }
-  | { readonly type: "approve" }
+  | BetterT3SecretRequestReply
   /** Single-value cards only: the server reads it through `source`. */
   | { readonly type: "reference"; readonly source: SecretRequestSource; readonly reference: string }
   | { readonly type: "decline" };
@@ -278,22 +275,15 @@ export function secretRequestAnswerInput(
 ): SecretRequestAnswerInput | null {
   const base = { threadId: item.threadId, turnItemId: item.id };
   if (answer.type === "decline") return { ...base, answer: { type: "decline" } };
-  if (answer.type === "approve") {
-    return item.confirm === undefined ? null : { ...base, answer: { type: "approve" } };
+  if (item.confirm !== undefined || isBetterT3SecretRequestReply(answer)) {
+    return betterT3SecretRequestAnswer(item, answer, base);
   }
-  if (item.confirm !== undefined) return null;
   if (answer.type === "reference") {
     const reference =
       item.fields === undefined
         ? secretRequestReference(answer.source, answer.reference)
         : undefined;
     return reference === undefined ? null : { ...base, answer: { type: "reference", reference } };
-  }
-  if ("secret" in answer) {
-    const secret = answer.secret.trim();
-    return item.fields === undefined && secret.length > 0
-      ? { ...base, answer: { type: "save", secret } }
-      : null;
   }
   const entries = secretRequestInputs(item).map(
     (input) => [input.key, secretRequestValue(answer.values, input.key).trim()] as const,

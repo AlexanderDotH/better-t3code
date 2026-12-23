@@ -4,10 +4,6 @@ import { remapComposerContextAttachments } from "@t3tools/shared/composerContext
 import {
   type AgentAppId,
   type ThreadLinkedPullRequest,
-  type ThreadForkBoundary,
-  type ThreadForkWorkspace,
-  type MessageReplyReference,
-  type SubagentId,
   CommandId,
   CheckpointId,
   CheckpointScopeId,
@@ -61,6 +57,12 @@ import {
 } from "../rpc/client.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { findRevertCheckpoint } from "../state/threadCheckpoints.ts";
+import {
+  type BetterT3ThreadTurnInput,
+  betterT3DispatchFields,
+  betterT3MessageFields,
+  betterT3ThreadOperations,
+} from "../betterT3/commands.ts";
 
 interface CommandMetadata {
   readonly commandId?: CommandId;
@@ -224,17 +226,7 @@ interface StartThreadBootstrap {
   readonly runSetupScript?: boolean;
 }
 
-export interface StartThreadTurnInput extends ThreadCommandInput {
-  readonly allowAgentPlanMode?: boolean;
-  readonly voiceMode?: boolean;
-  readonly deepPlanning?: boolean;
-  readonly fetchMode?: "repository-exploration";
-  readonly replyTo?: MessageReplyReference;
-  readonly replyTopicId?: SubagentId;
-  readonly idleGuard?: Extract<
-    OrchestrationV2Command,
-    { readonly type: "message.dispatch" }
-  >["idleGuard"];
+export interface StartThreadTurnInput extends ThreadCommandInput, BetterT3ThreadTurnInput {
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
     readonly messageId: MessageId;
@@ -265,6 +257,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
+  readonly turnId?: string;
 }
 
 export interface RespondToThreadApprovalInput extends ThreadCommandInput {
@@ -896,17 +889,6 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     input.message.attachments,
     attachments,
   );
-  const featureMetadata = {
-    ...(input.interactionMode === "default" && input.allowAgentPlanMode === true
-      ? { allowAgentPlanMode: true }
-      : {}),
-    ...(input.interactionMode === "plan" ? { deepPlanning: input.deepPlanning === true } : {}),
-    ...(input.voiceMode === true ? { voiceMode: true } : {}),
-    ...(input.fetchMode === undefined ? {} : { fetchMode: input.fetchMode }),
-    ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
-    ...(input.replyTopicId === undefined ? {} : { replyTopicId: input.replyTopicId }),
-    ...(input.idleGuard === undefined ? {} : { idleGuard: input.idleGuard }),
-  };
   const resend = input.resendAfterSocketLoss ?? true;
   const maxResends = input.resendUntilAnswered ? Infinity : undefined;
   const bootstrap = input.bootstrap?.createThread;
@@ -958,7 +940,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       ...(bootstrap?.editedAppId === undefined ? {} : { editedAppId: bootstrap.editedAppId }),
       initialMessage: {
-        ...featureMetadata,
+        ...betterT3MessageFields(input),
         messageId: input.message.messageId,
         text: input.message.text,
         ...(context ? { context } : {}),
@@ -973,9 +955,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
-        runtimeMode: input.runtimeMode,
-        interactionMode: input.interactionMode,
-        ...featureMetadata,
+        ...betterT3DispatchFields(input),
         commandId,
         createdBy: "user",
         creationSource: input.creationSource ?? "web",
@@ -1015,9 +995,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
-      runtimeMode: input.runtimeMode,
-      interactionMode: input.interactionMode,
-      ...featureMetadata,
+      ...betterT3DispatchFields(input),
       commandId,
       createdBy: "user",
       creationSource: input.creationSource ?? "web",
@@ -1078,7 +1056,8 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     }
   }
   // A run named by the caller belongs to the parent, not the rerouted child.
-  let runId = threadId === input.threadId ? input.runId : undefined;
+  let runId =
+    threadId === input.threadId ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
   if (runId === undefined) {
     const config = yield* getInitialServerConfig();
     if (config.environment.capabilities.threadStop === true) {
@@ -1335,12 +1314,6 @@ export const cancelQueuedRun = Effect.fn("EnvironmentCommands.cancelQueuedRun")(
   });
 });
 
-export const retryThreadTurn = Effect.fn("EnvironmentCommands.retryThreadTurn")(function* (
-  input: Extract<OrchestrationV2Command, { readonly type: "message.retry" }>,
-) {
-  return yield* dispatch(input);
-});
-
 export const retryWorkspacePreparation = Effect.fn("EnvironmentCommands.retryWorkspacePreparation")(
   function* (input: RetryWorkspacePreparationInput) {
     return yield* dispatch({
@@ -1450,98 +1423,10 @@ export const unlinkThreadPullRequest = Effect.fn("EnvironmentCommands.unlinkThre
   },
 );
 
-export type StartThreadReplyInput = Omit<
-  Extract<OrchestrationV2Command, { readonly type: "message.reply.start" }>,
-  "type" | "commandId" | "createdAt" | "attachments" | "createdBy" | "creationSource"
-> &
-  CommandMetadata & {
-    readonly attachments?: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-  };
-
-export const startThreadReply = Effect.fn("EnvironmentCommands.startThreadReply")(function* (
-  input: StartThreadReplyInput,
-) {
-  const attachments = yield* persistAttachments(
-    input.targetThreadId,
-    input.messageId,
-    input.attachments ?? [],
-  );
-  const context = remapComposerContextAttachments(
-    input.context,
-    input.attachments ?? [],
-    attachments,
-  );
-  const { createdAt: _createdAt, attachments: _attachments, ...command } = input;
-  return yield* dispatch({
-    ...command,
-    type: "message.reply.start",
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    commandId: yield* allocateCommandId(input),
-    attachments,
-    ...(context === undefined ? {} : { context }),
-  });
-});
-
-export type EditThreadMessageInput = Omit<
-  Extract<OrchestrationV2Command, { readonly type: "message.edit" }>,
-  "type" | "commandId" | "attachments"
-> &
-  CommandMetadata & {
-    readonly attachments?: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-  };
-
-export const editThreadMessage = Effect.fn("EnvironmentCommands.editThreadMessage")(function* (
-  input: EditThreadMessageInput,
-) {
-  const attachments =
-    input.attachments === undefined
-      ? undefined
-      : yield* persistAttachments(input.threadId, input.messageId, input.attachments);
-  const { createdAt: _createdAt, attachments: _attachments, ...command } = input;
-  return yield* dispatch({
-    ...command,
-    type: "message.edit",
-    commandId: yield* allocateCommandId(input),
-    ...(attachments === undefined ? {} : { attachments }),
-  });
-});
-
-export interface ForkThreadInput extends ThreadCommandInput {
-  readonly modelSelection?: ModelSelection;
-  readonly runtimeMode?: RuntimeMode;
-  readonly interactionMode?: ProviderInteractionMode;
-  readonly sourceThreadId: ThreadId;
-  readonly boundary: ThreadForkBoundary;
-  readonly workspace: ThreadForkWorkspace;
-  readonly title?: string;
-}
-
-export const forkThread = Effect.fn("EnvironmentCommands.forkThread")(function* (
-  input: ForkThreadInput,
-) {
-  return yield* dispatch({
-    type: "thread.fork",
-    commandId: yield* allocateCommandId(input),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-    ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-    ...(input.runtimeMode === undefined ? {} : { runtimeMode: input.runtimeMode }),
-    ...(input.interactionMode === undefined ? {} : { interactionMode: input.interactionMode }),
-    sourceThreadId: input.sourceThreadId,
-    targetThreadId: input.threadId,
-    sourcePoint:
-      input.boundary.kind === "message"
-        ? { type: "message", messageId: input.boundary.messageId }
-        : { type: "proposed_plan", planId: input.boundary.planId },
-    workspaceStrategy:
-      input.workspace.mode === "worktree"
-        ? {
-            type: "worktree",
-            baseRef: input.workspace.baseBranch ?? "HEAD",
-            startFromOrigin: input.workspace.startFromOrigin,
-          }
-        : { type: "root" },
-    ...(input.title === undefined ? {} : { title: input.title }),
-  });
-});
+export const { retryThreadTurn, startThreadReply, editThreadMessage, forkThread } =
+  betterT3ThreadOperations({ allocateCommandId, dispatch, persistAttachments });
+export type {
+  EditThreadMessageInput,
+  ForkThreadInput,
+  StartThreadReplyInput,
+} from "../betterT3/commands.ts";

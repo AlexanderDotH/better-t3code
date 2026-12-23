@@ -19,9 +19,9 @@ export const SecretRequestAnswerInput = Schema.Struct({
   threadId: ThreadId,
   turnItemId: TurnItemId,
   answer: Schema.Union([
-    Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
     /** Only for a card with `confirm`; records the request as saved without storing a value. */
     Schema.Struct({ type: Schema.Literal("approve") }),
+    Schema.Struct({ type: Schema.Literal("save"), secret: TrimmedNonEmptyString }),
     /** A request with `fields`: one value per field name. */
     Schema.Struct({
       type: Schema.Literal("save"),

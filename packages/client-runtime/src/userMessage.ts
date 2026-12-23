@@ -17,6 +17,7 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { imageMimeType } from "@t3tools/shared/image";
 import { videoMimeType } from "@t3tools/shared/video";
 import { msg } from "gt-i18n";
+import { betterT3UserMessagePresentation } from "./betterT3/userMessage.ts";
 
 /** The working row while T3 Code's own compaction runs. */
 export const IDLE_COMPACTING_LABELS = {
@@ -59,20 +60,15 @@ export function resolveUserMessageFileCards(message: {
   return remaining.trim() === "" ? files : null;
 }
 
-const DEEP_PLAN_CONTINUATION_ID = /^deep-plan:[^:]+:continue:/;
-
-export function resolveUserMessagePresentation(
-  message: {
-    readonly id?: string;
-    readonly role: string;
-    readonly text: string;
-    readonly createdBy?: OrchestrationV2Actor;
-    readonly creationSource?: OrchestrationV2CreationSource;
-    readonly scheduledTaskId?: ScheduledTaskId | undefined;
-    readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
-  },
-  labels?: { readonly deepPlanContinuation?: string },
-): {
+function presentUserMessage(message: {
+  readonly id?: string;
+  readonly role: string;
+  readonly text: string;
+  readonly createdBy?: OrchestrationV2Actor;
+  readonly creationSource?: OrchestrationV2CreationSource;
+  readonly scheduledTaskId?: ScheduledTaskId | undefined;
+  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+}): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
@@ -81,14 +77,6 @@ export function resolveUserMessagePresentation(
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
-  }
-  // The prompt tells the agent how to resume; people only need to know that it did.
-  if (message.createdBy === "agent" && DEEP_PLAN_CONTINUATION_ID.test(message.id ?? "")) {
-    return {
-      text: labels?.deepPlanContinuation ?? msg("Continuing the Deep Plan"),
-      attribution: "t3code",
-      scheduledTaskId: undefined,
-    };
   }
   // The stored text names the guest for the agent; people see the guest's own words.
   const guest = message.context?.guest;
@@ -130,6 +118,8 @@ export function resolveUserMessagePresentation(
     scheduledTaskId: undefined,
   };
 }
+
+export const resolveUserMessagePresentation = betterT3UserMessagePresentation(presentUserMessage);
 
 type GroupableUserMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;

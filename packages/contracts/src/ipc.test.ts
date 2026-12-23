@@ -15,11 +15,8 @@ import type {
   HarnessChatSyncStatusInput,
   HarnessChatSyncStatusResult,
 } from "./harnessChatSync.ts";
-import {
-  DesktopEnvironmentBootstrapSchema,
-  DesktopPreviewAnnotationThemeSchema,
-  type EnvironmentApi,
-} from "./ipc.ts";
+import { DesktopEnvironmentBootstrapSchema, DesktopPreviewAnnotationThemeSchema } from "./ipc.ts";
+import { type EnvironmentApi } from "./betterT3/environmentApi.ts";
 
 describe("DesktopPreviewAnnotationThemeSchema", () => {
   const decode = Schema.decodeUnknownSync(DesktopPreviewAnnotationThemeSchema);

@@ -1,17 +1,3 @@
-import { DecisionUsage } from "./decision.ts";
-import { AgentAppId } from "./agentApps.ts";
-import {
-  ClientThreadDeepPlanUpdateCommand,
-  DeepPlanExecutionContext,
-  DeepPlanRunReference,
-  DeepPlanRunId,
-  StoredDeepPlanRun,
-  ThreadDeepPlanAdvanceCommand,
-  ThreadDeepPlanStartCommand,
-  ThreadDeepPlanUpdateCommand,
-} from "./deepPlanning.ts";
-import { OrchestrationHarnessSyncState } from "./harnessChatSync.ts";
-import { MessageReplyReference } from "./messageReplies.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import { withCompactShellWire } from "./orchestrationV2ShellWire.ts";
@@ -58,7 +44,6 @@ import {
   RunId,
   RuntimeRequestId,
   ScheduledTaskId,
-  SubagentId,
   ThreadId,
   TrimmedNonEmptyString,
   TurnItemId,
@@ -107,13 +92,34 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import { PROJECT_TRACKED_FOLDERS_MAX } from "./project.ts";
 import {
-  ResponseMetricsSnapshot,
   TurnTokenUsage,
   ToolActivitySurface,
   ToolActivityIcon,
   ToolActivitySource,
-  ThreadTokenUsageSnapshot,
 } from "./providerRuntime.ts";
+import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
+import { DeepPlanRunReference } from "./deepPlanning.ts";
+import {
+  BetterT3AppThreadFields,
+  betterT3Commands,
+  BetterT3ConversationMessageFields,
+  BetterT3DelegatedTaskFields,
+  BetterT3InternalCommands,
+  BetterT3MessageDispatchCommandFields,
+  BetterT3MessageDispatchFields,
+  BetterT3MessageReplyFields,
+  BetterT3RunFields,
+  BetterT3SourcePlanReference,
+  BetterT3ThreadShellFields,
+  BetterT3UserMessageFields,
+} from "./betterT3/orchestrationV2Fields.ts";
+import {
+  OrchestrationV2DeepPlanCapability,
+  OrchestrationV2SecretRequestConfirm,
+  OrchestrationV2SubagentUsage,
+} from "./betterT3/orchestrationV2.ts";
+import { BETTER_T3_ORCHESTRATION_V2_WS_METHODS } from "./betterT3/rpcMethods.ts";
+import { ResponseMetricsSnapshot } from "./betterT3/providerRuntimeEvents.ts";
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
 export type OrchestrationV2Actor = typeof OrchestrationV2Actor.Type;
@@ -503,15 +509,6 @@ export const OrchestrationV2IdentityCapabilities = Schema.Struct({
 });
 export type OrchestrationV2IdentityCapabilities = typeof OrchestrationV2IdentityCapabilities.Type;
 
-export const OrchestrationV2DeepPlanCapability = Schema.Union([
-  Schema.Struct({
-    supported: Schema.Literal(true),
-    readOnlyPlan: Schema.Literals(["sandbox", "native", "harness"]),
-  }),
-  Schema.Struct({ supported: Schema.Literal(false), reason: Schema.String }),
-]);
-export type OrchestrationV2DeepPlanCapability = typeof OrchestrationV2DeepPlanCapability.Type;
-
 export const OrchestrationV2ProviderCapabilities = Schema.Struct({
   deepPlan: Schema.optional(OrchestrationV2DeepPlanCapability),
   sessions: OrchestrationV2SessionCapabilities,
@@ -578,84 +575,6 @@ const LenientThreadOpens = Schema.NullOr(OrchestrationV2ThreadOpens).pipe(
   Schema.catchDecoding(() => Effect.succeedSome(null)),
 );
 
-const LenientDeepPlanExecution = Schema.UndefinedOr(DeepPlanExecutionContext).pipe(
-  Schema.catchDecoding(() => Effect.succeedSome(undefined)),
-);
-
-export const OrchestrationV2MessageReply = Schema.Struct({
-  replyTopicId: SubagentId,
-  sourceThreadId: ThreadId,
-  messageId: MessageId,
-});
-export type OrchestrationV2MessageReply = typeof OrchestrationV2MessageReply.Type;
-
-// Checkpoints contain opaque references only. The next turn resolves their current source.
-export const OrchestrationV2CompactionReferences = Schema.Struct({
-  projectId: ProjectId,
-  workspaceFingerprint: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(256)),
-  revision: NonNegativeInt,
-  ids: Schema.Array(TrimmedNonEmptyString.check(Schema.isMaxLength(512))).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(12),
-  ),
-});
-export type OrchestrationV2CompactionReferences = typeof OrchestrationV2CompactionReferences.Type;
-
-export const OrchestrationV2ContextCompactionCheckpoint = Schema.Struct({
-  version: Schema.Literal(1),
-  prefixMessageCount: PositiveInt,
-  prefixFingerprint: Schema.String,
-  summary: Schema.String.check(Schema.isMaxLength(32_000)),
-  modelSelection: ModelSelection,
-  summaryModelSelection: Schema.optional(ModelSelection),
-  agentModelSelection: ModelSelection,
-  mode: Schema.Literals(["summary", "selection"]),
-  cwd: Schema.String,
-  sourceRuntimeSessionId: Schema.NullOr(Schema.String),
-  projectReferences: Schema.optionalKey(OrchestrationV2CompactionReferences),
-});
-export type OrchestrationV2ContextCompactionCheckpoint =
-  typeof OrchestrationV2ContextCompactionCheckpoint.Type;
-
-const FetchWorkerContext = Schema.Struct({
-  commandExecutionPolicy: Schema.Literal("deny"),
-  deepPlanRunId: Schema.optional(DeepPlanRunId),
-});
-
-const BetterT3ThreadFields = {
-  contextCompaction: Schema.optional(
-    Schema.Struct({
-      checkpoint: OrchestrationV2ContextCompactionCheckpoint,
-      state: Schema.Literals(["prepared", "applied"]),
-    }),
-  ),
-  pendingHistoryEdit: Schema.optional(CommandId),
-  deepPlanExecution: Schema.optional(LenientDeepPlanExecution),
-  fetchWorker: Schema.optional(FetchWorkerContext),
-  generalSubagent: Schema.optional(Schema.Literal(true)),
-  deepPlan: Schema.optional(Schema.NullOr(StoredDeepPlanRun)),
-  harnessSync: Schema.optional(Schema.NullOr(OrchestrationHarnessSyncState)),
-  messageReply: Schema.optional(OrchestrationV2MessageReply),
-};
-
-const MessageReplyFields = {
-  replyTo: Schema.optional(MessageReplyReference),
-  replyTopicId: Schema.optional(SubagentId),
-};
-
-const BetterT3MessageDispatchFields = {
-  allowAgentPlanMode: Schema.optional(Schema.Boolean),
-  voiceMode: Schema.optional(Schema.Boolean),
-  deepPlanning: Schema.optional(Schema.Boolean),
-  ...MessageReplyFields,
-  fetchMode: Schema.optional(Schema.Literal("repository-exploration")),
-  idleGuard: Schema.optional(
-    Schema.Struct({
-      latestRunId: Schema.optional(Schema.NullOr(RunId)),
-      latestUserMessageId: Schema.optional(Schema.NullOr(MessageId)),
-    }),
-  ),
-};
 const OrchestrationV2LastTitleRegeneration = Schema.Struct({
   ...ThreadTitleRegenerationOutcome.fields,
   requestId: CommandId,
@@ -687,11 +606,9 @@ export const ThreadGroup = Schema.Struct({
 export type ThreadGroup = typeof ThreadGroup.Type;
 
 export const OrchestrationV2AppThread = Schema.Struct({
-  forkHistoryItemCount: Schema.optional(NonNegativeInt),
-  ...BetterT3ThreadFields,
+  ...BetterT3AppThreadFields,
   ...OrchestrationV2CreationFields,
   id: ThreadId,
-  editedAppId: Schema.optionalKey(AgentAppId),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
   providerInstanceId: ProviderInstanceId,
@@ -1016,17 +933,6 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 
-export const OrchestrationV2AutoReasoningDiagnostic = Schema.Struct({
-  routerModel: Schema.NullOr(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
-  effort: Schema.String,
-  durationMs: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
-  fallback: Schema.Boolean,
-  usage: Schema.optional(DecisionUsage),
-});
-export type OrchestrationV2AutoReasoningDiagnostic =
-  typeof OrchestrationV2AutoReasoningDiagnostic.Type;
-
-const AdditionalRunContext = Schema.String.check(Schema.isMaxLength(128_000));
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
   value: Schema.Json,
@@ -1036,15 +942,7 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
-  allowAgentPlanMode: Schema.optional(Schema.Literal(true)),
-  voiceMode: Schema.optional(Schema.Literal(true)),
-  planModeContinuationOfRunId: Schema.optional(RunId),
-  interactionMode: Schema.optional(ProviderInteractionMode),
-  additionalContext: Schema.optional(AdditionalRunContext),
-  resolvedModelSelection: Schema.optional(ModelSelection),
-  autoReasoning: Schema.optional(OrchestrationV2AutoReasoningDiagnostic),
-  fetchContext: Schema.optional(Schema.String.check(Schema.isMaxLength(64_000))),
-  deepPlanRunId: Schema.optional(DeepPlanRunId),
+  ...BetterT3RunFields,
   id: RunId,
   threadId: ThreadId,
   ordinal: PositiveInt,
@@ -1260,17 +1158,6 @@ export const OrchestrationV2RemoteTaskChild = Schema.Struct({
   stopCount: Schema.optional(NonNegativeInt),
 });
 export type OrchestrationV2RemoteTaskChild = typeof OrchestrationV2RemoteTaskChild.Type;
-
-export const OrchestrationV2SubagentUsage = Schema.Struct({
-  totalTokens: NonNegativeInt,
-  inputTokens: Schema.optional(NonNegativeInt),
-  cachedInputTokens: Schema.optional(NonNegativeInt),
-  outputTokens: Schema.optional(NonNegativeInt),
-  reasoningOutputTokens: Schema.optional(NonNegativeInt),
-  toolUses: Schema.optional(NonNegativeInt),
-  durationMs: Schema.optional(NonNegativeInt),
-});
-export type OrchestrationV2SubagentUsage = typeof OrchestrationV2SubagentUsage.Type;
 
 export const OrchestrationV2Subagent = Schema.Struct({
   usage: Schema.optional(OrchestrationV2SubagentUsage),
@@ -1779,8 +1666,7 @@ export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpire
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
-  fetchMode: Schema.optional(Schema.Literal("repository-exploration")),
-  ...MessageReplyFields,
+  ...BetterT3ConversationMessageFields,
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
@@ -1794,8 +1680,6 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
    * the workflow's opening instead and keep the script behind a disclosure.
    */
   workflowScript: Schema.optional(Schema.Boolean),
-  /** The user spoke this message in voice mode. */
-  voiceMode: Schema.optional(Schema.Literal(true)),
   id: MessageId,
   threadId: ThreadId,
   runId: Schema.NullOr(RunId),
@@ -2143,15 +2027,6 @@ export type OrchestrationV2SecretRequestStatus = typeof OrchestrationV2SecretReq
 /** `file`: the value goes to an owner-only file the agent's shell commands can read. */
 export const OrchestrationV2SecretRequestDelivery = Schema.Literal("file");
 
-/**
- * Set when the card asks the user to approve an action instead of typing a secret.
- * The server composes `lines`; they never hold a secret value.
- */
-export const OrchestrationV2SecretRequestConfirm = Schema.Struct({
-  kind: Schema.Literals(["vault_write", "vault_refresh"]),
-  lines: Schema.Array(Schema.String),
-});
-export type OrchestrationV2SecretRequestConfirm = typeof OrchestrationV2SecretRequestConfirm.Type;
 /** One input of a multi-value card. `secret: false` shows what the user types, such as an email. */
 export const OrchestrationV2SecretRequestField = Schema.Struct({
   name: TrimmedNonEmptyString,
@@ -2248,42 +2123,6 @@ const OrchestrationV2FeedbackRequestFields = {
   feedbackStatus: AgentFeedbackRequestStatus,
 } as const;
 
-const OrchestrationV2UserMessageTurnItem = Schema.Struct({
-  ...OrchestrationV2TurnItemBaseFields,
-  ...OrchestrationV2CreationFields,
-  type: Schema.Literal("user_message"),
-  ...MessageReplyFields,
-  messageId: MessageId,
-  scheduledTaskId: Schema.optional(ScheduledTaskId),
-  senderThreadId: Schema.optional(ThreadId),
-  linkedSender: Schema.optional(OrchestrationV2LinkedSender),
-  idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
-  workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
-  voiceMode: OrchestrationV2ConversationMessage.fields.voiceMode,
-  freshContext: OrchestrationV2Run.fields.freshContext,
-  inputIntent: OrchestrationV2UserMessageInputIntent,
-  text: Schema.String,
-  /** Same as the text of message `messageId`. */
-  textOmitted: DedupedBodyMarker,
-  context: Schema.optional(OrchestrationMessageContext),
-  attachments: Schema.Array(ChatAttachment),
-  modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
-});
-
-const OrchestrationV2AssistantMessageTurnItem = Schema.Struct({
-  ...OrchestrationV2TurnItemBaseFields,
-  type: Schema.Literal("assistant_message"),
-  ...MessageReplyFields,
-  phase: Schema.optional(AssistantMessagePhase),
-  /** The provider sent this mid-turn, apart from the turn's answer. */
-  delivery: Schema.optional(Schema.Literal("async")),
-  messageId: MessageId,
-  text: Schema.String,
-  textOmitted: DedupedBodyMarker,
-  attachments: Schema.optional(Schema.Array(ChatAttachment)),
-  streaming: Schema.Boolean,
-});
-
 export const OrchestrationV2TurnItem = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2291,8 +2130,39 @@ export const OrchestrationV2TurnItem = Schema.Union([
     ...OrchestrationV2Notification.fields,
     detailTruncated: Schema.optional(Schema.Boolean),
   }),
-  OrchestrationV2UserMessageTurnItem,
-  OrchestrationV2AssistantMessageTurnItem,
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    ...OrchestrationV2CreationFields,
+    type: Schema.Literal("user_message"),
+    ...BetterT3UserMessageFields,
+    messageId: MessageId,
+    scheduledTaskId: Schema.optional(ScheduledTaskId),
+    senderThreadId: Schema.optional(ThreadId),
+    linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+    idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
+    workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
+    freshContext: OrchestrationV2Run.fields.freshContext,
+    inputIntent: OrchestrationV2UserMessageInputIntent,
+    text: Schema.String,
+    /** Same as the text of message `messageId`. */
+    textOmitted: DedupedBodyMarker,
+    context: Schema.optional(OrchestrationMessageContext),
+    attachments: Schema.Array(ChatAttachment),
+    modelSwitch: Schema.optional(OrchestrationV2ModelSwitch),
+  }),
+  Schema.Struct({
+    ...OrchestrationV2TurnItemBaseFields,
+    type: Schema.Literal("assistant_message"),
+    ...BetterT3MessageReplyFields,
+    phase: Schema.optional(AssistantMessagePhase),
+    /** The provider sent this mid-turn, apart from the turn's answer. */
+    delivery: Schema.optional(Schema.Literal("async")),
+    messageId: MessageId,
+    text: Schema.String,
+    textOmitted: DedupedBodyMarker,
+    attachments: Schema.optional(Schema.Array(ChatAttachment)),
+    streaming: Schema.Boolean,
+  }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
     type: Schema.Literal("reasoning"),
@@ -2535,43 +2405,6 @@ export const OrchestrationV2ProjectedTurnItem = Schema.Struct({
 });
 export type OrchestrationV2ProjectedTurnItem = typeof OrchestrationV2ProjectedTurnItem.Type;
 
-export const InlineReplyRow = Schema.Struct({
-  threadId: ThreadId,
-  replyTopicId: SubagentId,
-  createdAt: IsoDateTime,
-  row: OrchestrationV2ProjectedTurnItem.mapFields((fields) => ({
-    ...fields,
-    item: Schema.Union([
-      OrchestrationV2UserMessageTurnItem,
-      OrchestrationV2AssistantMessageTurnItem,
-    ]),
-  })),
-});
-export type InlineReplyRow = typeof InlineReplyRow.Type;
-
-export const InlineReplyPage = Schema.Struct({
-  rows: Schema.Array(InlineReplyRow),
-  nextCursor: Schema.NullOr(Schema.String),
-  snapshotSequence: NonNegativeInt,
-});
-export type InlineReplyPage = typeof InlineReplyPage.Type;
-
-export const InlineReplyStreamItem = Schema.Union([
-  Schema.Struct({ kind: Schema.Literal("snapshot"), page: InlineReplyPage }),
-  Schema.Struct({
-    kind: Schema.Literal("upsert"),
-    sequence: NonNegativeInt,
-    rows: Schema.Array(InlineReplyRow),
-  }),
-  Schema.Struct({
-    kind: Schema.Literal("remove"),
-    sequence: NonNegativeInt,
-    threadId: ThreadId,
-    messageIds: Schema.Array(MessageId),
-  }),
-]);
-export type InlineReplyStreamItem = typeof InlineReplyStreamItem.Type;
-
 const OrchestrationV2EventBase = Schema.Struct({
   id: EventId,
   threadId: ThreadId,
@@ -2771,95 +2604,6 @@ export const OrchestrationV2ThreadProjection = Schema.Struct({
 });
 export type OrchestrationV2ThreadProjection = typeof OrchestrationV2ThreadProjection.Type;
 
-/** Only an idle, local, unanswered user input can be retried without adding a message. */
-export function resolveResultlessRetryTarget(projection: {
-  readonly thread: Pick<OrchestrationV2AppThread, "archivedAt" | "deletedAt" | "harnessSync">;
-  readonly runs: ReadonlyArray<
-    Pick<
-      OrchestrationV2Run,
-      "id" | "ordinal" | "userMessageId" | "status" | "workspacePreparation" | "startedAt"
-    >
-  >;
-  readonly messages: ReadonlyArray<
-    Pick<
-      OrchestrationV2ConversationMessage,
-      "id" | "runId" | "role" | "streaming" | "createdBy" | "createdAt"
-    >
-  >;
-  readonly turnItems: ReadonlyArray<{
-    readonly type: string;
-    readonly ordinal: number;
-    readonly runId: RunId | null;
-    readonly messageId?: MessageId;
-    readonly inputIntent?: string;
-  }>;
-  readonly nodes: ReadonlyArray<{ readonly status: string }>;
-  readonly providerSessions: ReadonlyArray<{ readonly status: string }>;
-  readonly providerTurns: ReadonlyArray<{ readonly status: string }>;
-  readonly runtimeRequests: ReadonlyArray<{ readonly status: string }>;
-}): { readonly messageId: MessageId; readonly runId: RunId | null } | null {
-  const { thread } = projection;
-  if (
-    thread.archivedAt !== null ||
-    thread.deletedAt !== null ||
-    thread.harnessSync?.activity === "active"
-  )
-    return null;
-  if (
-    projection.runs.some(
-      (run) =>
-        !["completed", "failed", "interrupted", "cancelled", "rolled_back"].includes(run.status),
-    ) ||
-    projection.runtimeRequests.some((request) => request.status === "pending") ||
-    projection.providerSessions.some((session) =>
-      ["starting", "running", "waiting"].includes(session.status),
-    ) ||
-    projection.nodes.some((node) => ["pending", "running", "waiting"].includes(node.status)) ||
-    projection.providerTurns.some((turn) => turn.status === "pending" || turn.status === "running")
-  )
-    return null;
-  let item: (typeof projection.turnItems)[number] | undefined;
-  for (const candidate of projection.turnItems) {
-    if (candidate.type === "user_message" && (!item || candidate.ordinal > item.ordinal))
-      item = candidate;
-  }
-  if (item === undefined || item.inputIntent === "queued_turn") return null;
-  const message = projection.messages.find((message) => message.id === item.messageId);
-  if (!message || message.role !== "user" || message.streaming || message.createdBy !== "user")
-    return null;
-  let latestRun: (typeof projection.runs)[number] | undefined;
-  let run: (typeof projection.runs)[number] | undefined;
-  for (const candidate of projection.runs) {
-    if (!latestRun || candidate.ordinal > latestRun.ordinal) latestRun = candidate;
-    if (candidate.userMessageId === message.id && (!run || candidate.ordinal > run.ordinal))
-      run = candidate;
-  }
-  if (
-    run &&
-    (run.id !== latestRun?.id ||
-      (run.status !== "failed" && run.status !== "interrupted") ||
-      (run.workspacePreparation !== undefined && run.startedAt === null))
-  )
-    return null;
-  if (!run && message.runId !== null) return null;
-  if (
-    projection.messages.some(
-      (candidate) =>
-        candidate.role === "assistant" &&
-        (run
-          ? candidate.runId === run.id
-          : DateTime.Order(candidate.createdAt, message.createdAt) >= 0),
-    ) ||
-    projection.turnItems.some(
-      (candidate) =>
-        candidate.type === "assistant_message" &&
-        (run ? candidate.runId === run.id : candidate.ordinal > item.ordinal),
-    )
-  )
-    return null;
-  return { messageId: message.id, runId: run?.id ?? null };
-}
-
 export const OrchestrationV2ThreadTranscript = Schema.Struct({
   threadId: ThreadId,
   title: Schema.String,
@@ -2896,10 +2640,9 @@ export type OrchestrationV2LatestVisibleMessageSummary =
   typeof OrchestrationV2LatestVisibleMessageSummary.Type;
 
 export const OrchestrationV2ThreadShell = Schema.Struct({
-  ...BetterT3ThreadFields,
+  ...BetterT3ThreadShellFields,
   ...OrchestrationV2CreationFields,
   id: ThreadId,
-  editedAppId: OrchestrationV2AppThread.fields.editedAppId,
   projectId: ProjectId,
   title: Schema.String,
   providerInstanceId: ProviderInstanceId,
@@ -2926,7 +2669,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   latestRunStartedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunCompletedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   latestRunStopRequested: Schema.optional(Schema.Boolean),
-  replyRetryMessageId: Schema.optional(MessageId),
   /** The latest run answers a background-work progress wake, like a Monitor line, not a terminal one. Absent from older servers. */
   latestRunBackgroundWake: Schema.optional(Schema.Boolean),
   activeRunId: Schema.NullOr(RunId),
@@ -2994,11 +2736,9 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
 export type OrchestrationV2ThreadShell = typeof OrchestrationV2ThreadShell.Type;
 
 export const OrchestrationV2ThreadShellPatch = Schema.Struct({
-  ...BetterT3ThreadFields,
-  replyRetryMessageId: OrchestrationV2ThreadShell.fields.replyRetryMessageId,
+  ...BetterT3ThreadShellFields,
   createdBy: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdBy),
   creationSource: Schema.optionalKey(OrchestrationV2ThreadShell.fields.creationSource),
-  editedAppId: OrchestrationV2ThreadShell.fields.editedAppId,
   projectId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.projectId),
   title: Schema.optionalKey(OrchestrationV2ThreadShell.fields.title),
   providerInstanceId: Schema.optionalKey(OrchestrationV2ThreadShell.fields.providerInstanceId),
@@ -3462,14 +3202,13 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     ...OrchestrationV2TurnItemJsonBaseFields,
     ...OrchestrationV2CreationFields,
     type: Schema.Literal("user_message"),
-    ...MessageReplyFields,
+    ...BetterT3UserMessageFields,
     messageId: MessageId,
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     workflowScript: OrchestrationV2ConversationMessage.fields.workflowScript,
-    voiceMode: OrchestrationV2ConversationMessage.fields.voiceMode,
     freshContext: OrchestrationV2Run.fields.freshContext,
     inputIntent: OrchestrationV2UserMessageInputIntent,
     text: Schema.String,
@@ -3480,7 +3219,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
     type: Schema.Literal("assistant_message"),
-    ...MessageReplyFields,
+    ...BetterT3MessageReplyFields,
     phase: Schema.optional(AssistantMessagePhase),
     /** The provider sent this mid-turn, apart from the turn's answer. */
     delivery: Schema.optional(Schema.Literal("async")),
@@ -3961,33 +3700,7 @@ export const OrchestrationV2DomainEventJson = Schema.Union([
 export type OrchestrationV2DomainEventJson = typeof OrchestrationV2DomainEventJson.Type;
 
 export const OrchestrationV2Command = Schema.Union([
-  ThreadDeepPlanStartCommand,
-  ClientThreadDeepPlanUpdateCommand,
-  Schema.Struct({
-    type: Schema.Literal("message.edit"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    messageId: MessageId,
-    expectedText: Schema.String,
-    text: TrimmedNonEmptyString,
-    attachments: Schema.optional(Schema.Array(ChatAttachment)),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("message.reply.start"),
-    ...OrchestrationV2CreationFields,
-    commandId: CommandId,
-    threadId: ThreadId,
-    messageId: MessageId,
-    replyTopicId: SubagentId,
-    targetThreadId: ThreadId,
-    text: Schema.String,
-    replyTo: MessageReplyReference,
-    attachments: Schema.Array(ChatAttachment),
-    context: Schema.optional(OrchestrationMessageContext),
-    modelSelection: ModelSelection,
-    runtimeMode: RuntimeMode,
-    interactionMode: ProviderInteractionMode,
-  }),
+  ...betterT3Commands(OrchestrationV2CreationFields),
   Schema.Struct({
     type: Schema.Literal("thread.stop"),
     commandId: CommandId,
@@ -4314,8 +4027,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
-    additionalContext: Schema.optional(AdditionalRunContext),
-    ...BetterT3MessageDispatchFields,
+    ...BetterT3MessageDispatchCommandFields,
     notification: Schema.optional(OrchestrationV2Notification),
     /** Sends this pending guest message; the server uses the guest's text, not `text`. */
     guestMessageId: Schema.optional(GuestMessageId),
@@ -4336,15 +4048,7 @@ export const OrchestrationV2Command = Schema.Union([
     attachments: Schema.Array(ChatAttachment),
     titleSeed: Schema.optional(TrimmedNonEmptyString),
     modelSelection: Schema.optional(ModelSelection),
-    runtimeMode: Schema.optional(RuntimeMode),
-    interactionMode: Schema.optional(ProviderInteractionMode),
-    sourcePlanRef: Schema.optional(
-      Schema.Struct({
-        threadId: ThreadId,
-        planId: PlanId,
-        deepPlan: Schema.optional(DeepPlanRunReference),
-      }),
-    ),
+    sourcePlanRef: Schema.optional(BetterT3SourcePlanReference),
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
@@ -4396,15 +4100,6 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     failure: OrchestrationV2ProviderFailure,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("message.retry"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    messageId: MessageId,
-    runId: Schema.NullOr(RunId),
-    modelSelection: Schema.optional(ModelSelection),
-    fetchMode: Schema.optional(Schema.NullOr(Schema.Literal("repository-exploration"))),
   }),
   Schema.Struct({
     type: Schema.Literal("prepared-run.retry"),
@@ -4519,8 +4214,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("delegated_task.request"),
-    fetchWorker: Schema.optional(FetchWorkerContext),
-    generalSubagent: Schema.optional(Schema.Literal(true)),
+    ...BetterT3DelegatedTaskFields,
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
     parentThreadId: ThreadId,
@@ -4577,45 +4271,7 @@ export type OrchestrationV2Command = typeof OrchestrationV2Command.Type;
 
 // Excluded from dispatchCommand so only the server can send these.
 const OrchestrationV2InternalCommand = Schema.Union([
-  Schema.Struct({
-    type: Schema.Literal("thread.plan-mode.enter"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    attemptId: RunAttemptId,
-    providerInstanceId: ProviderInstanceId,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("prepared-run.reasoning.complete"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    selection: ModelSelection,
-    diagnostic: Schema.optional(OrchestrationV2AutoReasoningDiagnostic),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("prepared-run.voice-model.complete"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    selection: ModelSelection,
-  }),
-  Schema.Struct({
-    type: Schema.Literal("thread.context-compaction.update"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    checkpoint: OrchestrationV2ContextCompactionCheckpoint,
-    savedState: Schema.Literals(["prepared", "applied"]),
-  }),
-  Schema.Struct({
-    type: Schema.Literal("prepared-run.fetch.complete"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    runId: RunId,
-    context: Schema.optional(Schema.String.check(Schema.isMaxLength(64_000))),
-  }),
-  ThreadDeepPlanUpdateCommand,
-  ThreadDeepPlanAdvanceCommand,
+  ...BetterT3InternalCommands,
   // The server issues this after checking the value against the run's declared schema.
   Schema.Struct({
     type: Schema.Literal("run.output.submit"),
@@ -4937,7 +4593,6 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getTurnDiff: "orchestration.getTurnDiff",
   getFullThreadDiff: "orchestration.getFullThreadDiff",
   searchThreads: "orchestration.searchThreads",
-  aiSearchThreads: "orchestration.aiSearchThreads",
   searchThread: "orchestration.searchThread",
   searchThreadStream: "orchestration.searchThreadStream",
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
@@ -4955,10 +4610,9 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   launchThread: "orchestration.launchThread",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
-  getInlineReplyPage: "orchestration.getInlineReplyPage",
-  subscribeInlineReplies: "orchestration.subscribeInlineReplies",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
   subscribePromptSuggestion: "orchestration.subscribePromptSuggestion",
+  ...BETTER_T3_ORCHESTRATION_V2_WS_METHODS,
 } as const;
 
 export const OrchestrationV2SubscribeCommandOutputInput = Schema.Struct({
@@ -5806,17 +5460,6 @@ export const OrchestrationV2RpcSchemas = {
   subscribeThread: {
     input: OrchestrationV2SubscribeThreadInput,
     output: OrchestrationV2ThreadStreamItem,
-  },
-  getInlineReplyPage: {
-    input: Schema.Struct({
-      threadId: ThreadId,
-      before: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4_096))),
-    }),
-    output: InlineReplyPage,
-  },
-  subscribeInlineReplies: {
-    input: Schema.Struct({ threadId: ThreadId }),
-    output: InlineReplyStreamItem,
   },
   subscribeCommandOutput: {
     input: OrchestrationV2SubscribeCommandOutputInput,

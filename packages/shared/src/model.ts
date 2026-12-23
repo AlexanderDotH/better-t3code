@@ -1,22 +1,53 @@
 import {
   type CustomModelSetting,
-  CODEX_REASONING_EFFORT_OPTION_ID,
-  LEGACY_MODEL_SELECTION_SUPPORT,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
-  type ModelSelectionPurpose,
-  type ModelSelectionSupport,
   type ModelSelection,
-  type ServerProvider,
   ProviderDriverKind,
   ProviderInstanceId,
-  T3_AUTO_REASONING_OPTION_ID,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { copySorted } from "./Array.ts";
+import {
+  betterT3AutoReasoningFallbackIds,
+  betterT3WithAutoReasoning,
+} from "./betterT3/autoReasoning.ts";
+import { betterT3ContextWindowChoice } from "./betterT3/codexContextWindow.ts";
+import { betterT3VisibleDescriptors } from "./betterT3/codexPersistentMode.ts";
+import {
+  betterT3CapabilityFields,
+  type BetterT3CapabilityFields,
+} from "./betterT3/modelSelectionSupport.ts";
+export {
+  type AutoReasoningResolution,
+  enableAutoReasoning,
+  isAutoReasoningEnabled,
+  readAutoReasoningResolution,
+  selectManualReasoningEffort,
+  stripAutoReasoning,
+} from "./betterT3/autoReasoning.ts";
+export {
+  CODEX_CONTEXT_WINDOW_CHOICES,
+  CODEX_CONTEXT_WINDOW_OPTION_ID,
+  createCodexContextWindowDescriptor,
+  formatModelContextWindowTokens,
+  resolveCodexContextWindowTokens,
+} from "./betterT3/codexContextWindow.ts";
+export {
+  CODEX_PERSISTENT_EFFORT,
+  type CodexPersistentTurnBudget,
+  createCodexPersistentDescriptors,
+  isSummarizedProviderOption,
+  resolveCodexPersistentOverride,
+} from "./betterT3/codexPersistentMode.ts";
+export {
+  resolveContextCompactionModel,
+  resolveModelSelectionSupport,
+  supportsModelSelectionPurpose,
+} from "./betterT3/modelSelectionSupport.ts";
 
 const DEFAULT_PROVIDER_DRIVER_KIND = ProviderDriverKind.make("codex");
 
@@ -35,101 +66,15 @@ export interface SelectableModelOption {
   aliases?: ReadonlyArray<string> | undefined;
 }
 
-export function createModelCapabilities(input: {
-  selectionSupport?: ModelCapabilities["selectionSupport"];
-  optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
-  contextWindow?: ModelCapabilities["contextWindow"];
-  inputModalities?: ModelCapabilities["inputModalities"];
-  outputModalities?: ModelCapabilities["outputModalities"];
-  pricing?: ModelCapabilities["pricing"];
-  toolSupport?: ModelCapabilities["toolSupport"];
-}): ModelCapabilities {
-  return {
-    ...(input.selectionSupport ? { selectionSupport: { ...input.selectionSupport } } : {}),
-    optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
-    ...(input.contextWindow ? { contextWindow: { ...input.contextWindow } } : {}),
-    ...(input.inputModalities ? { inputModalities: [...input.inputModalities] } : {}),
-    ...(input.outputModalities ? { outputModalities: [...input.outputModalities] } : {}),
-    ...(input.pricing ? { pricing: { ...input.pricing } } : {}),
-    ...(input.toolSupport ? { toolSupport: { ...input.toolSupport } } : {}),
-  };
-}
-
-export function resolveModelSelectionSupport(model: {
-  readonly isSelectable?: boolean | undefined;
-  readonly capabilities?: ModelCapabilities | null | undefined;
-}): ModelSelectionSupport {
-  const advertised = model.capabilities?.selectionSupport;
-  if (advertised) return advertised;
-  if (model.isSelectable === false) {
-    return { agent: false, textGeneration: false, decision: "none" };
-  }
-  return LEGACY_MODEL_SELECTION_SUPPORT;
-}
-
-export function supportsModelSelectionPurpose(
-  model: {
-    readonly isSelectable?: boolean | undefined;
-    readonly capabilities?: ModelCapabilities | null | undefined;
+export function createModelCapabilities(
+  input: BetterT3CapabilityFields & {
+    optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
   },
-  purpose: ModelSelectionPurpose,
-): boolean {
-  const support = resolveModelSelectionSupport(model);
-  switch (purpose) {
-    case "agent":
-      return support.agent;
-    case "text-generation":
-      return support.textGeneration;
-    case "extension":
-      return support.textGeneration;
-    case "decision":
-      return support.decision !== "none";
-    case "context-compaction":
-      return support.textGeneration || support.decision !== "none";
-  }
-}
-
-export function resolveContextCompactionModel(input: {
-  readonly selection: ModelSelection | null;
-  readonly fallbackSelection: ModelSelection;
-  readonly providers: ReadonlyArray<ServerProvider>;
-}) {
-  const available = input.providers.filter(
-    (provider) => provider.enabled && provider.status === "ready",
-  );
-  const choices = available.flatMap((provider) =>
-    provider.models.map((model) => ({ provider, model })),
-  );
-  const automatic = choices.find(
-    ({ model }) =>
-      /luna/i.test(model.slug) && supportsModelSelectionPurpose(model, "text-generation"),
-  );
-  const summarySelection = stripAutoReasoning(
-    automatic
-      ? { instanceId: automatic.provider.instanceId, model: automatic.model.slug }
-      : input.fallbackSelection,
-  );
-  const selection = stripAutoReasoning(input.selection ?? summarySelection);
-  const selected = choices.find(
-    ({ provider, model }) =>
-      provider.instanceId === selection.instanceId &&
-      (model.slug === selection.model || model.aliases?.includes(selection.model)),
-  );
-  if (!selected) return undefined;
-  const mode = supportsModelSelectionPurpose(selected.model, "text-generation")
-    ? ("summary" as const)
-    : supportsModelSelectionPurpose(selected.model, "decision")
-      ? ("selection" as const)
-      : undefined;
-  if (mode === "summary") return { selection, mode };
-  if (mode !== "selection") return undefined;
-  const summarizer = choices.find(
-    ({ provider, model }) =>
-      provider.instanceId === summarySelection.instanceId &&
-      (model.slug === summarySelection.model || model.aliases?.includes(summarySelection.model)) &&
-      supportsModelSelectionPurpose(model, "text-generation"),
-  );
-  return summarizer ? { selection, mode, summarySelection } : undefined;
+): ModelCapabilities {
+  return {
+    optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
+    ...betterT3CapabilityFields(input),
+  };
 }
 
 function getRawSelectionValueById(
@@ -175,284 +120,6 @@ export function getModelSelectionBooleanOptionValue(
   id: string,
 ): boolean | undefined {
   return getProviderOptionBooleanSelectionValue(modelSelection?.options, id);
-}
-
-function withoutModelSelectionOption(
-  selection: ModelSelection,
-  optionId: string,
-): Array<ProviderOptionSelection> {
-  return (selection.options ?? []).filter((option) => option.id !== optionId).map(cloneSelection);
-}
-
-function withModelSelectionOption(
-  selection: ModelSelection,
-  option: ProviderOptionSelection,
-): ModelSelection {
-  const options = (selection.options ?? []).map(cloneSelection);
-  const index = options.findIndex((candidate) => candidate.id === option.id);
-  if (index >= 0) {
-    options[index] = option;
-  } else {
-    options.push(option);
-  }
-  return { ...selection, options };
-}
-
-export function isAutoReasoningEnabled(selection: ModelSelection | null | undefined): boolean {
-  return getModelSelectionBooleanOptionValue(selection, T3_AUTO_REASONING_OPTION_ID) === true;
-}
-
-export function enableAutoReasoning(selection: ModelSelection): ModelSelection {
-  return withModelSelectionOption(selection, { id: T3_AUTO_REASONING_OPTION_ID, value: true });
-}
-
-export function stripAutoReasoning(selection: ModelSelection): ModelSelection {
-  const options = withoutModelSelectionOption(selection, T3_AUTO_REASONING_OPTION_ID);
-  return options.length > 0
-    ? { ...selection, options }
-    : { instanceId: selection.instanceId, model: selection.model };
-}
-
-export function selectManualReasoningEffort(
-  selection: ModelSelection,
-  effort: string,
-): ModelSelection {
-  const manual = stripAutoReasoning(selection);
-  return withModelSelectionOption(manual, {
-    id: CODEX_REASONING_EFFORT_OPTION_ID,
-    value: effort,
-  });
-}
-
-export type AutoReasoningResolution = {
-  readonly effectiveEffort: string;
-  readonly fallback: boolean;
-};
-
-export function readAutoReasoningResolution(
-  activities: ReadonlyArray<{
-    readonly kind: string;
-    readonly payload: unknown;
-    readonly turnId?: string | null;
-  }>,
-  expectedTurnId?: string | null,
-): AutoReasoningResolution | null {
-  for (let index = activities.length - 1; index >= 0; index -= 1) {
-    const activity = activities[index];
-    if (
-      activity?.kind !== "auto-reasoning.resolved" ||
-      (expectedTurnId !== undefined && activity.turnId !== expectedTurnId) ||
-      typeof activity.payload !== "object" ||
-      activity.payload === null
-    ) {
-      continue;
-    }
-    const payload = activity.payload as Record<string, unknown>;
-    const effort = payload["autoReasoningEffort"];
-    const fallback = payload["autoReasoningFallback"];
-    if (typeof effort !== "string" || effort.trim().length === 0 || typeof fallback !== "boolean") {
-      continue;
-    }
-    return { effectiveEffort: effort.trim(), fallback };
-  }
-  return null;
-}
-
-export const CODEX_CONTEXT_WINDOW_OPTION_ID = "contextWindow";
-const CODEX_CONTEXT_WINDOW_DEFAULT_VALUE = "default";
-
-const CODEX_CONTEXT_WINDOW_MIN_TOKENS = 16_384;
-const CODEX_CONTEXT_WINDOW_CUSTOM_MAX_TOKENS = 1_000_000;
-const CODEX_CONTEXT_WINDOW_STABLE_TOKENS = [
-  16_384, 32_768, 49_152, 65_536, 81_920, 98_304, 131_072, 163_840, 196_608, 262_144, 327_680,
-  393_216, 458_752, 524_288, 655_360, 786_432, 851_968, 917_504, 1_000_000,
-] as const;
-
-export function formatModelContextWindowTokens(tokens: number): string {
-  if (tokens >= 1_000_000) {
-    const millions = tokens / 1_000_000;
-    return `${Number.isInteger(millions) ? millions.toFixed(0) : millions.toFixed(2).replace(/0+$/u, "").replace(/\.$/u, "")}M`;
-  }
-  const thousands = (CODEX_CONTEXT_WINDOW_STABLE_TOKENS as readonly number[]).includes(tokens)
-    ? tokens / 1_024
-    : Math.round(tokens / 1_000);
-  return `${thousands}K`;
-}
-
-export function createCodexContextWindowDescriptor(
-  metadata: NonNullable<ModelCapabilities["contextWindow"]>,
-): Extract<ProviderOptionDescriptor, { type: "select" }> {
-  const defaultLabel = formatModelContextWindowTokens(metadata.defaultTokens);
-  const maximumSelectableTokens = Math.min(
-    metadata.maxTokens,
-    CODEX_CONTEXT_WINDOW_CUSTOM_MAX_TOKENS,
-  );
-  const numericTokens = new Set<number>(
-    CODEX_CONTEXT_WINDOW_STABLE_TOKENS.filter(
-      (tokens) =>
-        tokens <= maximumSelectableTokens &&
-        tokens !== metadata.defaultTokens &&
-        formatModelContextWindowTokens(tokens) !== defaultLabel,
-    ),
-  );
-  if (
-    maximumSelectableTokens >= CODEX_CONTEXT_WINDOW_MIN_TOKENS &&
-    maximumSelectableTokens !== metadata.defaultTokens
-  ) {
-    numericTokens.add(maximumSelectableTokens);
-  }
-  const choices = [
-    ...Array.from(numericTokens, (tokens) => ({
-      tokens,
-      choice: { id: String(tokens), label: formatModelContextWindowTokens(tokens) },
-    })),
-    {
-      tokens: metadata.defaultTokens,
-      choice: {
-        id: CODEX_CONTEXT_WINDOW_DEFAULT_VALUE,
-        label: defaultLabel,
-        description: "Model default",
-        isDefault: true,
-      },
-    },
-  ].sort((left, right) => left.tokens - right.tokens);
-
-  return {
-    id: CODEX_CONTEXT_WINDOW_OPTION_ID,
-    label: "Context window",
-    description: "Override the active model context window for this chat.",
-    type: "select",
-    options: choices.map(({ choice }) => choice),
-    currentValue: CODEX_CONTEXT_WINDOW_DEFAULT_VALUE,
-  };
-}
-
-const CODEX_CONTEXT_WINDOW_DESCRIPTOR = createCodexContextWindowDescriptor({
-  defaultTokens: 272_000,
-  maxTokens: CODEX_CONTEXT_WINDOW_CUSTOM_MAX_TOKENS,
-  effectivePercent: 95,
-});
-
-export const CODEX_CONTEXT_WINDOW_CHOICES = CODEX_CONTEXT_WINDOW_DESCRIPTOR.options;
-
-export function resolveCodexContextWindowTokens(
-  modelSelection: ModelSelection | null | undefined,
-): number | undefined {
-  const value = getModelSelectionStringOptionValue(modelSelection, CODEX_CONTEXT_WINDOW_OPTION_ID);
-  if (!value || value === CODEX_CONTEXT_WINDOW_DEFAULT_VALUE) {
-    return undefined;
-  }
-  const tokens = Number(value);
-  return Number.isSafeInteger(tokens) &&
-    tokens >= CODEX_CONTEXT_WINDOW_MIN_TOKENS &&
-    tokens <= CODEX_CONTEXT_WINDOW_CUSTOM_MAX_TOKENS
-    ? tokens
-    : undefined;
-}
-
-export const CODEX_PERSISTENT_EFFORT = "persistent";
-const CODEX_PERSISTENT_BUDGET_OPTION_ID = "persistentBudget";
-const CODEX_PERSISTENT_RENEWAL_OPTION_ID = "persistentRenewal";
-const CODEX_PERSISTENT_DEFAULT_VALUE = "default";
-const CODEX_PERSISTENT_BUDGET_HOURS = [1, 2, 4, 8, 12, 24, 48, 72];
-const CODEX_PERSISTENT_RENEWAL_HOURS = [1, 2, 4, 8, 12, 24];
-
-export interface CodexPersistentTurnBudget {
-  readonly budgetSeconds: number;
-  /** 0 keeps the first deadline of the turn. */
-  readonly renewalSeconds: number;
-}
-
-function formatPersistentDuration(seconds: number): string {
-  const hours = Math.round((seconds / 3_600) * 10) / 10;
-  return hours === 1 ? "1 hour" : `${hours} hours`;
-}
-
-function createPersistentDurationDescriptor(input: {
-  readonly id: string;
-  readonly label: string;
-  readonly description: string;
-  readonly hours: ReadonlyArray<number>;
-  readonly defaultSeconds: number;
-  readonly choiceLabel: (seconds: number) => string;
-}): Extract<ProviderOptionDescriptor, { type: "select" }> {
-  const seconds = new Set([...input.hours.map((hours) => hours * 3_600), input.defaultSeconds]);
-  return {
-    id: input.id,
-    label: input.label,
-    description: input.description,
-    type: "select",
-    options: copySorted([...seconds], (left, right) => left - right).map((value) =>
-      value === input.defaultSeconds
-        ? {
-            id: CODEX_PERSISTENT_DEFAULT_VALUE,
-            label: input.choiceLabel(value),
-            isDefault: true,
-          }
-        : { id: String(value), label: input.choiceLabel(value) },
-    ),
-    currentValue: CODEX_PERSISTENT_DEFAULT_VALUE,
-  };
-}
-
-export function createCodexPersistentDescriptors(
-  defaults: CodexPersistentTurnBudget,
-): ReadonlyArray<ProviderOptionDescriptor> {
-  return [
-    createPersistentDurationDescriptor({
-      id: CODEX_PERSISTENT_BUDGET_OPTION_ID,
-      label: "Time budget",
-      description: "With Persistent reasoning, how long Codex may work before its deadline.",
-      hours: CODEX_PERSISTENT_BUDGET_HOURS,
-      defaultSeconds: defaults.budgetSeconds,
-      choiceLabel: formatPersistentDuration,
-    }),
-    createPersistentDurationDescriptor({
-      id: CODEX_PERSISTENT_RENEWAL_OPTION_ID,
-      label: "Deadline renewal",
-      description:
-        "With Persistent reasoning, how often Codex gets a fresh time budget while it works.",
-      hours: [0, ...CODEX_PERSISTENT_RENEWAL_HOURS],
-      defaultSeconds: defaults.renewalSeconds,
-      choiceLabel: (seconds) =>
-        seconds === 0 ? "Never" : `Every ${formatPersistentDuration(seconds)}`,
-    }),
-  ];
-}
-
-/** The persistent-mode values that differ from the model's own, or undefined when none do. */
-export function resolveCodexPersistentOverride(
-  modelSelection: ModelSelection | null | undefined,
-): Partial<CodexPersistentTurnBudget> | undefined {
-  if (
-    getModelSelectionStringOptionValue(modelSelection, CODEX_REASONING_EFFORT_OPTION_ID) !==
-    CODEX_PERSISTENT_EFFORT
-  ) {
-    return undefined;
-  }
-  const seconds = (id: string, minimum: number) => {
-    const raw = getModelSelectionStringOptionValue(modelSelection, id);
-    if (!raw || raw === CODEX_PERSISTENT_DEFAULT_VALUE) return undefined;
-    const value = Number(raw);
-    // Codex reads both as u32.
-    return Number.isInteger(value) && value >= minimum && value <= 0xffff_ffff ? value : undefined;
-  };
-  const budgetSeconds = seconds(CODEX_PERSISTENT_BUDGET_OPTION_ID, 1);
-  const renewalSeconds = seconds(CODEX_PERSISTENT_RENEWAL_OPTION_ID, 0);
-  if (budgetSeconds === undefined && renewalSeconds === undefined) return undefined;
-  return {
-    ...(budgetSeconds === undefined ? {} : { budgetSeconds }),
-    ...(renewalSeconds === undefined ? {} : { renewalSeconds }),
-  };
-}
-
-/** Summaries name the time budget only when it was changed, and leave the renewal to the picker. */
-export function isSummarizedProviderOption(descriptor: ProviderOptionDescriptor): boolean {
-  if (descriptor.id === CODEX_PERSISTENT_RENEWAL_OPTION_ID) return false;
-  return !(
-    descriptor.id === CODEX_PERSISTENT_BUDGET_OPTION_ID &&
-    descriptor.currentValue === CODEX_PERSISTENT_DEFAULT_VALUE
-  );
 }
 
 function canonicalModelSelectionOptions(
@@ -537,21 +204,8 @@ function resolveDescriptorChoiceValue(
   if (descriptor.options.some((option) => option.id === trimmed)) {
     return trimmed;
   }
-  if (descriptor.id === CODEX_CONTEXT_WINDOW_OPTION_ID) {
-    const requestedTokens = Number(trimmed);
-    const maximumChoiceTokens = Math.max(
-      ...descriptor.options
-        .map((option) => Number(option.id))
-        .filter((tokens) => Number.isSafeInteger(tokens) && tokens > 0),
-    );
-    if (
-      Number.isSafeInteger(requestedTokens) &&
-      requestedTokens > maximumChoiceTokens &&
-      Number.isFinite(maximumChoiceTokens)
-    ) {
-      return String(maximumChoiceTokens);
-    }
-  }
+  const contextWindow = betterT3ContextWindowChoice(descriptor, trimmed);
+  if (contextWindow !== undefined) return contextWindow;
   return descriptor.currentValue ?? descriptor.options.find((option) => option.isDefault)?.id;
 }
 
@@ -639,18 +293,7 @@ export function getProviderOptionDescriptors(input: {
       getRawSelectionValueById(selections, descriptor.id) ?? descriptor.currentValue,
     ),
   );
-  const persistent =
-    getRawSelectionValueById(selections, T3_AUTO_REASONING_OPTION_ID) !== true &&
-    descriptors.some(
-      ({ id, currentValue }) =>
-        id === CODEX_REASONING_EFFORT_OPTION_ID && currentValue === CODEX_PERSISTENT_EFFORT,
-    );
-  return persistent
-    ? descriptors
-    : descriptors.filter(
-        ({ id }) =>
-          id !== CODEX_PERSISTENT_BUDGET_OPTION_ID && id !== CODEX_PERSISTENT_RENEWAL_OPTION_ID,
-      );
+  return betterT3VisibleDescriptors(descriptors, selections);
 }
 
 function getReportedOptionValue(
@@ -745,27 +388,20 @@ export function buildProviderOptionSelectionsFromDescriptors(
   descriptors: ReadonlyArray<ProviderOptionDescriptor> | null | undefined,
   selections?: ReadonlyArray<ProviderOptionSelection> | null,
 ): Array<ProviderOptionSelection> | undefined {
+  if (!descriptors || descriptors.length === 0) {
+    return betterT3WithAutoReasoning([], selections);
+  }
+
   const nextSelections: Array<ProviderOptionSelection> = [];
 
-  for (const descriptor of descriptors ?? []) {
+  for (const descriptor of descriptors) {
     const value = getProviderOptionCurrentValue(descriptor);
     if (typeof value === "string" || typeof value === "boolean") {
       nextSelections.push({ id: descriptor.id, value });
     }
   }
 
-  // Auto belongs to T3, so provider capability descriptors cannot restore it.
-  const autoReasoning = selections?.find(
-    (selection) => selection.id === T3_AUTO_REASONING_OPTION_ID,
-  );
-  if (
-    typeof autoReasoning?.value === "boolean" &&
-    !nextSelections.some((selection) => selection.id === T3_AUTO_REASONING_OPTION_ID)
-  ) {
-    nextSelections.push(cloneSelection(autoReasoning));
-  }
-
-  return nextSelections.length > 0 ? nextSelections : undefined;
+  return betterT3WithAutoReasoning(nextSelections, selections);
 }
 
 export function buildExplicitProviderOptionSelectionsFromDescriptors(
@@ -778,10 +414,7 @@ export function buildExplicitProviderOptionSelectionsFromDescriptors(
   const explicitIds = new Set(
     withLegacyUltracodeEffort(descriptors, selections).map(({ id }) => id),
   );
-  if (getRawSelectionValueById(selections, T3_AUTO_REASONING_OPTION_ID) === true) {
-    // Auto needs a concrete fallback before the server can evaluate the prompt.
-    explicitIds.add(CODEX_REASONING_EFFORT_OPTION_ID);
-  }
+  for (const id of betterT3AutoReasoningFallbackIds(selections)) explicitIds.add(id);
   const normalized = buildProviderOptionSelectionsFromDescriptors(descriptors, selections)?.filter(
     (selection) => explicitIds.has(selection.id),
   );
@@ -796,15 +429,15 @@ export function codexModelFamily(slug: string): string {
   return slug.startsWith("openai.gpt-") ? slug.slice("openai.".length) : slug;
 }
 
-function formatCodexModelName(name: string): string {
-  return name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase());
-}
-
 export function formatModelSlugName(slug: string): string {
   const separator = slug.lastIndexOf("/") + 1;
   const prefix = slug.slice(0, separator);
   const name = slug.slice(separator);
-  if (/^gpt-\d/i.test(name)) return prefix + formatCodexModelName(name);
+  if (/^gpt-\d/i.test(name)) {
+    return (
+      prefix + name.replace(/^gpt/i, "GPT").replace(/-([a-z])/g, (_, c) => "-" + c.toUpperCase())
+    );
+  }
   if (!/^(claude-(opus|sonnet|haiku|fable)|gemini|grok|composer)-\d/i.test(name)) return slug;
   return (
     prefix +

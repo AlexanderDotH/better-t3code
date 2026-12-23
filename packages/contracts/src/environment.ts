@@ -1,11 +1,9 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { DeepPlanEnvironmentCapability } from "./deepPlanning.ts";
 
 import {
   EnvironmentId,
   ForwardCompatibleOptional,
-  PositiveInt,
   GitRefName,
   ProjectId,
   ThreadId,
@@ -13,6 +11,7 @@ import {
   TrimmedString,
 } from "./baseSchemas.ts";
 import { SourceControlProviderKind } from "./sourceControl.ts";
+import { BetterT3EnvironmentCapabilityFields } from "./betterT3/environmentCapabilities.ts";
 
 export const ORCHESTRATION_PROTOCOL_VERSION = 2;
 export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "2";
@@ -95,13 +94,9 @@ export const ServerSelfUpdateCapability = Schema.Literals([
 export type ServerSelfUpdateCapability = typeof ServerSelfUpdateCapability.Type;
 
 export const ExecutionEnvironmentCapabilities = Schema.Struct({
-  threadRetry: Schema.optionalKey(Schema.Boolean),
-  deepPlanning: ForwardCompatibleOptional(DeepPlanEnvironmentCapability),
+  ...BetterT3EnvironmentCapabilityFields,
   repositoryIdentity: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   connectionProbe: Schema.optionalKey(Schema.Boolean),
-  /** Missing on older servers; clients must not start endpoint discovery without it. */
-  aiEndpointDiscovery: Schema.optionalKey(Schema.Boolean),
-  /** Missing on older servers, which still accept inline image attachments. */
   /** A DPoP session from a pairing link renews at /oauth/token; pair with a bearer where absent. */
   accessTokenRenewal: Schema.optionalKey(Schema.Boolean),
   /** A pairing code can be bound to the requesting session's DPoP key (`bindToSessionKey`). */
@@ -138,10 +133,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettlementScope: Schema.optionalKey(Schema.Boolean),
   threadRestartContinuation: Schema.optionalKey(Schema.Boolean),
   projectSettingsOverrides: Schema.optionalKey(Schema.Boolean),
-  /** Server persists remembered composer choices per project. */
-  projectChatSettings: Schema.optionalKey(Schema.Boolean),
-  /** Server understands thread.snooze / thread.unsnooze commands. Same
-      version-skew contract as threadSettlement. */
   /** Hide the switch when absent; older servers silently drop per-project provider patches. */
   projectProviderInstanceOverrides: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
@@ -164,19 +155,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadAutoSettleOptOut: Schema.optionalKey(Schema.Boolean),
   threadProjectFromScratch: Schema.optionalKey(Schema.Boolean),
   threadTitleRegeneration: Schema.optionalKey(Schema.Boolean),
-  /** Answers `orchestration.aiSearchThreads`; clients ask only servers that advertise it. */
-  threadAiSearch: Schema.optionalKey(Schema.Boolean),
-  /** Server can create an independent thread from a completed message or
-      proposed plan. Absent on older servers, so clients hide fork actions. */
-  threadForking: Schema.optionalKey(Schema.Boolean),
-  /** Server can retry an interrupted turn from its existing user message
-      without appending a duplicate message. */
-  interruptedTurnRetry: Schema.optionalKey(Schema.Boolean),
-  messageEditing: Schema.optionalKey(Schema.Boolean),
-  /** Supports paragraph streaming and the canonical responseStreamingMode setting. */
-  responseStreamingModes: Schema.optionalKey(Schema.Boolean),
-  /** Server supports legacy linkedPullRequest updates through thread.meta.update.
-      Independent of threadPullRequests; servers supporting both advertise both. */
   threadVisitedTracking: Schema.optionalKey(Schema.Boolean),
   threadPullRequestLinking: Schema.optionalKey(Schema.Boolean),
   serverResolvedCommandContext: Schema.optionalKey(Schema.Boolean),
@@ -196,55 +174,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   serverSelfUpdateProgress: Schema.optionalKey(Schema.Boolean),
   serverUpdateStaging: Schema.optionalKey(Schema.Boolean),
   serverUpdateThreadContinuation: Schema.optionalKey(Schema.Boolean),
-  /** Versioned, Git-specific repository workbench RPC surface. Missing on
-      older servers, so clients retain compact VCS controls and do not issue
-      workbench requests when this field is absent. */
-  gitWorkbenchVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned MCP workspace and provider-context subscription surface.
-      Missing on older servers, so clients retain configuration-only MCP UI
-      and do not issue workspace-specific runtime requests. */
-  mcpWorkspaceVersion: Schema.optionalKey(PositiveInt),
-  toolsBoardVersion: Schema.optionalKey(PositiveInt),
-  betterT3ExtensionsVersion: Schema.optionalKey(PositiveInt),
-  extensionStoreVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned Fetch, prompt-improvement, plan-review, subagent, and transcript surface.
-      Missing on older servers, so clients do not present extended agent actions. */
-  agentWorkflowVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned provider, skill, speech, and import administration surface.
-      Missing on older servers, so clients retain connection-only settings. */
-  environmentSettingsVersion: Schema.optionalKey(PositiveInt),
-  supportsSpeechDictationProcessing: Schema.optionalKey(Schema.Boolean),
-  supportsAdvancedVoiceDictation: Schema.optionalKey(Schema.Boolean),
-  supportsVoiceMode: Schema.optionalKey(Schema.Boolean),
-  visualizationsVersion: Schema.optionalKey(PositiveInt),
-  /** Agent UI response guidance (`chat.agentUi`). Missing on older servers, which never send it. */
-  agentUiVersion: Schema.optionalKey(PositiveInt),
-  messageReplies: Schema.optionalKey(Schema.Boolean),
-  inlineMessageReplies: Schema.optionalKey(Schema.Boolean),
-  /** Versioned project metadata and agent-coordination administration surface.
-      Missing on older servers, so clients keep project settings read-only. */
-  projectSettingsVersion: Schema.optionalKey(PositiveInt),
-  /** Provider-native historical chat discovery, import, and resume linkage.
-      Missing on older servers, so clients hide harness sync controls. */
-  harnessChatSyncVersion: Schema.optionalKey(PositiveInt),
-  /** Saved agent apps (`agentApps.*`). Missing on older servers, so clients hide them.
-      Version 5 adds permissions and the archive. Version 4 adds stored records. Version 3 adds background jobs, pins and favorites.
-      Version 2 adds large-file upload and download, ranged text reads, `saveAs`, and agents;
-      on version 1 clients upload only through `agentApps.uploadFile` and hide the rest. */
-  agentAppsVersion: Schema.optionalKey(PositiveInt),
-  /** Project knowledge (`projectKnowledge.*`) and the `project_knowledge` MCP tool. */
-  projectKnowledgeVersion: Schema.optionalKey(PositiveInt),
-  decisionModelsVersion: Schema.optionalKey(PositiveInt),
-  contextCompactionVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned adaptive admission and provider-process suspension policies.
-      Missing on older servers, so clients do not expose policy switches that
-      the environment cannot enforce. */
-  resourceProtectionVersion: Schema.optionalKey(PositiveInt),
-  /** Versioned read-only resource telemetry and diagnostics surface.
-      Missing on older servers, so clients hide diagnostics rather than
-      assuming the RPC and stream contracts exist. */
-  resourceDiagnosticsVersion: Schema.optionalKey(PositiveInt),
-  midChatProviderSwitching: Schema.optionalKey(Schema.Boolean),
   /** Only explicit false skips Live Activity seeding; older servers may still publish. */
   agentActivityPublishing: Schema.optionalKey(Schema.Boolean),
   projectCloneTracking: Schema.optionalKey(Schema.Boolean),
@@ -315,7 +244,6 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   shellOlderSettled: Schema.optionalKey(Schema.Boolean),
   htmlPreviewTheme: Schema.optionalKey(Schema.Boolean),
-  htmlDocumentAnnotation: Schema.optionalKey(Schema.Boolean),
   /** Publishes a pull request refresh when linked-thread answers change; older servers need polling. */
   linkedThreadRefreshes: Schema.optionalKey(Schema.Boolean),
   /** Honors the `agentFeedback` setting; older servers drop it, so hide its switch where absent. */

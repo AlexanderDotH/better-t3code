@@ -494,8 +494,8 @@
       "default": "./src/state/threadActivityAnnouncement.ts"
     },
     "./state/subagent-display": {
-      "types": "./src/state/subagentDisplay.ts",
-      "default": "./src/state/subagentDisplay.ts"
+      "types": "./src/betterT3/subagentDisplay.ts",
+      "default": "./src/betterT3/subagentDisplay.ts"
     },
     "./state/subagentRuntime": {
       "types": "./src/state/subagentRuntime.ts",

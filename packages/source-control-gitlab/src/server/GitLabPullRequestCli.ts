@@ -20,7 +20,6 @@ import type {
   PullRequestReferenceCandidate,
   PullRequestReferenceSigil,
   PullRequestCheck,
-  PullRequestCheckLog,
   PullRequestComment,
   PullRequestCommit,
   PullRequestInvolvement,
@@ -39,15 +38,7 @@ import type {
   PullRequestReviewVerdict,
   PullRequestReviewerCandidateList,
 } from "@t3tools/contracts";
-import { readableGitLabJobTrace } from "./gitLabJobTrace.ts";
-import { PULL_REQUEST_CHECK_LOG_MAX_BYTES } from "@t3tools/contracts";
 
-import {
-  decodePipelineJobsJson,
-  decodePipelineJobDetailJson,
-  pipelineJobChecks,
-  type GitLabPipelineJob,
-} from "./gitLabPipelineJobs.ts";
 import * as GitLabCli from "./GitLabCli.ts";
 import {
   AWARD_EMOJI_GRAPHQL_QUERY,
@@ -115,6 +106,8 @@ import {
   type ProviderRepositoryRef,
   tailLogLines,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
+import { type BetterT3GitLabJobs, betterT3GitLabJobs } from "../betterT3/pipelineJobs.ts";
+import { readableGitLabJobTrace } from "./gitLabJobTrace.ts";
 
 export class GitLabMergeRequestReadError extends Schema.TaggedError<GitLabMergeRequestReadError>()(
   "GitLabMergeRequestReadError",
@@ -352,7 +345,6 @@ export type GitLabPullRequestCliError =
 
 /** GitLab's `per_page` limit. */
 const MAX_PAGE_SIZE = 100;
-const MAX_PIPELINE_JOB_PAGES = 50;
 const COMMIT_PAGE_SIZE = 100;
 /**
  * GitLab 15.7 through 17.10 answer the merge request `/diffs` endpoint with a 500 for any
@@ -444,13 +436,7 @@ export class GitLabPullRequestCli extends Context.Service<
       readonly maintainerEdits?: boolean;
     }) => Effect.Effect<GitLabMergeRequestDetail, GitLabPullRequestCliError>;
 
-    readonly getJobLog: (input: {
-      readonly cwd: string;
-      readonly host?: string | undefined;
-      readonly repository: string;
-      readonly pipelineId: number;
-      readonly jobId: number;
-    }) => Effect.Effect<PullRequestCheckLog, GitLabPullRequestCliError>;
+    readonly getJobLog: BetterT3GitLabJobs["getJobLog"];
 
     readonly readCheckLogs: (
       input: ProviderRepositoryRef & {
@@ -2346,113 +2332,16 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const readJobTrace = (input: {
-    readonly cwd: string;
-    readonly host?: string | undefined;
-    readonly jobPath: string;
-    readonly maxOutputBytes: number;
-    readonly timeoutMs: number;
-  }) => api({ ...input, path: `${input.jobPath}/trace`, outputMode: "tail" });
-
-  const pipelineJobs = Effect.fn("GitLabPullRequestCli.pipelineJobs")(function* (
-    input: {
-      readonly cwd: string;
-      readonly host?: string | undefined;
-      readonly repository: string;
-      readonly pipelineId: number;
-    },
-    kind: "jobs" | "bridges",
-  ) {
-    const jobs: GitLabPipelineJob[] = [];
-    for (let page = 1; page <= MAX_PIPELINE_JOB_PAGES; page += 1) {
-      const result = yield* api({
-        cwd: input.cwd,
-        host: input.host,
-        path: `projects/${projectPath(input.repository)}/pipelines/${input.pipelineId}/${kind}?${query(
-          [
-            ["per_page", String(MAX_PAGE_SIZE)],
-            ["page", String(page)],
-            ...(kind === "jobs" ? [["include_retried", "false"] as const] : []),
-          ],
-        )}`,
-      });
-      if (result.stdoutTruncated || result.stdoutInvalidUtf8) {
-        return yield* new GitLabMergeRequestReadError({
-          command: "glab",
-          cwd: input.cwd,
-          operation: "listPipelineChecks",
-          cause: new Error("The pipeline job response was incomplete."),
-        });
-      }
-      const decoded = decodePipelineJobsJson(result.stdout);
-      if (Result.isFailure(decoded)) {
-        return yield* new GitLabMergeRequestReadError({
-          command: "glab",
-          cwd: input.cwd,
-          operation: "listPipelineChecks",
-          cause: decoded.failure,
-        });
-      }
-      jobs.push(...decoded.success);
-      if (decoded.success.length < MAX_PAGE_SIZE) return jobs;
-    }
-    return yield* new GitLabMergeRequestReadError({
-      command: "glab",
-      cwd: input.cwd,
-      operation: "listPipelineChecks",
-      cause: new Error("The pipeline job list exceeded its pagination limit."),
-    });
+  const betterT3Jobs = betterT3GitLabJobs({
+    api,
+    orWhenUnanswered,
+    projectPath,
+    query,
+    readError: (context) => new GitLabMergeRequestReadError({ command: "glab", ...context }),
   });
 
   return GitLabPullRequestCli.of({
-    getJobLog: Effect.fn("GitLabPullRequestCli.getJobLog")(function* (input) {
-      const path = `projects/${projectPath(input.repository)}/jobs/${input.jobId}`;
-      const result = yield* api({ cwd: input.cwd, host: input.host, path });
-      const decoded = decodePipelineJobDetailJson(result.stdout);
-      if (result.stdoutTruncated || result.stdoutInvalidUtf8 || Result.isFailure(decoded)) {
-        return yield* new GitLabMergeRequestReadError({
-          command: "glab",
-          cwd: input.cwd,
-          operation: "getJobLog",
-          cause: new Error("The job metadata was incomplete."),
-        });
-      }
-      const job = decoded.success;
-      if (job.id !== input.jobId || job.pipeline.id !== input.pipelineId) {
-        return yield* new GitLabMergeRequestReadError({
-          command: "glab",
-          cwd: input.cwd,
-          operation: "getJobLog",
-          cause: new Error("The job does not belong to this merge request's current pipeline."),
-        });
-      }
-      const check = pipelineJobChecks([job], new Set([job.id]))[0]!;
-      const complete =
-        Boolean(job.erased_at) ||
-        ["success", "failed", "canceled", "skipped"].includes(job.status.toLowerCase());
-      if (job.erased_at) return { check, text: "", truncated: false, complete };
-      const trace = yield* readJobTrace({
-        cwd: input.cwd,
-        host: input.host,
-        jobPath: path,
-        maxOutputBytes: PULL_REQUEST_CHECK_LOG_MAX_BYTES,
-        timeoutMs: 15_000,
-      }).pipe(
-        Effect.catchIf(
-          (error) =>
-            error._tag === "GitLabCliCommandError" &&
-            isVcsProcessExitError(error.cause) &&
-            error.cause.failureKind === "not-found",
-          () => Effect.succeed(null),
-        ),
-      );
-      return {
-        check,
-        text: readableGitLabJobTrace(trace?.stdout ?? ""),
-        truncated: trace?.stdoutTruncated ?? false,
-        complete,
-      };
-    }),
+    getJobLog: betterT3Jobs.getJobLog,
     getViewerUsername: viewerUsername,
 
     readCheckLogs: Effect.fn("GitLabPullRequestCli.readCheckLogs")(function* (input) {
@@ -2470,12 +2359,13 @@ export const make = Effect.gen(function* () {
               detail: CHECK_IS_NOT_A_JOB,
             });
           }
-          return readJobTrace({
+          return api({
             cwd: input.cwd,
             host: input.host,
-            jobPath: path,
+            path: `${path}/trace`,
             maxOutputBytes: CHECK_LOG_MAX_BYTES,
             timeoutMs: 60_000,
+            outputMode: "tail",
           }).pipe(
             Effect.map((response) => {
               if (response.stdout === "" && !response.stdoutTruncated) {
@@ -2619,43 +2509,15 @@ export const make = Effect.gen(function* () {
         if (input.downstreamChecks === false || detail.headPipeline === undefined) return detail;
         // The stages already carry each trigger job's downstream pipeline.
         const stages = yield* pipelineStageChecks({ ...input, url: detail.url });
-        if (
-          stages !== null &&
-          (input.pipelineChecks !== true || stages.some((check) => check.logId !== undefined))
-        ) {
-          return { ...detail, checks: stages };
-        }
-        const pipeline = detail.headPipeline;
-        if (input.pipelineChecks === true) {
-          const stageInput = {
-            cwd: input.cwd,
-            host: input.host,
-            repository: pipeline.projectId === null ? input.repository : String(pipeline.projectId),
-            pipelineId: pipeline.id,
-          };
-          const legacy = yield* orWhenUnanswered(
-            Effect.all([pipelineJobs(stageInput, "jobs"), pipelineJobs(stageInput, "bridges")], {
-              concurrency: 2,
-            }).pipe(
-              Effect.map(([jobs, bridges]) =>
-                pipelineJobChecks([...jobs, ...bridges], new Set(jobs.map((job) => job.id))).map(
-                  (check): ProviderCheck =>
-                    check.logId === undefined || pipeline.projectId === null
-                      ? check
-                      : { ...check, nativeId: `${pipeline.projectId}/${check.logId}` },
-                ),
-              ),
-            ),
-            [],
-          );
-          if (legacy.length > 0) return { ...detail, checks: legacy };
-        }
+        const jobChecks = yield* betterT3Jobs.pipelineChecks(input, detail.headPipeline, stages);
+        if (jobChecks !== null) return { ...detail, checks: jobChecks };
         if (stages !== null) return { ...detail, checks: stages };
-        if (pipeline.projectId === null) return detail;
+        const { id, projectId } = detail.headPipeline;
+        if (projectId === null) return detail;
         const downstream = yield* triggerJobChecks({
           cwd: input.cwd,
           host: input.host,
-          pipeline: { id: pipeline.id, projectId: pipeline.projectId },
+          pipeline: { id, projectId },
         });
         return downstream.length === 0
           ? detail
