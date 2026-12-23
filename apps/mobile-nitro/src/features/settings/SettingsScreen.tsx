@@ -1,7 +1,3 @@
-import {
-  mobileSettingsSections,
-  type MobileSettingsPage,
-} from "@t3tools/client-runtime/better-t3-settings-layout";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, type Msg } from "gt-i18n";
 import { useState } from "react";
@@ -37,6 +33,7 @@ import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import { useSettingsEnvironmentMenu } from "./EnvironmentPicker.tsx";
+import { betterT3SettingsSections } from "../../betterT3/settingsSections.ts";
 import { NAVIGATION_TAB_ICONS } from "./NavigationTabsScreen.tsx";
 import { filterSettingsSections } from "./settingsSearch.ts";
 import { openAccount } from "./T3ConnectProfilePage.tsx";
@@ -168,340 +165,349 @@ function settingsSections(input: {
 }): ReadonlyArray<SettingsListSection> {
   const m = input.m;
   const noServer = input.noServerTargets;
-  const overflowRows = input.overflowTabs
-    .filter((tab) => tab !== "usage" && tab !== "extensions")
-    .map((tab) => ({
-      id: `overflow-${tab}`,
-      icon: NAVIGATION_TAB_ICONS[tab],
-      title: m(NAVIGATION_TAB_SETTINGS_LABELS[tab]),
-      open: openPage(OVERFLOW_ROUTE[tab]),
-    }));
-  const pages: Partial<Record<MobileSettingsPage, SettingsListRow>> = {
-    account: {
-      id: "account",
-      icon: "person.crop.circle",
-      title: m(msg("T3 Account")),
-      detail: input.accountLabel,
-      disabled: !input.accountLoaded,
-      terms: [
-        msg("Connections"),
-        msg({ context: "settings search keyword" })`sign in`,
-        msg({ context: "settings search keyword" })`sign out`,
-        msg({ context: "settings search keyword" })`login`,
-        "clerk",
-        msg({ context: "settings search keyword" })`connect`,
+  const overflowSection: ReadonlyArray<SettingsListSection> =
+    input.overflowTabs.length === 0
+      ? []
+      : [
+          {
+            rows: input.overflowTabs.map((tab) => ({
+              id: `overflow-${tab}`,
+              icon: NAVIGATION_TAB_ICONS[tab],
+              title: m(NAVIGATION_TAB_SETTINGS_LABELS[tab]),
+              open: openPage(OVERFLOW_ROUTE[tab]),
+            })),
+          },
+        ];
+  return [
+    ...overflowSection,
+    {
+      title: m(msg("Connections")),
+      rows: [
+        {
+          id: "account",
+          icon: "person.crop.circle",
+          title: m(msg("T3 Account")),
+          detail: input.accountLabel,
+          disabled: !input.accountLoaded,
+          terms: [
+            msg({ context: "settings search keyword" })`sign in`,
+            msg({ context: "settings search keyword" })`sign out`,
+            msg({ context: "settings search keyword" })`login`,
+            "clerk",
+            msg({ context: "settings search keyword" })`connect`,
+          ],
+          open: () => openAccount(),
+        },
+        {
+          id: "environments",
+          icon: "desktopcomputer",
+          title: m(msg("Environments")),
+          detail: String(input.environmentCount),
+          terms: [
+            msg({ context: "settings search keyword" })`servers`,
+            msg({ context: "settings search keyword" })`connections`,
+            msg({ context: "settings search keyword" })`pair`,
+            msg({ context: "settings search keyword" })`add environment`,
+            msg({ context: "settings search keyword" })`remote`,
+            "tailscale",
+          ],
+          open: openPage("Environments"),
+        },
+        {
+          id: "notifications",
+          icon: "bell.badge",
+          title: m(msg("Notifications")),
+          terms: [
+            msg({ context: "settings search keyword" })`push`,
+            msg({ context: "settings search keyword" })`alerts`,
+            msg({ context: "settings search keyword" })`live activity`,
+            msg({ context: "settings search keyword" })`agent activity`,
+          ],
+          open: openPage("Notifications"),
+        },
       ],
-      open: () => openAccount(),
     },
-    environments: {
-      id: "environments",
-      icon: "desktopcomputer",
-      title: m(msg("Environments")),
-      detail: String(input.environmentCount),
-      terms: [
-        msg("Connections"),
-        msg({ context: "settings search keyword" })`servers`,
-        msg({ context: "settings search keyword" })`connections`,
-        msg({ context: "settings search keyword" })`pair`,
-        msg({ context: "settings search keyword" })`add environment`,
-        msg({ context: "settings search keyword" })`remote`,
-        "tailscale",
+    {
+      rows: [
+        {
+          id: "general",
+          icon: "gearshape",
+          title: m(msg("General")),
+          terms: [
+            msg({ context: "settings search keyword" })`language`,
+            msg({ context: "settings search keyword" })`locale`,
+            msg({ context: "settings search keyword" })`project grouping`,
+            msg({ context: "settings search keyword" })`group projects`,
+            msg({ context: "settings search keyword" })`organization`,
+            msg({ context: "settings search keyword" })`working section`,
+            msg({ context: "settings search keyword" })`use last project`,
+            msg({ context: "settings search keyword" })`new threads`,
+          ],
+          open: openPage("General"),
+        },
+        {
+          id: "appearance",
+          icon: "paintbrush",
+          title: m(msg("Appearance")),
+          terms: [
+            msg({ context: "settings search keyword" })`theme`,
+            msg({ context: "settings search keyword" })`dark mode`,
+            msg({ context: "settings search keyword" })`light mode`,
+            msg({ context: "settings search keyword" })`colors`,
+            msg({ context: "settings search keyword" })`tool calls`,
+            msg({ context: "settings search keyword" })`zen`,
+            msg({ context: "settings search keyword" })`font`,
+            msg({ context: "settings search keyword" })`text size`,
+            msg({ context: "settings search keyword" })`code size`,
+            msg({ context: "settings search keyword" })`word break`,
+            msg({ context: "settings search keyword" })`terminal size`,
+            "material you",
+          ],
+          open: openPage("Appearance"),
+        },
+        {
+          id: "thread-rows",
+          icon: "text.alignleft",
+          title: m(msg("Thread rows")),
+          terms: [
+            msg({ context: "settings search keyword" })`thread list`,
+            msg({ context: "settings search keyword" })`customize`,
+            msg({ context: "settings search keyword" })`layout`,
+            msg({ context: "settings search keyword" })`row layout`,
+            msg({ context: "settings search keyword" })`sidebar`,
+            msg({ context: "settings search keyword" })`card`,
+            msg({ context: "settings search keyword" })`branch`,
+            msg({ context: "settings search keyword" })`worktree`,
+            msg({ context: "settings search keyword" })`project name`,
+            msg({ context: "settings search keyword" })`environment`,
+            msg({ context: "settings search keyword" })`machine`,
+            msg({ context: "settings search keyword" })`pull request`,
+            msg({ context: "settings search keyword" })`issues`,
+            msg({ context: "settings search keyword" })`provider`,
+            msg({ context: "settings search keyword" })`agents`,
+            msg({ context: "settings search keyword" })`subagents`,
+            msg({ context: "settings search keyword" })`spacer`,
+            msg({ context: "settings search keyword" })`hide`,
+            msg({ context: "settings search keyword" })`row height`,
+            msg({ context: "settings search keyword" })`density`,
+          ],
+          open: openPage("ThreadRows"),
+        },
+        {
+          id: "navigation-tabs",
+          icon: "line.3.horizontal",
+          title: m(msg("Navigation tabs")),
+          terms: [
+            msg({ context: "settings search keyword" })`tab bar`,
+            msg({ context: "settings search keyword" })`tab order`,
+            msg({ context: "settings search keyword" })`bottom tabs`,
+            msg({ context: "settings search keyword" })`hide tab`,
+            msg({ context: "settings search keyword" })`issues tab`,
+          ],
+          open: openPage("NavigationTabs"),
+        },
+        {
+          id: "chat",
+          icon: "bubble.left.and.bubble.right",
+          title: m(msg("Chat")),
+          terms: [
+            msg({ context: "settings search keyword" })`follow-ups`,
+            msg({ context: "settings search keyword" })`queue`,
+            msg({ context: "settings search keyword" })`steer`,
+            msg({ context: "settings search keyword" })`while the agent is running`,
+            msg({ context: "settings search keyword" })`haptics`,
+            msg({ context: "settings search keyword" })`streaming haptics`,
+            msg({ context: "settings search keyword" })`vibration`,
+            msg({ context: "settings search keyword" })`vibrate`,
+          ],
+          open: openPage("Chat"),
+        },
+        {
+          id: "keyboard",
+          icon: "keyboard",
+          title: m(msg("Keyboard")),
+          terms: [
+            msg({ context: "settings search keyword" })`return key`,
+            msg({ context: "settings search keyword" })`send message`,
+            msg({ context: "settings search keyword" })`new line`,
+            msg({ context: "settings search keyword" })`hardware keyboard`,
+          ],
+          open: openPage("Keyboard"),
+        },
+        {
+          id: "voice",
+          icon: "mic",
+          title: m(msg("Voice")),
+          terms: [
+            msg({ context: "settings search keyword" })`microphone`,
+            msg({ context: "settings search keyword" })`dictation`,
+            msg({ context: "settings search keyword" })`transcription`,
+            msg({ context: "settings search keyword" })`transcription model`,
+            msg({ context: "settings search keyword" })`on-device`,
+          ],
+          open: openPage("Voice"),
+        },
       ],
-      open: openPage("Environments"),
     },
-    notifications: {
-      id: "notifications",
-      icon: "bell.badge",
-      title: m(msg("Notifications")),
-      terms: [
-        msg("Connections"),
-        msg({ context: "settings search keyword" })`push`,
-        msg({ context: "settings search keyword" })`alerts`,
-        msg({ context: "settings search keyword" })`live activity`,
-        msg({ context: "settings search keyword" })`agent activity`,
+    {
+      title: m(msg("Agents")),
+      rows: [
+        {
+          id: "providers",
+          icon: "person.crop.circle",
+          title: m(msg("Providers")),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`provider accounts`,
+            "codex",
+            "claude",
+            "cursor",
+            "opencode",
+            msg({ context: "settings search keyword" })`sign in`,
+            msg({ context: "settings search keyword" })`auth`,
+          ],
+          open: openPage("Providers"),
+        },
+        {
+          id: "threads",
+          icon: "text.bubble",
+          title: m(msg("Threads")),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`new threads`,
+            msg({ context: "settings search keyword" })`default workspace`,
+            msg({ context: "settings search keyword" })`default permissions`,
+            msg({ context: "settings search keyword" })`response streaming`,
+            msg({ context: "settings search keyword" })`browser access`,
+            msg({ context: "settings search keyword" })`auto-settle`,
+          ],
+          open: serverPage("threads"),
+        },
+        {
+          id: "scheduled-tasks",
+          icon: "clock",
+          title: m(msg("Scheduled tasks")),
+          terms: [
+            msg({ context: "settings search keyword" })`automations`,
+            msg({ context: "settings search keyword" })`schedule`,
+            "cron",
+            msg({ context: "settings search keyword" })`recurring`,
+            msg({ context: "settings search keyword" })`webhook`,
+          ],
+          open: openPage("ScheduledTasks"),
+        },
       ],
-      open: openPage("Notifications"),
     },
-    general: {
-      id: "general",
-      icon: "gearshape",
-      title: m(msg("Language & behavior")),
-      terms: [
-        msg({ context: "settings search keyword" })`language`,
-        msg({ context: "settings search keyword" })`locale`,
-        msg({ context: "settings search keyword" })`project grouping`,
-        msg({ context: "settings search keyword" })`group projects`,
-        msg({ context: "settings search keyword" })`organization`,
-        msg({ context: "settings search keyword" })`working section`,
-        msg({ context: "settings search keyword" })`use last project`,
-        msg({ context: "settings search keyword" })`new threads`,
+    {
+      title: m(msg("Code")),
+      rows: [
+        {
+          id: "projects",
+          icon: "folder",
+          title: m(msg("Projects")),
+          terms: [
+            msg({ context: "settings search keyword" })`project`,
+            msg({ context: "settings search keyword" })`overview`,
+            msg({ context: "settings search keyword" })`checkouts`,
+            msg({ context: "settings search keyword" })`delete project`,
+            msg({ context: "settings search keyword" })`pin`,
+            msg({ context: "settings search keyword" })`archive`,
+          ],
+          open: openPage("Projects"),
+        },
+        {
+          id: "source-control",
+          icon: "arrow.triangle.branch",
+          title: m(msg("Source control & issues")),
+          disabled: noServer,
+          terms: [
+            "git",
+            msg({ context: "settings search keyword" })`pull requests`,
+            msg({ context: "settings search keyword" })`agent credits`,
+            msg({ context: "settings search keyword" })`default branch`,
+            msg({ context: "settings search keyword" })`automatically pull`,
+          ],
+          open: serverPage("source-control"),
+        },
+        {
+          id: "worktrees",
+          icon: "square.on.square",
+          title: m(msg("Worktrees")),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`worktree`,
+            msg({ context: "settings search keyword" })`branch naming`,
+            msg({ context: "settings search keyword" })`branch prefix`,
+            msg({ context: "settings search keyword" })`submodules`,
+            msg({ context: "settings search keyword" })`start from remote`,
+          ],
+          open: serverPage("worktrees"),
+        },
       ],
-      open: openPage("General"),
     },
-    appearance: {
-      id: "appearance",
-      icon: "paintbrush",
-      title: m(msg("Theme & text")),
-      terms: [
-        msg({ context: "settings search keyword" })`theme`,
-        msg({ context: "settings search keyword" })`dark mode`,
-        msg({ context: "settings search keyword" })`light mode`,
-        msg({ context: "settings search keyword" })`colors`,
-        msg({ context: "settings search keyword" })`tool calls`,
-        msg({ context: "settings search keyword" })`zen`,
-        msg({ context: "settings search keyword" })`font`,
-        msg({ context: "settings search keyword" })`text size`,
-        msg({ context: "settings search keyword" })`code size`,
-        msg({ context: "settings search keyword" })`word break`,
-        msg({ context: "settings search keyword" })`terminal size`,
-        "material you",
+    {
+      rows: [
+        {
+          id: "maintenance",
+          icon: "arrow.clockwise",
+          title: m(msg("Maintenance")),
+          disabled: noServer,
+          terms: [
+            msg({ context: "settings search keyword" })`updates`,
+            msg({ context: "settings search keyword" })`provider updates`,
+            msg({ context: "settings search keyword" })`restart`,
+            msg({ context: "settings search keyword" })`manage environments`,
+            msg({ context: "settings search keyword" })`keep awake`,
+          ],
+          open: serverPage("maintenance"),
+        },
+        {
+          id: "labs",
+          icon: "flask",
+          title: m(msg("Labs")),
+          terms: [
+            msg({ context: "settings search keyword" })`beta`,
+            msg({ context: "settings search keyword" })`boring sidebar`,
+            msg({ context: "settings search keyword" })`group by project`,
+            msg({ context: "settings search keyword" })`project folders`,
+            msg({ context: "settings search keyword" })`linked environments`,
+            msg({ context: "settings search keyword" })`fast worktree checkout`,
+            msg({ context: "settings search keyword" })`agent feedback`,
+          ],
+          open: openPage("Labs"),
+        },
+        {
+          id: "about",
+          icon: "info.circle",
+          title: m(msg("About")),
+          terms: [
+            msg({ context: "settings search keyword" })`version`,
+            msg({ context: "settings search keyword" })`client storage`,
+            msg({ context: "settings search keyword" })`cache`,
+            msg({ context: "settings search keyword" })`diagnostics`,
+            msg({ context: "settings search keyword" })`crash log`,
+            msg({ context: "settings search keyword" })`connection traces`,
+            msg({ context: "settings search keyword" })`legal`,
+            msg({ context: "settings search keyword" })`privacy`,
+            msg({ context: "settings search keyword" })`terms`,
+            msg({ context: "settings search keyword" })`open source licenses`,
+          ],
+          open: openPage("About"),
+        },
+        {
+          id: "archive",
+          icon: "archivebox",
+          title: m(msg("Archive")),
+          terms: [
+            msg({ context: "settings search keyword" })`archived`,
+            msg({ context: "settings search keyword" })`restore`,
+            msg({ context: "settings search keyword" })`unarchive`,
+          ],
+          open: openPage("Archive"),
+        },
       ],
-      open: openPage("Appearance"),
     },
-    "thread-rows": {
-      id: "thread-rows",
-      icon: "text.alignleft",
-      title: m(msg("Thread rows")),
-      terms: [
-        msg({ context: "settings search keyword" })`thread list`,
-        msg({ context: "settings search keyword" })`customize`,
-        msg({ context: "settings search keyword" })`layout`,
-        msg({ context: "settings search keyword" })`row layout`,
-        msg({ context: "settings search keyword" })`sidebar`,
-        msg({ context: "settings search keyword" })`card`,
-        msg({ context: "settings search keyword" })`branch`,
-        msg({ context: "settings search keyword" })`worktree`,
-        msg({ context: "settings search keyword" })`project name`,
-        msg({ context: "settings search keyword" })`environment`,
-        msg({ context: "settings search keyword" })`machine`,
-        msg({ context: "settings search keyword" })`pull request`,
-        msg({ context: "settings search keyword" })`issues`,
-        msg({ context: "settings search keyword" })`provider`,
-        msg({ context: "settings search keyword" })`agents`,
-        msg({ context: "settings search keyword" })`subagents`,
-        msg({ context: "settings search keyword" })`spacer`,
-        msg({ context: "settings search keyword" })`hide`,
-        msg({ context: "settings search keyword" })`row height`,
-        msg({ context: "settings search keyword" })`density`,
-      ],
-      open: openPage("ThreadRows"),
-    },
-    "navigation-tabs": {
-      id: "navigation-tabs",
-      icon: "line.3.horizontal",
-      title: m(msg("Navigation tabs")),
-      terms: [
-        msg({ context: "settings search keyword" })`tab bar`,
-        msg({ context: "settings search keyword" })`tab order`,
-        msg({ context: "settings search keyword" })`bottom tabs`,
-        msg({ context: "settings search keyword" })`hide tab`,
-        msg({ context: "settings search keyword" })`issues tab`,
-      ],
-      open: openPage("NavigationTabs"),
-    },
-    chat: {
-      id: "chat",
-      icon: "bubble.left.and.bubble.right",
-      title: m(msg("Messages & feedback")),
-      terms: [
-        msg({ context: "settings search keyword" })`follow-ups`,
-        msg({ context: "settings search keyword" })`queue`,
-        msg({ context: "settings search keyword" })`steer`,
-        msg({ context: "settings search keyword" })`while the agent is running`,
-        msg({ context: "settings search keyword" })`haptics`,
-        msg({ context: "settings search keyword" })`streaming haptics`,
-        msg({ context: "settings search keyword" })`vibration`,
-        msg({ context: "settings search keyword" })`vibrate`,
-      ],
-      open: openPage("Chat"),
-    },
-    keyboard: {
-      id: "keyboard",
-      icon: "keyboard",
-      title: m(msg("Keyboard")),
-      terms: [
-        msg({ context: "settings search keyword" })`return key`,
-        msg({ context: "settings search keyword" })`send message`,
-        msg({ context: "settings search keyword" })`new line`,
-        msg({ context: "settings search keyword" })`hardware keyboard`,
-      ],
-      open: openPage("Keyboard"),
-    },
-    voice: {
-      id: "voice",
-      icon: "mic",
-      title: m(msg("Voice")),
-      terms: [
-        msg({ context: "settings search keyword" })`microphone`,
-        msg({ context: "settings search keyword" })`dictation`,
-        msg({ context: "settings search keyword" })`transcription`,
-        msg({ context: "settings search keyword" })`transcription model`,
-        msg({ context: "settings search keyword" })`on-device`,
-      ],
-      open: openPage("Voice"),
-    },
-    providers: {
-      id: "providers",
-      icon: "person.crop.circle",
-      title: m(msg("Providers")),
-      disabled: noServer,
-      terms: [
-        msg({ context: "settings search keyword" })`provider accounts`,
-        "codex",
-        "claude",
-        "cursor",
-        "opencode",
-        msg({ context: "settings search keyword" })`sign in`,
-        msg({ context: "settings search keyword" })`auth`,
-      ],
-      open: openPage("Providers"),
-    },
-    threads: {
-      id: "threads",
-      icon: "text.bubble",
-      title: m(msg("Threads")),
-      disabled: noServer,
-      terms: [
-        msg({ context: "settings search keyword" })`new threads`,
-        msg({ context: "settings search keyword" })`default workspace`,
-        msg({ context: "settings search keyword" })`default permissions`,
-        msg({ context: "settings search keyword" })`response streaming`,
-        msg({ context: "settings search keyword" })`browser access`,
-        msg({ context: "settings search keyword" })`auto-settle`,
-      ],
-      open: serverPage("threads"),
-    },
-    "scheduled-tasks": {
-      id: "scheduled-tasks",
-      icon: "clock",
-      title: m(msg("Scheduled tasks")),
-      terms: [
-        msg({ context: "settings search keyword" })`automations`,
-        msg({ context: "settings search keyword" })`schedule`,
-        "cron",
-        msg({ context: "settings search keyword" })`recurring`,
-        msg({ context: "settings search keyword" })`webhook`,
-      ],
-      open: openPage("ScheduledTasks"),
-    },
-    projects: {
-      id: "projects",
-      icon: "folder",
-      title: m(msg("Project overview")),
-      terms: [
-        msg("Code"),
-        msg({ context: "settings search keyword" })`project`,
-        msg({ context: "settings search keyword" })`overview`,
-        msg({ context: "settings search keyword" })`checkouts`,
-        msg({ context: "settings search keyword" })`delete project`,
-        msg({ context: "settings search keyword" })`pin`,
-        msg({ context: "settings search keyword" })`archive`,
-      ],
-      open: openPage("Projects"),
-    },
-    "source-control": {
-      id: "source-control",
-      icon: "arrow.triangle.branch",
-      title: m(msg("Source control & issues")),
-      disabled: noServer,
-      terms: [
-        msg("Code"),
-        "git",
-        msg({ context: "settings search keyword" })`pull requests`,
-        msg({ context: "settings search keyword" })`agent credits`,
-        msg({ context: "settings search keyword" })`default branch`,
-        msg({ context: "settings search keyword" })`automatically pull`,
-      ],
-      open: serverPage("source-control"),
-    },
-    worktrees: {
-      id: "worktrees",
-      icon: "square.on.square",
-      title: m(msg("Worktrees")),
-      disabled: noServer,
-      terms: [
-        msg("Code"),
-        msg({ context: "settings search keyword" })`worktree`,
-        msg({ context: "settings search keyword" })`branch naming`,
-        msg({ context: "settings search keyword" })`branch prefix`,
-        msg({ context: "settings search keyword" })`submodules`,
-        msg({ context: "settings search keyword" })`start from remote`,
-      ],
-      open: serverPage("worktrees"),
-    },
-    maintenance: {
-      id: "maintenance",
-      icon: "arrow.clockwise",
-      title: m(msg("Maintenance")),
-      disabled: noServer,
-      terms: [
-        msg({ context: "settings search keyword" })`updates`,
-        msg({ context: "settings search keyword" })`provider updates`,
-        msg({ context: "settings search keyword" })`restart`,
-        msg({ context: "settings search keyword" })`manage environments`,
-        msg({ context: "settings search keyword" })`keep awake`,
-      ],
-      open: serverPage("maintenance"),
-    },
-    labs: {
-      id: "labs",
-      icon: "flask",
-      title: m(msg("Labs")),
-      terms: [
-        msg({ context: "settings search keyword" })`beta`,
-        msg({ context: "settings search keyword" })`boring sidebar`,
-        msg({ context: "settings search keyword" })`group by project`,
-        msg({ context: "settings search keyword" })`project folders`,
-        msg({ context: "settings search keyword" })`linked environments`,
-        msg({ context: "settings search keyword" })`fast worktree checkout`,
-        msg({ context: "settings search keyword" })`agent feedback`,
-      ],
-      open: openPage("Labs"),
-    },
-    about: {
-      id: "about",
-      icon: "info.circle",
-      title: m(msg("About")),
-      terms: [
-        msg({ context: "settings search keyword" })`version`,
-        msg({ context: "settings search keyword" })`client storage`,
-        msg({ context: "settings search keyword" })`cache`,
-        msg({ context: "settings search keyword" })`diagnostics`,
-        msg({ context: "settings search keyword" })`crash log`,
-        msg({ context: "settings search keyword" })`connection traces`,
-        msg({ context: "settings search keyword" })`legal`,
-        msg({ context: "settings search keyword" })`privacy`,
-        msg({ context: "settings search keyword" })`terms`,
-        msg({ context: "settings search keyword" })`open source licenses`,
-      ],
-      open: openPage("About"),
-    },
-    archive: {
-      id: "archive",
-      icon: "archivebox",
-      title: m(msg("Archive")),
-      terms: [
-        msg({ context: "settings search keyword" })`archived`,
-        msg({ context: "settings search keyword" })`restore`,
-        msg({ context: "settings search keyword" })`unarchive`,
-      ],
-      open: openPage("Archive"),
-    },
-    extensions: {
-      id: "overflow-extensions",
-      icon: NAVIGATION_TAB_ICONS.extensions,
-      title: m(msg("Manage extensions")),
-      open: openPage("OverflowExtensions"),
-    },
-    statistics: {
-      id: "overflow-usage",
-      icon: NAVIGATION_TAB_ICONS.usage,
-      title: m(msg("Costs, tokens & limits")),
-      terms: [msg("Costs"), msg("Tokens"), msg("Limits")],
-      open: openPage("OverflowUsage"),
-    },
-  };
-  return [{ rows: overflowRows }, ...mobileSettingsSections(pages, m)];
+  ];
 }
 
 export function SettingsScreen() {
@@ -527,18 +533,28 @@ export function SettingsScreen() {
     preferences.hiddenNavigationTabs,
   );
   const sections = filterSettingsSections(
-    settingsSections({
-      overflowTabs,
-      environmentCount: catalog.entries.size,
-      accountLabel: !accountLoaded
-        ? m(msg("Checking"))
-        : account === null
-          ? m(msg("Sign in"))
-          : (account.email ?? m(msg("Signed in"))),
-      accountLoaded,
-      noServerTargets: environmentMenu.noServerTargets,
-      m,
-    }),
+    betterT3SettingsSections(
+      settingsSections({
+        overflowTabs,
+        environmentCount: catalog.entries.size,
+        accountLabel: !accountLoaded
+          ? m(msg("Checking"))
+          : account === null
+            ? m(msg("Sign in"))
+            : (account.email ?? m(msg("Signed in"))),
+        accountLoaded,
+        noServerTargets: environmentMenu.noServerTargets,
+        m,
+      }),
+      {
+        m,
+        extensions: {
+          icon: NAVIGATION_TAB_ICONS.extensions,
+          open: openPage("OverflowExtensions"),
+        },
+        statistics: { icon: NAVIGATION_TAB_ICONS.usage, open: openPage("OverflowUsage") },
+      },
+    ),
     query,
     m,
   );

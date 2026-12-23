@@ -19,7 +19,7 @@ import { SettingsTab } from "./features/settings/SettingsTab.tsx";
 import { installIncomingShareRuntime } from "./features/sharing/incomingShareRuntime.ts";
 import { installAppShortcuts } from "./features/shortcuts/appShortcutsRuntime.ts";
 import { GlobalVoiceInputControl } from "./features/voice/GlobalVoiceInputControl.tsx";
-import { ExtensionsScreen } from "./features/extensions/ExtensionsScreen.tsx";
+import { BetterT3ExtensionsTab } from "./betterT3/ExtensionsTab.tsx";
 import { UsageAccountScreen } from "./features/usage/UsageAccountScreen.tsx";
 import { UsageScreen } from "./features/usage/UsageScreen.tsx";
 import { WidgetSyncCoordinator } from "./widgets/WidgetSyncCoordinator.tsx";
@@ -55,7 +55,6 @@ import { installComposeTab, setAlertButtonTitles, setAndroidNavigationStyle } fr
 
 const Tabs = createBottomTabNavigator<TabRoutes>();
 const RootStack = createStackNavigator<RootRoutes>();
-const ExtensionsStack = createStackNavigator<{ Extensions: undefined }>();
 const UsageStack = createStackNavigator<UsageRoutes>();
 // Tab roots sit in native split navigators (collapsing to a single stack on phones and expanding
 // to sidebar + detail columns on iPad, iPhone Duo, foldables, and tablets).
@@ -120,19 +119,6 @@ function IssuesTab() {
       />
       {detailScreens(m)}
     </TabStack.Navigator>
-  );
-}
-
-function ExtensionsTab() {
-  const m = useMessages();
-  return (
-    <ExtensionsStack.Navigator initialRouteName="Extensions">
-      <ExtensionsStack.Screen
-        name="Extensions"
-        component={ExtensionsScreen}
-        options={{ title: m(msg("Extensions")) }}
-      />
-    </ExtensionsStack.Navigator>
   );
 }
 
@@ -319,7 +305,7 @@ function TabsScreen() {
                 <Tabs.Screen
                   key="ExtensionsTab"
                   name="ExtensionsTab"
-                  component={ExtensionsTab}
+                  component={BetterT3ExtensionsTab}
                   options={{
                     title: m(NAVIGATION_TAB_LABELS.extensions),
                     tabBarIcon: Platform.select({

@@ -1,20 +1,13 @@
-import {
-  mobileLimitWindows,
-  mobileRemainingLabel,
-  mobileUsageHistory,
-  mobileUsageNumber,
-} from "@t3tools/shared/mobileUsage";
+import { mobileLimitWindows, mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import type { EnvironmentId, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts";
 import {
   collectHttpQuotaSources,
   collectLimitAccounts,
   collectLimitPools,
-  dailyUsagePace,
   paceRemainingPercent,
   remainingPercent,
   type LimitAccount,
@@ -33,6 +26,12 @@ import { useNavigation } from "nitro-ui-navigation";
 import type { StackNavigationProp } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
+import {
+  BetterT3DailyBudget,
+  BetterT3QuotaWindowRow,
+  BetterT3UsagePoolHeader,
+  useBetterT3ExpandedPools,
+} from "../../betterT3/usageLimits.tsx";
 import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
 import type { UsageRoutes } from "../../routes.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -162,71 +161,7 @@ function PaceTick(props: { readonly timeLeft: number | null }) {
   );
 }
 
-export function DailyBudget(props: {
-  readonly window: ServerProviderUsageWindow;
-  readonly now: number;
-  readonly account: string | null;
-  readonly expanded: boolean;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  const locale = useFormattingLocale();
-  const pace = dailyUsagePace(
-    props.window,
-    props.now,
-    DEFAULT_CLIENT_SETTINGS.usagePacingWorkdayHours,
-  );
-  const history = props.expanded ? mobileUsageHistory(props.window, locale) : [];
-  if (!pace && !history.length) return null;
-  const exceeded = pace?.status === "exceeded";
-  return (
-    <View layout={{ gap: 4 }}>
-      {props.account ? (
-        <Text fontSize={12} color={theme.secondary} numberOfLines={0}>
-          {props.account}
-        </Text>
-      ) : null}
-      {pace ? (
-        <View
-          layout={{ padding: exceeded ? 8 : 0 }}
-          style={exceeded ? { background: theme.warningBackground, cornerRadius: 8 } : {}}
-        >
-          <Text
-            fontSize={14}
-            color={exceeded ? theme.warningForeground : theme.foreground}
-            numberOfLines={0}
-          >
-            {pace.todayUsedPercent === null
-              ? m(msg("Daily budget unavailable"))
-              : `${exceeded ? m(msg("Daily budget exceeded")) : m(msg("Daily budget"))} · ${mobileUsageNumber(pace.todayUsedPercent, locale)}% / ${mobileUsageNumber(pace.dailyBudgetPercent, locale)}%`}
-          </Text>
-        </View>
-      ) : null}
-      {props.expanded && pace && pace.todayUsedPercent !== null ? (
-        <Text fontSize={13} color={theme.secondary} numberOfLines={0}>
-          {`${m(msg("Budget per hour"))} · ${mobileUsageNumber(pace.hourlyBudgetPercent, locale)}%`}
-        </Text>
-      ) : null}
-      {history.length ? (
-        <View layout={{ gap: 4 }}>
-          <Text fontSize={13} fontWeight="medium" color={theme.secondary}>
-            {m(msg("Usage history"))}
-          </Text>
-          {history.map((point) => (
-            <View key={point.key} layout={{ flexDirection: "row", gap: 8 }}>
-              <Text layout={{ flex: 1 }} fontSize={13} color={theme.secondary} numberOfLines={0}>
-                {point.at}
-              </Text>
-              <Text fontSize={13} color={theme.foreground}>
-                {point.used + "%"}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-    </View>
-  );
-}
+export { BetterT3DailyBudget as DailyBudget };
 
 function PoolWindowCard(props: {
   readonly expanded: boolean;
@@ -305,7 +240,7 @@ function PoolWindowCard(props: {
         <PaceTick timeLeft={pool.paceRemainingPercent} />
       </View>
       {pool.members.map(({ account, window }) => (
-        <DailyBudget
+        <BetterT3DailyBudget
           key={account.key}
           window={window}
           now={now}
@@ -452,7 +387,6 @@ export function UsageLimitsSection(props: {
   readonly failedLabels: readonly string[];
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
 }) {
-  const locale = useFormattingLocale();
   const { now, failedLabels, selectedEnvironmentIds } = props;
   const theme = useTheme();
   const colors = useProviderColors();
@@ -460,7 +394,7 @@ export function UsageLimitsSection(props: {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const selected = selectPresentations(presentations, selectedEnvironmentIds);
   const pools = collectLimitPools(collectLimitAccounts(selected), now);
-  const [expandedDrivers, setExpandedDrivers] = useState<ReadonlySet<string>>(() => new Set());
+  const expandedPools = useBetterT3ExpandedPools();
   const quotaSources = collectHttpQuotaSources(selected);
   const notices = collectLimitNotices(selected, m);
   const externalLinks = collectExternalUsageLinks(selected, m);
@@ -500,91 +434,24 @@ export function UsageLimitsSection(props: {
               <Text fontSize={14} fontWeight="medium" color={theme.foreground}>
                 {account.label}
               </Text>
-              {account.windows.map((window) => {
-                const reset = resetLabels(window, now, m);
-                return (
-                  <View key={window.id} layout={{ gap: 4, paddingTop: 4, paddingBottom: 4 }}>
-                    <View
-                      layout={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        justifyContent: "space-between",
-                        gap: 8,
-                      }}
-                    >
-                      <Text
-                        fontSize={14}
-                        color={theme.foreground}
-                        numberOfLines={0}
-                        layout={{ flexShrink: 1 }}
-                      >
-                        {usageWindowDisplayLabel(window.label, m)}
-                      </Text>
-                      <Text fontSize={14} color={theme.secondary} numberOfLines={0}>
-                        {`${m(msg`${{ remaining: mobileRemainingLabel(window, locale) }}% left`)} · ${reset?.full ?? m(msg("Reset time unavailable"))}`}
-                      </Text>
-                    </View>
-                    <View
-                      layout={{ height: 8, overflow: "hidden" }}
-                      style={{ background: theme.subtle, cornerRadius: 4 }}
-                    >
-                      <View
-                        layout={{ height: 8, width: `${remainingPercent(window)}%` }}
-                        style={{ background: theme.foreground, cornerRadius: 4 }}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
+              {account.windows.map((window) => (
+                <BetterT3QuotaWindowRow key={window.id} window={window} now={now} />
+              ))}
             </View>
           ))}
         </View>
       ))}
       {pools.map((pool) => {
-        const expanded = expandedDrivers.has(pool.driver);
+        const expanded = expandedPools.has(pool.driver);
         return (
           <View key={pool.driver} layout={{ gap: 8 }}>
-            <Pressable
-              layout={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                paddingLeft: 4,
-                minHeight: 48,
-              }}
-              onPress={() =>
-                setExpandedDrivers((current) => {
-                  const next = new Set(current);
-                  if (next.has(pool.driver)) next.delete(pool.driver);
-                  else next.add(pool.driver);
-                  return next;
-                })
-              }
+            <BetterT3UsagePoolHeader
+              expanded={expanded}
+              onToggle={() => expandedPools.toggle(pool.driver)}
+              label={providerClients.get(pool.driver)?.label ?? pool.driver}
             >
               <ProviderDot driver={pool.driver} size={10} />
-              <Text
-                fontSize={16}
-                fontWeight="medium"
-                color={theme.foreground}
-                layout={{ flex: 1 }}
-                numberOfLines={0}
-              >
-                {providerClients.get(pool.driver)?.label ?? pool.driver}
-              </Text>
-              <Text
-                fontSize={14}
-                color={theme.secondary}
-                layout={{ flexShrink: 1 }}
-                numberOfLines={0}
-              >
-                {expanded ? m(msg("Hide details")) : m(msg("Show details"))}
-              </Text>
-              <Icon
-                name={expanded ? "chevron.up" : "chevron.down"}
-                size={14}
-                color={theme.secondary}
-              />
-            </Pressable>
+            </BetterT3UsagePoolHeader>
             {mobileLimitWindows(pool, expanded).map((window) => {
               const details =
                 pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;

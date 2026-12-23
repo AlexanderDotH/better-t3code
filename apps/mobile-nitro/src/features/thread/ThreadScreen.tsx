@@ -7,7 +7,6 @@ import {
   threadCanStartHandoff,
   threadHandoffClosesComposer,
 } from "@t3tools/client-runtime/state/peerLinks";
-import { connectionStatusTitle } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -47,9 +46,7 @@ import {
 } from "@t3tools/client-runtime/work-log/thread-feed";
 import {
   AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   isProviderNativeSubagentThread,
-  resolveBetterT3FeatureFlag,
   type RunId,
   type ScopedThreadRef,
   type ThreadGuestMessage,
@@ -108,8 +105,10 @@ import {
 import { environmentPresentations } from "../../state/environments.ts";
 import { vcsEnvironment } from "../../state/vcs.ts";
 import { notifyClipboardWriteStart, subscribeClipboardWriteStart } from "../../platform/native.ts";
+import { useBetterT3ThreadFeatures } from "../../betterT3/threadFeatures.ts";
+import { betterT3ThreadHeader } from "../../betterT3/threadHeader.ts";
 import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
-import { NavigationBar, type MenuItem } from "../../ui/NavigationBar.tsx";
+import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
 import {
@@ -124,7 +123,6 @@ import { LocalPreviewScreen } from "../browser/LocalPreviewScreen.tsx";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat.tsx";
 import { DevicePreviewScreen } from "../devices/DevicePreviewScreen.tsx";
 import { ThreadExtensionChips } from "../extensions/ThreadExtensions.tsx";
-import { useExtensionAccess } from "../../state/extensions.ts";
 import { ThreadFilesInspectorPane } from "../files/FilesScreen.tsx";
 import { useThreadWorkspace } from "../files/threadWorkspace.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
@@ -625,29 +623,10 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
         }
       : {}),
   });
-  const extensions = useExtensionAccess(environmentId);
-  const canReadKnowledge = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  const supportsKnowledge = useAtomValue(
-    serverEnvironment.configValueAtom(environmentId),
-    (config) =>
-      config !== null &&
-      config.environment.capabilities.projectKnowledgeVersion !== undefined &&
-      resolveBetterT3FeatureFlag(config.settings.betterT3Environment, "knowledge.graph"),
+  const { showKnowledge, showExtensions } = useBetterT3ThreadFeatures(
+    environmentId,
+    shell !== null && !shell.linkOrigin && inspectorPreview === undefined && !isProviderSubagent,
   );
-  const showKnowledge =
-    supportsKnowledge &&
-    canReadKnowledge &&
-    shell !== null &&
-    !shell.linkOrigin &&
-    inspectorPreview === undefined &&
-    !isProviderSubagent;
-  const showExtensions =
-    extensions.supported &&
-    extensions.allowed &&
-    shell !== null &&
-    !shell.linkOrigin &&
-    inspectorPreview === undefined &&
-    !isProviderSubagent;
   const canShareWithGuest = useCanShareWithGuest(environmentId);
   const { totalCount: linkedPullRequests, hasOverflow: hasLinkedPullRequestOverflow } =
     gitMenu.linkedPullRequests;
@@ -994,126 +973,49 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       };
 
   const compactHeader = contentSides.contentWidth < 600;
-  const headerActions: MenuItem[] = [];
-  const overflow: MenuItem[] = [];
-  const secondary = compactHeader ? overflow : headerActions;
-  const statusLabel = connection ? connectionStatusTitle(connection, m) : m(msg("Offline"));
-  const subtitle = !connected
-    ? statusLabel
-    : (gitMenu.busy ??
-      (syncingMessages
-        ? m(msg("Syncing messages…"))
-        : environmentLabel !== undefined
-          ? `${projectTitle} · ${environmentLabel}`
-          : projectTitle));
-  if (
-    connection?.phase === "offline" ||
-    connection?.phase === "error" ||
-    connection?.phase === "available" ||
-    (connection?.phase === "reconnecting" && !connection.awaitingApproval)
-  ) {
-    overflow.push({
-      id: "thread-reconnect",
-      title: m(msg("Reconnect")),
-      subtitle: statusLabel,
-      icon: "arrow.clockwise",
-      onPress: () => reconnectEnvironment(environmentId),
-    });
-  }
-  if (showKnowledge) {
-    secondary.push({
-      id: "project-knowledge",
-      title: m(msg("Project knowledge")),
-      icon: "doc.text",
-      onPress: () =>
-        navigation.push("ProjectKnowledge", { ...threadRef, projectId: shell.projectId }),
-    });
-  }
-  if (showExtensions) {
-    // Android has no cube toolbar drawable and would show the entire label instead.
-    (Platform.OS === "android" ? overflow : secondary).push({
-      id: "extensions",
-      title: m(msg("Extensions")),
-      icon: "cube",
-      onPress: () => navigation.push("ThreadExtensions", threadRef),
-    });
-  }
-  if (inspectorPreview !== undefined) {
-    headerActions.push({
-      id: "maximize",
-      title: m(msg("Expand")),
-      icon: "arrow.up.left.and.arrow.down.right",
-      onPress: inspectorPreview.onMaximize,
-    });
-  }
-  if (hostPressure !== null) {
-    secondary.push({
-      id: "host-pressure",
-      title: hostPressure.title,
-      icon: "exclamationmark.triangle",
-      onPress: () => showThreadHostPressureNote(hostPressure),
-    });
-  }
-  if (devicePreviewCount > 0 && inspectorPreview === undefined) {
-    secondary.push({
-      id: "devices",
-      title: m(
-        msg`${plural({ count: devicePreviewCount }, { "=1": "View device", other: part`View ${{ count: devicePreviewCount }} devices` })}`,
-      ),
-      icon: "iphone",
-      onPress: openDevicePreview,
-    });
-  }
-  if (browserTabCount > 0 && inspectorPreview === undefined) {
-    secondary.push({
-      id: "browser",
-      title: m(
-        msg`${plural({ count: browserTabCount }, { "=1": "View browser", other: part`View ${{ count: browserTabCount }} browser tabs` })}`,
-      ),
-      icon: "globe",
-      onPress: openBrowserPreview,
-    });
-  }
-  if (cwd !== null && inspectorPreview === undefined) {
-    headerActions.push({
-      id: "files",
-      title: m(msg("Files")),
-      icon: "folder",
-      onPress: () =>
-        canUseInspector ? toggleInspectorMode("files") : navigation.push("ThreadFiles", threadRef),
-    });
-    if (Platform.OS === "android") {
-      headerActions.push({
-        id: "git",
-        title: m(msg({ context: "screen title" })`Git`),
-        icon: "arrow.triangle.branch",
-        onPress: () =>
-          canUseInspector ? toggleInspectorMode("git") : navigation.push("GitOverview", threadRef),
-      });
-      if (!compactHeader && terminalMenuItems.length > 0) {
-        headerActions.push({
-          id: "terminal",
-          title: m(msg({ context: "screen title" })`Terminal`),
-          icon: "terminal",
-          onPress: () =>
-            canUseInspectorColumn
-              ? toggleInspectorMode("terminal")
-              : navigation.push("ThreadTerminal", threadRef),
-        });
+  const { headerActions, overflow, statusLabel, subtitle } = betterT3ThreadHeader({
+    m,
+    android: Platform.OS === "android",
+    compactHeader,
+    connection,
+    connected,
+    busy: gitMenu.busy,
+    syncingMessages,
+    environmentLabel,
+    projectTitle,
+    showKnowledge,
+    showExtensions,
+    inspectorPreview: inspectorPreview !== undefined,
+    hostPressureTitle: hostPressure?.title ?? null,
+    devicePreviewCount,
+    browserTabCount,
+    hasCwd: cwd !== null,
+    canUseInspectorColumn,
+    terminalMenuItems,
+    threadMenuItems,
+    onReconnect: () => reconnectEnvironment(environmentId),
+    onKnowledge: () => {
+      if (shell !== null) {
+        navigation.push("ProjectKnowledge", { ...threadRef, projectId: shell.projectId });
       }
-    }
-  } else if (canUseInspectorColumn) {
-    headerActions.push({
-      id: "inspector",
-      title: m(msg("Toggle inspector")),
-      icon: "sidebar.right",
-      onPress: () => toggleInspectorMode(activeInspectorMode),
-    });
-  }
-  if (inspectorPreview === undefined) {
-    if (compactHeader) overflow.push(...terminalMenuItems);
-    overflow.push(...threadMenuItems);
-  }
+    },
+    onExtensions: () => navigation.push("ThreadExtensions", threadRef),
+    onMaximize: () => inspectorPreview?.onMaximize(),
+    onHostPressure: () => {
+      if (hostPressure !== null) showThreadHostPressureNote(hostPressure);
+    },
+    onDevices: openDevicePreview,
+    onBrowser: openBrowserPreview,
+    onFiles: () =>
+      canUseInspector ? toggleInspectorMode("files") : navigation.push("ThreadFiles", threadRef),
+    onGit: () =>
+      canUseInspector ? toggleInspectorMode("git") : navigation.push("GitOverview", threadRef),
+    onTerminal: () =>
+      canUseInspectorColumn
+        ? toggleInspectorMode("terminal")
+        : navigation.push("ThreadTerminal", threadRef),
+    onInspector: () => toggleInspectorMode(activeInspectorMode),
+  });
 
   const { latestRun, runlessWorkStartedAt, activeWorkStartedAt, providerSubagentStatus } =
     useMemo(() => {
