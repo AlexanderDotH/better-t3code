@@ -1,8 +1,9 @@
-import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
-  resolveClaudeDiscoveredModels,
-  type ClaudeDiscoveredModel,
-} from "./Drivers/ClaudeDiscoveredModels.ts";
+  betterT3DiscoveredModels,
+  betterT3GatewayModels,
+  type BetterT3ClaudeProbe,
+} from "../betterT3/agents/claudeModels.ts";
+import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   type ClaudeSettings,
   type ModelCapabilities,
@@ -309,9 +310,7 @@ function nonEmptyProbeString(value: unknown): string | undefined {
   return candidate ? candidate : undefined;
 }
 
-export type ClaudeCapabilitiesProbe = {
-  readonly gatewayCatalog?: import("./Drivers/ClaudeGatewayCatalog.ts").ClaudeGatewayCatalog;
-  readonly discoveredModels?: ReadonlyArray<ClaudeDiscoveredModel>;
+export type ClaudeCapabilitiesProbe = BetterT3ClaudeProbe & {
   readonly email: string | undefined;
   readonly workspaceId?: string | undefined;
   readonly subscriptionType: string | undefined;
@@ -601,12 +600,8 @@ const probeClaudeCapabilities = (
           apiKeySource: account?.apiKeySource,
           apiProvider: account?.apiProvider,
           slashCommands: parseClaudeInitializationCommands(init.commands),
-          ...(init.models?.length
-            ? {
-                models: init.models,
-                discoveredModels: parseClaudeInitializationModels(init.models),
-              }
-            : {}),
+          ...(init.models?.length ? { models: init.models } : {}),
+          ...betterT3DiscoveredModels(init.models),
           ...(usage ? { usage, usageCheckedAt } : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
         } satisfies ClaudeCapabilitiesProbe;
@@ -812,13 +807,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
       [
         ...resolveClaudeModelsForVersion(modelCatalog, parsedVersion),
         ...reportedModels,
-        ...(capabilities?.gatewayCatalog && capabilities.discoveredModels?.length
-          ? resolveClaudeDiscoveredModels(
-              [],
-              capabilities.discoveredModels,
-              capabilities.gatewayCatalog,
-            )
-          : []),
+        ...betterT3GatewayModels(capabilities),
       ],
       claudeSettings.customModels,
     ),
@@ -986,53 +975,3 @@ export const makePendingClaudeProvider = Effect.fn("ClaudeProvider.makePendingCl
 );
 
 export { probeClaudeCapabilities };
-
-const optionalDiscoveredString = (value: unknown) =>
-  typeof value === "string" && value.trim() ? value.trim() : undefined;
-function parseSupportedEffortLevels(value: unknown): ReadonlyArray<string> | undefined {
-  if (!Array.isArray(value)) return undefined;
-  return value.flatMap((effort) => {
-    const parsed = optionalDiscoveredString(effort);
-    return parsed ? [parsed] : [];
-  });
-}
-
-function parseClaudeInitializationModel(value: unknown): ClaudeDiscoveredModel | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const model = value as Record<string, unknown>;
-  const modelId = optionalDiscoveredString(model.value);
-  const displayName = optionalDiscoveredString(model.displayName);
-  if (!modelId || !displayName) return undefined;
-
-  const resolvedModel = optionalDiscoveredString(model.resolvedModel);
-  const description = optionalDiscoveredString(model.description);
-  const supportedEffortLevels = parseSupportedEffortLevels(model.supportedEffortLevels);
-
-  return {
-    value: modelId,
-    displayName,
-    ...(resolvedModel ? { resolvedModel } : {}),
-    ...(description ? { description } : {}),
-    ...(typeof model.supportsEffort === "boolean" ? { supportsEffort: model.supportsEffort } : {}),
-    ...(supportedEffortLevels ? { supportedEffortLevels } : {}),
-    ...(typeof model.supportsAdaptiveThinking === "boolean"
-      ? { supportsAdaptiveThinking: model.supportsAdaptiveThinking }
-      : {}),
-    ...(typeof model.supportsFastMode === "boolean"
-      ? { supportsFastMode: model.supportsFastMode }
-      : {}),
-    ...(typeof model.supportsAutoMode === "boolean"
-      ? { supportsAutoMode: model.supportsAutoMode }
-      : {}),
-  };
-}
-
-export function parseClaudeInitializationModels(
-  value: unknown,
-): ReadonlyArray<ClaudeDiscoveredModel> {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((model) => {
-    const parsed = parseClaudeInitializationModel(model);
-    return parsed ? [parsed] : [];
-  });
-}

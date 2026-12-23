@@ -1,4 +1,3 @@
-import { toAcpMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
 // @effect-diagnostics nodeBuiltinImport:off
 
 import {
@@ -92,6 +91,13 @@ import { viewedImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { makeAcpMcpOverAcpBridge, type AcpMcpOverAcpBridge } from "./mcpOverAcpBridge.ts";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
+import { toAcpMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
+import { betterT3ResponseMetrics } from "../betterT3/responseMetrics.ts";
+import {
+  betterT3NativePolicy,
+  makeBetterT3TurnPolicies,
+  withBetterT3NativePolicy,
+} from "../betterT3/turnPolicies.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
@@ -148,7 +154,7 @@ import {
   t3AcpPromptWithInstructions,
   type T3AcpInstructionState,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { betterT3RuntimeInstructions as buildRuntimeInstructions } from "@t3tools/provider-core/betterT3/turnInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -996,10 +1002,6 @@ export interface AcpAdapterV2Options {
 }
 
 export const AcpProviderCapabilitiesV2 = {
-  deepPlan: {
-    supported: false,
-    reason: "This provider does not guarantee read-only planning with the Deep Plan toolkit.",
-  },
   sessions: {
     supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: false,
@@ -2694,7 +2696,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
   const { flavor, selfInvocation: self } = options;
-  const runtimePolicyByThread = new Map<ThreadId, ProviderAdapter.ProviderAdapterV2RuntimePolicy>();
+  const betterT3Policies = makeBetterT3TurnPolicies(flavor.driver);
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
   const hostPlatform = yield* HostProcess.Platform;
@@ -2725,16 +2727,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           acpMcpContext(undefined, self, flavor.mcpOverHttp, flavor.deferMcpTools, callLauncher),
         )
       : Effect.gen(function* () {
-          const configured = yield* mcpSessions.read(threadId);
-          const policy = runtimePolicyByThread.get(threadId);
-          const restrictServers =
-            policy?.interactionMode === "chat" ||
-            policy?.commandExecutionPolicy === "deny" ||
-            configured?.deepPlan?.phase === "review";
-          const session =
-            restrictServers && configured?.tools !== undefined
-              ? { ...configured, tools: { ...configured.tools, servers: [], legacyServers: [] } }
-              : configured;
+          const session = betterT3Policies.restrict(threadId, yield* mcpSessions.read(threadId));
           const commands = yield* resolveCommands(session);
           return acpMcpContext(
             session,
@@ -2771,19 +2764,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
     }),
     openSession: Effect.fn("AcpAdapterV2.openSession")(
       function* (input: ProviderAdapter.ProviderAdapterV2OpenSessionInput) {
-        if (input.runtimePolicy.commandExecutionPolicy === "deny")
-          return yield* new ProviderAdapter.ProviderAdapterOpenSessionError({
-            driver,
-            providerSessionId: input.providerSessionId,
-            cause: "This ACP provider cannot guarantee a worker with command execution disabled.",
-          });
         const sessionScope = yield* Effect.scope;
-        runtimePolicyByThread.set(input.threadId, input.runtimePolicy);
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            runtimePolicyByThread.delete(input.threadId);
-          }),
-        );
+        const betterT3Session = yield* betterT3Policies.openSession(input);
         let itemIdentityVersion: 2 | undefined =
           input.initialProviderItemIdentityVersion ??
           (input.initialNativeThreadId === undefined ? 2 : undefined);
@@ -3778,15 +3760,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             );
           },
         );
-        const nativePolicy = (policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) =>
-          policy.interactionMode === "chat"
-            ? {
-                ...policy,
-                runtimeMode: "approval-required" as const,
-                maxRuntimeMode: "approval-required" as const,
-              }
-            : policy;
-        let runtimeOpenedForChat = input.runtimePolicy.interactionMode === "chat";
         const makeRuntimeInput = (
           runtimeGeneration: number,
           agentRequests: Set<string>,
@@ -3797,7 +3770,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         ): AcpAdapterV2RuntimeInput => {
           return {
             cwd: latestRuntimePolicy.cwd ?? host.paths.cwd,
-            runtimePolicy: nativePolicy(latestRuntimePolicy),
+            runtimePolicy: betterT3NativePolicy(latestRuntimePolicy),
             ...(latestRuntimePolicy.workspace === undefined
               ? {}
               : { extraRoots: latestRuntimePolicy.workspace.extraRoots }),
@@ -9686,7 +9659,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               Effect.provideService(AgentScope, agentScope),
               Effect.provideService(AgentScopeThreadId, threadId ?? undefined),
             );
-          runtimeOpenedForChat = latestRuntimePolicy.interactionMode === "chat";
+          betterT3Session.runtimeStarted(latestRuntimePolicy);
         });
 
         const startAcpRuntime = Effect.fnUntraced(function* (
@@ -10054,13 +10027,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
         });
 
-        const configureSession = Effect.fnUntraced(function* (
+        const configureUpstreamSession = Effect.fnUntraced(function* (
           startResult: AcpSessionRuntime.AcpSessionRuntimeStartResult,
           modelSelection: ModelSelection,
-          turnPolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
           unsetOptionDefaults: NonNullable<ModelSelection["options"]> = [],
         ) {
-          const runtimePolicy = nativePolicy(turnPolicy);
           yield* Ref.set(activeSelection, null);
           const requestedModel = flavor.resolveModelId?.(modelSelection) ?? modelSelection.model;
           // Invalid params is the agent refusing the value, and the runtime
@@ -10346,6 +10318,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Ref.set(configuredRuntimeMode, runtimePolicy.runtimeMode);
           yield* publishSessionConfiguration(runtime);
         });
+        const configureSession = withBetterT3NativePolicy(configureUpstreamSession);
 
         yield* configureSession(
           started,
@@ -10453,17 +10426,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           status,
           startedAt: context.startedAt,
           completedAt,
-          ...(context.firstTokenAt === undefined
-            ? {}
-            : {
-                responseMetrics: {
-                  timeToFirstTokenMs: Math.max(
-                    0,
-                    DateTime.toEpochMillis(context.firstTokenAt) -
-                      DateTime.toEpochMillis(context.startedAt),
-                  ),
-                },
-              }),
+          ...betterT3ResponseMetrics(context),
           ...(status === "running" || status === "pending"
             ? {}
             : {
@@ -11160,7 +11123,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             agentFeedback: instructionState.hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
-            interactionMode: turnInput.runtimePolicy.interactionMode,
             runtimePolicy: turnInput.runtimePolicy,
             pullRequestLinking:
               sessionSetup === null ||
@@ -11584,19 +11546,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 reason: "previous_turn_active",
               });
             }
-            // ACP process permissions and configured MCP servers are fixed at launch.
-            if (runtimeOpenedForChat !== (turnInput.runtimePolicy.interactionMode === "chat")) {
-              if (
-                (!canLoadSession && !canResumeSession) ||
-                (yield* sessionHasPendingBackgroundWork)
-              ) {
-                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                  driver,
-                  detail:
-                    "Switching Chat mode needs a resumable ACP session with no pending background work.",
-                });
-              }
-              yield* runtimeCallbackPermit.withPermit(
+            yield* betterT3Session.startTurn(turnInput, {
+              isResumable: canLoadSession || canResumeSession,
+              hasPendingWork: sessionHasPendingBackgroundWork,
+              retire: runtimeCallbackPermit.withPermit(
                 Effect.gen(function* () {
                   yield* awaitAdmittedNativeResponses;
                   yield* quarantineNativeTransportAtGeneration(
@@ -11605,9 +11558,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   yield* advanceRuntimeCallbackGeneration;
                   yield* Ref.set(runtimeRestartRequired, true);
                 }),
-              );
-            }
-            runtimePolicyByThread.set(turnInput.threadId, turnInput.runtimePolicy);
+              ),
+            });
             useProviderThreadIdentity(turnInput.providerThread);
             // load/resume can invoke client methods; install the incoming policy before activation.
             latestRuntimePolicy = turnInput.runtimePolicy;
@@ -12059,12 +12011,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const startTurn = Effect.fn("AcpAdapterV2.startTurn.transition")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
         ) {
-          if (turnInput.runtimePolicy.commandExecutionPolicy === "deny")
-            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-              driver,
-              detail:
-                "This ACP provider cannot guarantee a worker with command execution disabled.",
-            });
+          yield* betterT3Session.refuseWithoutCommands(turnInput);
           return yield* runtimeTransitionPermit.withPermit(startTurnUnlocked(turnInput));
         });
 

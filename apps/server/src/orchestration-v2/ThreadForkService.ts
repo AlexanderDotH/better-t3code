@@ -18,6 +18,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { BETTER_T3_FORKED_THREAD } from "../betterT3/agents/threadFields.ts";
+
 export interface ThreadForkPlanV2 {
   readonly targetThread: OrchestrationV2AppThread;
   readonly transfer: OrchestrationV2ContextTransfer;
@@ -125,16 +127,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         title: input.title ?? `${input.sourceProjection.thread.title} fork`,
         // The source's title job and rename stay with the source thread.
         titleRegeneration: null,
-        deepPlan: null,
-        contextCompaction: undefined,
-        deepPlanExecution: undefined,
-        fetchWorker: undefined,
-        generalSubagent: undefined,
-        pendingHistoryEdit: input.sourceProjection.thread.pendingHistoryEdit,
-        forkHistoryItemCount: undefined,
-        harnessSync: null,
-        messageReply: undefined,
         titleRenamed: false,
+        ...BETTER_T3_FORKED_THREAD,
         activeProviderThreadId: null,
         lineage: {
           parentThreadId: input.sourceProjection.thread.id,

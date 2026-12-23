@@ -32,6 +32,7 @@ import {
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import { makeBetterT3NativePlans } from "../betterT3/agents/nativePlans.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { UsageLimitResetFallback } from "../usage/UsageLimitSources.ts";
 import * as EventSink from "./EventSink.ts";
@@ -467,17 +468,7 @@ export const layer: Layer.Layer<
       }
       return events;
     });
-
-    // A Deep Plan run's plan is the version it publishes; a native plan would be a second, unapproved one.
-    const isInDeepPlanRun =
-      /* Proposed plans arrive as streaming updates; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId | null) {
-        if (runId === null) return false;
-        const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
-          runIds: [runId],
-        });
-        return runs.find((run) => run.id === runId)?.deepPlanRunId !== undefined;
-      });
+    const betterT3NativePlans = makeBetterT3NativePlans(projections, makeDomainEvent);
 
     const normalize: ProviderEventIngestorV2Shape["normalize"] =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
@@ -622,11 +613,6 @@ export const layer: Layer.Layer<
                 }),
               ];
             case "turn_item.updated":
-              if (
-                input.event.turnItem.type === "proposed_plan" &&
-                (yield* isInDeepPlanRun(input.event.turnItem.threadId, input.event.turnItem.runId))
-              )
-                return [];
               return [
                 yield* makeDomainEvent(input, {
                   type: "turn-item.updated",
@@ -650,12 +636,10 @@ export const layer: Layer.Layer<
             case "plan.updated": {
               const occurredAt = yield* DateTime.now;
               const plan = input.event.plan;
-              if (
-                plan.kind === "proposed_plan" &&
-                (yield* isInDeepPlanRun(plan.threadId, plan.runId))
-              )
-                return [];
-              const previous = yield* projections.getPlan(plan.threadId, plan.id);
+              const previous =
+                plan.kind === "todo_list"
+                  ? yield* projections.getPlan(plan.threadId, plan.id)
+                  : undefined;
               const payload =
                 plan.kind === "todo_list"
                   ? withPlanStepDurations(
@@ -664,28 +648,7 @@ export const layer: Layer.Layer<
                       occurredAt,
                     )
                   : plan;
-              // Only the newest proposal stays implementable; adapters cannot be trusted to
-              // supersede across sessions, and Codex never does.
-              const replaced =
-                plan.kind === "proposed_plan" && plan.status === "active" && previous === undefined
-                  ? (yield* projections.getThreadRecords(plan.threadId, ["plans"])).plans.filter(
-                      (candidate) =>
-                        candidate.kind === "proposed_plan" &&
-                        candidate.status === "active" &&
-                        candidate.deepPlan === undefined,
-                    )
-                  : [];
               return [
-                ...(yield* Effect.forEach(replaced, (candidate) =>
-                  makeDomainEvent(input, {
-                    type: "plan.updated",
-                    threadId: candidate.threadId,
-                    payload: { ...candidate, status: "superseded" },
-                    runId: candidate.runId,
-                    nodeId: candidate.nodeId,
-                    occurredAt,
-                  }),
-                )),
                 yield* makeDomainEvent(input, {
                   type: "plan.updated",
                   threadId: plan.threadId,
@@ -805,7 +768,7 @@ export const layer: Layer.Layer<
           }
         },
         (effect, input) =>
-          effect.pipe(
+          betterT3NativePlans(input, effect).pipe(
             Effect.mapError(
               (cause) =>
                 new ProviderEventNormalizeError({

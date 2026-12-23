@@ -5,7 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 
 import {
   type McpProviderSessionConfig,
-  withAgentEnvironment,
+  withAgentDeviceEnvironment,
 } from "@t3tools/provider-core/server/mcpSession";
 import {
   PI_T3_MCP_EXTENSION_FILENAME,
@@ -310,7 +310,7 @@ export function buildPiRpcLaunch(input: {
   return {
     args,
     env: {
-      ...withAgentEnvironment(environment, input.mcpSession),
+      ...withAgentDeviceEnvironment(environment, input.mcpSession),
       ...(hasT3Extension && input.extensionPath !== undefined
         ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath }
         : {}),

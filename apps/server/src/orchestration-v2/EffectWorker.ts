@@ -31,10 +31,14 @@ import * as ProviderTurnStartService from "./ProviderTurnStartService.ts";
 import * as RuntimeRequestService from "./RuntimeRequestService.ts";
 import * as ThreadTitleRegenerationService from "./ThreadTitleRegenerationService.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ProjectAgentMessageDelivery from "../projectAgent/ProjectAgentMessageDelivery.ts";
+import {
+  betterT3SteerFollowUp,
+  type BetterT3EffectServices,
+  isBetterT3Effect,
+  makeBetterT3Effects,
+} from "../betterT3/agents/effectExecution.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
-import { stopExpiredGeneralSubagent } from "../subagents/DelegatedWorkerGuards.ts";
 
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
@@ -108,7 +112,7 @@ export const layerExecutor: Layer.Layer<
   | ProjectionStore.ProjectionStoreV2
   | ProjectionMaintenance.ProjectionMaintenanceV2
   | ServerSettings.ServerSettingsService
-  | ProjectAgentMessageDelivery.ProjectAgentMessageDelivery
+  | BetterT3EffectServices
 > = Layer.effect(
   OrchestrationEffectExecutorV2,
   Effect.gen(function* () {
@@ -125,7 +129,7 @@ export const layerExecutor: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
-    const projectAgentMessages = yield* ProjectAgentMessageDelivery.ProjectAgentMessageDelivery;
+    const betterT3Effects = yield* makeBetterT3Effects;
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -166,20 +170,18 @@ export const layerExecutor: Layer.Layer<
     return OrchestrationEffectExecutorV2.of({
       execute: Effect.fn("OrchestrationEffectExecutorV2.execute")(function (effect, options) {
         const willRetry = options?.willRetry ?? false;
+        if (isBetterT3Effect(effect.request))
+          return betterT3Effects.execute(
+            effect.threadId,
+            effect.request,
+            (cause) =>
+              new OrchestrationEffectExecutionError({
+                effectId: effect.id,
+                effectType: effect.request.type,
+                cause,
+              }),
+          );
         switch (effect.request.type) {
-          case "project-agent.message.deliver":
-            return projectAgentMessages
-              .execute({ threadId: effect.threadId, request: effect.request })
-              .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationEffectExecutionError({
-                      effectId: effect.id,
-                      effectType: effect.request.type,
-                      cause,
-                    }),
-                ),
-              );
           case "provider-runtime.continue": {
             const sourceRunId = effect.request.sourceRunId;
             return continueRestartedRun({
@@ -451,12 +453,7 @@ export const layerExecutor: Layer.Layer<
                             }
                           : {}),
                         text: message.text,
-                        ...(run.interactionMode === undefined
-                          ? {}
-                          : { interactionMode: run.interactionMode }),
-                        ...(run.interactionMode === "plan"
-                          ? { deepPlanning: run.deepPlanRunId !== undefined }
-                          : {}),
+                        ...betterT3SteerFollowUp(message, run),
                         ...(message.context ? { context: message.context } : {}),
                         attachments: message.attachments,
                         ...(error.steerDeclined && effect.request.modelSelection !== undefined
@@ -469,7 +466,6 @@ export const layerExecutor: Layer.Layer<
                         },
                         createdBy: message.createdBy,
                         creationSource: message.creationSource,
-                        ...(message.voiceMode === true ? { voiceMode: true } : {}),
                         ...(message.delegatedCompletion === undefined
                           ? {}
                           : { delegatedCompletion: message.delegatedCompletion }),
@@ -769,22 +765,6 @@ export const layerExecutor: Layer.Layer<
                     }),
                 ),
               );
-          case "general-subagent.deadline":
-            return stopExpiredGeneralSubagent({
-              threadId: effect.threadId,
-              parentThreadId: effect.request.parentThreadId,
-              taskId: effect.request.taskId,
-            }).pipe(
-              Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-              Effect.mapError(
-                (cause) =>
-                  new OrchestrationEffectExecutionError({
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    cause,
-                  }),
-              ),
-            );
           case "delegated-tasks.stop":
             return threads
               .stopDelegatedTasks({

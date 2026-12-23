@@ -10,7 +10,7 @@ import {
   ThreadId,
   withMessageSenderNote,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import type * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -19,13 +19,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { makeBetterT3Steer } from "../betterT3/agents/turnMessages.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
-import {
-  applyAgentEnhancementsToProviderInput,
-  markSpokenFollowUp,
-  type T3ToolReach,
-} from "../provider/enhancements/AgentPromptPolicy.ts";
-import * as VoiceModelRanking from "../provider/modelRanking/VoiceModelRanking.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
@@ -131,49 +126,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
-    // Optional: runtimes built by hand in tests have no ranking; a spoken steer then gets no table.
-    const voiceModelRanking = yield* Effect.serviceOption(VoiceModelRanking.VoiceModelRanking);
-
-    /**
-     * A spoken message steered into a run that is not a voice run carries the voice policy once
-     * per run, so the provider keeps it for the rest of that turn. Every later one, and every one
-     * steered into a voice run, is marked as a follow-up to what was said before.
-     */
-    const withVoicePolicy = Effect.fn("ProviderTurnControlService.withVoicePolicy")(function* (
-      threadId: ThreadId,
-      message: NonNullable<ProjectionStore.ProjectionProviderControlContext["message"]>,
-      run: NonNullable<ProjectionStore.ProjectionProviderControlContext["run"]>,
-      text: string,
-      toolReach: T3ToolReach | undefined,
-    ) {
-      if (message.voiceMode !== true || text.trim() === "" || text.trimStart().startsWith("/"))
-        return text;
-      if (run.voiceMode === true) return markSpokenFollowUp(text);
-      const earlier = yield* projections.getThreadRecords(threadId, ["messages"], {
-        messageRunIds: [run.id],
-        messageRoles: ["user"],
-      });
-      if (
-        earlier.messages.some(
-          (candidate) =>
-            candidate.id !== message.id &&
-            candidate.voiceMode === true &&
-            DateTime.isLessThan(candidate.createdAt, message.createdAt),
-        )
-      )
-        return markSpokenFollowUp(text);
-      const ranking = Option.isNone(voiceModelRanking)
-        ? null
-        : yield* voiceModelRanking.value.get();
-      return (
-        applyAgentEnhancementsToProviderInput({
-          providerInput: text,
-          visualizationsEnabled: false,
-          voiceMode: { ranking },
-          ...(toolReach === undefined ? {} : { toolReach }),
-        }).providerInput ?? text
-      );
-    });
+    const betterT3Steer = yield* makeBetterT3Steer(projections);
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -501,25 +454,8 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
-          const steered = loaded.session.value;
-          const text = yield* withVoicePolicy(
-            input.threadId,
-            message,
-            run,
-            withMessageSenderNote(
-              message,
-              projectComposerContextForProvider({
-                text: message.text,
-                records: message.context?.records ?? [],
-              }),
-            ),
-            steered.providerSession?.capabilities?.tools?.supportsMcpTools === true
-              ? steered.driver === "claudeAgent"
-                ? "claude-tool-search"
-                : "t3-mcp"
-              : undefined,
-          );
-          yield* loaded.session.value
+          const steered = yield* betterT3Steer(loaded.session.value, { ...input, message, run });
+          yield* steered
             .steerTurn({
               threadId: input.threadId,
               runId: run.id,
@@ -531,7 +467,13 @@ export const layer: Layer.Layer<
               ...(appContext.length === 0 ? {} : { appContext }),
               message: {
                 messageId: message.id,
-                text,
+                text: withMessageSenderNote(
+                  message,
+                  projectComposerContextForProvider({
+                    text: message.text,
+                    records: message.context?.records ?? [],
+                  }),
+                ),
                 attachments: message.attachments,
                 createdBy: message.createdBy,
                 creationSource: message.creationSource,

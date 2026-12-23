@@ -237,10 +237,10 @@ const layerCheckpointCaptureServiceProvided = CheckpointCaptureService.layer.pip
   Layer.provide(
     Layer.mergeAll(
       layerCheckpointServiceProvided,
+      ProjectStore.layer,
       layerEventSink,
       IdAllocator.layer,
       ProjectionStore.layer,
-      ProjectStore.layer,
       ThreadCommandExecutor.layer,
     ),
   ),
@@ -397,8 +397,8 @@ const layerEffectExecutorProvided = EffectWorker.layerExecutor.pipe(
       layerProviderTurnStartServiceProvided,
       layerRuntimeRequestServiceProvided,
       layerThreadTitleRegenerationProvided,
-      layerThreadManagementProvided,
       layerProjectAgentMessages,
+      layerThreadManagementProvided,
       ProjectionStore.layer,
       layerProjectionMaintenanceProvided,
     ),
@@ -458,14 +458,14 @@ export const layer = Layer.mergeAll(
 );
 
 export const layerProduction = Layer.mergeAll(
-  ViewedImageSnapshots.layer.pipe(
-    Layer.provide(Layer.merge(layerOrchestratorProvided, ProjectStore.layer)),
-  ),
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
   layer,
   layerManagedProjectFoldersProvided,
+  ViewedImageSnapshots.layer.pipe(
+    Layer.provide(Layer.merge(layerOrchestratorProvided, ProjectStore.layer)),
+  ),
   layerThreadLaunchProvided,
   layerThreadImportProvided,
   layerScheduledTaskProvided,

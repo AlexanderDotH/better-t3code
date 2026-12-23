@@ -2,7 +2,6 @@ import {
   CHECKPOINT_DIFF_TRUNCATED_MARKER,
   type CheckpointRef,
   OrchestrationGetTurnDiffResult,
-  type DeepPlanReviewDiff,
   type OrchestrationGetFullThreadDiffInput,
   type OrchestrationGetFullThreadDiffResult,
   type OrchestrationGetTurnDiffInput,
@@ -18,6 +17,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
+import {
+  type BetterT3ReviewDiffs,
+  makeBetterT3ReviewDiffs,
+} from "../betterT3/agents/reviewDiff.ts";
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES } from "../vcs/VcsDriver.ts";
 import {
   checkpointRefForScopeOrdinal,
@@ -39,37 +42,13 @@ import { isGitImport, parseTurnDiffFilesFromNumstat, type TurnDiffFileSummary } 
 // Windows limits a command line to 32,767 characters. Leave room for the rest of git's arguments.
 const MAX_PATHSPEC_CHARS = 24_000;
 const REPOSITORY_DIFF_CONCURRENCY = 6;
-const REVIEW_PATCH_MAX_BYTES = 32_000;
-const REVIEW_MAX_FILES = 200;
 
-function filePathsOf(file: TurnDiffFileSummary): ReadonlyArray<string> {
-  return file.previousPath === undefined ? [file.path] : [file.previousPath, file.path];
-}
-
-// Agents submit absolute, "./"-prefixed or directory paths; git reports paths relative to the root.
-function reviewPathspecs(cwd: string, changedFiles: ReadonlyArray<string>): ReadonlyArray<string> {
-  const root = cwd.replaceAll("\\", "/").replace(/\/+$/, "");
-  const pathspecs = changedFiles.flatMap((changed) => {
-    const path = changed.trim().replaceAll("\\", "/");
-    const relative = path.startsWith(`${root}/`)
-      ? path.slice(root.length + 1)
-      : path.startsWith("/") || /^[A-Za-z]:\//.test(path)
-        ? ""
-        : path;
-    const pathspec = relative.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
-    return pathspec === "" || pathspec === "." ? [] : [pathspec];
-  });
-  return Array.from(new Set(pathspecs));
-}
-
-const isWithinPathspec = (path: string, pathspec: string) =>
-  path === pathspec || path.startsWith(`${pathspec}/`);
-
-function batchFilePaths(pathGroups: ReadonlyArray<ReadonlyArray<string>>) {
+function batchFilePaths(files: ReadonlyArray<TurnDiffFileSummary>) {
   const batches: string[][] = [];
   let batch: string[] = [];
   let length = 0;
-  for (const paths of pathGroups) {
+  for (const file of files) {
+    const paths = file.previousPath === undefined ? [file.path] : [file.previousPath, file.path];
     const size = paths.reduce((total, path) => total + path.length + 16, 0);
     if (batch.length > 0 && length + size > MAX_PATHSPEC_CHARS) {
       batches.push(batch);
@@ -85,7 +64,7 @@ function batchFilePaths(pathGroups: ReadonlyArray<ReadonlyArray<string>>) {
 
 export class CheckpointDiffQuery extends Context.Service<
   CheckpointDiffQuery,
-  {
+  BetterT3ReviewDiffs & {
     readonly getTurnDiff: (
       input: OrchestrationGetTurnDiffInput,
     ) => Effect.Effect<OrchestrationGetTurnDiffResultType, CheckpointServiceError>;
@@ -93,16 +72,6 @@ export class CheckpointDiffQuery extends Context.Service<
     readonly getFullThreadDiff: (
       input: OrchestrationGetFullThreadDiffInput,
     ) => Effect.Effect<OrchestrationGetFullThreadDiffResult, CheckpointServiceError>;
-
-    readonly hasReviewDiff: (range: DeepPlanReviewDiff) => Effect.Effect<boolean>;
-
-    readonly getReviewDiff: (
-      range: DeepPlanReviewDiff,
-      changedFiles?: ReadonlyArray<string>,
-    ) => Effect.Effect<{
-      readonly files: ReadonlyArray<TurnDiffFileSummary>;
-      readonly patch: string;
-    } | null>;
   }
 >()("t3/checkpointing/CheckpointDiffQuery") {}
 
@@ -124,29 +93,6 @@ function buildTurnDiffResult(
     diff,
     ...(repositories === undefined ? {} : { repositories }),
   };
-}
-
-function rootCheckpointAt(
-  projection: ProjectionCheckpointContext,
-  turnCount: number,
-  allowBaseline: boolean,
-) {
-  const roots = new Map(
-    projection.checkpointScopes
-      .filter((scope) => scope.kind === "root_run")
-      .map((scope) => [scope.id, scope]),
-  );
-  const checkpoint = projection.checkpoints.find(
-    (checkpoint) =>
-      checkpoint.status === "ready" &&
-      roots.has(checkpoint.scopeId) &&
-      (checkpoint.appRunOrdinal === turnCount ||
-        (allowBaseline &&
-          checkpoint.runId === null &&
-          checkpoint.ordinalWithinScope === turnCount)),
-  );
-  const cwd = checkpoint === undefined ? undefined : roots.get(checkpoint.scopeId)?.cwd;
-  return checkpoint !== undefined && cwd !== undefined ? { ref: checkpoint.ref, cwd } : null;
 }
 
 type ContextCheckpoint = ProjectionCheckpointContext["checkpoints"][number];
@@ -208,12 +154,16 @@ export const make = Effect.gen(function* () {
     return retainedFiles.length === files.length ? null : retainedFiles;
   });
 
-  const readPatch = Effect.fn("CheckpointDiffQuery.readPatch")(function* (
+  // Selects retained paths before generating a patch, so imported bulk cannot exhaust the limit.
+  const patchBetween = Effect.fn("CheckpointDiffQuery.patchBetween")(function* (
     comparison: Comparison,
-    pathBatches: ReadonlyArray<ReadonlyArray<string> | undefined>,
     maxBytes: number,
+    betterT3Files?: ReadonlyArray<TurnDiffFileSummary> | null,
   ) {
     if (maxBytes <= 0) return "";
+    const retainedFiles =
+      betterT3Files === undefined ? yield* retainedFilePaths(comparison) : betterT3Files;
+    const pathBatches = retainedFiles === null ? [undefined] : batchFilePaths(retainedFiles);
     let diff = "";
     let remainingBytes = maxBytes;
     for (const filePaths of pathBatches) {
@@ -243,18 +193,6 @@ export const make = Effect.gen(function* () {
       remainingBytes -= patchBytes;
     }
     return diff;
-  });
-
-  // Select retained paths before generating a patch, so imported bulk cannot exhaust the limit.
-  const patchBetween = Effect.fn("CheckpointDiffQuery.patchBetween")(function* (
-    comparison: Comparison,
-    maxBytes: number,
-  ) {
-    if (maxBytes <= 0) return "";
-    const retainedFiles = yield* retainedFilePaths(comparison);
-    const pathBatches =
-      retainedFiles === null ? [undefined] : batchFilePaths(retainedFiles.map(filePathsOf));
-    return yield* readPatch(comparison, pathBatches, maxBytes);
   });
 
   // Most tracked repositories are untouched in a turn. A numstat finds the few that changed
@@ -319,87 +257,6 @@ export const make = Effect.gen(function* () {
     }
     return repositories;
   });
-
-  const resolveReviewComparison = Effect.fn("CheckpointDiffQuery.resolveReviewComparison")(
-    function* (range: DeepPlanReviewDiff) {
-      const from = yield* threads
-        .getCheckpointContext(range.threadId)
-        .pipe(Effect.orElseSucceed(() => null));
-      if (from === null) return null;
-      const to =
-        range.toThreadId === undefined || range.toThreadId === range.threadId
-          ? from
-          : yield* threads
-              .getCheckpointContext(range.toThreadId)
-              .pipe(Effect.orElseSucceed(() => null));
-      if (
-        to === null ||
-        !to.runs.some((run) => run.ordinal === range.toTurnCount && run.status === "completed")
-      )
-        return null;
-      const start = rootCheckpointAt(from, range.fromTurnCount, true);
-      const end = rootCheckpointAt(to, range.toTurnCount, false);
-      if (start === null || end === null || start.cwd !== end.cwd) return null;
-      return {
-        cwd: end.cwd,
-        fromCheckpointRef: start.ref,
-        toCheckpointRef: end.ref,
-        fallbackFromToHead: false,
-        ignoreWhitespace: false,
-      } satisfies Comparison;
-    },
-  );
-
-  const getReviewDiff = Effect.fn("CheckpointDiffQuery.getReviewDiff")(
-    function* (range: DeepPlanReviewDiff, changedFiles?: ReadonlyArray<string>) {
-      const comparison = yield* resolveReviewComparison(range);
-      if (comparison === null) return null;
-      const listFiles = Effect.fnUntraced(function* (pathspecs?: ReadonlyArray<string>) {
-        const files: TurnDiffFileSummary[] = [];
-        const batches =
-          pathspecs === undefined ? [undefined] : batchFilePaths(pathspecs.map((path) => [path]));
-        for (const filePaths of batches) {
-          const numstat = yield* checkpointStore.diffCheckpoints({
-            ...comparison,
-            ...(filePaths === undefined ? {} : { filePaths }),
-            format: "numstat",
-          });
-          files.push(...parseTurnDiffFilesFromNumstat(numstat));
-        }
-        return files;
-      });
-      const pathspecs =
-        changedFiles === undefined ? [] : reviewPathspecs(comparison.cwd, changedFiles);
-      const scoped =
-        pathspecs.length === 0
-          ? []
-          : (yield* listFiles(pathspecs)).filter((file) =>
-              filePathsOf(file).some((path) =>
-                pathspecs.some((pathspec) => isWithinPathspec(path, pathspec)),
-              ),
-            );
-      // Lanes share one worktree, so an unmatched submission still shows the whole diff.
-      const files = scoped.length > 0 ? scoped : yield* listFiles();
-      const authoredPaths = yield* checkpointStore
-        .listAuthoredPaths(comparison)
-        .pipe(Effect.orElseSucceed(() => null));
-      const retained = files.filter((file) => !isGitImport(file, authoredPaths));
-      const listed = retained.slice(0, REVIEW_MAX_FILES);
-      const patch = yield* readPatch(
-        comparison,
-        scoped.length === 0 && listed.length === files.length
-          ? [undefined]
-          : batchFilePaths(listed.map(filePathsOf)),
-        REVIEW_PATCH_MAX_BYTES,
-      );
-      const omitted = retained.length - listed.length;
-      return {
-        files: listed,
-        patch: omitted === 0 ? patch : `${patch}\n\n[${omitted} more changed files are not listed]`,
-      };
-    },
-    Effect.orElseSucceed(() => null),
-  );
 
   const getTurnDiff: CheckpointDiffQuery["Service"]["getTurnDiff"] = Effect.fn("getTurnDiff")(
     function* (input) {
@@ -642,10 +499,7 @@ export const make = Effect.gen(function* () {
   return CheckpointDiffQuery.of({
     getTurnDiff,
     getFullThreadDiff,
-    getReviewDiff,
-    hasReviewDiff: Effect.fn("CheckpointDiffQuery.hasReviewDiff")((range) =>
-      resolveReviewComparison(range).pipe(Effect.map((comparison) => comparison !== null)),
-    ),
+    ...makeBetterT3ReviewDiffs({ threads, checkpointStore, batchFilePaths, patchBetween }),
   });
 });
 

@@ -12,13 +12,23 @@ import type {
   ProviderMcpRuntimeTarget,
 } from "../mcp/McpRuntimeAdapters.ts";
 import type { McpRuntimeRegistry } from "../mcp/McpRuntimeRegistry.ts";
-import type { ClaudeAgentSdkQuerySession } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import type {
+  ClaudeAgentSdkQueryRunnerError,
+  ClaudeAgentSdkQuerySession,
+} from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { claudeMcpRuntimeTools, normalizeClaudeMcpRuntimeServer } from "./ClaudeMcpRuntime.ts";
+
+/** A query whose MCP servers can also change while it runs. */
+export interface ClaudeLiveMcpQuery extends ClaudeAgentSdkQuerySession {
+  readonly setMcpServers?: (
+    servers: NonNullable<Options["mcpServers"]>,
+  ) => Effect.Effect<"applied" | "pending-next-session", ClaudeAgentSdkQueryRunnerError>;
+}
 
 export interface ClaudeMcpRuntimeBinding {
   readonly owner: symbol;
   readonly target: ProviderMcpRuntimeTarget;
-  readonly query: ClaudeAgentSdkQuerySession;
+  readonly query: ClaudeLiveMcpQuery;
   readonly cwd: string;
   readonly model: string;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;

@@ -2,8 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { createModelCapabilities } from "@t3tools/shared/model";
 
-import type { ClaudeGatewayCatalog } from "./ClaudeGatewayCatalog.ts";
-import { enrichClaudeGatewayCatalogAliases } from "./ClaudeDriver.ts";
+import {
+  enrichClaudeGatewayCatalogAliases,
+  type ClaudeGatewayCatalog,
+} from "./ClaudeGatewayCatalog.ts";
 
 const gatewayCatalog: ClaudeGatewayCatalog = {
   profiles: [

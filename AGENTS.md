@@ -171,6 +171,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 - `packages/contracts` - Effect/Schema wire contracts plus small derived helpers. No heavy runtime logic.
 - `packages/shared` - shared runtime utils, subpath exports, no barrel.
 - `packages/client-runtime` - client connection and domain state shared by web and mobile.
+- `betterT3/` folders - this fork's own code, one folder per workspace. New fork code goes there, and an upstream file keeps an import and one call with `betterT3` in its name. The `Fork distance` check counts fork lines in upstream files and fails when a PR adds some.
 - `.repos/` - vendored read-only references. Never edit or import from them (`vpr sync:repos` updates them; if sparse-checked-out, read via `git show origin/main:.repos/<path>`).
 
 ### Internal docs by area

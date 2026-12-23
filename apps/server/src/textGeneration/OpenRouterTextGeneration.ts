@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 
 import type { OpenRouterReasoningEffort } from "../provider/openrouter/OpenRouterProtocol.ts";
 import { makePromptedDecisionProviderFromStructuredOutput } from "../decisionGeneration/PromptedDecisionGeneration.ts";
+import { buildThreadMetadataPrompt } from "@t3tools/provider-core/betterT3/threadMetadataPrompt";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -21,7 +22,6 @@ import {
   buildPlanParallelismReviewPrompt,
   buildPromptImprovementPrompt,
   buildPrContentPrompt,
-  buildThreadMetadataPrompt,
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";

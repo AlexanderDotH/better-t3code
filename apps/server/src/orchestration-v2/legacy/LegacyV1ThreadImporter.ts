@@ -4,10 +4,6 @@ import {
 } from "../../sourceControl/threadPullRequests.ts";
 import {
   ChatAttachment,
-  StoredDeepPlanRun,
-  MessageReplyReference,
-  OrchestrationHarnessSyncState,
-  SubagentId,
   OrchestrationMessageContext,
   DEFAULT_MODEL,
   EventId,
@@ -36,13 +32,22 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import {
+  betterT3LegacyMessageId,
+  betterT3LegacyReply,
+  betterT3LegacyThreadColumns,
+  betterT3LegacyThreadFields,
+  makeBetterT3LegacyImport,
+  type BetterT3LegacyMessageRow,
+  type BetterT3LegacyThreadRow,
+} from "../../betterT3/agents/legacyImport.ts";
 import * as EventSink from "../EventSink.ts";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 
 const IMPORT_EVENT_PREFIX = "migration:v1";
 const TRANSCRIPT_EVENT_BATCH_SIZE = 100;
 
-interface LegacyThreadRow {
+interface LegacyThreadRow extends BetterT3LegacyThreadRow {
   readonly thread_id: string;
   readonly project_id: string;
   readonly title: string;
@@ -67,16 +72,13 @@ interface LegacyThreadRow {
   readonly branch_pull_request_json: string | null;
   readonly active_order_key: string | null;
   readonly deleted_at: string | null;
-  readonly deep_plan_json: string | null;
-  readonly harness_sync_json: string | null;
-  readonly fork_json: string | null;
 }
 
 interface LegacyRepairRow extends LegacyThreadRow {
   readonly payload_json: string;
 }
 
-interface LegacyMessageRow {
+interface LegacyMessageRow extends BetterT3LegacyMessageRow {
   readonly message_id: string;
   readonly thread_id: string;
   readonly role: "user" | "assistant";
@@ -87,10 +89,6 @@ interface LegacyMessageRow {
   readonly created_at: string;
   readonly updated_at: string;
   readonly ordinal: number;
-  readonly reply_to_json?: string | null;
-  readonly reply_topic_id?: string | null;
-  readonly source_subagent_id?: string;
-  readonly source_thread_id?: string;
 }
 
 interface LegacyImportRow {
@@ -132,12 +130,6 @@ export class LegacyV1ThreadImporter extends Context.Service<
   LegacyV1ThreadImporterShape
 >()("t3/orchestration-v2/legacy/LegacyV1ThreadImporter") {}
 
-const decodeDeepPlan = Schema.decodeUnknownOption(StoredDeepPlanRun);
-const decodeHarnessSync = Schema.decodeUnknownOption(OrchestrationHarnessSyncState);
-const decodeReply = Schema.decodeUnknownOption(MessageReplyReference);
-const decodeReplyTopic = Schema.decodeUnknownOption(
-  Schema.Struct({ replyTo: MessageReplyReference }),
-);
 const decodeModelSelection = Schema.decodeUnknownOption(ModelSelection);
 const decodeAttachments = Schema.decodeUnknownOption(Schema.Array(ChatAttachment));
 const decodePullRequests = Schema.decodeUnknownOption(Schema.Array(ThreadPullRequestLink));
@@ -213,11 +205,6 @@ function nullableDateTime(value: string | null, fallback: DateTime.Utc): DateTim
   return value === null ? null : dateTimeOr(value, fallback);
 }
 
-function deepPlanFor(row: LegacyThreadRow) {
-  const run = Option.getOrNull(decodeDeepPlan(parseJson(row.deep_plan_json ?? "null")));
-  return run?.threadId === row.thread_id ? run : null;
-}
-
 function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): OrchestrationV2AppThread {
   const createdAt = dateTimeOr(row.created_at, dateTimeOr(row.updated_at, importedAt));
   const updatedAt = dateTimeOr(row.updated_at, createdAt);
@@ -246,10 +233,7 @@ function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): Orchest
     modelSelection,
     runtimeMode: runtimeModeFor(row.runtime_mode),
     interactionMode: interactionModeFor(row.interaction_mode),
-    deepPlan: deepPlanFor(row),
-    harnessSync: row.fork_json
-      ? null
-      : Option.getOrNull(decodeHarnessSync(parseJson(row.harness_sync_json ?? "null"))),
+    ...betterT3LegacyThreadFields(row),
     branch,
     worktreePath,
     linkedPullRequest,
@@ -280,43 +264,16 @@ function importedThread(row: LegacyThreadRow, importedAt: DateTime.Utc): Orchest
   };
 }
 
-function legacySubagentThreadId(sourceThreadId: string, subagentId: string) {
-  return ThreadId.make(
-    `${IMPORT_EVENT_PREFIX}:subagent:${encodeURIComponent(sourceThreadId)}:${encodeURIComponent(subagentId)}`,
-  );
-}
-
-function legacyMessageKey(row: LegacyMessageRow) {
-  return row.source_subagent_id === undefined
-    ? row.message_id
-    : `${row.thread_id}:${row.message_id}`;
-}
-
 function messageEvents(
   row: LegacyMessageRow,
   importedAt: DateTime.Utc,
 ): ReadonlyArray<OrchestrationV2DomainEvent> {
   const threadId = ThreadId.make(row.thread_id);
-  const messageId = MessageId.make(
-    row.source_subagent_id === undefined
-      ? row.message_id
-      : `${IMPORT_EVENT_PREFIX}:message:${legacyMessageKey(row)}`,
-  );
+  const messageId = MessageId.make(betterT3LegacyMessageId(row));
   const createdAt = dateTimeOr(row.created_at, dateTimeOr(row.updated_at, importedAt));
   const updatedAt = dateTimeOr(row.updated_at, createdAt);
   const attachments = attachmentsFor(row);
   const context = contextFor(row);
-  const originalReply = Option.getOrUndefined(decodeReply(parseJson(row.reply_to_json ?? "null")));
-  const replyTo =
-    originalReply?.replyTopicId && row.source_thread_id
-      ? {
-          ...originalReply,
-          messageId: MessageId.make(
-            `${IMPORT_EVENT_PREFIX}:message:${legacySubagentThreadId(row.source_thread_id, originalReply.replyTopicId)}:${originalReply.messageId}`,
-          ),
-        }
-      : originalReply;
-  const replyTopicId = row.reply_topic_id ? SubagentId.make(row.reply_topic_id) : undefined;
   const message: OrchestrationV2ConversationMessage = {
     createdBy: row.role === "user" ? "user" : "agent",
     creationSource: "server",
@@ -326,8 +283,7 @@ function messageEvents(
     nodeId: null,
     role: row.role,
     text: row.text,
-    ...(replyTo === undefined ? {} : { replyTo }),
-    ...(replyTopicId === undefined ? {} : { replyTopicId }),
+    ...betterT3LegacyReply(row),
     ...(context !== undefined ? { context } : {}),
     attachments,
     streaming: false,
@@ -335,9 +291,8 @@ function messageEvents(
     updatedAt,
   };
   const baseTurnItem = {
-    ...(replyTo === undefined ? {} : { replyTo }),
-    ...(replyTopicId === undefined ? {} : { replyTopicId }),
-    id: TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${legacyMessageKey(row)}`),
+    ...betterT3LegacyReply(row),
+    id: TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${row.message_id}`),
     threadId,
     runId: null,
     nodeId: null,
@@ -375,14 +330,14 @@ function messageEvents(
         };
   return [
     {
-      id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${legacyMessageKey(row)}`),
+      id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${row.message_id}`),
       type: "message.updated",
       threadId,
       occurredAt: updatedAt,
       payload: message,
     },
     {
-      id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${legacyMessageKey(row)}`),
+      id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${row.message_id}`),
       type: "turn-item.updated",
       threadId,
       occurredAt: updatedAt,
@@ -403,31 +358,14 @@ const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const eventSink = yield* EventSink.EventSinkV2;
   const transcriptImports = yield* KeyedLock.make<ThreadId>();
+  const betterT3Import = makeBetterT3LegacyImport<LegacyThreadRow, LegacyMessageRow>({
+    sql,
+    eventSink,
+    importedThread,
+  });
 
-  const listMessages = Effect.fn("LegacyV1ThreadImporter.listMessages")(function* (
-    threadId: ThreadId,
-  ) {
-    const mappings = yield* sql<{
-      readonly source_thread_id: string;
-      readonly subagent_id: string;
-    }>`
-      SELECT source_thread_id, subagent_id FROM orchestration_v2_legacy_subagent_threads
-      WHERE thread_id = ${threadId}
-    `.pipe(NodeSqliteClient.readOnly);
-    const mapping = mappings[0];
-    if (mapping !== undefined) {
-      return yield* sql<LegacyMessageRow>`
-        SELECT message_id, ${threadId} AS thread_id, subagent_id AS source_subagent_id, ${mapping.source_thread_id} AS source_thread_id,
-          role, text, attachments_json, context_json, reply_to_json, reply_topic_id,
-          is_streaming, created_at, updated_at,
-          ROW_NUMBER() OVER (ORDER BY created_at ASC, message_id ASC) AS ordinal
-        FROM projection_thread_subagent_messages
-        WHERE thread_id = ${mapping.source_thread_id} AND subagent_id = ${mapping.subagent_id}
-          AND role IN ('user', 'assistant')
-        ORDER BY created_at ASC, message_id ASC
-      `.pipe(NodeSqliteClient.readOnly);
-    }
-    return yield* sql<LegacyMessageRow>`
+  const listMessages = (threadId: ThreadId) =>
+    sql<LegacyMessageRow>`
       SELECT
         message_id,
         thread_id,
@@ -447,7 +385,6 @@ const make = Effect.gen(function* () {
         AND role IN ('user', 'assistant')
       ORDER BY created_at ASC, message_id ASC
     `.pipe(NodeSqliteClient.readOnly);
-  });
 
   const listShellMessages = Effect.fn("LegacyV1ThreadImporter.listShellMessages")(function* (
     threadId: ThreadId,
@@ -546,15 +483,7 @@ const make = Effect.gen(function* () {
         thread.linked_pull_request_json,
         thread.branch_pull_request_json,
         thread.active_order_key,
-        thread.deep_plan_json,
-        thread.fork_json,
-        (SELECT json_object(
-          'providerInstanceId', link.provider_instance_id,
-          'providerLabel', link.provider_label,
-          'activity', link.activity,
-          'sourceUpdatedAt', link.source_updated_at,
-          'lastSyncedAt', link.last_synced_at
-        ) FROM projection_harness_chat_sync_links AS link WHERE link.thread_id = thread.thread_id) AS harness_sync_json,
+        ${betterT3LegacyThreadColumns(sql)},
         thread.deleted_at,
         projection.payload_json
       FROM orchestration_v2_legacy_imports AS legacy_import
@@ -663,15 +592,7 @@ const make = Effect.gen(function* () {
         thread.linked_pull_request_json,
         thread.branch_pull_request_json,
         thread.active_order_key,
-        thread.deep_plan_json,
-        thread.fork_json,
-        (SELECT json_object(
-          'providerInstanceId', link.provider_instance_id,
-          'providerLabel', link.provider_label,
-          'activity', link.activity,
-          'sourceUpdatedAt', link.source_updated_at,
-          'lastSyncedAt', link.last_synced_at
-        ) FROM projection_harness_chat_sync_links AS link WHERE link.thread_id = thread.thread_id) AS harness_sync_json,
+        ${betterT3LegacyThreadColumns(sql)},
         thread.deleted_at
       FROM projection_threads AS thread
       WHERE NOT EXISTS (
@@ -721,7 +642,7 @@ const make = Effect.gen(function* () {
                 )
                 VALUES (
                   ${thread.id},
-                  ${TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${legacyMessageKey(message)}`)},
+                  ${TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${message.message_id}`)},
                   ${message.ordinal}
                 )
                 ON CONFLICT(thread_id, turn_item_id) DO NOTHING
@@ -753,87 +674,7 @@ const make = Effect.gen(function* () {
       importedThreadCount += 1;
       importedMessageCount += previews.length;
     }
-    const subagents = yield* sql<
-      LegacyThreadRow & {
-        readonly subagent_id: string;
-        readonly parent_subagent_id: string | null;
-        readonly agent_name: string;
-        readonly agent_started_at: string;
-        readonly agent_updated_at: string;
-        readonly message_reply_json: string | null;
-      }
-    >`
-      SELECT thread.*, '[]' AS pull_requests_json, NULL AS harness_sync_json,
-        agent.subagent_id, agent.parent_subagent_id, agent.name AS agent_name,
-        agent.started_at AS agent_started_at, agent.updated_at AS agent_updated_at,
-        agent.message_reply_json
-      FROM projection_thread_subagents AS agent
-      JOIN projection_threads AS thread ON thread.thread_id = agent.thread_id
-      WHERE NOT EXISTS (
-        SELECT 1 FROM orchestration_v2_legacy_subagent_threads AS mapped
-        WHERE mapped.source_thread_id = agent.thread_id AND mapped.subagent_id = agent.subagent_id
-      )
-      ORDER BY agent.started_at ASC, agent.subagent_id ASC
-    `;
-    for (const row of subagents) {
-      const parent = importedThread(row, now);
-      const childId = legacySubagentThreadId(row.thread_id, row.subagent_id);
-      const reply = Option.getOrUndefined(
-        decodeReplyTopic(parseJson(row.message_reply_json ?? "null")),
-      );
-      const child: OrchestrationV2AppThread = {
-        ...parent,
-        id: childId,
-        title: row.agent_name,
-        deepPlan: null,
-        harnessSync: null,
-        lineage: {
-          parentThreadId:
-            row.parent_subagent_id === null
-              ? parent.id
-              : legacySubagentThreadId(row.thread_id, row.parent_subagent_id),
-          relationshipToParent: "subagent",
-          rootThreadId: parent.id,
-        },
-        ...(reply === undefined
-          ? {}
-          : {
-              messageReply: {
-                replyTopicId: SubagentId.make(row.subagent_id),
-                sourceThreadId: parent.id,
-                messageId: reply.replyTo.messageId,
-              },
-            }),
-        createdAt: dateTimeOr(row.agent_started_at, parent.createdAt),
-        updatedAt: dateTimeOr(row.agent_updated_at, parent.updatedAt),
-      };
-      yield* sql.withTransaction(
-        Effect.gen(function* () {
-          yield* eventSink.write({
-            events: [
-              {
-                id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${childId}:created`),
-                type: "thread.created",
-                threadId: childId,
-                providerInstanceId: child.providerInstanceId,
-                occurredAt: child.createdAt,
-                payload: child,
-              },
-            ],
-          });
-          yield* sql`
-          INSERT INTO orchestration_v2_legacy_subagent_threads (thread_id, source_thread_id, subagent_id)
-          VALUES (${childId}, ${parent.id}, ${row.subagent_id})
-        `;
-          yield* sql`
-          INSERT INTO orchestration_v2_legacy_imports
-            (thread_id, source_updated_at, shell_imported_at, imported_message_count)
-          VALUES (${childId}, ${row.agent_updated_at}, ${DateTime.formatIso(now)}, 0)
-        `;
-        }),
-      );
-      importedThreadCount += 1;
-    }
+    importedThreadCount += yield* betterT3Import.importSubagentThreads(now);
     return { importedThreadCount, importedMessageCount };
   });
 
@@ -886,7 +727,8 @@ const make = Effect.gen(function* () {
           return { importedThreadCount: 0, importedMessageCount: 0 };
         }
         const importedAt = yield* DateTime.now;
-        const messages = yield* listMessages(threadId);
+        const messages =
+          (yield* betterT3Import.listSubagentMessages(threadId)) ?? (yield* listMessages(threadId));
         // Hint the index to skip V1 events without scanning their payloads.
         const existingRows = yield* sql<{ readonly event_id: string }>`
           SELECT event_id
@@ -898,7 +740,7 @@ const make = Effect.gen(function* () {
         `.pipe(NodeSqliteClient.readOnly);
         const existing = new Set(existingRows.map((row) => row.event_id));
         const missing = messages.filter(
-          (message) => !existing.has(`${IMPORT_EVENT_PREFIX}:message:${legacyMessageKey(message)}`),
+          (message) => !existing.has(`${IMPORT_EVENT_PREFIX}:message:${message.message_id}`),
         );
         for (const batch of chunks(missing, TRANSCRIPT_EVENT_BATCH_SIZE / 2)) {
           yield* Effect.forEach(
@@ -912,7 +754,7 @@ const make = Effect.gen(function* () {
                 )
                 VALUES (
                   ${threadId},
-                  ${TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${legacyMessageKey(message)}`)},
+                  ${TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${message.message_id}`)},
                   ${message.ordinal}
                 )
                 ON CONFLICT(thread_id, turn_item_id) DO NOTHING

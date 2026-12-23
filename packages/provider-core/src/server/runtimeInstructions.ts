@@ -1,10 +1,10 @@
-import type { AgentFeedbackMode, ProviderInteractionMode } from "@t3tools/contracts";
-
-import { buildChatModeInstructions } from "./chatModeInstructions.ts";
+import type { AgentFeedbackMode } from "@t3tools/contracts";
 import {
-  buildDeepPlanInstructions,
-  type DeepPlanInstructionContext,
-} from "./deepPlanInstructions.ts";
+  type BetterT3RuntimeContext,
+  betterT3RuntimeBlocks,
+} from "../betterT3/runtimeInstructions.ts";
+export { withAgentPlanModeInstructions } from "../betterT3/runtimeInstructions.ts";
+
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
@@ -24,8 +24,8 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
   readonly agentFeedback?: AgentFeedbackMode;
-  readonly deepPlan?: DeepPlanInstructionContext | null | undefined;
-  readonly interactionMode?: ProviderInteractionMode | undefined;
+  readonly deepPlan?: BetterT3RuntimeContext["deepPlan"];
+  readonly interactionMode?: BetterT3RuntimeContext["interactionMode"];
   readonly model?: string | undefined;
   readonly modelName?: string | undefined;
   readonly reasoningEffort?: string | undefined;
@@ -51,25 +51,10 @@ export function buildRuntimeInstructions(runtime: {
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [
-    linked + feedback,
-    workspace,
-    runtime.deepPlan === undefined
-      ? ""
-      : buildDeepPlanInstructions(runtime.deepPlan, runtime.interactionMode),
-    buildChatModeInstructions(runtime.interactionMode),
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-export function withAgentPlanModeInstructions(prompt: string): string {
-  return `<t3_plan_mode>
-Plan Mode is available for this Build turn. Enter it when the user asks for an implementation plan first or when major design or rollout decisions need review before edits. Stay in Build for small, well-defined edits and when the user asks to implement an agreed plan.
-Before editing, tell the user briefly why planning would help. Then call t3_enter_plan_mode. In Claude Code, load the tool with ToolSearch using select:mcp__t3-code__t3_enter_plan_mode if needed. On success, end this turn. T3 starts the planning turn in this thread. If the switch is refused and the user asked for a plan, answer with a plan using read-only actions.
-</t3_plan_mode>
-
-${prompt}`;
+  return (
+    [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n") +
+    betterT3RuntimeBlocks(runtime)
+  );
 }
 
 function toSingleLine(value: string): string {

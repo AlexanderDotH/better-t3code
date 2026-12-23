@@ -133,24 +133,25 @@ export const makeProviderAuthService = Effect.gen(function* () {
                   session.status !== "error" &&
                   !released.has(session.id),
               ),
-              Effect.fn("ProviderAuthService.operation")(function* (session) {
-                if (session.providerInstanceId !== instanceId) {
-                  const current = yield* registry.getInstance(session.providerInstanceId);
-                  if (
-                    !binding ||
-                    current?.auth?.credentialBinding?.key !== binding.key ||
-                    current.auth.credentialBinding.owner !== binding.owner
-                  )
-                    return;
-                }
-                yield* providerSessions
-                  .release({
-                    providerSessionId: session.id,
-                    reason: "manual_shutdown",
-                    detail: "Provider sign-in changed.",
-                  })
-                  .pipe(Effect.tap(() => Effect.sync(() => released.add(session.id))));
-              }),
+              (session) =>
+                Effect.gen(function* () {
+                  if (session.providerInstanceId !== instanceId) {
+                    const current = yield* registry.getInstance(session.providerInstanceId);
+                    if (
+                      !binding ||
+                      current?.auth?.credentialBinding?.key !== binding.key ||
+                      current.auth.credentialBinding.owner !== binding.owner
+                    )
+                      return;
+                  }
+                  yield* providerSessions
+                    .release({
+                      providerSessionId: session.id,
+                      reason: "manual_shutdown",
+                      detail: "Provider sign-in changed.",
+                    })
+                    .pipe(Effect.tap(() => Effect.sync(() => released.add(session.id))));
+                }),
               { discard: true },
             ),
           ),

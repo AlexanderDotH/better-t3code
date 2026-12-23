@@ -6,6 +6,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
+import type { ClaudeDiscoveredModel } from "./ClaudeDiscoveredModels.ts";
+
 export type ClaudeGatewayEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
 export interface ClaudeGatewayModelProfile {
@@ -399,4 +401,29 @@ export function resolveClaudeGatewayDiscoveredModelProfile(
       normalizeGatewayModelIdentity(profile.canonicalModelId) === displayIdentity,
   );
   return matchingBaseProfiles.length === 1 ? matchingBaseProfiles[0] : undefined;
+}
+
+const OPAQUE_GATEWAY_MODEL_IDS = new Set(["default"]);
+export function enrichClaudeGatewayCatalogAliases(
+  catalog: ClaudeGatewayCatalog,
+  discoveredModels: ReadonlyArray<ClaudeDiscoveredModel>,
+): ClaudeGatewayCatalog {
+  let changed = false;
+  const profiles = catalog.profiles.map((profile) => {
+    const aliases = new Set(profile.aliases);
+    for (const discovered of discoveredModels) {
+      const value = discovered.value.trim();
+      if (!value || OPAQUE_GATEWAY_MODEL_IDS.has(value)) continue;
+      const resolvedProfile = resolveClaudeGatewayDiscoveredModelProfile(catalog, discovered);
+      if (resolvedProfile !== profile || aliases.has(value)) {
+        continue;
+      }
+      aliases.add(value);
+      changed = true;
+    }
+    return aliases.size === profile.aliases.length
+      ? profile
+      : { ...profile, aliases: [...aliases] };
+  });
+  return changed ? { profiles } : catalog;
 }

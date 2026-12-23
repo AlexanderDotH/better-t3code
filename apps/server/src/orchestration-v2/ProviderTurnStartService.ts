@@ -1,10 +1,6 @@
-import {
-  isCompactionCommandMessage,
-  WORKSPACE_MISSING_ERROR_CODE,
-  missingWorkspaceMessage,
-} from "@t3tools/contracts";
+import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
-import { isAutoReasoningEnabled, modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -12,7 +8,6 @@ import {
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
-  withMessageSenderNote,
   type CheckpointId,
   type MessageId,
   type OrchestrationV2DomainEvent,
@@ -83,7 +78,6 @@ import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { assertReplySourceAvailable } from "./ReplyThreadScope.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
@@ -92,8 +86,13 @@ import {
   makeProviderFailure,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
+import {
+  betterT3Stored,
+  betterT3TurnView,
+  makeBetterT3TurnStart,
+  waitsForBaseline,
+} from "../betterT3/agents/turnStart.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
-import * as TurnPromptContext from "./TurnPromptContext.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import {
   isRestartNoteContinuation,
@@ -437,16 +436,13 @@ export const layer: Layer.Layer<
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+    const betterT3TurnStart = yield* makeBetterT3TurnStart();
     const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
-    // Optional so runtimes without the workspace services start turns from the plain message.
-    const turnPromptContext = Option.getOrUndefined(
-      yield* Effect.serviceOption(TurnPromptContext.TurnPromptContext),
-    );
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -606,7 +602,8 @@ export const layer: Layer.Layer<
             >;
         readonly providerThreadUpdate?: OrchestrationV2ProviderThread;
       }) {
-        const { run, rootNode, attempt, turnItems, now, status } = input;
+        const { rootNode, attempt, turnItems, now, status } = input;
+        const run = betterT3Stored(input.run);
         const runId = run.id;
         const started = input.startedAt === undefined ? {} : { startedAt: input.startedAt };
         const item: OrchestrationV2TurnItem = {
@@ -690,7 +687,10 @@ export const layer: Layer.Layer<
       captureStartingRun: (run: OrchestrationV2Run) => void,
     ) {
       const { runId, threadId } = input;
-      const projection = yield* projectionStore.getTurnStartContext(input.threadId, runId);
+      const projection = betterT3TurnView(
+        yield* projectionStore.getTurnStartContext(input.threadId, runId),
+        runId,
+      );
       const run = projection.runs.find((candidate) => candidate.id === runId);
       if (run === undefined) {
         return yield* new ProviderTurnStartError({ runId, cause: `Run ${runId} was not found.` });
@@ -699,26 +699,13 @@ export const layer: Layer.Layer<
         return;
       }
       captureStartingRun(run);
-      if (projection.thread.messageReply !== undefined)
-        yield* assertReplySourceAvailable(projection.thread, (threadId) =>
-          projectionStore
-            .getThread(threadId)
-            .pipe(
-              Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }),
-            ),
-        );
-      if (isAutoReasoningEnabled(run.modelSelection) && run.resolvedModelSelection === undefined)
-        return;
-      // The voice live-model reactor always answers with `prepared-run.voice-model.complete`.
-      if (run.voiceMode === true && run.resolvedModelSelection === undefined) return;
-      const effectiveModelSelection = run.resolvedModelSelection ?? run.modelSelection;
+      if (!(yield* betterT3TurnStart.isReady(projection, run))) return;
       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
       const providerThread = projection.providerThreads.find(
         (candidate) => candidate.id === run.providerThreadId,
       );
       const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-      if (message?.fetchMode === "repository-exploration" && run.fetchContext === undefined) return;
       const checkpointScope = projection.checkpointScopes.find(
         (candidate) => candidate.id === rootNode?.checkpointScopeId,
       );
@@ -910,7 +897,7 @@ export const layer: Layer.Layer<
         resumeSource !== undefined
           ? projection.messages.find((source) => source.id === resumeSource.userMessageId)
           : undefined;
-      const providerMessage = unsentResumeMessage ?? message;
+      let providerMessage = unsentResumeMessage ?? message;
       const settleStartFailure = Effect.fn("ProviderTurnStartService.settleStartFailure")(
         function* (failed: {
           readonly signal: string;
@@ -1167,14 +1154,10 @@ export const layer: Layer.Layer<
       });
       const { isCurrentAttemptInStatus } = runControls;
 
-      const turnThread = {
-        ...projection.thread,
-        interactionMode: run.interactionMode ?? projection.thread.interactionMode,
-      };
       const resolvedPolicy = yield* runtimePolicy
         .resolve({
-          thread: turnThread,
-          modelSelection: effectiveModelSelection,
+          thread: projection.thread,
+          modelSelection: run.modelSelection,
         })
         .pipe(Effect.result);
       if (resolvedPolicy._tag === "Failure") {
@@ -1188,38 +1171,8 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const projectedText = TurnPromptContext.isProviderCommandText(
-        providerMessage.text,
-        providerMessage.attachments.length,
-      )
-        ? providerMessage.text
-        : projectComposerContextForProvider({
-            text: providerMessage.text,
-            records: providerMessage.context?.records ?? [],
-          });
-      const turnPrompt =
-        turnPromptContext === undefined
-          ? undefined
-          : yield* projects.getById(projection.thread.projectId).pipe(
-              Effect.map(Option.getOrUndefined),
-              Effect.orElseSucceed(() => undefined),
-              Effect.flatMap((project) =>
-                turnPromptContext.prepare({
-                  thread: turnThread,
-                  workspaceRoot: project?.workspaceRoot,
-                  modelSelection: effectiveModelSelection,
-                  text: projectedText,
-                  attachmentCount: providerMessage.attachments.length,
-                  expandSkills:
-                    !isCompactionCommandMessage(providerMessage) &&
-                    parseGoalCommand(providerMessage) === null,
-                }),
-              ),
-            );
-      const resolvedRuntimePolicy =
-        turnPrompt?.projectMemoryMode === undefined
-          ? resolvedPolicy.success
-          : { ...resolvedPolicy.success, projectMemoryMode: turnPrompt.projectMemoryMode };
+      const betterT3Prompt = yield* betterT3TurnStart.prompt(projection, run, providerMessage);
+      const resolvedRuntimePolicy = betterT3Prompt.policy(resolvedPolicy.success);
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,
@@ -1296,7 +1249,7 @@ export const layer: Layer.Layer<
       );
       // Opening a session does not prompt the provider, so the workspace is still unchanged.
       const baseline = yield* runExecution.forkBaseline({
-        appThread: turnThread,
+        appThread: projection.thread,
         run,
         checkpointScope,
         sourceOrdinalWithinScope,
@@ -1311,7 +1264,7 @@ export const layer: Layer.Layer<
         providerSessions.open({
           threadId: projection.thread.id,
           providerSessionId,
-          modelSelection: effectiveModelSelection,
+          modelSelection: run.modelSelection,
           runtimePolicy: resolvedRuntimePolicy,
           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
           ...(existingSessionProjection === undefined
@@ -1497,33 +1450,21 @@ export const layer: Layer.Layer<
         });
         return undefined;
       });
+      providerMessage = betterT3Prompt.message;
+      const promptText = betterT3Prompt.text;
       let effectiveHandoffs = handoffs;
       let resumeFellBack = false;
-      const preparedMessage = {
-        ...providerMessage,
-        text: turnPrompt?.text ?? providerMessage.text,
-      };
-      const slashCommand = isSlashCommandMessage(preparedMessage);
-      const providerCommand = isProviderCommand(preparedMessage);
+      const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
         session.driver === "codex" ||
         session.driver === "claudeAgent" ||
         session.providerSession.capabilities.turns.supportsNativeGoals === true;
-      const goalCommand = goalDriver && parseGoalCommand(preparedMessage) !== null;
-      const messageText = withMessageSenderNote(providerMessage, turnPrompt?.text ?? projectedText);
-      const composedText =
-        slashCommand || providerCommand
-          ? messageText
-          : [run.additionalContext, run.fetchContext, turnPrompt?.projectContext, messageText]
-              .filter((text) => text !== undefined && text.length > 0)
-              .join("\n\n");
-      const userText =
-        run.outputSchema === undefined || goalCommand || providerCommand
-          ? composedText
-          : `${composedText}\n\n${outputInstructions(run.outputSchema)}`;
-      const memoryContext = slashCommand || providerCommand ? undefined : turnPrompt?.memory;
-      const withMemory = (text: string, nativeThreadHasTurns: boolean) =>
-        nativeThreadHasTurns || memoryContext === undefined ? text : `${memoryContext}\n\n${text}`;
+      const goalCommand = goalDriver && parseGoalCommand(providerMessage) !== null;
+      // Part of the user text, so every way a turn starts carries it, after the user's own words.
+      const turnText =
+        run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)
+          ? promptText
+          : `${promptText}\n\n${outputInstructions(run.outputSchema)}`;
       // The provider turn marks cancellation work delivered; restart continuations use their own text or resume natively.
       const noteContinuation = isRestartNoteContinuation(
         run,
@@ -1573,20 +1514,21 @@ export const layer: Layer.Layer<
         Effect.orElseSucceed(() => DEFAULT_HANDOFF_TOKEN_CAP),
       );
       const handoffContextForThread = (loadedProviderThread: OrchestrationV2ProviderThread) => {
-        const measuredContext = latestNativeContextUsage(projection, providerThread);
-        const previousRun = projection.runs.findLast(
-          (source) =>
-            source.ordinal < run.ordinal &&
-            source.startedAt !== null &&
-            source.providerThreadId === providerThread.id,
+        const measuredContext = latestNativeContextUsage(
+          betterT3Stored(projection),
+          providerThread,
         );
         const previousSelection =
           measuredContext?.modelSelection ??
-          previousRun?.resolvedModelSelection ??
-          previousRun?.modelSelection;
+          projection.runs.findLast(
+            (source) =>
+              source.ordinal < run.ordinal &&
+              source.startedAt !== null &&
+              source.providerThreadId === providerThread.id,
+          )?.modelSelection;
         const sameSelection =
           previousSelection === undefined ||
-          modelSelectionsEqual(previousSelection, effectiveModelSelection);
+          modelSelectionsEqual(previousSelection, run.modelSelection);
         const sameNativeThread =
           loadedProviderThread.nativeThreadRef?.nativeId ===
           providerThread.nativeThreadRef?.nativeId;
@@ -1597,9 +1539,9 @@ export const layer: Layer.Layer<
         const reuseTelemetry =
           sameSelection ||
           (previousSelection !== undefined &&
-            session.canReuseContextUsage?.(previousSelection, effectiveModelSelection) === true);
+            session.canReuseContextUsage?.(previousSelection, run.modelSelection) === true);
         const knownModelWindow = session.getModelContextWindow?.(
-          effectiveModelSelection,
+          run.modelSelection,
           resolvedRuntimePolicy.cwd,
         );
         const handoffUsage = contextUsageForHandoff({
@@ -1703,26 +1645,27 @@ export const layer: Layer.Layer<
             !deliveredAttemptIds.has(source.activeAttemptId),
         );
         const missedRunIds = new Set(missedRuns.map((source) => source.id));
-        const nativeThreadHasTurns =
-          nativeInputRunIds.size > 0 ||
-          (legacyInputRunIds.size > 0 &&
-            sameNativeThread &&
-            !acceptedAttempts.some((source) => source.nativeThreadId !== undefined));
+        const userText = betterT3Prompt.withMemory(turnText, {
+          acceptedAttempts,
+          loadedProviderThread,
+          sameNativeThread,
+        });
         return {
-          nativeThreadHasTurns,
+          sameNativeThread,
           handoffUsage,
           deliveredItemIds,
           coveredItemIds,
+          acceptedAttempts,
+          nativeInputRunIds,
+          legacyInputRunIds,
           missedRuns,
           missedRunIds,
-          acceptedAttempts,
+          userText,
           budget: Effect.gen(function* () {
             return handoffBudget({
               tokenCap,
               modelContextWindow,
-              userText: [restartNote, withMemory(userText, nativeThreadHasTurns)]
-                .filter((text) => text.length > 0)
-                .join("\n\n"),
+              userText: restartNote === "" ? userText : `${restartNote}\n\n${userText}`,
               attachments: providerMessage.attachments,
               providerThread: budgetProviderThread,
               nativeContextEstimate:
@@ -2012,7 +1955,7 @@ export const layer: Layer.Layer<
                     turn.runAttemptId === null || !rolledBackAttemptIds.has(turn.runAttemptId),
                 ),
                 targetThreadId: projection.thread.id,
-                modelSelection: effectiveModelSelection,
+                modelSelection: run.modelSelection,
                 runtimePolicy: resolvedRuntimePolicy,
                 ...(sourceProviderTurn === undefined
                   ? {}
@@ -2073,7 +2016,7 @@ export const layer: Layer.Layer<
             session.ensureThread({
               threadId: projection.thread.id,
               title: projection.thread.title,
-              modelSelection: effectiveModelSelection,
+              modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
               providerSessionId,
               existingProviderThread: nativeForkFailed
@@ -2162,7 +2105,7 @@ export const layer: Layer.Layer<
             session.ensureThread({
               threadId: projection.thread.id,
               title: projection.thread.title,
-              modelSelection: effectiveModelSelection,
+              modelSelection: run.modelSelection,
               runtimePolicy: resolvedRuntimePolicy,
               providerSessionId,
               existingProviderThread: providerThread,
@@ -2271,7 +2214,7 @@ export const layer: Layer.Layer<
             : session.resumeThread({
                 providerThread,
                 threadId: projection.thread.id,
-                modelSelection: effectiveModelSelection,
+                modelSelection: run.modelSelection,
                 runtimePolicy: resolvedRuntimePolicy,
                 importedNativeSession,
               }),
@@ -2371,7 +2314,7 @@ export const layer: Layer.Layer<
           session.ensureThread({
             threadId: projection.thread.id,
             title: projection.thread.title,
-            modelSelection: effectiveModelSelection,
+            modelSelection: run.modelSelection,
             runtimePolicy: resolvedRuntimePolicy,
             providerSessionId,
             // Clear the native ref to force a fresh session while preserving row identity.
@@ -2430,17 +2373,18 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) {
         return;
       }
-      // The conductor uses the running event to release other lanes into the shared worktree.
-      if (
-        run.deepPlanRunId !== undefined &&
-        message.createdBy === "agent" &&
-        message.creationSource === "server"
-      ) {
-        yield* baseline;
-      }
+      if (waitsForBaseline(run, message)) yield* baseline;
       const now = yield* DateTime.now;
       const handoffContext = resumedHandoffContext ?? handoffContextForThread(loadedProviderThread);
-      const { nativeThreadHasTurns, handoffUsage, deliveredItemIds, budget } = handoffContext;
+      const {
+        sameNativeThread,
+        handoffUsage,
+        deliveredItemIds,
+        acceptedAttempts,
+        nativeInputRunIds,
+        legacyInputRunIds,
+        budget,
+      } = handoffContext;
       const retryHandoff = resumedRetryHandoff ?? (yield* prepareRetryHandoff(handoffContext));
       const carriesPendingContext =
         effectiveHandoffs.length > 0 ||
@@ -2486,8 +2430,9 @@ export const layer: Layer.Layer<
         createdAt: providerThread.createdAt,
         updatedAt: now,
       };
+      const { userText } = handoffContext;
       const runningRun: OrchestrationV2Run = {
-        ...run,
+        ...betterT3Stored(run),
         ...(rewoundHandoff === undefined ? {} : { contextHandoffId: rewoundHandoff.id }),
         status: "running",
         startedAt: run.startedAt ?? now,
@@ -2501,7 +2446,7 @@ export const layer: Layer.Layer<
         startedAt: now,
         startedModes: {
           runtimeMode: projection.thread.runtimeMode,
-          interactionMode: projection.thread.interactionMode,
+          interactionMode: betterT3Stored(projection.thread).interactionMode,
         },
       };
       const runningRootNode: OrchestrationV2ExecutionNode = {
@@ -2696,6 +2641,7 @@ export const layer: Layer.Layer<
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
+          const userText = turnInput.message.text;
           const retryHandoffIds = new Set(retryHandoff.handoffs.map((handoff) => handoff.id));
           const delivery = yield* deliverContextHandoffs({
             handoffs: [...effectiveHandoffs, ...retryHandoff.handoffs],
@@ -2748,10 +2694,9 @@ export const layer: Layer.Layer<
           // Like pending history, pending images need a prompt; native resume carries none.
           const prompted = context !== "" || missedAttachments.length > 0;
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
-          const plainUserText = turnInput.message.text;
           const requestText =
-            turnInput.resume && prompted && plainUserText === "" ? RESUME_PROMPT : plainUserText;
-          const text = slashCommand ? plainUserText : withInlineContext(context, requestText);
+            turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
+          const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
               ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
@@ -2770,9 +2715,9 @@ export const layer: Layer.Layer<
                       ? {}
                       : { attachments: [...missedAttachments, ...turnInput.message.attachments] }),
                   },
-                  ...(text === plainUserText
+                  ...(text === userText
                     ? {}
-                    : { inlineContextLength: text.length - plainUserText.length }),
+                    : { inlineContextLength: text.length - userText.length }),
                 });
           yield* operation.pipe(
             // Clear pending handoff markers for refused prompts so the next turn retains the native session.
@@ -2958,7 +2903,7 @@ export const layer: Layer.Layer<
         : session;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
-        appThread: turnThread,
+        appThread: projection.thread,
         providerSessionId,
         session: deliverySession,
         run: runningRun,
@@ -2984,7 +2929,11 @@ export const layer: Layer.Layer<
               .map((turn) => turn.ordinal),
           ) + 1,
         resume: manualResume && unsentResumeMessage === undefined,
-        nativeThreadHasTurns,
+        nativeThreadHasTurns:
+          nativeInputRunIds.size > 0 ||
+          (legacyInputRunIds.size > 0 &&
+            sameNativeThread &&
+            !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,
         hasUnpairedRunInterruptRequest: runControls.hasUnpairedRunInterruptRequest,
@@ -3000,7 +2949,7 @@ export const layer: Layer.Layer<
         loadUnsettledWork: runControls.loadUnsettledWork,
         message: {
           messageId: message.id,
-          text: withMemory(userText, nativeThreadHasTurns),
+          text: userText,
           attachments: providerMessage.attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,
@@ -3011,7 +2960,7 @@ export const layer: Layer.Layer<
             ? {}
             : { senderThreadId: message.senderThreadId }),
         },
-        modelSelection: effectiveModelSelection,
+        modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
       });
     });

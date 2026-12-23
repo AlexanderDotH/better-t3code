@@ -1,13 +1,8 @@
-import * as Option from "effect/Option";
-import * as ProjectStore from "./ProjectStore.ts";
-import { applyAgentEnhancementsToProviderInput } from "../provider/enhancements/AgentPromptPolicy.ts";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
-import { makeResponseMetricsTracker } from "./responseMetrics.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
-  resolveBetterT3FeatureFlag,
   CommandId,
   type EventId,
   type ModelSelection,
@@ -45,12 +40,16 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import {
+  betterT3TurnFields,
+  makeBetterT3BaselineSkip,
+  makeBetterT3ResponseTracker,
+} from "../betterT3/agents/runExecution.ts";
+import { makeBetterT3TurnMessage } from "../betterT3/agents/turnMessages.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as VoiceModelRanking from "../provider/modelRanking/VoiceModelRanking.ts";
-import { checkpointCaptureCommandId } from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -732,15 +731,14 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const checkpointService = yield* CheckpointService.CheckpointServiceV2;
-    const projects = yield* Effect.serviceOption(ProjectStore.ProjectStoreV2);
     const eventSink = yield* EventSink.EventSinkV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
-    // Optional: runtimes built by hand in tests have no ranking; a voice turn then gets no table.
-    const voiceModelRanking = yield* Effect.serviceOption(VoiceModelRanking.VoiceModelRanking);
+    const skipsBetterT3Baseline = yield* makeBetterT3BaselineSkip;
+    const betterT3TurnMessage = yield* makeBetterT3TurnMessage(serverSettings);
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
@@ -888,6 +886,9 @@ export const layer: Layer.Layer<
         const runEventId = yield* allocateEventId();
         const nodeEventId = yield* allocateEventId();
         const providerThreadEventId = yield* allocateEventId();
+        const checkpointCaptureCommandId = CommandId.make(
+          `command:effect:checkpoint.capture:${input.run.id}`,
+        );
         // Stopped runs capture rollback points for the next message; enqueue before later starts on this effect lane.
         const finalization = {
           effects:
@@ -897,7 +898,7 @@ export const layer: Layer.Layer<
               ? [
                   {
                     id: `effect:checkpoint.capture:${input.run.id}`,
-                    commandId: checkpointCaptureCommandId(input.run.id),
+                    commandId: checkpointCaptureCommandId,
                     threadId: input.run.threadId,
                     request: {
                       type: "checkpoint.capture" as const,
@@ -1104,17 +1105,9 @@ export const layer: Layer.Layer<
     const captureRunBaseline = Effect.fn("RunExecutionService.captureBaseline")(function* (
       input: RunBaselineInput,
     ) {
-      if (
-        input.appThread.lineage.sideChat === true ||
-        input.appThread.deepPlanExecution?.phase === "review"
-      )
-        return;
-      if (Option.isSome(projects)) {
-        const project = yield* projects.value
-          .get(input.appThread.projectId)
-          .pipe(Effect.orElseSucceed(() => Option.none()));
-        if (Option.isSome(project) && project.value.checkpointsEnabled === false) return;
-      }
+      // Side chats share the parent's worktree; a snapshot would capture the parent's edits.
+      if (input.appThread.lineage.sideChat === true) return;
+      if (yield* skipsBetterT3Baseline(input.appThread)) return;
       yield* checkpointService
         .captureBaseline({
           scope: input.checkpointScope,
@@ -1179,10 +1172,12 @@ export const layer: Layer.Layer<
           failure,
           threadDisposition: "reusable",
         });
-        const preparedSettings = yield* Effect.gen(function* () {
-          const effectiveSettings = yield* serverSettings.getSettings.pipe(
+        const responseStreamingMode = yield* Effect.gen(function* () {
+          const responseStreamingMode = yield* serverSettings.getSettings.pipe(
             Effect.map(
-              (settings) => resolveProjectSettings(settings, input.appThread.projectId).settings,
+              (settings) =>
+                resolveProjectSettings(settings, input.appThread.projectId).settings
+                  .responseStreamingMode,
             ),
           );
           yield* input.baseline ?? captureRunBaseline(input);
@@ -1192,7 +1187,7 @@ export const layer: Layer.Layer<
           ) {
             return null;
           }
-          return effectiveSettings;
+          return responseStreamingMode;
         }).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -1236,11 +1231,9 @@ export const layer: Layer.Layer<
               }),
           ),
         );
-        if (preparedSettings === null) {
+        if (responseStreamingMode === null) {
           return;
         }
-        const effectiveSettings = preparedSettings;
-        const responseStreamingMode = preparedSettings.responseStreamingMode;
         const terminalEvent = yield* Ref.make<ProviderTerminalEvent | null>(null);
         const latestTurnItemOrdinal = yield* Ref.make(input.providerTurnOrdinal * 100);
         const latestProviderThread = yield* Ref.make(input.providerThread);
@@ -1322,7 +1315,7 @@ export const layer: Layer.Layer<
         const childSnapshotPendingWork = new Set<ProviderThreadId>();
         let rootTurnOwnershipChecked = false;
         const assistantStreaming = makeAssistantStreamingFilter(responseStreamingMode);
-        const trackResponseMetrics = makeResponseMetricsTracker();
+        const ingestBetterT3Response = makeBetterT3ResponseTracker();
         // Set when ingestion ends or finalization settles the run's open items, which a later
         // streaming snapshot must not reopen.
         let idleFlushClosed = false;
@@ -2059,14 +2052,7 @@ export const layer: Layer.Layer<
               event.type === "idle_flush"
                 ? flushIdleAssistantText(event.at)
                 : Effect.gen(function* () {
-                    const routed = yield* routeEvent(event);
-                    if (!routed.accepted) return;
-                    for (const measured of trackResponseMetrics(
-                      routed.event,
-                      DateTime.toEpochMillis(yield* DateTime.now),
-                    )) {
-                      yield* ingestEvent({ accepted: true, event: measured });
-                    }
+                    yield* ingestBetterT3Response(yield* routeEvent(event), ingestEvent);
                   }),
             Effect.gen(function* () {
               if (yield* agentTurnsSettled) yield* endPreviewActivity;
@@ -2321,48 +2307,12 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const skipEnhancements =
-          input.message.text.trim() === "" || input.message.text.trimStart().startsWith("/");
-        const voiceRanking =
-          skipEnhancements || input.run.voiceMode !== true
-            ? undefined
-            : Option.isNone(voiceModelRanking)
-              ? null
-              : yield* voiceModelRanking.value.get();
-        const enhanced = skipEnhancements
-          ? { providerInput: input.message.text }
-          : applyAgentEnhancementsToProviderInput({
-              providerInput: input.message.text,
-              ...(voiceRanking === undefined ? {} : { voiceMode: { ranking: voiceRanking } }),
-              visualizationsEnabled: resolveBetterT3FeatureFlag(
-                effectiveSettings.betterT3Environment,
-                "chat.visualizations",
-              ),
-              agentUiEnabled: resolveBetterT3FeatureFlag(
-                effectiveSettings.betterT3Environment,
-                "chat.agentUi",
-              ),
-              // Optional chaining: runtimes built by hand in tests carry no provider session.
-              ...(input.session.providerSession?.capabilities?.tools?.supportsMcpTools === true
-                ? {
-                    // Claude Code defers every MCP tool behind its own ToolSearch.
-                    toolReach:
-                      input.session.driver === "claudeAgent"
-                        ? ("claude-tool-search" as const)
-                        : ("t3-mcp" as const),
-                  }
-                : {}),
-            });
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
           runId: input.run.id,
           runOrdinal: input.run.ordinal,
-          // A spoken turn gets no plan mode offer: its notice sat ahead of the voice policy and
-          // the live agent kept weighing plans for requests that needed none.
-          ...(input.run.allowAgentPlanMode === true && input.run.voiceMode !== true
-            ? { allowAgentPlanMode: true as const }
-            : {}),
+          ...betterT3TurnFields(input.run),
           providerTurnOrdinal: input.providerTurnOrdinal,
           ...(input.nativeThreadHasTurns === undefined
             ? {}
@@ -2375,7 +2325,7 @@ export const layer: Layer.Layer<
           attemptId: input.attemptId,
           rootNodeId: input.rootNode.id,
           providerThread: input.providerThread,
-          message: { ...input.message, text: enhanced.providerInput ?? input.message.text },
+          message: yield* betterT3TurnMessage(input),
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),

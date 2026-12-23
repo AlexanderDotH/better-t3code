@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import type { ChatGptSubscriptionTransport } from "../provider/chatgpt/ChatGptSubscriptionTransport.ts";
 import { makePromptedDecisionProviderFromStructuredOutput } from "../decisionGeneration/PromptedDecisionGeneration.ts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
+import { buildThreadMetadataPrompt } from "@t3tools/provider-core/betterT3/threadMetadataPrompt";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -19,7 +20,6 @@ import {
   buildPlanParallelismReviewPrompt,
   buildPromptImprovementPrompt,
   buildPrContentPrompt,
-  buildThreadMetadataPrompt,
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";

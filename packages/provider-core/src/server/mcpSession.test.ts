@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { withAgentEnvironment } from "./mcpSession.ts";
+import { withAgentDeviceEnvironment } from "./mcpSession.ts";
 
 describe("device CLI environment", () => {
   it("preserves provider credentials and commands while routing devices to the owned daemon", () => {
-    const environment = withAgentEnvironment(
+    const environment = withAgentDeviceEnvironment(
       { PATH: "/provider/bin:/usr/bin", PROVIDER_KEY: "fixture" },
       {
         agentDeviceEnvironment: {

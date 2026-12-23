@@ -142,6 +142,7 @@ function layerProjectionStore(
       hasRetryAssistantOutput: () => Effect.die("unused hasRetryAssistantOutput"),
       freezeConversationItems: () => Effect.die("unused freezeConversationItems"),
       getVisibleConversationMessage: () => Effect.die("unused getVisibleConversationMessage"),
+      findForkBoundary: () => Effect.die("unused findForkBoundary"),
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),
       getOpenRemoteDelegatedTasks: Effect.die("unused getOpenRemoteDelegatedTasks"),

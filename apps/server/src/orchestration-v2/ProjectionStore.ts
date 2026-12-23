@@ -1,18 +1,12 @@
-import {
-  readFrozenForkMessages,
-  frozenConversationItem,
-  type FrozenForkMessages,
-} from "./FrozenMessageHistory.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   isIntermediateCheckpointBaseline,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
   pendingGuestMessageCount,
-  resolveResultlessRetryTarget,
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
-import { capInlineReplyRowForWire, projectTurnItemForWire } from "./WireProjection.ts";
+import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -46,6 +40,7 @@ import type {
   OrchestrationV2PlanArtifact,
   OrchestrationV2PendingBackgroundTask,
   OrchestrationV2PendingRuntimeRequestSummary,
+  PlanId,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ContextTransfer,
   OrchestrationV2DomainEvent,
@@ -90,7 +85,6 @@ import {
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
   orchestrationV2RunWorkStartedAt,
   RunId,
-  PlanId,
   MessageId,
   RuntimeRequestId,
   CheckpointScopeId,
@@ -101,10 +95,6 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
-  SubagentId,
-  type InlineReplyPage,
-  InlineReplyRow,
-  NonNegativeInt,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import {
@@ -168,20 +158,22 @@ import {
   type TurnFoldCandidateRun,
 } from "./threadHistoryPaging.ts";
 import { routineSpan } from "@t3tools/shared/observability";
-
-const INLINE_REPLY_PAGE_ROWS = 48;
-const INLINE_REPLY_PAGE_BYTES = 1_000_000;
-const INLINE_REPLY_REMOVE_ROWS = 128;
-// Clients show one line of it; the rest is room for markup the preview strips.
-const INLINE_REPLY_QUESTION_CHARS = 1_000;
-const InlineReplyCursor = Schema.fromJsonString(
-  Schema.Tuple([Schema.String, ThreadId, NonNegativeInt, TurnItemId]),
-);
-const decodeInlineReplyCursor = Schema.decodeUnknownEffect(InlineReplyCursor);
-const encodeInlineReplyCursor = Schema.encodeSync(InlineReplyCursor);
-const encodeInlineReplyRow = Schema.encodeEffect(
-  Schema.fromJsonString(Schema.toCodecJson(InlineReplyRow)),
-);
+import {
+  betterT3FrozenAttachmentOwners,
+  betterT3FrozenItem,
+  makeBetterT3ForkHistory,
+} from "../betterT3/agents/forkHistory.ts";
+import {
+  makeBetterT3ProjectionReads,
+  type BetterT3ProjectionReads,
+} from "../betterT3/agents/projectionReads.ts";
+import {
+  betterT3ListedThreads,
+  betterT3ReplyRetry,
+  betterT3ReplyRetryColumn,
+  betterT3ShellFields,
+  betterT3StoredReplyRetry,
+} from "../betterT3/agents/threadShell.ts";
 
 export class ProjectionStoreApplyEventError extends Schema.TaggedError<ProjectionStoreApplyEventError>()(
   "ProjectionStoreApplyEventError",
@@ -607,8 +599,6 @@ export interface ProjectionTimelinePageOptions {
   readonly afterPosition?: number;
   readonly beforePosition?: number;
   readonly itemId?: TurnItemId;
-  readonly messageId?: MessageId;
-  readonly planId?: PlanId;
   readonly attachmentId?: string;
   readonly view?: "messages" | "activity";
   readonly limit: number;
@@ -680,32 +670,7 @@ export interface OlderSettledThreadsListing {
   readonly counts: ReadonlyArray<OrchestrationV2OlderSettledCount>;
 }
 
-export interface ProjectionStoreV2Shape {
-  readonly getInlineReplyScope: (
-    threadId: ThreadId,
-  ) => Effect.Effect<
-    { readonly projectId: ProjectId; readonly childThreadIds: ReadonlyArray<ThreadId> } | null,
-    ProjectionStoreV2Error
-  >;
-  readonly getInlineReplyPage: (input: {
-    readonly threadId: ThreadId;
-    readonly before?: string;
-  }) => Effect.Effect<InlineReplyPage, ProjectionStoreV2Error>;
-  readonly listPendingInlineReplyTranscripts: (input: {
-    readonly threadId: ThreadId;
-    readonly after?: ThreadId;
-  }) => Effect.Effect<ReadonlyArray<ThreadId>, ProjectionStoreV2Error>;
-  readonly getInlineReplyRow: (input: {
-    readonly threadId: ThreadId;
-    readonly childThreadId: ThreadId;
-    readonly itemId: TurnItemId;
-  }) => Effect.Effect<InlineReplyRow | null, ProjectionStoreV2Error>;
-  readonly listRemovedInlineReplyMessages: (input: {
-    readonly threadId: ThreadId;
-    readonly childThreadId: ThreadId;
-    readonly runId?: RunId;
-    readonly after?: MessageId;
-  }) => Effect.Effect<ReadonlyArray<MessageId>, ProjectionStoreV2Error>;
+export interface ProjectionStoreV2Shape extends BetterT3ProjectionReads {
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -729,13 +694,6 @@ export interface ProjectionStoreV2Shape {
     options: ProjectionTimelinePageOptions,
   ) => Effect.Effect<ProjectionTimelinePage, ProjectionStoreV2Error>;
   readonly getMessageCount: (threadId: ThreadId) => Effect.Effect<number, ProjectionStoreV2Error>;
-  readonly hasRetryAssistantOutput: (input: {
-    readonly threadId: ThreadId;
-    readonly runId: RunId | null;
-    readonly createdAt: DateTime.Utc;
-    readonly afterOrdinal: number;
-  }) => Effect.Effect<boolean, ProjectionStoreV2Error>;
-
   /** Bytes of tool output a transcript export is sure to hold, or 0 when it can fit in `limit`. */
   readonly getTranscriptByteFloor: (
     threadId: ThreadId,
@@ -764,14 +722,6 @@ export interface ProjectionStoreV2Shape {
   readonly getNextTurnItemOrdinal: (
     threadId: ThreadId,
   ) => Effect.Effect<number, ProjectionStoreV2Error>;
-  readonly freezeConversationItems: (
-    threadId: ThreadId,
-    items: ReadonlyArray<OrchestrationV2TurnItem>,
-  ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>, ProjectionStoreV2Error>;
-  readonly getVisibleConversationMessage: (
-    threadId: ThreadId,
-    messageId: MessageId,
-  ) => Effect.Effect<OrchestrationV2ConversationMessage | null, ProjectionStoreV2Error>;
   readonly getTurnItem: (input: {
     readonly threadId: ThreadId;
     readonly itemId: TurnItemId;
@@ -2140,8 +2090,6 @@ export function threadShellFromProjection(
       projection.turnItems,
       providerSession?.lastError ?? null,
     ) ?? latestUnheldRun(runs);
-  const replyRetry =
-    projection.thread.messageReply === undefined ? null : resolveResultlessRetryTarget(projection);
   const activeRun =
     runs
       .filter(isInterruptibleRunForShell)
@@ -2224,9 +2172,6 @@ export function threadShellFromProjection(
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
-    ...(projection.thread.editedAppId === undefined
-      ? {}
-      : { editedAppId: projection.thread.editedAppId }),
     projectId: projection.thread.projectId,
     title: projection.thread.title,
     providerInstanceId: projection.thread.providerInstanceId,
@@ -2277,9 +2222,6 @@ export function threadShellFromProjection(
           item.type === "run_interrupt_request" &&
           item.status !== "cancelled",
       ),
-    ...(replyRetry !== null && replyRetry.runId === latestRun?.id
-      ? { replyRetryMessageId: replyRetry.messageId }
-      : {}),
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
@@ -2335,11 +2277,7 @@ export function threadShellFromProjection(
       : { toolOverrides: projection.thread.toolOverrides }),
     lastVisitedAt: projection.thread.lastVisitedAt,
     opens: projection.thread.opens ?? null,
-    messageReply: projection.thread.messageReply,
-    deepPlan: projection.thread.deepPlan ?? null,
-    deepPlanExecution: projection.thread.deepPlanExecution,
-    fetchWorker: projection.thread.fetchWorker,
-    harnessSync: projection.thread.harnessSync ?? null,
+    ...betterT3ShellFields(projection.thread, betterT3ReplyRetry(projection, latestRun?.id)),
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
@@ -2575,9 +2513,6 @@ function shellFromState(input: {
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,
-    ...(input.state.thread.editedAppId === undefined
-      ? {}
-      : { editedAppId: input.state.thread.editedAppId }),
     projectId: input.state.thread.projectId,
     title: input.state.thread.title,
     providerInstanceId: input.state.thread.providerInstanceId,
@@ -2621,9 +2556,6 @@ function shellFromState(input: {
     latestRunStartedAt: input.state.latestRunStartedAt,
     latestRunCompletedAt: input.state.latestRunCompletedAt,
     latestRunStopRequested: input.state.latestRunStopRequested,
-    ...(input.state.replyRetryMessageId === undefined
-      ? {}
-      : { replyRetryMessageId: input.state.replyRetryMessageId }),
     latestRunBackgroundWake: input.state.latestRunBackgroundWake,
     activeRunId: input.state.activeRunId,
     blockedOnThreadWait: input.state.blockedOnThreadWait,
@@ -2668,11 +2600,7 @@ function shellFromState(input: {
       : { toolOverrides: input.state.thread.toolOverrides }),
     lastVisitedAt: input.state.thread.lastVisitedAt,
     opens: input.state.thread.opens ?? null,
-    messageReply: input.state.thread.messageReply,
-    deepPlan: input.state.thread.deepPlan ?? null,
-    deepPlanExecution: input.state.thread.deepPlanExecution,
-    fetchWorker: input.state.thread.fetchWorker,
-    harnessSync: input.state.thread.harnessSync ?? null,
+    ...betterT3ShellFields(input.state.thread, input.state.replyRetryMessageId),
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
@@ -2706,54 +2634,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   ProjectionStoreV2,
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const frozenForkMessages = Effect.fn("ProjectionStore.frozenForkMessages")(
-      (threadId: ThreadId) =>
-        readFrozenForkMessages(threadId).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-    );
-
-    const freezeConversationItems = Effect.fn("ProjectionStore.freezeConversationItems")(
-      function* (threadId: ThreadId, items: ReadonlyArray<OrchestrationV2TurnItem>) {
-        const frozen = yield* frozenForkMessages(threadId);
-        return items.map((item) => frozenConversationItem(item, frozen));
-      },
-      (effect, threadId) =>
-        effect.pipe(Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause }))),
-    );
-    const readExactForkSource = Effect.fn("ProjectionStore.readExactForkSource")(function* (
-      thread: OrchestrationV2AppThread,
-    ) {
-      if (
-        thread.lineage.sideChat === true ||
-        (thread.forkHistoryItemCount === undefined &&
-          thread.forkedFrom?.type !== "run" &&
-          thread.lineage.relationshipToParent !== "fork")
-      )
-        return null;
-      const rows = yield* sql<{
-        source_thread_id: string;
-        message_id: string | null;
-        plan_id: string | null;
-        run_id: string | null;
-      }>`
-        SELECT source_thread_id, json_extract(payload_json, '$.sourcePoint.messageId') AS message_id,
-          json_extract(payload_json, '$.sourcePoint.planId') AS plan_id,
-          json_extract(payload_json, '$.sourcePoint.runId') AS run_id
-        FROM orchestration_v2_projection_context_transfers
-        WHERE target_thread_id = ${thread.id} AND type = 'fork'
-          AND (json_extract(payload_json, '$.sourcePoint.messageId') IS NOT NULL
-            OR json_extract(payload_json, '$.sourcePoint.planId') IS NOT NULL)
-        ORDER BY updated_at ASC, context_transfer_id ASC LIMIT 1
-      `;
-      const row = rows[0];
-      return row === undefined
-        ? null
-        : {
-            sourceThreadId: ThreadId.make(row.source_thread_id),
-            messageId: row.message_id,
-            planId: row.plan_id,
-            runId: row.run_id === null ? null : RunId.make(row.run_id),
-          };
-    });
     const digests = yield* Digest.Digest;
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
@@ -2810,13 +2690,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       CROSS JOIN orchestration_v2_projection_nodes AS owner
         ON owner.node_id = owned.owner_node_id
       WHERE owned.owner_node_id IS NOT NULL AND owner.thread_id = ${threadId}
-    `;
-
-    const visibleConversationRun = sql`
-      (run.status IS NULL OR run.status <> 'rolled_back')
-      AND NOT (item.type = 'user_message'
-        AND json_extract(item.payload_json, '$.inputIntent') IS 'queued_turn'
-        AND run.status IS 'cancelled')
     `;
 
     const keepRecordedRunField = (payload: Statement.Fragment, path: string) => sql`
@@ -2922,7 +2795,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       >["inputIntent"];
       readonly createdBy?: "user" | "agent" | "system";
       readonly messageId?: MessageId;
-      readonly planId?: PlanId;
       readonly runStatus?: string | undefined;
       readonly attemptId?: string | null;
       readonly attemptStatus?: string | null;
@@ -6017,66 +5889,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ? ["runs", "attempts", "turnItems"]
             : undefined,
         );
-        const exactFork = yield* readExactForkSource(projection.thread);
-        if (exactFork !== null && !seenThreadIds.has(exactFork.sourceThreadId)) {
-          const index = yield* readTimelineIndex(
-            threadId,
-            seenThreadIds,
-            Boolean(window?.deferWork),
-          );
-          const indexed = index.visible.map((row, position) => ({
-            ...row,
-            position,
-            canonicalPosition: position,
-          }));
-          const historyAnchor =
-            window?.historyAnchor ??
-            (window?.anchorItemId === undefined
-              ? undefined
-              : { threadId, itemId: window.anchorItemId });
-          const anchor =
-            historyAnchor === undefined
-              ? indexed.at(-1)
-              : indexed.find(
-                  (row) =>
-                    row.sourceThreadId === historyAnchor.threadId &&
-                    row.sourceItemId === historyAnchor.itemId,
-                );
-          const candidates = window?.deferWork ? deferWorkHistoryRows(indexed) : indexed;
-          const selected =
-            window === undefined
-              ? candidates
-              : anchor === undefined || window.rowLimit === 0
-                ? []
-                : selectHistoryPageFromCursor({
-                    items: candidates,
-                    cursor: encodeThreadHistoryCursor({
-                      snapshotSequence: 0,
-                      sourceThreadId: anchor.sourceThreadId,
-                      sourceItemId: anchor.sourceItemId,
-                      position: anchor.position,
-                      inclusive: true,
-                    }),
-                    snapshotSequence: 0,
-                    rowEncodedBytes: () => 0,
-                    policy: {
-                      maxItems: window.rowLimit,
-                      maxUserTurns: window.userTurnLimit,
-                      maxTurnItems:
-                        window.userTurnLimit === undefined
-                          ? window.rowLimit
-                          : THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
-                      maxEncodedBytes: Number.MAX_SAFE_INTEGER,
-                    },
-                  }).items;
-          return {
-            ...projection,
-            visibleTurnItems: yield* materializeTimelineRows(
-              threadId,
-              selected.map((row) => ({ ...row, position: row.canonicalPosition })),
-            ),
-          };
-        }
+        const betterT3Fork = yield* betterT3Forks.projection(projection, seenThreadIds, window);
+        if (betterT3Fork !== null) return betterT3Fork;
         const forkedFrom = inheritedRunFork(projection.thread);
         if (forkedFrom === null || seenThreadIds.has(forkedFrom.threadId)) {
           return withLocalVisibleTurnItems(projection);
@@ -6228,21 +6042,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           new Set([...seenThreadIds, threadId]),
           sourceWindow,
         );
-        const frozen = yield* frozenForkMessages(threadId);
         return {
           ...projection,
           visibleTurnItems: buildVisibleTurnItems({
             projection,
             sourceProjection,
             inheritedRunIds,
-          }).map((row) => ({
-            ...row,
-            item: frozenConversationItem(row.item, frozen),
-          })),
+          }),
         };
       },
       (effect, threadId, _seenThreadIds, _window?) =>
         effect.pipe(
+          Effect.flatMap(betterT3Forks.freezeProjection),
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
               ? cause
@@ -8266,23 +8077,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         Effect.mapError(controlReadError(threadId)),
       );
 
-    const hasRetryAssistantOutput: ProjectionStoreV2Shape["hasRetryAssistantOutput"] = Effect.fn(
-      "ProjectionStore.hasRetryAssistantOutput",
-    )(function* (input) {
-      const createdAt = DateTime.formatIso(input.createdAt);
-      const rows = yield* sql<{ present: number }>`SELECT
-        EXISTS(SELECT 1 FROM orchestration_v2_projection_messages
-          WHERE thread_id = ${input.threadId} AND role = 'assistant'
-            AND ${
-              input.runId === null ? sql`created_at >= ${createdAt}` : sql`run_id = ${input.runId}`
-            })
-        OR EXISTS(SELECT 1 FROM orchestration_v2_projection_turn_items
-          WHERE thread_id = ${input.threadId} AND type = 'assistant_message'
-            AND ${input.runId === null ? sql`ordinal > ${input.afterOrdinal}` : sql`run_id = ${input.runId}`}) AS present
-      `.pipe(Effect.mapError(controlReadError(input.threadId)));
-      return rows[0]?.present === 1;
-    });
-
     const getMessageCount: ProjectionStoreV2Shape["getMessageCount"] = (threadId) =>
       sql<{
         count: number;
@@ -8579,19 +8373,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           WHERE thread.thread_id = ${threadId}
             AND json_extract(message.value, '$.status') = 'pending'
         `;
-        const legacyReferences = yield* sql<{ id: string }>`
-          SELECT DISTINCT attachment_id AS id FROM projection_attachment_references reference
-          WHERE reference.thread_id = ${threadId} AND (
-            NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_threads current WHERE current.thread_id = ${threadId})
-            OR EXISTS (SELECT 1 FROM orchestration_v2_legacy_imports legacy WHERE legacy.thread_id = ${threadId} AND legacy.transcript_imported_at IS NULL)
-          )`;
-        const frozen = yield* frozenForkMessages(threadId);
         return [
           ...new Set([
-            ...legacyReferences.map((row) => row.id),
-            ...[...frozen.values()].flatMap((messages) =>
-              [...messages.values()].flatMap((message) => message.attachments.map(({ id }) => id)),
-            ),
+            ...(yield* betterT3Forks.attachmentIds(threadId)),
             ...(yield* unshownRunAttachmentIds(
               threadId,
               options?.includeShownByLiveFork ? -1 : afterRun(own.with_fork),
@@ -8737,311 +8521,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ),
         );
 
-    const inlineReplyChildLink = sql`child.project_id = parent.project_id
-      AND child.thread_id <> parent.thread_id
-      AND json_extract(child.payload_json, '$.messageReply.sourceThreadId') = parent.thread_id`;
-    const replyChildren = (threadId: ThreadId) => sql`
-      FROM orchestration_v2_projection_threads AS parent
-      JOIN orchestration_v2_projection_threads AS child ON ${inlineReplyChildLink}
-      WHERE parent.thread_id = ${threadId} AND parent.deleted_at IS NULL
-    `;
-    const getInlineReplyScope: ProjectionStoreV2Shape["getInlineReplyScope"] = Effect.fn(
-      "ProjectionStore.getInlineReplyScope",
-    )(
-      function* (threadId) {
-        const rows = yield* sql<{
-          readonly project_id: string;
-          readonly child_thread_id: string | null;
-        }>`
-          SELECT parent.project_id, child.thread_id AS child_thread_id
-          FROM orchestration_v2_projection_threads AS parent
-          LEFT JOIN orchestration_v2_projection_threads AS child
-            ON ${inlineReplyChildLink} AND child.deleted_at IS NULL
-          WHERE parent.thread_id = ${threadId} AND parent.deleted_at IS NULL
-        `;
-        const [parent] = rows;
-        return parent === undefined
-          ? null
-          : {
-              projectId: ProjectId.make(parent.project_id),
-              childThreadIds: rows.flatMap(({ child_thread_id }) =>
-                child_thread_id === null ? [] : [ThreadId.make(child_thread_id)],
-              ),
-            };
-      },
-      (effect, threadId) => effect.pipe(Effect.mapError(controlReadError(threadId))),
-    );
-    const inlineReplyCreatedAt = sql`COALESCE(message.created_at,
-      json_extract(item.payload_json, '$.startedAt'), child.created_at)`;
-    const readInlineReplyItems = (
-      threadId: ThreadId,
-      filter: Statement.Fragment,
-      limit: number,
-    ) => sql<{
-      readonly thread_id: string;
-      readonly reply_topic_id: string;
-      readonly created_at: string;
-      readonly ordinal: number;
-      readonly turn_item_id: string;
-      readonly payload_json: string | null;
-      readonly question_id: string | null;
-      readonly question_text: string | null;
-    }>`
-      WITH children AS (
-        SELECT child.thread_id, child.created_at,
-          json_extract(child.payload_json, '$.messageReply.replyTopicId') AS reply_topic_id
-        ${replyChildren(threadId)} AND child.deleted_at IS NULL
-      ), selected AS (
-        SELECT child.thread_id, child.reply_topic_id, item.ordinal, item.turn_item_id,
-          ${inlineReplyCreatedAt} AS created_at,
-          item.rowid AS item_rowid
-        FROM children AS child
-        JOIN orchestration_v2_projection_turn_items AS item ON item.thread_id = child.thread_id
-        LEFT JOIN orchestration_v2_projection_messages AS message ON message.thread_id = item.thread_id
-          AND message.message_id = json_extract(item.payload_json, '$.messageId')
-        LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
-        WHERE item.type IN ('user_message', 'assistant_message')
-          AND ${visibleConversationRun} ${filter}
-        ORDER BY created_at DESC, child.thread_id DESC, item.ordinal DESC, item.turn_item_id DESC
-        LIMIT ${limit}
-      )
-      SELECT selected.thread_id, selected.reply_topic_id, selected.created_at, selected.ordinal,
-        selected.turn_item_id, CASE WHEN ROW_NUMBER() OVER newest = 1 OR
-          SUM(length(CAST(item.payload_json AS BLOB))) OVER newest <= ${INLINE_REPLY_PAGE_BYTES}
-          THEN item.payload_json END AS payload_json,
-        json_extract(question.payload_json, '$.messageId') AS question_id,
-        substr(json_extract(question.payload_json, '$.text'), 1, ${INLINE_REPLY_QUESTION_CHARS})
-          AS question_text
-      FROM selected
-      JOIN orchestration_v2_projection_turn_items AS item ON item.rowid = selected.item_rowid
-      LEFT JOIN orchestration_v2_projection_turn_items AS question
-        ON item.type = 'assistant_message' AND question.rowid = (
-          SELECT item.rowid FROM orchestration_v2_projection_turn_items AS item
-          LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
-          WHERE item.thread_id = selected.thread_id AND item.type = 'user_message'
-            AND item.ordinal < selected.ordinal
-            AND json_extract(item.payload_json, '$.createdBy') IS 'user'
-            AND ${visibleConversationRun}
-          ORDER BY item.ordinal DESC, item.turn_item_id DESC
-          LIMIT 1
-        )
-      WINDOW newest AS (ORDER BY selected.created_at DESC, selected.thread_id DESC,
-        selected.ordinal DESC, selected.turn_item_id DESC)
-      ORDER BY selected.created_at DESC, selected.thread_id DESC, selected.ordinal DESC,
-        selected.turn_item_id DESC
-    `;
-
-    const materializeInlineReplyRow = Effect.fn("ProjectionStore.materializeInlineReplyRow")(
-      function* (
-        record: Effect.Success<ReturnType<typeof readInlineReplyItems>>[number],
-      ): Effect.fn.Return<
-        { readonly row: InlineReplyRow; readonly encodedBytes: number } | null,
-        Schema.SchemaError | ProjectionStoreReadError
-      > {
-        if (record.payload_json === null) return null;
-        const item = projectTurnItemForWire(yield* decodeTurnItemPayload(record.payload_json));
-        if (item.type !== "user_message" && item.type !== "assistant_message") return null;
-        const threadId = ThreadId.make(record.thread_id);
-        const replyTopicId = SubagentId.make(record.reply_topic_id);
-        const row: InlineReplyRow = {
-          threadId,
-          replyTopicId,
-          createdAt: record.created_at,
-          row: {
-            position: record.ordinal,
-            visibility: "local",
-            sourceThreadId: threadId,
-            sourceItemId: item.id,
-            // Topics interleave with the main chat, so an answer names the question it belongs to.
-            item:
-              item.type === "assistant_message" &&
-              item.replyTo === undefined &&
-              record.question_id !== null
-                ? {
-                    ...item,
-                    replyTo: {
-                      messageId: MessageId.make(record.question_id),
-                      replyTopicId,
-                      role: "user",
-                      text: record.question_text ?? "",
-                    },
-                  }
-                : item,
-          },
-        };
-        const encodedBytes = Buffer.byteLength(yield* encodeInlineReplyRow(row), "utf8");
-        if (encodedBytes <= INLINE_REPLY_PAGE_BYTES) return { row, encodedBytes };
-
-        const capped = capInlineReplyRowForWire(row, INLINE_REPLY_PAGE_BYTES);
-        const cappedBytes = Buffer.byteLength(yield* encodeInlineReplyRow(capped), "utf8");
-        if (cappedBytes > INLINE_REPLY_PAGE_BYTES)
-          return yield* new ProjectionStoreReadError({
-            threadId,
-            cause: "Inline reply metadata exceeds the payload limit.",
-          });
-        return { row: capped, encodedBytes: cappedBytes };
-      },
-    );
-
-    const getInlineReplyPage: ProjectionStoreV2Shape["getInlineReplyPage"] = Effect.fn(
-      "ProjectionStore.getInlineReplyPage",
-    )(
-      function* ({ threadId, before }) {
-        const cursor =
-          before === undefined
-            ? undefined
-            : yield* decodeInlineReplyCursor(Buffer.from(before, "base64url").toString("utf8"));
-        return yield* sql.withTransaction(
-          Effect.gen(function* () {
-            yield* requireThread(threadId);
-            const [snapshot] = yield* sql<{ readonly sequence: number }>`
-              SELECT COALESCE(MAX(sequence), 0) AS sequence FROM orchestration_events
-              WHERE application_event_version = 2 AND aggregate_kind = 'thread'
-            `;
-            const candidates = yield* readInlineReplyItems(
-              threadId,
-              cursor === undefined
-                ? sql``
-                : sql`AND (${inlineReplyCreatedAt}, child.thread_id, item.ordinal, item.turn_item_id)
-                    < (${cursor[0]}, ${cursor[1]}, ${cursor[2]}, ${cursor[3]})`,
-              INLINE_REPLY_PAGE_ROWS + 1,
-            );
-            const rows: InlineReplyRow[] = [];
-            let bytes = 0;
-            for (const candidate of candidates.slice(0, INLINE_REPLY_PAGE_ROWS)) {
-              const entry = yield* materializeInlineReplyRow(candidate);
-              if (entry === null) break;
-              bytes += entry.encodedBytes + 1;
-              if (rows.length > 0 && bytes > INLINE_REPLY_PAGE_BYTES) break;
-              rows.push(entry.row);
-            }
-            const oldest = rows.at(-1);
-            const nextCursor =
-              oldest !== undefined && candidates.length > rows.length
-                ? Buffer.from(
-                    encodeInlineReplyCursor([
-                      oldest.createdAt,
-                      oldest.threadId,
-                      oldest.row.position,
-                      oldest.row.sourceItemId,
-                    ]),
-                    "utf8",
-                  ).toString("base64url")
-                : null;
-            return { rows: rows.reverse(), nextCursor, snapshotSequence: snapshot?.sequence ?? 0 };
-          }),
-        );
-      },
-      (effect, input) => effect.pipe(Effect.mapError(controlReadError(input.threadId))),
-    );
-
-    const listPendingInlineReplyTranscripts: ProjectionStoreV2Shape["listPendingInlineReplyTranscripts"] =
-      Effect.fn("ProjectionStore.listPendingInlineReplyTranscripts")(
-        function* ({ threadId, after }) {
-          const rows = yield* sql<{ readonly thread_id: string }>`
-            SELECT child.thread_id ${replyChildren(threadId)}
-              AND child.deleted_at IS NULL AND EXISTS (
-                SELECT 1 FROM orchestration_v2_legacy_imports AS legacy
-                WHERE legacy.thread_id = child.thread_id AND legacy.transcript_imported_at IS NULL
-              )
-            ${after === undefined ? sql`` : sql`AND child.thread_id > ${after}`}
-            ORDER BY child.thread_id
-            LIMIT ${INLINE_REPLY_PAGE_ROWS}
-          `;
-          return rows.map((row) => ThreadId.make(row.thread_id));
-        },
-        (effect, input) => effect.pipe(Effect.mapError(controlReadError(input.threadId))),
-      );
-
-    const getInlineReplyRow: ProjectionStoreV2Shape["getInlineReplyRow"] = Effect.fn(
-      "ProjectionStore.getInlineReplyRow",
-    )(
-      function* ({ threadId, childThreadId, itemId }) {
-        const [record] = yield* readInlineReplyItems(
-          threadId,
-          sql`AND child.thread_id = ${childThreadId} AND item.turn_item_id = ${itemId}`,
-          1,
-        );
-        return record === undefined
-          ? null
-          : ((yield* materializeInlineReplyRow(record))?.row ?? null);
-      },
-      (effect, input) => effect.pipe(Effect.mapError(controlReadError(input.threadId))),
-    );
-
-    const listRemovedInlineReplyMessages: ProjectionStoreV2Shape["listRemovedInlineReplyMessages"] =
-      Effect.fn("ProjectionStore.listRemovedInlineReplyMessages")(
-        function* ({ threadId, childThreadId, runId, after }) {
-          const [child] = yield* sql<{ readonly deleted_at: string | null }>`
-            SELECT child.deleted_at ${replyChildren(threadId)}
-            AND child.thread_id = ${childThreadId}
-          `;
-          if (child === undefined || (runId === undefined && child.deleted_at === null)) return [];
-          const rows = yield* sql<{ readonly message_id: string }>`
-            SELECT DISTINCT json_extract(item.payload_json, '$.messageId') AS message_id
-            FROM orchestration_v2_projection_turn_items AS item
-            LEFT JOIN orchestration_v2_projection_runs AS run ON run.run_id = item.run_id
-            WHERE item.thread_id = ${childThreadId} AND item.type IN ('user_message', 'assistant_message')
-              ${runId === undefined ? sql`` : sql`AND item.run_id = ${runId} AND NOT (${visibleConversationRun})`}
-              ${after === undefined ? sql`` : sql`AND message_id > ${after}`}
-            ORDER BY message_id
-            LIMIT ${INLINE_REPLY_REMOVE_ROWS}
-          `;
-          return rows.map((row) => MessageId.make(row.message_id));
-        },
-        (effect, input) => effect.pipe(Effect.mapError(controlReadError(input.threadId))),
-      );
-
-    const materializeTimelineRows = Effect.fn("ProjectionStore.materializeTimelineRows")(function* (
-      threadId: ThreadId,
-      rows: ReadonlyArray<TimelineIndexRow & { readonly position: number }>,
-    ) {
-      const frozen = yield* frozenForkMessages(threadId);
-      const sources = yield* encodeTimelineSources(
-        rows
-          .filter((row) => row.synthetic === undefined)
-          .map((row) => ({ threadId: row.sourceThreadId, id: row.sourceItemId })),
-      );
-      const payloads = yield* sql<{
-        thread_id: string;
-        turn_item_id: string;
-        payload_json: string;
-      }>`
-        SELECT item.thread_id, item.turn_item_id, item.payload_json
-        FROM orchestration_v2_projection_turn_items item JOIN json_each(${sources}) wanted
-          ON item.thread_id = json_extract(wanted.value, '$.threadId') AND item.turn_item_id = json_extract(wanted.value, '$.id')
-      `;
-      const byIdentity = new Map<string, Map<string, string>>();
-      for (const row of payloads) {
-        const items = byIdentity.get(row.thread_id) ?? new Map<string, string>();
-        items.set(row.turn_item_id, row.payload_json);
-        byIdentity.set(row.thread_id, items);
-      }
-      return yield* Effect.forEach(rows, (row) =>
-        Effect.gen(function* () {
-          const payload = byIdentity.get(row.sourceThreadId)?.get(row.sourceItemId);
-          const rawItem =
-            row.synthetic ??
-            (payload === undefined
-              ? yield* new ProjectionStoreReadError({
-                  threadId,
-                  cause: "Fork history item is unavailable.",
-                })
-              : yield* decodeTurnItemPayload(payload));
-          const item = frozenConversationItem(rawItem, frozen);
-          return {
-            position: row.position,
-            visibility: row.visibility,
-            sourceThreadId: row.sourceThreadId,
-            sourceItemId: row.sourceItemId,
-            item:
-              row.item.deferredWork === undefined
-                ? item
-                : { ...item, deferredWork: row.item.deferredWork },
-          };
-        }),
-      );
-    });
     const timelineIndexCacheKey = (threadId: ThreadId, includeAttempts: boolean) =>
       `${includeAttempts ? "work" : "plain"}:${threadId}`;
 
@@ -9063,7 +8542,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           input_intent: NonNullable<TimelineIndexItem["inputIntent"]> | null;
           created_by: "user" | "agent" | "system" | null;
           message_id: string | null;
-          plan_id: string | null;
           status: OrchestrationV2TurnItem["status"];
           ordinal: number;
           persistent_output: number;
@@ -9075,8 +8553,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${includeAttempts ? sql`attempt.status` : sql`NULL`} AS attempt_status,
           CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.inputIntent') END AS input_intent,
           CASE WHEN item.type = 'user_message' THEN json_extract(item.payload_json, '$.createdBy') END AS created_by,
-          CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id,
-          CASE WHEN item.type = 'proposed_plan' THEN json_extract(item.payload_json, '$.planId') END AS plan_id
+          CASE WHEN item.type IN ('user_message', 'assistant_message') THEN json_extract(item.payload_json, '$.messageId') END AS message_id
         FROM orchestration_v2_projection_turn_items AS item
         ${
           includeAttempts
@@ -9107,7 +8584,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ...(row.input_intent === null ? {} : { inputIntent: row.input_intent }),
           ...(row.created_by === null ? {} : { createdBy: row.created_by }),
           ...(row.message_id === null ? {} : { messageId: MessageId.make(row.message_id) }),
-          ...(row.plan_id === null ? {} : { planId: PlanId.make(row.plan_id) }),
         }));
         const local: Array<TimelineIndexRow> = items.map((item) => ({
           sourceThreadId: threadId,
@@ -9120,56 +8596,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           attempts: records.attempts,
           items,
         });
+        const betterT3Fork = yield* betterT3Forks.timelineIndex(
+          { records, local, isVisible },
+          seen,
+          includeAttempts,
+        );
+        if (betterT3Fork !== null) return betterT3Fork;
         const visible = local.filter((row) => isVisible(row.item));
-        const exactFork = yield* readExactForkSource(records.thread);
-        if (exactFork !== null && !seen.has(exactFork.sourceThreadId)) {
-          const source = yield* readTimelineIndex(
-            exactFork.sourceThreadId,
-            new Set([...seen, threadId]),
-            includeAttempts,
-          );
-          const boundary = source.visible.findIndex((row) =>
-            exactFork.messageId !== null
-              ? row.item.messageId === exactFork.messageId
-              : row.item.planId === exactFork.planId,
-          );
-          if (boundary < 0)
-            return yield* new ProjectionStoreReadError({
-              threadId,
-              cause: "The exact fork history boundary is unavailable.",
-            });
-          const inherited = source.visible
-            .slice(0, boundary + 1)
-            .map((row) => ({ ...row, visibility: "inherited" as const }));
-          const marker =
-            exactFork.runId === null
-              ? undefined
-              : makeForkMarkerTurnItem({
-                  targetProjection: records,
-                  sourceThreadId: exactFork.sourceThreadId,
-                  sourceRunId: exactFork.runId,
-                });
-          return {
-            records,
-            threadIds: [threadId, ...source.threadIds],
-            local,
-            visible: [
-              ...inherited,
-              ...(marker === undefined
-                ? []
-                : [
-                    {
-                      sourceThreadId: exactFork.sourceThreadId,
-                      sourceItemId: marker.id,
-                      visibility: "synthetic" as const,
-                      item: marker,
-                      synthetic: marker,
-                    },
-                  ]),
-              ...visible,
-            ],
-          };
-        }
         const fork = inheritedRunFork(records.thread);
         if (fork === null || seen.has(fork.threadId))
           return { records, threadIds: [threadId], local, visible };
@@ -9228,7 +8661,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ],
         };
       },
-      (effect, threadId, _seen, _includeAttempts?) =>
+      (effect, threadId, _seen) =>
         effect.pipe(
           Effect.mapError((cause) =>
             isProjectionStoreThreadNotFoundError(cause) || isProjectionStoreReadError(cause)
@@ -9238,28 +8671,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         ),
     );
 
-    const getVisibleConversationMessage = Effect.fn(
-      "ProjectionStore.getVisibleConversationMessage",
-    )(function* (threadId: ThreadId, messageId: MessageId) {
-      const index = yield* readTimelineIndex(threadId, new Set());
-      const row = index.visible.find(
-        (row) =>
-          row.item.messageId === messageId &&
-          (row.item.type === "user_message" || row.item.type === "assistant_message"),
-      );
-      if (!row) return null;
-      const source = yield* getThreadRecords(row.sourceThreadId, ["messages"], {
-        messageIds: [messageId],
-      });
-      const frozen = yield* frozenForkMessages(threadId).pipe(
-        Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-      );
-      return (
-        frozen.get(row.sourceThreadId)?.get(messageId) ??
-        source.messages.find((message) => message.id === messageId) ??
-        null
-      );
+    const betterT3Forks = makeBetterT3ForkHistory({
+      sql,
+      readError: controlReadError,
+      decodeItem: decodeTurnItemPayload,
+      forkMarker: makeForkMarkerTurnItem,
+      readTimelineIndex,
     });
+
     // Every committed projection write appends a thread event, so the newest event across the
     // index's threads identifies its snapshot; apply also drops entries for replayed writes. Call
     // inside the read transaction. Without the index hint SQLite walks every newer V2 event.
@@ -9279,7 +8698,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           cached !== undefined &&
           (yield* latestThreadEventSequence(threadId, cached.index.threadIds)) === cached.sequence
             ? cached.index
-            : yield* readTimelineIndex(threadId, new Set(), includeAttempts);
+            : yield* betterT3Forks.withFrozenMessages(
+                threadId,
+                readTimelineIndex(threadId, new Set(), includeAttempts),
+              );
         const sequence =
           index === cached?.index
             ? cached.sequence
@@ -9294,19 +8716,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     );
 
     const { searchThread, searchThreadStream } = yield* makeThreadFind((threadId) =>
-      Effect.gen(function* () {
-        const index = yield* readTimelineIndex(threadId, new Set());
-        const frozen = yield* frozenForkMessages(threadId).pipe(
-          Effect.mapError((cause) => new ProjectionStoreReadError({ threadId, cause })),
-        );
-        return index.visible.map((row) => ({
-          ...row,
-          frozenMessage:
-            row.item.messageId === undefined
-              ? undefined
-              : frozen.get(row.sourceThreadId)?.get(row.item.messageId),
-        }));
-      }),
+      readSnapshotTimelineIndex(threadId, false).pipe(Effect.map((index) => index.visible)),
     );
 
     /**
@@ -9490,9 +8900,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       const ownRowsOnly = yield* sql`
         SELECT 1 FROM orchestration_v2_projection_threads
         WHERE thread_id = ${threadId}
-          AND NOT ((json_extract(payload_json, '$.forkedFrom.type') IS 'run'
-            OR json_type(payload_json, '$.forkHistoryItemCount') IS NOT NULL
-            OR json_extract(payload_json, '$.lineage.relationshipToParent') IS 'fork')
+          AND NOT (json_extract(payload_json, '$.forkedFrom.type') IS 'run'
             AND json_extract(payload_json, '$.lineage.sideChat') IS NOT 1)`;
       if (ownRowsOnly.length === 0) return null;
       const records = yield* getThreadRecords(threadId, []);
@@ -9595,6 +9003,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         );
         return (rows[0]?.count ?? 0) - hiddenBefore.length;
       });
+      if ((yield* betterT3Forks.exactForkSource(records.thread)) !== null) return null;
       return {
         records,
         isVisible,
@@ -10038,8 +9447,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : null;
             const full =
               local === null ? yield* readSnapshotTimelineIndex(threadId, withWork) : null;
-            const frozen: FrozenForkMessages =
-              local === null ? yield* frozenForkMessages(threadId) : new Map();
             if ((local ?? full)?.records.thread.deletedAt !== null)
               return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const revisions = yield* sql<{
@@ -10278,9 +9685,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     const payload = byIdentity.get(`${row.sourceThreadId}:${row.sourceItemId}`);
                     if (row.synthetic === undefined && payload === undefined)
                       throw new ProjectionStoreReadError({ threadId });
-                    const item = frozenConversationItem(
+                    const item = betterT3FrozenItem(
                       row.synthetic ?? decodeTurnItemPayloadSync(payload),
-                      frozen,
+                      row,
                     );
                     return {
                       position: row.canonicalPosition,
@@ -10821,13 +10228,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            const anchor =
-              options.itemId !== undefined ||
-              options.messageId !== undefined ||
-              options.planId !== undefined;
             const local =
-              options.messageId === undefined &&
-              options.planId === undefined &&
               options.attachmentId === undefined &&
               Number.isSafeInteger(options.limit) &&
               options.limit >= 0 &&
@@ -10837,8 +10238,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 Number.isSafeInteger(options.beforePosition))
                 ? yield* openLocalTimeline(threadId)
                 : null;
-            const frozen: FrozenForkMessages =
-              local === null ? yield* frozenForkMessages(threadId) : new Map();
             const whole = Effect.gen(function* () {
               const index = yield* readSnapshotTimelineIndex(threadId, false);
               const attachmentOwners =
@@ -10855,38 +10254,27 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                         (row) => `${row.thread_id}:${row.turn_item_id}`,
                       ),
                     );
+              betterT3FrozenAttachmentOwners(attachmentOwners, options.attachmentId, index.visible);
               const inView = index.visible
                 .map((row, position) => ({ ...row, position }))
                 .filter((row) =>
-                  options.messageId !== undefined
-                    ? row.item.messageId === options.messageId
-                    : options.planId !== undefined
-                      ? row.item.planId === options.planId
-                      : options.itemId === undefined
-                        ? options.view === "activity" ||
-                          ["user_message", "assistant_message", "proposed_plan"].includes(
-                            row.item.type,
-                          )
-                        : row.sourceItemId === options.itemId,
+                  options.itemId === undefined
+                    ? options.view === "activity" ||
+                      ["user_message", "assistant_message", "proposed_plan"].includes(row.item.type)
+                    : row.sourceItemId === options.itemId,
                 )
-                .filter((row) => {
-                  if (options.attachmentId === undefined) return true;
-                  const original =
-                    row.item.messageId === undefined
-                      ? undefined
-                      : frozen.get(row.sourceThreadId)?.get(row.item.messageId);
-                  return original === undefined
-                    ? attachmentOwners?.has(`${row.sourceThreadId}:${row.sourceItemId}`) === true
-                    : original.attachments.some(
-                        (attachment) => attachment.id === options.attachmentId,
-                      );
-                });
+                .filter(
+                  (row) =>
+                    attachmentOwners?.has(`${row.sourceThreadId}:${row.sourceItemId}`) ?? true,
+                );
               const before = options.beforePosition ?? Number.POSITIVE_INFINITY;
-              const matching = !anchor
-                ? inView.filter(
-                    (row) => row.position > (options.afterPosition ?? -1) && row.position < before,
-                  )
-                : inView;
+              const matching =
+                options.itemId === undefined
+                  ? inView.filter(
+                      (row) =>
+                        row.position > (options.afterPosition ?? -1) && row.position < before,
+                    )
+                  : inView;
               const page =
                 options.beforePosition === undefined
                   ? matching.slice(0, options.limit)
@@ -10937,19 +10325,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                     threadId,
                     cause: "Timeline item disappeared during snapshot",
                   });
-                const rawItem = yield* decodeTurnItemPayload(payload).pipe(
+                const item = yield* decodeTurnItemPayload(payload).pipe(
                   Effect.mapError(
                     (cause) =>
                       new ProjectionStoreReadError({ threadId: row.sourceThreadId, cause }),
                   ),
                 );
-                const item = frozenConversationItem(rawItem, frozen);
                 return {
                   position: row.position,
                   sourceThreadId: row.sourceThreadId,
                   sourceItemId: row.sourceItemId,
                   visibility: row.visibility,
-                  item,
+                  item: betterT3FrozenItem(item, row),
                 };
               }),
             );
@@ -11166,24 +10553,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               presented.requested_at AS latest_run_requested_at,
               json_extract(presented.payload_json, '$.startedAt') AS latest_run_started_at,
               presented.completed_at AS latest_run_completed_at,
-              CASE WHEN json_type(t.payload_json, '$.messageReply') = 'object'
-                AND t.archived_at IS NULL
-                AND presented.status IN ('failed', 'interrupted')
-                AND active.run_id IS NULL
-                AND (json_extract(presented.payload_json, '$.startedAt') IS NOT NULL
-                  OR json_extract(presented.payload_json, '$.workspacePreparation') IS NULL)
-                AND NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_turn_items answer
-                  WHERE answer.thread_id = t.thread_id AND answer.run_id = presented.run_id
-                    AND answer.type = 'assistant_message'
-                )
-                AND NOT EXISTS (
-                  SELECT 1 FROM orchestration_v2_projection_messages answer
-                  WHERE answer.thread_id = t.thread_id AND answer.run_id = presented.run_id
-                    AND answer.role = 'assistant'
-                )
-                THEN json_extract(presented.payload_json, '$.userMessageId')
-              END AS reply_retry_message_id,
+              ${betterT3ReplyRetryColumn(sql)},
               EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_turn_items stop_request
                   INDEXED BY orchestration_v2_projection_turn_items_stop_request_idx
@@ -11360,13 +10730,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 candidate.ordinal DESC, candidate.run_id DESC
               LIMIT 1
             ) AND blocked.status = 'failed'
-            WHERE ${includeDeleted ? sql`1 = 1` : sql`t.deleted_at IS NULL`}
-            ${threadId === undefined && !includeDeleted ? sql` AND t.thread_id NOT GLOB 'agent-app:*'` : sql``}${
+            WHERE ${includeDeleted ? sql`1 = 1` : sql`t.deleted_at IS NULL`}${
               listedOnly
                 ? sql` AND json_extract(t.payload_json, '$.lineage.relationshipToParent') IS NOT 'subagent'
                     AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1`
                 : sql``
-            }${threadId === undefined ? sql`` : sql` AND t.thread_id = ${threadId}`}${
+            }${threadId === undefined ? betterT3ListedThreads(sql, includeDeleted) : sql` AND t.thread_id = ${threadId}`}${
               projectId === undefined ? sql`` : sql` AND t.project_id = ${projectId}`
             }${
               location === "active"
@@ -11887,7 +11256,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 textEncoder.encode(row.payload_json),
               );
               const cached = decodedPullRequestThreads.get(row.thread_id);
-              if (cached !== undefined && cached.digest === digest) {
+              if (cached?.digest === digest) {
                 cacheHits++;
                 return cached.thread;
               }
@@ -12101,11 +11470,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunStartedAt,
           latestRunCompletedAt,
           latestRunStopRequested,
-          ...(row.reply_retry_message_id !== null &&
-          row.latest_run_id === latestRunId &&
-          pendingRuntimeRequest === null
-            ? { replyRetryMessageId: MessageId.make(row.reply_retry_message_id) }
-            : {}),
+          ...betterT3StoredReplyRetry(row, latestRunId, pendingRuntimeRequest),
           latestRunBackgroundWake,
           activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
           blockedOnThreadWait: deriveBlockedOnThreadWait({
@@ -12947,7 +12312,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRunCardRecords: readOnReader(getRunCardRecords),
       isNodeStored: readOnReader(isNodeStored),
       getMessageCount: readOnReader(getMessageCount),
-      hasRetryAssistantOutput: readOnReader(hasRetryAssistantOutput),
       getTranscriptByteFloor: readOnReader(getTranscriptByteFloor),
       getSubagentCount: readOnReader(getSubagentCount),
       getRunCount: readOnReader(getRunCount),
@@ -12956,8 +12320,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       listLiveNestedThreads: readOnReader(listLiveNestedThreads),
       hasPendingDelegatedCompletion: readOnReader(hasPendingDelegatedCompletion),
       getNextTurnItemOrdinal: readOnReader(getNextTurnItemOrdinal),
-      freezeConversationItems: readOnReader(freezeConversationItems),
-      getVisibleConversationMessage: readOnReader(getVisibleConversationMessage),
+      ...makeBetterT3ProjectionReads({
+        sql,
+        forks: betterT3Forks,
+        readError: controlReadError,
+        requireThread,
+        decodeItem: decodeTurnItemPayload,
+        readTimelineIndex,
+        readSnapshotTimelineIndex,
+        getThreadRecords,
+      }),
       getTurnItem: readOnReader(getTurnItem),
       getMessagesById: readOnReader(getMessagesById),
       getForkSourceRunIds: readOnReader(getForkSourceRunIds),
@@ -12971,11 +12343,6 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       getRecoveryThreadIds: readOnReader(getRecoveryThreadIds),
       getUnreadableThreadIds: readOnReader(getUnreadableThreadIds),
       getThreadSnapshot: readOnReader(getThreadSnapshot),
-      getInlineReplyScope: readOnReader(getInlineReplyScope),
-      getInlineReplyPage: readOnReader(getInlineReplyPage),
-      listPendingInlineReplyTranscripts: readOnReader(listPendingInlineReplyTranscripts),
-      getInlineReplyRow: readOnReader(getInlineReplyRow),
-      listRemovedInlineReplyMessages: readOnReader(listRemovedInlineReplyMessages),
       getThreadSnapshotWindow: readOnReader(getThreadSnapshotWindow),
       getTimelinePage: readOnReader(getTimelinePage),
       getThreadHistoryPage: readOnReader(getThreadHistoryPage),

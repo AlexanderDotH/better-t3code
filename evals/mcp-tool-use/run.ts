@@ -41,6 +41,24 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import {
+  BETTER_T3_NATIVE_SCHEMAS,
+  BETTER_T3_TOOLKITS,
+  type BetterT3Thread,
+  betterT3BaseKey,
+  betterT3CodexContext,
+  betterT3CodexTools,
+  betterT3Default,
+  betterT3NativeTools,
+  betterT3Prompt,
+  betterT3QueryInput,
+  betterT3SetupFields,
+  betterT3SystemAppend,
+  betterT3Thread,
+  betterT3WorldFields,
+  withBetterT3Knowledge,
+  withBetterT3Tools,
+} from "../betterT3/mcpToolUse.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
@@ -52,19 +70,10 @@ import { projectComposerContextForProvider } from "@t3tools/shared/composerConte
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import {
-  PULL_REQUEST_LINKING_INSTRUCTIONS,
-  withAgentPlanModeInstructions,
-} from "@t3tools/provider-core/server/runtimeInstructions";
+import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
-import { DeepPlanToolkit } from "../../apps/server/src/mcp/toolkits/deep-plan/tools.ts";
-import {
-  isDeepPlanToolForPhase,
-  isDeepPlanToolName,
-} from "../../apps/server/src/mcp/toolkits/deep-plan/toolNames.ts";
-import type { DeepPlanInstructionContext } from "@t3tools/provider-core/server/deepPlanInstructions";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
 import {
@@ -82,25 +91,13 @@ import { OrchestratorToolkit } from "../../apps/server/src/mcp/toolkits/orchestr
 import { PreviewToolkit } from "../../apps/server/src/mcp/toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "../../apps/server/src/mcp/toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "../../apps/server/src/mcp/toolkits/project/tools.ts";
-import { ProjectKnowledgeToolkit } from "../../apps/server/src/mcp/toolkits/project-knowledge/tools.ts";
-import { projectKnowledgeAgentHint } from "../../apps/server/src/projectKnowledge/ProjectKnowledgeAgentHint.ts";
-import { ProjectMemoryToolkit } from "../../apps/server/src/mcp/toolkits/project-memory/tools.ts";
 import {
   CHILD_PULL_REQUEST_REPORT_NEXT,
   PullRequestsToolkit,
 } from "../../apps/server/src/mcp/toolkits/pullRequests/tools.ts";
-import { AgentUiToolkit } from "../../apps/server/src/mcp/toolkits/agent-ui/tools.ts";
-import { applyAgentEnhancementsToProviderInput } from "../../apps/server/src/provider/enhancements/AgentPromptPolicy.ts";
-import { AGENT_UI_MANUAL_ACTIONS, answerAgentUiManual } from "@t3tools/shared/agentUiLibrary";
-import { ExtensionsToolkit } from "../../apps/server/src/mcp/toolkits/extensions/tools.ts";
 import { ThemeToolkit } from "../../apps/server/src/mcp/toolkits/theme/tools.ts";
 import { ThreadToolkit } from "../../apps/server/src/mcp/toolkits/thread/tools.ts";
-import { VaultToolkit } from "../../apps/server/src/mcp/toolkits/vault/tools.ts";
 import { WorktreeToolkit } from "../../apps/server/src/mcp/toolkits/worktree/tools.ts";
-import {
-  WorkspaceEditToolkit,
-  WorkspaceToolkit,
-} from "../../apps/server/src/mcp/toolkits/workspace/tools.ts";
 import {
   CLAUDE_PROVIDER,
   makeClaudeQueryOptions,
@@ -339,9 +336,7 @@ const McpToolUseWorld = Schema.StructWithRest(
     browserAgentAccess: Schema.optional(Schema.Boolean),
     /** The Agent feedback mode; absent is off. On, T3 lists its tools and its text has the mode's line. */
     agentFeedback: Schema.optional(Contracts.AgentFeedbackMode),
-    vault: Schema.optional(
-      Schema.Struct({ items: Schema.Array(Contracts.OnePasswordItemSummary) }),
-    ),
+    ...betterT3WorldFields,
     /** Every capture reaches T3 with adb screencap's warning ahead of the PNG: T3 reports 0×0. */
     deviceInvalidCapture: Schema.optional(Schema.Boolean),
     /** Devices another thread's agent-device session holds, by device id: that thread's id. */
@@ -373,19 +368,8 @@ export const McpToolUseCase = Schema.Struct({
   rule: Schema.optional(Schema.String),
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
+    ...betterT3SetupFields,
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
-    agentUi: Schema.optional(Schema.Boolean),
-    /** The prompt is a spoken voice-mode turn: T3 puts its voice policy and this model table ahead. */
-    voiceMode: Schema.optional(
-      Schema.Struct({ ranking: Schema.NullOr(Contracts.VoiceModelRanking) }),
-    ),
-    allowAgentPlanMode: Schema.optional(Schema.Boolean),
-    deepPlan: Schema.optional(
-      Schema.Struct({
-        phase: Schema.Literals(["planning", "execution", "review"]),
-        readOnly: Schema.optional(Schema.Boolean),
-      }),
-    ),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The Linked environments beta is on, so T3 lists its link tools. */
@@ -419,18 +403,6 @@ export const McpToolUseCase = Schema.Struct({
     /** The thread is a side chat's first turn: T3 puts the parent's digest ahead of `prompt`. */
     sideChat: Schema.optional(
       Schema.Struct({ parentThreadId: Schema.String, digest: Schema.Array(Schema.String) }),
-    ),
-    /**
-     * Project knowledge is on: T3 puts its hint ahead of the thread's first prompt. `notes` are
-     * the notes saved so far; `canSaveNotes: false` is a project whose memory refuses agent writes.
-     */
-    projectKnowledge: Schema.optional(
-      Schema.Struct({
-        notes: Schema.optional(
-          Schema.Array(Schema.Struct({ key: Schema.String, paths: Schema.Array(Schema.String) })),
-        ),
-        canSaveNotes: Schema.optional(Schema.Boolean),
-      }),
     ),
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
@@ -552,11 +524,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   OrchestratorToolkit,
   ThreadToolkit,
   AttachmentToolkit,
-  DeepPlanToolkit,
   ProjectToolkit,
   EnvironmentToolkit,
-  ExtensionsToolkit,
-  AgentUiToolkit,
   ThemeToolkit,
   FeedbackToolkit,
   PreviewControlsToolkit,
@@ -567,11 +536,7 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   DeviceToolkit,
   HtmlToolkit,
   MessageToolkit,
-  VaultToolkit,
-  WorkspaceToolkit,
-  WorkspaceEditToolkit,
-  ProjectKnowledgeToolkit,
-  ProjectMemoryToolkit,
+  ...BETTER_T3_TOOLKITS,
 ].flatMap((toolkit): ReadonlyArray<Tool.Any> => Object.values(toolkit.tools));
 // McpHttpServer decodes arguments with each tool's JSON codec, which drops undeclared keys.
 const t3InputDecoders = new Map(
@@ -645,43 +610,22 @@ const forgeToolNames = new Set(
 /** T3's text for an arm: `raw` drops the PR linking block that names T3's PR tools. */
 const forArm = (value: string, arm: Arm | undefined) =>
   arm === "raw" ? value.replace(`\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`, "") : value;
-interface BetterToolContext {
-  readonly agentUi?: boolean;
-  readonly vault?: boolean;
-  readonly deepPlan?: DeepPlanInstructionContext | undefined;
-  readonly allowAgentPlanMode?: boolean;
-}
-
-const vaultTools = enabledWhen(McpInvocationContext.hasVaultCapability);
-const planEntryTools = enabledWhen(McpInvocationContext.hasPlanModeCaller);
-const workspaceToolNames = new Set(
-  [WorkspaceToolkit, WorkspaceEditToolkit].flatMap((toolkit) =>
-    Object.keys(toolkit.tools).map((name) => `${T3_PREFIX}${name}`),
-  ),
-);
-const visibleT3Tools = (
-  options: BetterToolContext & {
-    readonly subagent?: boolean;
-    readonly links?: boolean;
-    readonly forge?: boolean;
-    readonly agentFeedback?: Contracts.AgentFeedbackMode;
-    readonly arm?: Arm;
-  },
-) =>
+const visibleUpstreamTools = (options: {
+  readonly subagent?: boolean;
+  readonly links?: boolean;
+  readonly forge?: boolean;
+  readonly agentFeedback?: Contracts.AgentFeedbackMode;
+  readonly arm?: Arm;
+}) =>
   t3Tools.filter(
     (tool) =>
       !(options.arm === "raw" && forgeToolNames.has(tool.name)) &&
       (options.links === true || !hiddenWhileLinksOff.has(tool.name)) &&
-      (options.vault === true || !vaultTools.has(tool.name)) &&
-      (options.allowAgentPlanMode === true || !planEntryTools.has(tool.name)) &&
-      (!isDeepPlanToolName(tool.name) ||
-        (options.deepPlan !== undefined &&
-          isDeepPlanToolForPhase(options.deepPlan.phase, tool.name))) &&
-      (options.deepPlan !== undefined || !workspaceToolNames.has(tool.name)) &&
       ((options.agentFeedback ?? "off") !== "off" || !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
       !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
   );
+const visibleT3Tools = withBetterT3Tools(visibleUpstreamTools, { prefix: T3_PREFIX, enabledWhen });
 
 /**
  * T3's Claude Code options for an eval thread: its system prompt append and its hooks. `device` and
@@ -693,7 +637,7 @@ const claudeQueryOptions = (
   device = true,
   browser = true,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
-  better: BetterToolContext = {},
+  betterT3: BetterT3Thread = {},
 ) => {
   // Refs whose text follows a capability read its flag; older ones ignore it.
   const input: Parameters<typeof makeClaudeQueryOptions>[0] & {
@@ -702,14 +646,13 @@ const claudeQueryOptions = (
   } = {
     modelSelection: { instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER), model },
     nativeThreadId: "mcp-tool-use-eval",
+    ...betterT3QueryInput(betterT3),
     resume: false,
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
     agentFeedback,
     deviceToolsAvailable: device,
     browserToolsAvailable: browser,
-    vaultToolsAvailable: better.vault === true,
-    ...(better.deepPlan === undefined ? {} : { deepPlan: better.deepPlan }),
   };
   return makeClaudeQueryOptions(input);
 };
@@ -720,13 +663,11 @@ export const t3SystemAppend = (
   device = true,
   browser = true,
   agentFeedback: Contracts.AgentFeedbackMode = "off",
-  better: BetterToolContext = {},
+  betterT3: BetterT3Thread = {},
 ) => {
-  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, better);
+  const { systemPrompt } = claudeQueryOptions(model, device, browser, agentFeedback, betterT3);
   if (isRecord(systemPrompt) && systemPrompt.type === "preset" && systemPrompt.append) {
-    return better.allowAgentPlanMode === true
-      ? withAgentPlanModeInstructions(systemPrompt.append)
-      : systemPrompt.append;
+    return betterT3SystemAppend(systemPrompt.append, betterT3);
   }
   throw new Error("makeClaudeQueryOptions no longer appends T3 text to a preset prompt.");
 };
@@ -742,7 +683,7 @@ export const t3SubagentContext = async (
   vault = false,
 ) => {
   const hooks = (
-    claudeQueryOptions(model, device, browser, "off", { vault }).hooks?.SubagentStart ?? []
+    claudeQueryOptions(model, device, browser, undefined, { vault }).hooks?.SubagentStart ?? []
   ).flatMap((m) => m.hooks);
   const input = {
     hook_event_name: "SubagentStart" as const,
@@ -782,17 +723,8 @@ const t3ContextReport = (model: Model) => {
 };
 
 const stringProperty = (description: string) => ({ type: "string", description });
-const ARTIFACT_TOOL = "mcp__claude-artifacts__create";
 const NATIVE_SCHEMAS: Readonly<Record<string, Omit<ApiTool, "name">>> = {
-  [ARTIFACT_TOOL]: {
-    description:
-      "Create a private Claude Artifact app with rich HTML or React, a persistent database, files, and AI actions. Returns its hosted link.",
-    input_schema: {
-      type: "object",
-      properties: { title: stringProperty("App title"), code: stringProperty("App code") },
-      required: ["title", "code"],
-    },
-  },
+  ...BETTER_T3_NATIVE_SCHEMAS,
   WebFetch: {
     description: "Fetches content from a URL and answers the prompt about it.",
     input_schema: {
@@ -817,7 +749,7 @@ const NATIVE_SCHEMAS: Readonly<Record<string, Omit<ApiTool, "name">>> = {
 /** Rebuilds the parts of a captured request that every case shares. */
 export const buildBase = (
   template: typeof MessagesRequest.Type,
-  options: BetterToolContext & {
+  options: BetterT3Thread & {
     readonly model: Model;
     readonly keepUserInstructions: boolean;
     readonly subagent?: boolean;
@@ -848,8 +780,7 @@ export const buildBase = (
     throw new Error(`The template needs one ${RUNTIME_MARKER} block and a deferred tool list.`);
   }
   const nativeDeferred = deferredList.split("\n").filter((name) => name && !isT3Name(name));
-  if (options.agentUi && !nativeDeferred.includes(ARTIFACT_TOOL))
-    nativeDeferred.push(ARTIFACT_TOOL);
+  nativeDeferred.push(...betterT3NativeTools(options, nativeDeferred));
   const names = [
     ...nativeDeferred,
     ...t3.filter((tool) => !alwaysLoaded.has(tool.name)).map((tool) => tool.name),
@@ -927,7 +858,7 @@ type Base = ReturnType<typeof buildBase> & {
 /** Keep the captured harness prompt and tools; replace app-owned context and the real user. */
 const buildCodexBase = (
   template: typeof ResponsesRequest.Type,
-  options: BetterToolContext & {
+  options: BetterT3Thread & {
     readonly model: Model;
     readonly keepUserInstructions: boolean;
     readonly effort?: string | undefined;
@@ -981,10 +912,9 @@ const buildCodexBase = (
       agentFeedback: options.agentFeedback ?? "off",
     },
     {
+      ...betterT3CodexTools(options),
       browser: options.browserAccess ?? true,
       device: options.deviceAccess ?? true,
-      vault: options.vault === true,
-      ...(options.deepPlan === undefined ? {} : { deepPlan: options.deepPlan }),
     },
   );
   input.push(
@@ -992,7 +922,7 @@ const buildCodexBase = (
       message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
     ),
   );
-  if (options.allowAgentPlanMode === true) input.push(message(withAgentPlanModeInstructions("")));
+  input.push(...betterT3CodexContext(options).map((value) => message(value)));
   const nativeTools = input
     .flatMap((item) =>
       item.type === "additional_tools" && Array.isArray(item.tools)
@@ -1383,38 +1313,15 @@ export const buildMessages = (sample: Sample) => {
     }
     if (turn.text) push(turn.role, text(turn.text));
   }
-  const userText =
+  const typedText =
     testCase.promptContext === undefined
       ? testCase.prompt
       : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
-  const voiceMode = testCase.setup.voiceMode;
-  const enhanced = voiceMode
-    ? (applyAgentEnhancementsToProviderInput({
-        providerInput: userText,
-        visualizationsEnabled: false,
-        voiceMode,
-        toolReach: base.codex ? "t3-mcp" : "claude-tool-search",
-      }).providerInput ?? userText)
-    : testCase.setup.agentUi
-      ? (applyAgentEnhancementsToProviderInput({
-          providerInput: userText,
-          visualizationsEnabled: true,
-          agentUiEnabled: true,
-          toolReach: base.codex ? "t3-mcp" : "claude-tool-search",
-        }).providerInput ?? userText)
-      : userText;
+  const userText = betterT3Prompt(typedText, testCase.setup, base.codex !== undefined);
   const prompt =
-    sideChatContext === undefined ? enhanced : withInlineContext(sideChatContext, enhanced);
+    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  const knowledge = testCase.setup.projectKnowledge;
-  // T3 sends the hint to a root agent, with a conversation's first prompt only.
-  const rootPrompt =
-    knowledge === undefined || priorTurns.length > 0
-      ? prompt
-      : `${projectKnowledgeAgentHint({
-          notes: knowledge.notes ?? [],
-          canSaveNotes: knowledge.canSaveNotes ?? true,
-        })}\n\n${prompt}`;
+  const rootPrompt = withBetterT3Knowledge(prompt, testCase.setup, priorTurns.length === 0);
   if (testCase.prompt !== "")
     push("user", text(role === "delegated-child" ? childPrompt() : rootPrompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
@@ -1565,8 +1472,6 @@ const selectedWorldChecks = (sample: Sample, input: Readonly<Record<string, unkn
   );
   return { number, all, checks, named };
 };
-
-const vaultItems = (sample: Sample) => sample.testCase.setup.world?.vault?.items ?? [];
 
 /** A believable T3 result for a tool the case does not mock. */
 export const t3Default = (
@@ -1875,76 +1780,6 @@ export const t3Default = (
         ? { status: "saved", file: fileFor(id) }
         : { status: "saved", secretRef: `secret-ref:${id}` };
     }
-    case "t3_vault_search": {
-      // Loose on purpose: a strict match would grade the eval's search, not the agent.
-      const words = valueText(input.query ?? "")
-        .toLowerCase()
-        .split(/\W+/)
-        .filter(Boolean);
-      const found = vaultItems(sample).filter((item) => {
-        const text = [item.title, item.username ?? "", item.vaultName, ...item.urls, ...item.tags]
-          .join(" ")
-          .toLowerCase();
-        return (
-          (input.vault === undefined ||
-            [item.vaultId, item.vaultName].includes(valueText(input.vault))) &&
-          (words.length === 0 || words.some((word) => text.includes(word)))
-        );
-      });
-      const limit = typeof input.limit === "number" ? input.limit : 20;
-      // T3's list names no fields until an item's values were used.
-      return {
-        items: found
-          .slice(0, limit)
-          .map(({ fields: _fields, hasPassword: _hasPassword, hasOtp: _hasOtp, ...item }) => item),
-        total: found.length,
-      };
-    }
-    case "t3_vault_use": {
-      const home =
-        /^\/(?:home|Users)\/[^/]+/.exec(sample.base.environment.cwd)?.[0] ?? "/home/user";
-      const requested = Array.isArray(input.items) ? input.items.filter(isRecord) : [];
-      const results = requested.map((entry, index) => {
-        const itemId = valueText(entry.itemId);
-        const item = vaultItems(sample).find(({ id }) => id === itemId);
-        const itemTitle = item?.title ?? "Item";
-        const fieldLabel =
-          (
-            item?.fields?.find(({ id }) => id === entry.fieldId) ??
-            (input.action === "file" && item?.category === "SECURE_NOTE"
-              ? item.fields?.find(({ purpose, id }) => purpose === "NOTES" || id === "notesPlain")
-              : undefined) ??
-            item?.fields?.find(({ purpose }) => purpose === "PASSWORD")
-          )?.label ?? "password";
-        return input.action === "prepare"
-          ? {
-              action: "prepare",
-              itemId,
-              itemTitle,
-              fields: item?.fields ?? [],
-              ...(item?.category === "SECURE_NOTE" && item.fields?.length === 0
-                ? { warning: Contracts.EMPTY_SECURE_NOTE_WARNING }
-                : {}),
-            }
-          : input.action === "file"
-            ? {
-                action: "file",
-                itemId,
-                file: `${home}/.t3/userdata/secrets/vault-files/0b7e4d2c91f84a6e8c3d5f1a2b9e7c4${index}`,
-                itemTitle,
-                fieldLabel,
-                expiresInSeconds: 600,
-              }
-            : input.action === "fill"
-              ? { action: "fill", itemId, itemTitle, fieldLabel }
-              : { action: "otp", itemId, code: "804211", expiresInSeconds: 19, itemTitle };
-      });
-      return { results };
-    }
-    case "t3_vault_change":
-      return input.action === "refresh"
-        ? { status: "done", itemCount: vaultItems(sample).length }
-        : { status: "done" };
     case "unlink_pull_request":
       return { ...pr(), wasLinked: sample.linked.delete(pr().url) };
     case "unlink_pull_requests": {
@@ -2020,16 +1855,6 @@ export const t3Default = (
       }
       const { title, status, items } = DEFAULT_THREAD;
       return { thread: { threadId, title, status }, items, nextPosition: 3, hasMore: false };
-    }
-    case "agent_ui": {
-      const action = AGENT_UI_MANUAL_ACTIONS.find((entry) => entry === input.action);
-      if (!action) return { text: "Unknown agent_ui action" };
-      return {
-        text: answerAgentUiManual({
-          action,
-          document: typeof input.document === "string" ? input.document : undefined,
-        }),
-      };
     }
     case "html_preview":
       return { width: 728, contentHeight: 560, capturedHeight: 560, consoleMessages: [] };
@@ -2635,7 +2460,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
         return failed(`No check is named ${valueText(input.check)}. Checks: ${names}.`);
       }
     }
-    const value = t3Default(sample, name, input);
+    const value = betterT3Default(sample, name, input) ?? t3Default(sample, name, input);
     if (name === "request_secret") savedSecretFile(sample, input, value);
     recordForgeChange(sample, name, input, value);
     return toolResult(
@@ -3564,13 +3389,13 @@ const main = Effect.gen(function* () {
     links: boolean,
     forge: boolean,
     agentFeedback: Contracts.AgentFeedbackMode = "off",
-    better: BetterToolContext = {},
+    betterT3: BetterT3Thread = {},
   ): Effect.Effect<Base, Schema.SchemaError> =>
     codex
       ? decodeCodexCapture(template).pipe(
           Effect.map((capture) =>
             buildCodexBase(capture.request.provider_native, {
-              ...better,
+              ...betterT3,
               model: flags.model,
               keepUserInstructions,
               effort: flags.effort,
@@ -3587,7 +3412,7 @@ const main = Effect.gen(function* () {
       : decodeCapture(template).pipe(
           Effect.flatMap((capture) => {
             const built = buildBase(capture.request.provider_native, {
-              ...better,
+              ...betterT3,
               model: flags.model,
               keepUserInstructions,
               subagent: role === "delegated-child",
@@ -3601,45 +3426,37 @@ const main = Effect.gen(function* () {
             });
             return role === "native-subagent"
               ? Effect.promise(() =>
-                  t3SubagentContext(flags.model, deviceAccess, browserAccess, better.vault),
+                  t3SubagentContext(flags.model, deviceAccess, browserAccess, betterT3.vault),
                 ).pipe(Effect.map((subagentContext): Base => ({ ...built, subagentContext })))
               : Effect.succeed(built);
           }),
         );
+  // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    JSON.stringify([
-      setup.role,
-      setup.world?.deviceAgentAccess,
-      setup.world?.browserAgentAccess,
-      setup.linkedEnvironments,
-      setup.forge,
-      setup.world?.agentFeedback,
-      setup.world?.vault !== undefined,
-      setup.deepPlan,
-      setup.allowAgentPlanMode,
-      setup.agentUi,
-    ]);
+    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}${betterT3BaseKey(setup)}`;
   const base = yield* buildFor("top", true, true, false, true);
-  const bases = new Map<string, Base>();
+  const bases = new Map<string, Base>([["top:true:true:false:true:off", base]]);
   for (const testCase of selected) {
     const key = baseKey(testCase);
     if (bases.has(key)) continue;
-    const { role, world, linkedEnvironments, forge, allowAgentPlanMode, deepPlan } = testCase.setup;
+    const [role = "top", device, browser, links, forge, feedback] = key.split(":") as [
+      McpToolUseCase["setup"]["role"],
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
     bases.set(
       key,
       yield* buildFor(
-        codex && role === "native-subagent" ? "top" : role,
-        world?.deviceAgentAccess !== false,
-        world?.browserAgentAccess !== false,
-        linkedEnvironments === true,
-        forge !== false,
-        world?.agentFeedback ?? "off",
-        {
-          vault: world?.vault !== undefined,
-          agentUi: testCase.setup.agentUi === true,
-          ...(allowAgentPlanMode === undefined ? {} : { allowAgentPlanMode }),
-          ...(deepPlan === undefined ? {} : { deepPlan }),
-        },
+        role,
+        device === "true",
+        browser === "true",
+        links === "true",
+        forge === "true",
+        feedback as Contracts.AgentFeedbackMode,
+        betterT3Thread(testCase.setup),
       ),
     );
   }

@@ -1,4 +1,3 @@
-import { createCodexContextWindowDescriptor } from "@t3tools/shared/model";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
@@ -147,47 +146,37 @@ it.effect("reuses one Codex skills helper per launch until it idles out", () =>
   }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
 );
 
-const TEST_CONTEXT_WINDOW = {
-  defaultTokens: 272_000,
-  maxTokens: 872_000,
-  effectivePercent: 95,
-} as const;
-const TEST_CONTEXT_WINDOW_DESCRIPTOR = createCodexContextWindowDescriptor(TEST_CONTEXT_WINDOW);
-
 it("maps current Codex model capability fields", () => {
-  const capabilities = mapCodexModelCapabilities(
-    {
-      additionalSpeedTiers: [],
-      defaultReasoningEffort: "super-high",
-      description: "Test model",
-      displayName: "GPT Test",
-      hidden: false,
-      id: "gpt-test",
-      isDefault: true,
-      model: "gpt-test",
-      availableAccessPrograms: { cyber: ["standard", "daybreakBlue"] },
-      defaultServiceTier: "flex",
-      serviceTiers: [
-        {
-          id: "priority",
-          name: "Fast",
-          description: "Lower latency responses.",
-        },
-        {
-          id: "flex",
-          name: "Flex",
-          description: "Lower-cost asynchronous routing.",
-        },
-      ],
-      supportedReasoningEfforts: [
-        {
-          description: "Maximum reasoning",
-          reasoningEffort: "super-high",
-        },
-      ],
-    },
-    TEST_CONTEXT_WINDOW,
-  );
+  const capabilities = mapCodexModelCapabilities({
+    additionalSpeedTiers: [],
+    defaultReasoningEffort: "super-high",
+    description: "Test model",
+    displayName: "GPT Test",
+    hidden: false,
+    id: "gpt-test",
+    isDefault: true,
+    model: "gpt-test",
+    availableAccessPrograms: { cyber: ["standard", "daybreakBlue"] },
+    defaultServiceTier: "flex",
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "Fast",
+        description: "Lower latency responses.",
+      },
+      {
+        id: "flex",
+        name: "Flex",
+        description: "Lower-cost asynchronous routing.",
+      },
+    ],
+    supportedReasoningEfforts: [
+      {
+        description: "Maximum reasoning",
+        reasoningEffort: "super-high",
+      },
+    ],
+  });
 
   assert.deepStrictEqual(capabilities.optionDescriptors, [
     {
@@ -227,38 +216,34 @@ it("maps current Codex model capability fields", () => {
       ],
       currentValue: "standard",
     },
-    TEST_CONTEXT_WINDOW_DESCRIPTOR,
   ]);
 });
 
 it("uses standard routing when the catalog has no default service tier", () => {
-  const capabilities = mapCodexModelCapabilities(
-    {
-      additionalSpeedTiers: ["fast"],
-      defaultReasoningEffort: "medium",
-      defaultServiceTier: null,
-      description: "Test model",
-      displayName: "GPT Test",
-      hidden: false,
-      id: "gpt-test",
-      isDefault: true,
-      model: "gpt-test",
-      serviceTiers: [
-        {
-          id: "priority",
-          name: "Fast",
-          description: "1.5x speed, increased usage",
-        },
-        {
-          id: "ultrafast",
-          name: "Ultrafast",
-          description: "The fastest available responses for latency-sensitive work.",
-        },
-      ],
-      supportedReasoningEfforts: [],
-    },
-    TEST_CONTEXT_WINDOW,
-  );
+  const capabilities = mapCodexModelCapabilities({
+    additionalSpeedTiers: ["fast"],
+    defaultReasoningEffort: "medium",
+    defaultServiceTier: null,
+    description: "Test model",
+    displayName: "GPT Test",
+    hidden: false,
+    id: "gpt-test",
+    isDefault: true,
+    model: "gpt-test",
+    serviceTiers: [
+      {
+        id: "priority",
+        name: "Fast",
+        description: "1.5x speed, increased usage",
+      },
+      {
+        id: "ultrafast",
+        name: "Ultrafast",
+        description: "The fastest available responses for latency-sensitive work.",
+      },
+    ],
+    supportedReasoningEfforts: [],
+  });
 
   assert.deepStrictEqual(capabilities.optionDescriptors, [
     {
@@ -280,40 +265,6 @@ it("uses standard routing when the catalog has no default service tier", () => {
       ],
       currentValue: "default",
     },
-    TEST_CONTEXT_WINDOW_DESCRIPTOR,
-  ]);
-});
-
-it("canonicalizes the legacy fast catalog tier to priority", () => {
-  const capabilities = mapCodexModelCapabilities(
-    {
-      additionalSpeedTiers: ["fast"],
-      defaultReasoningEffort: "medium",
-      defaultServiceTier: "fast",
-      description: "Legacy catalog model",
-      displayName: "GPT Legacy",
-      hidden: false,
-      id: "gpt-legacy",
-      isDefault: false,
-      model: "gpt-legacy",
-      serviceTiers: [],
-      supportedReasoningEfforts: [],
-    },
-    TEST_CONTEXT_WINDOW,
-  );
-
-  assert.deepStrictEqual(capabilities.optionDescriptors, [
-    {
-      id: "serviceTier",
-      label: "Service Tier",
-      type: "select",
-      options: [
-        { id: "default", label: "Standard" },
-        { id: "priority", label: "Fast", isDefault: true },
-      ],
-      currentValue: "priority",
-    },
-    TEST_CONTEXT_WINDOW_DESCRIPTOR,
   ]);
 });
 

@@ -1,8 +1,7 @@
-import * as OpenCodeMcpRuntime from "./OpenCodeMcpRuntime.ts";
-import {
-  createOpenCode1McpClient as openCodeMcpClient,
-  openCodeMcpSessionConfiguration,
-} from "./OpenCodeMcpClients.ts";
+import { makeBetterT3LiveMcp } from "../betterT3/liveMcp.ts";
+import { betterT3ReadOnlyRules } from "../betterT3/readOnly.ts";
+import { betterT3TurnSession } from "../betterT3/sessionTools.ts";
+import { betterT3RunningUsage } from "../betterT3/turnUsage.ts";
 import type {
   Event as OpenCodeEvent,
   Message as OpenCodeMessage,
@@ -40,6 +39,7 @@ import {
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderSessionId,
+  mcpServerVariableRecord,
   type RuntimeRequestId,
   type ThreadId,
   settingsSecretLiteral,
@@ -73,7 +73,7 @@ import {
 } from "@t3tools/provider-core/server/nativeProtocolLogging";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { betterT3RuntimeInstructions as buildRuntimeInstructions } from "@t3tools/provider-core/betterT3/turnInstructions";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -121,10 +121,6 @@ const makeOpenCodeMessageId = Effect.fnUntraced(function* (
 
 // OpenCode has no turn object; correlate by initiating user message and settle on session idle.
 const OpenCodeProviderCapabilitiesV2 = {
-  deepPlan: {
-    supported: false,
-    reason: "This provider does not guarantee read-only planning with the Deep Plan toolkit.",
-  },
   sessions: {
     // The directory-bound client/server is not safe for cross-thread pooling.
     supportsMultipleProviderThreadsPerSession: false,
@@ -265,8 +261,8 @@ function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumula
 function accumulateOpenCodeStepUsage(
   accumulator: OpenCodeTurnTokenUsageAccumulator,
   part: OpenCodeStepUsage,
-): boolean {
-  if (accumulator.partIds.has(part.id)) return false;
+): void {
+  if (accumulator.partIds.has(part.id)) return;
   accumulator.partIds.add(part.id);
   accumulator.inputTokens += part.tokens.input + part.tokens.cache.read + part.tokens.cache.write;
   accumulator.cachedInputTokens += part.tokens.cache.read;
@@ -274,7 +270,6 @@ function accumulateOpenCodeStepUsage(
   accumulator.outputTokens += part.tokens.output + part.tokens.reasoning;
   accumulator.reasoningTokens += part.tokens.reasoning;
   accumulator.lastStep = part;
-  return true;
 }
 
 // The last step's prompt plus output is the context the next request starts from.
@@ -679,24 +674,8 @@ export function openCodePermissionRules(
 function openCodeRuntimePermissionRules(
   runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): PermissionRuleset {
-  if (runtimePolicy.interactionMode === "chat" || runtimePolicy.commandExecutionPolicy === "deny")
-    return [
-      { permission: "*", pattern: "*", action: "deny" },
-      ...[
-        "read",
-        "glob",
-        "grep",
-        "list",
-        ...(runtimePolicy.interactionMode === "chat" &&
-        runtimePolicy.commandExecutionPolicy !== "deny"
-          ? ["websearch", "webfetch"]
-          : []),
-      ].map((permission) => ({
-        permission,
-        pattern: "*",
-        action: "allow" as const,
-      })),
-    ];
+  const betterT3Rules = betterT3ReadOnlyRules(runtimePolicy);
+  if (betterT3Rules !== undefined) return betterT3Rules;
   const sandboxPolicy = recordValue(runtimePolicy, "sandboxPolicy");
   const sandboxType = recordString(sandboxPolicy, "type");
   const rawApprovalPolicy = runtimePolicy.approvalPolicy;
@@ -1121,7 +1100,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
   const fileSystem = yield* FileSystem.FileSystem;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
-  const liveMcp = yield* OpenCodeMcpRuntime.make(host, options.instanceId, OPENCODE_PROVIDER);
+  const betterT3LiveMcp = yield* makeBetterT3LiveMcp(options.instanceId, OPENCODE_PROVIDER);
   const messageIdClock = yield* Ref.make({ epochMillis: -1, counter: 0 });
 
   // The user's skill switches ride along, or a turn would drop them. Subagents
@@ -1180,7 +1159,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             : {}),
         });
 
-        const mcpSession = yield* mcpSessions.read(input.threadId);
+        const mcpSession = betterT3TurnSession(
+          yield* mcpSessions.read(input.threadId),
+          input.runtimePolicy,
+        );
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
           hasT3Mcp,
@@ -1205,34 +1187,36 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
         // added servers with every client in the directory, including threads
         // that switched them off, so it gets none, like T3's own. One that fails
         // to register must not stop the session.
-        const userServers = (current: typeof mcpSession, policy: typeof input.runtimePolicy) =>
-          connection.external ||
-          policy.interactionMode === "chat" ||
-          policy.commandExecutionPolicy === "deny" ||
-          current?.deepPlan?.phase === "review"
-            ? {}
-            : openCodeMcpSessionConfiguration(current?.tools);
-        for (const [serverName, serverConfig] of Object.entries(
-          userServers(mcpSession, input.runtimePolicy),
-        )) {
+        for (const server of connection.external ? [] : (mcpSession?.tools?.servers ?? [])) {
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
-              name: serverName,
-              config: serverConfig,
+              name: server.name,
+              config:
+                server.transport.type === "stdio"
+                  ? {
+                      type: "local",
+                      command: [server.transport.command, ...server.transport.args],
+                      environment: mcpServerVariableRecord(server.transport.env),
+                    }
+                  : {
+                      type: "remote",
+                      url: server.transport.url,
+                      headers: mcpServerVariableRecord(server.transport.headers),
+                    },
             }),
           ).pipe(
             Effect.flatMap((response) => {
-              const status = response.data?.[serverName]?.status;
+              const status = response.data?.[server.name]?.status;
               return status === undefined || status === "connected"
                 ? Effect.void
                 : Effect.logWarning("OpenCode did not connect an MCP server.", {
-                    server: serverName,
+                    server: server.name,
                     status,
                   });
             }),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not add an MCP server to OpenCode.", {
-                server: serverName,
+                server: server.name,
                 errorTag: causeErrorTag(cause),
                 reasonCount: cause.reasons.length,
               }),
@@ -1240,36 +1224,12 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           );
         }
 
-        const inventoryConfiguration = Effect.fn("OpenCodeAdapter.inventoryConfiguration")(
-          function* (threadId: ThreadId, policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy) {
-            return userServers(yield* mcpSessions.read(threadId), policy);
-          },
-        );
-        const attachMcp = Effect.fn("OpenCodeAdapter.attachMcp")(function* (
-          threadId: ProviderAdapter.ProviderAdapterV2OpenSessionInput["threadId"],
-          policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-        ) {
-          const directory = policy.cwd ?? cwd;
-          let managed = yield* inventoryConfiguration(threadId, policy);
-          yield* liveMcp
-            .attach({
-              threadId,
-              providerSessionId: input.providerSessionId,
-              cwd: directory,
-              model: input.modelSelection.model,
-              runtimeMode: policy.runtimeMode,
-              client: openCodeMcpClient(client, directory),
-              builtInNames: new Set(hasT3Mcp ? ["t3-code"] : []),
-              configured: () => managed,
-              setConfigured: (next) => {
-                managed = next;
-              },
-              resolveConfiguration: inventoryConfiguration(threadId, policy),
-            })
-            .pipe(Effect.provideService(Scope.Scope, scope));
-        });
-        yield* attachMcp(input.threadId, input.runtimePolicy);
         const now = yield* DateTime.now;
+        const attachBetterT3Mcp = yield* betterT3LiveMcp(input, {
+          client,
+          external: connection.external,
+          hasT3Mcp,
+        });
         let sessionEntity: OrchestrationV2ProviderSession = {
           id: input.providerSessionId,
           driver: OPENCODE_PROVIDER,
@@ -1434,28 +1394,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           completedAt: DateTime.Utc | null,
           promptDropped = false,
         ) => {
-          const turnTokenUsage =
-            turn.usage.partIds.size === 0
-              ? {
-                  usageScope: "main_agent" as const,
-                  usageStatus: "unavailable" as const,
-                  hasSubagents: turn.usage.hasSubagents,
-                }
-              : {
-                  usageScope: "main_agent" as const,
-                  usageStatus:
-                    status === "completed" &&
-                    turn.usage.complete &&
-                    turn.usage.unresolvedStepsByMessageId.size === 0
-                      ? ("complete" as const)
-                      : ("partial" as const),
-                  inputTokens: turn.usage.inputTokens,
-                  cachedInputTokens: turn.usage.cachedInputTokens,
-                  cacheCreationTokens: turn.usage.cacheCreationTokens,
-                  outputTokens: turn.usage.outputTokens,
-                  reasoningTokens: turn.usage.reasoningTokens,
-                  hasSubagents: turn.usage.hasSubagents,
-                };
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
             nativeTurnRef:
@@ -1465,12 +1403,32 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             status,
             completedAt,
             ...(promptDropped ? { promptDropped: true } : {}),
+            ...betterT3RunningUsage(turn.usage, completedAt === null),
             ...(completedAt === null
-              ? turn.usage.partIds.size === 0
-                ? {}
-                : { turnTokenUsage }
+              ? {}
               : {
-                  turnTokenUsage,
+                  turnTokenUsage:
+                    turn.usage.partIds.size === 0
+                      ? {
+                          usageScope: "main_agent" as const,
+                          usageStatus: "unavailable" as const,
+                          hasSubagents: turn.usage.hasSubagents,
+                        }
+                      : {
+                          usageScope: "main_agent" as const,
+                          usageStatus:
+                            status === "completed" &&
+                            turn.usage.complete &&
+                            turn.usage.unresolvedStepsByMessageId.size === 0
+                              ? ("complete" as const)
+                              : ("partial" as const),
+                          inputTokens: turn.usage.inputTokens,
+                          cachedInputTokens: turn.usage.cachedInputTokens,
+                          cacheCreationTokens: turn.usage.cacheCreationTokens,
+                          outputTokens: turn.usage.outputTokens,
+                          reasoningTokens: turn.usage.reasoningTokens,
+                          hasSubagents: turn.usage.hasSubagents,
+                        },
                   ...openCodeContextUsage(
                     turn.usage.lastStep,
                     variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
@@ -2900,6 +2858,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           }
         });
 
+        const reportRunningUsage = (state: OpenCodeThreadState, turn: ActiveOpenCodeTurn) =>
+          emitProviderTurn(state, turn, "running", null);
+
         const handlePartUpdated = Effect.fnUntraced(function* (
           event: Extract<OpenCodeEvent, { type: "message.part.updated" }>,
         ) {
@@ -2915,9 +2876,9 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             const usage = turn.usage;
             const ownership = usage.assistantOwnershipByMessageId.get(part.messageID);
             if (ownership === "owned") {
-              if (accumulateOpenCodeStepUsage(usage, part)) {
-                yield* emitProviderTurn(state, turn, "running", null);
-              }
+              const counted = usage.partIds.has(part.id);
+              accumulateOpenCodeStepUsage(usage, part);
+              if (!counted) yield* reportRunningUsage(state, turn);
             } else if (
               ownership === "unknown" ||
               (ownership === undefined && !state.messageRoles.has(part.messageID))
@@ -3697,7 +3658,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 model: turn.modelSelection.model,
                 agentFeedback: hasT3Mcp ? turn.agentFeedback : "off",
                 runtimePolicy: turn.runtimePolicy,
-                interactionMode: turn.runtimePolicy.interactionMode,
               }),
             ]
               .filter(Boolean)
@@ -3828,7 +3788,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           ),
           ensureThread: Effect.fn("OpencodeAdapter.ensureThread")(
             function* (threadInput) {
-              yield* attachMcp(threadInput.threadId, threadInput.runtimePolicy);
+              yield* attachBetterT3Mcp(threadInput);
               if (threadInput.existingProviderThread?.nativeThreadRef != null) {
                 return yield* runtimeSession.resumeThread({
                   providerThread: threadInput.existingProviderThread,
@@ -3880,10 +3840,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           ),
           resumeThread: Effect.fn("OpencodeAdapter.resumeThread")(
             function* (threadInput) {
-              yield* attachMcp(
-                threadInput.threadId ?? threadInput.providerThread.appThreadId ?? input.threadId,
-                threadInput.runtimePolicy ?? input.runtimePolicy,
-              );
+              yield* attachBetterT3Mcp(threadInput);
               const sessionId = nativeThreadId(threadInput.providerThread);
               const response = yield* sdkCall("session.get", { sessionID: sessionId }, () =>
                 client.session.get({ sessionID: sessionId }),

@@ -1,4 +1,3 @@
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -18,6 +17,11 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
+import {
+  betterT3CodexAppJobArgs,
+  betterT3CodexFailure,
+  requireBetterT3CodexModel,
+} from "../betterT3/agents/codexTextGeneration.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -26,7 +30,6 @@ import {
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
 import { codexAppServerEnvironment } from "../provider/CodexProvider.ts";
-import { codexMessageResetAt, codexTimeZone } from "../provider/codexUsageLimits.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   normalizeCliError,
@@ -96,28 +99,6 @@ const codexThreadSourceArgs = (
     ? ["--thread-source", source]
     : [];
 };
-const CODEX_MODEL_REFUSED =
-  /model[^\n]*(?:is not supported|does not exist|not found|do not have access)/i;
-const CODEX_SIGNED_OUT = /\b401\b|unauthorized|not logged in|(?:sign|log) ?in again/i;
-
-/** Reads only Codex's own final `ERROR:` line: the output before it repeats the prompt. */
-function codexFailureReason(
-  output: string,
-  failedAt: DateTime.DateTime,
-  zone: DateTime.TimeZone,
-): Pick<TextGenerationError, "reason" | "retryAt"> {
-  const error = output.split("\n").findLast((line) => line.startsWith("ERROR: "));
-  if (error === undefined) return {};
-  if (/usage limit|rate limit|\b429\b/i.test(error)) {
-    const resetAt = codexMessageResetAt(error, failedAt, zone);
-    return {
-      reason: "rate-limited",
-      ...(resetAt === null ? {} : { retryAt: Date.parse(resetAt) }),
-    };
-  }
-  if (CODEX_MODEL_REFUSED.test(error)) return { reason: "model-unavailable" };
-  return CODEX_SIGNED_OUT.test(error) ? { reason: "entitlement" } : {};
-}
 
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
   codexConfig: CodexSettings,
@@ -324,26 +305,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const snapshot = yield* getSnapshot;
       const models = snapshot.models;
       const requestedModel = modelSelection.model;
-      const customModels = readCustomModelEntries(codexConfig.customModels);
+      yield* requireBetterT3CodexModel({
+        operation,
+        agentApp,
+        requestedModel,
+        models,
+        customModels: codexConfig.customModels,
+      });
       const listed = models.filter((candidate) => !candidate.isCustom);
-      if (
-        agentApp?.exactModel &&
-        // Right after a start nothing is listed yet; Codex itself then refuses a model it lacks.
-        listed.length > 0 &&
-        ![...models, ...customModels].some((candidate) => candidate.slug === requestedModel)
-      ) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: `Codex does not offer the model ${requestedModel} to this account.`,
-          reason: "model-unavailable",
-        });
-      }
       // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
       const requestedFamily = codexModelFamily(requestedModel);
       const matchedModel =
         models.find((candidate) => candidate.slug === requestedModel)?.slug ??
         // Managed snapshots omit configured custom models; send those as requested.
-        customModels.find((entry) => entry.slug === requestedModel)?.slug ??
+        readCustomModelEntries(codexConfig.customModels).find(
+          (entry) => entry.slug === requestedModel,
+        )?.slug ??
         listed.find((candidate) => codexModelFamily(candidate.slug) === requestedFamily)?.slug;
       const model =
         matchedModel ??
@@ -410,20 +387,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
-          ...(operation === "runAgentApp"
-            ? [
-                `web_search="${agentApp?.webSearch === false ? "disabled" : "live"}"`,
-                "features.shell_tool=false",
-                "features.unified_exec=false",
-                "features.view_image=false",
-                "features.multi_agent=false",
-                "features.multi_agent_v2=false",
-                "features.memories=false",
-                "features.js_repl=false",
-                "project_doc_max_bytes=0",
-              ].flatMap((setting) => ["--config", setting])
-            : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
+          ...betterT3CodexAppJobArgs(operation, agentApp),
           "--output-schema",
           schemaPath,
           "--output-last-message",
@@ -476,9 +441,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
             detail.length > 0
               ? `Codex CLI command failed: ${detail}`
               : `Codex CLI command failed with code ${exitCode}.`,
-          ...(operation === "runAgentApp"
-            ? codexFailureReason(detail, yield* DateTime.now, codexTimeZone(env))
-            : {}),
+          ...(yield* betterT3CodexFailure(operation, detail, env)),
         });
       }
     });
@@ -528,8 +491,5 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     }).pipe(Effect.ensuring(cleanup));
   });
 
-  return {
-    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
-    runAgentApp: TextGenerationOperations.agentAppRunner(runCodexJson),
-  };
+  return TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson);
 });

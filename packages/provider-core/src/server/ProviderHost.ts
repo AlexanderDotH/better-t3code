@@ -1,14 +1,8 @@
-import type { ProviderAdapterShape, ProviderMcpRuntimeTarget } from "./mcpRuntime.ts";
 import type {
   BackgroundScope,
   ChatAttachment,
-  McpServerDefinition,
-  ProviderInstanceId,
-  ThreadId,
-  ProjectId,
   ServerSettings,
   ServerSettingsError,
-  ProviderSession,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -16,8 +10,9 @@ import type * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import type { BetterT3ProviderHost } from "../betterT3/providerHost.ts";
 import type { ProviderCompatibilityLookup } from "./compatibility.ts";
-import type { ProviderCredentialError, ProviderMcpConfigurationError } from "./errors.ts";
+import type { ProviderCredentialError } from "./errors.ts";
 
 export interface ProviderHostPaths {
   readonly cwd: string;
@@ -38,7 +33,7 @@ export interface ProviderCredentials {
 
 export class ProviderHost extends Context.Service<
   ProviderHost,
-  {
+  BetterT3ProviderHost & {
     readonly paths: ProviderHostPaths;
     readonly settings: {
       readonly get: Effect.Effect<ServerSettings, ServerSettingsError>;
@@ -61,21 +56,6 @@ export class ProviderHost extends Context.Service<
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.
      */
     readonly trackAgent?: () => () => void;
-    readonly mcpRuntime?: {
-      readonly registerAdapter: (
-        instanceId: ProviderInstanceId,
-        adapter: ProviderAdapterShape<Error>,
-      ) => Effect.Effect<void, never, Scope.Scope>;
-      readonly registerSession: (session: ProviderSession) => Effect.Effect<void>;
-      readonly endSession: (target: ProviderMcpRuntimeTarget) => Effect.Effect<void>;
-    };
-    readonly resolveMcpServers?: (input: {
-      readonly cwd: string;
-      readonly providerInstanceId: ProviderInstanceId;
-      readonly threadId?: ThreadId;
-      readonly projectId?: ProjectId;
-      readonly projectCwd?: string;
-    }) => Effect.Effect<ReadonlyArray<McpServerDefinition>, ProviderMcpConfigurationError>;
     readonly credentials: (
       namespace: string,
       bindingId: string,

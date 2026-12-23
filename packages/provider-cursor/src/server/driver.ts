@@ -1,7 +1,5 @@
-import {
-  makeInstanceHistorySyncSource,
-  makeUnsupportedProviderHistorySync,
-} from "@t3tools/provider-core/server/ProviderHistorySync";
+import { betterT3HistorySync } from "../betterT3/historySync.ts";
+import { betterT3KeychainSetting } from "../betterT3/keychainUsage.ts";
 import {
   ProviderDriverKind,
   ProviderSetupError,
@@ -87,13 +85,7 @@ export const CursorDriver: ProviderDriver<
             windowStartMs,
             retentionCutoffMs,
             awaitRefresh,
-            ...(instances.some(({ instanceId }) =>
-              settings.providerInstances[instanceId]?.environment?.some(
-                ({ name }) => name === "CURSOR_API_KEY" || name === "CURSOR_AUTH_TOKEN",
-              ),
-            )
-              ? {}
-              : { keychainUsageEnabled: settings.cursorKeychainUsageEnabled }),
+            ...betterT3KeychainSetting(instances, settings),
           }),
         ),
       ),
@@ -361,15 +353,11 @@ export const CursorDriver: ProviderDriver<
               ),
             ]).pipe(Effect.map(([machineSnapshot, skills]) => ({ ...machineSnapshot, skills }))),
       orchestrationAdapter,
-      historySync: makeUnsupportedProviderHistorySync({
-        source: makeInstanceHistorySyncSource({
-          driverKind: DRIVER_KIND,
-          instanceId,
-          continuationKey: continuationIdentity.continuationKey,
-          displayName: displayName ?? "Cursor",
-          capabilities: { search: false, archived: false, resume: false, activity: false },
-        }),
-        reason: "The Cursor SDK does not expose native conversation history discovery.",
+      historySync: betterT3HistorySync({
+        driverKind: DRIVER_KIND,
+        instanceId,
+        continuationKey: continuationIdentity.continuationKey,
+        displayName: displayName ?? "Cursor",
       }),
       textGeneration,
     } satisfies ProviderInstance;

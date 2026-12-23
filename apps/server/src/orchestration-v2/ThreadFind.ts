@@ -1,8 +1,6 @@
-import { frozenConversationItem } from "./FrozenMessageHistory.ts";
 import {
   OrchestrationV2TurnItemJson,
   type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2ConversationMessage,
   OrchestrationV2SearchThreadInput,
   type OrchestrationV2SearchThreadResult,
   type OrchestrationV2TurnItem,
@@ -26,9 +24,9 @@ import {
   ProjectionStoreThreadNotFoundError,
   type ProjectionStoreV2Error,
 } from "./ProjectionStore.ts";
+import { betterT3FrozenItem, type BetterT3FrozenRow } from "../betterT3/agents/forkHistory.ts";
 
-interface FindRow {
-  readonly frozenMessage?: OrchestrationV2ConversationMessage | undefined;
+interface FindRow extends BetterT3FrozenRow {
   readonly position: number;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
@@ -420,18 +418,7 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         const toolPayloads = data.toolPayloads ?? [];
         const decode = (row: FindPayload) =>
           decodeItem(row.payload).pipe(
-            Effect.map((item) => ({
-              ...row,
-              item:
-                row.frozenMessage === undefined
-                  ? item
-                  : frozenConversationItem(
-                      item,
-                      new Map([
-                        [row.sourceThreadId, new Map([[row.frozenMessage.id, row.frozenMessage]])],
-                      ]),
-                    ),
-            })),
+            Effect.map((item) => ({ ...row, item: betterT3FrozenItem(item, row) })),
             Effect.mapError(
               (cause) => new ProjectionStoreReadError({ threadId: input.threadId, cause }),
             ),
