@@ -2,16 +2,21 @@ import {
   USAGE_MERGE_COMPATIBLE_SINCE,
   type EnvironmentId,
   type UsageBucket,
-  type UsageCallKind,
-  type UsageContextDiagnostics,
   type UsageProviderKind,
-  type UsageProject,
   type UsageSource,
   type UsageSourceFingerprint,
   type UsageSpeed,
   type UsageSummary,
   type UsageTokenTotals,
 } from "@t3tools/contracts";
+import {
+  type BetterT3MergedUsage,
+  betterT3SessionCount,
+  type BetterT3UsageFilter,
+  betterT3UsageTotals,
+  EMPTY_BETTER_T3_USAGE,
+} from "./betterT3/usageMerge.ts";
+export type { ProjectTotals, UsageCallTotals } from "./betterT3/usageMerge.ts";
 
 export interface EnvironmentUsage {
   readonly environmentId: EnvironmentId;
@@ -42,13 +47,6 @@ export interface ModelTotals {
   readonly tokenShare: number;
 }
 
-export interface ProjectTotals extends UsageProject {
-  readonly key: string;
-  readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string;
-  readonly totalTokens: number;
-}
-
 /** When every record lacks rates, costUsd is unknown and must not be displayed as a dollar figure. */
 export function isModelCostUnknown(model: ModelTotals): boolean {
   return model.records > 0 && model.unpricedRecords >= model.records;
@@ -76,16 +74,6 @@ export interface CostQuality {
   readonly cacheSavingsUsd: number;
 }
 
-export interface UsageCallTotals {
-  readonly kind: UsageCallKind;
-  readonly costUsd: number;
-  readonly totalTokens: number;
-  readonly records: number;
-}
-
-type MutableUsageContextDiagnostics = {
-  -readonly [Key in keyof UsageContextDiagnostics]: UsageContextDiagnostics[Key];
-};
 export interface CategoryCost {
   readonly input: number;
   readonly cacheRead: number;
@@ -107,7 +95,7 @@ export interface UsageContractMismatch {
   readonly contractVersion: number;
 }
 
-export interface MergedUsage {
+export interface MergedUsage extends BetterT3MergedUsage {
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
   readonly cachedInputTokens: number;
@@ -117,13 +105,8 @@ export interface MergedUsage {
   readonly totalTokens: number;
   readonly records: number;
   readonly sessions: number;
-  readonly calls: readonly UsageCallTotals[];
-  readonly contextDiagnostics: UsageContextDiagnostics;
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
-  readonly projects: readonly ProjectTotals[];
-  readonly unassignedProjectTokens: number;
-  readonly hasUnknownSpeed: boolean;
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -204,8 +187,6 @@ function claimSources(
   const supplementalBucketsByEnvironment = new Map<EnvironmentId, Set<UsageBucket>>();
   const sessionsByFingerprint = new Map<string, number>();
   const duplicates: string[] = [];
-  const sessionCount = (source: UsageSource) =>
-    speed === undefined ? source.distinctSessions : (source.distinctSessionsBySpeed?.[speed] ?? 0);
 
   const ordered = [...environments].sort(
     (a, b) =>
@@ -223,7 +204,7 @@ function claimSources(
           continue;
         }
         ownerScanByFingerprint.set(key, { environment, source });
-        sessionsByFingerprint.set(key, sessionCount(source));
+        sessionsByFingerprint.set(key, betterT3SessionCount(source, speed));
       }
     }
   }
@@ -262,7 +243,7 @@ function claimSources(
       supplementalBucketsByEnvironment.set(environment.environmentId, supplemental);
       sessionsByFingerprint.set(
         key,
-        Math.max(sessionsByFingerprint.get(key) ?? 0, sessionCount(source)),
+        Math.max(sessionsByFingerprint.get(key) ?? 0, betterT3SessionCount(source, speed)),
       );
     }
   }
@@ -345,19 +326,9 @@ const EMPTY_MERGED: MergedUsage = {
   totalTokens: 0,
   records: 0,
   sessions: 0,
-  calls: [],
-  contextDiagnostics: {
-    nativeForks: 0,
-    compactHandoffs: 0,
-    totalHandoffChars: 0,
-    compactionEvents: 0,
-    maxContextTokens: 0,
-  },
+  ...EMPTY_BETTER_T3_USAGE,
   providers: [],
   models: [],
-  projects: [],
-  unassignedProjectTokens: 0,
-  hasUnknownSpeed: false,
   daily: [],
   hourly: [],
   costQuality: {
@@ -376,10 +347,7 @@ const EMPTY_MERGED: MergedUsage = {
 export function mergeUsage(
   environments: readonly EnvironmentUsage[],
   expectedContractVersion: number,
-  options?: {
-    readonly speed?: UsageSpeed | undefined;
-    readonly keepBucket?: (bucket: UsageBucket, environmentId: EnvironmentId) => boolean;
-  },
+  options?: BetterT3UsageFilter,
 ): MergedUsage {
   if (environments.length === 0) return EMPTY_MERGED;
 
@@ -424,19 +392,10 @@ export function mergeUsage(
   let sessions = 0;
   let cacheSavingsUsd = 0;
   let providerReportedRecords = 0;
-  let unassignedProjectTokens = 0;
-  let hasUnknownSpeed = false;
-  const projects: ProjectTotals[] = [];
   let unpricedRecords = 0;
-  const contextDiagnostics: MutableUsageContextDiagnostics = {
-    nativeForks: 0,
-    compactHandoffs: 0,
-    totalHandoffChars: 0,
-    compactionEvents: 0,
-    maxContextTokens: 0,
-  };
   const categoryCost = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
   const speedCost = { fast: 0, ultrafast: 0, premium: 0 };
+  const betterT3 = betterT3UsageTotals(options);
 
   const providerAccumulator = new Map<
     UsageProviderKind,
@@ -472,14 +431,9 @@ export function mergeUsage(
       byProvider: Map<UsageProviderKind, { costUsd: number; totalTokens: number }>;
     }
   >();
-  const callAccumulator = new Map<
-    UsageCallKind,
-    { costUsd: number; totalTokens: number; records: number }
-  >();
   const contributingEnvironments: EnvironmentId[] = [];
 
   for (const environment of current) {
-    const environmentProjects = new Map<string, ProjectTotals & { totalTokens: number }>();
     const { buckets, sessionsByProvider } = ownedContribution(
       environment,
       ownerScanByFingerprint,
@@ -503,28 +457,10 @@ export function mergeUsage(
     }
 
     for (const bucket of buckets) {
-      if (bucket.speed === undefined) hasUnknownSpeed = true;
-      if (options?.speed !== undefined && bucket.speed !== options.speed) continue;
-      if (options?.keepBucket?.(bucket, environment.environmentId) === false) continue;
+      if (!betterT3.includes(bucket, environment.environmentId)) continue;
       const tokens = bucketTokens(bucket);
+      betterT3.add(bucket, environment, tokens);
 
-      if (bucket.project === undefined) {
-        unassignedProjectTokens += tokens;
-      } else {
-        let project = environmentProjects.get(bucket.project.id);
-        if (project === undefined) {
-          project = {
-            ...bucket.project,
-            key: JSON.stringify([environment.environmentId, bucket.project.id]),
-            environmentId: environment.environmentId,
-            environmentLabel: environment.label,
-            totalTokens: 0,
-          };
-          environmentProjects.set(project.id, project);
-          projects.push(project);
-        }
-        project.totalTokens += tokens;
-      }
       costUsd += bucket.costUsd;
       cacheSavingsUsd += bucket.cacheSavingsUsd;
       uncachedInputTokens += bucket.totals.uncachedInputTokens;
@@ -545,49 +481,6 @@ export function mergeUsage(
       speedCost.ultrafast +=
         bucket.speed === "ultrafast" ? bucket.costUsd : (bucket.ultrafastCostUsd ?? 0);
       speedCost.premium += bucket.speedPremiumUsd ?? 0;
-
-      const callKind = bucket.callKind ?? "unknown";
-      const call = callAccumulator.get(callKind) ?? { costUsd: 0, totalTokens: 0, records: 0 };
-      call.costUsd += bucket.costUsd;
-      call.totalTokens += tokens;
-      call.records += bucket.records;
-      callAccumulator.set(callKind, call);
-
-      if (bucket.diagnostics !== undefined) {
-        contextDiagnostics.nativeForks += bucket.diagnostics.nativeForks;
-        contextDiagnostics.compactHandoffs += bucket.diagnostics.compactHandoffs;
-        contextDiagnostics.totalHandoffChars += bucket.diagnostics.totalHandoffChars;
-        contextDiagnostics.compactionEvents += bucket.diagnostics.compactionEvents;
-        contextDiagnostics.maxContextTokens = Math.max(
-          contextDiagnostics.maxContextTokens,
-          bucket.diagnostics.maxContextTokens,
-        );
-        if (bucket.diagnostics.instructionChars !== undefined) {
-          contextDiagnostics.instructionChars =
-            (contextDiagnostics.instructionChars ?? 0) + bucket.diagnostics.instructionChars;
-        }
-        if (bucket.diagnostics.memoryInjectionChars !== undefined) {
-          contextDiagnostics.memoryInjectionChars =
-            (contextDiagnostics.memoryInjectionChars ?? 0) +
-            bucket.diagnostics.memoryInjectionChars;
-        }
-        if (bucket.diagnostics.toolSchemaChars !== undefined) {
-          contextDiagnostics.toolSchemaChars =
-            (contextDiagnostics.toolSchemaChars ?? 0) + bucket.diagnostics.toolSchemaChars;
-        }
-        if (bucket.diagnostics.subagentResultChars !== undefined) {
-          contextDiagnostics.subagentResultChars =
-            (contextDiagnostics.subagentResultChars ?? 0) + bucket.diagnostics.subagentResultChars;
-        }
-        if (bucket.diagnostics.toolDigestChars !== undefined) {
-          contextDiagnostics.toolDigestChars =
-            (contextDiagnostics.toolDigestChars ?? 0) + bucket.diagnostics.toolDigestChars;
-        }
-        if (bucket.diagnostics.autoRoutingChars !== undefined) {
-          contextDiagnostics.autoRoutingChars =
-            (contextDiagnostics.autoRoutingChars ?? 0) + bucket.diagnostics.autoRoutingChars;
-        }
-      }
 
       const provider = providerAccumulator.get(bucket.provider) ?? {
         costUsd: 0,
@@ -710,12 +603,6 @@ export function mergeUsage(
   const hourly: HourlyTotals[] = [...hourlyAccumulator.values()].sort((a, b) =>
     a.hourStart.localeCompare(b.hourStart),
   );
-  const calls = (["root", "subagent", "metadata", "auto-reasoning", "unknown"] as const).map(
-    (kind) => ({
-      kind,
-      ...(callAccumulator.get(kind) ?? { costUsd: 0, totalTokens: 0, records: 0 }),
-    }),
-  );
 
   return {
     costUsd,
@@ -727,15 +614,9 @@ export function mergeUsage(
     totalTokens,
     records,
     sessions,
-    calls,
-    contextDiagnostics,
+    ...betterT3.result(),
     providers,
     models,
-    projects: projects.sort(
-      (a, b) => b.totalTokens - a.totalTokens || a.title.localeCompare(b.title),
-    ),
-    unassignedProjectTokens,
-    hasUnknownSpeed,
     daily,
     hourly,
     costQuality: {

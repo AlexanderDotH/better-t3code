@@ -11,7 +11,6 @@ import {
   AuthSettingsWriteScope,
   type AuthEnvironmentScope,
   CloudSpeechError,
-  ProviderSpeechError,
   SpeechSynthesisError,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
   type SpeechSynthesisCatalog,
@@ -39,7 +38,6 @@ import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
-import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { speechHttpApiLayer } from "./http.ts";
@@ -255,23 +253,23 @@ effectIt.live("rejects oversized chunked audio without invoking transcription", 
         }),
       );
       expect(changeKey.status).toBe(403);
-      // DOM's RequestInit, pulled in through vitest's optional jsdom types, has no `duplex`.
-      const oversizedUpload = {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: new ReadableStream({
-          start(controller) {
-            controller.enqueue(
-              new Uint8Array(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4),
-            );
-            controller.enqueue(new Uint8Array(4));
-            controller.close();
-          },
-        }),
-        duplex: "half",
-      };
       yield* Effect.promise(() =>
-        expect(fetch(url, oversizedUpload)).resolves.toMatchObject({ status: 413 }),
+        expect(
+          fetch(url, {
+            method: "POST",
+            headers: { "content-type": "application/octet-stream" },
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  new Uint8Array(SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4),
+                );
+                controller.enqueue(new Uint8Array(4));
+                controller.close();
+              },
+            }),
+            duplex: "half",
+          }),
+        ).resolves.toMatchObject({ status: 413 }),
       );
       expect(transcribe).not.toHaveBeenCalled();
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeHttpServer.layerTest, dependencies)));
@@ -564,76 +562,4 @@ effectIt.effect.each([
         reason,
       });
     }),
-);
-
-effectIt.effect("sends a recording only to the provider the draft talks to", () =>
-  Effect.gen(function* () {
-    const transcribeAudio = vi.fn((_wav: ArrayBuffer) => Effect.succeed("Run the tests."));
-    const instance = (fields: Partial<ProviderInstance>) =>
-      ({
-        enabled: true,
-        driverKind: "codex",
-        snapshot: { getSnapshot: Effect.succeed({ displayName: "Codex" }) },
-        ...fields,
-      }) as unknown as ProviderInstance;
-    const instances: Record<string, ProviderInstance> = {
-      codex: instance({ transcribeAudio }),
-      codex_out: instance({
-        transcribeAudio: () =>
-          Effect.fail(
-            new ProviderSpeechError({
-              provider: "Codex",
-              reason: "signed-out",
-              cause: new Error("Diagnostic containing a fixture credential"),
-            }),
-          ),
-      }),
-      claude: instance({}),
-    };
-    const { handler, dispose } = HttpRouter.toWebHandler(
-      HttpApiBuilder.layer(HttpApi.make("environment").add(EnvironmentVoiceHttpApi)).pipe(
-        Layer.provide(speechHttpApiLayer),
-        Layer.provide(Layer.mock(OpenRouterSignIn.OpenRouterSignIn)({})),
-        Layer.provide(Layer.mock(MathSpeech.MathSpeech)({})),
-        Layer.provide(Layer.mock(ServerEnvironment.ServerEnvironment)({})),
-        Layer.provide(Layer.mock(LocalSpeechSynthesis.LocalSpeechSynthesis)({})),
-        Layer.provide(principal(AuthOrchestrationOperateScope)),
-        Layer.provide(Layer.mock(SpeechService.SpeechService)({})),
-        Layer.provide(
-          Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-            getInstance: (instanceId) => Effect.succeed(instances[instanceId]),
-          }),
-        ),
-        Layer.provide(dependencies),
-        Layer.provide(HttpServer.layerServices),
-        Layer.provide(NodeServices.layer),
-      ),
-      { disableLogger: true },
-    );
-    yield* Effect.addFinalizer(() => Effect.promise(dispose));
-    const context = yield* Layer.build(NodeServices.layer);
-    const transcribe = (instanceId: string) =>
-      Effect.promise(async () => {
-        const response = await handler(
-          new Request(`http://localhost/api/voice/provider/${instanceId}/transcribe`, {
-            method: "POST",
-            headers: { "content-type": "application/octet-stream" },
-            body: encodeSpeechPcmRequest(new Uint8Array(8), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS),
-          }),
-          context,
-        );
-        return { status: response.status, body: await response.json() };
-      });
-    expect(yield* transcribe("codex")).toEqual({ status: 200, body: { text: "Run the tests." } });
-    expect(new TextDecoder().decode(transcribeAudio.mock.calls[0]![0].slice(0, 4))).toBe("RIFF");
-    expect(yield* transcribe("codex_out")).toEqual({
-      status: 422,
-      body: { _tag: "ProviderSpeechError", provider: "Codex", reason: "signed-out" },
-    });
-    expect(yield* transcribe("claude")).toMatchObject({
-      status: 422,
-      body: { reason: "unsupported" },
-    });
-    expect(transcribeAudio).toHaveBeenCalledTimes(1);
-  }).pipe(Effect.scoped),
 );

@@ -8,7 +8,13 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
-import { hasPendingMigrations, runMigrations } from "./Migrations.ts";
+import {
+  checkBetterT3Migrations,
+  hasPendingBetterT3Migrations,
+  migrateBetterT3Database,
+  runBetterT3Migrations,
+} from "./forkMigrations.ts";
+import { runMigrations } from "./Migrations.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
@@ -53,15 +59,15 @@ const damagedDatabaseError = (dbPath: string, cause: SqlError.SqlError) =>
 // CLI commands open the server's database from another process; migrating behind its owner changes the schema it runs on.
 const runMigrationsAsOwner = Effect.fn("SqlitePersistence.runMigrationsAsOwner")(function* () {
   // With nothing pending, runMigrations only validates the recorded history and writes nothing.
-  if (!(yield* hasPendingMigrations())) return yield* runMigrations();
-  const { serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
+  if (!(yield* hasPendingBetterT3Migrations())) return yield* runMigrations();
+  const { dbPath, serverRuntimeStatePath } = yield* ServerConfig.ServerConfig;
   yield* ServerOwnership.holdServerOwnershipLock(serverRuntimeStatePath).pipe(
     Effect.catchTags({
       ServerAlreadyRunningError: ({ stateDir }) =>
         Effect.fail(new ServerOwnsDatabaseError({ stateDir })),
     }),
   );
-  yield* runMigrations();
+  yield* migrateBetterT3Database(dbPath);
 }, Effect.scoped);
 
 const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
@@ -71,6 +77,7 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
       // CLI and server write from separate processes; wait rather than fail with SQLITE_BUSY.
       yield* sql`PRAGMA busy_timeout = 5000;`;
       yield* sql`PRAGMA foreign_keys = ON;`;
+      yield* checkBetterT3Migrations();
       // Existing databases need doctor's offline VACUUM to add pointer maps for this mode.
       const tables = yield* sql<{
         readonly count: number;
@@ -98,7 +105,7 @@ const makeLayerSetup = <E, R>(migrate: Effect.Effect<unknown, E, R>) =>
     }).pipe(Effect.withSpan("Sqlite.setup")),
   );
 
-const layerSetup = makeLayerSetup(runMigrations());
+const layerSetup = makeLayerSetup(runBetterT3Migrations());
 
 const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<never, E, R>) =>
   Effect.fn("makeSqlitePersistenceLive")(function* (dbPath: string) {
@@ -132,7 +139,9 @@ const makeLayerFromPath = <E, R>(makeSetup: (dbPath: string) => Layer.Layer<neve
     );
   }, Layer.unwrap);
 
-export const layerFromPath = makeLayerFromPath(() => layerSetup);
+export const layerFromPath = makeLayerFromPath((dbPath) =>
+  makeLayerSetup(migrateBetterT3Database(dbPath)),
+);
 
 export const layerMemory = Layer.provideMerge(
   layerSetup,

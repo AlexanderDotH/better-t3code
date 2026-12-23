@@ -3,7 +3,6 @@
  * to add them to T3's list. Read-only: T3 never writes a provider's config.
  */
 import {
-  type AdoptMcpServerInput,
   ProviderDriverKind,
   type AgentMcpServer,
   type AgentMcpServerSource,
@@ -17,10 +16,10 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { parse as parseJsonc, type ParseError } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 
 import * as McpServerIcons from "./McpServerIcons.ts";
+import * as BetterT3AgentMcp from "../betterT3/agentMcpAdoption.ts";
 
 /** One server as one config file states it. */
 export interface FoundMcpServer {
@@ -43,20 +42,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const stringOf = (value: unknown) => (typeof value === "string" ? value : undefined);
 
-type ReadMode = "list" | "adopt";
-
-function variables(
-  record: unknown,
-  valuesToEnter: Array<string>,
-  mode: ReadMode,
-  label = (name: string) => name,
-) {
+/** Written values stay behind for the user to enter again; a plain reference comes along. */
+function variables(record: unknown, valuesToEnter: Array<string>, label = (name: string) => name) {
   if (!isRecord(record)) return [];
   return Object.entries(record).flatMap(([name, value]) => {
     if (typeof value !== "string") return [];
     if (REFERENCE.test(value)) return [{ name, value, sensitive: false }];
-    if (mode === "list") valuesToEnter.push(label(name));
-    return [{ name, value: mode === "adopt" ? value : "", sensitive: true }];
+    valuesToEnter.push(label(name));
+    return [{ name, value: BetterT3AgentMcp.foundValue(value), sensitive: true }];
   });
 }
 
@@ -84,12 +77,7 @@ const JSON_ENTRY_KEYS = new Set([
   "enabled",
 ]);
 
-function jsonEntry(
-  name: string,
-  entry: unknown,
-  mode: ReadMode,
-  project?: string,
-): FoundMcpServer | undefined {
+function jsonEntry(name: string, entry: unknown, project?: string): FoundMcpServer | undefined {
   if (!isRecord(entry)) return undefined;
   const valuesToEnter: Array<string> = [];
   const dropped = Object.keys(entry).filter((key) => !JSON_ENTRY_KEYS.has(key));
@@ -107,72 +95,39 @@ function jsonEntry(
       : [];
     return found(
       name,
-      { type: "stdio", command, args, env: variables(entry.env, valuesToEnter, mode) },
+      { type: "stdio", command, args, env: variables(entry.env, valuesToEnter) },
       common,
     );
   }
   const url = stringOf(entry.url) ?? stringOf(entry.serverUrl) ?? stringOf(entry.httpUrl);
   if (url === undefined) return undefined;
   if (entry.type === "sse") return found(name, undefined, { ...common, unsupported: "sse" });
-  const headers = variables(entry.headers, valuesToEnter, mode, (header) => `${header} header`);
+  const headers = variables(entry.headers, valuesToEnter, (header) => `${header} header`);
   return found(name, { type: "http", url, headers }, common);
 }
 
-function jsonServers(
-  servers: unknown,
-  mode: ReadMode,
-  project?: string,
-): ReadonlyArray<FoundMcpServer> {
+function jsonServers(servers: unknown, project?: string): ReadonlyArray<FoundMcpServer> {
   if (!isRecord(servers)) return [];
-  return Object.entries(servers).flatMap(
-    ([name, entry]) => jsonEntry(name, entry, mode, project) ?? [],
-  );
-}
-
-function parseAgentJson(text: string) {
-  // jsonc-parser otherwise returns a partial config while another app is writing it.
-  const errors: ParseError[] = [];
-  const file: unknown = parseJsonc(text, errors, { allowTrailingComma: true });
-  return errors.length === 0 ? file : undefined;
+  return Object.entries(servers).flatMap(([name, entry]) => jsonEntry(name, entry, project) ?? []);
 }
 
 /** A JSON (or JSONC) file with a top-level `mcpServers`. */
-function parseMcpServersJson(text: string, mode: ReadMode): ReadonlyArray<FoundMcpServer> {
-  const file = parseAgentJson(text);
-  return isRecord(file) ? jsonServers(file.mcpServers, mode) : [];
+function parseMcpServersJson(text: string): ReadonlyArray<FoundMcpServer> {
+  const file = BetterT3AgentMcp.parseAgentJson(text);
+  return isRecord(file) ? jsonServers(file.mcpServers) : [];
 }
 
 /** Claude's `.claude.json`: user servers, then each project's own. */
-export function parseClaudeJson(
-  text: string,
-  mode: ReadMode = "list",
-): ReadonlyArray<FoundMcpServer> {
-  const file = parseAgentJson(text);
+export function parseClaudeJson(text: string): ReadonlyArray<FoundMcpServer> {
+  const file = BetterT3AgentMcp.parseAgentJson(text);
   if (!isRecord(file)) return [];
   const projects = isRecord(file.projects) ? Object.entries(file.projects) : [];
   return [
-    ...jsonServers(file.mcpServers, mode),
+    ...jsonServers(file.mcpServers),
     ...projects.flatMap(([folder, project]) =>
-      isRecord(project) ? jsonServers(project.mcpServers, mode, folder) : [],
+      isRecord(project) ? jsonServers(project.mcpServers, folder) : [],
     ),
   ];
-}
-
-function parseOpenCodeJson(text: string, mode: ReadMode): ReadonlyArray<FoundMcpServer> {
-  const file = parseAgentJson(text);
-  if (!isRecord(file) || !isRecord(file.mcp)) return [];
-  const servers =
-    isRecord(file.mcp.servers) && typeof file.mcp.servers.type !== "string"
-      ? file.mcp.servers
-      : file.mcp;
-  return Object.entries(servers).flatMap(([name, entry]) => {
-    if (!isRecord(entry)) return [];
-    const { command, environment, ...rest } = entry;
-    const config = { ...rest, env: environment ?? entry.env };
-    if (!Array.isArray(command)) return jsonEntry(name, { ...config, command }, mode) ?? [];
-    if (!command.length || !command.every((arg) => typeof arg === "string")) return [];
-    return jsonEntry(name, { ...config, command: command[0], args: command.slice(1) }, mode) ?? [];
-  });
 }
 
 const CODEX_ENTRY_KEYS = new Set([
@@ -202,10 +157,7 @@ function firstByName<A extends { readonly name: string }>(
 }
 
 /** Codex's `config.toml` `[mcp_servers.<name>]` tables. */
-export function parseCodexToml(
-  text: string,
-  mode: ReadMode = "list",
-): ReadonlyArray<FoundMcpServer> {
+export function parseCodexToml(text: string): ReadonlyArray<FoundMcpServer> {
   const file: unknown = parseToml(text);
   if (!isRecord(file) || !isRecord(file.mcp_servers)) return [];
   return Object.entries(file.mcp_servers).flatMap(([name, entry]) => {
@@ -227,7 +179,7 @@ export function parseCodexToml(
       const args = Array.isArray(entry.args)
         ? entry.args.filter((arg) => typeof arg === "string")
         : [];
-      const env = firstByName([...variables(entry.env, valuesToEnter, mode), ...passedThrough]);
+      const env = firstByName([...variables(entry.env, valuesToEnter), ...passedThrough]);
       return found(name, { type: "stdio", command, args, env }, common) ?? [];
     }
     const url = stringOf(entry.url);
@@ -235,7 +187,7 @@ export function parseCodexToml(
     const bearer = stringOf(entry.bearer_token_env_var);
     const headers = firstByName(
       [
-        ...variables(entry.http_headers, valuesToEnter, mode, (header) => `${header} header`),
+        ...variables(entry.http_headers, valuesToEnter, (header) => `${header} header`),
         ...(bearer === undefined ? [] : [{ name: "Authorization", value: `Bearer \${${bearer}}` }]),
         ...(isRecord(entry.env_http_headers)
           ? Object.entries(entry.env_http_headers).flatMap(([header, variable]) =>
@@ -253,7 +205,7 @@ interface ConfigFile {
   readonly agent: string;
   readonly driver: ProviderDriverKind;
   readonly path: string;
-  readonly parse: (text: string, mode: ReadMode) => ReadonlyArray<FoundMcpServer>;
+  readonly parse: (text: string) => ReadonlyArray<FoundMcpServer>;
 }
 
 const configFiles = Effect.gen(function* () {
@@ -287,7 +239,7 @@ const configFiles = Effect.gen(function* () {
       agent: "OpenCode",
       driver: ProviderDriverKind.make("opencode"),
       path: path.join(dir("XDG_CONFIG_HOME", ".config"), "opencode", "opencode.json"),
-      parse: parseOpenCodeJson,
+      parse: BetterT3AgentMcp.parseOpenCodeJson(jsonEntry),
     },
     {
       agent: "Kiro",
@@ -311,12 +263,7 @@ const configFiles = Effect.gen(function* () {
 });
 
 /** Two files name the same server when everything T3 would save matches. */
-function sameServerKey({
-  name,
-  transport,
-  unsupported,
-  dropped,
-}: Omit<FoundMcpServer, "disabled">) {
+function sameServerKey({ name, transport, unsupported }: Omit<FoundMcpServer, "disabled">) {
   if (transport === undefined) return [name, unsupported].join("\n");
   const values = transport.type === "stdio" ? transport.env : transport.headers;
   // Length-prefixed, so arguments that join to the same command line stay apart.
@@ -324,32 +271,12 @@ function sameServerKey({
   return [
     name,
     transport.type,
-    dropped.includes("cwd") ? "cwd" : "",
     ...(transport.type === "stdio" ? [transport.command, ...transport.args] : [transport.url]),
     ...values.flatMap(({ name: key, value }) => [key, value]),
   ]
     .map(exact)
     .join("");
 }
-
-type FileSource = Extract<AdoptMcpServerInput["source"], { kind: "file" }>;
-
-function displayPath(home: string, file: string) {
-  return file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
-}
-
-const readServers = Effect.fn("AgentMcpServers.readServers")(function* (
-  fs: FileSystem.FileSystem,
-  config: ConfigFile,
-  mode: ReadMode,
-) {
-  const text = yield* fs.readFileString(config.path).pipe(Effect.option);
-  if (Option.isNone(text)) return [];
-  return yield* Effect.try({
-    try: () => config.parse(text.value, mode),
-    catch: () => "unreadable" as const,
-  }).pipe(Effect.orElseSucceed(() => []));
-});
 
 export class AgentMcpServers extends Context.Service<
   AgentMcpServers,
@@ -359,7 +286,7 @@ export class AgentMcpServers extends Context.Service<
      * once, with each file it came from; a missing or unreadable file names none.
      */
     readonly list: Effect.Effect<{ readonly servers: ReadonlyArray<AgentMcpServer> }>;
-    readonly readForAdoption: (source: FileSource) => Effect.Effect<FoundMcpServer | undefined>;
+    readonly readForAdoption: BetterT3AgentMcp.ReadForAdoption;
   }
 >()("t3/mcp/AgentMcpServers") {}
 
@@ -370,26 +297,13 @@ const make = Effect.gen(function* () {
   const list = Effect.fn("AgentMcpServers.list")(function* () {
     return yield* listFrom(fs, icons).pipe(Effect.provideService(Path.Path, path));
   });
-  const readForAdoption = Effect.fn("AgentMcpServers.readForAdoption")(function* (
-    source: FileSource,
-  ) {
-    const home = yield* HostProcess.HomeDirectory;
-    const files = yield* configFiles.pipe(Effect.provideService(Path.Path, path));
-    // The client identifies a known source. Never open a path supplied in the request.
-    const config = files.find(
-      (candidate) =>
-        candidate.driver === source.driver && displayPath(home, candidate.path) === source.file,
-    );
-    if (!config) return undefined;
-    const servers = yield* readServers(fs, config, "adopt");
-    return servers.find(
-      (entry) =>
-        entry.name === source.name &&
-        (entry.project === undefined ? undefined : displayPath(home, entry.project)) ===
-          source.project,
-    );
+  return AgentMcpServers.of({
+    list: list(),
+    readForAdoption: BetterT3AgentMcp.readForAdoption(
+      fs,
+      configFiles.pipe(Effect.provideService(Path.Path, path)),
+    ),
   });
-  return AgentMcpServers.of({ list: list(), readForAdoption });
 });
 
 export const layer = Layer.effect(AgentMcpServers, make);
@@ -399,6 +313,8 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
   icons: Option.Option<McpServerIcons.McpServerIcons["Service"]>,
 ) {
   const home = yield* HostProcess.HomeDirectory;
+  const tilde = (file: string) =>
+    file === home || file.startsWith(`${home}/`) ? `~${file.slice(home.length)}` : file;
   const merged = new Map<
     string,
     {
@@ -408,16 +324,22 @@ const listFrom = Effect.fn("AgentMcpServers.listFrom")(function* (
     }
   >();
   for (const config of yield* configFiles) {
-    const servers = yield* readServers(fs, config, "list");
+    const text = yield* fs.readFileString(config.path).pipe(Effect.option);
+    if (Option.isNone(text)) continue;
+    // A file the agent itself couldn't read either names nothing worth offering.
+    const servers = yield* Effect.try({
+      try: () => config.parse(text.value),
+      catch: () => "unreadable" as const,
+    }).pipe(Effect.orElseSucceed(() => []));
     for (const { project, disabled, ...server } of servers) {
       const source: AgentMcpServerSource = {
         agent: config.agent,
         driver: config.driver,
-        file: displayPath(home, config.path),
-        ...(project === undefined ? {} : { project: displayPath(home, project) }),
+        file: tilde(config.path),
+        ...(project === undefined ? {} : { project: tilde(project) }),
         ...(disabled ? { disabled } : {}),
       };
-      const key = sameServerKey(server);
+      const key = sameServerKey(server) + BetterT3AgentMcp.folderKey(server);
       const existing = merged.get(key);
       if (existing === undefined) {
         const sources = [source];

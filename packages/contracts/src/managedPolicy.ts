@@ -71,6 +71,7 @@ export type ManagedPolicyClient = typeof ManagedPolicyClient.Type;
  * capabilities, omitted means allowed and only `false` restricts.
  */
 export const ManagedPolicyLimits = Schema.Struct({
+  extensions: Schema.optionalKey(Schema.Boolean),
   /** The broadest runtime mode any thread may be created in, switched to, or run turns in. */
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
   /** Clients the server accepts. Without `remote`, nothing off this machine can pair. */
@@ -85,7 +86,6 @@ export const ManagedPolicyLimits = Schema.Struct({
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   /** `false` turns a project's `worktreeLayout` commands off: none runs, approved or not. */
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
-  extensions: Schema.optionalKey(Schema.Boolean),
   providers: Schema.optionalKey(ManagedProviderLimits),
   updates: Schema.optionalKey(ManagedUpdatesPolicy),
 });
@@ -93,6 +93,7 @@ export type ManagedPolicyLimits = typeof ManagedPolicyLimits.Type;
 
 /** The limits clients see: what the server enforces, which can be broader than the file says. */
 export const ManagedPolicySummaryLimits = Schema.Struct({
+  extensions: Schema.optionalKey(Schema.Boolean),
   maxRuntimeMode: Schema.optionalKey(RuntimeMode),
   clients: Schema.optionalKey(Schema.NonEmptyArray(ManagedPolicyClient)),
   /** `false` also when `clients` leaves out `remote`, since Connect is remote access. */
@@ -102,7 +103,6 @@ export const ManagedPolicySummaryLimits = Schema.Struct({
   browserCookieImport: Schema.optionalKey(Schema.Boolean),
   previewTunnel: Schema.optionalKey(Schema.Boolean),
   worktreeLayoutCommands: Schema.optionalKey(Schema.Boolean),
-  extensions: Schema.optionalKey(Schema.Boolean),
   providers: Schema.optionalKey(
     Schema.Struct({
       /** Absent means every driver is allowed. */
@@ -213,13 +213,13 @@ export function clampManagedRuntimeMode(
 }
 
 const CAPABILITY_LABELS = {
+  extensions: "Node extensions",
   remoteClients: "connecting from other devices",
   connect: "T3 Connect",
   webhookTasks: "webhook tasks",
   browserCookieImport: "importing browser cookies",
   previewTunnel: "opening this machine's local servers on other devices",
   worktreeLayoutCommands: "project worktree layout commands",
-  extensions: "Node extensions",
 } as const;
 
 /** Why a capability is unavailable on an environment with `summary`, or undefined when allowed. */

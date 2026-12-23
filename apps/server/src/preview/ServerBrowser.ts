@@ -40,11 +40,6 @@ import {
   type PreviewAutomationUploadInput,
   type PreviewAutomationWaitForInput,
   PreviewClearProfileError,
-  type DesktopPreviewAnnotationVoiceEvent,
-  type PreviewAnnotationSubmissionResult,
-  PreviewPickElementError,
-  type PreviewPickElementInput,
-  type PreviewPickElementResult,
   type PreviewEvent,
   type PreviewNavStatus,
   type PreviewSessionSnapshot,
@@ -102,6 +97,7 @@ import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
+import * as BetterT3ServerBrowser from "../betterT3/serverBrowser.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
@@ -294,7 +290,6 @@ export class ServerBrowserTabNotFoundError extends Schema.TaggedError<ServerBrow
 }
 
 const isTabNotFound = Schema.is(ServerBrowserTabNotFoundError);
-const isOperationError = Schema.is(ServerBrowserPage.ServerBrowserOperationError);
 const isHostSetupError = Schema.is(
   Schema.Union([
     PreviewBrowserHost.PreviewBrowserSandboxError,
@@ -322,16 +317,7 @@ export class ServerBrowserLaunchError extends Schema.TaggedError<ServerBrowserLa
 }
 
 export type ServerBrowserViewerOutput =
-  | {
-      readonly _tag: "annotation";
-      readonly id: string;
-      readonly result: PreviewAnnotationSubmissionResult | null;
-    }
-  | {
-      readonly _tag: "annotationVoice";
-      readonly id: string;
-      readonly event: DesktopPreviewAnnotationVoiceEvent;
-    }
+  | BetterT3ServerBrowser.AnnotationOutput
   | {
       readonly _tag: "frame";
       readonly data: Uint8Array;
@@ -404,9 +390,6 @@ export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effe
 export class ServerBrowser extends Context.Service<
   ServerBrowser,
   {
-    readonly pickElementAt: (
-      input: PreviewPickElementInput,
-    ) => Effect.Effect<PreviewPickElementResult, PreviewPickElementError>;
     readonly attachViewer: (input: {
       readonly documentOwner?: string;
       readonly threadId: string;
@@ -443,14 +426,10 @@ export class ServerBrowser extends Context.Service<
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
-  }
+  } & BetterT3ServerBrowser.PickElementMember
 >()("t3/preview/ServerBrowser") {}
 
 interface ViewerState {
-  annotation?: {
-    id: string;
-    overlay: Awaited<ReturnType<typeof ServerBrowserPage.beginAnnotation>>;
-  };
   readonly id: string;
   readonly canOperate: boolean;
   readonly pressedKeys: Map<string, { key: string; code: string }>;
@@ -509,7 +488,6 @@ interface PendingDialog {
 }
 
 interface ServerTab {
-  documentUrl: string | null;
   readonly threadId: ThreadId;
   readonly tabId: string;
   readonly page: Page;
@@ -795,6 +773,15 @@ const make = Effect.gen(function* () {
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
 
   const tabs = new Map<string, ServerTab>();
+  const betterT3Browser: BetterT3ServerBrowser.BetterT3Browser<ServerTab> =
+    BetterT3ServerBrowser.make({
+      manager,
+      tabs,
+      navigate: (tab, url) => navigate(tab, url, "domContentLoaded", NAVIGATION_TIMEOUT_MS),
+      requireTab: (request) => requireTab(request),
+      recordAction: (tab, action, run) => recordAction(tab, action, run),
+      notFound: (tab) => new ServerBrowserTabNotFoundError(tab),
+    });
   const pendingTabs = new Map<
     string,
     { readonly agentId: string | null; promise?: Promise<ServerTab> }
@@ -871,9 +858,7 @@ const make = Effect.gen(function* () {
       dropTab(tab, false, true);
       // A context that is still closing would take the new page down with it.
       if (tab.isolatedContext) await tab.page.context().close().catch(constVoid);
-      const { sessions } = await runPromise(
-        manager.list({ threadId: tab.threadId }, { includeAllDocuments: true }),
-      );
+      const { sessions } = await runPromise(betterT3Browser.listAll(tab.threadId));
       const snapshot = sessions.find(
         (session) => session.tabId === tab.tabId && session.runtime === "server",
       );
@@ -917,21 +902,9 @@ const make = Effect.gen(function* () {
     else tab.page.off("filechooser", tab.onFileChooser);
   };
 
-  const finishAnnotation = (
-    viewer: ViewerState,
-    result: PreviewAnnotationSubmissionResult | null = null,
-  ) => {
-    const pick = viewer.annotation;
-    if (!pick) return;
-    delete viewer.annotation;
-    void pick.overlay.close();
-    viewer.push({ _tag: "annotation", id: pick.id, result });
-  };
-
   const broadcastControl = (tab: ServerTab) => {
     updateFileChooserInterception(tab);
-    for (const viewer of tab.viewers)
-      if (viewer.id !== tab.control.controller) finishAnnotation(viewer);
+    betterT3Browser.finishUncontrolled(tab);
     for (const viewer of tab.viewers)
       viewer.push({
         _tag: "control",
@@ -1115,13 +1088,11 @@ const make = Effect.gen(function* () {
             environmentId,
             connectionId,
             focused: true,
-            liveTabs: [...tabs.values()]
-              .filter((tab) => !tab.documentUrl)
-              .map((tab) => ({
-                threadId: tab.threadId,
-                tabId: tab.tabId,
-                visible: tab.viewers.size > 0,
-              })),
+            liveTabs: betterT3Browser.publicTabs().map((tab) => ({
+              threadId: tab.threadId,
+              tabId: tab.tabId,
+              visible: tab.viewers.size > 0,
+            })),
           }),
         ),
       ),
@@ -1349,11 +1320,7 @@ const make = Effect.gen(function* () {
     void NodeFSP.rm(downloadDir(tab), { recursive: true, force: true }).catch(constVoid);
     reportLiveTabs();
     if (closeSession) {
-      runFork(
-        manager
-          .close({ threadId: tab.threadId, tabId: tab.tabId }, { includeAllDocuments: true })
-          .pipe(Effect.ignore),
-      );
+      runFork(betterT3Browser.closeSession(tab).pipe(Effect.ignore));
     }
   };
 
@@ -1410,12 +1377,6 @@ const make = Effect.gen(function* () {
     }
   };
 
-  const sameDocument = (source: string | null, target: string) => {
-    const url = URL.parse(target);
-    const opened = source && URL.parse(source);
-    return !!opened && !!url && opened.origin === url.origin && opened.pathname === url.pathname;
-  };
-
   const setUpTab = async (
     snapshot: PreviewSessionSnapshot,
     opened: Array<() => Promise<void>>,
@@ -1463,11 +1424,6 @@ const make = Effect.gen(function* () {
     );
     let pendingFileChooserOffer = Promise.resolve();
     const tab: ServerTab = {
-      documentUrl: snapshot.document
-        ? snapshot.navStatus._tag === "Idle"
-          ? "about:blank"
-          : snapshot.navStatus.url
-        : null,
       threadId: ThreadId.make(snapshot.threadId),
       tabId: snapshot.tabId,
       page,
@@ -1541,25 +1497,8 @@ const make = Effect.gen(function* () {
         requestAuth(tab, event.requestId, event.authChallenge),
       );
     // Desktop tabs keep the desktop shell's own handling of HTTP auth.
-    if (tab.documentUrl) {
-      // Only a workspace grant can change the document behind an annotation. Leave
-      // subresources and subframes alone, including relative CSS, scripts and images.
-      const { frameTree } = await cdp.send("Page.getFrameTree");
-      cdp.on("Fetch.requestPaused", ({ request, requestId, frameId }) => {
-        const denied =
-          frameId === frameTree.frame.id &&
-          (request.method !== "GET" || !sameDocument(tab.documentUrl, request.url));
-        void (
-          denied
-            ? cdp.send("Fetch.failRequest", { requestId, errorReason: "Aborted" })
-            : cdp.send("Fetch.continueRequest", { requestId })
-        ).catch(constVoid);
-      });
-      await cdp.send("Fetch.enable", {
-        patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }],
-      });
-      await ServerBrowserPage.installAnnotation(cdp);
-    } else await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
+    if (!(await betterT3Browser.openDocument(tab, snapshot)))
+      await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
     if (!desktop) await presentAsChrome(cdp, host);
@@ -1612,7 +1551,7 @@ const make = Effect.gen(function* () {
     }) =>
       appLinkUrl(request.url()) === null &&
       isMainFrameNavigation(request) &&
-      (!tab.documentUrl || sameDocument(tab.documentUrl, request.url()));
+      betterT3Browser.mayLoad(tab, request.url());
     const navigationGenerations = new WeakMap<object, number>();
     page.on("request", (request) => {
       if (appLinkUrl(request.url()) !== null && isMainFrameNavigation(request)) {
@@ -1658,11 +1597,7 @@ const make = Effect.gen(function* () {
     });
     // frameNavigated is cross-document only; a select's handle dies with its document.
     cdp.on("Page.frameNavigated", ({ frame }) => {
-      if (!frame.parentId)
-        for (const viewer of tab.viewers) {
-          withdrawSelectMenu(viewer);
-          finishAnnotation(viewer);
-        }
+      if (!frame.parentId) for (const viewer of tab.viewers) withdrawSelectMenu(viewer);
     });
     page.on("framenavigated", (frame) => {
       const open = tab.fileChooser;
@@ -2011,34 +1946,18 @@ const make = Effect.gen(function* () {
     return undefined;
   };
 
-  const canAccess = (input: { threadId: string; tabId: string; documentOwner?: string }) =>
-    manager
-      .assertDocumentAccess(
-        { threadId: ThreadId.make(input.threadId), tabId: input.tabId },
-        input.documentOwner,
-      )
-      .pipe(Effect.isSuccess);
   const answerFileChooser: ServerBrowser["Service"]["answerFileChooser"] = (input) =>
-    canAccess(input).pipe(
-      Effect.flatMap((ok) =>
-        ok
-          ? Effect.promise(() => setChooserFiles(input).catch(() => false))
-          : Effect.succeed(false),
-      ),
-    );
+    Effect.promise(() => setChooserFiles(input).catch(() => false));
 
   const openDownload: ServerBrowser["Service"]["openDownload"] = (input) =>
-    canAccess(input).pipe(
-      Effect.map((ok) => {
-        if (!ok) return Option.none();
-        const download = tabs
-          .get(tabKey(input.threadId, input.tabId))
-          ?.downloads.find((candidate) => candidate.id === input.downloadId);
-        return download === undefined
-          ? Option.none()
-          : Option.some({ path: download.path, fileName: download.fileName });
-      }),
-    );
+    Effect.sync(() => {
+      const download = tabs
+        .get(tabKey(input.threadId, input.tabId))
+        ?.downloads.find((candidate) => candidate.id === input.downloadId);
+      return download === undefined
+        ? Option.none()
+        : Option.some({ path: download.path, fileName: download.fileName });
+    });
 
   const preparedContexts = new WeakSet<BrowserContext>();
   const prepareContext = async (context: BrowserContext) => {
@@ -2114,7 +2033,7 @@ const make = Effect.gen(function* () {
   };
 
   const adoptPopup = async (opener: ServerTab, popup: Page) => {
-    if (opener.closing || opener.documentUrl) {
+    if (opener.closing || betterT3Browser.isDocument(opener)) {
       await popup.close().catch(constVoid);
       return;
     }
@@ -2175,17 +2094,10 @@ const make = Effect.gen(function* () {
     return opening;
   };
 
-  const findTab = Effect.fn("ServerBrowser.findTab")(function* (
-    threadId: string,
-    tabId: string,
-    documentOwner?: string,
-  ) {
+  const findTab = Effect.fn("ServerBrowser.findTab")(function* (threadId: string, tabId: string) {
     const existing = tabs.get(tabKey(threadId, tabId));
-    if (existing && !existing.documentUrl) return existing;
-    const { sessions } = yield* manager.list(
-      { threadId: ThreadId.make(threadId) },
-      documentOwner === undefined ? {} : { documentOwner },
-    );
+    if (existing && !betterT3Browser.isDocument(existing)) return existing;
+    const { sessions } = yield* betterT3Browser.list(threadId);
     const snapshot = sessions.find(
       (session) => session.tabId === tabId && session.runtime === "server",
     );
@@ -2313,9 +2225,7 @@ const make = Effect.gen(function* () {
   };
 
   const latestThreadTab = (threadId: string, agentSessionId?: string) => {
-    const threadTabs = [...tabs.values()].filter(
-      (tab) => !tab.documentUrl && tab.threadId === threadId,
-    );
+    const threadTabs = betterT3Browser.publicTabs().filter((tab) => tab.threadId === threadId);
     return (
       threadTabs
         .filter((tab) => tab.control.agentId === agentSessionId)
@@ -2526,7 +2436,7 @@ const make = Effect.gen(function* () {
     tab: ServerTab | undefined,
     agentSessionId?: string,
   ): Promise<PreviewAutomationStatus> => {
-    if (!tab || tab.documentUrl) {
+    if (!tab || betterT3Browser.isDocument(tab)) {
       return {
         available: true,
         visible: false,
@@ -2573,8 +2483,9 @@ const make = Effect.gen(function* () {
         : null,
       viewportSetting: tab.setting,
       ...(viewport ? { viewport } : {}),
-      tabs: [...tabs.values()]
-        .filter((candidate) => !candidate.documentUrl && candidate.threadId === tab.threadId)
+      tabs: betterT3Browser
+        .publicTabs()
+        .filter((candidate) => candidate.threadId === tab.threadId)
         .map((candidate) => ({
           tabId: candidate.tabId,
           url: statusUrlOf(candidate),
@@ -2998,13 +2909,7 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const requireTab = async (
-    request: Pick<
-      PreviewAutomationRequest,
-      "threadId" | "tabId" | "tabIdExplicit" | "agentSessionId"
-    >,
-    acts: boolean,
-  ) => {
+  const requireTab = async (request: PreviewAutomationRequest) => {
     if (!request.agentSessionId)
       throw new BrowserControlInterrupted({
         message: "The agent session is missing. Reconnect the provider.",
@@ -3030,7 +2935,7 @@ const make = Effect.gen(function* () {
         message: "No server preview tab is open for this thread. Call preview_open first.",
       });
     }
-    if (acts && !tab.control.agentMayAct(request.agentSessionId))
+    if (!READ_OPERATIONS.has(request.operation) && !tab.control.agentMayAct(request.agentSessionId))
       throw new BrowserControlInterrupted({
         message:
           "This tab belongs to another agent session. You can read it, but open your own tab to act.",
@@ -3235,7 +3140,7 @@ const make = Effect.gen(function* () {
         return tab.control.agent(request.agentSessionId ?? "", () => stopRecording(tab));
       }
     }
-    const tab = await requireTab(request, !READ_OPERATIONS.has(request.operation));
+    const tab = await requireTab(request);
     // Closing must unblock an action waiting on a dialog, without queueing behind it.
     if (request.operation === "close") {
       if (tab.control.agentId === null)
@@ -3505,42 +3410,6 @@ const make = Effect.gen(function* () {
       Effect.ignore,
     );
 
-  const fillSecret = Effect.fn("ServerBrowser.fillSecret")(function* (
-    request: PreviewAutomationBroker.PreviewSecretFillRequest,
-  ) {
-    const deadlineMs = performance.now() + request.timeoutMs;
-    const tab = yield* Effect.tryPromise({
-      try: () => requireTab(request, true),
-      catch: () => new PreviewAutomationBroker.PreviewSecretFillError({ reason: "tab_not_found" }),
-    });
-    yield* Effect.tryPromise({
-      try: () =>
-        tab.control.agent(
-          request.agentSessionId,
-          async () => {
-            if (tab.dialog) throw new BrowserControlInterrupted();
-            tab.usedAt = Date.now();
-            await recordAction(tab, "fill-secret", () =>
-              ServerBrowserPage.fillSecret(tab.page, {
-                locator: request.locator,
-                value: request.value,
-                allowedHosts: request.allowedHosts,
-                timeout: Math.max(1, deadlineMs - performance.now()),
-              }),
-            );
-          },
-          deadlineMs,
-        ),
-      catch: (cause) =>
-        new PreviewAutomationBroker.PreviewSecretFillError({
-          reason:
-            isOperationError(cause) && cause.tag === "PreviewAutomationTargetNotEditableError"
-              ? "target_rejected"
-              : "failed",
-        }),
-    });
-  });
-
   const mirrorManagerEvent = (event: PreviewEvent) =>
     Effect.promise(async () => {
       if (event.type === "opened" && event.snapshot.runtime === "server") {
@@ -3559,34 +3428,7 @@ const make = Effect.gen(function* () {
         closedSessions.delete(key);
         return;
       }
-      if (
-        tab.documentUrl &&
-        event.type === "navigated" &&
-        event.documentNavigation &&
-        event.snapshot.navStatus._tag === "Loading"
-      ) {
-        const url = event.snapshot.navStatus.url;
-        void tab.control
-          .system(async () => {
-            for (const viewer of tab.viewers) finishAnnotation(viewer);
-            const metrics = await tab.cdp.send("Page.getLayoutMetrics").catch(() => null);
-            tab.documentUrl = url;
-            await navigate(tab, url, "domContentLoaded", NAVIGATION_TIMEOUT_MS);
-            if (!metrics || tab.page.url() !== url) return;
-            const { pageX, pageY } = metrics.cssVisualViewport;
-            const { frameTree } = await tab.cdp.send("Page.getFrameTree");
-            const { executionContextId } = await tab.cdp.send("Page.createIsolatedWorld", {
-              frameId: frameTree.frame.id,
-              worldName: "t3-document-scroll",
-            });
-            await tab.cdp.send("Runtime.evaluate", {
-              contextId: executionContextId,
-              expression: `scrollTo({left:${pageX},top:${pageY},behavior:"instant"})`,
-            });
-          })
-          .catch(constVoid);
-        return;
-      }
+      if (betterT3Browser.followNavigation(tab, event)) return;
       if (event.type === "resized") {
         const setting = event.snapshot.viewport ?? FILL_PREVIEW_VIEWPORT;
         // Desktop tabs record the setting at once, so status need not wait behind an agent action.
@@ -3686,51 +3528,8 @@ const make = Effect.gen(function* () {
     const message = asRecord(raw);
     if (!message) return;
     const modifiers = modifiersOf(message);
+    if (await betterT3Browser.takesInput(tab, viewer, message)) return;
     switch (message.type) {
-      case "annotation": {
-        const id = message.id;
-        if (typeof id !== "string" || id.length > 64) return;
-        finishAnnotation(viewer);
-        if (
-          !tab.documentUrl ||
-          tab.loading ||
-          !sameDocument(tab.documentUrl, tab.page.url()) ||
-          viewer.paused
-        ) {
-          viewer.push({ _tag: "annotation", id, result: null });
-          return;
-        }
-        try {
-          const overlay = await ServerBrowserPage.beginAnnotation(tab.cdp, message);
-          const pick = { id, overlay };
-          viewer.annotation = pick;
-          const active = () =>
-            viewer.annotation === pick && tab.control.controller === viewer.id && !viewer.paused;
-          if (!active()) return finishAnnotation(viewer);
-          void overlay
-            .read((event) => {
-              if (active()) viewer.push({ _tag: "annotationVoice", id, event });
-            })
-            .catch(() => null)
-            .then((result) => {
-              if (viewer.annotation === pick) finishAnnotation(viewer, active() ? result : null);
-            });
-        } catch {
-          viewer.push({ _tag: "annotation", id, result: null });
-        }
-        return;
-      }
-      case "annotationCancel":
-        if (viewer.annotation && message.id === viewer.annotation.id) finishAnnotation(viewer);
-        return;
-      case "annotationEnabled":
-        if (viewer.annotation && message.id === viewer.annotation.id)
-          await viewer.annotation.overlay.enabled(message.enabled === true);
-        return;
-      case "annotationVoice":
-        if (viewer.annotation && message.id === viewer.annotation.id)
-          await viewer.annotation.overlay.voice(message.state);
-        return;
       case "mouse": {
         const action = message.action;
         const left = message.button === "left";
@@ -3872,7 +3671,6 @@ const make = Effect.gen(function* () {
       // A stalled navigation must not block a corrected URL or further viewer input; only the
       // bounded wait for a page script that never yields comes first.
       case "navigate":
-        if (tab.documentUrl) return;
         if (typeof message.url === "string") {
           const url = normalizePreviewUrl(message.url);
           tab.pendingInitialRequestUrl = null;
@@ -3883,7 +3681,6 @@ const make = Effect.gen(function* () {
         }
         return;
       case "history":
-        if (tab.documentUrl) return;
         tab.pendingInitialRequestUrl = null;
         await leaveBusyPage(tab, session);
         tab.control.trackUntilHandoff(
@@ -3950,7 +3747,7 @@ const make = Effect.gen(function* () {
   const attachViewer: ServerBrowser["Service"]["attachViewer"] = Effect.fn(
     "ServerBrowser.attachViewer",
   )(function* (input) {
-    const tab = yield* findTab(input.threadId, input.tabId, input.documentOwner);
+    const tab = yield* findTab(input.threadId, input.tabId);
     const output = yield* Queue.make<ServerBrowserViewerOutput>({
       capacity: VIEWER_OUTPUT_LIMIT,
       strategy: "dropping",
@@ -4155,7 +3952,7 @@ const make = Effect.gen(function* () {
       }),
       () =>
         Effect.promise(async () => {
-          finishAnnotation(viewer);
+          betterT3Browser.finishAnnotation(viewer);
           await tab.control.disconnect(viewer.id, async () => {
             await releaseViewerInput(viewer, session);
             viewer.requestedSize = null;
@@ -4240,10 +4037,10 @@ const make = Effect.gen(function* () {
           if (viewerClosed || streamPaused === paused) return;
           streamPaused = paused;
           viewer.paused = paused;
-          if (paused) finishAnnotation(viewer);
           streamGeneration += 1;
           const currentStreamGeneration = streamGeneration;
           if (paused) {
+            betterT3Browser.finishAnnotation(viewer);
             if (settleTimer !== null) {
               clearTimeout(settleTimer);
               settleTimer = null;
@@ -4352,8 +4149,7 @@ const make = Effect.gen(function* () {
               }
             }
           } catch {
-            if (message.type === "annotation" && typeof message.id === "string")
-              viewer.push({ _tag: "annotation", id: message.id, result: null });
+            betterT3Browser.refuseAnnotation(viewer, message);
             broadcastControl(tab);
           }
         }),
@@ -4416,7 +4212,7 @@ const make = Effect.gen(function* () {
         environmentId,
         supportedOperations: [...PREVIEW_AUTOMATION_SERVER_OPERATIONS],
       },
-      { preferred: true, fillSecret },
+      { preferred: true, fillSecret: betterT3Browser.fillSecret },
     )
     .pipe(
       Effect.flatMap((events) =>
@@ -4453,28 +4249,7 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
-  const pickElementAt: ServerBrowser["Service"]["pickElementAt"] = Effect.fn(
-    "ServerBrowser.pickElementAt",
-  )(function* (input) {
-    const tab = tabs.get(tabKey(input.threadId, input.tabId));
-    if (!tab || tab.documentUrl)
-      return yield* new PreviewPickElementError({
-        ...input,
-        cause: new ServerBrowserTabNotFoundError(input),
-      });
-    return yield* Effect.tryPromise({
-      try: () => tab.control.observe(() => ServerBrowserPage.pickElementAt(tab.page, input)),
-      catch: (cause) => new PreviewPickElementError({ ...input, cause }),
-    }).pipe(
-      Effect.timeout("5 seconds"),
-      Effect.catchTags({
-        TimeoutError: (cause) => new PreviewPickElementError({ ...input, cause }),
-      }),
-    );
-  });
-
-  return ServerBrowser.of({
-    pickElementAt,
+  return betterT3Browser.guard({
     attachViewer,
     clearProfile,
     profileReporter,

@@ -88,11 +88,6 @@ const presentation = (
       enabled: true,
     },
     connection: {
-      network: "online",
-      stage: null,
-      attempt: 0,
-      failure: null,
-      retry: { mode: "none", at: null },
       phase: options.connected === false ? "offline" : "connected",
       error: null,
       traceId: null,

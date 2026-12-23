@@ -1,5 +1,5 @@
 import { msg } from "gt-react-native";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import type { ProjectSpeechProfile, T3ChatImportRunResult } from "@t3tools/contracts";
 
 export function formatCountLabel(count: number, singular: string, plural = `${singular}s`): string {

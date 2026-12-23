@@ -167,7 +167,8 @@ export const advertisedJsonSchema = (tool: Tool.Any) => {
           .map((property) => String(property.name))
       : [],
   );
-  return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
-    typeof Tool.getJsonSchema
-  >;
+  return {
+    ...(compact(Tool.getJsonSchema(tool), false, keepsNull) as JsonObject),
+    type: "object",
+  } as ReturnType<typeof Tool.getJsonSchema>;
 };

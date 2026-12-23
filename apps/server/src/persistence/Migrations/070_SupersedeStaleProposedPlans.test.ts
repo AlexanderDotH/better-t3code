@@ -3,7 +3,7 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../Migrations.ts";
+import { runBetterT3Migrations } from "../forkMigrations.ts";
 import migration from "./070_SupersedeStaleProposedPlans.ts";
 
 const layer = it.layer(NodeSqliteClient.layer({ filename: ":memory:" }));
@@ -14,7 +14,7 @@ layer("070_SupersedeStaleProposedPlans", (it) => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       // A fresh database runs this fork migration before the V2 tables exist.
-      yield* runMigrations();
+      yield* runBetterT3Migrations();
       const insertRun = (threadId: string, ordinal: number) => sql`
         INSERT INTO orchestration_v2_projection_runs (
           run_id, thread_id, ordinal, provider, status, requested_at, payload_json

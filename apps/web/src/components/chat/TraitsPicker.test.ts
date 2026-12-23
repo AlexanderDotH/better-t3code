@@ -4,7 +4,7 @@ import {
   ProviderInstanceId,
   type ProviderOptionDescriptor,
 } from "@t3tools/contracts";
-import { m } from "../../i18n/messages";
+import { m } from "../../betterT3/messages";
 import { buildProviderOptionSelectionsFromDescriptors } from "@t3tools/shared/model";
 import {
   applyReasoningChoice,

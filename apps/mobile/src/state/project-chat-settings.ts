@@ -10,7 +10,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { appAtomRegistry } from "./atom-registry";
 import { serverEnvironment } from "./server";
 import { setPendingConnectionError } from "./use-remote-environment-registry";

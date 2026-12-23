@@ -36,6 +36,7 @@ import * as ManagedRelayDpopSigner from "../relay/managedRelay.ts";
 import { EnvironmentRpcUnavailableError, request } from "../rpc/client.ts";
 import type { EnvironmentShellState } from "./shell.ts";
 import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
+import { betterT3ThreadAiSearchAtoms } from "../betterT3/threadAiSearch.ts";
 
 export function createOrchestrationEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
@@ -238,14 +239,7 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
-    // Unmounting interrupts the server's run, so closing the search stops spending the model.
-    threadAiSearch: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:orchestration:thread-ai-search",
-      tag: ORCHESTRATION_V2_WS_METHODS.aiSearchThreads,
-      completeWhen: (update) => update._tag === "result",
-      completedTtlMs: 5 * 60_000,
-      idleTtlMs: 0,
-    }),
+    ...betterT3ThreadAiSearchAtoms(runtime),
     archivedShellSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:archived-shell-snapshot",
       tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,

@@ -14,6 +14,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
+import { BetterT3PullRequestCheckFields } from "./betterT3/pullRequestFields.ts";
 
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
 export type PullRequestInvolvement = typeof PullRequestInvolvement.Type;
@@ -112,16 +113,11 @@ export const PullRequestCheckStatus = Schema.Literals([
 export type PullRequestCheckStatus = typeof PullRequestCheckStatus.Type;
 
 export const PullRequestCheck = Schema.Struct({
+  ...BetterT3PullRequestCheckFields,
   name: TrimmedNonEmptyString,
   status: PullRequestCheckStatus,
   description: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
-  stage: Schema.optional(TrimmedNonEmptyString),
-  statusLabel: Schema.optional(TrimmedNonEmptyString),
-  /** Refines pending without changing the rollup or breaking older clients. */
-  pendingState: Schema.optional(Schema.Literals(["queued", "running"])),
-  /** Present only for jobs whose output can be read inside the client. */
-  logId: Schema.optional(PositiveInt),
   required: Schema.optional(Schema.Boolean),
   /**
    * Not a check: it stands for ones the host could not list, such as workflow runs awaiting
@@ -468,23 +464,6 @@ export const PullRequestRef = Schema.Struct({
 });
 export type PullRequestRef = typeof PullRequestRef.Type;
 
-export const PULL_REQUEST_CHECK_LOG_MAX_BYTES = 256 * 1024;
-
-export const PullRequestCheckLogInput = Schema.Struct({
-  ...PullRequestRef.fields,
-  checkId: PositiveInt,
-});
-export type PullRequestCheckLogInput = typeof PullRequestCheckLogInput.Type;
-
-export const PullRequestCheckLog = Schema.Struct({
-  check: PullRequestCheck,
-  text: Schema.String,
-  /** The response contains the newest output, not the beginning of a large log. */
-  truncated: Schema.Boolean,
-  complete: Schema.Boolean,
-});
-export type PullRequestCheckLog = typeof PullRequestCheckLog.Type;
-/** Account discovery never needs the originating project's private repository metadata. */
 /** `query` asks the host for matches past the first page of candidates. */
 export const PullRequestReviewerCandidatesInput = Schema.Struct({
   ...PullRequestRef.fields,
@@ -1145,27 +1124,4 @@ export class PullRequestOperationError extends Schema.TaggedError<PullRequestOpe
   override get message(): string {
     return `Pull request operation ${this.operation} failed: ${this.detail}`;
   }
-}
-
-export function pullRequestHostOf(
-  identity:
-    | {
-        readonly canonicalKey?: string | undefined;
-        readonly locator?: { readonly remoteUrl: string } | undefined;
-      }
-    | null
-    | undefined,
-  kind: SourceControlProviderKind,
-): string {
-  if (kind === "forgejo") {
-    try {
-      const remote = new URL(identity?.locator?.remoteUrl ?? "");
-      if (remote.protocol === "http:" || remote.protocol === "https:")
-        return remote.host.toLowerCase();
-    } catch {
-      // SSH remotes retain their canonical host; the CLI resolves their web endpoint.
-    }
-  }
-  const host = identity?.canonicalKey?.split("/")[0]?.trim();
-  return host === undefined || host.length === 0 ? kind : host.toLowerCase();
 }

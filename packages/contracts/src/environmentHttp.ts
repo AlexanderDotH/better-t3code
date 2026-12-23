@@ -80,7 +80,6 @@ import {
   OpenRouterSignInRequest,
   OpenRouterSignInStatus,
   OpenRouterSignInStatusRequest,
-  ProviderSpeechError,
   EnvironmentSpeechAccelerationRequest,
   EnvironmentSpeechModelLinkRequest,
   EnvironmentSpeechModelRequest,
@@ -119,6 +118,7 @@ import {
   RelayEnvironmentMintResponse,
   RelayLinkProofRequest,
 } from "./relay.ts";
+import { ProviderSpeechError } from "./betterT3/speech.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),

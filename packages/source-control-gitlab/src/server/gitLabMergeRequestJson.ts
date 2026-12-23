@@ -232,7 +232,6 @@ export interface GitLabMergeRequestListItem {
 }
 
 export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
-  readonly headPipeline?: { readonly id: number; readonly projectId: number | null };
   readonly body: string;
   readonly changedFiles: number;
   readonly mergedAt: string | null;
@@ -255,6 +254,7 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   readonly headSha?: string;
   readonly diffRefs?: GitLabDiffRefs;
   /** On a fork the pipeline often belongs to the source project, not the target. */
+  readonly headPipeline?: { readonly id: number; readonly projectId: number | null };
   /** Whether target maintainers may push to the source branch. Only set on merge requests from forks. */
   readonly maintainerCanModify?: boolean;
   readonly viewerCanEditMaintainerEdits?: boolean;
@@ -586,14 +586,6 @@ function toDetail(raw: Schema.Schema.Type<typeof RawMergeRequestSchema>): GitLab
       return actor === null ? [] : [actor];
     }),
     checks: toChecks(raw),
-    ...(raw.head_pipeline?.id == null
-      ? {}
-      : {
-          headPipeline: {
-            id: raw.head_pipeline.id,
-            projectId: raw.head_pipeline.project_id ?? null,
-          },
-        }),
     viewerCanMerge: raw.user?.can_merge !== false,
     reviewerIds: (raw.reviewers ?? []).flatMap((reviewer) =>
       reviewer.id === undefined ? [] : [reviewer.id],
@@ -609,6 +601,14 @@ function toDetail(raw: Schema.Schema.Type<typeof RawMergeRequestSchema>): GitLab
     ...(raw.diverged_commits_count == null ? {} : { divergedCommits: raw.diverged_commits_count }),
     ...(headSha === null ? {} : { headSha }),
     ...(diffRefs === null ? {} : { diffRefs }),
+    ...(raw.head_pipeline?.id == null
+      ? {}
+      : {
+          headPipeline: {
+            id: raw.head_pipeline.id,
+            projectId: raw.head_pipeline.project_id ?? null,
+          },
+        }),
     ...(raw.source_project_id != null &&
     raw.target_project_id != null &&
     raw.source_project_id !== raw.target_project_id

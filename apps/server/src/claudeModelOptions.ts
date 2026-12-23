@@ -2,7 +2,6 @@ import type { ModelSelection } from "@t3tools/contracts";
 import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
-  getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
   resolvePromptInjectedEffort,
 } from "@t3tools/shared/model";
@@ -18,6 +17,7 @@ import {
   type ClaudeModelCatalog,
 } from "./provider/ClaudeModelCatalog.ts";
 import type { ClaudeGatewayModelProfile } from "./provider/Drivers/ClaudeGatewayCatalog.ts";
+import { compileClaudeGatewaySelection } from "./betterT3/claudeGatewaySelection.ts";
 
 const CLAUDE_CODE_MODEL_ALIASES = new Set(["opus", "sonnet", "haiku", "fable"]);
 
@@ -29,33 +29,6 @@ export interface CompiledClaudeModelSelection {
   /** The alias of a custom model named like one, which Claude Code would otherwise expand. */
   readonly pinnedAlias: string | undefined;
   readonly queryIdentity: string;
-}
-
-// A gateway serves Fast Mode as a separate model id; Claude's own fastMode setting never applies.
-function compileClaudeGatewaySelection(
-  selection: ModelSelection,
-  profile: ClaudeGatewayModelProfile,
-): CompiledClaudeModelSelection {
-  const descriptors = getProviderOptionDescriptors({
-    caps: profile.capabilities,
-    selections: selection.options,
-  });
-  const current = (id: string) =>
-    getProviderOptionCurrentValue(descriptors.find((descriptor) => descriptor.id === id));
-  const selectedEffort = current("effort");
-  const effort = typeof selectedEffort === "string" ? selectedEffort : undefined;
-  const apiModelId =
-    current("fastMode") === true && profile.fastModelId !== undefined
-      ? profile.fastModelId
-      : profile.baseModelId;
-  return {
-    apiModelId,
-    effort,
-    promptEffort: undefined,
-    settings: {},
-    pinnedAlias: undefined,
-    queryIdentity: JSON.stringify({ apiModelId, effort: effort ?? null, settings: {} }),
-  };
 }
 
 export function compileClaudeModelSelection(

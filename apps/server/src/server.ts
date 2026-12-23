@@ -47,22 +47,7 @@ import {
 import { resolveLauncherPath } from "./cloud/pinnedRuntime.ts";
 import { fixPath } from "./os-jank.ts";
 import * as Ws from "./ws.ts";
-import { ProjectionHarnessChatSyncRepositoryLive } from "./persistence/Layers/ProjectionHarnessChatSync.ts";
-import * as AiEndpointDiscovery from "./provider/discovery/AiEndpointDiscovery.ts";
-import * as SpeechRuntime from "./speech/SpeechRuntime.ts";
-import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
-import * as Extensions from "./extensions/Extensions.ts";
-import * as ExtensionModelGateway from "./extensions/ModelGateway.ts";
-import * as AgentApps from "./agentApps/AgentApps.ts";
-import * as AgentAppsHttp from "./agentApps/AgentAppsHttp.ts";
-import * as AgentArchive from "./agentArchive/AgentArchive.ts";
-import * as AgentArchiveHttp from "./agentArchive/AgentArchiveHttp.ts";
-import * as ArchiveDatabase from "./agentArchive/ArchiveDatabase.ts";
-import * as BetterT3Runtime from "./orchestration-v2/BetterT3Runtime.ts";
-import * as VoiceModelRanking from "./provider/modelRanking/VoiceModelRanking.ts";
-import * as EventStoreV2 from "./orchestration-v2/EventStore.ts";
-import * as ForkWorkspaceRuntime from "./forkRuntime/ForkWorkspaceRuntime.ts";
-import * as GitWorkbenchLayer from "./git-workbench/GitWorkbenchLayer.ts";
+import * as BetterT3Services from "./betterT3/services.ts";
 import * as AgentScopeLive from "./process/agentScope.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as AsarSafeFileSystem from "./AsarSafeFileSystem.ts";
@@ -91,7 +76,6 @@ import * as PullRequestFilesViewed from "./persistence/PullRequestFilesViewed.ts
 import * as PullRequestReviewGuides from "./persistence/PullRequestReviewGuides.ts";
 import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewGuideService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
-import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as DelegatedTaskAnalytics from "./telemetry/DelegatedTaskAnalytics.ts";
 import * as ProviderUsageAnalytics from "./telemetry/ProviderUsageAnalytics.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
@@ -114,7 +98,6 @@ import { sourceControlDefinitions } from "./sourceControl/sourceControlDefinitio
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
-import * as OnePasswordVault from "./secrets/OnePasswordVault.ts";
 import * as ProviderInstanceRegistryHydration from "./provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts";
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
@@ -184,7 +167,6 @@ import * as TaskFolderStore from "./workspace/TaskFolderStore.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
-import * as WorkspaceContext from "./workspace/WorkspaceContext.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as VcsAutomaticFetchInterval from "./vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsDriverRegistry from "./vcs/VcsDriverRegistry.ts";
@@ -332,16 +314,9 @@ const layerServerSettings = ServerSettings.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
 
-const layerProviderHost = ProviderHostLive.layer.pipe(
-  Layer.provide(
-    ForkWorkspaceRuntime.mcpConfigurationLayer.pipe(Layer.provide(layerServerSettings)),
-  ),
-  Layer.provide(
-    Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer).pipe(
-      Layer.provide(SqlitePersistence.layerConfig),
-    ),
-  ),
-  Layer.provide(ServerSecretStore.layer),
+const layerProviderHost = BetterT3Services.withAssignedMcpServers(
+  ProviderHostLive.layer,
+  layerServerSettings,
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
@@ -544,13 +519,6 @@ const layerGit = Layer.empty.pipe(
   Layer.provideMerge(GitVcsDriver.layer),
 );
 
-// TextGeneration comes from layerGit, so the gateway sits above it and its output is merged
-// into the runtime layer for Extensions.layer and the /internal/model/complete route.
-const layerExtensionModelGateway = ExtensionModelGateway.layer.pipe(
-  Layer.provide(layerGit),
-  Layer.provide(layerServerSettings),
-);
-
 const layerGitWorkflow = GitWorkflowService.layer.pipe(
   Layer.provideMerge(layerVcsDriverRegistry),
   Layer.provideMerge(layerGit),
@@ -714,7 +682,7 @@ const layerTaskFolders = TaskFolders.layer.pipe(
 );
 
 const layerOrchestrationV2Runtime = RuntimeLayer.layerProduction.pipe(
-  Layer.provide(ForkWorkspaceRuntime.turnPromptContextLayer),
+  Layer.provide(BetterT3Services.layerTurnPromptContext),
   Layer.provide(
     WorkflowForge.layer.pipe(
       Layer.provide(layerIssueService),
@@ -741,11 +709,6 @@ const layerOrchestrationApplication = Layer.merge(
   CheckpointDiffQuery.layer,
   NativeChildWorkQuery.layer,
 ).pipe(Layer.provideMerge(layerCheckpointStore), Layer.provideMerge(layerOrchestrationV2Runtime));
-
-const layerPeerEnvironments = PeerForwarding.layer.pipe(
-  Layer.provideMerge(PeerMcpClient.layer),
-  Layer.provideMerge(PeerLinks.layer),
-);
 
 const layerThreadSettlementWorker = Layer.effectDiscard(
   ThreadSettlementService.make.pipe(Effect.flatMap((service) => service.start())),
@@ -806,13 +769,7 @@ const layerServerRestart = Layer.effect(
 );
 
 const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
-  BetterT3Runtime.layer.pipe(Layer.provide(ForkWorkspaceRuntime.layer)),
-  Extensions.events,
-  AiEndpointDiscovery.layer.pipe(Layer.provide(FetchHttpClient.layer)),
-  SpeechRuntime.layer,
-  ThreadAiSearch.layer,
-  ForkWorkspaceRuntime.layer,
-  GitWorkbenchLayer.layer,
+  BetterT3Services.layerBetterT3Services,
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,
@@ -824,13 +781,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(layerServerRestart),
   ),
   layerThreadPullRequestWorker,
-  OnePasswordVault.layer,
-  // Both use the one ArchiveDatabase, so deleting an app closes the archive its jobs work on.
-  AgentArchive.layer.pipe(
-    Layer.provideMerge(AgentApps.layer),
-    Layer.provide(ArchiveDatabase.layer),
-    Layer.provide(ServerSecretStore.layer),
-  ),
   KeepAwake.layer,
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
@@ -869,80 +819,60 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ProviderInstallation.layer,
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
-)
-  .pipe(
-    Layer.provideMerge(layerPeerEnvironments),
-    Layer.provideMerge(layerOrchestrationApplication),
-    Layer.provideMerge(VoiceModelRanking.layer),
-    Layer.provideMerge(Extensions.layer),
-    // One hub, which the feeders above and the workflow store inside the runtime publish to.
-    Layer.provideMerge(MilestoneHub.layer),
-    Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        RuntimeLayer.layerEventInfrastructure,
-        EventStoreV2.layerFromOrchestrationEventStore.pipe(
-          Layer.provide(RuntimeLayer.layerEventInfrastructure),
-        ),
-        RuntimeLayer.layerEventSink,
-        IdAllocator.layer,
-        ProjectionStoreV2.layer,
-        ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
-        ProjectionHarnessChatSyncRepositoryLive,
-        PreviewAutomationBroker.layer,
+).pipe(
+  Layer.provideMerge(BetterT3Services.aroundOrchestration(layerOrchestrationApplication)),
+  // One hub, which the feeders above and the workflow store inside the runtime publish to.
+  Layer.provideMerge(MilestoneHub.layer),
+  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+  Layer.provideMerge(BetterT3Services.layerEventInfrastructure),
+  // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
+  Layer.provideMerge(
+    Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
+  ),
+  Layer.provideMerge(SecretCheck.layer),
+  Layer.provideMerge(SecretResolver.layer),
+  // Above the settings it writes when a theme is applied.
+  Layer.provideMerge(EnvironmentTheme.layer),
+  Layer.provideMerge(layerServerSettings),
+  Layer.provideMerge(layerSourceControlProviderRegistry),
+  Layer.provideMerge(BetterT3Services.withModelGateway(layerGit, layerServerSettings)),
+  Layer.provideMerge(layerVcs),
+  Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
+  Layer.provideMerge(layerPersistence),
+  Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
+  Layer.provideMerge(ProviderRegistry.layer),
+  Layer.provideMerge(
+    ProviderInstanceRegistryHydration.layer.pipe(
+      Layer.provide(SqlitePersistence.layerConfig),
+      Layer.provide(layerNativeTelemetry),
+    ),
+  ),
+  // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
+  // reference, so the runtime layer shares it.
+  Layer.provideMerge(
+    ProviderInstallationGate.layer.pipe(
+      Layer.provideMerge(
+        BetterT3Services.layerProviderRuntime({
+          layerServerSettings,
+          layerNativeTelemetry,
+          layerWorkspace,
+        }),
       ),
     ),
-    // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
-    Layer.provideMerge(
-      Layer.mergeAll(ProjectStore.layer, ThreadSearch.layer, PendingSettleScripts.layer),
-    ),
-    Layer.provideMerge(SecretCheck.layer),
-    Layer.provideMerge(SecretResolver.layer),
-    // Above the settings it writes when a theme is applied.
-    Layer.provideMerge(EnvironmentTheme.layer),
-    Layer.provideMerge(layerServerSettings),
-    Layer.provideMerge(layerSourceControlProviderRegistry),
-    Layer.provideMerge(layerGit),
-    Layer.provideMerge(layerExtensionModelGateway),
-    Layer.provideMerge(layerVcs),
-    Layer.provideMerge(Layer.mergeAll(layerTerminal, layerPreview, layerDevice)),
-  )
-  .pipe(
-    Layer.provideMerge(layerPersistence),
-    Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-    Layer.provideMerge(ProviderRegistry.layer),
-    Layer.provideMerge(
-      ProviderInstanceRegistryHydration.layer.pipe(
-        Layer.provide(SqlitePersistence.layerConfig),
-        Layer.provide(layerNativeTelemetry),
-      ),
-    ),
-    // One gate for the server, below hydration so the Claude adapter sees it: layers memoize by
-    // reference, so the runtime layer shares it.
-    Layer.provideMerge(ProviderInstallationGate.layer),
-    Layer.provideMerge(WorkspaceContext.layer.pipe(Layer.provide(layerWorkspace))),
-    Layer.provideMerge(
-      ForkWorkspaceRuntime.mcpConfigurationLayer.pipe(Layer.provide(layerServerSettings)),
-    ),
-    Layer.provideMerge(
-      ForkWorkspaceRuntime.resourceProtectionLayer.pipe(
+  ),
+  // Provider hydration builds the Claude runner, which reports agents to the same scanner the
+  // terminal and preview layers share.
+  Layer.provideMerge(layerPortScanner),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      AntigravityInstallation.AntigravityInstallation.layer.pipe(
         Layer.provide(layerServerSettings),
-        Layer.provide(layerNativeTelemetry),
       ),
+      CodexInstallation.CodexInstallation.layer,
+      VendorCliInstallation.layer,
     ),
-    // Provider hydration builds the Claude runner, which reports agents to the same scanner the
-    // terminal and preview layers share.
-    Layer.provideMerge(layerPortScanner),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        AntigravityInstallation.AntigravityInstallation.layer.pipe(
-          Layer.provide(layerServerSettings),
-        ),
-        CodexInstallation.CodexInstallation.layer,
-        VendorCliInstallation.layer,
-      ),
-    ),
-  );
+  ),
+);
 
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
@@ -998,7 +928,7 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
-  Layer.provideMerge(AnalyticsService.layerDisabled),
+  Layer.provideMerge(BetterT3Services.layerAnalyticsDisabled),
   Layer.provideMerge(layerExternalLauncher),
   Layer.provideMerge(RemoteOpenTargets.layer),
   Layer.provideMerge(DirectEndpoints.layer.pipe(Layer.provide(layerServerEnvironment))),
@@ -1037,9 +967,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
-    AgentAppsHttp.layerUploadRoute,
-    AgentAppsHttp.layerDownloadRoute,
-    AgentArchiveHttp.layerMediaRoute,
+    BetterT3Services.layerBetterT3Routes,
     GuestHttp.layer,
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,

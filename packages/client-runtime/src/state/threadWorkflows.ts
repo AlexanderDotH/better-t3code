@@ -1,7 +1,6 @@
 import {
   type ChatAttachment,
   isCompactionCommandMessage,
-  parseGoalCommand,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2ProviderCapabilities,
 } from "@t3tools/contracts";
@@ -12,6 +11,7 @@ import type { M } from "gt-i18n";
 
 import { compactionBlocksSteering } from "./composerDispatch.ts";
 import type { ThreadStructure } from "./models.ts";
+import { betterT3QueueWorkflow } from "../betterT3/threadWorkflows.ts";
 
 type Projection = ThreadStructure;
 type Run = Projection["runs"][number];
@@ -208,11 +208,6 @@ export function deriveThreadQueueWorkflowState(
       (turn) => turn.runAttemptId === activeRun.activeAttemptId && turn.status === "running",
     );
   const stopRequested = runStopRequested(projection, activeRun?.id) && !promoteSkipsCompaction;
-  const canPromoteToSteer =
-    promoteSkipsCompaction ||
-    ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
-      (capabilities === undefined || canSteer)) ||
-    (hasSteerableProviderTurn && canSteer);
   const queuedRuns = copySorted(
     getUserQueuedThreadRuns(projection),
     (left, right) =>
@@ -220,18 +215,7 @@ export function deriveThreadQueueWorkflowState(
       left.ordinal - right.ordinal,
   ).map((run) => {
     const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
-    const goalCommand =
-      (session?.driver === "codex" || session?.driver === "claudeAgent") &&
-      message !== undefined &&
-      parseGoalCommand(message) !== null;
     return {
-      canPromoteToSteer:
-        canPromoteToSteer &&
-        (promoteSkipsCompaction ||
-          goalCommand ||
-          ((activeRun?.interactionMode ?? projection.thread.interactionMode) ===
-            (run.interactionMode ?? projection.thread.interactionMode) &&
-            activeRun?.deepPlanRunId === run.deepPlanRunId)),
       run,
       // A queued guest message shows the guest's words; the agent still gets the attributed text.
       text: message?.context?.guest?.text ?? message?.text ?? resolve(msg("Queued message")),
@@ -244,7 +228,7 @@ export function deriveThreadQueueWorkflowState(
     };
   });
 
-  return {
+  return betterT3QueueWorkflow(projection, activeRun, session, {
     activeRun,
     queuedRuns,
     isHeld: projection.runs.some((run) => run.status === "queued" && run.queueHeld === true),
@@ -252,9 +236,13 @@ export function deriveThreadQueueWorkflowState(
       activeRun === null &&
       projection.thread.archivedAt == null &&
       projection.thread.deletedAt == null,
-    canPromoteToSteer,
+    canPromoteToSteer:
+      promoteSkipsCompaction ||
+      ((activeRun?.status === "preparing" || activeRun?.status === "starting") &&
+        (capabilities === undefined || canSteer)) ||
+      (hasSteerableProviderTurn && canSteer),
     promoteSkipsCompaction,
-  };
+  });
 }
 
 export function canForkProjectedAssistantItem(input: {

@@ -22,7 +22,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "~/lib/utils";
 import { useInterfaceTranslator } from "~/hooks/useInterfaceTranslator";
 import { msg, useMessages } from "gt-react";
-import type { MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "../../../betterT3/messages";
 import { OpenRouterIcon } from "../../Icons";
 import { Button } from "../../ui/button";
 import {

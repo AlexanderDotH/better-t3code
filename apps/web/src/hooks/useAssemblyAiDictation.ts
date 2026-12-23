@@ -6,7 +6,7 @@ import { msg } from "gt-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ComposerThreadTarget } from "../composerDraftStore";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { startAssemblyAiStreamingTranscription } from "../lib/assemblyAiStreamingTranscription";
 import {
   attachComposerDictationSurface,

@@ -6,6 +6,7 @@ import type {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2ThreadShell,
 } from "./orchestrationV2.ts";
+import { BETTER_T3_THREAD_SHELL_WIRE_POLICY } from "./betterT3/orchestrationV2ShellWire.ts";
 
 /**
  * Opt-in v1 shell wire compaction: omits documented default/derived fields and interns repeated
@@ -52,16 +53,7 @@ const isObject = (value: unknown): value is JsonObject =>
 
 // Exhaustive against OrchestrationV2ThreadShell.Encoded; matches ProjectionStore.shellFromState defaults.
 export const THREAD_SHELL_WIRE_POLICY = {
-  editedAppId: "keep",
-  contextCompaction: "keep",
-  pendingHistoryEdit: "keep",
-  deepPlanExecution: "keep",
-  fetchWorker: "keep",
-  generalSubagent: "keep",
-  deepPlan: "keep",
-  harnessSync: "keep",
-  messageReply: "keep",
-  replyRetryMessageId: "keep",
+  ...BETTER_T3_THREAD_SHELL_WIRE_POLICY,
   createdBy: { default: "user" },
   creationSource: { default: "web" },
   id: "keep",

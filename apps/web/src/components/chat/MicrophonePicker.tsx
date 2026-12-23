@@ -2,7 +2,7 @@ import { T, msg, useGT } from "gt-react";
 import { MicIcon, RefreshCwIcon } from "lucide-react";
 import { builtInMicrophone } from "../../lib/voiceMicrophone";
 import { Button } from "../ui/button";
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import {
   listBrowserMicrophones,

@@ -5,7 +5,7 @@ import {
   type PullRequestListEntry,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { groupPullRequestsByInvolvement, sortPullRequestGroups } from "./pullRequestList.ts";
+import { groupPullRequestsByInvolvement, sortPullRequestGroups } from "../pullRequestList.ts";
 
 function entry(number: number, overrides: Partial<PullRequestListEntry> = {}) {
   return {

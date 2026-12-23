@@ -1,20 +1,9 @@
 import {
-  normalizePersistedSettingsCompatibility,
-  persistedSettingsNeedsCompatibilityWrite,
-} from "./serverSettingsCompatibility.ts";
-import { prepareLegacyOpenRouterSettingsMigration } from "./openRouterLegacySettingsMigration.ts";
-import { openRouterApiKeySecretName } from "./provider/openrouter/auth/OpenRouterCredentialStore.ts";
-import { openAiCompatibleApiKeySecretName } from "./provider/openaiCompatible/OpenAiCompatibleCredentialStore.ts";
-import {
   DEFAULT_SERVER_SETTINGS,
-  LM_STUDIO_BASE_URL,
-  LmStudioSettings,
-  OpenAiCompatibleSettings,
-  ProjectId,
-  normalizeAiEndpointBaseUrl,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
+  ProjectId,
   ProjectScript,
   PROVIDER_DISPLAY_NAMES,
   ProjectSettingsOverrides,
@@ -68,6 +57,7 @@ import {
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
+import * as BetterT3Settings from "./betterT3/serverSettings.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 import { secretProviderDefinitions } from "./secrets/secretProviderDefinitions.ts";
 import { watchDirectoryReplacements } from "./watchDirectoryReplacements.ts";
@@ -100,52 +90,6 @@ export {
 const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));
 const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
-
-const decodeOpenAiCompatibleSettings = Schema.decodeUnknownEffect(OpenAiCompatibleSettings);
-const decodeLmStudioSettings = Schema.decodeUnknownEffect(LmStudioSettings);
-const decodeEndpointBaseUrl = Schema.decodeUnknownOption(
-  Schema.Struct({ baseUrl: Schema.optionalKey(Schema.String) }),
-);
-
-function endpointBaseUrl(instance: ProviderInstanceConfig): string | undefined {
-  const config = decodeEndpointBaseUrl(instance.config ?? {});
-  if (Option.isNone(config)) return undefined;
-  try {
-    return normalizeAiEndpointBaseUrl(
-      config.value.baseUrl ?? (instance.driver === "lmstudio" ? LM_STUDIO_BASE_URL : ""),
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-const normalizeAiEndpointInstances = Effect.fn("ServerSettings.normalizeAiEndpointInstances")(
-  function* (settings: ServerSettings) {
-    const providerInstances = { ...settings.providerInstances };
-    for (const [rawId, instance] of Object.entries(providerInstances)) {
-      if (instance.driver !== "openaiCompatible" && instance.driver !== "lmstudio") continue;
-      const { enabled: _enabled, ...config } = yield* (
-        instance.driver === "lmstudio" ? decodeLmStudioSettings : decodeOpenAiCompatibleSettings
-      )(instance.config ?? {}).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ServerSettingsError({
-              settingsPath: "<memory>",
-              operation: "normalize",
-              providerInstanceId: rawId,
-              cause,
-            }),
-        ),
-      );
-      providerInstances[ProviderInstanceId.make(rawId)] = {
-        ...instance,
-        enabled: resolveProviderInstanceEnabled(instance),
-        config: { ...config, baseUrl: normalizeAiEndpointBaseUrl(config.baseUrl) },
-      };
-    }
-    return { ...settings, providerInstances };
-  },
-);
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -211,7 +155,7 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
 const normalizeServerSettings = (
   settings: ServerSettings,
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
-  normalizeAiEndpointInstances(settings).pipe(
+  BetterT3Settings.normalizeAiEndpointInstances(settings).pipe(
     Effect.flatMap(encodeServerSettings),
     Effect.flatMap(decodeServerSettings),
     Effect.map(normalizeProviderInstances),
@@ -359,45 +303,6 @@ function setProjectMcpServer(
   };
 }
 
-function projectLegacySettingsWrites(
-  settings: ServerSettings,
-  patch: ServerSettingsPatch,
-): ServerSettings {
-  const providerInstances = { ...settings.providerInstances };
-  for (const [driver, change] of Object.entries(patch.providers ?? {})) {
-    if (change === undefined || !isProviderDriverKind(driver)) continue;
-    const instanceId = defaultInstanceIdForDriver(driver);
-    const existing = providerInstances[instanceId];
-    if (existing !== undefined && existing.driver !== driver) continue;
-    const legacy = Object.entries(settings.providers).find(([key]) => key === driver)?.[1];
-    if (legacy === undefined) continue;
-    const config = existing?.config;
-    const previous =
-      config !== null && typeof config === "object" && !Array.isArray(config) ? config : {};
-    const updates = Object.fromEntries(
-      Object.entries(legacy).filter(([key]) => key !== "enabled" && Object.hasOwn(change, key)),
-    );
-    providerInstances[instanceId] = {
-      ...existing,
-      driver,
-      ...(change.enabled === undefined ? {} : { enabled: change.enabled }),
-      config: { ...previous, ...updates },
-    };
-  }
-  return {
-    ...settings,
-    providerInstances,
-    ...(patch.bitbucket === undefined
-      ? {}
-      : {
-          sourceControlHosts: {
-            ...settings.sourceControlHosts,
-            bitbucket: { ...settings.sourceControlHosts.bitbucket, ...patch.bitbucket },
-          },
-        }),
-  };
-}
-
 const secretProviderConfigGuards = new Map(
   secretProviderDefinitions.definitions.map((definition) => [
     definition.kind as string,
@@ -459,14 +364,12 @@ export class ServerSettingsService extends Context.Service<
 
     readonly ready: Effect.Effect<void, ServerSettingsError>;
 
+    readonly modifySettings: BetterT3Settings.ModifySettings;
+
     /** The administrator's policy as clients see it; absent when unmanaged. */
     readonly managedPolicy?: ManagedPolicySummary | undefined;
 
     readonly getSettings: Effect.Effect<ServerSettings, ServerSettingsError>;
-
-    readonly modifySettings: <E, R>(
-      modify: (current: ServerSettings) => Effect.Effect<ServerSettings, E, R>,
-    ) => Effect.Effect<ServerSettings, E | ServerSettingsError, R>;
 
     readonly updateSettings: (
       patch: ServerSettingsPatch,
@@ -520,9 +423,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
-  const updateTestSettings = <E, R>(
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, E, R>,
-  ): Effect.Effect<ServerSettings, E | ServerSettingsError, R> =>
+  const updateTestSettings = (
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
         Effect.flatMap(update),
@@ -534,10 +437,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 
   return {
     managedPolicy,
+    modifySettings: BetterT3Settings.makeModifySettings(updateTestSettings),
     start: Effect.void,
     ready: Effect.void,
     getSettings,
-    modifySettings: updateTestSettings,
     updateSettings: (patch) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
@@ -601,14 +504,14 @@ export const readServerSettingsFileFailure = Effect.gen(function* () {
     reason: squashed instanceof Error ? squashed.message : String(squashed),
   });
 }).pipe(Effect.withSpan("ServerSettings.readServerSettingsFileFailure"));
-const LegacyProviderSettings = Schema.Struct({
-  providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-  github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
-});
-const LegacyProviderSettingsJson = fromLenientJson(LegacyProviderSettings);
+const LegacyProviderSettingsJson = fromLenientJson(
+  Schema.Struct({
+    providers: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    bitbucket: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+    github: Schema.optionalKey(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
 const decodeLegacyProviderSettingsJsonExit = Schema.decodeUnknownExit(LegacyProviderSettingsJson);
-const decodeLegacyProviderSettingsExit = Schema.decodeUnknownExit(LegacyProviderSettings);
 
 /**
  * An MCP server written the way other agents' configs and server docs write one, as
@@ -705,27 +608,14 @@ function decodeSettingsFile(
   raw: string,
   managed: ManagedPolicy.ManagedPolicy["Service"]["settings"],
 ) {
+  raw = BetterT3Settings.upgradeSettingsFile(raw).text;
   const parsed = decodeSettingsFileJsonExit(raw);
-  const openRouterMigration = Exit.isSuccess(parsed)
-    ? prepareLegacyOpenRouterSettingsMigration(parsed.value)
-    : undefined;
   const decoded = Exit.isFailure(parsed)
     ? parsed
     : decodePersistedServerSettingsExit(
-        managed.withDefaults(
-          readInstanceBinaryPaths(
-            readMcpServerSnippets(
-              normalizePersistedSettingsCompatibility(
-                openRouterMigration?.settings ?? parsed.value,
-              ),
-            ),
-          ),
-        ),
+        managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
       );
-  // The OpenRouter migration moves the legacy provider key, so legacy fields come from its output.
-  const legacy = openRouterMigration?.changed
-    ? decodeLegacyProviderSettingsExit(openRouterMigration.settings)
-    : decodeLegacyProviderSettingsJsonExit(raw);
+  const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
     ? decoded.cause
     : Exit.isFailure(legacy)
@@ -746,16 +636,7 @@ function decodeSettingsFile(
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
         };
-  return {
-    settings,
-    legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
-    failure,
-    openRouterMigration,
-    compatibilityMigrationChanged:
-      Exit.isSuccess(parsed) &&
-      (persistedSettingsNeedsCompatibilityWrite(parsed.value) ||
-        openRouterMigration?.changed === true),
-  };
+  return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
 }
 
 const LEGACY_BITBUCKET_SECRET_NAMES: Readonly<Record<string, string>> = {
@@ -910,10 +791,7 @@ function fallbackTextGenerationProvider(
 }
 
 const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
-  "betterT3Environment",
-  "projectChatSettings",
-  "parallelPlanReviewModelSelection",
-  "voice",
+  ...BetterT3Settings.BETTER_T3_ATOMIC_SETTINGS_KEYS,
   "backgroundActivity",
   "automaticGitFetchInterval",
   "providerHealthRefreshInterval",
@@ -945,10 +823,7 @@ function stripDefaultServerSettings(current: unknown, defaults: unknown): unknow
 
     for (const key of Object.keys(currentRecord)) {
       if (ATOMIC_SETTINGS_KEYS.has(key)) {
-        if (
-          key === "betterT3Environment" ||
-          !Equal.equals(currentRecord[key], defaultsRecord[key])
-        ) {
+        if (!Equal.equals(currentRecord[key], defaultsRecord[key])) {
           next[key] = currentRecord[key];
         }
       } else {
@@ -1094,6 +969,8 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const betterT3Settings = BetterT3Settings.make(secretStore, settingsPath);
+
   // The file before this write, parsed; only read when policy defaults need it.
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
@@ -1101,66 +978,11 @@ const make = Effect.gen(function* () {
     return Exit.isSuccess(parsed) ? parsed.value : undefined;
   });
 
-  const persistLegacyOpenRouterCredentials = Effect.fn(
-    "ServerSettings.persistLegacyOpenRouterCredentials",
-  )(function* (
-    credentials: ReturnType<typeof prepareLegacyOpenRouterSettingsMigration>["credentials"],
-  ) {
-    for (const credential of credentials) {
-      yield* secretStore
-        .create(
-          openRouterApiKeySecretName(credential.instanceId),
-          textEncoder.encode(credential.apiKey),
-        )
-        .pipe(
-          Effect.catch((cause) => {
-            if (ServerSecretStore.isSecretAlreadyExistsError(cause)) return Effect.void;
-            return Effect.fail(
-              new ServerSettingsError({
-                settingsPath,
-                operation: "write-secret",
-                providerInstanceId: credential.instanceId,
-                cause,
-              }),
-            );
-          }),
-        );
-    }
-  });
-
-  const sanitizeOpenRouterProviderInstances = Effect.fn(
-    "ServerSettings.sanitizeOpenRouterProviderInstances",
-  )(function* (settings: ServerSettings) {
-    const migration = prepareLegacyOpenRouterSettingsMigration({
-      providerInstances: settings.providerInstances,
-    });
-    if (!migration.changed) return settings;
-    yield* persistLegacyOpenRouterCredentials(migration.credentials);
-    if (
-      migration.settings === null ||
-      typeof migration.settings !== "object" ||
-      Array.isArray(migration.settings) ||
-      !("providerInstances" in migration.settings)
-    ) {
-      return settings;
-    }
-    return {
-      ...settings,
-      providerInstances: migration.settings
-        .providerInstances as ServerSettings["providerInstances"],
-    };
-  });
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
-      const stripped =
-        stripDefaultServerSettings(
-          {
-            ...settings,
-            providers: DEFAULT_SERVER_SETTINGS.providers,
-            bitbucket: DEFAULT_SERVER_SETTINGS.bitbucket,
-          },
-          managed.defaults,
-        ) ?? {};
+      const stripped = BetterT3Settings.toStoredSettings(settings, (stored) =>
+        stripDefaultServerSettings(stored, managed.defaults),
+      );
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped
@@ -1190,16 +1012,18 @@ const make = Effect.gen(function* () {
   const moveInlineSettingsSecrets = Effect.fn("serverSettings.moveInlineSettingsSecrets")(
     function* (settings: ServerSettings) {
       const pending: SettingsSecret[] = [];
-      let deferred = false;
       mapSettingsSecrets(settings, (secret) => {
-        if (secret.sensitive && !secret.redacted && secret.value.length > 0) {
-          if (secret.kind === "environment") deferred = true;
-          else pending.push(secret);
+        if (
+          secret.kind === "field" &&
+          secret.sensitive &&
+          !secret.redacted &&
+          secret.value.length > 0
+        ) {
+          pending.push(secret);
         }
         return secret;
       });
       const moved = new Set<string>();
-      let failed = false;
       for (const secret of pending) {
         const stored = yield* secretStore
           .set(secret.secretName, textEncoder.encode(secret.value))
@@ -1212,7 +1036,6 @@ const make = Effect.gen(function* () {
             ),
           );
         if (stored) moved.add(secret.secretName);
-        else failed = true;
       }
       const withMoved =
         moved.size === 0
@@ -1234,7 +1057,7 @@ const make = Effect.gen(function* () {
           variables: checked.missing,
         });
       }
-      return { settings: checked.settings, failed, deferred };
+      return checked.settings;
     },
   );
 
@@ -1243,15 +1066,12 @@ const make = Effect.gen(function* () {
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
-    let openRouterMigration:
-      | ReturnType<typeof prepareLegacyOpenRouterSettingsMigration>
-      | undefined;
-    let compatibilityMigrationChanged = false;
+    let betterT3Upgrade = BetterT3Settings.NO_SETTINGS_FILE;
 
     if (yield* readConfigExists) {
-      const file = decodeSettingsFile(yield* readRawConfig, managed);
-      openRouterMigration = file.openRouterMigration;
-      compatibilityMigrationChanged = file.compatibilityMigrationChanged;
+      const raw = yield* readRawConfig;
+      betterT3Upgrade = BetterT3Settings.upgradeSettingsFile(raw);
+      const file = decodeSettingsFile(raw, managed);
       if (file.legacy !== undefined) {
         legacyProviders = file.legacy.providers;
         legacySourceControl = { bitbucket: file.legacy.bitbucket, github: file.legacy.github };
@@ -1324,8 +1144,8 @@ const make = Effect.gen(function* () {
             ),
           );
 
-    if (settingsFileTrusted && openRouterMigration?.changed) {
-      yield* persistLegacyOpenRouterCredentials(openRouterMigration.credentials);
+    if (settingsFileTrusted) {
+      yield* betterT3Settings.storeOpenRouterCredentials(betterT3Upgrade.credentials);
     }
     const loaded = migrateProviderDisplayNames(
       normalizeProviderInstances(
@@ -1362,19 +1182,17 @@ const make = Effect.gen(function* () {
     const sourceControlMigration = hasLegacySourceControl
       ? migrateLegacySourceControlSettings(folded, legacySourceControl)
       : { settings: folded, secretMoves: [] };
-    const inlineMigration = settingsFileTrusted
+    const migrated = settingsFileTrusted
       ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
-      : { settings: folded, failed: false, deferred: false };
-    const migrated = inlineMigration.settings;
+      : folded;
+    if (!legacySecretsCopied || BetterT3Settings.hasInlineSecrets(migrated)) {
+      return { settings: migrated, parseFailure };
+    }
     if (
-      settingsFileTrusted &&
-      legacySecretsCopied &&
-      !inlineMigration.failed &&
-      !inlineMigration.deferred &&
-      (migrated !== loaded ||
-        (settingsFileTrusted && compatibilityMigrationChanged) ||
-        (settingsFileTrusted && legacyProviders !== undefined) ||
-        hasLegacySourceControl)
+      migrated !== loaded ||
+      (settingsFileTrusted && betterT3Upgrade.changed) ||
+      (settingsFileTrusted && legacyProviders !== undefined) ||
+      hasLegacySourceControl
     ) {
       yield* writeSettingsAtomically(migrated);
       for (const move of sourceControlMigration.secretMoves) {
@@ -1687,10 +1505,10 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = <E, R>(
+  const updateAndPersistSettings = (
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, E, R>,
-  ): Effect.Effect<ServerSettings, E | ServerSettingsError, R> =>
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
@@ -1711,10 +1529,12 @@ const make = Effect.gen(function* () {
           ),
         );
         // Vet before secrets: a variable the policy hides from clients is not one they removed.
-        const normalized = yield* normalizeServerSettings(updated);
         const vetted = managed.vetWrite(
           current,
-          projectLegacySettingsWrites(normalized, patch),
+          BetterT3Settings.projectLegacySettingsWrites(
+            yield* normalizeServerSettings(updated),
+            patch,
+          ),
           patch,
         );
         if (vetted._tag === "Locked") {
@@ -1744,33 +1564,19 @@ const make = Effect.gen(function* () {
           });
         }
         // After vetting, which can keep stored variables a policy hides from clients.
-        const endpointNormalized = yield* normalizeAiEndpointInstances(
-          withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
-        ).pipe(Effect.flatMap(sanitizeOpenRouterProviderInstances));
-        const persisted = yield* persistSettingsSecrets(current, endpointNormalized);
+        const persisted = yield* persistSettingsSecrets(
+          current,
+          yield* betterT3Settings.normalizeProviders(
+            withoutRemovedSecretProviderReferences(current, vettedProviders.settings),
+          ),
+        );
         const next = yield* normalizeServerSettings(persisted.settings);
-        const endpointRemovals: SecretChange[] = [];
-        for (const [instanceId, instance] of Object.entries(current.providerInstances)) {
-          if (!["openaiCompatible", "lmstudio", "fireworks"].includes(instance.driver)) continue;
-          const replacement = next.providerInstances[ProviderInstanceId.make(instanceId)];
-          if (
-            replacement?.driver === instance.driver &&
-            endpointBaseUrl(replacement) === endpointBaseUrl(instance)
-          )
-            continue;
-          endpointRemovals.push({
-            kind: "remove",
-            operation: "remove-stale-secret",
-            secretName: openAiCompatibleApiKeySecretName(instanceId),
-            providerInstanceId: instanceId,
-          });
-        }
         const resolved = yield* Effect.uninterruptibleMask(() =>
           Effect.gen(function* () {
             yield* bumpSecretWriteGeneration;
             const rollbackSecretChanges = yield* applySettingsSecretChanges([
               ...persisted.changes,
-              ...endpointRemovals,
+              ...BetterT3Settings.endpointKeyRemovals(current, next),
             ]);
             const materializedExit = yield* Effect.exit(materializeSettingsSecrets(next));
             if (Exit.isFailure(materializedExit)) {
@@ -1791,18 +1597,7 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.ensuring(bumpSecretWriteGeneration)),
         );
         yield* emitChange(resolved);
-        for (const [field, name] of Object.entries(LEGACY_BITBUCKET_SECRET_NAMES)) {
-          const value = next.sourceControlHosts.bitbucket?.[field];
-          if (value === undefined || value === "") {
-            yield* secretStore
-              .remove(name)
-              .pipe(
-                Effect.catch(() =>
-                  Effect.logWarning("failed to remove a retired Bitbucket credential"),
-                ),
-              );
-          }
-        }
+        yield* betterT3Settings.forgetRetiredBitbucketSecrets(next, LEGACY_BITBUCKET_SECRET_NAMES);
         return resolved;
       }),
     );
@@ -1961,10 +1756,12 @@ const make = Effect.gen(function* () {
 
   return {
     managedPolicy,
+    modifySettings: BetterT3Settings.makeModifySettings((change) =>
+      updateAndPersistSettings({}, change),
+    ),
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    modifySettings: (modify) => updateAndPersistSettings({}, modify),
     updateSettings: (patch) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(

@@ -2,57 +2,42 @@
 import * as NodeFS from "node:fs";
 import * as NodeSqlite from "node:sqlite";
 
-import {
-  forkMigrationTable,
-  legacyMigrationTable,
-  migrationManifest,
-  type MigrationLedgers,
-  upstreamMigrationTable,
-} from "./Migrations.ts";
+import type * as Migrator from "effect/sql/Migrator";
+
+import { readBetterT3UpstreamHistorySync } from "./forkMigrationHistory.ts";
+import { migrationManifest } from "./Migrations.ts";
 
 export const BUILD_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 
-/** A missing database has no ledgers; an unreadable one has unknown history. */
-export function recordedMigrationLedgers(databasePath: string): MigrationLedgers | null {
+/** Migrations the database records, read-only. A missing or new database records none; one that
+ * exists but cannot be read is null, since its history is unknown. */
+export function recordedMigrations(
+  databasePath: string,
+): ReadonlyArray<{ readonly id: number; readonly name: string }> | Migrator.MigrationError | null {
   let db: NodeSqlite.DatabaseSync;
   try {
     db = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
   } catch {
-    return NodeFS.existsSync(databasePath) ? null : {};
+    return NodeFS.existsSync(databasePath) ? null : [];
   }
   try {
-    db.exec("BEGIN");
-    const tableExists = db.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-    );
-    const ledgers: MigrationLedgers = {};
-    for (const table of [
-      upstreamMigrationTable,
-      forkMigrationTable,
-      legacyMigrationTable,
-    ] as const) {
-      if (tableExists.get(table) === undefined) continue;
-      ledgers[table] = db
-        .prepare(`SELECT migration_id, name FROM ${table} ORDER BY migration_id`)
-        .all()
-        .map((row) => ({ id: Number(row.migration_id), name: String(row.name) }));
-    }
-    return ledgers;
+    return readBetterT3UpstreamHistorySync(db, migrationManifest);
   } catch {
     return null;
   } finally {
     try {
       db.close();
     } catch {
-      // A read-only handle has nothing to flush; the result above still stands.
+      // A read-only handle has nothing to flush; the result above already stands.
     }
   }
 }
 
-/** Highest upstream migration the database holds once this build's migrations have run. */
+/** Highest migration the database holds once this build's startup migrations have run. A newer
+ * build may have recorded more than this build knows. Undefined when the database is unreadable. */
 export function databaseMigrationHead(databasePath: string): number | undefined {
-  const ledgers = recordedMigrationLedgers(databasePath);
-  if (ledgers === null) return undefined;
-  const recorded = ledgers[upstreamMigrationTable] ?? ledgers[legacyMigrationTable] ?? [];
-  return Math.max(BUILD_MIGRATION_HEAD, ...recorded.map(({ id }) => id));
+  const recorded = recordedMigrations(databasePath);
+  return recorded === null || "message" in recorded
+    ? undefined
+    : Math.max(BUILD_MIGRATION_HEAD, ...recorded.map(({ id }) => id));
 }

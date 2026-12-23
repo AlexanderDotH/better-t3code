@@ -1,5 +1,5 @@
 import { msg } from "gt-react-native";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import {
   createModelSelection,
   buildProviderOptionSelectionsFromDescriptors,

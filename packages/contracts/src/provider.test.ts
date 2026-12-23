@@ -4,13 +4,15 @@ import { ThreadId } from "./baseSchemas.ts";
 import {
   ProviderSendTurnInput,
   ProviderUploadFeedbackError,
+  ProviderUploadFeedbackInput,
+  ProviderUploadFeedbackResult,
+} from "./provider.ts";
+import {
   ProviderEvent,
   ProviderSession,
   ProviderSessionStartInput,
   resolveProviderSessionPurpose,
-  ProviderUploadFeedbackInput,
-  ProviderUploadFeedbackResult,
-} from "./provider.ts";
+} from "./betterT3/providerSession.ts";
 
 function getOptionValue(
   options: ReadonlyArray<{ id: string; value: unknown }> | undefined,

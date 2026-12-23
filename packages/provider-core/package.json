@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./betterT3/*": {
+      "types": "./src/betterT3/*.ts",
+      "import": "./src/betterT3/*.ts"
+    },
     "./client": {
       "types": "./src/client.ts",
       "import": "./src/client.ts"

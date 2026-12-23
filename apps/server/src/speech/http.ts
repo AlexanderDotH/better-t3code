@@ -1,5 +1,5 @@
 import { SpeechSynthesisError } from "@t3tools/contracts";
-import { decodeSpeechPcmRequest, encodeSpeechWav } from "@t3tools/shared/speech";
+import { decodeSpeechPcmRequest } from "@t3tools/shared/speech";
 import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
@@ -10,7 +10,6 @@ import {
   type EnvironmentSpeechModels,
   type SpeechSynthesisCatalog,
   EnvironmentVoiceBodyLimit,
-  ProviderSpeechError,
   requiredScopesForServerSettingsPatch,
   SPEECH_MAX_OPTIONS_BYTES,
   TextGenerationError,
@@ -35,7 +34,7 @@ import * as SpeechPostProcessing from "./postProcessing.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as BetterT3ProviderTranscription from "../betterT3/providerTranscription.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as MathSpeech from "./MathSpeech.ts";
@@ -43,7 +42,6 @@ import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 
 const MAX_TRANSCRIBE_BODY_BYTES = SpeechService.MAX_SPEECH_BYTES + SPEECH_MAX_OPTIONS_BYTES + 4;
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequest);
-const parseSamples = Option.liftThrowable(SpeechService.decodeSpeechPcm);
 const isTextGenerationError = Schema.is(TextGenerationError);
 
 const bodyLimit = Layer.succeed(EnvironmentVoiceBodyLimit, (effect) =>
@@ -139,7 +137,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const speech = yield* SpeechService.SpeechService;
     const cloud = yield* CloudSpeech.CloudSpeech;
-    const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const transcribeWithProvider = yield* BetterT3ProviderTranscription.make;
     const openRouter = yield* OpenRouterSignIn.OpenRouterSignIn;
     const environment = yield* ServerEnvironment.ServerEnvironment;
     const local = yield* LocalSpeechSynthesis.LocalSpeechSynthesis;
@@ -398,25 +396,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         "transcribeProvider",
         Effect.fn("environment.voice.transcribeProvider")(function* (args) {
           yield* guard(args.endpoint.name);
-          const samples = parseAudio(args.payload).pipe(
-            Option.flatMap(({ pcm }) => parseSamples(pcm)),
-          );
-          if (Option.isNone(samples)) return yield* failEnvironmentInvalidRequest("invalid_audio");
-          const { instanceId } = args.params;
-          const instance = yield* providerInstances.getInstance(instanceId);
-          const provider = instance
-            ? ((yield* instance.snapshot.getSnapshot).displayName ?? instance.driverKind)
-            : instanceId;
-          if (!instance?.enabled || !instance.transcribeAudio)
-            return yield* new ProviderSpeechError({ provider, reason: "unsupported" });
-          const text = yield* instance.transcribeAudio(encodeSpeechWav(samples.value)).pipe(
-            Effect.timeoutOrElse({
-              duration: "2 minutes",
-              orElse: () =>
-                Effect.fail(new ProviderSpeechError({ provider, reason: "unavailable" })),
-            }),
-          );
-          return { text };
+          return yield* transcribeWithProvider(args.params.instanceId, args.payload);
         }),
       )
       .handle(

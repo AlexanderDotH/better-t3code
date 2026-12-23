@@ -32,7 +32,7 @@ import type { AgentAppBlock } from "@t3tools/shared/agentUi";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 
 type Call = <W, A, E>(command: AgentAppCommand<W, A, E>, input: W) => Promise<A>;
 type AgentAppCommand<W, A, E> = Parameters<typeof runAtomCommand<W, A, E>>[1];

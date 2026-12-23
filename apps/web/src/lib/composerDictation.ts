@@ -8,7 +8,7 @@ import { msg } from "gt-react";
 import { create } from "zustand";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "../composerDraftStore";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import type {
   AssemblyAiStreamingSession,
   StartAssemblyAiStreamingTranscriptionInput,

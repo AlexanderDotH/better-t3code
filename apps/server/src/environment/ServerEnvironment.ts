@@ -19,6 +19,7 @@ import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { betterT3Capabilities } from "../betterT3/capabilities.ts";
 import { resolveServerInstallation } from "../cli/invocation.ts";
 import { readAlwaysOn } from "../cloud/alwaysOn.ts";
 import { readAgentActivityPublishingActive } from "../cloud/config.ts";
@@ -228,6 +229,7 @@ export const make = Effect.gen(function* () {
     orchestrationProtocolVersion: ORCHESTRATION_PROTOCOL_VERSION,
     ...(databaseMigration === undefined ? {} : { databaseMigration }),
     capabilities: {
+      ...betterT3Capabilities(serverSettings.managedPolicy),
       repositoryIdentity: true,
       connectionProbe: true,
       attachmentUploads: true,
@@ -308,40 +310,6 @@ export const make = Effect.gen(function* () {
       ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
       serverBrowser: true,
       peerLinks: true,
-      projectChatSettings: true,
-      gitWorkbenchVersion: 1,
-      threadAiSearch: true,
-      mcpWorkspaceVersion: 1,
-      toolsBoardVersion: 2,
-      ...(serverSettings.managedPolicy?.limits?.extensions === false
-        ? {}
-        : { betterT3ExtensionsVersion: 3 }),
-      extensionStoreVersion: 1,
-      agentWorkflowVersion: 1,
-      threadRetry: true,
-      deepPlanning: { version: 2 },
-      environmentSettingsVersion: 6,
-      supportsSpeechDictationProcessing: true,
-      supportsAdvancedVoiceDictation: true,
-      supportsVoiceMode: true,
-      aiEndpointDiscovery: true,
-      visualizationsVersion: 1,
-      agentUiVersion: 1,
-      projectSettingsVersion: 1,
-      harnessChatSyncVersion: 1,
-      agentAppsVersion: 9,
-      projectKnowledgeVersion: 2,
-      decisionModelsVersion: 1,
-      contextCompactionVersion: 1,
-      resourceProtectionVersion: 1,
-      resourceDiagnosticsVersion: 1,
-      midChatProviderSwitching: true,
-      responseStreamingModes: true,
-      threadForking: true,
-      messageReplies: true,
-      inlineMessageReplies: true,
-      interruptedTurnRetry: true,
-      messageEditing: true,
       threadGroups: true,
       mcpModeLimitHeader: true,
       linkFence: true,
@@ -356,7 +324,6 @@ export const make = Effect.gen(function* () {
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
-      htmlDocumentAnnotation: true,
       agentFeedback: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },

@@ -1,5 +1,3 @@
-import { DeepPlanWorkflow } from "../deepPlanning/DeepPlanWorkflow.ts";
-import { stableCommandId, stablePart } from "./stableIds.ts";
 import {
   CommandId,
   ProviderDriverKind,
@@ -95,6 +93,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { pauseDeepPlanForStop } from "../betterT3/deepPlanStop.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -895,6 +894,28 @@ function latestTerminalResultRun(
 function canExposeTaskRunResult(run: OrchestrationV2Run | undefined): run is OrchestrationV2Run {
   return (
     run !== undefined && run.status !== "rolled_back" && isTerminalTaskStatus(taskStatusForRun(run))
+  );
+}
+
+function stablePart(value: string): string {
+  return encodeURIComponent(value);
+}
+
+function stableCommandId(input: {
+  readonly scope: McpInvocationScope;
+  readonly requestKey: string;
+  readonly operation: string;
+  readonly index?: number;
+}): CommandId {
+  return CommandId.make(
+    [
+      "command",
+      "mcp",
+      stablePart(input.scope.requestNamespace),
+      stablePart(input.operation),
+      stablePart(input.requestKey),
+      ...(input.index === undefined ? [] : [String(input.index)]),
+    ].join(":"),
   );
 }
 
@@ -2772,8 +2793,12 @@ const make = Effect.gen(function* () {
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
-      const run = SecretRequests.askingRun(parent, threadScope.thread.providerInstanceId);
-      if (run === undefined) {
+      const run = ThreadManagementService.latestActiveRun(parent);
+      if (
+        run === undefined ||
+        run.rootNodeId === null ||
+        run.providerInstanceId !== threadScope.thread.providerInstanceId
+      ) {
         return yield* failure(
           "parent_not_active",
           "Asking for a secret requires an active run owned by this MCP provider session.",
@@ -2809,7 +2834,8 @@ const make = Effect.gen(function* () {
         yield* Metrics.increment(Metrics.secretRequestsTotal, { status: "saved_pasted" });
         return { status: "saved" as const, file };
       }
-      const { runId, nodeId } = run;
+      const runId = run.id;
+      const nodeId = run.rootNodeId;
       const key = `${runId}:${yield* requestKey(input.clientRequestId)}`;
       const turnItemId = TurnItemId.make(
         `turn-item:secret-request:${stablePart(threadId)}:${stablePart(key)}`,
@@ -4083,18 +4109,8 @@ const make = Effect.gen(function* () {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
+      yield* pauseDeepPlanForStop(input.threadId);
       const key = yield* requestKey(input.clientRequestId);
-      const deepPlan = yield* Effect.serviceOption(DeepPlanWorkflow);
-      if (Option.isSome(deepPlan)) {
-        yield* deepPlan.value.pauseForStop(input.threadId).pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("orchestrator-mcp.deep-plan-pause-failed", {
-              threadId: input.threadId,
-              error: error.message,
-            }),
-          ),
-        );
-      }
       // A peer from before `stop` drops it when decoding, so it interrupts
       // the run instead, as this call did then.
       if (input.stop === true) {

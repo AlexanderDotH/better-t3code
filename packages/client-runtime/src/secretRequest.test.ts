@@ -28,21 +28,6 @@ describe("secretRequestDisplay", () => {
       outcome: "saved",
     });
   });
-
-  it("calls a saved approval card approved, not a stored secret", () => {
-    expect(secretRequestDisplay({ secretStatus: "pending", confirm }, "local")).toEqual({
-      kind: "pending",
-    });
-    expect(secretRequestDisplay({ secretStatus: "pending", confirm }, "inherited")).toEqual({
-      kind: "pending-elsewhere",
-      label: "Waiting for approval in the original thread",
-    });
-    expect(secretRequestDisplay({ secretStatus: "saved", confirm }, "local")).toEqual({
-      kind: "answered",
-      outcome: "saved",
-      label: "Approved",
-    });
-  });
 });
 
 describe("secretRequestAnswerInput", () => {
@@ -90,26 +75,6 @@ describe("secretRequestPrivacyNote", () => {
     expect(secretRequestPrivacyNote({})).toBe("Stored securely, never shown to the agent");
     expect(secretRequestPrivacyNote({ delivery: "file" })).not.toContain("never shown");
     expect(secretRequestPrivacyNote({ confirm })).toContain("1Password");
-  });
-});
-
-describe("secretRequestAnswerInput", () => {
-  it("approves without a value and never sends a blank secret", () => {
-    const item = {
-      id: TurnItemId.make("turn-item:1"),
-      threadId: ThreadId.make("thread-1"),
-      label: "1Password",
-    };
-    expect(secretRequestAnswerInput(item, { type: "approve" })).toBeNull();
-    expect(secretRequestAnswerInput({ ...item, confirm }, { type: "approve" })).toEqual({
-      threadId: item.threadId,
-      turnItemId: item.id,
-      answer: { type: "approve" },
-    });
-    expect(secretRequestAnswerInput(item, { type: "save", secret: "  " })).toBeNull();
-    expect(
-      secretRequestAnswerInput({ ...item, confirm }, { type: "save", secret: "token" }),
-    ).toBeNull();
   });
 });
 

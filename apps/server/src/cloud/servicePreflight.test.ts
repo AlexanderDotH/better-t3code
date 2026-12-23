@@ -10,14 +10,7 @@ import {
   BUILD_MIGRATION_HEAD,
   databaseMigrationHead,
 } from "../persistence/databaseMigrationHead.ts";
-import {
-  forkMigrationHead,
-  forkMigrationManifest,
-  forkMigrationTable,
-  migrationManifest,
-  upstreamMigrationTable,
-} from "../persistence/Migrations.ts";
-import { migrationManifest as legacyForkManifest } from "../persistence/Migrations/LegacyForkMigrations.ts";
+import { migrationManifest } from "../persistence/Migrations.ts";
 
 import { runServicePreflight } from "./servicePreflight.ts";
 import { SERVICE_LAUNCHER_PROTOCOL } from "./serviceProtocol.ts";
@@ -128,67 +121,6 @@ it.layer(NodeServices.layer)("service preflight database", (it) => {
       expect(databaseMigrationHead(path.join(path.dirname(databasePath), "missing.sqlite"))).toBe(
         BUILD_MIGRATION_HEAD,
       );
-    }),
-  );
-  it.effect("accepts known fork histories and blocks an incompatible split ledger", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fork-preflight-" });
-      const launcherProtocol = SERVICE_LAUNCHER_PROTOCOL;
-      const writeLedger = (
-        db: NodeSqlite.DatabaseSync,
-        table: string,
-        entries: ReadonlyArray<readonly [number, string]>,
-      ) => {
-        db.exec(`CREATE TABLE ${table} (migration_id INTEGER PRIMARY KEY, name TEXT)`);
-        const insert = db.prepare(`INSERT INTO ${table} VALUES (?, ?)`);
-        for (const [id, name] of entries) insert.run(id, name);
-      };
-
-      const legacy = path.join(directory, "legacy.sqlite");
-      const legacyDb = new NodeSqlite.DatabaseSync(legacy);
-      try {
-        writeLedger(legacyDb, "effect_sql_migrations", legacyForkManifest);
-      } finally {
-        legacyDb.close();
-      }
-      expect(runServicePreflight({ databasePath: legacy, launcherProtocol }).status).toBe("ready");
-
-      const databasePath = path.join(directory, "split.sqlite");
-      const splitDb = new NodeSqlite.DatabaseSync(databasePath);
-      try {
-        writeLedger(
-          splitDb,
-          upstreamMigrationTable,
-          migrationManifest.filter(([id]) => id <= 77),
-        );
-        const preflight = () => runServicePreflight({ databasePath, launcherProtocol });
-        expect(preflight()).toMatchObject({
-          status: "blocked",
-          reason: expect.stringContaining("Only one independent migration ledger"),
-        });
-
-        writeLedger(splitDb, forkMigrationTable, forkMigrationManifest);
-        expect(preflight().status).toBe("ready");
-        expect(databaseMigrationHead(databasePath)).toBe(BUILD_MIGRATION_HEAD);
-
-        const newer = forkMigrationHead + 1;
-        splitDb.prepare(`INSERT INTO ${forkMigrationTable} VALUES (?, ?)`).run(newer, "NewerFork");
-        expect(preflight()).toMatchObject({
-          status: "blocked",
-          reason: expect.stringContaining(`${newer}_NewerFork`),
-        });
-
-        splitDb.prepare(`DELETE FROM ${forkMigrationTable} WHERE migration_id = ?`).run(newer);
-        splitDb.exec(`DELETE FROM ${upstreamMigrationTable} WHERE migration_id = 70`);
-        expect(preflight()).toMatchObject({
-          status: "blocked",
-          reason: expect.stringContaining("70_PeerLinks (recorded: nothing)"),
-        });
-      } finally {
-        splitDb.close();
-      }
     }),
   );
 });

@@ -4,7 +4,6 @@ export {
   MICROPHONE_PERMISSION_ERROR,
   voiceInputBlocksSubmission,
   resolveTranscriptCommit,
-  transcriptSpacing,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceInputErrorCode,
@@ -25,7 +24,6 @@ export {
   finishOpenRouterSignIn,
   getOpenRouterSignInStatus,
   transcribeCloudPcm,
-  transcribeProviderPcm,
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
   getSpeechModelDownloadOutcome,
@@ -41,6 +39,8 @@ export {
 } from "./environment.ts";
 export { openSpeechStream } from "./stream.ts";
 export { resolveProviderVoiceRoute, type ProviderVoiceRoute } from "./providerRoute.ts";
+export { transcribeProviderPcm } from "../betterT3/providerTranscription.ts";
+export { transcriptSpacing } from "../betterT3/transcriptSpacing.ts";
 export {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,

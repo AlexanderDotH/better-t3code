@@ -28,8 +28,6 @@ import {
   type PullRequestCommentInput,
   type PullRequestCommentUpdateInput,
   type PullRequestDetail,
-  type PullRequestCheckLog,
-  type PullRequestCheckLogInput,
   type PullRequestPreview,
   type PullRequestChecks,
   type PullRequestDiffFileContentsInput,
@@ -107,6 +105,7 @@ import {
   type PullRequestProviderApi,
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
+import * as BetterT3CheckLogs from "../betterT3/checkLogs.ts";
 import * as PullRequestReadCache from "./PullRequestReadCache.ts";
 import * as PullRequestProviderRegistry from "./PullRequestProviderRegistry.ts";
 import * as ViewedFiles from "./pullRequestViewedFiles.ts";
@@ -254,9 +253,7 @@ export class PullRequestService extends Context.Service<
       effect: Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E, R>;
     readonly detail: (input: PullRequestRef) => Effect.Effect<PullRequestDetail, PullRequestError>;
-    readonly checkLog: (
-      input: PullRequestCheckLogInput,
-    ) => Effect.Effect<PullRequestCheckLog, PullRequestError>;
+    readonly checkLog: BetterT3CheckLogs.CheckLog;
     readonly preview: (
       input: PullRequestRef,
     ) => Effect.Effect<PullRequestPreview, PullRequestError>;
@@ -499,9 +496,8 @@ function unavailableRequirement(
 ): string | undefined {
   const requirement = requirementOf(error.provider);
   if (requirement === undefined) return undefined;
-  return error.reason === "missing-tool"
-    ? requirement.missing
-    : (requirement.unauthenticated ?? error.detail);
+  if (error.reason === "missing-tool") return requirement.missing;
+  return requirement.unauthenticated ?? error.detail;
 }
 
 function providerDetail(
@@ -2292,26 +2288,8 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  const checkLog = Effect.fn("PullRequestService.checkLog")(function* (
-    input: PullRequestCheckLogInput,
-  ) {
-    const project = yield* requireProject(input);
-    if (!project.api.getCheckLog) {
-      return yield* new PullRequestOperationError({
-        operation: "checkLog",
-        detail: "This host cannot show job logs inside the app.",
-      });
-    }
-    return yield* project.api
-      .getCheckLog({
-        cwd: project.project.workspaceRoot,
-        repository: project.repository,
-        host: project.host,
-        number: input.number,
-        checkId: input.checkId,
-      })
-      .pipe(Effect.mapError(toPullRequestError("checkLog")));
-  });
+  const checkLog = BetterT3CheckLogs.make({ requireProject, toPullRequestError });
+
   const previewFields = (value: PullRequestPreview): PullRequestPreview => ({
     projectId: value.projectId,
     repository: value.repository,

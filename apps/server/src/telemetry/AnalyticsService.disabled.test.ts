@@ -1,7 +1,8 @@
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 
-import { AnalyticsService, layerDisabled } from "./AnalyticsService.ts";
+import * as AnalyticsDisabled from "../betterT3/analyticsDisabled.ts";
+import { AnalyticsService } from "./AnalyticsService.ts";
 
 it.effect("disabled analytics works without network, identity, or background services", () =>
   Effect.gen(function* () {
@@ -11,5 +12,5 @@ it.effect("disabled analytics works without network, identity, or background ser
     yield* analytics.record("client.turn.requested", cyclic);
     yield* analytics.recordOwners([{ source: "device", ownerId: "test" }], "client");
     yield* analytics.flush;
-  }).pipe(Effect.provide(layerDisabled)),
+  }).pipe(Effect.provide(AnalyticsDisabled.layer)),
 );

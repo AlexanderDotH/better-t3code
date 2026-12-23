@@ -28,6 +28,7 @@ import {
   sourceControlHostSecretName,
   writeSecretFieldValues,
 } from "./sourceControl/sourceControlHostSecrets.ts";
+import * as BetterT3SettingsSecrets from "./betterT3/settingsSecrets.ts";
 
 export const SECRET_REDACTED = "\u2022\u2022\u2022\u2022\u2022\u2022";
 
@@ -114,53 +115,7 @@ export function mapSettingsSecrets(
       };
     }),
   );
-
-  const mapValue = <
-    Value extends {
-      readonly value: string;
-      readonly sensitive?: boolean;
-      readonly valueRedacted?: boolean | undefined;
-    },
-  >(
-    value: Value,
-    secretName: string,
-  ) => {
-    const mapped = map({
-      secretName,
-      kind: "field",
-      value: value.value,
-      redacted: value.valueRedacted === true,
-      sensitive: value.sensitive ?? true,
-      carriesRedactionFlag: true,
-    });
-    const { valueRedacted: _omit, ...rest } = value;
-    return { ...rest, value: mapped.value, ...(mapped.redacted ? { valueRedacted: true } : {}) };
-  };
-  const apiKey = mapValue(
-    settings.speechTranscription.assemblyAi.apiKey,
-    "speech-transcription-assembly-ai-api-key",
-  );
-  const servers = settings.mcp.servers.map((server) => {
-    const kind = server.transport === "stdio" ? "env" : "header";
-    const values = server.transport === "stdio" ? server.env : server.headers;
-    const mapped = Object.fromEntries(
-      Object.entries(values).map(([name, value]) => [
-        name,
-        mapValue(value, "mcp-" + kind + "-" + encode(server.id) + "-" + encode(name)),
-      ]),
-    );
-    return server.transport === "stdio"
-      ? { ...server, env: mapped }
-      : { ...server, headers: mapped };
-  });
-  return {
-    ...mappedSettings,
-    speechTranscription: {
-      ...mappedSettings.speechTranscription,
-      assemblyAi: { ...mappedSettings.speechTranscription.assemblyAi, apiKey },
-    },
-    mcp: { ...mappedSettings.mcp, servers },
-  };
+  return BetterT3SettingsSecrets.mapSecrets(settings, mappedSettings, map);
 }
 
 /**
@@ -205,14 +160,7 @@ function mapSecretFieldGroups(
 ): ServerSettings {
   const providerInstances = Object.fromEntries(
     Object.entries(settings.providerInstances).map(([instanceId, instance]) => {
-      const originalConfig = instance.config;
-      const config =
-        instance.driver === "openrouter" &&
-        originalConfig !== null &&
-        typeof originalConfig === "object" &&
-        !Array.isArray(originalConfig)
-          ? Object.fromEntries(Object.entries(originalConfig).filter(([key]) => key !== "apiKey"))
-          : originalConfig;
+      const config = BetterT3SettingsSecrets.configWithoutInlineKey(instance);
       return [
         instanceId,
         {
@@ -305,20 +253,7 @@ function mapSecretFieldGroups(
     ) as ServerSettings["cloudSpeechCredentials"],
     providerInstances,
     sourceControlHosts,
-    bitbucket: {
-      email:
-        typeof sourceControlHosts.bitbucket?.email === "string"
-          ? sourceControlHosts.bitbucket.email
-          : settings.bitbucket.email,
-      accessToken:
-        typeof sourceControlHosts.bitbucket?.accessToken === "string"
-          ? sourceControlHosts.bitbucket.accessToken
-          : settings.bitbucket.accessToken,
-      apiToken:
-        typeof sourceControlHosts.bitbucket?.apiToken === "string"
-          ? sourceControlHosts.bitbucket.apiToken
-          : settings.bitbucket.apiToken,
-    },
+    bitbucket: BetterT3SettingsSecrets.legacyBitbucketFields(settings, sourceControlHosts),
     usageLimitSources,
     textGenerators,
     easDeviceHosts,

@@ -5,11 +5,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { runMigrations } from "../persistence/Migrations.ts";
+import { runBetterT3Migrations } from "../persistence/forkMigrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as ProjectSpeechProfileStore from "./ProjectSpeechProfileStore.ts";
 
-const migratedSqlite = Layer.effectDiscard(runMigrations()).pipe(
+const migratedSqlite = Layer.effectDiscard(runBetterT3Migrations()).pipe(
   Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
 );
 

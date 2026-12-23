@@ -371,7 +371,10 @@ export default defineConfig({
         rules: { "t3code/no-dom-test-environment": "error" },
       },
       {
-        files: ["packages/client-runtime/src/state/**", "apps/{web,mobile,desktop}/src/**"],
+        files: [
+          "packages/client-runtime/src/{state,betterT3}/**",
+          "apps/{web,mobile,desktop}/src/**",
+        ],
         rules: { "t3code/no-rpc-permission-bypass": ["error", { allowRawClientAccess: false }] },
       },
       {

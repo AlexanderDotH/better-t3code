@@ -2,13 +2,6 @@ import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
-  GeminiSettings,
-  OpenAiSettings,
-  OpenAiCompatibleSettings,
-  LmStudioSettings,
-  OpenRouterSettings,
-  ChatGptSettings,
-  FireworksSettings,
   isProviderDriverKind,
   ProviderDriverKind,
 } from "@t3tools/contracts";
@@ -21,12 +14,7 @@ import { kiroClient } from "@t3tools/provider-kiro/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { openCodeClient } from "@t3tools/provider-opencode/client";
 import { piClient } from "@t3tools/provider-pi/client";
-
-import {
-  GEMINI_PROVIDER_ICON,
-  OPENAI_PROVIDER_ICON,
-  SELF_HOSTED_PROVIDER_ICON,
-} from "./providerClientIcons.ts";
+import { betterT3ProviderClients } from "./betterT3/providerClients.ts";
 
 // OpenRouter's Ink and Cloud glyphs from https://openrouter.ai/brand.
 export const openRouterIcon: ProviderIcon = {
@@ -35,18 +23,6 @@ export const openRouterIcon: ProviderIcon = {
   paths: [
     {
       d: "M795.893 0C915.776 0 1012.95 97.9963 1012.95 218.88C1012.95 339.764 915.776 437.76 795.893 437.76L1011.2 654.869C1038.55 682.447 1019.18 729.6 980.504 729.6H361.77C161.97 729.6 0 566.273 0 364.8C0 163.327 161.97 0 361.77 0L795.893 0ZM361.77 145.92C241.89 145.92 144.708 243.916 144.708 364.8C144.708 485.684 241.89 583.68 361.77 583.68C481.649 583.68 578.831 485.684 578.831 364.8C578.831 243.916 481.649 145.92 361.77 145.92Z",
-    },
-  ],
-};
-
-// Fireworks' mark from https://lobehub.com/icons/fireworks.
-const fireworksIcon: ProviderIcon = {
-  viewBox: "0 0 24 24",
-  fill: { light: "#5019C5", dark: "#A78BFA" },
-  paths: [
-    {
-      d: "M14.8 5l-2.801 6.795L9.195 5H7.397l3.072 7.428a1.64 1.64 0 003.038.002L16.598 5H14.8zm1.196 10.352l5.124-5.244-.699-1.669-5.596 5.739a1.664 1.664 0 00-.343 1.807 1.642 1.642 0 001.516 1.012L16 17l8-.02-.699-1.669-7.303.041h-.002zM2.88 10.104l.699-1.669 5.596 5.739c.468.479.603 1.189.343 1.807a1.643 1.643 0 01-1.516 1.012l-8-.018-.002.002.699-1.669 7.303.042-5.122-5.246z",
-      fillRule: "evenodd",
     },
   ],
 };
@@ -87,70 +63,7 @@ export const providerClients = makeProviderClientRegistry([
     acpRegistryAgentIds: ["claude-acp"],
     settingsSchema: ClaudeSettings,
   },
-  {
-    driverKind: ProviderDriverKind.make("chatgpt"),
-    icon: OPENAI_PROVIDER_ICON,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "ChatGPT Subscription",
-    modelFamilies: ["GPT-", "GPT "],
-    settingsSchema: ChatGptSettings,
-  },
-  {
-    driverKind: ProviderDriverKind.make("openai"),
-    icon: OPENAI_PROVIDER_ICON,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "OpenAI Responses",
-    modelFamilies: ["GPT-", "GPT "],
-    settingsSchema: OpenAiSettings,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
-    environmentFields: [{ name: "OPENAI_API_KEY", label: "API key", sensitive: true }],
-  },
-  {
-    driverKind: ProviderDriverKind.make("openrouter"),
-    icon: openRouterIcon,
-    label: "OpenRouter",
-    modelFamilies: [],
-    settingsSchema: OpenRouterSettings,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
-    environmentFields: [{ name: "OPENROUTER_API_KEY", label: "API key", sensitive: true }],
-  },
-  {
-    driverKind: ProviderDriverKind.make("openaiCompatible"),
-    icon: SELF_HOSTED_PROVIDER_ICON,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "OpenAI Compatible",
-    modelFamilies: [],
-    settingsSchema: OpenAiCompatibleSettings,
-  },
-  {
-    driverKind: ProviderDriverKind.make("lmstudio"),
-    icon: SELF_HOSTED_PROVIDER_ICON,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "LM Studio",
-    modelFamilies: [],
-    settingsSchema: LmStudioSettings,
-  },
-  {
-    driverKind: ProviderDriverKind.make("fireworks"),
-    icon: fireworksIcon,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "Fireworks",
-    modelFamilies: [],
-    routerModels: ["auto"],
-    settingsSchema: FireworksSettings,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
-    environmentFields: [{ name: "FIREWORKS_API_KEY", label: "API key", sensitive: true }],
-  },
-  {
-    driverKind: ProviderDriverKind.make("gemini"),
-    icon: GEMINI_PROVIDER_ICON,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider product name
-    label: "Gemini",
-    modelFamilies: ["Gemini "],
-    settingsSchema: GeminiSettings,
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- provider registry metadata stays English, like the provider packages' environmentFields
-    environmentFields: [{ name: "GEMINI_API_KEY", label: "API key", sensitive: true }],
-  },
+  ...betterT3ProviderClients(openRouterIcon),
   cursorClient,
   fxClient,
   openCodeClient,

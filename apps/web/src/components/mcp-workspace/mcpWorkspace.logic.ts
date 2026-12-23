@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { msg, part, plural } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import { deriveMcpProviderTabs } from "../mcp-management/providerPresentation";
 
 export type McpWorkspaceState =

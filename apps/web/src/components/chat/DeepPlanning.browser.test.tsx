@@ -1,4 +1,4 @@
-import { m } from "../../i18n/messages";
+import { m } from "../../betterT3/messages";
 import { act, fakeTimers, render } from "../../../test/render";
 import { getNextComposerMode } from "@t3tools/client-runtime/deep-planning";
 import {

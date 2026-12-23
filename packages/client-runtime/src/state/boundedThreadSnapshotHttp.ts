@@ -1,8 +1,4 @@
-import {
-  DEEP_PLAN_VERSION_QUERY_PARAM,
-  DEEP_PLAN_VERSION_TEXT,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts";
 import { boundedSnapshotProjection } from "@t3tools/shared/orchestrationV2BoundedSnapshot";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -18,6 +14,7 @@ import {
   withOrchestrationProtocolHeader,
 } from "./environmentHttpAuth.ts";
 import * as ThreadSnapshotLoader from "./threadSnapshotHttp.ts";
+import { BETTER_T3_SNAPSHOT_QUERY } from "../betterT3/snapshotQuery.ts";
 
 const DEFAULT_BOUNDED_THREAD_SNAPSHOT_TIMEOUT_MS = 6_000;
 
@@ -36,7 +33,7 @@ export const fetchEnvironmentBoundedThreadSnapshot = Effect.fn(
   const endpoint = {
     params: { threadId: input.threadId },
     query: {
-      [DEEP_PLAN_VERSION_QUERY_PARAM]: DEEP_PLAN_VERSION_TEXT,
+      ...BETTER_T3_SNAPSHOT_QUERY,
       compactTurnItems: "1",
       dedupeBodies: "1",
       compactIds: "1",

@@ -14,7 +14,7 @@ import type {
 import { encodeSpeechWav } from "@t3tools/shared/speech";
 import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { readAppleSpeechLocales, resolveAppleSpeechLocale } from "./appleSpeech";
 import { voiceRecordingFile } from "./browserVoiceInput";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";

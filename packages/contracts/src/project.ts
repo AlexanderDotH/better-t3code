@@ -561,11 +561,11 @@ export class ProjectReadFileError extends Schema.TaggedError<ProjectReadFileErro
 }
 
 export const ProjectWriteFileInput = Schema.Struct({
+  /** When present, the write must fail if the current file revision differs. */
+  expectedRevision: Schema.optionalKey(TrimmedNonEmptyString),
   cwd: TrimmedNonEmptyString,
   relativePath: Schema.NonEmptyString.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
   contents: Schema.String,
-  /** When present, the write must fail if the current file revision differs. */
-  expectedRevision: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type ProjectWriteFileInput = typeof ProjectWriteFileInput.Type;
 
@@ -624,19 +624,5 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
         decodedProjectErrorMessage(props) ??
         `Failed to write workspace file '${props.relativePath}' in '${props.cwd}'.`,
     } as any);
-  }
-}
-
-export class ProjectWriteConflictError extends Schema.TaggedError<ProjectWriteConflictError>()(
-  "ProjectWriteConflictError",
-  {
-    cwd: TrimmedNonEmptyString,
-    relativePath: TrimmedNonEmptyString,
-    expectedRevision: TrimmedNonEmptyString,
-    actualRevision: Schema.NullOr(TrimmedNonEmptyString),
-  },
-) {
-  override get message(): string {
-    return `Workspace file '${this.relativePath}' changed before it could be saved in '${this.cwd}'.`;
   }
 }

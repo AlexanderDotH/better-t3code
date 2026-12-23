@@ -8,11 +8,15 @@ import {
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 import { UsageLimitSourceId } from "./usageLimitSourceId.ts";
+import {
+  BetterT3UsageWindowFields,
+  ServerProviderAccountCredits,
+  ServerProviderResetCredit,
+} from "./betterT3/usageLimits.ts";
 
-export const MAX_USAGE_PACE_SAMPLES = 512;
-
-// Stable per-provider ids let sparse turn updates merge with complete quota probes.
+/** Stable per-provider ids let sparse updates merge with full probes. */
 export const ServerProviderUsageWindow = Schema.Struct({
+  ...BetterT3UsageWindowFields,
   id: TrimmedNonEmptyString,
   kind: Schema.Literals(["session", "weekly", "monthly", "other"]),
   label: TrimmedNonEmptyString,
@@ -20,51 +24,11 @@ export const ServerProviderUsageWindow = Schema.Struct({
   modelIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   providerIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
-  /**
-   * `usedPercent` plus the part a provider's whole number leaves out, estimated from the tokens
-   * used since that number last changed. Display only: limits and budgets act on `usedPercent`.
-   */
-  estimatedUsedPercent: Schema.optional(
-    Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
-  ),
   resetsAt: Schema.optional(IsoDateTime),
   windowDurationMins: Schema.optional(NonNegativeInt),
-  usageHistorySource: Schema.optional(Schema.Literals(["codex", "observed"])),
-  usageHistory: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        at: IsoDateTime,
-        usedPercent: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 })),
-        hasUsage: Schema.optional(Schema.Boolean),
-      }),
-    ).check(Schema.isMaxLength(MAX_USAGE_PACE_SAMPLES)),
-  ),
 });
 export type ServerProviderUsageWindow = typeof ServerProviderUsageWindow.Type;
 
-/**
- * Reset credits a provider banks on the account. Codex grants these when it
- * has rate-limited the user unfairly; redeeming one clears the current
- * windows. Only present when the provider reports them at all.
- */
-export const ServerProviderResetCredit = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  status: Schema.Literals(["available", "redeeming", "redeemed", "expired", "unknown"]),
-  resetType: TrimmedNonEmptyString,
-  title: Schema.optional(TrimmedNonEmptyString),
-  description: Schema.optional(TrimmedNonEmptyString),
-  grantedAt: Schema.optional(IsoDateTime),
-  expiresAt: Schema.optional(IsoDateTime),
-  redeemedAt: Schema.optional(IsoDateTime),
-});
-export type ServerProviderResetCredit = typeof ServerProviderResetCredit.Type;
-
-export const ServerProviderAccountCredits = Schema.Struct({
-  hasCredits: Schema.Boolean,
-  unlimited: Schema.Boolean,
-  balance: Schema.optional(TrimmedNonEmptyString),
-});
-export type ServerProviderAccountCredits = typeof ServerProviderAccountCredits.Type;
 /** One kind of banked reset, such as Claude's weekly reset or its Fable-only reset. */
 export const ServerProviderResetCreditOption = Schema.Struct({
   creditId: TrimmedNonEmptyString,
@@ -98,7 +62,6 @@ export const ServerProviderUsageLimits = Schema.Struct({
   credentialFingerprint: Schema.optional(TrimmedNonEmptyString),
   resetCredits: Schema.optional(ServerProviderResetCredits),
   accountCredits: Schema.optional(ServerProviderAccountCredits),
-  /** Provider-owned usage settings when quota windows are not available to the client. */
   externalUsage: Schema.optional(
     Schema.Struct({
       label: TrimmedNonEmptyString,

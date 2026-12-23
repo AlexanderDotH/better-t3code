@@ -7,16 +7,11 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+import { BetterT3UsageBucketFields, BetterT3UsageSourceFields } from "./betterT3/usage.ts";
 
 /** Bump for incompatible UsageSummary changes; skipped unknown array variants need no bump. */
 export const USAGE_CONTRACT_VERSION = 6 as const;
 
-/**
- * Oldest {@link UsageSummary} version a current client will still merge.
- *
- * v6 adds provider attribution, diagnostics, and Auto Reasoning attribution.
- * v4 and v5 buckets remain valid in mixed-version environments.
- */
 export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
 
 export const UsageProviderKind = Schema.Literals([
@@ -41,15 +36,6 @@ export type UsageDay = typeof UsageDay.Type;
 export const UsageResolution = Schema.Literals(["day", "hour"]);
 export type UsageResolution = typeof UsageResolution.Type;
 
-export const UsageSpeed = Schema.Literals(["standard", "fast", "ultrafast"]);
-export type UsageSpeed = typeof UsageSpeed.Type;
-
-const UsageProject = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  title: TrimmedNonEmptyString,
-});
-export type UsageProject = typeof UsageProject.Type;
-
 export const UsageCostSource = Schema.Literals(["providerReported", "modelPriced", "unpriced"]);
 export type UsageCostSource = typeof UsageCostSource.Type;
 
@@ -63,37 +49,6 @@ export const UsageTokenTotals = Schema.Struct({
 });
 export type UsageTokenTotals = typeof UsageTokenTotals.Type;
 
-/** Best-effort attribution for one provider model call. */
-export const UsageCallKind = Schema.Literals([
-  "root",
-  "subagent",
-  "metadata",
-  "auto-reasoning",
-  "unknown",
-]);
-export type UsageCallKind = typeof UsageCallKind.Type;
-
-/**
- * Content-free context diagnostics observed in provider transcripts.
- *
- * These counters deliberately contain no session ids, prompts, summaries, or
- * project-memory text.
- */
-export const UsageContextDiagnostics = Schema.Struct({
-  nativeForks: NonNegativeInt,
-  compactHandoffs: NonNegativeInt,
-  totalHandoffChars: NonNegativeInt,
-  compactionEvents: NonNegativeInt,
-  maxContextTokens: NonNegativeInt,
-  instructionChars: Schema.optional(NonNegativeInt),
-  memoryInjectionChars: Schema.optional(NonNegativeInt),
-  toolSchemaChars: Schema.optional(NonNegativeInt),
-  subagentResultChars: Schema.optional(NonNegativeInt),
-  toolDigestChars: Schema.optional(NonNegativeInt),
-  autoRoutingChars: Schema.optional(NonNegativeInt),
-});
-export type UsageContextDiagnostics = typeof UsageContextDiagnostics.Type;
-
 export const UsageCategoryCost = Schema.Struct({
   input: Schema.Number,
   cacheRead: Schema.Number,
@@ -102,20 +57,14 @@ export const UsageCategoryCost = Schema.Struct({
 });
 export type UsageCategoryCost = typeof UsageCategoryCost.Type;
 
-// Costs reflect API-equivalent rates, not subscription charges; unpriced records still contribute tokens.
 export const UsageBucket = Schema.Struct({
+  ...BetterT3UsageBucketFields,
   day: UsageDay,
   hourStart: Schema.optional(TrimmedNonEmptyString),
   provider: UsageProviderKind,
   model: TrimmedNonEmptyString,
   sourcePath: Schema.optional(NonBlankString),
-  speed: Schema.optional(UsageSpeed),
-  project: Schema.optional(UsageProject),
   totals: UsageTokenTotals,
-  /** Missing on older servers and mapped to `unknown` by current clients. */
-  callKind: Schema.optional(UsageCallKind),
-  /** Present only when the provider transcript exposes content-free signals. */
-  diagnostics: Schema.optional(UsageContextDiagnostics),
   costUsd: Schema.Number,
   cacheSavingsUsd: Schema.Number,
   categoryCostUsd: Schema.optional(UsageCategoryCost),
@@ -151,6 +100,7 @@ export const UsageSourceStatus = Schema.Literals(["ok", "missing", "partial", "f
 export type UsageSourceStatus = typeof UsageSourceStatus.Type;
 
 export const UsageSource = Schema.Struct({
+  ...BetterT3UsageSourceFields,
   fingerprint: UsageSourceFingerprint,
   status: UsageSourceStatus,
   scannedFiles: NonNegativeInt,
@@ -158,9 +108,7 @@ export const UsageSource = Schema.Struct({
   malformedRecords: NonNegativeInt,
   /** Total this count; bucket counts double-count sessions spanning days or models. */
   distinctSessions: NonNegativeInt,
-  distinctSessionsBySpeed: Schema.optional(Schema.Record(UsageSpeed, NonNegativeInt)),
   message: Schema.NullOr(TrimmedNonEmptyString),
-  action: Schema.optionalKey(Schema.Literal("enableCursorKeychain")),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),
 });

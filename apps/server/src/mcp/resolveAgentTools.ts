@@ -1,11 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off -- synchronous comparison fingerprints must not retain secret values.
-import * as NodeCrypto from "node:crypto";
 import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
-  type McpServerDefinition,
-  McpServerName,
   mcpServerTransportSummary,
   type ProjectId,
   type ProviderInstanceId,
@@ -18,49 +14,8 @@ import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agent
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
-import * as Schema from "effect/Schema";
 import { skillAssignments } from "../skills/skillLinkTargets.ts";
-import { legacyMcpServerConfig } from "./legacyMcpServer.ts";
-import type { ResolveActiveMcpServersInput } from "./McpConfigService.ts";
-import { resolveActiveMcpServers } from "./McpServerResolution.ts";
-
-const validServerName = Schema.is(McpServerName);
-
-function providerOverrides(
-  settings: ServerSettings,
-  effective: ServerSettings["mcpServers"],
-  instance: ProviderInstanceId | undefined,
-) {
-  const hidden = new Set<string>();
-  if (instance) {
-    for (const [name, server] of Object.entries(settings.mcpServers)) {
-      if (
-        (server.enabled || effective[name]?.enabled) &&
-        server.overrideOf &&
-        !Object.hasOwn(settings.mcpServerProviders, server.overrideOf) &&
-        Object.hasOwn(settings.mcpServerProviders, name) &&
-        settings.mcpServerProviders[name]?.includes(instance)
-      ) {
-        // Two clients can move copies onto the same account before either sees the other change.
-        hidden.add(hidden.has(server.overrideOf) ? name : server.overrideOf);
-      }
-    }
-  }
-  return hidden;
-}
-
-function assignedToProvider(
-  settings: ServerSettings,
-  name: string,
-  providerInstanceId: ProviderInstanceId | undefined,
-) {
-  const routes = settings.mcpServerProviders;
-  return (
-    providerInstanceId === undefined ||
-    !Object.hasOwn(routes, name) ||
-    routes[name]!.includes(providerInstanceId)
-  );
-}
+import * as BetterT3AgentTools from "../betterT3/agentTools.ts";
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -71,78 +26,40 @@ export function resolveAgentTools(
   settings: ServerSettings,
   projectId: ProjectId | null,
   threadOverrides?: ThreadToolOverrides,
-  context?: Pick<ResolveActiveMcpServersInput, "cwd" | "projectCwd"> & {
-    readonly providerInstanceId: ProviderInstanceId;
-  },
+  context?: BetterT3AgentTools.ProviderContext,
 ): McpProviderSessionTools {
   const effective = applyThreadToolOverrides(
     resolveProjectSettings(settings, projectId).settings,
     threadOverrides,
   );
-  const hidden = providerOverrides(settings, effective.mcpServers, context?.providerInstanceId);
-  const disabledServers: string[] = [];
-  const servers: ResolvedMcpServer[] = [];
-  for (const [name, server] of Object.entries(effective.mcpServers)) {
-    const assigned = assignedToProvider(settings, name, context?.providerInstanceId);
-    if (!server.enabled || (!assigned && settings.mcpServers[name]?.enabled === false)) {
-      disabledServers.push(name);
-    } else if (assigned && !hidden.has(name)) {
-      servers.push({ name, transport: server.transport });
-    }
-  }
-  const legacyServers: McpServerDefinition[] = [];
-  if (context !== undefined) {
-    const claimed = new Set(Object.keys(effective.mcpServers));
-    const legacy = resolveActiveMcpServers(settings, { ...context, projectId }).toSorted(
-      (left, right) => Number(right.scope === "project") - Number(left.scope === "project"),
-    );
-    for (const server of legacy) {
-      if (
-        claimed.has(server.name) ||
-        (server.scope === "global" && hidden.has(server.name)) ||
-        threadOverrides?.mcpServers?.[server.name] === false
-      )
-        continue;
-      // A display name such as "GitHub" is no upstream server name; it keeps the id-keyed legacy path.
-      const config = validServerName(server.name) ? legacyMcpServerConfig(server) : undefined;
-      if (config === undefined) legacyServers.push(server);
-      else servers.push({ name: server.name, transport: config.transport });
-      claimed.add(server.name);
-    }
-  }
-  const assignments = skillAssignments(settings.skills, context?.providerInstanceId);
-  return agentTools(
-    servers.toSorted((left, right) => left.name.localeCompare(right.name)),
-    [...effective.disabledSkills, ...assignments.disabled],
-    legacyServers.toSorted((left, right) => left.name.localeCompare(right.name)),
-    disabledServers.toSorted(),
-  );
+  const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
+    .filter(([, server]) => server.enabled)
+    .map(([name, server]) => ({ name, transport: server.transport }))
+    .toSorted((left, right) => left.name.localeCompare(right.name));
+  return BetterT3AgentTools.forProvider(agentTools(servers, effective.disabledSkills), {
+    settings,
+    effective,
+    projectId,
+    threadOverrides,
+    context,
+  });
 }
 
 export function agentTools(
   servers: ReadonlyArray<ResolvedMcpServer>,
   skills: ReadonlyArray<string>,
-  legacyServers: ReadonlyArray<McpServerDefinition> = [],
-  disabledServers: ReadonlyArray<string> = [],
+  legacyServers?: McpProviderSessionTools["legacyServers"],
+  disabledServers?: McpProviderSessionTools["disabledServers"],
 ): McpProviderSessionTools {
   const disabledSkills = [...new Set(skills)].toSorted();
-  const switches = disabledServers.length === 0 ? {} : { disabledServers };
   const fingerprint =
-    servers.length === 0 &&
-    disabledSkills.length === 0 &&
-    legacyServers.length === 0 &&
-    disabledServers.length === 0
+    servers.length === 0 && disabledSkills.length === 0
       ? ""
-      : NodeCrypto.createHash("sha256")
-          .update(JSON.stringify({ servers, disabledSkills, legacyServers, ...switches }))
-          .digest("hex");
-  return {
-    servers,
-    ...switches,
-    disabledSkills,
-    fingerprint,
-    ...(legacyServers.length === 0 ? {} : { legacyServers }),
-  };
+      : JSON.stringify({ servers, disabledSkills });
+  return BetterT3AgentTools.withServers(
+    { servers, disabledSkills, fingerprint },
+    { legacyServers, disabledServers },
+  );
 }
 
 const byName = (left: { readonly name: string }, right: { readonly name: string }) =>
@@ -168,12 +85,13 @@ export function listAgentTools(input: {
     input.projectId === null
       ? undefined
       : input.settings.projectSettingsOverrides[input.projectId]?.mcpServers;
-  const hidden = providerOverrides(input.settings, effective.mcpServers, input.providerInstanceId);
+  const offered = BetterT3AgentTools.offeredTo(
+    input.settings,
+    effective.mcpServers,
+    input.providerInstanceId,
+  );
   const mcpServers = Object.entries(project.mcpServers)
-    .filter(
-      ([name]) =>
-        !hidden.has(name) && assignedToProvider(input.settings, name, input.providerInstanceId),
-    )
+    .filter(([name]) => offered(name))
     .map(([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {

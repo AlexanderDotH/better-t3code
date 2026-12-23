@@ -43,13 +43,10 @@ const layerEnvironment = (overrides: {
     ThreadCommandExecutor.layer,
     Layer.mock(McpSignIn.McpSignIn)({
       // Saves as settings would; sign-in cleanup is McpSignIn's own concern, tested there.
-      saveServer: ({ name, config, providers }) =>
+      saveServer: ({ name, config }) =>
         overrides.updateSettings === undefined
           ? Effect.die("updateSettings not mocked")
-          : overrides.updateSettings({
-              mcpServers: { [name]: config },
-              ...(providers === undefined ? {} : { mcpServerProviders: { [name]: providers } }),
-            }),
+          : overrides.updateSettings({ mcpServers: { [name]: config } }),
     }),
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
@@ -108,7 +105,6 @@ const layerEnvironment = (overrides: {
   );
 
 it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it back", () => {
-  const providers = [ProviderInstanceId.make("codex-work")];
   const ref = SecretRef.make("secret-ref:linear");
   const clientRef = SecretRef.make("secret-ref:linear-client");
   let saved: ServerSettingsPatch | undefined;
@@ -118,7 +114,6 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       .handle("t3_mcp_server_update", {
         name: "linear",
         server: {
-          providers,
           url: "https://mcp.linear.app/mcp",
           headers: {
             Authorization: { secretRef: ref, prefix: "Bearer " },
@@ -129,7 +124,6 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
       })
       .pipe(Stream.unwrap, Stream.runCollect);
 
-    expect(saved?.mcpServerProviders).toEqual({ linear: providers });
     expect(saved?.mcpServers?.linear?.transport).toEqual({
       type: "http",
       url: "https://mcp.linear.app/mcp",
@@ -142,7 +136,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
     expect(result.at(-1)?.result).toEqual({
       servers: {
         linear: {
-          providers,
+          providers: "all",
           enabled: true,
           url: "https://mcp.linear.app/mcp",
           headers: { Authorization: { stored: true }, "X-Team": "${LINEAR_TEAM}" },
@@ -168,62 +162,7 @@ it.effect("t3_mcp_server_update saves a secretRef as a secret and never shows it
                 return {
                   ...DEFAULT_SERVER_SETTINGS,
                   mcpServers: { linear: patch.mcpServers!.linear! },
-                  mcpServerProviders: { linear: patch.mcpServerProviders!.linear! },
                 };
-              }),
-          }),
-        ),
-      ),
-    ),
-  );
-});
-
-it.effect("changing only providers preserves stored values and rejects project routing", () => {
-  const providers = [ProviderInstanceId.make("codex-work")];
-  const settings = {
-    ...DEFAULT_SERVER_SETTINGS,
-    mcpServers: {
-      notes: {
-        enabled: true,
-        transport: {
-          type: "stdio" as const,
-          command: "notes",
-          args: [],
-          env: [{ name: "KEY", value: "private", sensitive: true }],
-        },
-      },
-    },
-    mcpServerProviders: { notes: providers },
-  };
-  return Effect.gen(function* () {
-    const toolkit = yield* EnvironmentToolkit;
-    const listed = yield* toolkit
-      .handle("t3_mcp_servers_read", {})
-      .pipe(Stream.unwrap, Stream.runCollect);
-    expect(listed.at(-1)?.result).toMatchObject({
-      servers: { notes: { providers, env: { KEY: { stored: true } } } },
-    });
-    const rejected = yield* toolkit
-      .handle("t3_mcp_server_update", { name: "notes", projectId, server: { providers: "all" } })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    expect(rejected.at(-1)?.result).toMatchObject({ code: "invalid_request" });
-    const result = yield* toolkit
-      .handle("t3_mcp_server_update", { name: "notes", server: { providers: "all" } })
-      .pipe(Stream.unwrap, Stream.runCollect);
-    expect(result.at(-1)?.result).toMatchObject({
-      servers: { notes: { providers: "all", env: { KEY: { stored: true } } } },
-    });
-  }).pipe(
-    Effect.provide(
-      McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
-        Layer.provideMerge(
-          layerEnvironment({
-            getThreadShell: () => Effect.succeed(liveThreadShell(threadId)),
-            settings,
-            updateSettings: (patch) =>
-              Effect.sync(() => {
-                expect(patch).toEqual({ mcpServerProviders: { notes: null } });
-                return { ...settings, mcpServerProviders: {} };
               }),
           }),
         ),

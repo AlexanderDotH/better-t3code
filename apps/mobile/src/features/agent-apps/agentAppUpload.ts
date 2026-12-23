@@ -11,7 +11,7 @@ import * as Option from "effect/Option";
 import { msg } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
+import { m } from "../../betterT3/messages";
 import { removeDocumentPickerCacheFiles } from "../../lib/composerImages";
 import { beginForegroundHandoff } from "../../lib/foreground-handoff";
 import { agentAppsEnvironment } from "../../state/agentApps";

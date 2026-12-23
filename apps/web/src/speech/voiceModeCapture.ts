@@ -1,7 +1,7 @@
 import { msg } from "gt-react";
 
 import { getClientSettings } from "../hooks/useSettings";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { requestVoiceMicrophone } from "../lib/voiceMicrophone";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import { assemblyAiMicrophoneOrder } from "./microphoneOrder";

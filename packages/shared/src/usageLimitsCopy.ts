@@ -17,6 +17,13 @@ import {
   resetCountdown,
   unshownFailedHubAccounts,
 } from "./usageLimits.ts";
+import {
+  betterT3DescribedLimits,
+  betterT3LockedResetChoices,
+  betterT3ResetChoiceDetails,
+  betterT3ResetCountdown,
+} from "./betterT3/usageLimitsCopy.ts";
+export { usageWindowDisplayLabel } from "./betterT3/usageLimitsCopy.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -51,40 +58,14 @@ export function cursorUsageWindowDetails(id: string, pool: LimitPool, resolve: M
   };
 }
 
-const USAGE_WINDOW_NAME_COPY: ReadonlyMap<string, string | Msg> = new Map<string, string | Msg>([
-  ["Session", msg({ context: "usage limit window" })`Session`],
-  ["5-hour", msg({ context: "usage limit window" })`5-hour`],
-  ["Weekly", msg({ context: "usage limit window" })`Weekly`],
-  ["Monthly", msg({ context: "usage limit window" })`Monthly`],
-]);
-
-/** Providers name windows in English ("Weekly · Sonnet"); the standard names get the app language. */
-export function usageWindowDisplayLabel(label: string, resolve: M = mFallback): string {
-  if (label.startsWith("Go · ")) {
-    const name = label.slice("Go · ".length);
-    const copy = USAGE_WINDOW_NAME_COPY.get(name === "Session" ? "5-hour" : name);
-    return copy === undefined ? label : `Go · ${resolve(copy)}`;
-  }
-  const separator = label.indexOf(" · ");
-  const name = separator > 0 ? label.slice(0, separator) : label;
-  const copy = USAGE_WINDOW_NAME_COPY.get(name);
-  if (copy === undefined) return label;
-  return separator > 0 ? `${resolve(copy)}${label.slice(separator)}` : resolve(copy);
-}
-
 /** @public */
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
   resolve: M = mFallback,
 ) {
   return collectExternalUsageLinksWith(
-    presentations,
+    betterT3DescribedLimits(presentations, resolve),
     (provider, environment) => resolve(msg`${{ provider }} on ${{ environment }}`),
-    (driver, limits) =>
-      limits.unavailable?.message ??
-      (driver === "opencode" && limits.unavailable?.reason === "unsupported"
-        ? resolve(msg("OpenCode did not report Go subscription limits for this workspace."))
-        : undefined),
   );
 }
 
@@ -169,6 +150,8 @@ export function formatDuration(ms: number, resolve: M = mFallback): string {
   return resolve(msg`${{ minutes }}m`);
 }
 
+export const formatResetCountdown = betterT3ResetCountdown(formatDuration);
+
 /** @public */
 export function resetCreditChoices(
   credits: ServerProviderResetCredits,
@@ -179,11 +162,16 @@ export function resetCreditChoices(
 ): ReadonlyArray<ResetCreditChoice> {
   const expiresIn = (at: string | undefined) =>
     at ? formatDuration(Date.parse(at) - now, resolve) : null;
-  const expiryDetail = (expires: string | null) =>
-    expires ? resolve(msg`Expires in ${{ expires }}`) : null;
-  const locked = credits.lockedOptions ?? [];
-  if ((credits.options || locked.length > 0) && "instanceId" in input) {
-    const usable = (credits.options ?? []).map((option) => {
+  const locked = betterT3LockedResetChoices(credits, input, resolve);
+  if (locked.length > 0) {
+    const usable = { ...credits, lockedOptions: [] };
+    return [
+      ...(credits.options ? resetCreditChoices(usable, input, now, compact, resolve) : []),
+      ...locked,
+    ];
+  }
+  if (credits.options && "instanceId" in input) {
+    return credits.options.map((option) => {
       const expires = expiresIn(option.expiresAt);
       const values = { label: option.label, count: option.availableCount };
       return {
@@ -193,33 +181,15 @@ export function resetCreditChoices(
               msg`${{ label: values.label }} · ${{ count: values.count }} left · expires in ${{ expires }}`,
             )
           : resolve(msg`${{ label: values.label }} · ${{ count: values.count }} left`),
-        label: option.label,
-        detail: expiryDetail(expires),
-        bankedCount: option.availableCount,
         actionLabel: resolve(msg({ context: "button that redeems a reset credit" })`Use`),
         confirmDescription: resolve(
           msg`${{ label: option.label }}: ${{ description: option.description }} This cannot be undone.`,
         ),
         availableCount: option.availableCount,
         input: { ...input, creditId: option.creditId },
+        ...betterT3ResetChoiceDetails(option.label, option.availableCount, expires, resolve),
       };
     });
-    return [
-      ...usable,
-      ...locked.map((option) => ({
-        key: `locked:${option.creditId}`,
-        summary: resolve(
-          msg`${{ label: option.label }} · ${{ count: option.availableCount }} not usable yet`,
-        ),
-        label: option.label,
-        detail: resolve(msg("Not usable yet")),
-        bankedCount: option.availableCount,
-        actionLabel: "",
-        confirmDescription: "",
-        availableCount: 0,
-        input,
-      })),
-    ];
   }
   const count = credits.availableCount;
   const expires = expiresIn(credits.nextExpiresAt);
@@ -252,9 +222,6 @@ export function resetCreditChoices(
                     },
                   )}`,
                 ),
-      label: resolve(msg("Usage limit reset")),
-      detail: count > 0 ? expiryDetail(expires) : null,
-      bankedCount: count,
       actionLabel: resolve(msg("Use reset")),
       confirmDescription: resolve(
         msg(
@@ -263,6 +230,12 @@ export function resetCreditChoices(
       ),
       availableCount: count,
       input,
+      ...betterT3ResetChoiceDetails(
+        resolve(msg("Usage limit reset")),
+        count,
+        count > 0 ? expires : null,
+        resolve,
+      ),
     },
   ];
 }

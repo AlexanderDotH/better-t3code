@@ -1,5 +1,7 @@
+use crate::{PROTOCOL_VERSION, write_event};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{self, Write};
 
 const COMPLETED_LEASE_LIMIT: usize = 4_096;
 const SHUTDOWN_RESUME_ATTEMPTS: usize = 3;
@@ -9,6 +11,59 @@ const SHUTDOWN_RESUME_ATTEMPTS: usize = 3;
 pub(crate) struct ProcessIdentity {
     pub(crate) pid: u32,
     pub(crate) start_time_ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProcessControlRequest {
+    pub(crate) version: u32,
+    request_id: String,
+    lease_id: String,
+    processes: Vec<ProcessIdentity>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ProcessControlOperation {
+    Suspend,
+    Resume,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProcessControlResultEvent<'a> {
+    version: u32,
+    #[serde(rename = "type")]
+    event_type: &'static str,
+    request_id: &'a str,
+    lease_id: &'a str,
+    operation: ProcessControlOperation,
+    success: bool,
+    resume_required: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+fn write_process_control_result(
+    writer: &mut impl Write,
+    request_id: &str,
+    lease_id: &str,
+    operation: ProcessControlOperation,
+    outcome: ProcessControlOutcome,
+) -> io::Result<()> {
+    write_event(
+        writer,
+        &ProcessControlResultEvent {
+            version: PROTOCOL_VERSION,
+            event_type: "processControlResult",
+            request_id,
+            lease_id,
+            operation,
+            success: outcome.success,
+            resume_required: outcome.resume_required,
+            error: outcome.error,
+        },
+    )
 }
 
 pub(crate) struct SuspendProcessError<S> {
@@ -137,6 +192,36 @@ impl<B: ProcessControlBackend> ProcessControl<B> {
             active_leases: HashMap::new(),
             completed_leases: CompletedLeases::new(),
         }
+    }
+
+    pub(crate) fn answer_suspend(
+        &mut self,
+        writer: &mut impl Write,
+        request: ProcessControlRequest,
+    ) -> io::Result<()> {
+        let outcome = self.suspend(&request.lease_id, request.processes);
+        write_process_control_result(
+            writer,
+            &request.request_id,
+            &request.lease_id,
+            ProcessControlOperation::Suspend,
+            outcome,
+        )
+    }
+
+    pub(crate) fn answer_resume(
+        &mut self,
+        writer: &mut impl Write,
+        request: ProcessControlRequest,
+    ) -> io::Result<()> {
+        let outcome = self.resume(&request.lease_id, request.processes);
+        write_process_control_result(
+            writer,
+            &request.request_id,
+            &request.lease_id,
+            ProcessControlOperation::Resume,
+            outcome,
+        )
     }
 
     pub(crate) fn suspend(
@@ -459,6 +544,7 @@ fn unsupported_message() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Command;
     use std::cell::RefCell;
     use std::collections::HashSet;
     use std::rc::Rc;
@@ -788,5 +874,87 @@ mod tests {
                 .error
                 .is_some_and(|error| error.contains("not supported"))
         );
+    }
+
+    #[test]
+    fn decodes_process_control_commands() {
+        let suspend = serde_json::from_str::<Command>(
+            r#"{"version":4,"type":"suspendProcessTree","requestId":"suspend-1","leaseId":"lease-1","processes":[{"pid":7,"startTimeMs":123000}]}"#,
+        )
+        .expect("suspend process tree command");
+
+        assert!(matches!(
+            suspend,
+            Command::SuspendProcessTree(ProcessControlRequest {
+                request_id,
+                lease_id,
+                processes,
+                ..
+            }) if request_id == "suspend-1"
+                && lease_id == "lease-1"
+                && processes == vec![ProcessIdentity {
+                    pid: 7,
+                    start_time_ms: 123_000,
+                }]
+        ));
+
+        let resume = serde_json::from_str::<Command>(
+            r#"{"version":4,"type":"resumeProcessTree","requestId":"resume-1","leaseId":"lease-1","processes":[{"pid":7,"startTimeMs":123000}]}"#,
+        )
+        .expect("resume process tree command");
+
+        assert!(matches!(
+            resume,
+            Command::ResumeProcessTree(ProcessControlRequest {
+                request_id,
+                lease_id,
+                processes,
+                ..
+            }) if request_id == "resume-1"
+                && lease_id == "lease-1"
+                && processes.len() == 1
+        ));
+    }
+
+    #[test]
+    fn serializes_process_control_results_with_an_optional_error() {
+        let success = serde_json::to_value(ProcessControlResultEvent {
+            version: PROTOCOL_VERSION,
+            event_type: "processControlResult",
+            request_id: "request-1",
+            lease_id: "lease-1",
+            operation: ProcessControlOperation::Suspend,
+            success: true,
+            resume_required: false,
+            error: None,
+        })
+        .expect("success result");
+        assert_eq!(
+            success,
+            serde_json::json!({
+                "version": 4,
+                "type": "processControlResult",
+                "requestId": "request-1",
+                "leaseId": "lease-1",
+                "operation": "suspend",
+                "success": true,
+                "resumeRequired": false,
+            })
+        );
+
+        let failure = serde_json::to_value(ProcessControlResultEvent {
+            version: PROTOCOL_VERSION,
+            event_type: "processControlResult",
+            request_id: "request-2",
+            lease_id: "lease-1",
+            operation: ProcessControlOperation::Resume,
+            success: false,
+            resume_required: true,
+            error: Some("unsupported".to_owned()),
+        })
+        .expect("failure result");
+        assert_eq!(failure["operation"], "resume");
+        assert_eq!(failure["resumeRequired"], true);
+        assert_eq!(failure["error"], "unsupported");
     }
 }

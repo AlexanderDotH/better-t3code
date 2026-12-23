@@ -11,6 +11,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
+import { betterT3PreviewAtoms } from "../betterT3/preview.ts";
 
 const idleHtmlPreviewTheme = Atom.make(null);
 const isHtmlPreviewColor = Schema.is(HtmlPreviewColor);
@@ -31,9 +32,9 @@ export function createPreviewEnvironmentAtoms<R, E>(
       JSON.stringify([environmentId, input.threadId]),
   };
   return {
-    pickElementAt: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:preview:pick-element-at",
-      tag: WS_METHODS.previewPickElementAt,
+    ...betterT3PreviewAtoms(runtime, {
+      scheduler: lifecycleScheduler,
+      concurrency: lifecycleConcurrency,
     }),
     htmlPreviewTheme: (ref: ScopedThreadRef | null, theme: HtmlRenderTheme) =>
       ref === null
@@ -74,12 +75,6 @@ export function createPreviewEnvironmentAtoms<R, E>(
     open: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:open",
       tag: WS_METHODS.previewOpen,
-      scheduler: lifecycleScheduler,
-      concurrency: lifecycleConcurrency,
-    }),
-    navigate: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:preview:navigate",
-      tag: WS_METHODS.previewNavigate,
       scheduler: lifecycleScheduler,
       concurrency: lifecycleConcurrency,
     }),

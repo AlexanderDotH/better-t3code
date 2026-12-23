@@ -38,7 +38,6 @@ import {
   getModelSelectionStringOptionValue,
   getProviderOptionCurrentLabel,
   getProviderOptionStatedValue,
-  isAutoReasoningEnabled,
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
@@ -54,12 +53,16 @@ import {
   type ThreadStructureRuntime,
   type ThreadStructureTurnItem,
 } from "./models.ts";
-import { getProviderClient } from "../providerClients.ts";
 import { commandDisplayText } from "../work-log/commandLabel.ts";
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import { mFallback, msg, plural, part, type Msg } from "gt-i18n";
 import { markedTextEnglish } from "../errors/translatable.ts";
 import type { M } from "gt-i18n";
+import {
+  betterT3AutoReasoningSelection,
+  betterT3ThreadRunFields,
+} from "../betterT3/threadExecution.ts";
+export { deriveRoutedModel, type RoutedModel } from "../betterT3/threadExecution.ts";
 
 const ACTIVITY_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
 const INTERRUPTIBLE_RUN_STATUSES = new Set(["preparing", "starting", "running"]);
@@ -228,10 +231,7 @@ function summarizeThreadRun(
   const phase = startupPhaseFor(projection, session);
   return {
     runId: run.id,
-    ...(run.resolvedModelSelection === undefined
-      ? {}
-      : { resolvedModelSelection: run.resolvedModelSelection }),
-    ...(run.autoReasoning === undefined ? {} : { autoReasoning: run.autoReasoning }),
+    ...betterT3ThreadRunFields(run),
     status: run.status,
     requestedAt: DateTime.formatIso(run.requestedAt),
     startedAt: run.startedAt === null ? null : DateTime.formatIso(run.startedAt),
@@ -322,54 +322,17 @@ export function deriveProviderSubagentStatus(
 }
 
 export function deriveReportedModelSelection(projection: ThreadStructure): ModelSelection | null {
-  const selected = projection.thread.modelSelection;
-  const run = presentedLatestRun(projection);
-  if (
-    run !== null &&
-    isAutoReasoningEnabled(selected) &&
-    isAutoReasoningEnabled(run.modelSelection) &&
-    run.modelSelection.instanceId === selected.instanceId &&
-    run.modelSelection.model === selected.model
-  ) {
-    return run.resolvedModelSelection ?? null;
-  }
+  const autoReasoning = betterT3AutoReasoningSelection(
+    projection.thread.modelSelection,
+    presentedLatestRun(projection),
+  );
+  if (autoReasoning !== undefined) return autoReasoning;
   const providerThread = projection.providerThreads.find(
     (candidate) =>
       candidate.id === projection.thread.activeProviderThreadId &&
       candidate.providerInstanceId === projection.thread.modelSelection.instanceId,
   );
   return providerThread?.nativeMetadata?.modelSelection ?? null;
-}
-
-export interface RoutedModel {
-  readonly instanceId: ProviderInstanceId;
-  /** The selected router model. */
-  readonly model: string;
-  readonly routedModel: string;
-}
-
-/**
- * The model a router, such as Fireworks' Nexus Auto, last answered with in this thread.
- * Null for other models and before the first answer.
- */
-export function deriveRoutedModel(
-  projection: Pick<ThreadStructure, "thread" | "providerThreads" | "providerTurns">,
-): RoutedModel | null {
-  const selected = projection.thread.modelSelection;
-  const providerThread = projection.providerThreads.find(
-    (candidate) =>
-      candidate.id === projection.thread.activeProviderThreadId &&
-      candidate.providerInstanceId === selected.instanceId,
-  );
-  if (!providerThread) return null;
-  if (!getProviderClient(providerThread.driver)?.routerModels?.includes(selected.model))
-    return null;
-  const routedModel = projection.providerTurns.findLast(
-    (turn) => turn.providerThreadId === providerThread.id && turn.model !== undefined,
-  )?.model;
-  return routedModel === undefined || routedModel === selected.model
-    ? null
-    : { instanceId: selected.instanceId, model: selected.model, routedModel };
 }
 
 export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [

@@ -15,7 +15,7 @@ import { msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLocalStorage } from "./hooks/useLocalStorage";
-import { m } from "./i18n/messages";
+import { m } from "./betterT3/messages";
 import {
   useClientSettings,
   useClientSettingsHydrated,

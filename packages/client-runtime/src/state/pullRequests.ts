@@ -79,6 +79,7 @@ export {
   type PullRequestDiffLoadError,
   PullRequestDiffCredentialRejectedError,
 } from "./pullRequestDiffHttp.ts";
+import { betterT3PullRequestAtoms } from "../betterT3/pullRequests.ts";
 export * as PullRequestDiffLoader from "./pullRequestDiffHttp.ts";
 
 /** @public Required to name the error in consumers' inferred pull request results. */
@@ -2008,12 +2009,6 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     previewCard,
     checks,
     activity,
-    checkLog: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "environment-data:pull-requests:check-log",
-      tag: WS_METHODS.pullRequestsCheckLog,
-      staleTimeMs: 0,
-      idleTtlMs: 0,
-    }),
     threadComments: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pull-requests:thread-comments",
       tag: WS_METHODS.pullRequestsThreadComments,
@@ -2329,5 +2324,6 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       scheduler: commandScheduler,
       concurrency: serialPerEnvironment,
     }),
+    ...betterT3PullRequestAtoms(runtime),
   };
 }

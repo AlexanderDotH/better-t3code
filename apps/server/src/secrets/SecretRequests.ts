@@ -6,10 +6,6 @@ import {
   CommandId,
   SecretRef,
   SecretRequestError,
-  TurnItemId,
-  type OrchestrationV2SecretRequestConfirm,
-  type OrchestrationV2ThreadProjection,
-  type ProviderInstanceId,
   type OrchestrationV2TurnItem,
   type ProjectId,
   type SecretReference,
@@ -20,10 +16,7 @@ import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretReso
 
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
-import * as Duration from "effect/Duration";
-import * as Exit from "effect/Exit";
 import * as Mac from "effect/crypto/Mac";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
@@ -35,8 +28,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
-import type { McpThreadInvocationScope } from "../mcp/McpInvocationContext.ts";
-import { stableCommandId, stablePart } from "../mcp/stableIds.ts";
+import * as BetterT3SecretRequests from "../betterT3/secretRequests.ts";
 import * as Metrics from "../observability/Metrics.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 
@@ -46,10 +38,6 @@ const REF_PATTERN = /^secret-ref:[0-9a-f]{32}$/;
 const SECRET_REF_TTL_MS = 24 * 60 * 60 * 1000;
 const STORE_NAME_PATTERN = /^(secret-request-[0-9a-f]{32})\.bin$/;
 const FILE_NAME_PATTERN = /^[0-9a-f]{32}(\.partial)?$/;
-const ASK_POLL_INTERVAL_MS = 500;
-const encodeUnknownJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const DEFAULT_ASK_TIMEOUT_MS = 10 * 60 * 1_000;
-const MAX_ASK_TIMEOUT_MS = 60 * 60 * 1_000;
 
 const StoredSecret = Schema.fromJsonString(
   Schema.Struct({ projectId: Schema.String, value: Schema.String, savedAt: Schema.Number }),
@@ -66,7 +54,7 @@ const fieldNames = (item: SecretRequestItem): ReadonlyArray<FieldName> =>
 /** The answer's value per field, or undefined when it does not answer exactly those fields. */
 function answerValues(
   item: SecretRequestItem,
-  answer: Extract<SecretRequestAnswerInput["answer"], { readonly type: "save" }>,
+  answer: Exclude<SecretRequestAnswerInput["answer"], { readonly type: "decline" }>,
 ): ReadonlyArray<readonly [FieldName, string]> | undefined {
   if (item.fields === undefined)
     return "secret" in answer ? [[undefined, answer.secret]] : undefined;
@@ -82,48 +70,10 @@ function answerValues(
   return entries;
 }
 
-export const askingRun = (
-  projection: Pick<OrchestrationV2ThreadProjection, "runs">,
-  providerInstanceId: ProviderInstanceId,
-) => {
-  const run = ThreadManagementService.latestActiveRun(projection);
-  return run !== undefined &&
-    run.rootNodeId !== null &&
-    run.providerInstanceId === providerInstanceId
-    ? { runId: run.id, nodeId: run.rootNodeId }
-    : undefined;
-};
-
-export type SecretRequestAskStatus = "saved" | "declined" | "cancelled" | "timed_out";
-
 export class SecretRequests extends Context.Service<
   SecretRequests,
   {
-    /**
-     * Shows a card in the calling agent's thread and waits for the user. The card closes as
-     * cancelled when this call times out, fails or is interrupted. For a `confirm` card, `saved`
-     * means approved.
-     */
-    readonly ask: (input: {
-      readonly scope: McpThreadInvocationScope;
-      /** Namespaces turn-item and command ids; "secret" keeps request_secret's ids. */
-      readonly operation: "secret" | "vault";
-      readonly clientRequestId?: string | undefined;
-      readonly label: string;
-      readonly reason: string;
-      readonly placeholder?: string | undefined;
-      readonly delivery?: "file" | undefined;
-      readonly confirm?: OrchestrationV2SecretRequestConfirm | undefined;
-      /** Default 10 minutes, at most 60. */
-      readonly timeoutMs?: number | undefined;
-    }) => Effect.Effect<
-      {
-        readonly status: SecretRequestAskStatus;
-        readonly threadId: ThreadId;
-        readonly turnItemId: TurnItemId;
-      },
-      SecretRequestError
-    >;
+    readonly ask: BetterT3SecretRequests.Ask;
     readonly answer: (input: SecretRequestAnswerInput) => Effect.Effect<void, SecretRequestError>;
     readonly savedRef: (input: {
       readonly threadId: ThreadId;
@@ -162,7 +112,6 @@ const make = Effect.gen(function* () {
   const filesDir = store.directory === undefined ? undefined : path.join(store.directory, "files");
 
   const mac = yield* Mac.Mac;
-  const random = yield* SecureRandom.SecureRandom;
   // Keyed by the salt's hex text, as refs saved by earlier versions were.
   const refKey = yield* Mac.key(
     Mac.hmacSha256,
@@ -170,6 +119,9 @@ const make = Effect.gen(function* () {
       Hex.encode(yield* store.getOrCreateRandom("secret-request-salt", 32).pipe(Effect.orDie)),
     ),
   ).pipe(Effect.orDie);
+  const betterT3Requests = yield* BetterT3SecretRequests.make(threadManagement, (text) =>
+    mac.sign(refKey, new TextEncoder().encode(text)).pipe(Effect.orDie, Effect.map(Hex.encode)),
+  );
   const refFor = (threadId: ThreadId, turnItemId: string, field?: string) =>
     mac
       .sign(
@@ -228,30 +180,18 @@ const make = Effect.gen(function* () {
       return yield* new SecretRequestError({ reason: "already_answered" });
     }
     const run = records.runs.find((candidate) => candidate.id === item.runId);
-    if (
-      run === undefined ||
-      ThreadManagementService.isTerminalRunStatus(run.status) ||
-      run.rootNodeId !== item.nodeId
-    ) {
+    if (run === undefined || ThreadManagementService.isTerminalRunStatus(run.status)) {
       return yield* new SecretRequestError({ reason: "agent_stopped" });
-    }
-    if (
-      input.answer.type !== "decline" &&
-      (item.confirm !== undefined) !== (input.answer.type === "approve")
-    ) {
-      return yield* new SecretRequestError({ reason: "answer_mismatch" });
     }
     // Create before recording so racing answers cannot overwrite values or show saved before storage.
     // Existing values on pending cards finish earlier saves whose recording failed.
     const values =
-      input.answer.type === "decline" || input.answer.type === "approve"
+      input.answer.type === "decline"
         ? undefined
         : input.answer.type === "reference" && item.fields === undefined
           ? [[undefined, yield* readReference(input.answer.reference)] as const]
-          : input.answer.type === "save"
-            ? (answerValues(item, input.answer) ??
-              (yield* new SecretRequestError({ reason: "fields_mismatch" })))
-            : yield* new SecretRequestError({ reason: "fields_mismatch" });
+          : (answerValues(item, input.answer) ??
+            (yield* new SecretRequestError({ reason: "fields_mismatch" })));
     if (values !== undefined) {
       const savedAt = yield* Clock.currentTimeMillis;
       // Cleared when interrupted too, or a retry would keep these values beside its own.
@@ -276,7 +216,7 @@ const make = Effect.gen(function* () {
         }),
       ).pipe(Effect.onError(() => removeAnswered(input.threadId, item)));
     }
-    const secretStatus = input.answer.type === "decline" ? "declined" : "saved";
+    const secretStatus = values === undefined ? "declined" : "saved";
     yield* threadManagement
       .dispatch({
         type: "secret_request.record",
@@ -291,7 +231,6 @@ const make = Effect.gen(function* () {
         ...(item.placeholder === undefined ? {} : { placeholder: item.placeholder }),
         ...(item.delivery === undefined ? {} : { delivery: item.delivery }),
         ...(item.fields === undefined ? {} : { fields: item.fields }),
-        ...(item.confirm === undefined ? {} : { confirm: item.confirm }),
         secretStatus,
       })
       .pipe(
@@ -301,7 +240,7 @@ const make = Effect.gen(function* () {
           values !== undefined ? removeAnswered(input.threadId, item) : Effect.void,
         ),
       );
-    if (input.answer.type === "decline") return;
+    if (values === undefined) return;
     // The wait may have closed the card; delete unrecorded answers because no one receives their refs.
     const recorded = yield* threadManagement
       .getThreadRecords(input.threadId, ["turnItems"], {
@@ -311,133 +250,10 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })));
     const card = recorded.turnItems.find((candidate) => candidate.id === item.id);
     if (card?.type === "secret_request" && card.secretStatus !== "saved") {
-      if (values !== undefined) yield* removeAnswered(input.threadId, item);
+      yield* removeAnswered(input.threadId, item);
       return yield* new SecretRequestError({ reason: "agent_stopped" });
     }
   }, answerLock.withPermits(1));
-
-  const ask: SecretRequests["Service"]["ask"] = Effect.fn("SecretRequests.ask")(function* (input) {
-    const threadId = input.scope.thread.threadId;
-    yield* Effect.annotateCurrentSpan({
-      "orchestration_v2.thread_id": threadId,
-      "secret_request.operation": input.operation,
-    });
-    const run = askingRun(
-      yield* threadManagement
-        .getThreadRecords(threadId, ["runs"], { turnItemTypes: [], messageRoles: [] })
-        .pipe(Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause }))),
-      input.scope.thread.providerInstanceId,
-    );
-    if (run === undefined) return yield* new SecretRequestError({ reason: "no_active_run" });
-    const clientRequestId = input.clientRequestId ?? (yield* random.uuidV4());
-    // Vault approvals authorize the exact confirmation shown in this run, not a reused request id.
-    const key =
-      input.operation === "secret"
-        ? clientRequestId
-        : yield* mac
-            .sign(
-              refKey,
-              new TextEncoder().encode(
-                encodeUnknownJson([
-                  "vault-approval",
-                  run.runId,
-                  run.nodeId,
-                  clientRequestId,
-                  input.label,
-                  input.reason,
-                  input.confirm,
-                ]),
-              ),
-            )
-            .pipe(Effect.orDie, Effect.map(Hex.encode));
-    const itemKey = input.operation === "secret" ? key : `vault:${key}`;
-    const turnItemId = TurnItemId.make(
-      `turn-item:secret-request:${stablePart(threadId)}:${stablePart(itemKey)}`,
-    );
-    const dispatchRecord = (secretStatus: "pending" | "cancelled") =>
-      threadManagement.dispatch({
-        type: "secret_request.record",
-        commandId: stableCommandId({
-          scope: input.scope,
-          requestKey: key,
-          operation: `${input.operation}-${secretStatus}`,
-        }),
-        threadId,
-        runId: run.runId,
-        nodeId: run.nodeId,
-        turnItemId,
-        label: input.label,
-        reason: input.reason,
-        ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
-        ...(input.delivery === undefined ? {} : { delivery: input.delivery }),
-        ...(input.confirm === undefined ? {} : { confirm: input.confirm }),
-        secretStatus,
-      });
-    const record = (secretStatus: "pending" | "cancelled") =>
-      dispatchRecord(secretStatus).pipe(
-        Effect.mapError((cause) => new SecretRequestError({ reason: "record_failed", cause })),
-      );
-    // Only this call can hand the agent its answer, so the card must not outlive it: a timeout,
-    // a failed wait or an aborted call closes it as cancelled.
-    const closeCard = dispatchRecord("cancelled").pipe(
-      Effect.catch((error) =>
-        Effect.logWarning("Could not close a secret request card", { error: error.message }),
-      ),
-    );
-    const readCards = <K extends "runs" | "turnItems">(records: ReadonlyArray<K>) =>
-      threadManagement.getThreadRecords(threadId, records, {
-        turnItemTypes: ["secret_request"],
-        messageRoles: [],
-      });
-
-    const answered = yield* Effect.acquireUseRelease(
-      record("pending"),
-      () =>
-        Effect.gen(function* () {
-          while (true) {
-            const projection = yield* readCards(["runs", "turnItems"]).pipe(
-              Effect.mapError((cause) => new SecretRequestError({ reason: "load_failed", cause })),
-            );
-            const current = projection.runs.find((candidate) => candidate.id === run.runId);
-            if (
-              current === undefined ||
-              ThreadManagementService.isTerminalRunStatus(current.status) ||
-              current.rootNodeId !== run.nodeId
-            ) {
-              yield* record("cancelled");
-              return "cancelled" as const;
-            }
-            const item = projection.turnItems.find((candidate) => candidate.id === turnItemId);
-            if (item?.type === "secret_request" && item.secretStatus !== "pending") {
-              return item.secretStatus;
-            }
-            yield* Effect.sleep(Duration.millis(ASK_POLL_INTERVAL_MS));
-          }
-        }).pipe(
-          Effect.timeoutOption(
-            Duration.millis(
-              Math.min(input.timeoutMs ?? DEFAULT_ASK_TIMEOUT_MS, MAX_ASK_TIMEOUT_MS),
-            ),
-          ),
-        ),
-      (_, exit) => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Effect.void : closeCard),
-    );
-    // An answer recorded just before the close still counts.
-    const status: SecretRequestAskStatus = Option.isSome(answered)
-      ? answered.value
-      : yield* readCards(["turnItems"]).pipe(
-          Effect.map((records) => {
-            const item = records.turnItems.find((candidate) => candidate.id === turnItemId);
-            return item?.type === "secret_request" &&
-              (item.secretStatus === "saved" || item.secretStatus === "declined")
-              ? item.secretStatus
-              : ("timed_out" as const);
-          }),
-          Effect.orElseSucceed(() => "timed_out" as const),
-        );
-    yield* Effect.annotateCurrentSpan({ "secret_request.status": status });
-    return { status, threadId, turnItemId };
-  });
 
   const savedRef: SecretRequests["Service"]["savedRef"] = Effect.fn("SecretRequests.savedRef")(
     function* (input) {
@@ -633,7 +449,14 @@ const make = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  return SecretRequests.of({ ask, answer, savedRef, consume, saveToFile, savePasted });
+  return SecretRequests.of({
+    ask: betterT3Requests.ask,
+    answer: betterT3Requests.answer(answer),
+    savedRef,
+    consume,
+    saveToFile,
+    savePasted,
+  });
 });
 
 export const layer = Layer.effect(SecretRequests, make);

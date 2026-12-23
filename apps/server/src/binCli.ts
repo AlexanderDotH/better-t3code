@@ -1,4 +1,3 @@
-import { runCodexResourceGovernorHook } from "./resourceProtection/CodexResourceGovernorHook.ts";
 import { doctorCommand } from "./cli/doctor.ts";
 import { policyCommand } from "./cli/policy.ts";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
@@ -6,7 +5,8 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { Argument, Command, Flag } from "effect/cli";
+import { Argument, Command } from "effect/cli";
+import { resourceGovernorHookCommand } from "./betterT3/resourceGovernorHookCommand.ts";
 import * as CliError from "effect/cli/CliError";
 
 import * as NetService from "@t3tools/shared/Net";
@@ -68,14 +68,6 @@ const connectUnavailableCommand = Command.make("connect", {
       }),
     ),
   ),
-);
-
-export const resourceGovernorHookCommand = Command.make("resource-governor-hook", {
-  nestingGuardOnly: Flag.Boolean("nesting-guard-only").pipe(Flag.withDefault(false)),
-  leafWorker: Flag.Boolean("leaf-worker").pipe(Flag.withDefault(false)),
-}).pipe(
-  Command.unlisted,
-  Command.withHandler((options) => Effect.promise(() => runCodexResourceGovernorHook(options))),
 );
 
 export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>

@@ -6,16 +6,17 @@ import type { M } from "gt-i18n";
 
 import { type MarkedText, resolveMarkedText } from "../errors/translatable.ts";
 import type { ConnectionCatalogEntry } from "./catalog.ts";
-import type {
-  ConnectionAttemptError,
-  ConnectionTarget,
-  ConnectionAttemptStage,
-  ConnectionBlockedReason,
-  ConnectionTransientReason,
-  NetworkStatus,
-  SupervisorConnectionState,
-} from "./model.ts";
+import type { ConnectionTarget, SupervisorConnectionState } from "./model.ts";
 import { connectionRouteId, connectionRoutes, routeHttpBaseUrl } from "./routes.ts";
+import {
+  type BetterT3ConnectionFields,
+  type BetterT3ConnectionStatus,
+  betterT3ConnectionState,
+} from "../betterT3/connectionPresentation.ts";
+export type {
+  EnvironmentConnectionFailure,
+  EnvironmentConnectionRetry,
+} from "../betterT3/connectionPresentation.ts";
 
 export type EnvironmentConnectionPhase =
   | "available"
@@ -26,37 +27,8 @@ export type EnvironmentConnectionPhase =
   | "error"
   | "unsupported";
 
-export type EnvironmentConnectionFailure =
-  | {
-      readonly kind: "transient";
-      readonly reason: ConnectionTransientReason;
-      readonly detail: string;
-      readonly traceId: string | null;
-    }
-  | {
-      readonly kind: "blocked";
-      readonly reason: ConnectionBlockedReason;
-      readonly detail: string;
-      readonly traceId: string | null;
-    };
-
-export type EnvironmentConnectionRetry =
-  | {
-      readonly mode: "none" | "manual";
-      readonly at: null;
-    }
-  | {
-      readonly mode: "automatic";
-      readonly at: number | null;
-    };
-
-export interface EnvironmentConnectionPresentation {
+export interface EnvironmentConnectionPresentation extends BetterT3ConnectionFields {
   readonly phase: EnvironmentConnectionPhase;
-  readonly network: NetworkStatus;
-  readonly stage: ConnectionAttemptStage | null;
-  readonly attempt: number;
-  readonly failure: EnvironmentConnectionFailure | null;
-  readonly retry: EnvironmentConnectionRetry;
   readonly error: string | null;
   /** `error` as marked text, when the failure carries it. Read both through `connectionErrorText`. */
   readonly i18nError?: MarkedText;
@@ -93,57 +65,14 @@ function failureError(
   };
 }
 
-function presentConnectionFailure(
-  failure: ConnectionAttemptError | null,
-): EnvironmentConnectionFailure | null {
-  if (failure === null) return null;
-  switch (failure._tag) {
-    case "ConnectionTransientError":
-      return {
-        kind: "transient",
-        reason: failure.reason,
-        detail: failure.detail,
-        traceId: failure.traceId ?? null,
-      };
-    case "ConnectionBlockedError":
-      return {
-        kind: "blocked",
-        reason: failure.reason,
-        detail: failure.detail,
-        traceId: failure.traceId ?? null,
-      };
-  }
-}
-
-function presentConnectionRetry(state: SupervisorConnectionState): EnvironmentConnectionRetry {
-  if (state.phase === "backoff") {
-    return { mode: "automatic", at: state.retryAt };
-  }
-  if (state.phase === "connecting" && state.lastFailure?._tag === "ConnectionTransientError") {
-    return { mode: "automatic", at: null };
-  }
-  if (state.phase === "blocked") {
-    return { mode: "manual", at: null };
-  }
-  return { mode: "none", at: null };
-}
-
-export function presentConnectionState(
+function presentConnectionPhase(
   state: SupervisorConnectionState,
-): EnvironmentConnectionPresentation {
-  const shared = {
-    network: state.network,
-    stage: state.stage,
-    attempt: state.attempt,
-    failure: presentConnectionFailure(state.lastFailure),
-    retry: presentConnectionRetry(state),
-  };
+): Omit<EnvironmentConnectionPresentation, keyof BetterT3ConnectionFields> {
   if (
     (state.phase === "connecting" || state.phase === "backoff") &&
     state.lastFailure?.reason === "approval-pending"
   ) {
     return {
-      ...shared,
       phase: "reconnecting",
       ...failureError(state.lastFailure),
       awaitingApproval: true,
@@ -151,31 +80,30 @@ export function presentConnectionState(
   }
   switch (state.phase) {
     case "available":
-      return { ...shared, phase: "available", error: null, traceId: null };
+      return { phase: "available", error: null, traceId: null };
     case "offline":
-      return { ...shared, phase: "offline", error: null, traceId: null };
+      return { phase: "offline", error: null, traceId: null };
     case "connecting":
       return {
-        ...shared,
         phase: state.attempt <= 1 && state.lastFailure === null ? "connecting" : "reconnecting",
         ...failureError(state.lastFailure),
       };
     case "connected":
-      return { ...shared, phase: "connected", error: null, traceId: null };
+      return { phase: "connected", error: null, traceId: null };
     case "backoff":
       return {
-        ...shared,
         phase: "reconnecting",
         ...failureError(state.lastFailure),
       };
     case "blocked":
       return {
-        ...shared,
         phase: state.lastFailure?.reason === "unsupported" ? "unsupported" : "error",
         ...failureError(state.lastFailure),
       };
   }
 }
+
+export const presentConnectionState = betterT3ConnectionState(presentConnectionPhase);
 
 /** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
@@ -188,11 +116,8 @@ export function connectionErrorText(
     : connection.error;
 }
 
-type EnvironmentConnectionStatus = Pick<EnvironmentConnectionPresentation, "phase" | "error"> &
-  Partial<Pick<EnvironmentConnectionPresentation, "i18nError" | "awaitingApproval" | "traceId">>;
-
 export function connectionStatusText(
-  connection: EnvironmentConnectionStatus,
+  connection: BetterT3ConnectionStatus,
   resolve: M = mFallback,
 ): string {
   const error = connectionErrorText(connection, resolve);
@@ -222,7 +147,7 @@ export function connectionStatusText(
 }
 
 export function connectionStatusTitle(
-  connection: EnvironmentConnectionStatus,
+  connection: BetterT3ConnectionStatus,
   resolve: M = mFallback,
 ): string {
   if (connection.awaitingApproval) {

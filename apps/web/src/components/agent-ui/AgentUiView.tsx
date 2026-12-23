@@ -9,7 +9,7 @@ import { createArchiveLists } from "@t3tools/shared/agentUiArchiveList";
 import { msg, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 import { Spinner } from "../ui/spinner";
 import {
   AgentUiArchiveListsContext,

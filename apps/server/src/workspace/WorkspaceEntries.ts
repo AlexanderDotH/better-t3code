@@ -29,6 +29,7 @@ import { isExplicitRelativePath, isNetworkPath, isWindowsAbsolutePath } from "@t
 import { normalizeSearchQuery, PATH_QUERY_PREFIX_PATTERN } from "@t3tools/shared/searchRanking";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as BetterT3WorkspaceIndexes from "../betterT3/workspaceIndexes.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
 import * as WorkspaceSearchIndex from "./WorkspaceSearchIndex.ts";
@@ -108,20 +109,14 @@ export class WorkspaceEntries extends Context.Service<
     readonly search: (
       input: ProjectSearchEntriesInput,
     ) => Effect.Effect<ProjectSearchEntriesResult, WorkspaceEntriesError>;
-    readonly invalidate: (cwd: string) => Effect.Effect<void, WorkspaceEntriesError>;
     readonly listIgnoredFiles: (
       input: ProjectListIgnoredFilesInput,
     ) => Effect.Effect<ProjectListIgnoredFilesResult, WorkspaceEntriesError>;
     readonly searchContents: (
       input: ProjectSearchContentsInput,
     ) => Effect.Effect<ProjectSearchContentsResult, WorkspaceEntriesError>;
-    /** Records a search another service ran on this root's index, so `refresh` keeps that index. */
-    readonly markSearched: (
-      cwd: string,
-      variant: WorkspaceSearchIndex.WorkspaceSearchIndexVariant,
-    ) => Effect.Effect<void>;
     readonly refresh: (cwd: string, mode?: "passive") => Effect.Effect<void>;
-  }
+  } & BetterT3WorkspaceIndexes.WorkspaceIndexMembers
 >()("t3/workspace/WorkspaceEntries") {}
 
 /** Ignored files offered for copying; more than this is a build folder, not config. */
@@ -250,18 +245,6 @@ export const make = Effect.gen(function* () {
       }
     },
   );
-
-  const invalidate: WorkspaceEntries["Service"]["invalidate"] = Effect.fn(
-    "WorkspaceEntries.invalidate",
-  )(function* (cwd) {
-    const normalizedCwd = yield* normalizeWorkspaceRoot(cwd);
-    for (const variant of WorkspaceSearchIndex.WORKSPACE_SEARCH_INDEX_VARIANTS) {
-      const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant);
-      if (yield* RcMap.has(workspaceSearchIndexes.rcMap, indexKey)) {
-        yield* workspaceSearchIndexes.invalidate(indexKey);
-      }
-    }
-  });
 
   const browse: WorkspaceEntries["Service"]["browse"] = Effect.fn("WorkspaceEntries.browse")(
     function* (input) {
@@ -779,25 +762,18 @@ export const make = Effect.gen(function* () {
     };
   });
 
-  const markSearchedElsewhere: WorkspaceEntries["Service"]["markSearched"] = Effect.fn(
-    "WorkspaceEntries.markSearched",
-  )(function* (cwd, variant) {
-    const normalizedCwd = yield* normalizeWorkspaceRoot(cwd).pipe(Effect.orElseSucceed(() => cwd));
-    markSearched(
-      WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, variant),
-      yield* Clock.currentTimeMillis,
-    );
-  });
-
   return WorkspaceEntries.of({
     browse,
-    invalidate,
     list,
     listIgnoredFiles,
-    markSearched: markSearchedElsewhere,
     refresh,
     search,
     searchContents,
+    ...BetterT3WorkspaceIndexes.make({
+      indexes: workspaceSearchIndexes,
+      normalizeWorkspaceRoot,
+      markSearched,
+    }),
   });
 });
 

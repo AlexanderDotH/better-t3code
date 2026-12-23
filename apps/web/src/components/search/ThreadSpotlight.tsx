@@ -16,7 +16,7 @@ import { useDeferredValue, useState, type KeyboardEvent, type ReactNode } from "
 
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useThreadRouteRef } from "../../hooks/useThreadRouteTarget";
-import { m } from "../../i18n/messages";
+import { m } from "../../betterT3/messages";
 import { cn, isMacPlatform } from "../../lib/utils";
 import { useHiddenThreadKeys } from "../../state/entities";
 import {

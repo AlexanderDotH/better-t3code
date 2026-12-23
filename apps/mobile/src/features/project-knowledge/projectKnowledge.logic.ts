@@ -6,7 +6,7 @@ import {
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import { fileRoutePathSegments } from "../files/filePath";
 
 export type ProjectKnowledgeAccess = "unsupported" | "disabled" | "available";

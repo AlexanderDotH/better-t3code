@@ -12,6 +12,7 @@ import * as GitLabCli from "./GitLabCli.ts";
 import * as GitLabChangeRequestTemplate from "./gitLabChangeRequestTemplate.ts";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
+import { betterT3SignedInAuth } from "../betterT3/signedInAuth.ts";
 import {
   combinedAuthOutput,
   firstSafeAuthLine,
@@ -62,14 +63,7 @@ function toChangeRequest(summary: GitLabCli.GitLabMergeRequestSummary): ChangeRe
 
 function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   const output = combinedAuthOutput(input);
-  const hosts = parseGitLabAuthStatusHosts(output);
-  const authenticatedHost = findAuthenticatedGitLabHost(hosts);
-  const signedIn = hosts.flatMap((entry) =>
-    entry.account === null
-      ? []
-      : [{ host: entry.host, account: entry.account, active: true, authenticated: true }],
-  );
-  const failedHosts = hosts.flatMap((entry) => (entry.account === null ? [entry.host] : []));
+  const authenticatedHost = findAuthenticatedGitLabHost(parseGitLabAuthStatusHosts(output));
   const account =
     authenticatedHost?.account ??
     matchFirst(output, [
@@ -80,18 +74,7 @@ function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   const host = authenticatedHost?.host ?? parseCliHost(output);
 
   if (account) {
-    return {
-      ...providerAuth({
-        status: "authenticated",
-        account,
-        host,
-        detail:
-          failedHosts.length === 0
-            ? undefined
-            : `glab could not verify its login for ${failedHosts.join(", ")}.`,
-      }),
-      ...(signedIn.length === 0 ? {} : { accounts: signedIn }),
-    };
+    return betterT3SignedInAuth(output, { account, host });
   }
 
   if (input.exitCode !== 0) {

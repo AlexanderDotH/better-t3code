@@ -14,6 +14,8 @@ import { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "./leg
 export { createLegacyTextEncodingDetector, type LegacyTextEncoding } from "./legacyTextEncoding.ts";
 import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
+import { betterT3FileThumbnailKind } from "./betterT3/filePreview.ts";
+export { FILE_THUMBNAIL_TEXT_MAX_BYTES } from "./betterT3/filePreview.ts";
 
 const EPUB_PREVIEW_PATH = "/epub-preview.html";
 
@@ -123,22 +125,7 @@ export function filePreviewKind(
   return "unsupported";
 }
 
-/** Lightweight previews shown inside a chat, separate from the full file viewer. */
-export function fileThumbnailKind(file: { readonly name: string; readonly mimeType?: string }) {
-  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
-  if (
-    mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    ((!mime || mime === "application/octet-stream" || mime === "application/zip") &&
-      /\.docx$/i.test(file.name))
-  ) {
-    return "document" as const;
-  }
-  const kind = filePreviewKind(file);
-  if (kind === "html" || kind === "markdown") return "text" as const;
-  return kind === "unsupported" || kind === "audio" || kind === "archive" || kind === "sqlite"
-    ? null
-    : kind;
-}
+export const fileThumbnailKind = betterT3FileThumbnailKind(filePreviewKind);
 
 const BINARY_MIME_TYPES = new Map([
   [".zip", "application/zip"],
@@ -180,7 +167,6 @@ export function binaryPreviewKind(file: {
 }
 
 export const FILE_TEXT_PREVIEW_MAX_BYTES = 1024 * 1024;
-export const FILE_THUMBNAIL_TEXT_MAX_BYTES = 16 * 1024;
 
 const OFFICE_MIME_TYPES = {
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

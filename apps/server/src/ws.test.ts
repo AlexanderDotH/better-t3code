@@ -1,24 +1,5 @@
-import * as AiEndpointDiscovery from "./provider/discovery/AiEndpointDiscovery.ts";
-import * as AssemblyAiDictation from "./speech/AssemblyAiDictation.ts";
-import * as AssemblyAiStreamingToken from "./speech/Layers/AssemblyAiStreamingToken.ts";
-import * as DeepPlanWorkflow from "./deepPlanning/DeepPlanWorkflow.ts";
-import * as GitWorkbenchService from "./git-workbench/GitWorkbenchService.ts";
-import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
-import * as McpConfigEngine from "./mcp/McpConfigEngine.ts";
-import * as McpConfigurationReconciler from "./mcp/McpConfigurationReconciler.ts";
-import * as McpRuntimeRegistry from "./mcp/McpRuntimeRegistry.ts";
-import * as PlanParallelismReview from "./plan/PlanParallelismReview.ts";
-import * as ProjectKnowledge from "./projectKnowledge/ProjectKnowledge.ts";
-import * as ProjectMemoryStore from "./projectMemory/ProjectMemoryStore.ts";
-import * as ProjectSpeechProfileStore from "./speech/ProjectSpeechProfileStore.ts";
-import * as ProjectSpeechVocabulary from "./speech/ProjectSpeechVocabulary.ts";
-import * as ProjectSpeechWorkspaceScanner from "./speech/ProjectSpeechWorkspaceScanner.ts";
-import * as ProjectionHarnessChatSyncRepository from "./persistence/Services/ProjectionHarnessChatSync.ts";
-import * as ProviderAdapterRegistry from "./orchestration-v2/ProviderAdapterRegistry.ts";
-import * as SkillEngine from "./skills/Services/SkillEngine.ts";
-import * as SubagentResourceGovernor from "./resourceProtection/SubagentResourceGovernor.ts";
-import * as TextGeneration from "./textGeneration/TextGeneration.ts";
-import * as OnePasswordVault from "./secrets/OnePasswordVault.ts";
+import { layerUnusedBetterT3RouteServices } from "./betterT3/wsRpc.testkit.ts";
+import { BETTER_T3_WS_RPC_TAGS } from "./betterT3/wsTags.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
@@ -142,7 +123,6 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as AntigravityInstallation from "./provider/AntigravityInstallation.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
-import * as VoiceModelRanking from "./provider/modelRanking/VoiceModelRanking.ts";
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import * as NativeChildWorkQuery from "./orchestration-v2/NativeChildWorkQuery.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
@@ -218,10 +198,6 @@ import * as StorageCleanup from "./storageCleanup.ts";
 import * as DatabaseStorage from "./persistence/DatabaseStorage.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadAiSearch from "./orchestration-v2/ThreadAiSearch.ts";
-import { Extensions } from "./extensions/Extensions.ts";
-import * as AgentApps from "./agentApps/AgentApps.ts";
-import * as AgentArchive from "./agentArchive/AgentArchive.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as UsageService from "./usage/UsageService.ts";
@@ -267,6 +243,8 @@ import {
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
+
+const UpstreamWsRpcGroup = WsRpcGroup.omit(...BETTER_T3_WS_RPC_TAGS);
 
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
   const base: ServerProvider = {
@@ -1629,37 +1607,9 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-const layerUnusedForkRpcServices = Layer.mergeAll(
-  Layer.mock(AiEndpointDiscovery.AiEndpointDiscovery)({}),
-  Layer.mock(AssemblyAiDictation.AssemblyAiDictation)({}),
-  Layer.mock(AssemblyAiStreamingToken.AssemblyAiStreamingToken)({}),
-  Layer.mock(DeepPlanWorkflow.DeepPlanWorkflow)({}),
-  Layer.mock(EventSink.EventSinkV2)({}),
-  Layer.mock(GitWorkbenchService.GitWorkbenchService)({}),
-  Layer.mock(HostPowerMonitor.HostPowerMonitor)({}),
-  IdAllocator.layer,
-  Layer.mock(McpConfigEngine.McpConfigEngine)({}),
-  Layer.mock(McpConfigurationReconciler.McpConfigurationReconciler)({}),
-  Layer.mock(McpRuntimeRegistry.McpRuntimeRegistry)({}),
-  Layer.mock(PlanParallelismReview.PlanParallelismReview)({}),
-  Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
-  Layer.mock(ProjectKnowledge.ProjectKnowledge)({}),
-  Layer.mock(ProjectMemoryStore.ProjectMemoryStore)({}),
-  Layer.mock(ProjectSpeechProfileStore.ProjectSpeechProfileStore)({}),
-  Layer.mock(ProjectSpeechVocabulary.ProjectSpeechVocabulary)({}),
-  Layer.mock(ProjectSpeechWorkspaceScanner.ProjectSpeechWorkspaceScanner)({}),
-  Layer.mock(ProjectionHarnessChatSyncRepository.ProjectionHarnessChatSyncRepository)({}),
-  Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
-  Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
-  Layer.mock(SkillEngine.SkillEngine)({}),
-  Layer.mock(SubagentResourceGovernor.SubagentResourceGovernor)({}),
-  Layer.mock(TextGeneration.TextGeneration)({}),
-);
-
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
-  layerUnusedForkRpcServices,
-  Layer.mock(OnePasswordVault.OnePasswordVault)({}),
+  layerUnusedBetterT3RouteServices,
   Layer.mock(BuiltInDrivers.SourceControlDrivers)({ kinds: [], loaded: () => [] }),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
@@ -1681,7 +1631,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
     supported: true,
   }),
   Layer.mock(BackgroundPolicy.BackgroundPolicy)({}),
-  Layer.mock(VoiceModelRanking.VoiceModelRanking)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),
   Layer.mock(NativeChildWorkQuery.NativeChildWorkQuery)({}),
   Layer.mock(CommandOutputHub.CommandOutputHub)({}),
@@ -1748,10 +1697,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(TerminalManager.TerminalManager)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadManagement.ThreadManagementService)({}),
-  Layer.mock(ThreadAiSearch.ThreadAiSearch)({}),
-  Layer.mock(Extensions)({}),
-  Layer.mock(AgentApps.AgentApps)({}),
-  Layer.mock(AgentArchive.AgentArchive)({ prepareRemoval: () => Effect.void }),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
@@ -2462,7 +2407,7 @@ it.effect("access changes made while the snapshot loads reach the client after i
       );
     const revokedElsewhere = AuthSessionId.make("revoked-elsewhere");
     const responses = yield* Queue.unbounded<AuthAccessStreamEvent>();
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(UpstreamWsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Chunk"
@@ -3357,7 +3302,7 @@ it.effect(
           Layer.mock(ServerEnvironment.ServerEnvironment)({}),
           Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         );
-        const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+        const server = yield* RpcServer.makeNoSerialization(UpstreamWsRpcGroup, {
           ...WS_RPC_SERVER_OPTIONS,
           onFromServer: (response) =>
             response._tag === "Exit" ? Queue.offer(exits, response.exit._tag) : Effect.void,
@@ -3448,7 +3393,7 @@ it.effect(
           Layer.mock(ServerEnvironment.ServerEnvironment)({}),
           Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
         );
-        const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+        const server = yield* RpcServer.makeNoSerialization(UpstreamWsRpcGroup, {
           ...WS_RPC_SERVER_OPTIONS,
           onFromServer: (response) =>
             response._tag === "Exit" ? Queue.offer(exits, response.exit._tag) : Effect.void,
@@ -3533,7 +3478,7 @@ it.effect("a git action that fails partway still refreshes the repository status
       Layer.mock(ServerEnvironment.ServerEnvironment)({}),
       Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
     );
-    const server = yield* RpcServer.makeNoSerialization(WsRpcGroup, {
+    const server = yield* RpcServer.makeNoSerialization(UpstreamWsRpcGroup, {
       ...WS_RPC_SERVER_OPTIONS,
       onFromServer: (response) =>
         response._tag === "Exit" ? Queue.offer(exits, response.exit) : Effect.void,

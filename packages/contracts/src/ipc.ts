@@ -1,143 +1,5 @@
-import { PreviewAnnotationDocumentSource } from "./composerContext.ts";
-import {
-  PickedElementPayloadSchema,
-  PreviewAnnotationRectSchema,
-  type PickedElementPayload,
-  type PreviewAnnotationRect,
-} from "./pickedElement.ts";
-export {
-  PickedElementPayloadSchema,
-  PickedElementStackFrameSchema,
-  PreviewAnnotationRectSchema,
-  type PickedElementPayload,
-  type PickedElementStackFrame,
-  type PreviewAnnotationRect,
-} from "./pickedElement.ts";
-import type {
-  DiscoveredLocalServerList,
-  PreviewCloseInput,
-  PreviewEvent,
-  PreviewListInput,
-  PreviewListResult,
-  PreviewNavigateInput,
-  PreviewOpenInput,
-  PreviewRefreshInput,
-  PreviewReportStatusInput,
-  PreviewResizeInput,
-  PreviewSessionSnapshot,
-} from "./preview.ts";
-import type {
-  PreviewAutomationHost,
-  PreviewAutomationHostFocus,
-  PreviewAutomationResponse,
-  PreviewAutomationStreamEvent,
-} from "./previewAutomation.ts";
-import type {
-  VcsCreateRefInput,
-  VcsCreateRefResult,
-  VcsCreateWorktreeInput,
-  VcsCreateWorktreeResult,
-  VcsInitInput,
-  VcsListRefsInput,
-  VcsListRefsResult,
-  VcsPullInput,
-  VcsPullResult,
-  VcsRemoveWorktreeInput,
-  VcsSwitchRefInput,
-  VcsSwitchRefResult,
-  GitPreparePullRequestThreadInput,
-  GitPreparePullRequestThreadResult,
-  GitPullRequestRefInput,
-  GitResolvePullRequestResult,
-  VcsStatusInput,
-  VcsStatusResult,
-} from "./git.ts";
-import type {
-  GitApplyChangeSelectionInput,
-  GitApplyChangeSelectionResult,
-  GitChangesDiffInput,
-  GitChangesDiffResult,
-  GitCommitDetailInput,
-  GitCommitDetailResult,
-  GitCommitFileDiffInput,
-  GitCommitFileDiffResult,
-  GitHistoryListInput,
-  GitHistoryListResult,
-  GitInteractiveRebasePlanInput,
-  GitInteractiveRebasePlanResult,
-  GitQueuedWorkflowCancelInput,
-  GitQueuedWorkflowCancelResult,
-  GitQueuedWorkflowUpsertInput,
-  GitQueuedWorkflowUpsertResult,
-  GitRepositoryInsightsInput,
-  GitRepositoryInsightsResult,
-  GitUndoSnapshotCreateInput,
-  GitUndoSnapshotCreateResult,
-  GitUndoSnapshotRestoreInput,
-  GitUndoSnapshotRestoreResult,
-  GitUndoSnapshotsListInput,
-  GitUndoSnapshotsListResult,
-  GitWorkbenchInput,
-  GitWorkbenchOperationEvent,
-  GitWorkbenchRunOperationInput,
-  GitWorkbenchSnapshot,
-  GitWorkbenchStreamEvent,
-} from "./gitWorkbench.ts";
-import type {
-  ReviewDiffFileContentsInput,
-  ReviewDiffFileContentsResult,
-  ReviewDiffPreviewInput,
-  ReviewDiffPreviewResult,
-} from "./review.ts";
-import type { FilesystemBrowseInput, FilesystemBrowseResult } from "./filesystem.ts";
-import type { AssetCreateUrlInput, AssetCreateUrlResult } from "./assets.ts";
-import type {
-  ProjectListEntriesInput,
-  ProjectListEntriesResult,
-  ProjectReadFileInput,
-  ProjectReadFileResult,
-  ProjectSearchEntriesInput,
-  ProjectSearchEntriesResult,
-  ProjectWriteFileInput,
-  ProjectWriteFileResult,
-} from "./project.ts";
-import type { ProviderInstanceId } from "./providerInstance.ts";
-import type {
-  PlanParallelismReviewInput,
-  PlanParallelismReviewResult,
-} from "./planParallelismReview.ts";
-import type {
-  AssemblyAiStreamingTokenResult,
-  ServerConfig,
-  ServerProcessDiagnosticsResult,
-  ServerProcessResourceHistoryInput,
-  ServerProcessResourceHistoryResult,
-  ServerProviderUpdateInput,
-  ServerProviderUpdatedPayload,
-  ServerRemoveKeybindingInput,
-  ServerRemoveKeybindingResult,
-  ServerSignalProcessInput,
-  ServerSignalProcessResult,
-  ServerTraceDiagnosticsResult,
-  ServerUpsertKeybindingInput,
-  ServerUpsertKeybindingResult,
-  DatabaseMigrationProgress,
-} from "./server.ts";
-import type {
-  TerminalAttachInput,
-  TerminalAttachStreamEvent,
-  TerminalClearInput,
-  TerminalCloseInput,
-  TerminalMetadataStreamEvent,
-  TerminalOpenInput,
-  TerminalResizeInput,
-  TerminalRestartInput,
-  TerminalSessionSnapshot,
-  TerminalWriteInput,
-} from "./terminal.ts";
-import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-
+import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
@@ -151,98 +13,20 @@ import type {
 import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
-import {
-  type ClientSettings,
-  type ServerSettings,
-  type ServerSettingsPatch,
-  type QuitConfirmationMode,
-  SnapShotShortcut,
-} from "./settings.ts";
-import type {
-  ImprovePromptInput,
-  ProjectSpeechProfile,
-  ProjectSpeechProfileInput,
-  ProjectSpeechProfileListResult,
-  ProjectTextTransformResult,
-  TranslateTranscriptInput,
-} from "./speech.ts";
+import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
-import type {
-  SourceControlCloneRepositoryInput,
-  SourceControlCloneRepositoryResult,
-  SourceControlDiscoveryResult,
-  SourceControlPublishRepositoryInput,
-  SourceControlPublishRepositoryResult,
-  SourceControlRepositoryInfo,
-  SourceControlRepositoryLookupInput,
-} from "./sourceControl.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
+import { PreviewAnnotationDocumentSource } from "./composerContext.ts";
+import {
+  type BetterT3DesktopBridge,
+  BetterT3PreviewAnnotationThemeFields,
+  type BetterT3PreviewAnnotationThemeSchema,
+} from "./betterT3/ipc.ts";
 
 import type {
   DesktopAppActivationRequest,
   DesktopAppActivationResponse,
 } from "./desktopAppActivation.ts";
-import type {
-  SkillCreateInput,
-  SkillDeleteInput,
-  SkillDiscoverImportSourcesInput,
-  SkillDiscoverImportSourcesResult,
-  SkillImportSourcesInput,
-  SkillImportSourcesResult,
-  SkillListInput,
-  SkillListResult,
-  SkillMutationResult,
-  SkillRenameInput,
-  SkillSetEnabledInput,
-  SkillUpdateInput,
-} from "./skills.ts";
-import type {
-  McpCreateInput,
-  McpCursorJsonResult,
-  McpDeleteInput,
-  McpDiscoverImportSourcesInput,
-  McpDiscoverImportSourcesResult,
-  McpExportCursorJsonInput,
-  McpImportCursorJsonInput,
-  McpImportSourcesInput,
-  McpListInput,
-  McpListResult,
-  McpMutationResult,
-  McpProviderStatusInput,
-  McpProviderStatusResult,
-  McpRuntimeActionInput,
-  McpRuntimeActionResult,
-  McpRuntimeChange,
-  McpRuntimeChangesInput,
-  McpRuntimeContextChange,
-  McpRuntimeContextChangesInput,
-  McpRuntimeContextsInput,
-  McpRuntimeContextsResult,
-  McpRuntimeServerDetailsInput,
-  McpRuntimeServerDetailsResult,
-  McpRuntimeSnapshot,
-  McpRuntimeSnapshotInput,
-  McpSetEnabledInput,
-  McpSetProviderEnabledInput,
-  McpSetProviderEnabledResult,
-  McpUpdateInput,
-} from "./mcp.ts";
-import type {
-  T3ChatImportDiscoverInput,
-  T3ChatImportDiscoverResult,
-  T3ChatImportRunInput,
-  T3ChatImportRunResult,
-} from "./t3ChatImport.ts";
-import type {
-  HarnessChatSyncListInput,
-  HarnessChatSyncListResult,
-  HarnessChatSyncRunInput,
-  HarnessChatSyncRunResult,
-  HarnessChatSyncSourcesInput,
-  HarnessChatSyncSourcesResult,
-  HarnessChatSyncStatusInput,
-  HarnessChatSyncStatusResult,
-} from "./harnessChatSync.ts";
 
 export interface ContextMenuItem<T extends string = string> {
   id: T;
@@ -945,28 +729,27 @@ export interface DesktopPreviewAnnotationTheme {
   fontMono: string;
 }
 
-export const DesktopPreviewAnnotationThemeSchema = Schema.Struct({
-  interfaceLanguage: Schema.Literals(["en", "de", "fr"]).pipe(
-    Schema.withDecodingDefault(Effect.succeed("en" as const)),
-  ),
-  colorScheme: Schema.Literals(["light", "dark"]),
-  radius: Schema.String,
-  background: Schema.String,
-  foreground: Schema.String,
-  popover: Schema.String,
-  popoverForeground: Schema.String,
-  primary: Schema.String,
-  primaryForeground: Schema.String,
-  muted: Schema.String,
-  mutedForeground: Schema.String,
-  accent: Schema.String,
-  accentForeground: Schema.String,
-  border: Schema.String,
-  input: Schema.String,
-  ring: Schema.String,
-  fontSans: Schema.String,
-  fontMono: Schema.String,
-});
+export const DesktopPreviewAnnotationThemeSchema: BetterT3PreviewAnnotationThemeSchema =
+  Schema.Struct({
+    ...BetterT3PreviewAnnotationThemeFields,
+    colorScheme: Schema.Literals(["light", "dark"]),
+    radius: Schema.String,
+    background: Schema.String,
+    foreground: Schema.String,
+    popover: Schema.String,
+    popoverForeground: Schema.String,
+    primary: Schema.String,
+    primaryForeground: Schema.String,
+    muted: Schema.String,
+    mutedForeground: Schema.String,
+    accent: Schema.String,
+    accentForeground: Schema.String,
+    border: Schema.String,
+    input: Schema.String,
+    ring: Schema.String,
+    fontSans: Schema.String,
+    fontMono: Schema.String,
+  });
 
 export interface DesktopPreviewRecordingFrame {
   tabId: string;
@@ -1013,6 +796,60 @@ export const DesktopPreviewScreenshotArtifactSchema: Schema.Codec<DesktopPreview
     sizeBytes: Schema.Int,
     createdAt: Schema.String,
   });
+
+export interface PickedElementStackFrame {
+  functionName: string | null;
+  fileName: string | null;
+  lineNumber: number | null;
+  columnNumber: number | null;
+}
+
+export const PickedElementStackFrameSchema: Schema.Codec<PickedElementStackFrame> = Schema.Struct({
+  functionName: Schema.NullOr(Schema.String),
+  fileName: Schema.NullOr(Schema.String),
+  lineNumber: Schema.NullOr(Schema.Number),
+  columnNumber: Schema.NullOr(Schema.Number),
+});
+
+export interface PickedElementPayload {
+  pageUrl: string;
+  pageTitle: string | null;
+  tagName: string;
+  selector: string | null;
+  htmlPreview: string;
+  componentName: string | null;
+  source: PickedElementStackFrame | null;
+  stack: ReadonlyArray<PickedElementStackFrame>;
+  styles: string;
+  pickedAt: string;
+}
+
+export const PickedElementPayloadSchema: Schema.Codec<PickedElementPayload> = Schema.Struct({
+  pageUrl: Schema.String,
+  pageTitle: Schema.NullOr(Schema.String),
+  tagName: Schema.String,
+  selector: Schema.NullOr(Schema.String),
+  htmlPreview: Schema.String,
+  componentName: Schema.NullOr(Schema.String),
+  source: Schema.NullOr(PickedElementStackFrameSchema),
+  stack: Schema.Array(PickedElementStackFrameSchema),
+  styles: Schema.String,
+  pickedAt: Schema.String,
+});
+
+export interface PreviewAnnotationRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export const PreviewAnnotationRectSchema: Schema.Codec<PreviewAnnotationRect> = Schema.Struct({
+  x: Schema.Number,
+  y: Schema.Number,
+  width: Schema.Number,
+  height: Schema.Number,
+});
 
 export interface PreviewAnnotationPoint {
   x: number;
@@ -1297,7 +1134,7 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access", "microphone"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
-export interface DesktopBridge {
+export interface DesktopBridge extends BetterT3DesktopBridge {
   isCustomFrontend?: () => boolean;
   restoreBundledFrontend?: () => Promise<void>;
   readonly connectConfig?: {
@@ -1417,11 +1254,6 @@ export interface DesktopBridge {
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;
   getWindowFullscreenState: () => boolean;
   onWindowFullscreenStateChange: (listener: (fullscreen: boolean) => void) => () => void;
-  /** Optional while older desktop shells can host a newer web client. Null restores unchanged bounds. */
-  setRightPanelWindowExpansion?: (request: {
-    panelWidth: number | null;
-    direction: "left" | "right";
-  }) => Promise<boolean>;
   getWindowZoomFactor: () => number;
   getUpdateState: () => Promise<DesktopUpdateState>;
   /** `minimumVersion` is a track switch's checked release; nothing older is offered after. */
@@ -1658,235 +1490,5 @@ export interface LocalApi {
   persistence: {
     getClientSettings: () => Promise<ClientSettings | null>;
     setClientSettings: (settings: ClientSettings) => Promise<void>;
-  };
-}
-
-// Resolve one API per environment; never route remote state through the local desktop bridge.
-export interface EnvironmentApi {
-  terminal: {
-    open: (input: typeof TerminalOpenInput.Encoded) => Promise<TerminalSessionSnapshot>;
-    attach: (
-      input: typeof TerminalAttachInput.Encoded,
-      callback: (event: TerminalAttachStreamEvent) => void,
-      options?: {
-        onResubscribe?: () => void;
-      },
-    ) => () => void;
-    write: (input: typeof TerminalWriteInput.Encoded) => Promise<void>;
-    resize: (input: typeof TerminalResizeInput.Encoded) => Promise<void>;
-    clear: (input: typeof TerminalClearInput.Encoded) => Promise<void>;
-    restart: (input: typeof TerminalRestartInput.Encoded) => Promise<TerminalSessionSnapshot>;
-    close: (input: typeof TerminalCloseInput.Encoded) => Promise<void>;
-    onMetadata: (
-      callback: (event: TerminalMetadataStreamEvent) => void,
-      options?: {
-        onResubscribe?: () => void;
-      },
-    ) => () => void;
-  };
-  projects: {
-    listEntries: (input: ProjectListEntriesInput) => Promise<ProjectListEntriesResult>;
-    readFile: (input: ProjectReadFileInput) => Promise<ProjectReadFileResult>;
-    searchEntries: (input: ProjectSearchEntriesInput) => Promise<ProjectSearchEntriesResult>;
-    writeFile: (input: ProjectWriteFileInput) => Promise<ProjectWriteFileResult>;
-  };
-  filesystem: {
-    browse: (input: FilesystemBrowseInput) => Promise<FilesystemBrowseResult>;
-  };
-  assets: {
-    createUrl: (input: AssetCreateUrlInput) => Promise<AssetCreateUrlResult>;
-  };
-  server: {
-    getConfig: () => Promise<ServerConfig>;
-    /**
-     * Refresh provider snapshots. When `input.instanceId` is supplied only that
-     * configured instance is probed; otherwise every configured instance is
-     * refreshed.
-     */
-    refreshProviders: (input?: {
-      readonly instanceId?: ProviderInstanceId;
-    }) => Promise<ServerProviderUpdatedPayload>;
-    updateProvider: (input: ServerProviderUpdateInput) => Promise<ServerProviderUpdatedPayload>;
-    upsertKeybinding: (input: ServerUpsertKeybindingInput) => Promise<ServerUpsertKeybindingResult>;
-    removeKeybinding: (input: ServerRemoveKeybindingInput) => Promise<ServerRemoveKeybindingResult>;
-    getSettings: () => Promise<ServerSettings>;
-    updateSettings: (patch: ServerSettingsPatch) => Promise<ServerSettings>;
-    createAssemblyAiStreamingToken: (
-      input: ProjectSpeechProfileInput,
-    ) => Promise<AssemblyAiStreamingTokenResult>;
-    discoverSourceControl: () => Promise<SourceControlDiscoveryResult>;
-    getTraceDiagnostics: () => Promise<ServerTraceDiagnosticsResult>;
-    getProcessDiagnostics: () => Promise<ServerProcessDiagnosticsResult>;
-    getProcessResourceHistory: (
-      input: ServerProcessResourceHistoryInput,
-    ) => Promise<ServerProcessResourceHistoryResult>;
-    signalProcess: (input: ServerSignalProcessInput) => Promise<ServerSignalProcessResult>;
-  };
-  speech: {
-    getProjectProfile: (input: ProjectSpeechProfileInput) => Promise<ProjectSpeechProfile | null>;
-    listProjectProfiles: () => Promise<ProjectSpeechProfileListResult>;
-    indexProject: (input: ProjectSpeechProfileInput) => Promise<ProjectSpeechProfile>;
-    createBasicProjectProfile: (input: ProjectSpeechProfileInput) => Promise<ProjectSpeechProfile>;
-    translateTranscript: (input: TranslateTranscriptInput) => Promise<ProjectTextTransformResult>;
-  };
-  prompt: {
-    improve: (input: ImprovePromptInput) => Promise<ProjectTextTransformResult>;
-  };
-  plan: {
-    reviewParallelism: (input: PlanParallelismReviewInput) => Promise<PlanParallelismReviewResult>;
-  };
-  chatImport: {
-    discover: (input?: T3ChatImportDiscoverInput) => Promise<T3ChatImportDiscoverResult>;
-    run: (input: T3ChatImportRunInput) => Promise<T3ChatImportRunResult>;
-  };
-  harnessChatSync: {
-    sources: (input?: HarnessChatSyncSourcesInput) => Promise<HarnessChatSyncSourcesResult>;
-    list: (input: HarnessChatSyncListInput) => Promise<HarnessChatSyncListResult>;
-    run: (input: HarnessChatSyncRunInput) => Promise<HarnessChatSyncRunResult>;
-    status: (input: HarnessChatSyncStatusInput) => Promise<HarnessChatSyncStatusResult>;
-  };
-  skills: {
-    list: (input: SkillListInput) => Promise<SkillListResult>;
-    discoverImportSources: (
-      input?: SkillDiscoverImportSourcesInput,
-    ) => Promise<SkillDiscoverImportSourcesResult>;
-    importSources: (input: SkillImportSourcesInput) => Promise<SkillImportSourcesResult>;
-    create: (input: SkillCreateInput) => Promise<SkillMutationResult>;
-    update: (input: SkillUpdateInput) => Promise<SkillMutationResult>;
-    rename: (input: SkillRenameInput) => Promise<SkillMutationResult>;
-    delete: (input: SkillDeleteInput) => Promise<SkillListResult>;
-    setEnabled: (input: SkillSetEnabledInput) => Promise<SkillMutationResult>;
-  };
-  mcp: {
-    list: (input?: McpListInput) => Promise<McpListResult>;
-    discoverImportSources: (
-      input?: McpDiscoverImportSourcesInput,
-    ) => Promise<McpDiscoverImportSourcesResult>;
-    create: (input: McpCreateInput) => Promise<McpMutationResult>;
-    update: (input: McpUpdateInput) => Promise<McpMutationResult>;
-    delete: (input: McpDeleteInput) => Promise<McpMutationResult>;
-    setEnabled: (input: McpSetEnabledInput) => Promise<McpMutationResult>;
-    setProviderEnabled: (input: McpSetProviderEnabledInput) => Promise<McpSetProviderEnabledResult>;
-    importCursorJson: (input: McpImportCursorJsonInput) => Promise<McpMutationResult>;
-    importSources: (input: McpImportSourcesInput) => Promise<McpMutationResult>;
-    exportCursorJson: (input?: McpExportCursorJsonInput) => Promise<McpCursorJsonResult>;
-    providerStatus: (input?: McpProviderStatusInput) => Promise<McpProviderStatusResult>;
-    runtimeContexts: (input: McpRuntimeContextsInput) => Promise<McpRuntimeContextsResult>;
-    runtimeContextChanges: (
-      input: McpRuntimeContextChangesInput,
-      callback: (change: McpRuntimeContextChange) => void,
-      options?: { onResubscribe?: () => void },
-    ) => () => void;
-    runtimeSnapshot: (input: McpRuntimeSnapshotInput) => Promise<McpRuntimeSnapshot>;
-    runtimeChanges: (
-      input: McpRuntimeChangesInput,
-      callback: (change: McpRuntimeChange) => void,
-      options?: { onResubscribe?: () => void },
-    ) => () => void;
-    runtimeServerDetails: (
-      input: McpRuntimeServerDetailsInput,
-    ) => Promise<McpRuntimeServerDetailsResult>;
-    runtimeAction: (input: McpRuntimeActionInput) => Promise<McpRuntimeActionResult>;
-  };
-  sourceControl: {
-    lookupRepository: (
-      input: SourceControlRepositoryLookupInput,
-    ) => Promise<SourceControlRepositoryInfo>;
-    cloneRepository: (
-      input: SourceControlCloneRepositoryInput,
-    ) => Promise<SourceControlCloneRepositoryResult>;
-    publishRepository: (
-      input: SourceControlPublishRepositoryInput,
-    ) => Promise<SourceControlPublishRepositoryResult>;
-  };
-  vcs: {
-    listRefs: (input: VcsListRefsInput) => Promise<VcsListRefsResult>;
-    createWorktree: (input: VcsCreateWorktreeInput) => Promise<VcsCreateWorktreeResult>;
-    removeWorktree: (input: VcsRemoveWorktreeInput) => Promise<void>;
-    createRef: (input: VcsCreateRefInput) => Promise<VcsCreateRefResult>;
-    switchRef: (input: VcsSwitchRefInput) => Promise<VcsSwitchRefResult>;
-    init: (input: VcsInitInput) => Promise<void>;
-    pull: (input: VcsPullInput) => Promise<VcsPullResult>;
-    refreshStatus: (input: VcsStatusInput) => Promise<VcsStatusResult>;
-    onStatus: (
-      input: VcsStatusInput,
-      callback: (status: VcsStatusResult) => void,
-      options?: {
-        onResubscribe?: () => void;
-      },
-    ) => () => void;
-  };
-  git: {
-    resolvePullRequest: (input: GitPullRequestRefInput) => Promise<GitResolvePullRequestResult>;
-    preparePullRequestThread: (
-      input: GitPreparePullRequestThreadInput,
-    ) => Promise<GitPreparePullRequestThreadResult>;
-    subscribeWorkbench: (
-      input: GitWorkbenchInput,
-      callback: (event: GitWorkbenchStreamEvent) => void,
-      options?: { onResubscribe?: () => void },
-    ) => () => void;
-    refreshWorkbench: (input: GitWorkbenchInput) => Promise<GitWorkbenchSnapshot>;
-    getRepositoryInsights: (
-      input: GitRepositoryInsightsInput,
-    ) => Promise<GitRepositoryInsightsResult>;
-    listHistory: (input: GitHistoryListInput) => Promise<GitHistoryListResult>;
-    getCommitDetail: (input: GitCommitDetailInput) => Promise<GitCommitDetailResult>;
-    getCommitFileDiff: (input: GitCommitFileDiffInput) => Promise<GitCommitFileDiffResult>;
-    getChangesDiff: (input: GitChangesDiffInput) => Promise<GitChangesDiffResult>;
-    getInteractiveRebasePlan: (
-      input: GitInteractiveRebasePlanInput,
-    ) => Promise<GitInteractiveRebasePlanResult>;
-    applyChangeSelection: (
-      input: GitApplyChangeSelectionInput,
-    ) => Promise<GitApplyChangeSelectionResult>;
-    runWorkbenchOperation: (
-      input: GitWorkbenchRunOperationInput,
-      callback: (event: GitWorkbenchOperationEvent) => void,
-    ) => Promise<void>;
-    listUndoSnapshots: (input: GitUndoSnapshotsListInput) => Promise<GitUndoSnapshotsListResult>;
-    createUndoSnapshot: (input: GitUndoSnapshotCreateInput) => Promise<GitUndoSnapshotCreateResult>;
-    restoreUndoSnapshot: (
-      input: GitUndoSnapshotRestoreInput,
-    ) => Promise<GitUndoSnapshotRestoreResult>;
-    upsertQueuedWorkflow: (
-      input: GitQueuedWorkflowUpsertInput,
-    ) => Promise<GitQueuedWorkflowUpsertResult>;
-    cancelQueuedWorkflow: (
-      input: GitQueuedWorkflowCancelInput,
-    ) => Promise<GitQueuedWorkflowCancelResult>;
-  };
-  review: {
-    getDiffPreview: (input: ReviewDiffPreviewInput) => Promise<ReviewDiffPreviewResult>;
-    getDiffFileContents: (
-      input: ReviewDiffFileContentsInput,
-    ) => Promise<ReviewDiffFileContentsResult>;
-  };
-
-  preview: {
-    open: (input: typeof PreviewOpenInput.Encoded) => Promise<PreviewSessionSnapshot>;
-    navigate: (input: typeof PreviewNavigateInput.Encoded) => Promise<PreviewSessionSnapshot>;
-    resize: (input: typeof PreviewResizeInput.Encoded) => Promise<PreviewSessionSnapshot>;
-    refresh: (input: typeof PreviewRefreshInput.Encoded) => Promise<void>;
-    close: (input: typeof PreviewCloseInput.Encoded) => Promise<void>;
-    list: (input: typeof PreviewListInput.Encoded) => Promise<PreviewListResult>;
-    reportStatus: (input: typeof PreviewReportStatusInput.Encoded) => Promise<void>;
-    automation: {
-      connect: (
-        input: PreviewAutomationHost,
-        callback: (event: PreviewAutomationStreamEvent) => void,
-        options?: { onResubscribe?: () => void },
-      ) => () => void;
-      respond: (response: PreviewAutomationResponse) => Promise<void>;
-      focusHost: (input: PreviewAutomationHostFocus) => Promise<void>;
-    };
-    onEvent: (
-      callback: (event: PreviewEvent) => void,
-      options?: { onResubscribe?: () => void },
-    ) => () => void;
-    subscribePorts: (
-      callback: (servers: DiscoveredLocalServerList) => void,
-      options?: { onResubscribe?: () => void },
-    ) => () => void;
   };
 }

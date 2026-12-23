@@ -4,24 +4,9 @@ import {
   OrchestrationV2SearchThreadResult,
   OrchestrationV2SearchThreadsInput,
   OrchestrationV2SearchThreadsResult,
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationGetWorkflowScriptError,
-  OrchestrationV2GetNativeChildWorkError,
-  OrchestrationV2StopWorkflowError,
-  OrchestrationV2ForceStopThreadError,
-  OrchestrationV2DispatchCommandError,
-  OrchestrationV2GetShellSnapshotError,
-  OrchestrationV2CommandOutputError,
-  OrchestrationV2GetThreadProjectionError,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2ThreadLaunchError,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2ThreadHandoff,
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
-  AdoptMcpServerInput,
-  AdoptMcpServerResult,
   AgentMcpServers,
   AgentToolsList,
   AgentToolsListError,
@@ -62,18 +47,6 @@ import {
   ChatGptImportProfileInput,
   ChatGptHandoffInput,
   ChatGptHandoffState,
-  ProviderAuthCancelInput,
-  ProviderAuthCompleteInput,
-  ProviderAuthState,
-  ProviderAuthStartInput,
-  ProviderAuthRemoveMethodInput,
-  ProviderAuthRespondInput,
-  ProviderInstallCancelInput,
-  ProviderInstallState,
-  ProviderSetupError,
-  ProviderSetupInput,
-  CodexAuthCallbackInput,
-  CodexAuthCallbackState,
 } from "./providerSetup.ts";
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
@@ -90,6 +63,18 @@ import {
 } from "./baseSchemas.ts";
 import { SecretSourceCheckResult } from "./settingsSecretValue.ts";
 import { SecretReference } from "./secretReference.ts";
+import {
+  ProviderAuthCancelInput,
+  ProviderAuthCompleteInput,
+  ProviderAuthState,
+  ProviderAuthStartInput,
+  ProviderAuthRemoveMethodInput,
+  ProviderAuthRespondInput,
+  ProviderInstallCancelInput,
+  ProviderInstallState,
+  ProviderSetupError,
+  ProviderSetupInput,
+} from "./providerSetup.ts";
 
 import {
   AcpRegistryAcceptUrlAuthInput,
@@ -122,11 +107,7 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import {
-  ClientActivityReportInput,
-  BackgroundPolicySnapshot,
-  HostPowerSnapshot,
-} from "./background.ts";
+import { ClientActivityReportInput } from "./background.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -219,12 +200,7 @@ import {
   ReviewDiffPreviewResult,
 } from "./review.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
-import {
-  OrchestrationSearchThreadsError,
-  ThreadAiSearchError,
-  ThreadAiSearchInput,
-  ThreadAiSearchUpdate,
-} from "./threadSearch.ts";
+import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
   ProviderMcpSignInCompleteResult,
@@ -239,8 +215,6 @@ import {
   ProviderUploadFeedbackError,
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
-  ProviderCompactThreadInput,
-  ProviderCompactionError,
 } from "./provider.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
 import {
@@ -320,15 +294,27 @@ import {
   PullRequestThreadResolutionInput,
   PullRequestUnavailableError,
   PullRequestUpdateInput,
-  PullRequestCheckLog,
-  PullRequestCheckLogInput,
 } from "./pullRequest.ts";
 import {
   RelayClientInstallFailedError,
   RelayClientInstallProgressEventSchema,
   RelayClientStatusSchema,
 } from "./relayClient.ts";
-
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationGetWorkflowScriptError,
+  OrchestrationV2GetNativeChildWorkError,
+  OrchestrationV2StopWorkflowError,
+  OrchestrationV2ForceStopThreadError,
+  OrchestrationV2DispatchCommandError,
+  OrchestrationV2GetShellSnapshotError,
+  OrchestrationV2CommandOutputError,
+  OrchestrationV2GetThreadProjectionError,
+  OrchestrationV2RpcSchemas,
+  OrchestrationV2ThreadHistoryPage,
+  OrchestrationV2ThreadHandoff,
+  OrchestrationV2ThreadLaunchError,
+} from "./orchestrationV2.ts";
 import {
   ProjectCreateNewInput,
   ProjectCreateNewResult,
@@ -350,12 +336,8 @@ import {
   ProjectSearchEntriesInput,
   ProjectSearchEntriesResult,
   ProjectWriteFileError,
-  ProjectWriteConflictError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
-  Project,
-  ProjectMutation,
-  ProjectMutationError,
 } from "./project.ts";
 import {
   TerminalAttachInput,
@@ -369,8 +351,6 @@ import {
   TerminalResizeInput,
   TerminalSessionSnapshot,
   TerminalWriteInput,
-  TerminalEvent,
-  TerminalRestartInput,
 } from "./terminal.ts";
 import {
   DiscoveredLocalServerList,
@@ -391,11 +371,6 @@ import {
   PreviewResizeInput,
   PreviewAdjustInput,
   PreviewSessionSnapshot,
-  PreviewNavigateInput,
-  PreviewRefreshInput,
-  PreviewPickElementInput,
-  PreviewPickElementResult,
-  PreviewPickElementError,
 } from "./preview.ts";
 import {
   DeviceActionInput,
@@ -450,20 +425,6 @@ import {
   ServerSignalProcessResult,
   ServerUpsertKeybindingInput,
   ServerUpsertKeybindingResult,
-  AssemblyAiStreamingTokenError,
-  AssemblyAiStreamingTokenResult,
-  SpeechStreamingAudioInput,
-  SpeechStreamingProxyError,
-  SpeechStreamingSessionInput,
-  SpeechStreamingSessionStartResult,
-  SpeechStreamingTranscriptResult,
-  ProviderAuthConnectEvent,
-  ProviderAuthConnectInput,
-  ProviderAuthDisconnectInput,
-  ProviderAuthDisconnectResult,
-  ProviderAuthOperationError,
-  ProviderAuthSetCredentialInput,
-  ProviderAuthSetCredentialResult,
 } from "./server.ts";
 import {
   HostResourcesSnapshot,
@@ -471,7 +432,6 @@ import {
   ResourceTelemetryHistoryInput,
   ResourceTelemetryRetryResult,
   ResourceTelemetrySnapshot,
-  ResourceProtectionSnapshot,
 } from "./resourceTelemetry.ts";
 import {
   UsageLimitSourceError,
@@ -479,7 +439,6 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
-import { VoiceModelRanking, VoiceModelRankingInput } from "./voiceMode.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -530,16 +489,6 @@ import {
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
-  OnePasswordItem,
-  OnePasswordVaultError,
-  OnePasswordVaultReadItemInput,
-  OnePasswordVaultRevealInput,
-  OnePasswordVaultRevealResult,
-  OnePasswordVaultSearchInput,
-  OnePasswordVaultSearchResult,
-  OnePasswordVaultStatus,
-} from "./vault.ts";
-import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -565,361 +514,12 @@ import {
   SourceControlSignInResult,
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
-import {
-  AGENT_APPS_WS_METHODS,
-  AgentAppClearCredentialInput,
-  AgentAppError,
-  AgentAppFileInput,
-  AgentAppIdInput,
-  AgentAppListFilesResult,
-  AgentAppManifest,
-  AgentAppReadFileTextInput,
-  AgentAppReadFileTextResult,
-  AgentAppRequestInput,
-  AgentAppRequestResult,
-  AgentAppSaveInput,
-  AgentAppSetCredentialInput,
-  AgentAppSummary,
-  AgentAppUploadFileInput,
-  AgentAppFile,
-  AgentAppPrepareUploadInput,
-  AgentAppPrepareUploadResult,
-  AgentAppPrepareDownloadResult,
-  AgentAppPrepareExportInput,
-  AgentAppPrepareExportResult,
-  AgentAppSetPreferencesInput,
-  AgentAppStartAgentInput,
-  AgentAppStartAgentResult,
-  AgentAppAgentStatusInput,
-  AgentAppAgentStatusResult,
-  AgentAppDataInfo,
-  AgentAppDeleteRecordInput,
-  AgentAppDeleteRecordResult,
-  AgentAppListRecordsInput,
-  AgentAppListRecordsResult,
-  AgentAppRecord,
-  AgentAppSaveRecordInput,
-} from "./agentApps.ts";
-import {
-  AgentAppArchiveCommandInput,
-  AgentAppArchiveQueryInput,
-  AgentArchiveError,
-  ArchiveCommandResult,
-  ArchiveQueryResult,
-} from "./agentArchive.ts";
-import {
-  ProjectKnowledgeDeleteNoteInput,
-  ProjectKnowledgeDeleteNoteResult,
-  ProjectKnowledgeError,
-  ProjectKnowledgeFindInput,
-  ProjectKnowledgeFindResult,
-  ProjectKnowledgeMapInput,
-  ProjectKnowledgeMapResult,
-  ProjectKnowledgeGraphInput,
-  ProjectKnowledgeGraphResult,
-  ProjectKnowledgeNote,
-  ProjectKnowledgeNotesInput,
-  ProjectKnowledgeNotesResult,
-  ProjectKnowledgePlaceInput,
-  ProjectKnowledgePlaceResult,
-  ProjectKnowledgeSaveNoteInput,
-} from "./projectKnowledge.ts";
-import {
-  ExtensionsCommand,
-  ExtensionsError,
-  ExtensionsResult,
-  ExtensionsSnapshot,
-} from "./extensions.ts";
-import {
-  DEEP_PLAN_WS_METHODS,
-  DeepPlanError,
-  DeepPlanGetRunInput,
-  DeepPlanGetRunResult,
-} from "./deepPlanning.ts";
-import {
-  AiEndpointDiscoveryError,
-  AiEndpointDiscoveryEvent,
-  AiEndpointDiscoveryInput,
-} from "./aiEndpoints.ts";
-import {
-  GitApplyChangeSelectionInput,
-  GitApplyChangeSelectionResult,
-  GitChangesDiffInput,
-  GitChangesDiffResult,
-  GitCommitDetailInput,
-  GitCommitDetailResult,
-  GitCommitFileDiffInput,
-  GitCommitFileDiffResult,
-  GitHistoryListInput,
-  GitHistoryListResult,
-  GitInteractiveRebasePlanInput,
-  GitInteractiveRebasePlanResult,
-  GitQueuedWorkflowCancelInput,
-  GitQueuedWorkflowCancelResult,
-  GitQueuedWorkflowUpsertInput,
-  GitQueuedWorkflowUpsertResult,
-  GitRepositoryInsightsInput,
-  GitRepositoryInsightsResult,
-  GitUndoSnapshotCreateInput,
-  GitUndoSnapshotCreateResult,
-  GitUndoSnapshotRestoreInput,
-  GitUndoSnapshotRestoreResult,
-  GitUndoSnapshotsListInput,
-  GitUndoSnapshotsListResult,
-  GitWorkbenchInput,
-  GitWorkbenchOperationEvent,
-  GitWorkbenchRunOperationInput,
-  GitWorkbenchServiceError,
-  GitWorkbenchSnapshot,
-  GitWorkbenchStreamEvent,
-} from "./gitWorkbench.ts";
-import {
-  ProjectMemoryDocumentClearRequest,
-  ProjectMemoryDocumentMutationResponse,
-  ProjectMemoryDocumentReplaceRequest,
-  ProjectMemoryDocumentViewRequest,
-  ProjectMemoryDocumentViewResponse,
-  ProjectMemoryError,
-  ProjectMemoryImportRequest,
-  ProjectMemoryImportResponse,
-  ProjectMemorySettingsResponse,
-  ProjectMemorySettingsUpdateRequest,
-} from "./projectMemory.ts";
-import {
-  PlanParallelismReviewError,
-  PlanParallelismReviewInput,
-  PlanParallelismReviewResult,
-} from "./planParallelismReview.ts";
-import {
-  McpConfigError,
-  McpCreateInput,
-  McpCursorJsonResult,
-  McpDeleteInput,
-  McpDiscoverImportSourcesInput,
-  McpDiscoverImportSourcesResult,
-  McpExportCursorJsonInput,
-  McpImportCursorJsonInput,
-  McpImportSourcesInput,
-  McpListInput,
-  McpListResult,
-  McpMutationResult,
-  McpProviderStatusInput,
-  McpProviderStatusResult,
-  McpRuntimeActionInput,
-  McpRuntimeActionResult,
-  McpRuntimeChange,
-  McpRuntimeChangesInput,
-  McpRuntimeContextChange,
-  McpRuntimeContextChangesInput,
-  McpRuntimeContextsInput,
-  McpRuntimeContextsResult,
-  McpRuntimeError,
-  McpRuntimeServerDetailsInput,
-  McpRuntimeServerDetailsResult,
-  McpRuntimeSnapshot,
-  McpRuntimeSnapshotInput,
-  McpSetEnabledInput,
-  McpSetProviderEnabledInput,
-  McpSetProviderEnabledResult,
-  McpUpdateInput,
-} from "./mcp.ts";
-import {
-  SkillShareInput,
-  SkillShareResult,
-  SkillCreateInput,
-  SkillDeleteInput,
-  SkillDiscoverImportSourcesInput,
-  SkillDiscoverImportSourcesResult,
-  SkillEngineError,
-  SkillImportSourcesInput,
-  SkillImportSourcesResult,
-  SkillListInput,
-  SkillListResult,
-  SkillMutationResult,
-  SkillRenameInput,
-  SkillSetEnabledInput,
-  SkillUpdateInput,
-} from "./skills.ts";
-import {
-  ExtensionCatalogSearchInput,
-  ExtensionCatalogSearchResult,
-  SkillRegistryPreviewInput,
-  SkillRegistryPreviewResult,
-  SkillRegistryInstallInput,
-} from "./extensionCatalog.ts";
-import {
-  PreviewAutomationError,
-  PreviewAutomationHost,
-  PreviewAutomationHostFocus,
-  PreviewAutomationResponse,
-  PreviewAutomationStreamEvent,
-} from "./previewAutomation.ts";
-import {
-  ImprovePromptInput,
-  ProjectSpeechProfile,
-  ProjectSpeechProfileError,
-  ProjectSpeechProfileInput,
-  SpeechStreamingStartInput,
-  SpeechProcessDictationInput,
-  SpeechProcessDictationResult,
-  SpeechLearnedVocabularyResult,
-  SpeechDictationError,
-  AssemblyAiModelsResult,
-  ProjectSpeechProfileListResult,
-  ProjectTextTransformError,
-  ProjectTextTransformResult,
-  TranslateTranscriptInput,
-} from "./speech.ts";
-import {
-  T3ChatImportDiscoverInput,
-  T3ChatImportDiscoverResult,
-  T3ChatImportError,
-  T3ChatImportRunInput,
-  T3ChatImportRunResult,
-} from "./t3ChatImport.ts";
-import {
-  HarnessChatSyncError,
-  HarnessChatSyncListInput,
-  HarnessChatSyncListResult,
-  HarnessChatSyncRunInput,
-  HarnessChatSyncRunResult,
-  HarnessChatSyncSourcesInput,
-  HarnessChatSyncSourcesResult,
-  HarnessChatSyncStatusInput,
-  HarnessChatSyncStatusResult,
-} from "./harnessChatSync.ts";
+import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
+import { BetterT3WsRpcGroup } from "./betterT3/rpc.ts";
+import { BETTER_T3_WS_METHODS } from "./betterT3/rpcMethods.ts";
+import { ProjectWriteConflictError } from "./betterT3/projectFiles.ts";
 
 export const WS_METHODS = {
-  deepPlanGetRun: DEEP_PLAN_WS_METHODS.getRun,
-  extensionsSubscribe: "extensions.subscribe",
-  extensionsCommand: "extensions.command",
-  agentAppsSubscribe: AGENT_APPS_WS_METHODS.subscribe,
-  agentAppsGet: AGENT_APPS_WS_METHODS.get,
-  agentAppsSave: AGENT_APPS_WS_METHODS.save,
-  agentAppsDelete: AGENT_APPS_WS_METHODS.delete,
-  agentAppsSetCredential: AGENT_APPS_WS_METHODS.setCredential,
-  agentAppsClearCredential: AGENT_APPS_WS_METHODS.clearCredential,
-  agentAppsListFiles: AGENT_APPS_WS_METHODS.listFiles,
-  agentAppsUploadFile: AGENT_APPS_WS_METHODS.uploadFile,
-  agentAppsReadFileText: AGENT_APPS_WS_METHODS.readFileText,
-  agentAppsDeleteFile: AGENT_APPS_WS_METHODS.deleteFile,
-  agentAppsRequest: AGENT_APPS_WS_METHODS.request,
-  agentAppsPrepareUpload: AGENT_APPS_WS_METHODS.prepareUpload,
-  agentAppsPrepareDownload: AGENT_APPS_WS_METHODS.prepareDownload,
-  agentAppsPrepareExport: AGENT_APPS_WS_METHODS.prepareExport,
-  agentAppsImportContents: AGENT_APPS_WS_METHODS.importContents,
-  agentAppsSetPreferences: AGENT_APPS_WS_METHODS.setPreferences,
-  agentAppsCancelAgent: AGENT_APPS_WS_METHODS.cancelAgent,
-  agentAppsStartAgent: AGENT_APPS_WS_METHODS.startAgent,
-  agentAppsAgentStatus: AGENT_APPS_WS_METHODS.agentStatus,
-  agentAppsListRecords: AGENT_APPS_WS_METHODS.listRecords,
-  agentAppsSaveRecord: AGENT_APPS_WS_METHODS.saveRecord,
-  agentAppsDeleteRecord: AGENT_APPS_WS_METHODS.deleteRecord,
-  agentAppsDataInfo: AGENT_APPS_WS_METHODS.dataInfo,
-  agentAppsClearData: AGENT_APPS_WS_METHODS.clearData,
-  agentAppsArchiveQuery: AGENT_APPS_WS_METHODS.archiveQuery,
-  agentAppsArchiveCommand: AGENT_APPS_WS_METHODS.archiveCommand,
-  projectKnowledgeFind: "projectKnowledge.find",
-  projectKnowledgePlace: "projectKnowledge.place",
-  projectKnowledgeMap: "projectKnowledge.map",
-  projectKnowledgeGraph: "projectKnowledge.graph",
-  projectKnowledgeNotes: "projectKnowledge.notes",
-  projectKnowledgeSaveNote: "projectKnowledge.saveNote",
-  projectKnowledgeDeleteNote: "projectKnowledge.deleteNote",
-  projectsList: "projects.list",
-  projectsAdd: "projects.add",
-  projectsRemove: "projects.remove",
-  codexAuthCallbackSubscribe: "provider.codex.auth-callback.subscribe",
-  gitRefreshWorkbench: "git.refreshWorkbench",
-  gitGetRepositoryInsights: "git.getRepositoryInsights",
-  gitListHistory: "git.listHistory",
-  gitGetCommitDetail: "git.getCommitDetail",
-  gitGetCommitFileDiff: "git.getCommitFileDiff",
-  gitGetChangesDiff: "git.getChangesDiff",
-  gitGetInteractiveRebasePlan: "git.getInteractiveRebasePlan",
-  gitApplyChangeSelection: "git.applyChangeSelection",
-  gitRunWorkbenchOperation: "git.runWorkbenchOperation",
-  gitListUndoSnapshots: "git.listUndoSnapshots",
-  gitCreateUndoSnapshot: "git.createUndoSnapshot",
-  gitRestoreUndoSnapshot: "git.restoreUndoSnapshot",
-  gitUpsertQueuedWorkflow: "git.upsertQueuedWorkflow",
-  gitCancelQueuedWorkflow: "git.cancelQueuedWorkflow",
-  terminalRestart: "terminal.restart",
-  previewNavigate: "preview.navigate",
-  previewRefresh: "preview.refresh",
-  previewPickElementAt: "preview.pickElementAt",
-  previewAutomationConnect: "previewAutomation.connect",
-  previewAutomationRespond: "previewAutomation.respond",
-  previewAutomationFocusHost: "previewAutomation.focusHost",
-  serverProviderAuthConnect: "server.providerAuthConnect",
-  serverProviderAuthSetCredential: "server.providerAuthSetCredential",
-  serverProviderAuthDisconnect: "server.providerAuthDisconnect",
-  providerCompactThread: "provider.compactThread",
-  projectMemoryView: "projectMemory.view",
-  projectMemoryUpdateSettings: "projectMemory.updateSettings",
-  projectMemoryReplace: "projectMemory.replace",
-  projectMemoryImport: "projectMemory.import",
-  projectMemoryClear: "projectMemory.clear",
-  serverCreateAssemblyAiStreamingToken: "server.createAssemblyAiStreamingToken",
-  speechStartStreamingSession: "speech.startStreamingSession",
-  speechPushStreamingAudio: "speech.pushStreamingAudio",
-  speechFinishStreamingSession: "speech.finishStreamingSession",
-  speechCancelStreamingSession: "speech.cancelStreamingSession",
-  speechGetProjectProfile: "speech.getProjectProfile",
-  speechListProjectProfiles: "speech.listProjectProfiles",
-  speechGetLearnedVocabulary: "speech.getLearnedVocabulary",
-  speechClearLearnedVocabulary: "speech.clearLearnedVocabulary",
-  speechIndexProject: "speech.indexProject",
-  speechCreateBasicProjectProfile: "speech.createBasicProjectProfile",
-  speechTranslateTranscript: "speech.translateTranscript",
-  speechProcessDictation: "speech.processDictation",
-  speechListAssemblyAiModels: "speech.listAssemblyAiModels",
-  promptImprove: "prompt.improve",
-  planReviewParallelism: "plan.reviewParallelism",
-  serverDiscoverAiEndpoints: "server.discoverAiEndpoints",
-  serverReportHostPowerState: "server.reportHostPowerState",
-  serverGetBackgroundPolicy: "server.getBackgroundPolicy",
-  serverGetVoiceModelRanking: "server.getVoiceModelRanking",
-  chatImportDiscover: "chatImport.discover",
-  chatImportRun: "chatImport.run",
-  harnessChatSyncSources: "harnessChatSync.sources",
-  harnessChatSyncList: "harnessChatSync.list",
-  harnessChatSyncRun: "harnessChatSync.run",
-  harnessChatSyncStatus: "harnessChatSync.status",
-  skillsList: "skills.list",
-  skillsDiscoverImportSources: "skills.discoverImportSources",
-  skillsImportSources: "skills.importSources",
-  skillsCreate: "skills.create",
-  skillsShare: "skills.share",
-  skillsUpdate: "skills.update",
-  skillsRename: "skills.rename",
-  skillsDelete: "skills.delete",
-  skillsSetEnabled: "skills.setEnabled",
-  extensionCatalogSearch: "extensions.search",
-  skillsPreviewRegistry: "skills.previewRegistry",
-  skillsInstallRegistry: "skills.installRegistry",
-  mcpList: "mcp.list",
-  mcpDiscoverImportSources: "mcp.discoverImportSources",
-  mcpCreate: "mcp.create",
-  mcpUpdate: "mcp.update",
-  mcpDelete: "mcp.delete",
-  mcpSetEnabled: "mcp.setEnabled",
-  mcpSetProviderEnabled: "mcp.setProviderEnabled",
-  mcpImportCursorJson: "mcp.importCursorJson",
-  mcpImportSources: "mcp.importSources",
-  mcpExportCursorJson: "mcp.exportCursorJson",
-  mcpProviderStatus: "mcp.providerStatus",
-  mcpRuntimeContexts: "mcp.runtimeContexts",
-  mcpRuntimeContextChanges: "mcp.runtimeContextChanges",
-  mcpRuntimeSnapshot: "mcp.runtimeSnapshot",
-  mcpRuntimeChanges: "mcp.runtimeChanges",
-  mcpRuntimeServerDetails: "mcp.runtimeServerDetails",
-  mcpRuntimeAction: "mcp.runtimeAction",
-  pullRequestsCheckLog: "pullRequests.checkLog",
-  gitSubscribeWorkbench: "git.subscribeWorkbench",
-  subscribeTerminalEvents: "subscribeTerminalEvents",
-  subscribeBackgroundPolicy: "subscribeBackgroundPolicy",
-  subscribeResourceProtection: "subscribeResourceProtection",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -1030,7 +630,6 @@ export const WS_METHODS = {
   serverRefreshProviders: "server.refreshProviders",
   toolsList: "tools.list",
   toolsAgentMcpServers: "tools.agentMcpServers",
-  toolsAdoptMcpServer: "tools.adoptMcpServer",
   serverGetProviderRuntimeModeLimits: "server.getProviderRuntimeModeLimits",
   serverUpdateProvider: "server.updateProvider",
   serverUpdateServer: "server.updateServer",
@@ -1103,11 +702,6 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
-  vaultSubscribeStatus: "vault.subscribeStatus",
-  vaultSearch: "vault.search",
-  vaultReadItem: "vault.readItem",
-  vaultReveal: "vault.reveal",
-  vaultReload: "vault.reload",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
@@ -1196,6 +790,7 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+  ...BETTER_T3_WS_METHODS,
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -1414,12 +1009,6 @@ const WsToolsAgentMcpServersRpc = Rpc.make(WS_METHODS.toolsAgentMcpServers, {
   payload: Schema.Struct({}),
   success: AgentMcpServers,
   error: EnvironmentAuthorizationError,
-});
-
-const WsToolsAdoptMcpServerRpc = Rpc.make(WS_METHODS.toolsAdoptMcpServer, {
-  payload: AdoptMcpServerInput,
-  success: AdoptMcpServerResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
 });
 
 const WsServerRunStorageCleanupRpc = Rpc.make(WS_METHODS.serverRunStorageCleanup, {
@@ -2760,13 +2349,6 @@ const WsOrchestrationV2SearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.s
   error: Schema.Union([OrchestrationSearchThreadsError, EnvironmentAuthorizationError]),
 });
 
-const WsOrchestrationV2AiSearchThreadsRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.aiSearchThreads, {
-  payload: ThreadAiSearchInput,
-  success: ThreadAiSearchUpdate,
-  error: Schema.Union([ThreadAiSearchError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-
 const WsOrchestrationV2GetArchivedShellSnapshotRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
   {
@@ -2882,25 +2464,6 @@ const WsOrchestrationV2SubscribeThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
   stream: true,
 });
-
-const WsOrchestrationV2GetInlineReplyPageRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.getInlineReplyPage,
-  {
-    payload: OrchestrationV2RpcSchemas.getInlineReplyPage.input,
-    success: OrchestrationV2RpcSchemas.getInlineReplyPage.output,
-    error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
-  },
-);
-
-const WsOrchestrationV2SubscribeInlineRepliesRpc = Rpc.make(
-  ORCHESTRATION_V2_WS_METHODS.subscribeInlineReplies,
-  {
-    payload: OrchestrationV2RpcSchemas.subscribeInlineReplies.input,
-    success: OrchestrationV2RpcSchemas.subscribeInlineReplies.output,
-    error: Schema.Union([OrchestrationV2GetThreadProjectionError, EnvironmentAuthorizationError]),
-    stream: true,
-  },
-);
 
 const WsOrchestrationV2SubscribeCommandOutputRpc = Rpc.make(
   ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
@@ -3090,39 +2653,6 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
-const WsVaultSubscribeStatusRpc = Rpc.make(WS_METHODS.vaultSubscribeStatus, {
-  payload: Schema.Struct({}),
-  success: OnePasswordVaultStatus,
-  stream: true,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsVaultSearchRpc = Rpc.make(WS_METHODS.vaultSearch, {
-  payload: OnePasswordVaultSearchInput,
-  success: OnePasswordVaultSearchResult,
-  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
-});
-
-/** The item's fields. The first read of an item runs `op`, which may ask for approval on the host. */
-const WsVaultReadItemRpc = Rpc.make(WS_METHODS.vaultReadItem, {
-  payload: OnePasswordVaultReadItemInput,
-  success: OnePasswordItem,
-  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
-});
-
-/** Returns a plaintext value to an authorized client; tracing is off for it. */
-const WsVaultRevealRpc = Rpc.make(WS_METHODS.vaultReveal, {
-  payload: OnePasswordVaultRevealInput,
-  success: OnePasswordVaultRevealResult,
-  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
-});
-
-/** Runs `op` once; progress and outcome arrive on `vault.subscribeStatus`. */
-const WsVaultReloadRpc = Rpc.make(WS_METHODS.vaultReload, {
-  payload: Schema.Struct({}),
-  error: Schema.Union([OnePasswordVaultError, EnvironmentAuthorizationError]),
-});
-
 const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerRequest, {
   payload: AgentFeedbackAnswerInput,
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
@@ -3165,795 +2695,7 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
-const WsCodexAuthCallbackSubscribeRpc = Rpc.make(WS_METHODS.codexAuthCallbackSubscribe, {
-  payload: CodexAuthCallbackInput,
-  success: CodexAuthCallbackState,
-  error: ProviderSetupRpcError,
-  stream: true,
-});
-const WsServerProviderAuthConnectRpc = Rpc.make(WS_METHODS.serverProviderAuthConnect, {
-  payload: ProviderAuthConnectInput,
-  success: ProviderAuthConnectEvent,
-  error: Schema.Union([ProviderAuthOperationError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsServerProviderAuthSetCredentialRpc = Rpc.make(WS_METHODS.serverProviderAuthSetCredential, {
-  payload: ProviderAuthSetCredentialInput,
-  success: ProviderAuthSetCredentialResult,
-  error: Schema.Union([ProviderAuthOperationError, EnvironmentAuthorizationError]),
-});
-const WsServerProviderAuthDisconnectRpc = Rpc.make(WS_METHODS.serverProviderAuthDisconnect, {
-  payload: ProviderAuthDisconnectInput,
-  success: ProviderAuthDisconnectResult,
-  error: Schema.Union([ProviderAuthOperationError, EnvironmentAuthorizationError]),
-});
-const WsProviderCompactThreadRpc = Rpc.make(WS_METHODS.providerCompactThread, {
-  payload: ProviderCompactThreadInput,
-  success: Schema.Void,
-  error: Schema.Union([ProviderCompactionError, EnvironmentAuthorizationError]),
-});
-const WsProjectMemoryViewRpc = Rpc.make(WS_METHODS.projectMemoryView, {
-  payload: ProjectMemoryDocumentViewRequest,
-  success: ProjectMemoryDocumentViewResponse,
-  error: Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]),
-});
-const WsProjectMemoryUpdateSettingsRpc = Rpc.make(WS_METHODS.projectMemoryUpdateSettings, {
-  payload: ProjectMemorySettingsUpdateRequest,
-  success: ProjectMemorySettingsResponse,
-  error: Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]),
-});
-const WsProjectMemoryReplaceRpc = Rpc.make(WS_METHODS.projectMemoryReplace, {
-  payload: ProjectMemoryDocumentReplaceRequest,
-  success: ProjectMemoryDocumentMutationResponse,
-  error: Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]),
-});
-const WsProjectMemoryImportRpc = Rpc.make(WS_METHODS.projectMemoryImport, {
-  payload: ProjectMemoryImportRequest,
-  success: ProjectMemoryImportResponse,
-  error: Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]),
-});
-const WsProjectMemoryClearRpc = Rpc.make(WS_METHODS.projectMemoryClear, {
-  payload: ProjectMemoryDocumentClearRequest,
-  success: ProjectMemoryDocumentMutationResponse,
-  error: Schema.Union([ProjectMemoryError, EnvironmentAuthorizationError]),
-});
-const WsServerCreateAssemblyAiStreamingTokenRpc = Rpc.make(
-  WS_METHODS.serverCreateAssemblyAiStreamingToken,
-  {
-    payload: SpeechStreamingStartInput,
-    success: AssemblyAiStreamingTokenResult,
-    error: Schema.Union([
-      AssemblyAiStreamingTokenError,
-      ProjectSpeechProfileError,
-      SpeechDictationError,
-      EnvironmentAuthorizationError,
-    ]),
-  },
-);
-const WsSpeechStartStreamingSessionRpc = Rpc.make(WS_METHODS.speechStartStreamingSession, {
-  payload: SpeechStreamingStartInput,
-  success: SpeechStreamingSessionStartResult,
-  error: Schema.Union([
-    SpeechStreamingProxyError,
-    AssemblyAiStreamingTokenError,
-    ProjectSpeechProfileError,
-    SpeechDictationError,
-    EnvironmentAuthorizationError,
-  ]),
-});
-const WsSpeechPushStreamingAudioRpc = Rpc.make(WS_METHODS.speechPushStreamingAudio, {
-  payload: SpeechStreamingAudioInput,
-  success: SpeechStreamingTranscriptResult,
-  error: Schema.Union([SpeechStreamingProxyError, EnvironmentAuthorizationError]),
-});
-const WsSpeechFinishStreamingSessionRpc = Rpc.make(WS_METHODS.speechFinishStreamingSession, {
-  payload: SpeechStreamingSessionInput,
-  success: SpeechStreamingTranscriptResult,
-  error: Schema.Union([SpeechStreamingProxyError, EnvironmentAuthorizationError]),
-});
-const WsSpeechCancelStreamingSessionRpc = Rpc.make(WS_METHODS.speechCancelStreamingSession, {
-  payload: SpeechStreamingSessionInput,
-  success: Schema.Void,
-  error: Schema.Union([SpeechStreamingProxyError, EnvironmentAuthorizationError]),
-});
-const WsSpeechGetProjectProfileRpc = Rpc.make(WS_METHODS.speechGetProjectProfile, {
-  payload: ProjectSpeechProfileInput,
-  success: Schema.NullOr(ProjectSpeechProfile),
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechListProjectProfilesRpc = Rpc.make(WS_METHODS.speechListProjectProfiles, {
-  payload: Schema.Struct({}),
-  success: ProjectSpeechProfileListResult,
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechIndexProjectRpc = Rpc.make(WS_METHODS.speechIndexProject, {
-  payload: ProjectSpeechProfileInput,
-  success: ProjectSpeechProfile,
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechGetLearnedVocabularyRpc = Rpc.make(WS_METHODS.speechGetLearnedVocabulary, {
-  payload: ProjectSpeechProfileInput,
-  success: SpeechLearnedVocabularyResult,
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechClearLearnedVocabularyRpc = Rpc.make(WS_METHODS.speechClearLearnedVocabulary, {
-  payload: ProjectSpeechProfileInput,
-  success: Schema.Void,
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechCreateBasicProjectProfileRpc = Rpc.make(WS_METHODS.speechCreateBasicProjectProfile, {
-  payload: ProjectSpeechProfileInput,
-  success: ProjectSpeechProfile,
-  error: Schema.Union([ProjectSpeechProfileError, EnvironmentAuthorizationError]),
-});
-const WsSpeechTranslateTranscriptRpc = Rpc.make(WS_METHODS.speechTranslateTranscript, {
-  payload: TranslateTranscriptInput,
-  success: ProjectTextTransformResult,
-  error: Schema.Union([ProjectTextTransformError, EnvironmentAuthorizationError]),
-});
-const WsSpeechProcessDictationRpc = Rpc.make(WS_METHODS.speechProcessDictation, {
-  payload: SpeechProcessDictationInput,
-  success: SpeechProcessDictationResult,
-  error: Schema.Union([SpeechDictationError, EnvironmentAuthorizationError]),
-});
-const WsSpeechListAssemblyAiModelsRpc = Rpc.make(WS_METHODS.speechListAssemblyAiModels, {
-  payload: Schema.Struct({}),
-  success: AssemblyAiModelsResult,
-  error: Schema.Union([SpeechDictationError, EnvironmentAuthorizationError]),
-});
-const WsPromptImproveRpc = Rpc.make(WS_METHODS.promptImprove, {
-  payload: ImprovePromptInput,
-  success: ProjectTextTransformResult,
-  error: Schema.Union([ProjectTextTransformError, EnvironmentAuthorizationError]),
-});
-const WsPlanReviewParallelismRpc = Rpc.make(WS_METHODS.planReviewParallelism, {
-  payload: PlanParallelismReviewInput,
-  success: PlanParallelismReviewResult,
-  error: Schema.Union([PlanParallelismReviewError, EnvironmentAuthorizationError]),
-});
-const WsServerDiscoverAiEndpointsRpc = Rpc.make(WS_METHODS.serverDiscoverAiEndpoints, {
-  payload: AiEndpointDiscoveryInput,
-  success: AiEndpointDiscoveryEvent,
-  error: Schema.Union([AiEndpointDiscoveryError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsServerReportHostPowerStateRpc = Rpc.make(WS_METHODS.serverReportHostPowerState, {
-  payload: HostPowerSnapshot,
-  error: EnvironmentAuthorizationError,
-});
-const WsServerGetBackgroundPolicyRpc = Rpc.make(WS_METHODS.serverGetBackgroundPolicy, {
-  payload: Schema.Struct({}),
-  success: BackgroundPolicySnapshot,
-  error: EnvironmentAuthorizationError,
-});
-const WsServerGetVoiceModelRankingRpc = Rpc.make(WS_METHODS.serverGetVoiceModelRanking, {
-  payload: VoiceModelRankingInput,
-  success: VoiceModelRanking,
-  error: EnvironmentAuthorizationError,
-});
-const WsChatImportDiscoverRpc = Rpc.make(WS_METHODS.chatImportDiscover, {
-  payload: T3ChatImportDiscoverInput,
-  success: T3ChatImportDiscoverResult,
-  error: Schema.Union([T3ChatImportError, EnvironmentAuthorizationError]),
-});
-const WsChatImportRunRpc = Rpc.make(WS_METHODS.chatImportRun, {
-  payload: T3ChatImportRunInput,
-  success: T3ChatImportRunResult,
-  error: Schema.Union([T3ChatImportError, EnvironmentAuthorizationError]),
-});
-const WsHarnessChatSyncSourcesRpc = Rpc.make(WS_METHODS.harnessChatSyncSources, {
-  payload: HarnessChatSyncSourcesInput,
-  success: HarnessChatSyncSourcesResult,
-  error: Schema.Union([HarnessChatSyncError, EnvironmentAuthorizationError]),
-});
-const WsHarnessChatSyncListRpc = Rpc.make(WS_METHODS.harnessChatSyncList, {
-  payload: HarnessChatSyncListInput,
-  success: HarnessChatSyncListResult,
-  error: Schema.Union([HarnessChatSyncError, EnvironmentAuthorizationError]),
-});
-const WsHarnessChatSyncRunRpc = Rpc.make(WS_METHODS.harnessChatSyncRun, {
-  payload: HarnessChatSyncRunInput,
-  success: HarnessChatSyncRunResult,
-  error: Schema.Union([HarnessChatSyncError, EnvironmentAuthorizationError]),
-});
-const WsHarnessChatSyncStatusRpc = Rpc.make(WS_METHODS.harnessChatSyncStatus, {
-  payload: HarnessChatSyncStatusInput,
-  success: HarnessChatSyncStatusResult,
-  error: Schema.Union([HarnessChatSyncError, EnvironmentAuthorizationError]),
-});
-const WsSkillsListRpc = Rpc.make(WS_METHODS.skillsList, {
-  payload: SkillListInput,
-  success: SkillListResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsDiscoverImportSourcesRpc = Rpc.make(WS_METHODS.skillsDiscoverImportSources, {
-  payload: SkillDiscoverImportSourcesInput,
-  success: SkillDiscoverImportSourcesResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsImportSourcesRpc = Rpc.make(WS_METHODS.skillsImportSources, {
-  payload: SkillImportSourcesInput,
-  success: SkillImportSourcesResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsShareRpc = Rpc.make(WS_METHODS.skillsShare, {
-  payload: SkillShareInput,
-  success: SkillShareResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsCreateRpc = Rpc.make(WS_METHODS.skillsCreate, {
-  payload: SkillCreateInput,
-  success: SkillMutationResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsUpdateRpc = Rpc.make(WS_METHODS.skillsUpdate, {
-  payload: SkillUpdateInput,
-  success: SkillMutationResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsRenameRpc = Rpc.make(WS_METHODS.skillsRename, {
-  payload: SkillRenameInput,
-  success: SkillMutationResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsDeleteRpc = Rpc.make(WS_METHODS.skillsDelete, {
-  payload: SkillDeleteInput,
-  success: SkillListResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsSetEnabledRpc = Rpc.make(WS_METHODS.skillsSetEnabled, {
-  payload: SkillSetEnabledInput,
-  success: SkillMutationResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsMcpListRpc = Rpc.make(WS_METHODS.mcpList, {
-  payload: McpListInput,
-  success: McpListResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsExtensionCatalogSearchRpc = Rpc.make(WS_METHODS.extensionCatalogSearch, {
-  payload: ExtensionCatalogSearchInput,
-  success: ExtensionCatalogSearchResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsPreviewRegistryRpc = Rpc.make(WS_METHODS.skillsPreviewRegistry, {
-  payload: SkillRegistryPreviewInput,
-  success: SkillRegistryPreviewResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsSkillsInstallRegistryRpc = Rpc.make(WS_METHODS.skillsInstallRegistry, {
-  payload: SkillRegistryInstallInput,
-  success: SkillMutationResult,
-  error: Schema.Union([SkillEngineError, EnvironmentAuthorizationError]),
-});
-const WsMcpDiscoverImportSourcesRpc = Rpc.make(WS_METHODS.mcpDiscoverImportSources, {
-  payload: McpDiscoverImportSourcesInput,
-  success: McpDiscoverImportSourcesResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpCreateRpc = Rpc.make(WS_METHODS.mcpCreate, {
-  payload: McpCreateInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpUpdateRpc = Rpc.make(WS_METHODS.mcpUpdate, {
-  payload: McpUpdateInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpDeleteRpc = Rpc.make(WS_METHODS.mcpDelete, {
-  payload: McpDeleteInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpSetEnabledRpc = Rpc.make(WS_METHODS.mcpSetEnabled, {
-  payload: McpSetEnabledInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpSetProviderEnabledRpc = Rpc.make(WS_METHODS.mcpSetProviderEnabled, {
-  payload: McpSetProviderEnabledInput,
-  success: McpSetProviderEnabledResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpImportCursorJsonRpc = Rpc.make(WS_METHODS.mcpImportCursorJson, {
-  payload: McpImportCursorJsonInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpImportSourcesRpc = Rpc.make(WS_METHODS.mcpImportSources, {
-  payload: McpImportSourcesInput,
-  success: McpMutationResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpExportCursorJsonRpc = Rpc.make(WS_METHODS.mcpExportCursorJson, {
-  payload: McpExportCursorJsonInput,
-  success: McpCursorJsonResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpProviderStatusRpc = Rpc.make(WS_METHODS.mcpProviderStatus, {
-  payload: McpProviderStatusInput,
-  success: McpProviderStatusResult,
-  error: Schema.Union([McpConfigError, EnvironmentAuthorizationError]),
-});
-const WsMcpRuntimeContextsRpc = Rpc.make(WS_METHODS.mcpRuntimeContexts, {
-  payload: McpRuntimeContextsInput,
-  success: McpRuntimeContextsResult,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-});
-const WsMcpRuntimeContextChangesRpc = Rpc.make(WS_METHODS.mcpRuntimeContextChanges, {
-  payload: McpRuntimeContextChangesInput,
-  success: McpRuntimeContextChange,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsMcpRuntimeSnapshotRpc = Rpc.make(WS_METHODS.mcpRuntimeSnapshot, {
-  payload: McpRuntimeSnapshotInput,
-  success: McpRuntimeSnapshot,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-});
-const WsMcpRuntimeChangesRpc = Rpc.make(WS_METHODS.mcpRuntimeChanges, {
-  payload: McpRuntimeChangesInput,
-  success: McpRuntimeChange,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsMcpRuntimeServerDetailsRpc = Rpc.make(WS_METHODS.mcpRuntimeServerDetails, {
-  payload: McpRuntimeServerDetailsInput,
-  success: McpRuntimeServerDetailsResult,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-});
-const WsMcpRuntimeActionRpc = Rpc.make(WS_METHODS.mcpRuntimeAction, {
-  payload: McpRuntimeActionInput,
-  success: McpRuntimeActionResult,
-  error: Schema.Union([McpRuntimeError, EnvironmentAuthorizationError]),
-});
-const WsPullRequestsCheckLogRpc = Rpc.make(WS_METHODS.pullRequestsCheckLog, {
-  payload: PullRequestCheckLogInput,
-  success: PullRequestCheckLog,
-  error: PullRequestRpcError,
-});
-const WsGitSubscribeWorkbenchRpc = Rpc.make(WS_METHODS.gitSubscribeWorkbench, {
-  payload: GitWorkbenchInput,
-  success: GitWorkbenchStreamEvent,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsGitRefreshWorkbenchRpc = Rpc.make(WS_METHODS.gitRefreshWorkbench, {
-  payload: GitWorkbenchInput,
-  success: GitWorkbenchSnapshot,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitGetRepositoryInsightsRpc = Rpc.make(WS_METHODS.gitGetRepositoryInsights, {
-  payload: GitRepositoryInsightsInput,
-  success: GitRepositoryInsightsResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitListHistoryRpc = Rpc.make(WS_METHODS.gitListHistory, {
-  payload: GitHistoryListInput,
-  success: GitHistoryListResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitGetCommitDetailRpc = Rpc.make(WS_METHODS.gitGetCommitDetail, {
-  payload: GitCommitDetailInput,
-  success: GitCommitDetailResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitGetCommitFileDiffRpc = Rpc.make(WS_METHODS.gitGetCommitFileDiff, {
-  payload: GitCommitFileDiffInput,
-  success: GitCommitFileDiffResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitGetChangesDiffRpc = Rpc.make(WS_METHODS.gitGetChangesDiff, {
-  payload: GitChangesDiffInput,
-  success: GitChangesDiffResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitGetInteractiveRebasePlanRpc = Rpc.make(WS_METHODS.gitGetInteractiveRebasePlan, {
-  payload: GitInteractiveRebasePlanInput,
-  success: GitInteractiveRebasePlanResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitApplyChangeSelectionRpc = Rpc.make(WS_METHODS.gitApplyChangeSelection, {
-  payload: GitApplyChangeSelectionInput,
-  success: GitApplyChangeSelectionResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitRunWorkbenchOperationRpc = Rpc.make(WS_METHODS.gitRunWorkbenchOperation, {
-  payload: GitWorkbenchRunOperationInput,
-  success: GitWorkbenchOperationEvent,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsGitListUndoSnapshotsRpc = Rpc.make(WS_METHODS.gitListUndoSnapshots, {
-  payload: GitUndoSnapshotsListInput,
-  success: GitUndoSnapshotsListResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitCreateUndoSnapshotRpc = Rpc.make(WS_METHODS.gitCreateUndoSnapshot, {
-  payload: GitUndoSnapshotCreateInput,
-  success: GitUndoSnapshotCreateResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitRestoreUndoSnapshotRpc = Rpc.make(WS_METHODS.gitRestoreUndoSnapshot, {
-  payload: GitUndoSnapshotRestoreInput,
-  success: GitUndoSnapshotRestoreResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitUpsertQueuedWorkflowRpc = Rpc.make(WS_METHODS.gitUpsertQueuedWorkflow, {
-  payload: GitQueuedWorkflowUpsertInput,
-  success: GitQueuedWorkflowUpsertResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsGitCancelQueuedWorkflowRpc = Rpc.make(WS_METHODS.gitCancelQueuedWorkflow, {
-  payload: GitQueuedWorkflowCancelInput,
-  success: GitQueuedWorkflowCancelResult,
-  error: Schema.Union([GitWorkbenchServiceError, EnvironmentAuthorizationError]),
-});
-const WsTerminalRestartRpc = Rpc.make(WS_METHODS.terminalRestart, {
-  payload: TerminalRestartInput,
-  success: TerminalSessionSnapshot,
-  error: Schema.Union([TerminalError, EnvironmentAuthorizationError]),
-});
-const WsPreviewNavigateRpc = Rpc.make(WS_METHODS.previewNavigate, {
-  payload: PreviewNavigateInput,
-  success: PreviewSessionSnapshot,
-  error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
-});
-const WsPreviewRefreshRpc = Rpc.make(WS_METHODS.previewRefresh, {
-  payload: PreviewRefreshInput,
-  error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
-});
-const WsPreviewPickElementAtRpc = Rpc.make(WS_METHODS.previewPickElementAt, {
-  payload: PreviewPickElementInput,
-  success: PreviewPickElementResult,
-  error: Schema.Union([PreviewPickElementError, EnvironmentAuthorizationError]),
-});
-const WsPreviewAutomationConnectRpc = Rpc.make(WS_METHODS.previewAutomationConnect, {
-  payload: PreviewAutomationHost,
-  success: PreviewAutomationStreamEvent,
-  error: Schema.Union([PreviewAutomationError, EnvironmentAuthorizationError]),
-  stream: true,
-});
-const WsPreviewAutomationRespondRpc = Rpc.make(WS_METHODS.previewAutomationRespond, {
-  payload: PreviewAutomationResponse,
-  error: Schema.Union([PreviewAutomationError, EnvironmentAuthorizationError]),
-});
-const WsPreviewAutomationFocusHostRpc = Rpc.make(WS_METHODS.previewAutomationFocusHost, {
-  payload: PreviewAutomationHostFocus,
-  error: EnvironmentAuthorizationError,
-});
-const WsSubscribeTerminalEventsRpc = Rpc.make(WS_METHODS.subscribeTerminalEvents, {
-  payload: Schema.Struct({}),
-  success: TerminalEvent,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-const WsSubscribeBackgroundPolicyRpc = Rpc.make(WS_METHODS.subscribeBackgroundPolicy, {
-  payload: Schema.Struct({}),
-  success: BackgroundPolicySnapshot,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-const WsSubscribeResourceProtectionRpc = Rpc.make(WS_METHODS.subscribeResourceProtection, {
-  payload: Schema.Struct({}),
-  success: ResourceProtectionSnapshot,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-const extensionError = Schema.Union([ExtensionsError, EnvironmentAuthorizationError]);
-const WsExtensionsSubscribe = Rpc.make(WS_METHODS.extensionsSubscribe, {
-  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
-  success: ExtensionsSnapshot,
-  error: extensionError,
-  stream: true,
-});
-const WsExtensionsCommand = Rpc.make(WS_METHODS.extensionsCommand, {
-  payload: ExtensionsCommand,
-  success: ExtensionsResult,
-  error: extensionError,
-});
-const AgentAppRpcError = Schema.Union([AgentAppError, EnvironmentAuthorizationError]);
-const WsAgentAppsSubscribeRpc = Rpc.make(WS_METHODS.agentAppsSubscribe, {
-  payload: Schema.Struct({}),
-  success: Schema.Array(AgentAppSummary),
-  error: AgentAppRpcError,
-  stream: true,
-});
-const WsAgentAppsGetRpc = Rpc.make(WS_METHODS.agentAppsGet, {
-  payload: AgentAppIdInput,
-  success: AgentAppManifest,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsSaveRpc = Rpc.make(WS_METHODS.agentAppsSave, {
-  payload: AgentAppSaveInput,
-  success: AgentAppManifest,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsDeleteRpc = Rpc.make(WS_METHODS.agentAppsDelete, {
-  payload: AgentAppIdInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsSetCredentialRpc = Rpc.make(WS_METHODS.agentAppsSetCredential, {
-  payload: AgentAppSetCredentialInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsClearCredentialRpc = Rpc.make(WS_METHODS.agentAppsClearCredential, {
-  payload: AgentAppClearCredentialInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsListFilesRpc = Rpc.make(WS_METHODS.agentAppsListFiles, {
-  payload: AgentAppIdInput,
-  success: AgentAppListFilesResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsUploadFileRpc = Rpc.make(WS_METHODS.agentAppsUploadFile, {
-  payload: AgentAppUploadFileInput,
-  success: AgentAppFile,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsReadFileTextRpc = Rpc.make(WS_METHODS.agentAppsReadFileText, {
-  payload: AgentAppReadFileTextInput,
-  success: AgentAppReadFileTextResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsDeleteFileRpc = Rpc.make(WS_METHODS.agentAppsDeleteFile, {
-  payload: AgentAppFileInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsRequestRpc = Rpc.make(WS_METHODS.agentAppsRequest, {
-  payload: AgentAppRequestInput,
-  success: AgentAppRequestResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsPrepareUploadRpc = Rpc.make(WS_METHODS.agentAppsPrepareUpload, {
-  payload: AgentAppPrepareUploadInput,
-  success: AgentAppPrepareUploadResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsPrepareDownloadRpc = Rpc.make(WS_METHODS.agentAppsPrepareDownload, {
-  payload: AgentAppFileInput,
-  success: AgentAppPrepareDownloadResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsPrepareExportRpc = Rpc.make(WS_METHODS.agentAppsPrepareExport, {
-  payload: AgentAppPrepareExportInput,
-  success: AgentAppPrepareExportResult,
-  error: AgentAppRpcError,
-});
-/** Moves the entries and files of an uploaded export into an app that has none, and removes the upload. */
-const WsAgentAppsImportContentsRpc = Rpc.make(WS_METHODS.agentAppsImportContents, {
-  payload: AgentAppFileInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsSetPreferencesRpc = Rpc.make(WS_METHODS.agentAppsSetPreferences, {
-  payload: AgentAppSetPreferencesInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsCancelAgentRpc = Rpc.make(WS_METHODS.agentAppsCancelAgent, {
-  payload: AgentAppAgentStatusInput,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsStartAgentRpc = Rpc.make(WS_METHODS.agentAppsStartAgent, {
-  payload: AgentAppStartAgentInput,
-  success: AgentAppStartAgentResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsAgentStatusRpc = Rpc.make(WS_METHODS.agentAppsAgentStatus, {
-  payload: AgentAppAgentStatusInput,
-  success: AgentAppAgentStatusResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsListRecordsRpc = Rpc.make(WS_METHODS.agentAppsListRecords, {
-  payload: AgentAppListRecordsInput,
-  success: AgentAppListRecordsResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsSaveRecordRpc = Rpc.make(WS_METHODS.agentAppsSaveRecord, {
-  payload: AgentAppSaveRecordInput,
-  success: AgentAppRecord,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsDeleteRecordRpc = Rpc.make(WS_METHODS.agentAppsDeleteRecord, {
-  payload: AgentAppDeleteRecordInput,
-  success: AgentAppDeleteRecordResult,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsDataInfoRpc = Rpc.make(WS_METHODS.agentAppsDataInfo, {
-  payload: AgentAppIdInput,
-  success: AgentAppDataInfo,
-  error: AgentAppRpcError,
-});
-const WsAgentAppsClearDataRpc = Rpc.make(WS_METHODS.agentAppsClearData, {
-  payload: AgentAppIdInput,
-  error: AgentAppRpcError,
-});
-const AgentArchiveRpcError = Schema.Union([AgentArchiveError, EnvironmentAuthorizationError]);
-const WsAgentAppsArchiveQueryRpc = Rpc.make(WS_METHODS.agentAppsArchiveQuery, {
-  payload: AgentAppArchiveQueryInput,
-  success: ArchiveQueryResult,
-  error: AgentArchiveRpcError,
-});
-const WsAgentAppsArchiveCommandRpc = Rpc.make(WS_METHODS.agentAppsArchiveCommand, {
-  payload: AgentAppArchiveCommandInput,
-  success: ArchiveCommandResult,
-  error: AgentArchiveRpcError,
-});
-const ProjectKnowledgeRpcError = Schema.Union([
-  ProjectKnowledgeError,
-  EnvironmentAuthorizationError,
-]);
-const WsProjectKnowledgeFindRpc = Rpc.make(WS_METHODS.projectKnowledgeFind, {
-  payload: ProjectKnowledgeFindInput,
-  success: ProjectKnowledgeFindResult,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgePlaceRpc = Rpc.make(WS_METHODS.projectKnowledgePlace, {
-  payload: ProjectKnowledgePlaceInput,
-  success: ProjectKnowledgePlaceResult,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgeMapRpc = Rpc.make(WS_METHODS.projectKnowledgeMap, {
-  payload: ProjectKnowledgeMapInput,
-  success: ProjectKnowledgeMapResult,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgeGraphRpc = Rpc.make(WS_METHODS.projectKnowledgeGraph, {
-  payload: ProjectKnowledgeGraphInput,
-  success: ProjectKnowledgeGraphResult,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgeNotesRpc = Rpc.make(WS_METHODS.projectKnowledgeNotes, {
-  payload: ProjectKnowledgeNotesInput,
-  success: ProjectKnowledgeNotesResult,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgeSaveNoteRpc = Rpc.make(WS_METHODS.projectKnowledgeSaveNote, {
-  payload: ProjectKnowledgeSaveNoteInput,
-  success: ProjectKnowledgeNote,
-  error: ProjectKnowledgeRpcError,
-});
-const WsProjectKnowledgeDeleteNoteRpc = Rpc.make(WS_METHODS.projectKnowledgeDeleteNote, {
-  payload: ProjectKnowledgeDeleteNoteInput,
-  success: ProjectKnowledgeDeleteNoteResult,
-  error: ProjectKnowledgeRpcError,
-});
-const DeepPlanRpcError = Schema.Union([DeepPlanError, EnvironmentAuthorizationError]);
-const WsDeepPlanGetRunRpc = Rpc.make(DEEP_PLAN_WS_METHODS.getRun, {
-  payload: DeepPlanGetRunInput,
-  success: DeepPlanGetRunResult,
-  error: DeepPlanRpcError,
-});
-
 export const WsRpcGroup = RpcGroup.make(
-  WsCodexAuthCallbackSubscribeRpc,
-  WsServerProviderAuthConnectRpc,
-  WsServerProviderAuthSetCredentialRpc,
-  WsServerProviderAuthDisconnectRpc,
-  WsProviderCompactThreadRpc,
-  WsProjectMemoryViewRpc,
-  WsProjectMemoryUpdateSettingsRpc,
-  WsProjectMemoryReplaceRpc,
-  WsProjectMemoryImportRpc,
-  WsProjectMemoryClearRpc,
-  WsServerCreateAssemblyAiStreamingTokenRpc,
-  WsSpeechStartStreamingSessionRpc,
-  WsSpeechPushStreamingAudioRpc,
-  WsSpeechFinishStreamingSessionRpc,
-  WsSpeechCancelStreamingSessionRpc,
-  WsSpeechGetProjectProfileRpc,
-  WsSpeechListProjectProfilesRpc,
-  WsSpeechGetLearnedVocabularyRpc,
-  WsSpeechClearLearnedVocabularyRpc,
-  WsSpeechIndexProjectRpc,
-  WsSpeechCreateBasicProjectProfileRpc,
-  WsSpeechTranslateTranscriptRpc,
-  WsSpeechProcessDictationRpc,
-  WsSpeechListAssemblyAiModelsRpc,
-  WsPromptImproveRpc,
-  WsPlanReviewParallelismRpc,
-  WsServerDiscoverAiEndpointsRpc,
-  WsServerReportHostPowerStateRpc,
-  WsServerGetBackgroundPolicyRpc,
-  WsServerGetVoiceModelRankingRpc,
-  WsChatImportDiscoverRpc,
-  WsChatImportRunRpc,
-  WsHarnessChatSyncSourcesRpc,
-  WsHarnessChatSyncListRpc,
-  WsHarnessChatSyncRunRpc,
-  WsHarnessChatSyncStatusRpc,
-  WsSkillsListRpc,
-  WsSkillsDiscoverImportSourcesRpc,
-  WsSkillsImportSourcesRpc,
-  WsSkillsCreateRpc,
-  WsSkillsShareRpc,
-  WsSkillsUpdateRpc,
-  WsSkillsRenameRpc,
-  WsSkillsDeleteRpc,
-  WsSkillsSetEnabledRpc,
-  WsMcpListRpc,
-  WsExtensionCatalogSearchRpc,
-  WsSkillsPreviewRegistryRpc,
-  WsSkillsInstallRegistryRpc,
-  WsMcpDiscoverImportSourcesRpc,
-  WsMcpCreateRpc,
-  WsMcpUpdateRpc,
-  WsMcpDeleteRpc,
-  WsMcpSetEnabledRpc,
-  WsMcpSetProviderEnabledRpc,
-  WsMcpImportCursorJsonRpc,
-  WsMcpImportSourcesRpc,
-  WsMcpExportCursorJsonRpc,
-  WsMcpProviderStatusRpc,
-  WsMcpRuntimeContextsRpc,
-  WsMcpRuntimeContextChangesRpc,
-  WsMcpRuntimeSnapshotRpc,
-  WsMcpRuntimeChangesRpc,
-  WsMcpRuntimeServerDetailsRpc,
-  WsMcpRuntimeActionRpc,
-  WsPullRequestsCheckLogRpc,
-  WsGitSubscribeWorkbenchRpc,
-  WsGitRefreshWorkbenchRpc,
-  WsGitGetRepositoryInsightsRpc,
-  WsGitListHistoryRpc,
-  WsGitGetCommitDetailRpc,
-  WsGitGetCommitFileDiffRpc,
-  WsGitGetChangesDiffRpc,
-  WsGitGetInteractiveRebasePlanRpc,
-  WsGitApplyChangeSelectionRpc,
-  WsGitRunWorkbenchOperationRpc,
-  WsGitListUndoSnapshotsRpc,
-  WsGitCreateUndoSnapshotRpc,
-  WsGitRestoreUndoSnapshotRpc,
-  WsGitUpsertQueuedWorkflowRpc,
-  WsGitCancelQueuedWorkflowRpc,
-  WsTerminalRestartRpc,
-  WsPreviewNavigateRpc,
-  WsPreviewRefreshRpc,
-  WsPreviewPickElementAtRpc,
-  WsPreviewAutomationConnectRpc,
-  WsPreviewAutomationRespondRpc,
-  WsPreviewAutomationFocusHostRpc,
-  WsSubscribeTerminalEventsRpc,
-  WsExtensionsSubscribe,
-  WsExtensionsCommand,
-  WsAgentAppsSubscribeRpc,
-  WsAgentAppsGetRpc,
-  WsAgentAppsSaveRpc,
-  WsAgentAppsDeleteRpc,
-  WsAgentAppsSetCredentialRpc,
-  WsAgentAppsClearCredentialRpc,
-  WsAgentAppsListFilesRpc,
-  WsAgentAppsUploadFileRpc,
-  WsAgentAppsReadFileTextRpc,
-  WsAgentAppsDeleteFileRpc,
-  WsAgentAppsRequestRpc,
-  WsAgentAppsPrepareUploadRpc,
-  WsAgentAppsPrepareDownloadRpc,
-  WsAgentAppsPrepareExportRpc,
-  WsAgentAppsImportContentsRpc,
-  WsAgentAppsSetPreferencesRpc,
-  WsAgentAppsCancelAgentRpc,
-  WsAgentAppsStartAgentRpc,
-  WsAgentAppsAgentStatusRpc,
-  WsAgentAppsListRecordsRpc,
-  WsAgentAppsSaveRecordRpc,
-  WsAgentAppsDeleteRecordRpc,
-  WsAgentAppsDataInfoRpc,
-  WsAgentAppsClearDataRpc,
-  WsAgentAppsArchiveQueryRpc,
-  WsAgentAppsArchiveCommandRpc,
-  WsProjectKnowledgeFindRpc,
-  WsProjectKnowledgePlaceRpc,
-  WsProjectKnowledgeMapRpc,
-  WsProjectKnowledgeGraphRpc,
-  WsProjectKnowledgeNotesRpc,
-  WsProjectKnowledgeSaveNoteRpc,
-  WsProjectKnowledgeDeleteNoteRpc,
-  WsSubscribeBackgroundPolicyRpc,
-  WsSubscribeResourceProtectionRpc,
-  WsDeepPlanGetRunRpc,
-
   WsIssuesListRpc,
   WsIssuesDetailRpc,
   WsIssuesCommentsRpc,
@@ -3974,7 +2716,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerRefreshProvidersRpc,
   WsToolsListRpc,
   WsToolsAgentMcpServersRpc,
-  WsToolsAdoptMcpServerRpc,
   WsServerUpdateProviderRpc,
   WsProviderConsumeResetCreditRpc,
   WsProviderAuthStartRpc,
@@ -4060,11 +2801,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRunNowRpc,
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
-  WsVaultSubscribeStatusRpc,
-  WsVaultSearchRpc,
-  WsVaultReadItemRpc,
-  WsVaultRevealRpc,
-  WsVaultReloadRpc,
   WsAgentFeedbackAnswerRequestRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
@@ -4220,7 +2956,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
   WsOrchestrationV2SearchThreadsRpc,
-  WsOrchestrationV2AiSearchThreadsRpc,
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,
@@ -4233,8 +2968,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2LaunchThreadRpc,
   WsOrchestrationV2SubscribeShellRpc,
   WsOrchestrationV2SubscribeThreadRpc,
-  WsOrchestrationV2GetInlineReplyPageRpc,
-  WsOrchestrationV2SubscribeInlineRepliesRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-).middleware(RpcScopeAuthorization);
+)
+  .merge(BetterT3WsRpcGroup)
+  .middleware(RpcScopeAuthorization);

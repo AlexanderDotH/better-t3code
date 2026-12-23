@@ -52,12 +52,7 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as ServerConfig from "./config.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 
-import {
-  assetResponseHeaders,
-  assetFileResponse,
-  downloadContentDisposition,
-  handleBrowserOtlpTracePayload,
-} from "./http.ts";
+import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 
 describe("MCP app asset responses", () => {
@@ -1567,56 +1562,4 @@ describe("downloadContentDisposition", () => {
     expect(downloadContentDisposition("report.pdf")).toBe('attachment; filename="report.pdf"');
     expect(downloadContentDisposition('we"ird\n.pdf')).toBe('attachment; filename="we_ird_.pdf"');
   });
-});
-
-describe("browser OTLP trace ingestion", () => {
-  it.effect("rejects malformed payloads before recording or forwarding them", () =>
-    Effect.gen(function* () {
-      let recordCalls = 0;
-      let exportCalls = 0;
-
-      const response = yield* handleBrowserOtlpTracePayload(
-        { resourceSpans: [{}] },
-        {
-          record: () =>
-            Effect.sync(() => {
-              recordCalls += 1;
-            }),
-          export: () =>
-            Effect.sync(() => {
-              exportCalls += 1;
-              return true;
-            }),
-        },
-      );
-
-      expect(response.status).toBe(400);
-      expect(recordCalls).toBe(0);
-      expect(exportCalls).toBe(0);
-    }),
-  );
-
-  it.effect("records and forwards a valid empty OTLP envelope", () =>
-    Effect.gen(function* () {
-      const body = { resourceSpans: [] };
-      const recorded: Array<number> = [];
-      const forwarded: Array<unknown> = [];
-
-      const response = yield* handleBrowserOtlpTracePayload(body, {
-        record: (records) =>
-          Effect.sync(() => {
-            recorded.push(records.length);
-          }),
-        export: (payload) =>
-          Effect.sync(() => {
-            forwarded.push(payload);
-            return true;
-          }),
-      });
-
-      expect(response.status).toBe(204);
-      expect(recorded).toEqual([0]);
-      expect(forwarded).toEqual([body]);
-    }),
-  );
 });

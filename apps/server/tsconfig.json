@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "paths": { "jsdom": ["./src/betterT3/noDomTypes.d.ts"] },
     "types": ["node"],
     "lib": ["ESNext", "esnext.disposable"]
   },

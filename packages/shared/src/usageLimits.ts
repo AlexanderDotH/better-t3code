@@ -16,37 +16,36 @@ import {
   type UsageLimitSourceAccount,
   type UsageLimitSourceSnapshot,
   type UsageLimitSourceSnapshots,
-  type UsagePacingWorkdayHours,
-  MAX_USAGE_PACE_SAMPLES,
 } from "@t3tools/contracts";
 
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
-
-import { formatDuration, limitsNotice } from "./usageLimitsCopy.ts";
-export { collectLimitNotices, formatResetsIn, limitsNotice } from "./usageLimitsCopy.ts";
+import {
+  betterT3AccountCredits,
+  betterT3AccountWindows,
+  betterT3MergedWindows,
+  betterT3PoolWindow,
+  betterT3RemainingPercent,
+  betterT3UsageWindows,
+  displayUsedPercent,
+  type BetterT3ResetCreditChoiceFields,
+  type UsageWindowAccount,
+} from "./betterT3/usageLimits.ts";
+export { remainingPercentLabel, usageWindowLabel } from "./betterT3/usageLimits.ts";
+export * from "./betterT3/usagePacing.ts";
 
 const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
-function isUsageWindowExhausted(window: ServerProviderUsageWindow, now: number): boolean {
-  const resetsAt = Date.parse(window.resetsAt ?? "");
-  return window.usedPercent >= 100 && (!Number.isFinite(resetsAt) || resetsAt > now);
-}
-
-/** `atLeastUsedPercent` below 100 asks which window holds `model` back once that much is used. */
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
   model?: string,
-  atLeastUsedPercent = 100,
 ) {
   const windows = provider?.usageLimits?.windows ?? [];
   const exhausted = windows.filter(
     (window) =>
-      (window.usedPercent ?? 0) >= atLeastUsedPercent &&
+      (window.usedPercent ?? 0) >= 100 &&
       (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model === undefined ||
         window.providerIds === undefined ||
@@ -90,26 +89,6 @@ export function exhaustedUsageWindow(
     default:
       return exhausted[0];
   }
-}
-
-/**
- * How much of the tightest limit that meters `model` is left, in percent. Null when the provider
- * reports no limit for it, so a per-use account is not mistaken for a full one.
- */
-export function usageLeftPercent(
-  provider: ServerProvider,
-  now: number,
-  model: string,
-): number | null {
-  const limits = provider.usageLimits;
-  if (limits === undefined || limits.unavailable !== undefined || limits.needsUsageAccess) {
-    return null;
-  }
-  // The driver rules for which window meters which model live in `exhaustedUsageWindow`.
-  const used = limits.windows
-    .map((window) => window.usedPercent)
-    .filter((percent) => exhaustedUsageWindow(provider, now, model, percent) !== undefined);
-  return used.length === 0 ? null : 100 - Math.min(100, Math.max(...used));
 }
 
 export function resolveNewThreadModelSelection(input: {
@@ -221,10 +200,6 @@ export type LimitPresentations = ReadonlyMap<
 export function collectExternalUsageLinks(
   presentations: LimitPresentations,
   accountLabel = (provider: string, environment: string) => `${provider} on ${environment}`,
-  describeLimits: (
-    driver: ServerProvider["driver"],
-    limits: ServerProviderUsageLimits,
-  ) => string | undefined = (_driver, limits) => limits.unavailable?.message,
 ) {
   const links = new Map<
     string,
@@ -237,16 +212,15 @@ export function collectExternalUsageLinks(
   >();
   for (const presentation of presentations.values()) {
     for (const provider of providersWithLimits(presentation.serverConfig?.providers ?? [])) {
-      const limits = provider.usageLimits;
-      const external = limits?.externalUsage;
-      if (limits && external && provider.auth.status === "authenticated") {
+      const external = provider.usageLimits?.externalUsage;
+      if (external && provider.auth.status === "authenticated") {
         const account = accountLabel(
           provider.displayName ?? provider.instanceId,
           presentation.entry.target.label,
         );
         links.set(external.url, {
           ...external,
-          message: describeLimits(provider.driver, limits),
+          message: provider.usageLimits?.unavailable?.message,
           accounts: [...new Set([...(links.get(external.url)?.accounts ?? []), account])],
         });
       }
@@ -393,7 +367,7 @@ export function collectHttpQuotaSources(presentations: Parameters<typeof collect
 export function collectLimitAccounts(presentations: LimitPresentations): readonly LimitAccount[] {
   const accounts = new Map<string, LimitAccount>();
   const creditSources = new Map<string, LimitAccount>();
-  const balanceSources = new Map<string, LimitAccount>();
+  const betterT3Credits = betterT3AccountCredits();
   const hubRedeems = new Map<string, LimitAccount>();
   const planSources = new Map<string, LimitAccount>();
   const merge = (key: string, next: LimitAccount) => {
@@ -406,14 +380,7 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     ) {
       hubRedeems.set(key, next);
     }
-    const previousBalance = balanceSources.get(key);
-    if (
-      next.limits.accountCredits &&
-      (!previousBalance ||
-        Date.parse(next.limits.checkedAt) > Date.parse(previousBalance.limits.checkedAt))
-    ) {
-      balanceSources.set(key, next);
-    }
+    betterT3Credits.add(key, next.limits);
     const previousCredit = creditSources.get(key);
     if (
       next.limits.resetCredits &&
@@ -466,36 +433,12 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
         (creditSource ? creditSource.redeem : (winner.redeem ?? previous.redeem ?? next.redeem)),
       limits: {
         ...winner.limits,
-        windows: winner.limits.windows.map((window) => {
-          const other = (fresher ? previous : next).limits.windows.find(
-            (candidate) =>
-              candidate.kind === window.kind &&
-              (next.driver === "codex" || candidate.id === window.id) &&
-              candidate.resetsAt === window.resetsAt &&
-              candidate.windowDurationMins === window.windowDurationMins &&
-              candidate.usedPercent <= window.usedPercent,
-          );
-          if (!other?.usageHistory?.length) return window;
-          const samples = new Map(
-            [...other.usageHistory, ...(window.usageHistory ?? [])].map((sample) => [
-              `${sample.at}:${sample.usedPercent}:${sample.hasUsage ?? false}`,
-              sample,
-            ]),
-          );
-          return {
-            ...window,
-            usageHistorySource:
-              window.usageHistorySource === "codex" || other.usageHistorySource === "codex"
-                ? ("codex" as const)
-                : (window.usageHistorySource ?? other.usageHistorySource),
-            usageHistory: [...samples.values()]
-              .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-              .slice(-MAX_USAGE_PACE_SAMPLES),
-          };
-        }),
-        ...(balanceSources.get(key)?.limits.accountCredits
-          ? { accountCredits: balanceSources.get(key)!.limits.accountCredits }
-          : {}),
+        windows: betterT3MergedWindows(
+          next.driver,
+          winner.limits.windows,
+          (fresher ? previous : next).limits.windows,
+        ),
+        ...betterT3Credits.of(key),
         ...(creditSource?.limits.resetCredits
           ? { resetCredits: creditSource.limits.resetCredits }
           : { resetCredits: undefined }),
@@ -646,45 +589,25 @@ function hasDuplicateCursorTotal(pool: LimitPool): boolean {
   );
 }
 
-type UsageWindowAccount = {
-  readonly driver: ServerProvider["driver"];
-  readonly windows: ReadonlyArray<ServerProviderUsageWindow>;
-};
-
-export function displayLimitWindows(pool: LimitPool): ReadonlyArray<LimitPoolWindow>;
 export function displayLimitWindows(
-  account: UsageWindowAccount,
+  account: UsageWindowAccount & { readonly accounts?: never },
 ): ReadonlyArray<ServerProviderUsageWindow>;
+export function displayLimitWindows(pool: LimitPool): ReadonlyArray<LimitPoolWindow>;
 export function displayLimitWindows(pool: LimitPool | UsageWindowAccount) {
+  if (!("accounts" in pool)) return betterT3AccountWindows(pool, cursorUsageWindowRank);
   if (pool.driver !== "cursor") return pool.windows;
-  const auto = pool.windows.find((window) => window.id === "autoPercentUsed");
-  const total = pool.windows.find((window) => window.id === "totalPercentUsed");
+  const hasAuto = pool.windows.some((window) => window.id === "autoPercentUsed");
   const hasApi = pool.windows.some((window) => window.id === "apiPercentUsed");
-  const hideTotal =
-    auto !== undefined &&
-    (hasApi ||
-      ("accounts" in pool
-        ? hasDuplicateCursorTotal(pool)
-        : pool.windows.length === 2 &&
-          !("members" in auto) &&
-          total !== undefined &&
-          !("members" in total) &&
-          total.usedPercent === auto.usedPercent &&
-          total.resetsAt === auto.resetsAt));
+  const hideTotal = (hasAuto && hasApi) || hasDuplicateCursorTotal(pool);
   return pool.windows
-    .filter((window) => !hideTotal || window !== total)
+    .filter((window) => !hideTotal || window.id !== "totalPercentUsed")
     .sort((left, right) => cursorUsageWindowRank(left.id) - cursorUsageWindowRank(right.id));
 }
 
-export function compactUsageWindow(account: UsageWindowAccount, now: number) {
-  const windows = displayLimitWindows(account);
-  return (
-    windows.find((window) => isUsageWindowExhausted(window, now)) ??
-    windows.find((window) => window.kind === "session") ??
-    windows.find((window) => window.kind === "weekly") ??
-    windows[0]
-  );
-}
+export const { compactUsageWindow, usageLeftPercent } = betterT3UsageWindows({
+  displayLimitWindows,
+  exhaustedUsageWindow,
+});
 
 const WINDOW_KIND_ORDER: Record<ServerProviderUsageWindow["kind"], number> = {
   session: 0,
@@ -940,186 +863,35 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     return {
       id,
       kind: first.kind,
-      label: usageWindowLabel(first),
+      label: first.label,
       members,
       columns: accounts.map(
         (account) => memberByAccount.get(account.key) ?? { account, window: null },
       ),
-      usedPercent: roundPercent(usedPercent),
-      remainingPercent: roundPercent(100 - usedPercent),
+      usedPercent: Math.round(usedPercent),
+      remainingPercent: Math.round(100 - usedPercent),
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       paceRemainingPercent: meanElapsed === null ? null : Math.round((1 - meanElapsed) * 100),
       resets,
+      ...betterT3PoolWindow(first, usedPercent),
     };
   });
   const driver = accounts[0]?.driver;
   return pools.sort((left, right) => compareUsageWindows(driver, left, right));
 }
 
-function displayUsedPercent(window: ServerProviderUsageWindow) {
-  return Math.max(0, Math.min(100, window.estimatedUsedPercent ?? window.usedPercent));
-}
-
-function roundPercent(value: number) {
-  return Math.round(value * 10) / 10;
+function limitsNotice(limits: ServerProviderUsageLimits): string | null {
+  if (limits.unavailable?.reason === "unsupported") {
+    return limits.unavailable.message ?? "This account has no subscription limits.";
+  }
+  if (limits.unavailable?.reason === "probeFailed") {
+    return limits.unavailable.message ?? "Could not read limits.";
+  }
+  return limits.windows.length === 0 ? "No limits reported." : null;
 }
 
 export function remainingPercent(window: ServerProviderUsageWindow): number {
-  return roundPercent(100 - displayUsedPercent(window));
-}
-
-export function remainingPercentLabel(window: ServerProviderUsageWindow | LimitPoolWindow) {
-  return "members" in window ? window.remainingPercent : remainingPercent(window);
-}
-
-export function usageWindowLabel(window: ServerProviderUsageWindow): string {
-  return window.kind === "session" &&
-    window.windowDurationMins === 300 &&
-    window.label === "Session"
-    ? "5-hour"
-    : window.label;
-}
-
-export type DailyUsagePaceStatus =
-  | "unknown"
-  | "waiting"
-  | "estimating"
-  | "good"
-  | "fast"
-  | "exceeded";
-
-export function supportsDailyUsagePace(window: ServerProviderUsageWindow): boolean {
-  return (
-    window.kind !== "session" &&
-    Number.isFinite(window.windowDurationMins) &&
-    (window.windowDurationMins ?? 0) * MINUTE >= DAY &&
-    resetMillis(window) !== null
-  );
-}
-
-/** A daily share of the quota; native usage timestamps take precedence over quota ticks. */
-export function dailyUsagePace(
-  window: ServerProviderUsageWindow,
-  now: number,
-  workdayHours: UsagePacingWorkdayHours,
-) {
-  const resetsAt = resetMillis(window);
-  const observedAt = window.usageHistory?.at(-1)?.at;
-  // Limits views freeze their opening clock; a newer observation advances it without a timer.
-  const measuredAt = observedAt ? Math.max(now, Date.parse(observedAt)) : now;
-  if (
-    !supportsDailyUsagePace(window) ||
-    resetsAt === null ||
-    resetsAt <= measuredAt ||
-    resetsAt - measuredAt > (window.windowDurationMins ?? 0) * MINUTE ||
-    !Number.isFinite(measuredAt)
-  ) {
-    return null;
-  }
-  const dayStart = DateTime.startOf(DateTime.makeZonedUnsafe(measuredAt), "day");
-  const dayStartMillis = DateTime.toEpochMillis(dayStart);
-  const dayEndMillis = DateTime.toEpochMillis(DateTime.add(dayStart, { days: 1 }));
-  const samples = window.usageHistory ?? [];
-  const baseline =
-    samples.findLast((sample) => Date.parse(sample.at) <= dayStartMillis) ?? samples[0];
-  const partial =
-    !baseline || (Date.parse(baseline.at) > dayStartMillis && baseline.usedPercent > 0);
-  const firstUsage = baseline
-    ? samples.find(
-        (sample) =>
-          Date.parse(sample.at) >= dayStartMillis &&
-          (window.usageHistorySource === "codex"
-            ? sample.hasUsage === true
-            : sample.usedPercent > baseline.usedPercent),
-      )
-    : undefined;
-  const startedAt = firstUsage ? Date.parse(firstUsage.at) : null;
-  const allocationAt = startedAt ?? measuredAt;
-  const daysLeft = Math.max(1, Math.ceil((resetsAt - allocationAt) / DAY));
-  const remainingAtDayStart = 100 - (baseline?.usedPercent ?? window.usedPercent);
-  const windowDays = ((window.windowDurationMins ?? 0) * MINUTE) / DAY;
-  // Bank earlier days' unused shares, then reserve an even share for each remaining day.
-  const catchUpPercent =
-    baseline && !partial && windowDays > 0
-      ? Math.max(0, (100 * (windowDays - daysLeft)) / windowDays - baseline.usedPercent)
-      : 0;
-  const regularDailyBudgetPercent = (remainingAtDayStart - catchUpPercent) / daysLeft;
-  const dailyBudgetPercent = regularDailyBudgetPercent + catchUpPercent;
-  const todayUsedPercent =
-    baseline && !partial ? Math.max(0, window.usedPercent - baseline.usedPercent) : null;
-  const workdayStart = workdayHours === 8 ? (startedAt ?? measuredAt) : dayStartMillis;
-  const pacingHours = Math.min(
-    workdayHours,
-    (Math.min(resetsAt, dayEndMillis) - workdayStart) / HOUR,
-  );
-  const elapsed =
-    startedAt === null
-      ? 0
-      : Math.max(0, measuredAt - (workdayHours === 8 ? startedAt : dayStartMillis));
-  const expectedUsedPercent =
-    catchUpPercent + regularDailyBudgetPercent * Math.min(1, elapsed / (pacingHours * HOUR));
-  const paceOverPercent =
-    todayUsedPercent !== null && elapsed >= 15 * MINUTE && expectedUsedPercent > 0
-      ? Math.max(0, (todayUsedPercent / expectedUsedPercent - 1) * 100)
-      : null;
-  // Provider percentages are rounded; one point of noise must not become a warning.
-  const tolerance = Math.max(1, regularDailyBudgetPercent * 0.1);
-  const status: DailyUsagePaceStatus =
-    todayUsedPercent === null
-      ? "unknown"
-      : todayUsedPercent > dailyBudgetPercent
-        ? "exceeded"
-        : startedAt === null
-          ? "waiting"
-          : elapsed < 15 * MINUTE
-            ? "estimating"
-            : todayUsedPercent !== null && todayUsedPercent > expectedUsedPercent + tolerance
-              ? "fast"
-              : "good";
-  return {
-    status,
-    dailyBudgetPercent,
-    hourlyBudgetPercent: regularDailyBudgetPercent / pacingHours,
-    catchUpPercent,
-    catchUpRemainingPercent: Math.max(0, catchUpPercent - (todayUsedPercent ?? 0)),
-    paceOverPercent,
-    todayUsedPercent,
-    todayBudgetUsedPercent:
-      todayUsedPercent === null
-        ? null
-        : dailyBudgetPercent > 0
-          ? (todayUsedPercent / dailyBudgetPercent) * 100
-          : todayUsedPercent > 0
-            ? 100
-            : 0,
-    todayRemainingPercent: Math.max(0, dailyBudgetPercent - (todayUsedPercent ?? 0)),
-    todayBalancePercent: dailyBudgetPercent - (todayUsedPercent ?? 0),
-    todayOverdrawPercent:
-      todayUsedPercent === null ? null : Math.max(0, todayUsedPercent - dailyBudgetPercent),
-    startedAt,
-    workdayHours,
-    partial,
-  };
-}
-
-export function usagePaceBarSegments(
-  window: ServerProviderUsageWindow,
-  pace: Pick<
-    NonNullable<ReturnType<typeof dailyUsagePace>>,
-    "todayBalancePercent" | "catchUpRemainingPercent"
-  >,
-) {
-  const remaining = remainingPercent(window);
-  const today = Math.min(remaining, Math.max(0, pace.todayBalancePercent));
-  const catchUp = Math.min(today, Math.max(0, pace.catchUpRemainingPercent));
-  const overdraw = Math.min(100 - remaining, Math.max(0, -pace.todayBalancePercent));
-  return {
-    reservedPercent: remaining - today,
-    regularPercent: today - catchUp,
-    catchUpPercent: catchUp,
-    overdrawPercent: overdraw,
-    widthPercent: remaining + overdraw,
-  };
+  return betterT3RemainingPercent(window);
 }
 
 function resetMillis(window: ServerProviderUsageWindow): number | null {
@@ -1160,13 +932,9 @@ function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
 }
 
 /** One redeemable reset as clients offer it; `input` already names the chosen credit. */
-export interface ResetCreditChoice {
+export interface ResetCreditChoice extends BetterT3ResetCreditChoiceFields {
   readonly key: string;
   readonly summary: string;
-  readonly label: string;
-  readonly detail: string | null;
-  /** Includes resets that cannot be used yet, unlike `availableCount`. */
-  readonly bankedCount: number;
   readonly actionLabel: string;
   readonly confirmDescription: string;
   readonly availableCount: number;
@@ -1187,31 +955,6 @@ export function resetCountdown(
   if (resetsAt <= now) return { kind: "now" };
   if (resetsAt - now < MINUTE) return { kind: "momentarily" };
   return { kind: "in", ms: resetsAt - now };
-}
-
-export function formatResetCountdown(
-  window: ServerProviderUsageWindow,
-  now: number,
-): string | null {
-  const resetsAt = resetMillis(window);
-  return resetsAt === null ? null : formatDuration(resetsAt - now);
-}
-
-export function formatUsageResetAt(
-  window: ServerProviderUsageWindow,
-  locale: string,
-): string | null {
-  const resetsAt = resetMillis(window);
-  if (resetsAt === null) return null;
-  const date = new Intl.DateTimeFormat(locale, {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(resetsAt);
-  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(
-    resetsAt,
-  );
-  return `${date}, ${time}`;
 }
 
 export const USAGE_LIMITS_COMMAND = {

@@ -121,16 +121,16 @@ export class GuestShareAccessError extends Schema.TaggedError<GuestShareAccessEr
 }
 
 const guestFailureReason = (cause: unknown): GuestShareAccessError["reason"] =>
-  cause === GUEST_FAILURE.read_only
-    ? "read_only"
-    : cause === GUEST_FAILURE.inactive
-      ? "inactive"
-      : cause === GUEST_FAILURE.used
-        ? "used"
-        : cause === GUEST_FAILURE.busy
-          ? "busy"
-          : cause === GUEST_FAILURE.filesBusy
-            ? "files_busy"
+  cause === GUEST_FAILURE.inactive
+    ? "inactive"
+    : cause === GUEST_FAILURE.used
+      ? "used"
+      : cause === GUEST_FAILURE.busy
+        ? "busy"
+        : cause === GUEST_FAILURE.filesBusy
+          ? "files_busy"
+          : cause === GUEST_FAILURE.read_only
+            ? "read_only"
             : "rejected";
 
 const SessionClaims = Schema.Struct({
@@ -359,9 +359,9 @@ const make = Effect.gen(function* () {
     return { thread, share };
   });
 
-  const create = Effect.fn("GuestShareService.create")(function* (input: GuestShareCreateInput) {
-    const readOnly = "readOnlyThreadId" in input;
-    const threadId = readOnly ? input.readOnlyThreadId : input.threadId;
+  const create = Effect.fn("GuestShareService.create")(function* (request: GuestShareCreateInput) {
+    const readOnly = "readOnlyThreadId" in request;
+    const input = { threadId: readOnly ? request.readOnlyThreadId : request.threadId };
     if (!(yield* sharingEnabled)) {
       return yield* new GuestShareCreateError({ reason: "disabled" });
     }
@@ -376,7 +376,7 @@ const make = Effect.gen(function* () {
       .dispatch({
         type: "thread.guest-share.open",
         commandId: yield* commandId("open"),
-        threadId,
+        threadId: input.threadId,
         ...(readOnly ? { readOnly: true } : {}),
         shareId,
         host,
@@ -384,7 +384,7 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "thread_unavailable" })));
     const { thread } = yield* orchestrator
-      .getThreadRecords(threadId, [])
+      .getThreadRecords(input.threadId, [])
       .pipe(Effect.mapError(() => new GuestShareCreateError({ reason: "read_failed" })));
     if (!thread.guestShare || thread.guestShare.id !== shareId) {
       return yield* new GuestShareCreateError({ reason: "changed" });

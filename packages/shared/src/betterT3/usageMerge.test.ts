@@ -1,0 +1,443 @@
+import * as Schema from "effect/Schema";
+import {
+  EnvironmentId,
+  USAGE_CONTRACT_VERSION,
+  UsageBucket,
+  UsageDay,
+  UsageProviderKind,
+  UsageSummary,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { type EnvironmentUsage, mergeUsage } from "../usageMerge.ts";
+
+const encodeSummary = Schema.encodeSync(UsageSummary);
+const decodeSummary = Schema.decodeUnknownSync(UsageSummary);
+
+function bucket(overrides: Partial<UsageBucket> = {}): UsageBucket {
+  return {
+    day: "2026-08-07" as UsageDay,
+    provider: "claude",
+    model: "claude-fable-5",
+    totals: {
+      uncachedInputTokens: 100,
+      cachedInputTokens: 1000,
+      cacheCreationTokens: 10,
+      outputTokens: 50,
+      reasoningTokens: 0,
+    },
+    costUsd: 10,
+    cacheSavingsUsd: 2,
+    costSource: "modelPriced",
+    records: 5,
+    unpricedRecords: 0,
+    sessions: 1,
+    ...overrides,
+  };
+}
+
+function summary(
+  buckets: readonly UsageBucket[],
+  sources: readonly {
+    provider: UsageProviderKind;
+    hostId: string;
+    homePath: string;
+    volumeId?: string;
+    physicalSourceId?: string;
+    distinctSessions?: number;
+  }[],
+  contractVersion: number = USAGE_CONTRACT_VERSION,
+): UsageSummary {
+  return {
+    contractVersion,
+    readAt: "2026-08-07T00:00:00.000Z",
+    timeZone: "UTC",
+    sinceDay: "2026-08-01" as UsageDay,
+    untilDay: "2026-08-31" as UsageDay,
+    buckets,
+    sources: sources.map((source) => ({
+      fingerprint: {
+        hostId: source.hostId,
+        provider: source.provider,
+        resolvedHomePath: source.homePath,
+        volumeId: source.volumeId ?? `vol-${source.hostId}`,
+        ...(source.physicalSourceId === undefined
+          ? {}
+          : { physicalSourceId: source.physicalSourceId }),
+      },
+      status: "ok" as const,
+      scannedFiles: 1,
+      skippedFiles: 0,
+      malformedRecords: 0,
+      distinctSessions: source.distinctSessions ?? 1,
+      message: null,
+    })),
+    pricing: { status: "fresh", source: "litellm", fetchedAt: null, knownModels: 10 },
+    scanDurationMs: 1,
+  };
+}
+
+function environment(id: string, usageSummary: UsageSummary): EnvironmentUsage {
+  return { environmentId: id as EnvironmentId, label: id, summary: usageSummary };
+}
+
+describe("mergeUsage", () => {
+  it.each([false, true])(
+    "counts a shared transcript directory once (same summary object: %s)",
+    (reuseSummary) => {
+      const shared = { provider: "claude" as const, hostId: "mac", homePath: "/home/theo/.claude" };
+      const usageSummary = summary([bucket()], [shared]);
+      const environments = [
+        environment("env-a", usageSummary),
+        environment("env-b", reuseSummary ? usageSummary : summary([bucket()], [shared])),
+      ];
+      for (const ordered of [environments, environments.toReversed()]) {
+        const merged = mergeUsage(ordered, USAGE_CONTRACT_VERSION);
+
+        expect(merged.costUsd).toBe(10);
+        expect(merged.totalTokens).toBe(1160);
+        expect(merged.records).toBe(5);
+        expect(merged.sessions).toBe(1);
+        expect(merged.duplicateSources).toHaveLength(1);
+        expect(merged.contributingEnvironments).toEqual(["env-a"]);
+      }
+    },
+  );
+
+  it("filters speed after deduplication and scopes project IDs to their environment", () => {
+    const source = { provider: "claude" as const, hostId: "mac", homePath: "/claude" };
+    const project = { id: "same-id", title: "Workspace" };
+    const local = summary(
+      [
+        bucket({ speed: "standard", project, costUsd: 2 }),
+        bucket({ speed: "fast", project, costUsd: 4, fastCostUsd: 4 }),
+        bucket({ speed: "fast", costUsd: 1, fastCostUsd: 1 }),
+        bucket({ costUsd: 8 }),
+      ],
+      [{ ...source, distinctSessions: 2 }],
+    );
+    const environments = [
+      environment("mac", {
+        ...local,
+        sources: local.sources.map((entry) => ({
+          ...entry,
+          distinctSessionsBySpeed: { standard: 1, fast: 1, ultrafast: 0 },
+        })),
+      }),
+      environment("mirror", local),
+      environment(
+        "remote",
+        summary(
+          [bucket({ speed: "standard", project, costUsd: 3 })],
+          [{ ...source, hostId: "remote" }],
+        ),
+      ),
+    ];
+    const all = mergeUsage(environments, USAGE_CONTRACT_VERSION);
+    expect(all.costUsd).toBe(18);
+    expect(
+      all.projects.map(({ environmentId, totalTokens }) => [environmentId, totalTokens]),
+    ).toEqual([
+      ["mac", 2320],
+      ["remote", 1160],
+    ]);
+    const fast = mergeUsage(environments, USAGE_CONTRACT_VERSION, { speed: "fast" });
+    expect(fast.hasUnknownSpeed).toBe(true);
+    expect(fast.sessions).toBe(1);
+    expect(fast.costUsd).toBe(5);
+    expect(
+      fast.projects.map(({ environmentId, totalTokens }) => [environmentId, totalTokens]),
+    ).toEqual([["mac", 1160]]);
+    expect(fast.unassignedProjectTokens).toBe(1160);
+  });
+
+  it("sums environments that read different transcript directories", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary([bucket()], [{ provider: "claude", hostId: "mac", homePath: "/a/.claude" }]),
+        ),
+        environment(
+          "env-b",
+          summary([bucket()], [{ provider: "claude", hostId: "linux", homePath: "/b/.claude" }]),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.costUsd).toBe(20);
+    expect(merged.records).toBe(10);
+    expect(merged.duplicateSources).toHaveLength(0);
+  });
+
+  it("keeps all supported providers when encoding a response", () => {
+    const current = summary(
+      [bucket(), bucket({ provider: "grok" })],
+      [
+        { provider: "claude", hostId: "mac", homePath: "/a" },
+        { provider: "grok", hostId: "mac", homePath: "/b" },
+      ],
+    );
+    expect(encodeSummary(current)).toEqual(current);
+    expect(decodeSummary(encodeSummary(current))).toEqual(current);
+  });
+
+  it("still rejects a malformed summary envelope", () => {
+    expect(() => decodeSummary({ ...summary([], []), buckets: null })).toThrow();
+  });
+
+  it("excludes a future incompatible contract even when its buckets still decode", () => {
+    const decoded = decodeSummary(
+      summary(
+        [bucket()],
+        [{ provider: "claude", hostId: "mac", homePath: "/a" }],
+        USAGE_CONTRACT_VERSION + 1,
+      ),
+    );
+    const merged = mergeUsage([environment("env-a", decoded)], USAGE_CONTRACT_VERSION);
+    expect(merged.costUsd).toBe(0);
+    expect(merged.contractMismatches).toEqual([
+      {
+        environmentId: "env-a",
+        direction: "clientBehind",
+        contractVersion: USAGE_CONTRACT_VERSION + 1,
+      },
+    ]);
+  });
+
+  it("derives provider shares and cost quality", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ costUsd: 75 }),
+              bucket({ provider: "codex", model: "gpt-5.6-sol", costUsd: 25, unpricedRecords: 5 }),
+            ],
+            [
+              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
+              { provider: "codex", hostId: "mac", homePath: "/a/.codex" },
+            ],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.providers[0]?.provider).toBe("claude");
+    expect(merged.providers[0]?.costShare).toBeCloseTo(0.75, 5);
+    expect(merged.costQuality.unpricedShare).toBeCloseTo(0.5, 5);
+    expect(merged.costQuality.cacheSavingsUsd).toBe(4);
+  });
+
+  it("maps missing call kinds to unknown and aggregates call diagnostics", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ callKind: "root", records: 2 }),
+              bucket({
+                callKind: "subagent",
+                records: 3,
+                diagnostics: {
+                  nativeForks: 1,
+                  compactHandoffs: 1,
+                  totalHandoffChars: 400,
+                  compactionEvents: 2,
+                  maxContextTokens: 200_000,
+                },
+              }),
+              bucket({ callKind: "metadata", records: 1 }),
+              bucket({ callKind: "auto-reasoning", records: 6 }),
+              bucket({ records: 4 }),
+            ],
+            [{ provider: "claude", hostId: "mac", homePath: "/a/.claude" }],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(Object.fromEntries(merged.calls.map((entry) => [entry.kind, entry.records]))).toEqual({
+      root: 2,
+      subagent: 3,
+      metadata: 1,
+      "auto-reasoning": 6,
+      unknown: 4,
+    });
+    expect(merged.contextDiagnostics).toEqual({
+      nativeForks: 1,
+      compactHandoffs: 1,
+      totalHandoffChars: 400,
+      compactionEvents: 2,
+      maxContextTokens: 200_000,
+    });
+  });
+
+  it("merges every content-free context counter without retaining content", () => {
+    const diagnostics = {
+      nativeForks: 1,
+      compactHandoffs: 2,
+      totalHandoffChars: 3,
+      compactionEvents: 4,
+      maxContextTokens: 200_000,
+      instructionChars: 10,
+      memoryInjectionChars: 20,
+      toolSchemaChars: 30,
+      subagentResultChars: 40,
+      toolDigestChars: 50,
+      autoRoutingChars: 60,
+    } as const;
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [bucket({ diagnostics }), bucket({ diagnostics })],
+            [{ provider: "claude", hostId: "mac", homePath: "/a/.claude" }],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.contextDiagnostics).toEqual({
+      nativeForks: 2,
+      compactHandoffs: 4,
+      totalHandoffChars: 6,
+      compactionEvents: 8,
+      maxContextTokens: 200_000,
+      instructionChars: 20,
+      memoryInjectionChars: 40,
+      toolSchemaChars: 60,
+      subagentResultChars: 80,
+      toolDigestChars: 100,
+      autoRoutingChars: 120,
+    });
+    expect(JSON.stringify(merged)).not.toContain("private");
+  });
+
+  it("does not double count diagnostics from a duplicate transcript source", () => {
+    const shared = { provider: "claude" as const, hostId: "mac", homePath: "/shared" };
+    const withDiagnostics = bucket({
+      diagnostics: {
+        nativeForks: 1,
+        compactHandoffs: 2,
+        totalHandoffChars: 300,
+        compactionEvents: 4,
+        maxContextTokens: 128_000,
+      },
+    });
+    const merged = mergeUsage(
+      [
+        environment("env-a", summary([withDiagnostics], [shared])),
+        environment("env-b", summary([withDiagnostics], [shared])),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.contextDiagnostics).toEqual(withDiagnostics.diagnostics);
+  });
+
+  it("orders models by cost descending", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ provider: "claude", model: "lower-cost", costUsd: 4 }),
+              bucket({ provider: "codex", model: "higher-cost", costUsd: 9 }),
+            ],
+            [
+              { provider: "claude", hostId: "mac", homePath: "/a/.claude" },
+              { provider: "codex", hostId: "mac", homePath: "/a/.codex" },
+            ],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.models.map((model) => model.model)).toEqual(["higher-cost", "lower-cost"]);
+  });
+
+  it("still collapses two servers reading the same directory", () => {
+    const same = {
+      provider: "claude" as const,
+      hostId: "mac",
+      homePath: "/Users/theo/.claude",
+      volumeId: "16777220:1234",
+    };
+    const merged = mergeUsage(
+      [
+        environment("env-a", summary([bucket()], [same])),
+        environment("env-b", summary([bucket()], [same])),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.costUsd).toBe(10);
+    expect(merged.duplicateSources).toHaveLength(1);
+  });
+
+  it("returns empty totals with no environments", () => {
+    const merged = mergeUsage([], USAGE_CONTRACT_VERSION);
+    expect(merged.costUsd).toBe(0);
+    expect(merged.daily).toHaveLength(0);
+    expect(merged.hourly).toHaveLength(0);
+  });
+
+  it("omits providers with no sessions or usage", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [],
+            [
+              {
+                provider: "claude",
+                hostId: "mac",
+                homePath: "/a/.claude",
+                distinctSessions: 0,
+              },
+            ],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.providers).toEqual([]);
+  });
+
+  it("derives hourly totals without losing the daily rollup", () => {
+    const merged = mergeUsage(
+      [
+        environment(
+          "env-a",
+          summary(
+            [
+              bucket({ hourStart: "2026-08-07T09:37:00.000Z", costUsd: 3 }),
+              bucket({ hourStart: "2026-08-07T10:37:00.000Z", costUsd: 7 }),
+            ],
+            [{ provider: "claude", hostId: "mac", homePath: "/a/.claude" }],
+          ),
+        ),
+      ],
+      USAGE_CONTRACT_VERSION,
+    );
+
+    expect(merged.hourly.map((hour) => [hour.hourStart, hour.costUsd])).toEqual([
+      ["2026-08-07T09:37:00.000Z", 3],
+      ["2026-08-07T10:37:00.000Z", 7],
+    ]);
+    expect(merged.daily).toHaveLength(1);
+    expect(merged.daily[0]?.costUsd).toBe(10);
+  });
+});

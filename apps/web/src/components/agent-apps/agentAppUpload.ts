@@ -13,7 +13,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { msg } from "gt-react";
 
 import { formatBytes } from "../../lib/formatBytes";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { agentAppsEnvironment } from "../../state/agentApps";
 import { environmentServerConfigsAtom } from "../../state/server";

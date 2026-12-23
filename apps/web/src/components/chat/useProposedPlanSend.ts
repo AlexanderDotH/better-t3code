@@ -38,7 +38,7 @@ import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 import { formatOutgoingPrompt, waitForStartedServerThread } from "../ChatView.logic";
 import { type ComposerSendView, draftSendState } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";

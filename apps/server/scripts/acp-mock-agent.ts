@@ -82,10 +82,6 @@ const editUpdatesThenRequest =
 const clientFsProbePath = process.env.T3_ACP_CLIENT_FS_PROBE_PATH;
 const clientFsProbeLogPath = process.env.T3_ACP_CLIENT_FS_PROBE_LOG_PATH;
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
-const permissionRawInputJson = process.env.T3_ACP_PERMISSION_RAW_INPUT;
-const decodePermissionRawInput = Schema.decodeEffect(
-  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
-);
 const emitEmptySuccessfulBash = process.env.T3_ACP_EMIT_EMPTY_SUCCESSFUL_BASH === "1";
 const emitEmptySuccessfulBashThenHang =
   process.env.T3_ACP_EMIT_EMPTY_SUCCESSFUL_BASH_THEN_HANG === "1";
@@ -1802,10 +1798,6 @@ const program = Effect.gen(function* () {
 
         let cancelled = cancelledSessions.delete(requestedSessionId);
         const command = "cat server/package.json";
-        const permissionRawInput =
-          permissionRawInputJson === undefined
-            ? undefined
-            : yield* decodePermissionRawInput(permissionRawInputJson).pipe(Effect.orDie);
         const permission = yield* agent.client.requestPermission({
           sessionId: requestedSessionId,
           title: `\`${command}\``,
@@ -1816,7 +1808,7 @@ const program = Effect.gen(function* () {
               title: `\`${command}\``,
               kind: "execute",
               status: "pending",
-              rawInput: permissionRawInput ?? {
+              rawInput: {
                 variant: "Bash",
                 command,
                 description: "Read package metadata",
