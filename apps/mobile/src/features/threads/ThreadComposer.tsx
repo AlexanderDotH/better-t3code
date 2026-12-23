@@ -1,63 +1,29 @@
-import { deriveLatestContextWindowSnapshot } from "@t3tools/client-runtime/context-window";
-import { ThreadContextMeter } from "./ThreadContextMeter";
+import { BetterT3ComposerBanners } from "../../betterT3/composer/BetterT3ComposerBanners";
 import {
-  assemblyAiCaptureConfigured,
-  createAssemblyAiCapture,
-} from "../voice-input/assemblyAiCapture";
-import { assemblyAiStreamingEnvironmentAtom } from "../voice-input/voiceDestination";
-import { threadAutoReasoningEffort } from "./thread-settings-summary";
-import { translateVoiceDictationResult } from "@t3tools/shared/voiceFileContext";
-import { agentSettingsEnvironment } from "../../state/agent-settings";
-import { activeMobileHarnessSession } from "../../state/active-harness-session";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
-import { useSelectedThreadProjection } from "../../state/use-thread-detail";
-import { DeepPlanChecklist, type DeepPlanControl } from "./DeepPlanChecklist";
-import { orchestrationEnvironment } from "../../state/orchestration";
-import { makeQueuedMessageMetadata } from "../../lib/commandMetadata";
-import { useOpenLinkedThread } from "./useOpenLinkedThread";
-import { ThreadReplyTopicStatus } from "./ThreadReplyTopicStatus";
+  BetterT3ComposerRuntimeControl,
+  BetterT3ComposerTools,
+  BetterT3ComposerToolsToggle,
+} from "../../betterT3/composer/BetterT3ComposerTools";
 import {
-  formatDeepPlanForDisplay,
-  getProviderInteractionMode,
-  isDeepPlanLegacyRun,
-  resolveDeepPlanningAvailability,
-  resolveComposerMode,
-  selectDurableDeepPlan,
-} from "@t3tools/client-runtime/deep-planning";
-import { mobilePreferencesAtom, updateMobilePreferencesAtom } from "../../state/preferences";
-import { MOBILE_CLIENT_PREFERENCE_DEFAULTS } from "../../persistence/mobile-preferences";
-import { useThreadMessageReplies } from "../../state/use-thread-message-replies";
-import { ComposerModeControl } from "./ComposerModeControl";
-import { RUNTIME_MODE_CHOICES } from "./thread-settings-options";
-import { DeepPlanSources } from "./DeepPlanSources";
-import { MessageReplyPreview } from "./MessageReplyPreview";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { threadFamilies } from "../../state/threads";
-import { ComposerDraftLibrary } from "./ComposerDraftLibrary";
-import { composerModeAvailability } from "./composer-mode-availability";
-import { ThreadDetailSheet } from "./ThreadDetailSheet";
-import { DeepPlanReviewCard } from "./DeepPlanReviewCard";
-import { ComposerPlanBanner } from "./ComposerPlanBanner";
-import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
-import { proposedPlanTitle } from "@t3tools/shared/proposedPlanText";
+  betterT3ComposerModel,
+  useBetterT3Composer,
+} from "../../betterT3/composer/useBetterT3Composer";
+import { useBetterT3VoiceCapture } from "../../betterT3/voice/useBetterT3VoiceCapture";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { deriveRoutedModel } from "@t3tools/client-runtime/state/thread-execution";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { clampFileAttachmentUploadBytes } from "@t3tools/client-runtime/state/attachments";
 import { pastedTextDisposition, replaceTextSelection } from "@t3tools/client-runtime/text-paste";
 import {
   AuthOrchestrationOperateScope,
-  CommandId,
-  type ComposerMode,
   type MessageReplyReference,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
@@ -75,16 +41,8 @@ import {
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import { Keyboard, Platform, ScrollView, View } from "react-native";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { Keyboard, Platform, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
@@ -102,7 +60,6 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import {
   getComposerDraftSnapshot,
   sameComposerDraftState,
-  updateComposerDraftSettings,
   setComposerDraftText,
   composerContextImportsAtom,
   countComposerDraftAttachmentsAfterSelection,
@@ -111,12 +68,7 @@ import {
 } from "../../state/use-composer-drafts";
 import { keptQueuedEditAttachments, type QueuedRunEdit } from "../../state/queued-run-edit";
 import type { ComposerDocumentAttachment } from "../../lib/composerContext";
-import {
-  useProject,
-  useProjects,
-  useThreadShells,
-  useVisibleThreadShells,
-} from "../../state/entities";
+import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { useEnvironmentScopeDenied } from "../../state/session";
@@ -331,7 +283,6 @@ function SendActionButton(props: {
 export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps) {
   const gt = useGT();
   const messages = useMessages();
-  const translator = useMobileInterfaceTranslator();
   const project = useProject(scopeProjectRef(props.environmentId, props.selectedThread.projectId));
   const projects = useProjects();
   const { themeVariables: materialTheme } = useAppearancePreferences();
@@ -374,164 +325,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const composerOwnerKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
   const composerDraftKey = props.draftKey ?? composerOwnerKey;
   const readResetGeneration = useComposerDraftResetGeneration(composerDraftKey);
-  const draft = useComposerDraft(composerDraftKey);
-  const { text: draftMessage, attachments: draftAttachments, context: draftContext } = draft;
-  const selectedProjection = useSelectedThreadProjection();
-  const projection =
-    selectedProjection?.projection.thread.id === props.selectedThread.id
-      ? selectedProjection.projection
-      : null;
-  const threadShells = useThreadShells();
-  const contextSnapshot = projection ? deriveLatestContextWindowSnapshot(projection) : null;
-  const projectedThread = projection?.thread;
-  const deepPlanOwnerId = (projectedThread ?? props.selectedThread).deepPlanExecution?.runThreadId;
-  const supportsThreadFamilies = props.serverConfig?.shellThreadFamilies === true;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the plan owner's shell available when its implementation opens in another thread.
-  useEffect(() => {
-    if (!supportsThreadFamilies || !deepPlanOwnerId || deepPlanOwnerId === props.selectedThread.id)
-      return;
-    return threadFamilies.mount(appAtomRegistry, props.environmentId, deepPlanOwnerId);
-  }, [supportsThreadFamilies, deepPlanOwnerId, props.environmentId, props.selectedThread.id]);
-  const deepPlan = useMemo(
-    () =>
-      selectDurableDeepPlan(
-        projectedThread
-          ? { ...projectedThread, environmentId: props.environmentId }
-          : props.selectedThread,
-        threadShells,
-      ),
-    [projectedThread, props.selectedThread, props.environmentId, threadShells],
-  );
-  const currentDeepPlan = deepPlan && !isDeepPlanLegacyRun(deepPlan) ? deepPlan : null;
-  const deepPlanThreadShells = useMemo(
-    () => threadShells.filter((shell) => shell.environmentId === props.environmentId),
-    [threadShells, props.environmentId],
-  );
-  const dispatchDeepPlanCommand = useAtomCommand(orchestrationEnvironment.v2.dispatchCommand, {
-    reportFailure: false,
-  });
-  const canDispatchDeepPlan = useAtomValue(
-    orchestrationEnvironment.v2.dispatchCommand.permissionAtom(props.environmentId),
-  );
-  const openLinkedThread = useOpenLinkedThread();
-  const [reviewRunId, setReviewRunId] = useState<string | null>(null);
-  const closeDeepPlanReview = useCallback(() => setReviewRunId(null), [setReviewRunId]);
-  const activeHarness = activeMobileHarnessSession(
-    props.isDraft ? null : props.selectedThread.id,
-    projection?.thread,
-    props.selectedThread,
-  );
-  const refreshHarness = useAtomCommand(agentSettingsEnvironment.harnessChatSync.status, {
-    reportFailure: false,
-  });
-  const canRefreshHarness = useAtomValue(
-    agentSettingsEnvironment.harnessChatSync.status.permissionAtom(props.environmentId),
-  );
-  const [refreshingHarness, setRefreshingHarness] = useState(false);
-  const refreshHarnessStatus = async () => {
-    if (refreshingHarness || !canRefreshHarness) return;
-    setRefreshingHarness(true);
-    const result = await refreshHarness({
-      environmentId: props.environmentId,
-      input: { threadId: props.selectedThread.id },
-    });
-    setRefreshingHarness(false);
-    if (result._tag === "Failure") {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        translator.message("chat.harness.statusRefreshFailed"),
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  };
-
-  const preferencesResult = useAtomValue(mobilePreferencesAtom);
-  const contextMeterEnabled =
-    AsyncResult.isSuccess(preferencesResult) &&
-    (preferencesResult.value.contextWindowMeterEnabled ??
-      preferencesResult.value.betterT3Device?.initialization === "existing-install-migration");
-  const sourceFocused = useRef(false);
-  useFocusEffect(
-    useCallback(() => {
-      sourceFocused.current = true;
-      return () => {
-        sourceFocused.current = false;
-      };
-    }, []),
-  );
-  const replies = useThreadMessageReplies({
-    thread: props.isDraft ? null : { ...props.selectedThread, environmentId: props.environmentId },
-    connected: props.connectionState === "connected",
+  const {
+    text: draftMessage,
+    attachments: draftAttachments,
+    context: draftContext,
+  } = useComposerDraft(composerDraftKey);
+  const betterT3 = useBetterT3Composer({
+    environmentId: props.environmentId,
+    selectedThread: props.selectedThread,
+    isDraft: props.isDraft,
+    connectionState: props.connectionState,
     serverConfig: props.serverConfig,
-    deviceSettings: AsyncResult.isSuccess(preferencesResult)
-      ? preferencesResult.value.betterT3Device
-      : undefined,
-    presentation: AsyncResult.isSuccess(preferencesResult)
-      ? preferencesResult.value.replyPresentation
-      : undefined,
-    captureSourceNavigation: () => {
-      const sourceState = navigation.getState();
-      return () =>
-        sourceFocused.current && navigation.isFocused() && navigation.getState() === sourceState;
-    },
-    onOpenReplyThread: (threadId) =>
-      openLinkedThread({ environmentId: props.environmentId, threadId }),
-    onSentInTimeline: props.onReplySentInTimeline,
+    onReplySentInTimeline: props.onReplySentInTimeline,
+    composerDraftKey,
+    navigation,
   });
-  const composerMode = resolveComposerMode(
-    draft.composerMode,
-    draft.interactionMode ?? props.selectedThread.interactionMode,
-  );
-  const setComposerMode = (mode: ComposerMode) =>
-    updateComposerDraftSettings(composerDraftKey, {
-      composerMode: mode,
-      interactionMode: getProviderInteractionMode(mode),
-    });
-  const savePreferences = useAtomSet(updateMobilePreferencesAtom);
-  const fetchToggleOffered =
-    props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined &&
-    composerMode !== "chat" &&
-    !draft.messageReply;
-  const fetchEnabled =
-    AsyncResult.isSuccess(preferencesResult) && preferencesResult.value.experimentalFetch === true;
-  const [draftLibraryOpen, setDraftLibraryOpen] = useState(false);
-  const improvePrompt = useAtomCommand(serverEnvironment.improvePrompt, { reportFailure: false });
-  const canImprovePrompt = useAtomValue(
-    serverEnvironment.improvePrompt.permissionAtom(props.environmentId),
-  );
-  const [improvingPrompt, setImprovingPrompt] = useState(false);
-  const promptImprovementPending = useRef(false);
-  const improveDraft = async () => {
-    if (!canImprovePrompt || promptImprovementPending.current) return;
-    const snapshot = getComposerDraftSnapshot(composerDraftKey);
-    if (!snapshot.text.trim()) return;
-    promptImprovementPending.current = true;
-    setImprovingPrompt(true);
-    const result = await settlePromise(async () => {
-      const improved = await translateVoiceDictationResult(
-        { text: snapshot.text.trim(), references: snapshot.voiceFileReferences ?? [] },
-        async (text) => {
-          const result = await improvePrompt({
-            environmentId: props.environmentId,
-            input: { projectId: props.selectedThread.projectId, text },
-          });
-          if (AsyncResult.isFailure(result)) throw squashAtomCommandFailure(result);
-          return result.value.text;
-        },
-      );
-      if (getComposerDraftSnapshot(composerDraftKey).text === snapshot.text)
-        setComposerDraftText(composerDraftKey, improved.text, improved.references);
-    });
-    promptImprovementPending.current = false;
-    setImprovingPrompt(false);
-    if (AsyncResult.isFailure(result)) {
-      const error = squashAtomCommandFailure(result);
-      Dialog.alert(
-        translator.message("mobile.ui.couldNotImprovePrompt"),
-        error instanceof Error ? error.message : String(error),
-      );
-    }
-  };
   const queuedEdit = props.queuedEdit ?? null;
   const queuedEditAttachments =
     queuedEdit === null ? [] : keptQueuedEditAttachments(queuedEdit.edit, draftContext);
@@ -569,13 +377,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       states: uploadStates,
     });
   const currentModelSelection = props.selectedThread.modelSelection;
-  const routedModel = projection ? deriveRoutedModel(projection) : null;
-  const routedModelName =
-    routedModel !== null &&
-    routedModel.instanceId === currentModelSelection.instanceId &&
-    routedModel.model === currentModelSelection.model
-      ? routedModel.routedModel
-      : undefined;
   const modelUnavailable =
     props.connectionState === "connected" &&
     isModelSelectionUnavailable(
@@ -643,7 +444,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       currentModelSelection.instanceId,
       props.serverConfig?.providers ?? [],
       props.serverConfig?.usageLimitSources ?? [],
-      // oxlint-disable-next-line react/purity -- Explicit usage-limits action, not render.
       Date.now(),
       currentModelSelection.model,
     );
@@ -657,22 +457,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     return report !== null;
   };
 
-  const unavailableModes = composerModeAvailability(
-    {
-      provider: selectedProviderStatus,
-      capabilities: props.serverConfig?.environment.capabilities,
-      connected: props.connectionState === "connected",
-      planningEnabled:
-        AsyncResult.isSuccess(preferencesResult) &&
-        preferencesResult.value.planModeEnabled === true,
-      multipleModels: draft.additionalModelSelections?.some(
-        (selection) =>
-          selection.instanceId !== currentModelSelection.instanceId ||
-          selection.model !== currentModelSelection.model,
-      ),
-    },
-    translator,
-  );
+  const betterT3Model = betterT3ComposerModel(betterT3, {
+    serverConfig: props.serverConfig,
+    connectionState: props.connectionState,
+    selectedThread: props.selectedThread,
+    provider: selectedProviderStatus,
+  });
   const mentionableEnvironments = useMentionableEnvironments();
   // Mentions name any model for the agent, so they aren't limited to models this thread can switch to.
   const mentionModelOptions = buildModelOptions(
@@ -704,47 +494,26 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
     onOpenModelPicker: settingsSheetPresentation.open,
-    onSelectDeepPlan:
-      draft.messageReply || unavailableModes["deep-plan"]
-        ? undefined
-        : () => setComposerMode("deep-plan"),
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     offersSideChat: props.offersSideChat === true,
-    showSkillsInSlashMenu:
-      (AsyncResult.isSuccess(preferencesResult)
-        ? preferencesResult.value.showSkillsInSlashMenu
-        : undefined) ?? MOBILE_CLIENT_PREFERENCE_DEFAULTS.showSkillsInSlashMenu,
+    ...betterT3Model.commandMenu,
   });
-  const assemblyAiEnvironmentId = useAtomValue(
-    assemblyAiStreamingEnvironmentAtom(props.environmentId),
-  );
-  const assemblyAiConfig = useAtomValue(serverEnvironment.configValueAtom(assemblyAiEnvironmentId));
-  const assemblyAiPermitted = useAtomValue(
-    serverEnvironment.startSpeechStreamingSession.permissionAtom(assemblyAiEnvironmentId),
-  );
+  const betterT3VoiceCapture = useBetterT3VoiceCapture({
+    environmentId: props.environmentId,
+    projectId: props.selectedThread.projectId,
+    threadId: props.isDraft ? undefined : props.selectedThread.id,
+    serverConfig: props.serverConfig,
+    outputLanguage:
+      AsyncResult.isSuccess(betterT3.preferencesResult) &&
+      betterT3.preferencesResult.value.voiceInputOutputLanguage === "english"
+        ? "english"
+        : "native",
+  });
   const voiceInput = useVoiceInputController({
     ownerKey: composerDraftKey,
-    captureFactory:
-      assemblyAiEnvironmentId !== null &&
-      assemblyAiPermitted &&
-      assemblyAiCaptureConfigured(assemblyAiConfig ?? null)
-        ? createAssemblyAiCapture({
-            environmentId: assemblyAiEnvironmentId,
-            chatEnvironmentId: props.environmentId,
-            projectId: props.selectedThread.projectId,
-            threadId: props.isDraft ? undefined : props.selectedThread.id,
-            processingSupported:
-              props.serverConfig?.environment.capabilities.supportsSpeechDictationProcessing ===
-              true,
-            outputLanguage:
-              AsyncResult.isSuccess(preferencesResult) &&
-              preferencesResult.value.voiceInputOutputLanguage === "english"
-                ? "english"
-                : "native",
-          })
-        : undefined,
+    captureFactory: betterT3VoiceCapture,
     label: props.selectedThread.title || gt`Untitled thread`,
     readDraftMessage: () => getComposerDraftSnapshot(composerDraftKey).text,
     selection: composerMenu.selection,
@@ -757,11 +526,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onChangeSelection: composerMenu.onSelectionChange,
   });
   const nonVoiceLocked =
-    props.interactionLocked === true ||
-    queuedEdit?.saving === true ||
-    improvingPrompt ||
-    replies.sending ||
-    activeHarness !== null;
+    props.interactionLocked === true || queuedEdit?.saving === true || betterT3.locksSubmission;
   const isSubmissionLocked = nonVoiceLocked || voiceInput.blocksSubmission;
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
@@ -770,8 +535,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   );
   const isVoiceInputPresented = voicePresentation.statusKind === "active";
   const android = Platform.OS === "android";
-  const [toolsFor, setToolsFor] = useState<string | null>(null);
-  const showTools = toolsFor === composerDraftKey && !isVoiceInputPresented;
+  const showTools = betterT3.toolsFor === composerDraftKey && !isVoiceInputPresented;
   const keyboardVisible = useKeyboardState((state) => state.isVisible);
   const openVoiceSettings = () => {
     Keyboard.dismiss();
@@ -904,12 +668,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       return (
         pendingPastedTextAttachmentCountRef.current === 0 &&
         pendingNativeImagePasteCountRef.current === 0 &&
+        draft.text === draftAtSend.text &&
+        draft.attachments.length === draftAtSend.attachments.length &&
+        draft.attachments.every(
+          (attachment, index) => attachment.id === draftAtSend.attachments[index]?.id,
+        ) &&
         sameComposerDraftState(draft, draftAtSend)
       );
     };
     const sent = await settlePromise(() =>
       draftAtSend.messageReply
-        ? replies.sendReply(draftAtSend)
+        ? betterT3.replies.sendReply(draftAtSend)
         : onSendMessage(followUp, stillSendable),
     );
     inFlightThreadIdsRef.current.delete(threadKey);
@@ -949,7 +718,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       if (
         key !== composerDraftKey ||
         readResetGeneration() !== generation ||
-        !sourceFocused.current ||
+        !betterT3.sourceFocused.current ||
         !navigation.isFocused() ||
         props.hidden ||
         !getComposerDraftSnapshot(key).text.trim()
@@ -980,42 +749,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         option.selection.instanceId === currentModelSelection.instanceId &&
         option.selection.model === currentModelSelection.model,
     ) ?? null;
-  const proposedPlan = projection?.plans.findLast(
-    (plan) =>
-      plan.kind === "proposed_plan" && (plan.status === "active" || plan.status === "draft"),
-  );
-  const awaitingDeepPlanApproval = currentDeepPlan?.phase === "awaitingApproval";
-  const readyPlanMarkdown = useMemo(
-    () =>
-      awaitingDeepPlanApproval
-        ? formatDeepPlanForDisplay(currentDeepPlan, translator)
-        : composerMode === "plan" && proposedPlan?.kind === "proposed_plan"
-          ? proposedPlan.markdown
-          : null,
-    [awaitingDeepPlanApproval, currentDeepPlan, translator, composerMode, proposedPlan],
-  );
-  const canControlDeepPlan =
-    currentDeepPlan &&
-    (currentDeepPlan.threadId === props.selectedThread.id ||
-      currentDeepPlan.approval?.lanes[0]?.threadId === props.selectedThread.id);
-  const controlDeepPlan = async (action: DeepPlanControl) => {
-    if (!currentDeepPlan || !canDispatchDeepPlan || props.connectionState !== "connected") return;
-    const metadata = makeQueuedMessageMetadata();
-    const result = await dispatchDeepPlanCommand({
-      environmentId: props.environmentId,
-      input: {
-        type: "thread.deep-plan.update",
-        commandId: CommandId.make(metadata.commandId),
-        threadId: currentDeepPlan.threadId,
-        runId: currentDeepPlan.id,
-        expectedRevision: currentDeepPlan.revision,
-        operationId: metadata.commandId,
-        createdAt: metadata.createdAt,
-        mutation: { type: action },
-      },
-    });
-    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  };
   const openSettings = () => {
     settingsSheetPresentation.open();
   };
@@ -1096,11 +829,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         selection={currentModelSelection}
         provider={selectedProviderStatus?.driver}
         reportedSelection={props.reportedModelSelection}
-        routedModel={routedModelName}
-        autoReasoningEffort={threadAutoReasoningEffort(
-          currentModelSelection,
-          projection?.runs.at(-1),
-        )}
+        {...betterT3Model.modelControl}
         prompt={draftMessage}
         surfaceColor={composerPanel}
         iconOnly={compactModel}
@@ -1135,10 +864,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       />
     ) : null;
 
-  const showDraftActions =
-    !draft.messageReply &&
-    !queuedEdit &&
-    props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined;
   const attachmentButton = (
     <ComposerAttachmentButton
       size={usesLargeControls ? "large" : "regular"}
@@ -1149,84 +874,21 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     />
   );
   const toggleTools = (
-    <ComposerActionButton
-      accessibilityLabel={translator.message(
-        showTools ? "mobile.composer.backToWriting" : "chat.composer.moreControls",
-      )}
+    <BetterT3ComposerToolsToggle
+      composer={betterT3}
       expanded={showTools}
-      icon={showTools ? "xmark" : "slider.horizontal.3"}
-      onPress={() => setToolsFor(showTools ? null : composerDraftKey)}
       size={usesLargeControls ? "large" : "regular"}
-      variant="quiet"
     />
   );
-  const runtime = RUNTIME_MODE_CHOICES.find(
-    (choice) => choice.mode === props.selectedThread.runtimeMode,
-  );
-  const runtimeTitle = gt({ context: "agent permission mode setting" })`Runtime`;
   const modeControl = (
-    <ComposerInlineControl
+    <BetterT3ComposerRuntimeControl
+      selectedThread={props.selectedThread}
       size={usesLargeControls ? "large" : "regular"}
-      icon={props.selectedThread.runtimeMode === "full-access" ? "exclamationmark.shield" : "lock"}
       iconOnly={compactModel || optionalSpace < 2 * controlHeight + 290}
-      showChevron={false}
-      tone={props.selectedThread.runtimeMode === "full-access" ? "warning" : undefined}
-      label={runtime ? messages(runtime.label) : runtimeTitle}
-      accessibilityLabel={
-        runtime ? [runtimeTitle, messages(runtime.label)].join(", ") : runtimeTitle
-      }
       disabled={isSubmissionLocked || !props.canOperateThread}
       onPress={() => settingsSheetPresentation.open("runtime")}
-      maxWidth={156}
     />
   );
-  const tools = (
-    <>
-      {compactControl}
-      {contextMeterEnabled && contextSnapshot && !props.isDraft ? (
-        <ThreadContextMeter snapshot={contextSnapshot} showRing />
-      ) : null}
-      {fetchToggleOffered ? (
-        <ComposerInlineControl
-          size={usesLargeControls ? "large" : "regular"}
-          accessibilityLabel={translator.message(
-            fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
-          )}
-          label={translator.message(
-            fetchEnabled ? "mobile.thread.fetchOn" : "mobile.thread.fetchOff",
-          )}
-          icon="magnifyingglass"
-          iconOnly
-          selected={fetchEnabled}
-          showChevron={false}
-          disabled={isSubmissionLocked || !AsyncResult.isSuccess(preferencesResult)}
-          onPress={() => savePreferences({ experimentalFetch: !fetchEnabled })}
-        />
-      ) : null}
-      {!draft.messageReply &&
-      (props.serverConfig?.environment.capabilities.agentWorkflowVersion !== undefined ||
-        composerMode !== "default") ? (
-        <ComposerModeControl
-          mode={composerMode}
-          disabled={isSubmissionLocked}
-          iconOnly={false}
-          size={usesLargeControls ? "large" : "regular"}
-          onChange={setComposerMode}
-          unavailable={unavailableModes}
-        />
-      ) : null}
-    </>
-  );
-  const restoreAction = voiceInput.canRestoreOriginal ? (
-    <ComposerActionButton
-      size={usesLargeControls ? "large" : "regular"}
-      accessibilityLabel={translator.message("chat.composer.voiceRestoreOriginal")}
-      icon="arrow.uturn.backward"
-      variant="secondary"
-      disabled={isSubmissionLocked}
-      onPress={voiceInput.restoreOriginal}
-    />
-  ) : null;
   const mic =
     android && !voiceInput.isAvailable ? (
       <ComposerActionButton
@@ -1305,173 +967,44 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         style={{ maxWidth: props.contentMaxWidth }}
       >
         {props.draftControls}
-        {activeHarness ? (
-          <View className="mb-2 gap-1 px-2">
-            <Text className="text-sm text-foreground-muted">
-              {translator.message("chat.harness.activeElsewhere", {
-                provider: activeHarness.providerLabel,
-              })}
-            </Text>
-            <Button
-              label={translator.message(
-                refreshingHarness ? "chat.harness.checking" : "chat.harness.checkAgain",
-              )}
-              tone="text"
-              disabled={
-                refreshingHarness || !canRefreshHarness || props.connectionState !== "connected"
-              }
-              onPress={() => void refreshHarnessStatus()}
-            />
-          </View>
-        ) : null}
-        {!props.isDraft ? (
-          <ThreadReplyTopicStatus
-            environmentId={props.environmentId}
-            threadId={props.selectedThread.id}
-          />
-        ) : null}
-        {draftLibraryOpen && !queuedEdit && !draft.messageReply ? (
-          <ComposerDraftLibrary
-            draftKey={composerDraftKey}
-            environmentId={props.environmentId}
-            disabled={isSubmissionLocked}
-            messages={projection?.messages ?? []}
-            onClose={() => setDraftLibraryOpen(false)}
-          />
-        ) : null}
-        {deepPlan ? (
-          <DeepPlanChecklist
-            run={deepPlan}
-            environmentId={props.environmentId}
-            threadId={props.selectedThread.id}
-            threadShells={deepPlanThreadShells}
-            controlsDisabled={!canDispatchDeepPlan || props.connectionState !== "connected"}
-            deepPlanSupported={
-              resolveDeepPlanningAvailability({
-                capabilities: props.serverConfig?.environment.capabilities,
-                provider: selectedProviderStatus,
-                connected: props.connectionState === "connected",
-              }).supported
-            }
-            onControl={canControlDeepPlan ? controlDeepPlan : undefined}
-            onOpenThread={(threadId) =>
-              openLinkedThread({ environmentId: props.environmentId, threadId })
-            }
-          />
-        ) : null}
-        {readyPlanMarkdown && !props.activeThreadBusy ? (
-          <ComposerPlanBanner
-            markdown={readyPlanMarkdown}
-            title={
-              awaitingDeepPlanApproval
-                ? (currentDeepPlan?.plan?.goal ?? null)
-                : proposedPlanTitle(readyPlanMarkdown)
-            }
-            deepPlan={awaitingDeepPlanApproval}
-            modelSelection={currentModelSelection}
-            descriptors={resolveProviderOptionDescriptors({
-              capabilities: currentModelOption?.capabilities,
-              selections: currentModelSelection.options,
-            })}
-            autoReasoningEffort={threadAutoReasoningEffort(
-              currentModelSelection,
-              projection?.runs.at(-1),
-            )}
-          />
-        ) : null}
-        {currentDeepPlan?.plan ? (
-          <View className="px-3 pb-2">
-            <Button
-              label={translator.message("mobile.composer.reviewDeepPlan")}
-              tone="deep-plan"
-              onPress={() => setReviewRunId(currentDeepPlan.id)}
-            />
-          </View>
-        ) : null}
-        {currentDeepPlan?.plan && reviewRunId === currentDeepPlan.id ? (
-          <ThreadDetailSheet
-            title={translator.message("chat.deepPlan.label")}
-            onClose={closeDeepPlanReview}
-          >
-            <DeepPlanReviewCard
-              run={currentDeepPlan}
-              environmentId={props.environmentId}
-              workspaceRoot={props.projectCwd}
-              onActionComplete={closeDeepPlanReview}
-            />
-          </ThreadDetailSheet>
-        ) : null}
-        {draft.messageReply ? (
-          <MessageReplyPreview
-            reference={draft.messageReply.replyTo}
-            onOpenSource={
-              props.onOpenReplySource
-                ? () => props.onOpenReplySource?.(draft.messageReply!.replyTo)
-                : undefined
-            }
-            onCancel={replies.cancelReply}
-          />
-        ) : null}
-        {composerMode === "deep-plan" &&
-        !draft.messageReply &&
-        (!currentDeepPlan ||
-          currentDeepPlan.phase === "completed" ||
-          currentDeepPlan.phase === "cancelled") ? (
-          <DeepPlanSources
-            environmentId={props.environmentId}
-            projectId={props.selectedThread.projectId}
-            threadId={props.selectedThread.id}
-            selected={draft.deepPlanSourceRefs ?? []}
-            includeProjectChats={draft.deepPlanIncludeProjectChats === true}
-            disabled={isSubmissionLocked}
-            onChange={(deepPlanSourceRefs, include) =>
-              updateComposerDraftSettings(composerDraftKey, {
-                deepPlanSourceRefs,
-                deepPlanIncludeProjectChats: include ? true : undefined,
-              })
-            }
-          />
-        ) : null}
-        {/* Keep the mode shortcut registered even when the drawer is closed. */}
-        <ScrollView
-          horizontal
-          keyboardShouldPersistTaps="always"
-          showsHorizontalScrollIndicator={false}
-          fadingEdgeLength={16}
-          className="grow-0 shrink-0"
-          style={showTools ? undefined : { display: "none" }}
-          accessibilityElementsHidden={!showTools}
-          importantForAccessibility={showTools ? "auto" : "no-hide-descendants"}
-        >
-          <View className="flex-row items-center gap-1">
-            {!showAttachmentButton ? attachmentButton : null}
-            {!showMic ? mic : null}
-            {restoreAction}
-            {tools}
-            <Button
-              tone="text"
-              label={gt`Voice`}
-              disabled={isSubmissionLocked}
-              onPress={openVoiceSettings}
-            />
-            {showDraftActions && canImprovePrompt && draftMessage.trim() ? (
-              <Button
-                tone="text"
-                label={translator.message("mobile.thread.improvePrompt")}
-                disabled={isSubmissionLocked}
-                onPress={() => void improveDraft()}
-              />
-            ) : null}
-            {showDraftActions ? (
-              <Button
-                tone="text"
-                label={gt`Drafts`}
-                disabled={isSubmissionLocked}
-                onPress={() => setDraftLibraryOpen(true)}
-              />
-            ) : null}
-          </View>
-        </ScrollView>
+        <BetterT3ComposerBanners
+          composer={betterT3}
+          model={betterT3Model}
+          environmentId={props.environmentId}
+          selectedThread={props.selectedThread}
+          isDraft={props.isDraft}
+          connectionState={props.connectionState}
+          serverConfig={props.serverConfig}
+          projectCwd={props.projectCwd}
+          activeThreadBusy={props.activeThreadBusy}
+          onOpenReplySource={props.onOpenReplySource}
+          editingQueuedRun={queuedEdit !== null}
+          disabled={isSubmissionLocked}
+          provider={selectedProviderStatus}
+          modelCapabilities={currentModelOption?.capabilities}
+        />
+        <BetterT3ComposerTools
+          composer={betterT3}
+          model={betterT3Model}
+          visible={showTools}
+          size={usesLargeControls ? "large" : "regular"}
+          disabled={isSubmissionLocked}
+          editingQueuedRun={queuedEdit !== null}
+          hasDraftText={draftMessage.trim().length > 0}
+          isDraft={props.isDraft}
+          serverConfig={props.serverConfig}
+          overflow={
+            <>
+              {!showAttachmentButton ? attachmentButton : null}
+              {!showMic ? mic : null}
+            </>
+          }
+          compactControl={compactControl}
+          onRestoreVoiceOriginal={
+            voiceInput.canRestoreOriginal ? voiceInput.restoreOriginal : undefined
+          }
+          onOpenVoiceSettings={openVoiceSettings}
+        />
         {!isSubmissionLocked &&
         composerMenu.trigger &&
         (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request") ? (

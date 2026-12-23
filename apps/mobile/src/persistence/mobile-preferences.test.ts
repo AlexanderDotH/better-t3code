@@ -847,3 +847,91 @@ it("drops an invalid V2 chat mode without dropping a valid legacy selection", ()
     } as never),
   ).toEqual({ chatVisualModeSyncRecord: classic });
 });
+
+it.effect(
+  "loads the flat value an installed app stored, with every fork key beside upstream's",
+  () => {
+    const dependencies = makeMemoryPreferenceDependencies();
+    // Written by an installed build: fork and upstream keys share one JSON object.
+    const stored = {
+      liveActivitiesEnabled: false,
+      markdownFontSize: 18,
+      codeWordBreak: true,
+      language: "de",
+      themeMode: "dark",
+      toolCallVisibility: "hideSuccessful",
+      threadListFilters: { environmentId: null, projectKey: null, projectKeys: ["env:a", "env:b"] },
+      threadListSettledShelfExpanded: false,
+      modelFavorites: [{ provider: "codex", model: "gpt-5" }],
+      composerUsageLimitsVisible: false,
+      branchPicksOnlyThisChat: true,
+      contextWindowMeterEnabled: true,
+      responseMetricsEnabled: false,
+      usagePacingEnabled: true,
+      usagePacingWorkdayHours: 8,
+      presentationAnimationSpeed: 1,
+      openSettledProjectGroups: ["env:a"],
+      boringThreadListEnabled: true,
+      olderProjectsExpanded: true,
+      deepPlanChecklistExpandedByThread: { "env\u0000thread": false },
+      projectThreadPreviewMigrationVersion: 1,
+      sidebarProjectGroupingOverrides: { "env:a": "separate" },
+      sidebarHiddenProjects: ["env:b"],
+      sidebarProjectOrder: ["env:b", "env:a"],
+      sidebarProjectSortOrder: "manual",
+      sidebarThreadSortOrder: "created_at",
+      sidebarAutoSettleAfterDays: null,
+      sidebarAutoSettleOnMerge: false,
+      autoSettleOnMerge: false,
+      legacyThreadListEnabled: true,
+      replyPresentation: "side-chat",
+      planModeEnabled: true,
+      confirmThreadUnpin: true,
+      confirmThreadArchive: true,
+      confirmThreadDelete: false,
+      timestampFormat: "24-hour",
+      appearanceContrast: 120,
+      fontFamilySans: "Inter",
+      effortDisplay: "label",
+      composerRichTextEnabled: false,
+      showSkillsInSlashMenu: false,
+      pullRequestLinksOpenInApp: false,
+      diffIgnoreWhitespace: false,
+      diffFilesCollapsed: false,
+      diffColorScheme: "red-green",
+      browserSearchEngine: "duckduckgo",
+      browserCustomSearchUrl: "",
+      inAppNotificationsEnabled: true,
+      androidBackgroundConnectionEnabled: true,
+      boringThreadListMultilineRows: true,
+      loadBalancingEnabled: true,
+      loadBalancingWeights: { codex: 40 },
+      workspaceSidebarWidth: 320,
+      workspaceInspectorWidth: null,
+      experimentalFetch: true,
+      experimentalParallelPlanImplementation: true,
+      improvePromptBeforeSend: true,
+      voiceInputOutputLanguage: "english",
+      threadListV2SettledShelfExpanded: false,
+      threadListV2SnoozedShelfExpanded: true,
+    };
+    return Effect.gen(function* () {
+      yield* dependencies.database.savePreferencesJson(JSON.stringify(stored), 1);
+      const store = yield* make();
+      const loaded = yield* store.load;
+      const { betterT3Device, ...rest } = loaded;
+      expect(rest).toEqual(stored);
+      expect(betterT3Device?.initialization).toBe("existing-install-migration");
+      expect(betterT3Device?.flags).toMatchObject({
+        "agent.fetch": true,
+        "agent.parallelPlanImplementation": true,
+        "agent.promptImprovement": true,
+        "agent.planMode": true,
+        "chat.classicSidebar": true,
+      });
+    }).pipe(
+      Effect.provideService(MobileDatabase, dependencies.database),
+      Effect.provideService(MobileSecureStorage, dependencies.secureStorage),
+    );
+  },
+);

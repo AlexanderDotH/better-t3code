@@ -1,23 +1,21 @@
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import {
+  BetterT3CursorKeychainOffers,
+  BetterT3UsageModels,
+  BetterT3UsagePriceEditor,
+  BetterT3UsageSpeedFilter,
+  useBetterT3UsageBreakdown,
+} from "../../betterT3/usage/BetterT3UsageBreakdown";
 import { isModelCostUnknown } from "@t3tools/shared/usageMerge";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { ChatGptUsageSummary } from "./ChatGptUsageSummary";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
-import {
-  AuthProvidersManageScope,
-  AuthSettingsWriteScope,
-  EnvironmentId,
-  USAGE_CONTRACT_VERSION,
-  UsageSpeed,
-  type UsageProviderKind,
-} from "@t3tools/contracts";
+import { EnvironmentId, USAGE_CONTRACT_VERSION, type UsageProviderKind } from "@t3tools/contracts";
 import { type RouteProp, useIsFocused, useRoute } from "@react-navigation/native";
 import {
   updatingProvidersLabel,
   usageEnvironmentProgress,
   usageProgress,
 } from "@t3tools/client-runtime/state/usage-progress";
-import { cursorKeychainOfferEnvironments } from "@t3tools/client-runtime/state/usage";
 import {
   isCompatibleUsageContractVersion,
   type DailyTotals,
@@ -28,7 +26,7 @@ import {
   enumerateHourStarts,
   formatCount,
   formatPercent,
-  formatMobileTokens,
+  formatMobileTokens as formatTokens,
   formatUsd,
   makeWindow,
 } from "@t3tools/shared/usageFormat";
@@ -61,10 +59,6 @@ import { useFormattingLocale } from "../../i18n/formattingLocale";
 import type { MessageResolver } from "../../i18n/messages";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { NativeWorkspaceTabActivityContext } from "../../native/v5-workspace-context";
-import { Button } from "../../components/ui/Button";
-import { serverEnvironment } from "../../state/server";
-import { useEnvironmentScope } from "../../state/session";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { useUsage, type EnvironmentUsageStatus } from "../../state/usage";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
@@ -75,8 +69,6 @@ import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
 import type { UsageChartMetric } from "./usageChartData";
 import { PROVIDER_LABEL, useProviderColors, useUsageMixColors } from "./usageProviders";
-import { UsageBreakdown } from "./UsageInsights";
-import { UsagePriceEditor } from "./UsagePriceEditor";
 
 type UsageView = UsageChartMetric | "limits";
 const VIEW_OPTIONS = [
@@ -136,7 +128,6 @@ function UsageScreen(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const translator = useMobileInterfaceTranslator();
   const viewOptions = VIEW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const windowOptions = WINDOW_OPTIONS.map((option) => ({
     ...option,
@@ -170,17 +161,14 @@ function UsageScreen(props: {
   }));
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
-  const [speed, setSpeed] = useState<UsageSpeed | "all">("all");
-  const [showBreakdown, setShowBreakdown] = useState(false);
-  const [priceEditor, setPriceEditor] = useState<{ readonly model?: string } | null>(null);
-  const includedSpeed = showBreakdown && speed !== "all" ? speed : undefined;
+  const betterT3Breakdown = useBetterT3UsageBreakdown();
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
     !headerOnly,
-    includedSpeed,
+    betterT3Breakdown.includedSpeed,
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
@@ -300,13 +288,12 @@ function UsageScreen(props: {
       trailing={props.headerTrailing}
       workspaceRoot={props.workspace}
     >
-      {priceEditor && !headerOnly ? (
-        <UsagePriceEditor
+      {headerOnly ? null : (
+        <BetterT3UsagePriceEditor
+          breakdown={betterT3Breakdown}
           environments={selectedEnvironments}
-          {...(priceEditor.model !== undefined ? { initialModel: priceEditor.model } : {})}
-          onClose={() => setPriceEditor(null)}
         />
-      ) : null}
+      )}
       {headerOnly ? null : (
         <ScrollView
           androidMaxWidth={MAX_CONTENT_WIDTH + 40}
@@ -386,22 +373,8 @@ function UsageScreen(props: {
                     />
                   )}
                   <ChatGptUsageSummary selectedEnvironmentIds={selectedEnvironmentIds} />
-                  {showBreakdown && canReadDiagnostics ? (
-                    <SegmentedControl
-                      options={[
-                        {
-                          value: "all" as const,
-                          label: translator.message("mobile.insights.speedFilter.all"),
-                        },
-                        ...UsageSpeed.literals.map((value) => ({
-                          value,
-                          label: translator.message(`mobile.insights.speedFilter.${value}`),
-                        })),
-                      ]}
-                      selected={speed}
-                      onSelect={setSpeed}
-                      size="compact"
-                    />
+                  {betterT3Breakdown.showBreakdown && canReadDiagnostics ? (
+                    <BetterT3UsageSpeedFilter breakdown={betterT3Breakdown} />
                   ) : null}
                   {merged.duplicateSources.length > 0 ? (
                     <Text className="text-sm text-foreground-muted">
@@ -441,13 +414,10 @@ function UsageScreen(props: {
                           {message}
                         </Text>
                       ))}
-                      {cursorKeychainOfferEnvironments(selectedEnvironments).map((environment) => (
-                        <CursorKeychainOffer
-                          key={environment.environmentId}
-                          environment={environment}
-                          onEnabled={() => void refresh()}
-                        />
-                      ))}
+                      <BetterT3CursorKeychainOffers
+                        environments={selectedEnvironments}
+                        onEnabled={() => void refresh()}
+                      />
                       <UsageUpdating dimmed={progress.dimmed} label={progress.label}>
                         {wide ? (
                           <View className="flex-row gap-6">
@@ -486,46 +456,16 @@ function UsageScreen(props: {
                           columns={mobileUsageColumns(contentWidth, fontScale)}
                         />
                         <CostSection merged={merged} wide={wide} />
-                        <SegmentedControl
-                          options={[
-                            {
-                              value: "models" as const,
-                              label: translator.message("mobile.usage.byModel"),
-                            },
-                            {
-                              value: "breakdown" as const,
-                              label: translator.message("mobile.insights.breakdown"),
-                            },
-                          ]}
-                          selected={showBreakdown ? "breakdown" : "models"}
-                          onSelect={(value) => setShowBreakdown(value === "breakdown")}
-                          size="compact"
-                        />
-                        {showBreakdown ? (
-                          <UsageBreakdown
-                            merged={merged}
-                            environments={selectedEnvironments.flatMap((environment) =>
-                              environment.summary === null
-                                ? []
-                                : [
-                                    {
-                                      environmentId: environment.environmentId,
-                                      label: environment.label,
-                                      summary: environment.summary,
-                                    },
-                                  ],
-                            )}
-                            metric={metric}
-                            speed={includedSpeed}
-                            hourly={isPast24Hours}
-                            days={chartDays}
-                            onSetPrice={(model) =>
-                              setPriceEditor(model === undefined ? {} : { model })
-                            }
-                          />
-                        ) : (
+                        <BetterT3UsageModels
+                          breakdown={betterT3Breakdown}
+                          merged={merged}
+                          environments={selectedEnvironments}
+                          metric={metric}
+                          hourly={isPast24Hours}
+                          days={chartDays}
+                        >
                           <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
-                        )}
+                        </BetterT3UsageModels>
                       </UsageUpdating>
                     </>
                   )}
@@ -681,7 +621,7 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
       >
         {metric === "cost"
           ? `${formatUsd(merged.costUsd, locale)}*`
-          : formatMobileTokens(merged.totalTokens, locale)}
+          : formatTokens(merged.totalTokens, locale)}
       </Text>
       <Text className="text-sm text-foreground-muted">
         {metric === "cost"
@@ -694,39 +634,6 @@ function UsageSummary(props: { readonly merged: MergedUsage; readonly metric: Us
               },
             )}`}
       </Text>
-    </View>
-  );
-}
-
-/** Gated like the Settings switch it stands in for. */
-function CursorKeychainOffer(props: {
-  readonly environment: EnvironmentUsageStatus;
-  readonly onEnabled: () => void;
-}) {
-  const gt = useGT();
-  const { environmentId } = props.environment;
-  const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
-  const canManageProviderAuth = useEnvironmentScope(environmentId, AuthProvidersManageScope);
-  const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
-    label: "enable Cursor account usage",
-  });
-  const [pending, setPending] = useState(false);
-  if (!canWriteSettings || !canManageProviderAuth) return null;
-  const enable = async () => {
-    setPending(true);
-    const result = await updateSettings({
-      environmentId,
-      input: { patch: { cursorKeychainUsageEnabled: true } },
-    });
-    setPending(false);
-    if (result._tag === "Success") props.onEnabled();
-  };
-  return (
-    <View className="flex-row items-center gap-3">
-      <Text className="min-w-0 flex-1 text-sm text-foreground-muted">
-        {gt`Cursor account usage is off on ${{ environment: props.environment.label }}. Turning it on reads a Cursor login that machine can already access, without password dialogs.`}
-      </Text>
-      <Button label={gt`Turn on`} size="compact" loading={pending} onPress={() => void enable()} />
     </View>
   );
 }
@@ -783,7 +690,7 @@ function ProviderSection(props: {
               >
                 {metric === "cost"
                   ? formatUsd(provider.costUsd, locale)
-                  : formatMobileTokens(provider.totalTokens, locale)}
+                  : formatTokens(provider.totalTokens, locale)}
               </Text>
             </View>
             {props.compact ? null : (
@@ -797,7 +704,7 @@ function ProviderSection(props: {
             )}
             <Text className="text-sm text-foreground-muted">
               {metric === "cost"
-                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(provider.totalTokens, locale) }} ${plural(
+                ? gt`${{ share: formatPercent(share, undefined, locale) }} of cost · ${{ tokens: formatTokens(provider.totalTokens, locale) }} ${plural(
                     { n: Math.round(provider.totalTokens) },
                     {
                       one: "token",
@@ -834,11 +741,11 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt`Processed tokens`}
-          value={formatMobileTokens(merged.totalTokens, locale)}
+          value={formatTokens(merged.totalTokens, locale)}
           detail={
             props.isPast24Hours
-              ? gt`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active hour`
-              : gt`${{ tokens: formatMobileTokens(periodAverage, locale) }} per active day`
+              ? gt`${{ tokens: formatTokens(periodAverage, locale) }} per active hour`
+              : gt`${{ tokens: formatTokens(periodAverage, locale) }} per active day`
           }
         />
         <MetricCell
@@ -861,26 +768,26 @@ function TotalsSection(props: {
         <MetricCell
           columns={props.columns}
           label={gt`Cached input`}
-          value={formatMobileTokens(merged.cachedInputTokens, locale)}
+          value={formatTokens(merged.cachedInputTokens, locale)}
           detail={gt`${{ share: formatPercent(cachedShare, undefined, locale) }} of observed input`}
         />
         <MetricCell
           columns={props.columns}
           label={gt`Uncached input`}
-          value={formatMobileTokens(merged.uncachedInputTokens, locale)}
+          value={formatTokens(merged.uncachedInputTokens, locale)}
           detail={gt`${plural(
             { n: merged.cacheCreationTokens },
             {
-              one: part`${{ tokens: formatMobileTokens(merged.cacheCreationTokens, locale) }} token written to cache`,
-              other: part`${{ tokens: formatMobileTokens(merged.cacheCreationTokens, locale) }} tokens written to cache`,
+              one: part`${{ tokens: formatTokens(merged.cacheCreationTokens, locale) }} token written to cache`,
+              other: part`${{ tokens: formatTokens(merged.cacheCreationTokens, locale) }} tokens written to cache`,
             },
           )}`}
         />
         <MetricCell
           columns={props.columns}
           label={gt({ context: "output tokens" })`Output`}
-          value={formatMobileTokens(merged.outputTokens, locale)}
-          detail={gt`incl. ${{ tokens: formatMobileTokens(merged.reasoningTokens, locale) }} reasoning`}
+          value={formatTokens(merged.outputTokens, locale)}
+          detail={gt`incl. ${{ tokens: formatTokens(merged.reasoningTokens, locale) }} reasoning`}
         />
         <MetricCell
           columns={props.columns}
@@ -1076,14 +983,14 @@ function ModelsSection(props: {
                     ? gt`${{ share: formatPercent(model.tokenShare, undefined, locale) }} of tokens · no known rates`
                     : gt`${{ share: formatPercent(model.tokenShare, undefined, locale) }} of tokens · ${{ cost: formatUsd(model.costUsd, locale) }}`
                   : isModelCostUnknown(model)
-                    ? gt`no known rates · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} ${plural(
+                    ? gt`no known rates · ${{ tokens: formatTokens(model.totalTokens, locale) }} ${plural(
                         { n: Math.round(model.totalTokens) },
                         {
                           one: "token",
                           other: "tokens",
                         },
                       )}`
-                    : gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatMobileTokens(model.totalTokens, locale) }} ${plural(
+                    : gt`${{ share: formatPercent(model.costShare, undefined, locale) }} of cost · ${{ tokens: formatTokens(model.totalTokens, locale) }} ${plural(
                         { n: Math.round(model.totalTokens) },
                         {
                           one: "token",
@@ -1094,7 +1001,7 @@ function ModelsSection(props: {
             </View>
             <Text className="text-base tabular-nums text-foreground">
               {metric === "tokens"
-                ? formatMobileTokens(model.totalTokens, locale)
+                ? formatTokens(model.totalTokens, locale)
                 : isModelCostUnknown(model)
                   ? gt({ context: "model with no known price" })`Unpriced`
                   : formatUsd(model.costUsd, locale)}

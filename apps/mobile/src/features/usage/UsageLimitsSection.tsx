@@ -1,6 +1,7 @@
-import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
-import { UsagePaceDetails } from "./UsagePaceDetails";
+import {
+  BetterT3UsageWindowExtras,
+  useBetterT3UsageRemainingLabel,
+} from "../../betterT3/usage/BetterT3UsageWindowExtras";
 import { environmentIdsKey, resetCreditFailureText } from "@t3tools/client-runtime/state/usage";
 import * as Dialog from "../../components/ui/Dialog";
 import { RegistryContext, useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -69,7 +70,7 @@ function WindowRow(props: {
   readonly now: number;
   readonly paceDetails?: boolean;
 }) {
-  const locale = useFormattingLocale();
+  const remainingLabel = useBetterT3UsageRemainingLabel();
   const { window, now } = props;
   const remaining = remainingPercent(window);
   const pace = paceOf(window, now);
@@ -81,7 +82,7 @@ function WindowRow(props: {
         <Text className="text-sm text-foreground">{usageWindowDisplayLabel(window.label, m)}</Text>
         <Text className="text-sm font-t3-medium tabular-nums text-foreground">
           <T>
-            <Var>{mobileRemainingLabel(window, locale)}</Var>% left
+            <Var>{remainingLabel(window)}</Var>% left
           </T>
         </Text>
       </View>
@@ -103,7 +104,9 @@ function WindowRow(props: {
           <View style={{ flex: 100 - remaining }} />
         </View>
       </View>
-      {props.paceDetails === false ? null : <UsagePaceDetails window={window} now={now} compact />}
+      {props.paceDetails === false ? null : (
+        <BetterT3UsageWindowExtras window={window} now={now} compact />
+      )}
       {pace || resetsIn ? (
         <View className="flex-row justify-between gap-3">
           <Text className="text-xs text-foreground-tertiary">

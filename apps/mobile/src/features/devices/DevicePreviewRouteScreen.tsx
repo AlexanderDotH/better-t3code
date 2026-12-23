@@ -95,8 +95,8 @@ export function DevicePreviewScreen({
   readonly onMaximize?: (deviceKey: string | null) => void;
   readonly initialDeviceKey?: string;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const embedded = onMaximize !== undefined;
+  const translator = useMobileInterfaceTranslator();
   const insets = useSafeAreaInsets();
   // In a pane the stream sits below the pane's bar, which content otherwise slides under.
   const barOverlap = useBarOverlap();

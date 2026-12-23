@@ -1,11 +1,4 @@
-import { useComposerDraft } from "../../state/use-composer-drafts";
-import { useEnvironmentScope } from "../../state/session";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import { projectEnvironment } from "../../state/projects";
-import { palettePromptLink } from "./palettePromptLink";
-import { requestProjectContentSearch } from "./ProjectContentSearchSheet";
-import { readEnvironmentScope } from "../../state/session";
-import { copyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { useBetterT3PaletteActions } from "../../betterT3/keyboard/useBetterT3PaletteActions";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -84,12 +77,7 @@ import {
   type CommandPaletteItem,
   type CommandPaletteResult,
 } from "./commandPaletteItems";
-import {
-  getRegisteredHardwareKeyboardCommands,
-  parseActiveThreadPath,
-  type HardwareKeyboardCommand,
-} from "./hardwareKeyboardCommands";
-import { useMobileInterfaceTranslator } from "../../localization/useMobileInterfaceTranslator";
+import { parseActiveThreadPath, type HardwareKeyboardCommand } from "./hardwareKeyboardCommands";
 import { threadJumpIndex } from "./threadKeyboardShortcuts";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { openSettings } from "../settings/settings-navigation";
@@ -256,8 +244,6 @@ export function CommandPalette(props: {
   const { themeVariables } = useAppearancePreferences();
   const selectDetail = useSelectWorkspaceDetail();
   const runCommand = props.onCommand;
-  const translator = useMobileInterfaceTranslator();
-  const canCycleComposerMode = getRegisteredHardwareKeyboardCommands().has("cycleComposerMode");
   const projects = useProjects();
   const sidebarOrderedProjects = useProjectsInSidebarOrder(projects);
   const threads = useVisibleThreadShells();
@@ -308,43 +294,8 @@ export function CommandPalette(props: {
   const serverConfigs = useServerConfigs();
   const startTriage = useStartTriage();
   const newTaskFlow = useNewTaskFlow();
-  const activeNewTask = useActiveNewTask();
-  const activeProject = activeThread
-    ? projects.find(
-        (project) =>
-          project.environmentId === activeThread.environmentId &&
-          project.id === activeThread.projectId,
-      )
-    : activeNewTask
-      ? newTaskFlow.selectedProject
-      : null;
-  const draft = useComposerDraft(
-    activeThreadRef
-      ? scopedThreadKey(activeThreadRef.environmentId, activeThreadRef.threadId)
-      : activeNewTask
-        ? newTaskFlow.draftKey
-        : null,
-  );
-  const canPinProject =
-    useEnvironmentScope(activeProject?.environmentId ?? null, AuthOrchestrationOperateScope) &&
-    activeProject !== null &&
-    activeProject !== undefined &&
-    serverConfigs.get(activeProject.environmentId)?.environment.capabilities.projectOrganization ===
-      true;
-  const updateProject = useAtomCommand(projectEnvironment.update);
-  const promptLinkInput = {
-    prompt: draft.text,
-    project: activeProject,
-    modelSelection: draft.modelSelection ?? activeThread?.modelSelection,
-    providers: activeProject
-      ? (serverConfigs.get(activeProject.environmentId)?.providers ?? [])
-      : [],
-    withContext: false,
-  };
-  const plainPromptLink = palettePromptLink(promptLinkInput);
-  const contextPromptLink = palettePromptLink({ ...promptLinkInput, withContext: true });
   const draftEnvironmentId =
-    activeNewTask === null ? null : (newTaskFlow.selectedProject?.environmentId ?? null);
+    useActiveNewTask() === null ? null : (newTaskFlow.selectedProject?.environmentId ?? null);
   const triageEnvironmentId = pickTriageEnvironment({
     // The route names the machine even before the thread shell loads.
     onScreen: activeThreadRef?.environmentId ?? draftEnvironmentId,
@@ -358,6 +309,15 @@ export function CommandPalette(props: {
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
+  const betterT3Palette = useBetterT3PaletteActions({
+    activeThread,
+    activeThreadRef,
+    projects,
+    navigation,
+    selectTab,
+    runCommand,
+  });
+  const { activeProject, actions: betterT3Actions } = betterT3Palette;
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
     () =>
@@ -443,94 +403,8 @@ export function CommandPalette(props: {
         searchTerms: ["restore", "history"],
         run: () => openSettings(navigation, "SettingsArchive"),
       },
+      ...betterT3Actions,
     ];
-    actions.push({
-      key: "projectContents",
-      kind: "action",
-      title: translator.message("mobile.home.searchContents"),
-      searchTerms: ["repository", "files", "regex", "grep", "content"],
-      run: () =>
-        requestProjectContentSearch(
-          activeProject ?? undefined,
-          activeThread?.worktreePath ?? undefined,
-        ),
-    });
-    actions.push({
-      key: "pullRequests",
-      kind: "action",
-      title: translator.message("mobile.navigation.prs"),
-      searchTerms: ["pull requests", "merge requests", "reviews", "github", "gitlab"],
-      run: () => selectTab("pullRequests"),
-    });
-    if (activeProject && canPinProject)
-      actions.push({
-        key: "pinProject",
-        kind: "action",
-        title: translator.message(
-          activeProject.pinnedAt == null
-            ? "sidebar.project.menu.pin"
-            : "sidebar.project.menu.unpin",
-        ),
-        detail: activeProject.title,
-        searchTerms: ["project", "pin", "favorite"],
-        run: () => {
-          if (readEnvironmentScope(activeProject.environmentId, AuthOrchestrationOperateScope))
-            void updateProject({
-              environmentId: activeProject.environmentId,
-              input: { projectId: activeProject.id, pinned: activeProject.pinnedAt == null },
-            });
-        },
-      });
-    if (plainPromptLink)
-      actions.push({
-        key: "copyPromptLink",
-        kind: "action",
-        title: translator.message("mobile.ui.copyPromptLink"),
-        searchTerms: ["prompt", "copy", "link", "share"],
-        run: () => copyTextWithHaptic(plainPromptLink),
-      });
-    if (contextPromptLink)
-      actions.push({
-        key: "copyPromptContext",
-        kind: "action",
-        title: translator.message("mobile.home.copyPromptContext"),
-        searchTerms: ["prompt", "copy", "link", "repository", "model"],
-        run: () => copyTextWithHaptic(contextPromptLink),
-      });
-    if (
-      activeThreadRef &&
-      (activeThread?.pullRequests?.length ||
-        activeThread?.linkedPullRequest ||
-        activeThread?.branchPullRequest)
-    )
-      actions.push({
-        key: "threadPullRequests",
-        kind: "action",
-        title: translator.message("mobile.navigation.prs"),
-        detail: activeThread?.title,
-        searchTerms: ["thread", "pull requests", "review"],
-        run: () =>
-          navigation.navigate("ThreadPullRequests", {
-            environmentId: activeThreadRef.environmentId,
-            threadId: activeThreadRef.threadId,
-          }),
-      });
-    if (canCycleComposerMode) {
-      actions.push({
-        key: "cycleComposerMode",
-        kind: "action",
-        title: translator.message("chat.deepPlan.modeLabel", {
-          mode: [
-            translator.message("chat.composer.interaction.build"),
-            translator.message("chat.composer.mode.plan"),
-            translator.message("chat.deepPlan.label"),
-            translator.message("chat.composer.mode.chat"),
-          ].join(" / "),
-        }),
-        searchTerms: ["chat", "plan", "deep plan", "build", "mode", "shift tab"],
-        run: () => runCommand("cycleComposerMode"),
-      });
-    }
     if (canTriage) {
       const triageEnvironmentLabel = savedConnectionsById[triageEnvironmentId]?.environmentLabel;
       actions.push({
@@ -686,14 +560,10 @@ export function CommandPalette(props: {
   }, [
     selectTab,
     activeProject,
-    canPinProject,
-    updateProject,
-    plainPromptLink,
-    contextPromptLink,
+    betterT3Actions,
     activeThread,
     activeThreadRef,
     environments.length,
-    canCycleComposerMode,
     canTriage,
     canShareWithGuest,
     canMoveThreads,
@@ -706,7 +576,6 @@ export function CommandPalette(props: {
     selectDetail,
     startTriage,
     threads,
-    translator,
     triageEnvironmentId,
     gt,
   ]);

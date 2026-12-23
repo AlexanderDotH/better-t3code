@@ -81,7 +81,6 @@ import {
   ThreadRouteScreen,
 } from "./features/threads/ThreadRouteScreen";
 import { McpAppFullscreenScreen } from "./features/threads/McpAppFullscreenScreen";
-import { AgentUiFullscreenScreen } from "./features/agent-ui/AgentUiFullscreenScreen";
 import { ConnectionsRouteScreen } from "./features/connection/ConnectionsRouteScreen";
 import { ConnectionsNewRouteScreen } from "./features/connection/ConnectionsNewRouteScreen";
 import { AddProjectDestinationRoute } from "./features/projects/AddProjectDestinationRoute";
@@ -147,10 +146,6 @@ import { SettingsProjectGroupingRouteScreen } from "./features/settings/Settings
 import { SettingsProjectOverviewRouteScreen } from "./features/settings/SettingsProjectOverviewRouteScreen";
 import { UsageLimitAccountScreen } from "./features/usage/UsageLimitsPooled";
 import { UsageRouteScreen } from "./features/usage/UsageRouteScreen";
-import { ExtensionsRouteScreen } from "./features/extensions/ExtensionsRouteScreen";
-import { AgentAppsRouteScreen } from "./features/agent-apps/AgentAppsRouteScreen";
-import { AgentAppRouteScreen } from "./features/agent-apps/AgentAppRouteScreen";
-import { AgentAppManageRouteScreen } from "./features/agent-apps/AgentAppManageRouteScreen";
 import { WorkflowRunRouteScreen } from "./features/workflows/WorkflowRunRouteScreen";
 import { WorkflowStepSheet } from "./features/workflows/WorkflowStepSheet";
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
@@ -165,29 +160,16 @@ import {
   registerPresentedRoutes,
 } from "./features/layout/workspace-overlay-routes";
 import { ShowcaseReadyMarker } from "./features/showcase/ShowcaseCaptureCoordinator";
+import {
+  BETTER_T3_ROOT_SCREENS,
+  BETTER_T3_ROUTE_TITLES,
+  BETTER_T3_SETTINGS_SCREENS,
+} from "./betterT3/stack";
 import { immersiveRoute, modalRoute, pageRoute, sheetRoute } from "./features/layout/route-options";
 import { deriveLayout } from "./lib/layout";
 import { useNativeLayoutMetrics } from "./native/native-layout-metrics";
 import { isPresentedRoute } from "./native/workspace-stack-projection";
 import { workspaceDetailRouter } from "./features/layout/workspace/workspace-detail-selection";
-
-import { SettingsSecretsRouteScreen } from "./features/settings/SettingsSecretsRouteScreen";
-import { SettingsVaultRouteScreen } from "./features/settings/SettingsVaultRouteScreen";
-import { SettingsProjectScriptsRouteScreen } from "./features/settings/SettingsProjectScriptsRouteScreen";
-import { SettingsDevicesRouteScreen } from "./features/settings/SettingsDevicesRouteScreen";
-import { SettingsAgentEnvironmentsRouteScreen } from "./features/settings/SettingsAgentEnvironmentsRouteScreen";
-import { SettingsProjectsRouteScreen } from "./features/settings/SettingsProjectsRouteScreen";
-import {
-  SettingsBetterT3CategoryRouteScreen,
-  SettingsBetterT3RouteScreen,
-} from "./features/settings/SettingsBetterT3RouteScreen";
-import { SettingsBetterT3ResourceDiagnosticsRouteScreen } from "./features/settings/SettingsBetterT3ResourceDiagnosticsRouteScreen";
-import { SettingsBetterT3TranscriptPortabilityRouteScreen } from "./features/settings/SettingsBetterT3TranscriptPortabilityRouteScreen";
-import { SettingsDiffsRouteScreen } from "./features/settings/SettingsDiffsRouteScreen";
-import { SettingsUpdateEverythingRouteScreen } from "./features/updates/SettingsUpdateEverythingRouteScreen";
-import { SettingsServerDiagnosticsRouteScreen } from "./features/diagnostics/SettingsServerDiagnosticsRouteScreen";
-import { ProjectKnowledgeRouteScreen } from "./features/project-knowledge/ProjectKnowledgeRouteScreen";
-import { ProjectGitWorkbenchScreen } from "./features/threads/git/ProjectGitWorkbenchScreen";
 
 const settingsPage = () => pageRoute({ itemStyle: "standard" });
 
@@ -216,24 +198,12 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsEnvironmentNew: msg("Add Environment"),
   SettingsArchive: msg({ context: "noun, settings page of archived threads" })`Archive`,
   SettingsNavigation: msg("Navigation tabs"),
-  SettingsSecrets: msg("Secrets"),
-  SettingsVault: msg("1Password Vault"),
-  SettingsProjectScripts: msg("Project scripts"),
-  SettingsDevices: msg("Devices"),
-  SettingsAgents: msg("Agents"),
-  SettingsBetterT3: msg("Better T3"),
-  SettingsBetterT3ResourceDiagnostics: msg("Resource diagnostics"),
-  SettingsBetterT3TranscriptPortability: msg("Transcript portability"),
-  SettingsDiffs: msg("Diffs"),
-  SettingsUpdateEverything: msg("Update everything"),
-  SettingsServerDiagnostics: msg("Server diagnostics"),
-  ProjectKnowledge: msg("Project knowledge"),
   SettingsThreadRows: msg("Thread rows"),
-  SettingsAppearance: msg("Theme & text"),
-  SettingsProjectGrouping: msg("Language & behavior"),
-  SettingsOrganization: msg("Language & behavior"),
+  SettingsAppearance: msg("Appearance"),
+  SettingsProjectGrouping: msg("General"),
+  SettingsOrganization: msg("General"),
   SettingsLanguage: msg("Language"),
-  SettingsProjectOverview: msg("Project overview"),
+  SettingsProjectOverview: msg("Projects"),
   SettingsKeyboard: msg("Keyboard"),
   SettingsVoice: msg("Voice"),
   SettingsFollowUp: msg("Messages & feedback"),
@@ -247,13 +217,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   SettingsUsageAccount: msg("Account"),
   SettingsOpenSourceLicenses: msg("Open source licenses"),
   SettingsOpenSourceLicense: msg("License notice"),
-  SettingsUsage: msg("Costs, tokens & limits"),
-  SettingsExtensions: msg("Manage extensions"),
-  SettingsApps: msg({ context: "page title, list of saved agent apps" })`Apps`,
-  SettingsAgentApp: msg({ context: "one saved agent app" })`App`,
-  SettingsAgentAppManage: msg({
-    context: "page title, settings of one saved agent app",
-  })`Manage app`,
+  SettingsUsage: msg("Usage"),
   ComponentCatalog: msg("UI components"),
   NewTaskProject: msg("Choose project"),
   NewTaskEnvironment: msg("Environment"),
@@ -266,6 +230,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
+  ...BETTER_T3_ROUTE_TITLES,
 };
 
 // Thread settings keep the Duo's vertical bar so cancel, search, filter and confirm sit in the
@@ -372,65 +337,6 @@ const SETTINGS_SCREENS = {
   SettingsNavigation: createNativeStackScreen({
     screen: SettingsNavigationRouteScreen,
     linking: "settings/navigation-tabs",
-    options: settingsPage(),
-  }),
-  SettingsSecrets: createNativeStackScreen({
-    screen: SettingsSecretsRouteScreen,
-    linking: "settings/secrets",
-    options: settingsPage(),
-  }),
-  SettingsVault: createNativeStackScreen({
-    screen: SettingsVaultRouteScreen,
-    linking: "settings/vault",
-    options: settingsPage(),
-  }),
-  SettingsProjectScripts: createNativeStackScreen({
-    screen: SettingsProjectScriptsRouteScreen,
-    linking: "settings/project-scripts",
-    options: settingsPage(),
-  }),
-  SettingsDevices: createNativeStackScreen({
-    screen: SettingsDevicesRouteScreen,
-    linking: "settings/devices",
-    options: settingsPage(),
-  }),
-  SettingsAgents: createNativeStackScreen({
-    screen: SettingsAgentEnvironmentsRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsProjects: createNativeStackScreen({
-    screen: SettingsProjectsRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsBetterT3: createNativeStackScreen({
-    screen: SettingsBetterT3RouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsBetterT3Category: createNativeStackScreen({
-    screen: SettingsBetterT3CategoryRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsBetterT3ResourceDiagnostics: createNativeStackScreen({
-    screen: SettingsBetterT3ResourceDiagnosticsRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsBetterT3TranscriptPortability: createNativeStackScreen({
-    screen: SettingsBetterT3TranscriptPortabilityRouteScreen,
-    options: settingsPage(),
-  }),
-  SettingsDiffs: createNativeStackScreen({
-    screen: SettingsDiffsRouteScreen,
-    linking: "settings/diffs",
-    options: settingsPage(),
-  }),
-  SettingsUpdateEverything: createNativeStackScreen({
-    screen: SettingsUpdateEverythingRouteScreen,
-    linking: "settings/update-everything",
-    options: settingsPage(),
-  }),
-  SettingsServerDiagnostics: createNativeStackScreen({
-    screen: SettingsServerDiagnosticsRouteScreen,
-    linking: "settings/server-diagnostics",
     options: settingsPage(),
   }),
   SettingsThreadRows: createNativeStackScreen({
@@ -542,26 +448,7 @@ const SETTINGS_SCREENS = {
     linking: "settings/usage",
     options: settingsPage(),
   }),
-  SettingsExtensions: createNativeStackScreen({
-    screen: ExtensionsRouteScreen,
-    linking: "settings/extensions",
-    options: settingsPage(),
-  }),
-  SettingsApps: createNativeStackScreen({
-    screen: AgentAppsRouteScreen,
-    linking: "settings/apps",
-    options: settingsPage(),
-  }),
-  SettingsAgentApp: createNativeStackScreen({
-    screen: AgentAppRouteScreen,
-    linking: "settings/apps/:environmentId/:appId",
-    options: settingsPage(),
-  }),
-  SettingsAgentAppManage: createNativeStackScreen({
-    screen: AgentAppManageRouteScreen,
-    linking: "settings/apps/:environmentId/:appId/manage",
-    options: settingsPage(),
-  }),
+  ...BETTER_T3_SETTINGS_SCREENS,
   SettingsAuth: createNativeStackScreen({
     screen: SettingsAuthRouteScreen,
     linking: "settings/auth",
@@ -907,11 +794,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/apps/:itemId`,
       options: { ...modalRoute({ header: "solid" }), gestureEnabled: false },
     }),
-    // Params name an in-memory block, so there is no deep link to it.
-    AgentUiFullscreen: createNativeStackScreen({
-      screen: AgentUiFullscreenScreen,
-      options: modalRoute({ header: "solid" }),
-    }),
     ThreadAttachment: createNativeStackScreen({
       screen: AttachmentFileScreen,
       linking: `${THREAD_LINKING_PREFIX}/attachments/:attachmentId`,
@@ -967,14 +849,7 @@ const RootStackConfig = createWorkspaceStackNavigator({
       screen: ThreadHandoffSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
     }),
-    ProjectKnowledge: createNativeStackScreen({
-      screen: ProjectKnowledgeRouteScreen,
-      options: pageRoute({ header: "none" }),
-    }),
-    ProjectGitWorkbench: createNativeStackScreen({
-      screen: ProjectGitWorkbenchScreen,
-      options: pageRoute({ header: "none" }),
-    }),
+    ...BETTER_T3_ROOT_SCREENS,
     GitOverview: createNativeStackScreen({
       screen: GitOverviewSheet,
       linking: `${THREAD_LINKING_PREFIX}/git`,
