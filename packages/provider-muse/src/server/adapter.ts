@@ -40,6 +40,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { refuseBetterT3Chat } from "@t3tools/provider-core/betterT3/chatRefusal";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -319,10 +320,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
     ) {
       if (!options.settings.enabled) return yield* protocolError("Muse Code is disabled");
-      if (input.runtimePolicy.interactionMode === "chat")
-        return yield* protocolError(
-          "Muse does not support read-only Chat mode. Choose a different provider for Chat.",
-        );
+      yield* refuseBetterT3Chat("Muse", input.runtimePolicy, protocolError);
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Muse Code does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
@@ -2117,10 +2115,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
             detail: "Muse already has an active turn; queue through the orchestrator",
             reason: "previous_turn_active",
           });
-        if (turnInput.runtimePolicy.interactionMode === "chat")
-          return yield* protocolError(
-            "Muse does not support read-only Chat mode. Choose a different provider for Chat.",
-          );
+        yield* refuseBetterT3Chat("Muse", turnInput.runtimePolicy, protocolError);
         if (turnInput.runtimePolicy.interactionMode === "plan")
           return yield* protocolError("Muse does not support dedicated Plan mode");
         if (turnInput.runtimePolicy.runtimeMode !== input.runtimePolicy.runtimeMode)

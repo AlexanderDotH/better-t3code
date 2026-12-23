@@ -8,6 +8,8 @@ import {
   ProviderAdapterProtocolError,
 } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
+import type { RequestPermissionRequest } from "effect-acp/compat";
+import type { AcpPermissionDisposition } from "../server/clientPolicy.ts";
 
 /** What an ACP client decision needs to know beyond upstream's policy. */
 export type BetterT3ClientPolicy = Partial<
@@ -38,6 +40,28 @@ export const withBetterT3NativePolicy =
   ): typeof configure =>
   (start, selection, policy, ...rest) =>
     configure(start, selection, betterT3NativePolicy(policy), ...rest);
+
+type PermissionRule = (
+  policy: ProviderAdapterV2RuntimePolicy,
+  request: RequestPermissionRequest,
+) => AcpPermissionDisposition;
+
+/** Chat only reads, so there a provider's own rule can narrow the shared answer but never widen it. */
+export const withBetterT3ChatRule = <
+  Options extends { readonly flavor: { readonly permissionDisposition?: PermissionRule } },
+>(
+  options: Options,
+  shared: PermissionRule,
+): Options => {
+  const own = options.flavor.permissionDisposition;
+  if (own === undefined) return options;
+  const permissionDisposition: PermissionRule = (policy, request) => {
+    if (!isChat(policy)) return own(policy, request);
+    const answer = shared(policy, request);
+    return answer === "allow" ? own(betterT3NativePolicy(policy), request) : answer;
+  };
+  return { ...options, flavor: { ...options.flavor, permissionDisposition } };
+};
 
 /** Remembers each thread's last policy, because the agent's process and MCP servers follow it. */
 export const makeBetterT3TurnPolicies = (driver: ProviderDriverKind) => {
