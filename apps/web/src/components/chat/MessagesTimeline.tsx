@@ -1,3 +1,13 @@
+import {
+  betterT3RowSpacing,
+  classicRowSpacing,
+  ForkStartDivider,
+  groupReplyTopics,
+  ReplyTopicChip,
+  TimelineMessageOwner,
+  workGroupTone,
+  worktreeSetupTone,
+} from "../../betterT3/chat/timelineRowParts";
 import { insertInlineReplyMessageRows } from "./MessagesTimeline.logic";
 import { useChatRowPresence } from "./useChatRowPresence";
 import { useWorkingReasoningDialogAvailable } from "./WorkingReasoningDialog";
@@ -19,15 +29,11 @@ import { InlineMessageEditor } from "./InlineMessageEditor";
 import { appendVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import { ChatRowMotionContext } from "./useChatRowPresence";
 import { ChatTimelineRowMotion, isStatusRow } from "./useChatRowPresence";
-import type { ChatStatusTone } from "./ChatStatusSurface";
 import { timelineMessageCanReply } from "./TimelineMessageActions";
 import { ChatStatusSurface, quietChatTone } from "./ChatStatusSurface";
 import { TimelineReasoningGroup } from "./TimelineReasoningGroup";
 import { MessageReplyGesture } from "./MessageReplyGesture";
-import { Button } from "../ui/button";
 import { DISCLOSURE_CHEVRON_MOTION_CLASS } from "../ui/icon-swap";
-import { SquareIcon } from "lucide-react";
-import { RotateCcwIcon } from "lucide-react";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
@@ -48,12 +54,7 @@ import {
 } from "@t3tools/client-runtime/state/threads";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useEnvironment } from "../../state/environments";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-  type AtomCommandResult,
-} from "@t3tools/client-runtime/state/runtime";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { ToolCallDiffTarget } from "../../diffPanelStore";
 import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
@@ -73,7 +74,6 @@ import {
   type ServerProviderSkill,
   type RunId,
   type SubagentId,
-  CommandId,
   ThreadId,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -108,11 +108,7 @@ import {
   type LegendListRef,
   type MaintainScrollAtEndOptions,
 } from "@legendapp/list/react";
-import {
-  type PendingApproval,
-  type TimelineEntry,
-  workEntryDisplayIndicatesToolFailure,
-} from "../../session-logic";
+import { type PendingApproval, type TimelineEntry } from "../../session-logic";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
 import { type ChatFileAttachment, type TurnDiffSummary } from "../../types";
 import {
@@ -153,7 +149,6 @@ import {
   timelineRowHistoryEndOrdinal,
   liveAnswerPreview,
   type MessagesTimelineRow,
-  type TimelineReplyTopicSummary,
   type TimelineLatestRun,
 } from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
@@ -162,7 +157,7 @@ import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
-import { cn, randomUUID } from "~/lib/utils";
+import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { type HandoffTimelineRun } from "./V2LifecycleRow";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -2432,43 +2427,6 @@ function TimelineHistoryDivider({
   );
 }
 
-function groupReplyTopics(topics: ReadonlyArray<TimelineReplyTopicSummary>) {
-  const grouped = new Map<MessageId, TimelineReplyTopicSummary[]>();
-  for (const topic of topics) {
-    const siblings = grouped.get(topic.messageId);
-    if (siblings) siblings.push(topic);
-    else grouped.set(topic.messageId, [topic]);
-  }
-  return grouped;
-}
-
-function TimelineMessageOwner({
-  state,
-  replyThreadId,
-  children,
-}: {
-  state: TimelineRowSharedState;
-  replyThreadId: ThreadId | undefined;
-  children: ReactNode;
-}) {
-  const rowState =
-    replyThreadId === undefined
-      ? state
-      : ({
-          ...state,
-          threadRef: scopeThreadRef(state.activeThreadEnvironmentId, replyThreadId),
-          inlineReply: true,
-          retryAction: null,
-          onEditMessage: undefined,
-          editingMessage: null,
-          onForkBoundary: undefined,
-          onForkFromRun: undefined,
-          onOpenTurnDiff: undefined,
-          responseMetrics: null,
-        } satisfies TimelineRowSharedState);
-  return <TimelineRowCtx value={rowState}>{children}</TimelineRowCtx>;
-}
-
 function isMessageRow(row: MessagesTimelineRow) {
   return row.kind === "message" && row.message.role !== "system";
 }
@@ -2531,49 +2489,6 @@ function getItemType(item: MessagesTimelineRow) {
   return lengthBucket < 2
     ? `message:${item.message.role}:${lengthBucket}`
     : `message:${item.message.id}`;
-}
-
-function betterT3RowSpacing(row: TimelineRow): string {
-  if (row.kind === "message" && row.message.role === "user") return "pb-7 sm:pb-8";
-  if (row.kind === "message" && row.message.role === "assistant") {
-    return "pb-4";
-  }
-  if (row.kind === "assistant-meta" || row.kind === "proposed-plan") return "pb-6";
-  return row.kind === "work" && row.isExpandedToolGroup ? "pb-1" : "pb-2.5";
-}
-
-function classicRowSpacing(row: TimelineRow): string {
-  if (row.kind === "work-live" && row.expanded) return "pb-0";
-  return (row.kind === "message" && row.message.role === "assistant" && !row.showAssistantMeta) ||
-    row.kind === "work" ||
-    row.kind === "work-toggle" ||
-    row.kind === "activity-group"
-    ? "pb-2"
-    : "pb-4";
-}
-
-/** The group's most important status: failed, then warning, then running, then done. */
-function workGroupTone(row: TimelineRow): ChatStatusTone | undefined {
-  if (row.kind !== "work-live" && row.kind !== "work-toggle") return undefined;
-  const entries = row.kind === "work-live" ? row.groupedEntries : (row.detailEntries ?? []);
-  if (
-    row.kind === "work-toggle" ? row.hasFailure : entries.some(workEntryDisplayIndicatesToolFailure)
-  ) {
-    return "error";
-  }
-  if (entries.some((entry) => entry.sourceActivityKind === "runtime.warning")) return "warning";
-  return row.kind === "work-live" && row.active ? "info" : "success";
-}
-
-function worktreeSetupTone(row: Extract<TimelineRow, { kind: "worktree-setup" }>): ChatStatusTone {
-  const { phase } = row.snapshot;
-  return phase === "failed"
-    ? "error"
-    : phase === "cancelled"
-      ? "warning"
-      : phase === "done"
-        ? "success"
-        : "info";
 }
 
 const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: TimelineRow }) {
@@ -2750,116 +2665,6 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
     </div>
   );
 });
-
-function ForkStartDivider() {
-  const translate = useInterfaceTranslator().message;
-  return (
-    <div data-fork-start-divider="true">
-      <TimelineSystemDivider label={translate("chat.timeline.forkStartsHere")} icon={GitForkIcon} />
-    </div>
-  );
-}
-
-function ReplyTopicChip({
-  topic,
-  align,
-  onOpen,
-}: {
-  topic: TimelineReplyTopicSummary;
-  align: "start" | "end";
-  onOpen: (threadId: ThreadId) => void;
-}) {
-  const ctx = use(TimelineRowCtx);
-  const translate = useInterfaceTranslator().message;
-  const environmentId = ctx.activeThreadEnvironmentId;
-  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
-  const retryTurn = useAtomCommand(threadEnvironment.retryTurn, { reportFailure: false });
-  const retryPermitted = useAtomValue(threadEnvironment.retryTurn.permissionAtom(environmentId));
-  const retrySupported =
-    useEnvironment(environmentId)?.serverConfig?.environment.capabilities.threadRetry === true;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const run = async (command: () => Promise<AtomCommandResult<unknown, unknown>>) => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    const result = await command();
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : translate("chat.reply.actionFailed"));
-    }
-    setBusy(false);
-  };
-  const { status, retry } = topic;
-  const title = topic.title ?? translate("chat.reply.topic");
-  const label = status === null ? title : `${title} · ${translate(`chat.reply.status.${status}`)}`;
-  const active = status === "pending" || status === "running" || status === "waiting";
-  const alert = error ?? topic.statusMessage;
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-1 pt-1",
-        align === "end" ? "items-end pe-1" : "items-start ps-1",
-      )}
-    >
-      <div className="flex flex-wrap items-center gap-1">
-        <Button
-          size="xs"
-          variant="ghost-muted"
-          data-reply-topic-thread-id={topic.threadId}
-          aria-label={`${label}. ${translate("chat.reply.openSideChat")}`}
-          onClick={() => onOpen(topic.threadId)}
-        >
-          <MessagesSquareIcon />
-          <span className="max-w-[min(22rem,65vw)] truncate">{label}</span>
-          <ChevronRightIcon />
-        </Button>
-        {active ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={!ctx.canOperateThread || busy}
-            onClick={() =>
-              void run(() => interruptTurn({ environmentId, input: { threadId: topic.threadId } }))
-            }
-          >
-            <SquareIcon />
-            {translate("chat.reply.stop")}
-          </Button>
-        ) : null}
-        {retry !== null && retrySupported ? (
-          <Button
-            size="xs"
-            variant="ghost-muted"
-            disabled={!retryPermitted || busy}
-            onClick={() =>
-              void run(() =>
-                retryTurn({
-                  environmentId,
-                  input: {
-                    type: "message.retry",
-                    commandId: CommandId.make(randomUUID()),
-                    threadId: topic.threadId,
-                    messageId: retry.messageId,
-                    runId: retry.runId,
-                  },
-                }),
-              )
-            }
-          >
-            <RotateCcwIcon />
-            {translate("chat.reply.retry")}
-          </Button>
-        ) : null}
-      </div>
-      {alert ? (
-        <p role="alert" className="text-xs text-destructive">
-          {alert}
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 function WorktreeSetupTimelineRow({
   row,

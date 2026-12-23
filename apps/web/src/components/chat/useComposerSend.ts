@@ -22,16 +22,11 @@ import {
 } from "@t3tools/shared/voiceFileContext";
 import { resolvePlanImplementationDispatch } from "@t3tools/client-runtime/plan-implementation";
 import {
-  buildDeepPlanStartCommand,
   isDeepPlanLegacyRun,
   parseDeepPlanComposerCommand,
   resolveDeepPlanningAvailability,
 } from "@t3tools/client-runtime/deep-planning";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
-import { orchestrationEnvironment } from "../../state/orchestration";
-import { randomUUID } from "../../lib/utils";
-import { AsyncResult } from "effect/reactivity";
-import * as Cause from "effect/Cause";
 import {
   mergeDirectPreviewAnnotation,
   resolveBackgroundDraftWorkspaceOptions,
@@ -51,7 +46,6 @@ import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
   type ComposerContextRecord,
-  CommandId,
   type ComposerMode,
   DEFAULT_MODEL,
   type EnvironmentId,
@@ -151,6 +145,7 @@ import {
   referencedThreadContexts,
 } from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
+import { useBetterT3ComposerSend } from "../../betterT3/chat/useBetterT3ComposerSend";
 import type { FirstMessageOrigin } from "./firstMessageTransition";
 import { captureFirstMessage, flySentMessage } from "./sentMessageFlight";
 import type { SideChatMessage } from "./useSideChat";
@@ -444,15 +439,10 @@ export function useComposerSend(input: ComposerSendInput) {
   const handleNewThread = useNewThreadHandler();
   const navigate = useNavigate();
   const clientSettingsHydrated = useClientSettingsHydrated();
-  const createDeepPlanThread = useOrchestrationCommand(threadEnvironment.create, {
-    reportFailure: false,
-  });
-  const dispatchDeepPlan = useOrchestrationCommand(orchestrationEnvironment.v2.dispatchCommand, {
-    reportFailure: false,
-  });
   const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
     reportFailure: false,
   });
+  const betterT3Send = useBetterT3ComposerSend();
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
     reportFailure: false,
   });
@@ -1187,7 +1177,6 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: originalMessageTextForSend,
     } = sendSnapshot;
-
     // Until Git status loads the folder counts as a repository, which would refuse a plain
     // folder's worktree send for want of a base branch, so ask once before deciding.
     let projectIsGitRepo = knownIsGitRepo ?? true;
@@ -1865,6 +1854,18 @@ export function useComposerSend(input: ComposerSendInput) {
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
+      const startBetterT3Turn = betterT3Send.turnStarter(startThreadTurn, {
+        composerMode: sendCtx.composerMode,
+        interactionMode: sendInteractionMode,
+        planModeEnabled,
+        voice: voice !== undefined,
+        fetchMode,
+        editedAppId:
+          draftThread?.environmentId === environmentId ? draftThread.editedAppId : undefined,
+        shownDeepPlan: activeThread.deepPlan,
+        deepPlanSourceRefs: sendCtx.deepPlanSourceRefs,
+        deepPlanIncludeProjectChats: sendCtx.deepPlanIncludeProjectChats,
+      });
       const bootstrap =
         isLocalDraftThread || baseBranchForWorktree
           ? {
@@ -1872,13 +1873,10 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     createThread: {
                       projectId: activeProject.id,
-                      ...(draftThread?.environmentId === environmentId && draftThread.editedAppId
-                        ? { editedAppId: draftThread.editedAppId }
-                        : {}),
                       title,
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
-                      interactionMode: sendInteractionMode,
+                      interactionMode: DEFAULT_INTERACTION_MODE,
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
@@ -1916,73 +1914,31 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
-      const startPromise = (async () => {
-        let dispatchBootstrap = bootstrap;
-        if (sendCtx.composerMode === "deep-plan") {
-          const serverThread = readThreadShell(scopeThreadRef(environmentId, threadIdForSend));
-          if (bootstrap && "createThread" in bootstrap && bootstrap.createThread) {
-            if (!serverThread) {
-              const created = await createDeepPlanThread({
-                environmentId,
-                input: { threadId: threadIdForSend, ...bootstrap.createThread },
-              });
-              if (created._tag === "Failure") return created;
-            }
-            const { createThread: _created, ...remaining } = bootstrap;
-            dispatchBootstrap = remaining.prepareWorktree
-              ? { ...remaining, existingThread: { projectId: activeProject.id, title } }
-              : undefined;
-          }
-          const run = serverThread?.deepPlan ?? activeThread.deepPlan;
-          if (
-            !run ||
-            isDeepPlanLegacyRun(run) ||
-            run.phase === "completed" ||
-            run.phase === "cancelled"
-          ) {
-            const started = await dispatchDeepPlan({
-              environmentId,
-              input: buildDeepPlanStartCommand({
-                threadId: threadIdForSend,
-                commandId: CommandId.make(randomUUID()),
-                createdAt: messageCreatedAt,
-                chats: sendCtx.deepPlanSourceRefs,
-                includeProjectChats: sendCtx.deepPlanIncludeProjectChats === true,
-              }),
-            });
-            if (started._tag === "Failure") return started;
-          }
-        }
-        return startThreadTurn({
-          environmentId,
-          input: {
-            threadId: threadIdForSend,
-            message: {
-              messageId: messageIdForSend,
-              role: "user",
-              attachments: turnAttachmentsResult.value,
-              ...withMessageContext({
-                text: outgoingMessageText,
-                context: buildOutgoingMessageContext(
-                  boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
-                ),
-              }),
-            },
-            modelSelection: ctxSelectedModelSelection,
-            titleSeed: title,
-            runtimeMode,
-            interactionMode: sendInteractionMode,
-            allowAgentPlanMode: planModeEnabled,
-            ...(voice ? { voiceMode: true } : {}),
-            ...(sendCtx.composerMode === "deep-plan" ? { deepPlanning: true } : {}),
-            ...(fetchMode === undefined ? {} : { fetchMode }),
-            dispatchMode: turnDispatchMode,
-            ...(freshArm === undefined ? {} : { freshContext: true }),
-            ...(dispatchBootstrap ? { bootstrap: dispatchBootstrap } : {}),
-            createdAt: messageCreatedAt,
+      const startPromise = startBetterT3Turn({
+        environmentId,
+        input: {
+          threadId: threadIdForSend,
+          message: {
+            messageId: messageIdForSend,
+            role: "user",
+            attachments: turnAttachmentsResult.value,
+            ...withMessageContext({
+              text: outgoingMessageText,
+              context: buildOutgoingMessageContext(
+                boundAttachmentIds(turnAttachmentsResult.value, composerAttachmentsSnapshot),
+              ),
+            }),
           },
-        });
-      })().catch((cause: unknown) => AsyncResult.failure(Cause.fail(cause)));
+          modelSelection: ctxSelectedModelSelection,
+          titleSeed: title,
+          runtimeMode,
+          interactionMode: DEFAULT_INTERACTION_MODE,
+          dispatchMode: turnDispatchMode,
+          ...(freshArm === undefined ? {} : { freshContext: true }),
+          ...(bootstrap ? { bootstrap } : {}),
+          createdAt: messageCreatedAt,
+        },
+      });
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(

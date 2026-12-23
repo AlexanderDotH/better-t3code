@@ -1,11 +1,7 @@
+import { renderBetterT3Fence } from "../betterT3/chat/markdownFences";
 import { useVisualizationsEnabled } from "../hooks/useVisualizationsEnabled";
-import { AgentAppPlaceholder } from "./agent-ui/AgentAppPlaceholder";
 import { useAgentUiEnabled } from "../hooks/useAgentUiEnabled";
-import { AGENT_APP_FENCE_LANGUAGE, AGENT_UI_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
-import {
-  isClosedVisualizationFence,
-  normalizeVisualizationFormat,
-} from "@t3tools/client-runtime/visualizations/model";
+import { AGENT_APP_FENCE_LANGUAGE } from "@t3tools/shared/agentUi";
 import { useBetterT3DeviceFeature } from "../hooks/useBetterT3Feature";
 import { segmentStreamingTextGraphemes } from "./chat/streamingTextMotion";
 import { useStreamingTextMotion } from "./chat/useStreamingTextMotion";
@@ -1232,16 +1228,6 @@ const ChatMarkdownRendererContext = React.createContext<
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
 const MarkdownBlockOffsetContext = React.createContext(0);
-const VisualizationBlock = React.lazy(() =>
-  import("./visualizations/VisualizationBlock").then((module) => ({
-    default: module.VisualizationBlock,
-  })),
-);
-const AgentUiChatBlock = React.lazy(() =>
-  import("./agent-ui/AgentUiChatBlock").then((module) => ({
-    default: module.AgentUiChatBlock,
-  })),
-);
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -2012,23 +1998,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   pre: function MarkdownPre({ node, children, ...props }) {
     const gt = useGT();
+    const renderer = use(ChatMarkdownRendererContext);
     const {
       resolvedTheme,
       diffThemeName,
       expandMedia,
-      visualizationsEnabled,
-      agentUiEnabled,
-      onVisualizationAction,
       isStreaming,
       onRunShellCommand,
       previewMarkdownFences,
-      environmentId,
-      threadRef,
-      cwd,
-      streamId,
-      messageId,
-      openExternalLink,
-    } = use(ChatMarkdownRendererContext);
+    } = renderer;
     const blockOffset = use(MarkdownBlockOffsetContext);
     const text = use(ChatMarkdownTextContext);
     const motion = use(StreamingTextRenderContext);
@@ -2067,33 +2045,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
 
     const language = extractFenceLanguage(codeBlock.className);
     const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
-    const visualizationFormat = visualizationsEnabled
-      ? normalizeVisualizationFormat(language)
-      : null;
     const fenceStart = node?.position?.start.offset;
-    const fenceEnd = node?.position?.end.offset;
-    if (
-      visualizationFormat &&
-      fenceStart !== undefined &&
-      fenceEnd !== undefined &&
-      isClosedVisualizationFence(text.slice(fenceStart, fenceEnd))
-    ) {
-      return (
-        <RenderErrorBoundary
-          resetKeys={[codeBlock.code, visualizationFormat, resolvedTheme]}
-          fallback={<pre {...props}>{children}</pre>}
-        >
-          <Suspense fallback={<pre {...props}>{children}</pre>}>
-            <VisualizationBlock
-              format={visualizationFormat}
-              source={codeBlock.code}
-              theme={resolvedTheme}
-              {...(onVisualizationAction ? { onAction: onVisualizationAction } : {})}
-            />
-          </Suspense>
-        </RenderErrorBoundary>
-      );
-    }
     const highlightedCode = (
       <RenderErrorBoundary
         resetKeys={[codeBlock.code, language, diffThemeName, isStreaming]}
@@ -2116,40 +2068,19 @@ const CHAT_MARKDOWN_COMPONENTS = {
         </Suspense>
       </RenderErrorBoundary>
     );
-    if (agentUiEnabled === null && language === AGENT_APP_FENCE_LANGUAGE) {
-      return <AgentAppPlaceholder />;
-    }
-    if (
-      agentUiEnabled &&
-      (language === AGENT_UI_FENCE_LANGUAGE || language === AGENT_APP_FENCE_LANGUAGE)
-    ) {
-      const app = language === AGENT_APP_FENCE_LANGUAGE;
-      return (
-        <RenderErrorBoundary
-          resetKeys={[codeBlock.code, resolvedTheme]}
-          fallback={<AgentAppPlaceholder failed={!isStreaming} />}
-        >
-          <Suspense fallback={<AgentAppPlaceholder />}>
-            <AgentUiChatBlock
-              code={codeBlock.code}
-              language={language}
-              isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}
-              theme={resolvedTheme}
-              stateKey={JSON.stringify([
-                environmentId,
-                threadRef?.threadId ?? cwd,
-                streamId ?? messageId ?? fnv1a32(text),
-                blockOffset + (fenceStart ?? 0),
-              ])}
-              messageId={messageId ?? null}
-              onOpenUrl={(url) => void openExternalLink(url)}
-            >
-              {app ? null : highlightedCode}
-            </AgentUiChatBlock>
-          </Suspense>
-        </RenderErrorBoundary>
-      );
-    }
+    const betterT3Fence = renderBetterT3Fence({
+      renderer,
+      language,
+      code: codeBlock.code,
+      text,
+      fenceStart,
+      fenceEnd: node?.position?.end.offset,
+      blockOffset,
+      fallback: <pre {...props}>{children}</pre>,
+      highlightedCode,
+      isClosed: () => isClosedCodeFence(node, text, codeBlock.code),
+    });
+    if (betterT3Fence !== undefined) return betterT3Fence;
     if (language === "mermaid") {
       return (
         <MarkdownMermaidCodeBlock
