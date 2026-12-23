@@ -43,7 +43,7 @@ import { useNowSecond } from "../../hooks/useNowSecond";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { isElectron } from "~/env";
 import { useOpenInSystemBrowser } from "../../browser/useOpenInSystemBrowser";
-import { m as resolveMessage } from "../../i18n/messages";
+import { m as resolveMessage } from "../../betterT3/messages";
 import { agentAppsAtom, agentAppsEnvironment, agentAppsListedAtom } from "../../state/agentApps";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { useEnvironments } from "../../state/environments";

@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useState } from "react";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 import type { ChatComposerHandle } from "./ChatComposer";
 import { getClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";

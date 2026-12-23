@@ -20,7 +20,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { toastManager } from "./components/ui/toast";
 import { useLocalStorage } from "./hooks/useLocalStorage";
-import { m } from "./i18n/messages";
+import { m } from "./betterT3/messages";
 import {
   persistClientSettingsUpdate,
   useClientSettings,

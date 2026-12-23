@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./betterT3/*": "./src/betterT3/*.ts",
     "./tools-board": "./src/toolsBoard.ts",
     "./read-aloud": "./src/readAloud.ts",
     "./navigation-entries": {

@@ -31,7 +31,7 @@ import {
 } from "./ComposerControl";
 import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 

@@ -2,7 +2,7 @@ import type { ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import { getDisplayModelName, type ModelEsque } from "./providerIconUtils";
 import { formatContextWindowCompactionMessage as formatThresholdCompactionMessage } from "./compaction.logic";
-import type { MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "../../betterT3/messages";
 
 export function resolveContextWindowModelDisplayName(
   selection: ModelSelection | null | undefined,

@@ -3,7 +3,7 @@ import type { MessageId } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import {
   startAssemblyAiStreamingTranscription,
   type AssemblyAiStreamingSession,

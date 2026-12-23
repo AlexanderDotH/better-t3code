@@ -1,5 +1,5 @@
 import { msg } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import type {
   McpRuntimeState,
   McpProviderCapability,

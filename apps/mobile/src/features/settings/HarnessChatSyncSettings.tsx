@@ -1,5 +1,5 @@
 import { useGT, msg } from "gt-react-native";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 import type { InterfaceTranslator } from "@t3tools/shared/interfaceLanguage";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {

@@ -18,7 +18,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { useRef, useState } from "react";
 import { waitForStartedServerThread } from "../components/ChatView.logic";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { readT3ProjectFile } from "../lib/t3ProjectFileDefaults";
 import { newThreadId } from "../lib/utils";
 import { threadEnvironment } from "../state/threads";

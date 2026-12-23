@@ -1,5 +1,5 @@
 import { T, msg, useGT, useMessages } from "gt-react";
-import { m } from "~/i18n/messages";
+import { m } from "../../betterT3/messages";
 import type {
   EnvironmentId,
   PullRequestCheck,

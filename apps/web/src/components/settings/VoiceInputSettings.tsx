@@ -1,5 +1,5 @@
 import { msg } from "gt-react";
-import { m } from "../../i18n/messages";
+import { m } from "../../betterT3/messages";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useAtomValue } from "@effect/atom-react";
 import {

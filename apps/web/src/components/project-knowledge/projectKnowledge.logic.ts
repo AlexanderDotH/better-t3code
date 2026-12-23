@@ -8,7 +8,7 @@ import {
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m, type MessageResolver } from "../../betterT3/messages";
 
 const isProjectKnowledgeError = Schema.is(ProjectKnowledgeError);
 const NOTE_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;

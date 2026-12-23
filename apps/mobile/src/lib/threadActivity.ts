@@ -1,5 +1,5 @@
 import { msg } from "gt-react-native";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import type {
   ThreadPendingApproval,
   ThreadPendingUserInput,

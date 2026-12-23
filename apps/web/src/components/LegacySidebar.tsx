@@ -1,5 +1,5 @@
 import { msg, useGT } from "gt-react";
-import { m } from "../i18n/messages";
+import { m } from "../betterT3/messages";
 import { cn } from "~/lib/utils";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
