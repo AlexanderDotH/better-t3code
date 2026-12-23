@@ -1,6 +1,9 @@
 /** Keep bundler externals and staged runtime dependency roots aligned. */
-export const CLI_RUNTIME_EXTERNAL_PREFIXES = [
+// Filesystem-loaded externals need dependencies outside the bundle.
+const CLI_RUNTIME_EXTERNAL_PREFIXES = [
+  // Cursor ships computed Webpack imports and platform helper packages.
   "@cursor/sdk",
+  // Playwright reads package.json and browsers.json beside its runtime modules.
   "playwright-core",
   "node-pty",
   "ffi-rs",
@@ -17,12 +20,12 @@ export const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@xmldom/xmldom",
   "commander",
   "wicked-good-xpath",
+  "@napi-rs/keyring",
   "@clerk/electron-passkeys",
   "msgpackr",
   "ordered-binary",
   "@msgpackr-extract/",
   "msgpackr-extract",
-  "@napi-rs/keyring",
   "detect-libc",
   "node-gyp-build",
   "node-addon-api",

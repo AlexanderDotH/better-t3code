@@ -6,7 +6,6 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
 // plist is CommonJS; Node cannot load its named exports from an ES module.
 import Plist from "plist";
-import sharp from "sharp";
 
 import {
   createPackageWithOptions,
@@ -45,6 +44,7 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { resolveTaggedSourceVersion } from "./lib/tagged-source-version.ts";
+import { generateBetterT3MacIcons } from "./betterT3/macIcons.ts";
 
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -489,20 +489,6 @@ export class LinuxBrowserSecretHostError extends Schema.TaggedError<LinuxBrowser
 ) {
   override get message(): string {
     return `Linux desktop builds must run on a Linux host: the browser secret helper links against libsecret and cannot be built on '${this.hostPlatform}'.`;
-  }
-}
-
-export class DesktopIconGenerationError extends Schema.TaggedError<DesktopIconGenerationError>()(
-  "DesktopIconGenerationError",
-  {
-    platform: BuildPlatform,
-    sourcePath: Schema.String,
-    targetPath: Schema.String,
-    cause: Schema.Defect(),
-  },
-) {
-  override get message(): string {
-    return `Could not generate the Desktop ${desktopIconPlatformNames[this.platform]} icon from ${this.sourcePath}`;
   }
 }
 
@@ -2530,98 +2516,6 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
   );
 });
 
-// Small macOS renditions use planar ARGB with icon RLE, not PNG data.
-function encodeMacArgbIcon(rgba: Buffer): Buffer {
-  const pixelCount = rgba.length / 4;
-  const chunks = [Buffer.from("ARGB")];
-  for (const channel of [3, 0, 1, 2]) {
-    const plane = Buffer.alloc(pixelCount);
-    for (let index = 0; index < pixelCount; index++) {
-      const value = rgba[index * 4 + channel]!;
-      plane[index] = channel === 3 ? value : Math.round((value * rgba[index * 4 + 3]!) / 255);
-    }
-    let offset = 0;
-    const repeatedLength = (start: number) => {
-      let length = 1;
-      while (
-        length < 130 &&
-        start + length < pixelCount &&
-        plane[start + length] === plane[start]
-      ) {
-        length++;
-      }
-      return length;
-    };
-    while (offset < pixelCount) {
-      const repeated = repeatedLength(offset);
-      if (repeated >= 3) {
-        chunks.push(Buffer.from([repeated + 125, plane[offset]!]));
-        offset += repeated;
-        continue;
-      }
-      const start = offset++;
-      while (offset - start < 128 && offset < pixelCount && repeatedLength(offset) < 3) offset++;
-      chunks.push(Buffer.from([offset - start - 1]), plane.subarray(start, offset));
-    }
-  }
-  // Icon Services needs a sentinel after the final run to decode its last pixels.
-  return Buffer.concat([...chunks, Buffer.alloc(1)]);
-}
-
-export function generateMacIconSet(sourcePng: string, targetIcns: string) {
-  return Effect.tryPromise({
-    try: async () => {
-      const entries = await Promise.all(
-        (
-          [
-            ["ic04", 16, "argb"],
-            ["ic05", 32, "argb"],
-            ["ic11", 32, "png"],
-            ["ic12", 64, "png"],
-            ["ic07", 128, "png"],
-            ["ic13", 256, "png"],
-            ["ic08", 256, "png"],
-            ["ic14", 512, "png"],
-            ["ic09", 512, "png"],
-            ["ic10", 1024, "png"],
-          ] as const
-        ).map(async ([type, size, encoding]) => {
-          const image = sharp(sourcePng)
-            .resize(size, size, { fit: "fill" })
-            .toColourspace("srgb")
-            .ensureAlpha();
-          return {
-            type,
-            data:
-              encoding === "argb"
-                ? encodeMacArgbIcon(await image.raw().toBuffer())
-                : await image.png().toBuffer(),
-          };
-        }),
-      );
-      const totalLength = 8 + entries.reduce((length, entry) => length + 8 + entry.data.length, 0);
-      const icns = Buffer.allocUnsafe(totalLength);
-      icns.write("icns", 0, 4, "ascii");
-      icns.writeUInt32BE(totalLength, 4);
-      let offset = 8;
-      for (const entry of entries) {
-        icns.write(entry.type, offset, 4, "ascii");
-        icns.writeUInt32BE(entry.data.length + 8, offset + 4);
-        entry.data.copy(icns, offset + 8);
-        offset += entry.data.length + 8;
-      }
-      await NodeFSP.writeFile(targetIcns, icns);
-    },
-    catch: (cause) =>
-      new DesktopIconGenerationError({
-        platform: "mac",
-        sourcePath: sourcePng,
-        targetPath: targetIcns,
-        cause,
-      }),
-  });
-}
-
 const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function* (
   stageResourcesDir: string,
   sourcePng: string,
@@ -2639,26 +2533,7 @@ const stageMacIcons = Effect.fn("build-desktop-artifact.stageMacIcons")(function
   const iconPngPath = path.join(stageResourcesDir, "icon.png");
   const iconIcnsPath = path.join(stageResourcesDir, "icon.icns");
 
-  yield* Effect.tryPromise({
-    try: () =>
-      sharp(sourcePng)
-        .resize(512, 512, { fit: "fill" })
-        .png()
-        .toFile(iconPngPath)
-        .then(() => undefined),
-    catch: (cause) =>
-      new DesktopIconGenerationError({
-        platform: "mac",
-        sourcePath: sourcePng,
-        targetPath: iconPngPath,
-        cause,
-      }),
-  });
-
-  yield* generateMacIconSet(sourcePng, iconIcnsPath);
-  if (verbose) {
-    yield* Effect.log("[desktop-artifact] Generated macOS PNG and ICNS icons.");
-  }
+  yield* generateBetterT3MacIcons({ sourcePng, iconPngPath, iconIcnsPath, verbose });
 });
 
 export const stageDesktopDmgBackground = Effect.fn("stageDesktopDmgBackground")(function* (
