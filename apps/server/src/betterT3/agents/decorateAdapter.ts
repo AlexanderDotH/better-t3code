@@ -148,7 +148,7 @@ const keepsLoadedCodexThread = (
     resolveCodexPersistentOverride(input.target),
   );
 
-export function decorateBetterT3Adapter(
+function decorateBetterT3Adapter(
   adapter: BetterT3Adapter,
   instance: Pick<ProviderInstance, "driverKind" | "snapshot">,
 ): BetterT3Adapter {

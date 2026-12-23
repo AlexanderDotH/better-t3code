@@ -96,4 +96,3 @@ export function withAgentDeviceEnvironment(
 }
 
 export { agentEnvironmentForSession };
-export const withAgentEnvironment = withAgentDeviceEnvironment;

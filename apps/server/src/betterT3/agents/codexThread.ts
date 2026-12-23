@@ -109,7 +109,7 @@ function shellEnvironment(session: McpSession | undefined): CodexConfig {
   if (McpProviderSession.agentEnvironmentForSession(session) === undefined) return {};
   return Object.fromEntries(
     Object.entries(
-      McpProviderSession.withAgentEnvironment(
+      McpProviderSession.withAgentDeviceEnvironment(
         { PATH: process.env.PATH ?? process.env.Path },
         session,
       ),
@@ -229,9 +229,7 @@ export const betterT3CodexTurnTools = (
 });
 
 /** Read-only turns ask before every unsafe command, and the adapter declines each request. */
-export function betterT3CodexTurnPolicy<Policy extends BetterT3RuntimePolicy>(
-  policy: Policy,
-): Policy {
+function betterT3CodexTurnPolicy<Policy extends BetterT3RuntimePolicy>(policy: Policy): Policy {
   if (!isCodexReadOnlyTurn(policy)) return policy;
   const { approvalPolicy: _approvalPolicy, sandboxPolicy: _sandboxPolicy, ...rest } = policy;
   return { ...rest, runtimeMode: "approval-required" } as Policy;

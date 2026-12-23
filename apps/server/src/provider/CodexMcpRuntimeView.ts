@@ -218,7 +218,7 @@ export function normalizeCodexMcpServer(input: {
 }
 
 /** Codex names an expired sign-in, but a missing one only in text that says to run `codex mcp login`. */
-export const codexMcpStartupNeedsSignIn = (payload: {
+const codexMcpStartupNeedsSignIn = (payload: {
   readonly failureReason?: string | null;
   readonly error?: string | null;
 }) =>

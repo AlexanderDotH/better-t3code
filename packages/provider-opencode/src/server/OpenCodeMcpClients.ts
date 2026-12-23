@@ -99,7 +99,7 @@ export function createOpenCode1McpClient(
   };
 }
 
-export function toOpenCode2McpConfig(config: OpenCodeMcpServerConfig) {
+function toOpenCode2McpConfig(config: OpenCodeMcpServerConfig) {
   return config.type === "local"
     ? new Mcp.LocalConfig({
         type: "local",

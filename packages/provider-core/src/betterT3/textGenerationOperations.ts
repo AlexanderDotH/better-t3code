@@ -43,7 +43,7 @@ export const betterT3PlainReply = (
   reply: string,
 ) => (request.agentApp?.plainReply ? encodeAgentAppOutput({ text: reply }) : undefined);
 
-export const agentAppRunner =
+const agentAppRunner =
   (run: Runner): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
   (input) =>
     run({

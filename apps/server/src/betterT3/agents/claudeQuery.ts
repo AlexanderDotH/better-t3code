@@ -13,7 +13,7 @@ import type { McpProviderSessions } from "@t3tools/provider-core/server/McpProvi
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
   type McpProviderSessionConfig,
-  withAgentEnvironment,
+  withAgentDeviceEnvironment,
 } from "@t3tools/provider-core/server/mcpSession";
 import { T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { isSkillDisabled } from "@t3tools/shared/agentTools";
@@ -170,7 +170,10 @@ export const betterT3ClaudeQueryOptions = (
   const options =
     upstreamOptions.env === undefined
       ? upstreamOptions
-      : { ...upstreamOptions, env: withAgentEnvironment(upstreamOptions.env, input.agentSession) };
+      : {
+          ...upstreamOptions,
+          env: withAgentDeviceEnvironment(upstreamOptions.env, input.agentSession),
+        };
   if (input.restrictMcp !== true && input.interactionMode !== "chat") return options;
   const {
     allowDangerouslySkipPermissions: _skipPermissions,
