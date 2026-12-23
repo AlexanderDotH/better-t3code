@@ -1,4 +1,4 @@
-import { ProviderInstanceId, type ProviderInteractionMode, ThreadId } from "@t3tools/contracts";
+import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -9,26 +9,15 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
 
+import * as BetterT3Credentials from "../betterT3/mcpCredentials.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import { blocksExternalMcp } from "./McpInvocationPolicy.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { routineSpan } from "@t3tools/shared/observability";
 
-export interface McpCredentialRequest {
-  readonly interactionMode?: ProviderInteractionMode;
+export interface McpCredentialRequest extends BetterT3Credentials.BetterT3CredentialRequest {
   readonly threadId: ThreadId;
   readonly providerInstanceId: ProviderInstanceId;
-  readonly provider?: import("@t3tools/contracts").ProviderDriverKind;
-  readonly workspaceContextThreadId?: ThreadId;
-  readonly messageReply?: McpInvocationContext.McpMessageReplyContext;
-  readonly deepPlan?: McpInvocationContext.McpDeepPlanContext;
-  readonly workspaceOnly?: boolean;
-  /** False withholds project-agent coordination. Defaults to granted. */
-  readonly coordinationEnabled?: boolean;
-  readonly projectMemoryEnabled?: boolean;
-  readonly previewEnabled?: boolean;
-  readonly workspaceWriteEnabled?: boolean;
   /** False omits the preview capability wherever the token is honored. Defaults to full access. */
   readonly browserToolsAvailable?: boolean;
   readonly capabilities?: ReadonlySet<McpInvocationContext.McpCapability>;
@@ -43,19 +32,13 @@ export interface McpSessionRegistryShape {
   readonly issue: (request: McpCredentialRequest) => Effect.Effect<McpIssuedCredential>;
   readonly resolve: (
     rawToken: string,
-    purpose?: "mcp" | "vault-script",
+    purpose?: BetterT3Credentials.CredentialPurpose,
   ) => Effect.Effect<McpInvocationContext.McpThreadInvocationScope | undefined>;
   readonly touch: (threadId: ThreadId) => Effect.Effect<void>;
   readonly bindDeepPlan: (
     threadId: ThreadId,
     binding: McpInvocationContext.McpDeepPlanContext | undefined,
-    /** Turn-derived grants; an omitted field keeps what the credential was issued with. */
-    access?: {
-      readonly interactionMode?: ProviderInteractionMode;
-      readonly workspaceWriteEnabled?: boolean;
-      readonly projectMemoryEnabled?: boolean;
-      readonly planModeEntry?: McpInvocationContext.McpThreadCaller["planModeEntry"];
-    },
+    access?: BetterT3Credentials.DeepPlanAccess,
   ) => Effect.Effect<void>;
   readonly revokeProviderSession: (providerSessionId: string) => Effect.Effect<void>;
   readonly revokeThread: (threadId: ThreadId) => Effect.Effect<void>;
@@ -135,13 +118,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         ),
       });
   const livenessWindowMs = options.livenessWindowMs ?? DEFAULT_LIVENESS_WINDOW_MS;
-  const origin = NetAddress.isInetAddress(httpServer.address)
-    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}`
-    : "http://127.0.0.1";
-  const endpoint = `${origin}/mcp`;
-  const vaultReadUrl = `${origin}/internal/vault/read`;
+  const endpoint = NetAddress.isInetAddress(httpServer.address)
+    ? `http://${getHttpMcpEndpointHost(httpServer.address.address)}:${httpServer.address.port}/mcp`
+    : "http://127.0.0.1/mcp";
 
-  const mintToken = random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
   const hashToken = (token: string) =>
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
@@ -151,76 +131,36 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     function* (request) {
       const issuedAlive = yield* currentAliveMark;
       const providerSessionId = yield* random.uuidV4();
-      const rawToken = yield* mintToken;
+      const rawToken = yield* random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
       const tokenHash = yield* hashToken(rawToken);
-      const browserToolsAvailable = request.previewEnabled ?? request.browserToolsAvailable ?? true;
-      const scope: McpInvocationContext.McpThreadInvocationScope = {
+      const browserToolsAvailable = request.browserToolsAvailable ?? true;
+      const scope = BetterT3Credentials.withBetterT3Access(request, {
         environmentId,
-        ownerThreadId: request.threadId,
-        ...(request.workspaceOnly === true ? { workspaceOnly: true } : {}),
-        projectMemoryEnabled: request.projectMemoryEnabled !== false,
-        ...(request.workspaceContextThreadId === undefined
-          ? {}
-          : { workspaceContextThreadId: request.workspaceContextThreadId }),
-        ...(request.messageReply === undefined
-          ? {}
-          : { messageReply: { ...request.messageReply } }),
-        ...(request.deepPlan === undefined || request.messageReply !== undefined
-          ? {}
-          : { deepPlan: request.deepPlan }),
         requestNamespace: providerSessionId,
         thread: {
           threadId: ThreadId.make(request.threadId),
           providerSessionId,
-          ...(request.interactionMode === undefined
-            ? {}
-            : { interactionMode: request.interactionMode }),
           providerInstanceId: ProviderInstanceId.make(request.providerInstanceId),
           subagent: request.subagent === true,
         },
         client: undefined,
         capabilities: new Set<McpInvocationContext.McpCapability>([
-          "workspace",
-          ...(request.workspaceWriteEnabled === true && !request.workspaceOnly
-            ? (["workspace-write"] as const)
-            : []),
-          ...(request.workspaceOnly === true || request.coordinationEnabled === false
-            ? []
-            : (["coordination"] as const)),
-          ...(request.deepPlan !== undefined && request.messageReply === undefined
-            ? (["deep-plan"] as const)
-            : []),
           "orchestration",
           "worktree",
           "pull-requests",
           "issues",
-          ...[
-            ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
-          ].filter(
-            (capability) =>
-              capability !== "vault-script" &&
-              (capability !== "preview" || browserToolsAvailable) &&
-              (capability !== "workspace-write" || !request.workspaceOnly),
-          ),
+          ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
         ]),
         issuedAt: issuedAlive.wallMs,
-      };
-      // Agent shells see this token, so it unlocks only the vault read route, never MCP tools.
-      const scriptToken =
-        scope.capabilities.has("vault") && !scope.workspaceOnly ? yield* mintToken : undefined;
-      const scriptTokenHash = scriptToken === undefined ? undefined : yield* hashToken(scriptToken);
+      });
+      const extras = yield* BetterT3Credentials.issueExtras(
+        { tokenHash, scope, lastAlive: issuedAlive, expired: false },
+        { endpoint, random, hashToken },
+      );
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
         next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
-        if (scriptTokenHash !== undefined) {
-          next.set(scriptTokenHash, {
-            tokenHash: scriptTokenHash,
-            ownerTokenHash: tokenHash,
-            scope: { ...scope, capabilities: new Set(["vault-script"]) },
-            lastAlive: issuedAlive,
-            expired: false,
-          });
-        }
+        for (const record of extras.records) next.set(record.tokenHash, record);
         return { records: next };
       });
       return {
@@ -233,10 +173,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           authorizationHeader: `Bearer ${rawToken}`,
           browserToolsAvailable: scope.capabilities.has("preview"),
           capabilities: scope.capabilities,
-          ...(scope.deepPlan === undefined ? {} : { deepPlan: scope.deepPlan }),
-          ...(scriptToken === undefined
-            ? {}
-            : { agentEnvironment: { T3_VAULT_URL: vaultReadUrl, T3_VAULT_TOKEN: scriptToken } }),
+          ...extras.config,
         },
       };
     },
@@ -244,28 +181,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
 
   const resolve: McpSessionRegistryShape["resolve"] = Effect.fn("McpSessionRegistry.resolve", {
     attributes: routineSpan,
-  })(function* (rawToken, purpose = "mcp") {
+  })(function* (rawToken) {
     if (rawToken.length === 0) return undefined;
     const tokenHash = yield* hashToken(rawToken);
     const alive = yield* currentAliveMark;
     return yield* SynchronizedRef.modify(state, ({ records }) => {
       const record = records.get(tokenHash);
-      if (
-        !record ||
-        record.expired ||
-        record.scope.capabilities.has("vault-script") !== (purpose === "vault-script")
-      )
-        return [undefined, { records }] as const;
-      if (record.ownerTokenHash !== undefined) {
-        const owner = records.get(record.ownerTokenHash);
-        if (
-          owner === undefined ||
-          owner.expired ||
-          idleMs(owner.lastAlive, alive) > livenessWindowMs ||
-          blocksExternalMcp(owner.scope)
-        )
-          return [undefined, { records }] as const;
-      }
+      if (!record || record.expired) return [undefined, { records }] as const;
       if (idleMs(record.lastAlive, alive) > livenessWindowMs) {
         const next = new Map(records);
         next.set(tokenHash, { ...record, expired: true });
@@ -299,51 +221,22 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
 
   return McpSessionRegistry.of({
     issue,
-    resolve,
+    resolve: Effect.fnUntraced(function* (rawToken, purpose = "mcp") {
+      const tokenHash = yield* hashToken(rawToken);
+      const { records } = yield* SynchronizedRef.get(state);
+      const alive = yield* currentAliveMark;
+      const isAlive = (record: CredentialRecord) =>
+        !record.expired && idleMs(record.lastAlive, alive) <= livenessWindowMs;
+      return BetterT3Credentials.servesPurpose(records, tokenHash, purpose, isAlive)
+        ? yield* resolve(rawToken)
+        : undefined;
+    }),
     touch,
     bindDeepPlan: Effect.fn("McpSessionRegistry.bindDeepPlan")(
       function* (threadId, binding, access) {
-        yield* SynchronizedRef.update(state, ({ records }) => {
-          const next = new Map(records);
-          for (const [tokenHash, record] of records) {
-            if (
-              record.scope.thread.threadId !== threadId ||
-              record.scope.messageReply !== undefined ||
-              record.scope.capabilities.has("vault-script")
-            )
-              continue;
-            const capabilities = new Set(record.scope.capabilities);
-            const { deepPlan: _previous, ...scope } = record.scope;
-            const { planModeEntry: _previousEntry, ...thread } = scope.thread;
-            if (binding === undefined) capabilities.delete("deep-plan");
-            else capabilities.add("deep-plan");
-            if (access?.workspaceWriteEnabled === true && !scope.workspaceOnly)
-              capabilities.add("workspace-write");
-            else if (access?.workspaceWriteEnabled === false || scope.workspaceOnly)
-              capabilities.delete("workspace-write");
-            next.set(tokenHash, {
-              ...record,
-              scope: {
-                ...scope,
-                thread: {
-                  ...thread,
-                  ...(access?.interactionMode === undefined
-                    ? {}
-                    : { interactionMode: access.interactionMode }),
-                  ...(access?.planModeEntry === undefined
-                    ? {}
-                    : { planModeEntry: access.planModeEntry }),
-                },
-                capabilities,
-                ...(binding === undefined ? {} : { deepPlan: binding }),
-                ...(access?.projectMemoryEnabled === undefined
-                  ? {}
-                  : { projectMemoryEnabled: access.projectMemoryEnabled }),
-              },
-            });
-          }
-          return { records: next };
-        });
+        yield* SynchronizedRef.update(state, ({ records }) => ({
+          records: BetterT3Credentials.withDeepPlanBinding(records, threadId, binding, access),
+        }));
       },
     ),
     revokeProviderSession: Effect.fn("McpSessionRegistry.revokeProviderSession")(
@@ -378,11 +271,8 @@ const make = Effect.acquireRelease(
 
 export const layer = Layer.effect(McpSessionRegistry, make);
 
-/** Refresh an active credential at provider-turn boundaries, including after idle expiry. */
 export const touchActiveMcpThread = (threadId: ThreadId): Effect.Effect<void> =>
   activeMcpSessionRegistry ? activeMcpSessionRegistry.touch(threadId) : Effect.void;
-
-/** Exposed for tests. */
 
 export const __testing = {
   make: makeWithOptions,

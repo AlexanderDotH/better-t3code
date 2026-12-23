@@ -463,35 +463,6 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
-  it.effect("uses the advertised origin without changing the container bind host", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-container-" });
-      const config = yield* resolveServerConfig(
-        { ...minimalWebFlags(baseDir), host: Option.some("0.0.0.0"), port: Option.some(3773) },
-        Option.none(),
-        { prepareDirectories: false },
-      ).pipe(
-        Effect.provide(
-          Layer.merge(
-            NetService.layer,
-            ConfigProvider.layer(
-              ConfigProvider.fromEnv({
-                env: {
-                  T3CODE_DEPLOYMENT: "container",
-                  T3CODE_ADVERTISED_URL: "https://code.example.test/proxy?ignored=1",
-                },
-              }),
-            ),
-          ),
-        ),
-      );
-      expect(config.deploymentKind).toBe("container");
-      expect(config.host).toBe("0.0.0.0");
-      expect(config.advertisedUrl?.href).toBe("https://code.example.test/");
-    }),
-  );
-
   it.effect("uses the automatic port selector only when no port is configured", () =>
     Effect.gen(function* () {
       const baseDir = yield* FileSystem.FileSystem.pipe(

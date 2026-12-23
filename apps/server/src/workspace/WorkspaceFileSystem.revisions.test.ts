@@ -11,6 +11,10 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { vi } from "vite-plus/test";
 
+import {
+  FileRename,
+  WorkspaceFileRevisionConflictError,
+} from "../betterT3/WorkspaceEditTransactions.ts";
 import * as ServerConfig from "../config.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -25,7 +29,9 @@ let renameFile: typeof NodeFSP.rename = NodeFSP.rename;
 
 const ProjectLayer = Layer.effect(
   WorkspaceFileSystem.WorkspaceFileSystem,
-  WorkspaceFileSystem.makeWithFileRename((oldPath, newPath) => renameFile(oldPath, newPath)),
+  WorkspaceFileSystem.make.pipe(
+    Effect.provideService(FileRename, (oldPath, newPath) => renameFile(oldPath, newPath)),
+  ),
 ).pipe(
   Layer.provide(Layer.mock(KnownWorkspaces)({ assertContains: () => Effect.void })),
   Layer.provide(WorkspacePaths.layer),
@@ -378,7 +384,7 @@ it.layer(TestLayer, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           })
           .pipe(Effect.flip);
 
-        expect(conflict).toBeInstanceOf(WorkspaceFileSystem.WorkspaceFileRevisionConflictError);
+        expect(conflict).toBeInstanceOf(WorkspaceFileRevisionConflictError);
         expect(conflict).toMatchObject({
           expectedRevision: read.revision!,
           relativePath: "src/file.ts",

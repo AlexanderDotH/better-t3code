@@ -35,7 +35,7 @@ it("allows a route whose config is the configured one with its references expand
     mcpServerProviders: { notes: [other] },
   };
   assert.isFalse(gatewayStillAllows(narrowed, thread, routed));
-  assert.isTrue(gatewayStillAllows(narrowed, thread, routed, other));
+  assert.isTrue(gatewayStillAllows(narrowed, { ...thread, providerInstanceId: other }, routed));
   // Sessions route the expanded config; settings keep the references.
   assert.isTrue(
     gatewayStillAllows(settingsWith("${NOTES_URL}", "Bearer ${TOKEN}"), thread, routed),

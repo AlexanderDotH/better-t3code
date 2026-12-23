@@ -22,28 +22,25 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
-  resolveBetterT3FeatureFlag,
   OrchestratorMcpFailure,
   PreviewAutomationError,
-  ProviderDriverKind,
   ProviderInteractionMode,
-  ProjectId,
   type RunId,
   RuntimeMode,
   OrchestrationV2LinkedSender,
   ThreadId,
-  VaultScriptReadInput,
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { admitMcpRequest } from "../betterT3/mcpAccess.ts";
+import { layerBetterT3McpRoutes } from "../betterT3/mcpRoutes.ts";
+import * as BetterT3Toolkits from "../betterT3/mcpToolkits.ts";
 import * as ServerConfig from "../config.ts";
-import * as OnePasswordVault from "../secrets/OnePasswordVault.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
-import { ExtensionModelGateway, MODEL_COMPLETE_PATH } from "../extensions/ModelGateway.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -64,25 +61,6 @@ import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpClientInput from "./McpClientInput.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpInvocationPolicy from "./McpInvocationPolicy.ts";
-import * as ResourceProtection from "../resourceProtection/SubagentResourceGovernor.ts";
-import { WorkspaceToolkit } from "./toolkits/workspace/tools.ts";
-import { WorkspaceToolkitHandlersLive } from "./toolkits/workspace/handlers.ts";
-import { WorkspaceEditToolkit } from "./toolkits/workspace/tools.ts";
-import { WorkspaceEditToolkitHandlersLive } from "./toolkits/workspace/handlers.ts";
-import { ProjectKnowledgeToolkit } from "./toolkits/project-knowledge/tools.ts";
-import { ProjectKnowledgeToolkitHandlersLive } from "./toolkits/project-knowledge/handlers.ts";
-import { ThreadContextToolkit } from "./toolkits/thread-context/tools.ts";
-import { ThreadContextToolkitHandlersLive } from "./toolkits/thread-context/handlers.ts";
-import { ProjectMemoryToolkit } from "./toolkits/project-memory/tools.ts";
-import { ProjectMemoryToolkitHandlersLive } from "./toolkits/project-memory/handlers.ts";
-import { CoordinationToolkit } from "./toolkits/coordination/tools.ts";
-import { CoordinationToolkitHandlersLive } from "./toolkits/coordination/handlers.ts";
-import { GeneralSubagentToolkit } from "./toolkits/subagents/tools.ts";
-import { GeneralSubagentToolkitHandlersLive } from "./toolkits/subagents/handlers.ts";
-import { DeepPlanToolkit } from "./toolkits/deep-plan/tools.ts";
-import { DeepPlanToolkitHandlersLive } from "./toolkits/deep-plan/handlers.ts";
-import * as VaultHandlers from "./toolkits/vault/handlers.ts";
-import { VaultToolkit } from "./toolkits/vault/tools.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as ToolFailures from "./ToolFailures.ts";
@@ -109,8 +87,6 @@ import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
-import { ExtensionsToolkit } from "./toolkits/extensions/tools.ts";
-import * as ExtensionsHandlers from "./toolkits/extensions/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -148,8 +124,6 @@ import {
   DeviceStandardToolkit,
 } from "./toolkits/device/tools.ts";
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
-import * as AgentUiHandlers from "./toolkits/agent-ui/handlers.ts";
-import { AgentUiToolkit } from "./toolkits/agent-ui/tools.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
@@ -357,12 +331,6 @@ const linkedEnvironmentsOff = HttpServerResponse.jsonUnsafe(
 // Unanswered by then, the request goes on with forge tools listed, as when the lookup fails.
 const FORGE_LOOKUP_WAIT = Duration.seconds(1);
 
-const VAULT_SCRIPT_READ_PATH = "/internal/vault/read";
-
-const isVaultScriptRead = (request: HttpServerRequest.HttpServerRequest) =>
-  request.method === "POST" &&
-  Option.exists(HttpServerRequest.toURL(request), (url) => url.pathname === VAULT_SCRIPT_READ_PATH);
-
 const makeMcpAuthMiddleware = Effect.gen(function* () {
   const registry = yield* McpSessionRegistry.McpSessionRegistry;
   const clients = yield* Effect.serviceOption(McpClientAuthenticator);
@@ -374,27 +342,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       agentFeedback: settings.agentFeedback.mode,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
-      generalSubagentsEnabled: resolveBetterT3FeatureFlag(
-        settings.betterT3Environment,
-        "agent.generalSubagents",
-      ),
-      projectCoordinationEnabled: resolveBetterT3FeatureFlag(
-        settings.betterT3Environment,
-        "agent.projectCoordination",
-      ),
-      projectKnowledgeEnabled: resolveBetterT3FeatureFlag(
-        settings.betterT3Environment,
-        "knowledge.graph",
-      ),
     })),
     Effect.orElseSucceed(() => ({
       linkedEnvironments: false,
       agentFeedback: "off" as const,
       workflows: false,
       threadGroups: false,
-      generalSubagentsEnabled: false,
-      projectCoordinationEnabled: false,
-      projectKnowledgeEnabled: false,
     })),
   );
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
@@ -445,13 +398,11 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   ) {
     const authorization = request.headers.authorization;
     const token = parseBearerToken(request) ?? "";
-    const vaultScriptRead = isVaultScriptRead(request);
-    const invocation = vaultScriptRead
-      ? yield* registry.resolve(token, "vault-script")
-      : ((yield* registry.resolve(token)) ??
-        (Option.isSome(clients) && token.length > 0
-          ? yield* clients.value.authenticate(request)
-          : undefined));
+    const invocation =
+      (yield* registry.resolve(token)) ??
+      (Option.isSome(clients) && token.length > 0
+        ? yield* clients.value.authenticate(request)
+        : undefined);
     if (!invocation) {
       yield* Effect.logWarning("rejected MCP request with an unusable credential", {
         reason:
@@ -466,18 +417,16 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       return unauthorized({
         request,
         presentedToken: token.length > 0,
-        offerOAuth: !vaultScriptRead && Option.isSome(clients) && !looksLikeProviderToken(token),
+        offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
       });
     }
-    if (vaultScriptRead) return invocation;
     const asked = withModeLimit(
       withLinkLabel(withSenderThread(invocation, request), request),
       request,
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const features = yield* settingsFlags;
-    const { linkedEnvironments } = features;
+    const { linkedEnvironments, agentFeedback, workflows, threadGroups } = yield* settingsFlags;
     if (limited.client?.linked === true && !linkedEnvironments) return linkedEnvironmentsOff;
     const origin = Option.getOrUndefined(Option.map(requestUrl(request), (url) => url.origin));
     // A hung forge CLI must not hold the request past the client's connect timeout, and an
@@ -494,13 +443,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const toolExposure = parseMcpToolExposureMode(request.headers[MCP_TOOL_EXPOSURE_HEADER]);
     return {
       ...limited,
-      ...features,
-      capabilities:
-        features.generalSubagentsEnabled || features.projectCoordinationEnabled
-          ? limited.capabilities
-          : new Set(
-              [...limited.capabilities].filter((capability) => capability !== "coordination"),
-            ),
+      linkedEnvironments,
+      agentFeedback,
+      workflows,
+      threadGroups,
       origin,
       ...(forge === undefined ? {} : { forge }),
       ...(toolExposure === undefined ? {} : { toolExposure }),
@@ -511,7 +457,12 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     // The transport allows no browser Origin; refuse it before credentials, as the MCP spec requires.
     if (request.headers.origin !== undefined) return HttpServerResponse.empty({ status: 403 });
-    const admitted = yield* authenticateRequest(request);
+    const admitted = yield* admitMcpRequest(request, {
+      registry,
+      serverSettings,
+      unauthorized,
+      authenticateRequest,
+    });
     if (HttpServerResponse.isHttpServerResponse(admitted)) return admitted;
     if (yield* isUndefinedNotification(request)) return HttpServerResponse.empty({ status: 202 });
     const linkExpiresAt = admitted.client?.linkExpiresAt;
@@ -824,7 +775,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
     tool: new McpSchema.Tool({
       name: tool.name,
       description: Tool.getDescription(tool),
-      inputSchema: { ...advertisedJsonSchema(tool), type: "object" },
+      inputSchema: advertisedJsonSchema(tool),
       annotations: {
         ...Context.getOption(tool.annotations, Tool.Title).pipe(
           Option.map((title) => ({ title })),
@@ -1026,7 +977,7 @@ const registerImageTool = Effect.fn("McpHttpServer.registerImageTool")(function*
     tool: new McpSchema.Tool({
       name: tool.name,
       description: Tool.getDescription(tool),
-      inputSchema: { ...advertisedJsonSchema(tool), type: "object" },
+      inputSchema: advertisedJsonSchema(tool),
       annotations: {
         ...Context.getOption(tool.annotations, Tool.Title).pipe(
           Option.map((title) => ({ title })),
@@ -1549,7 +1500,7 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
               ...options,
               tool: new McpSchema.Tool({
                 ...options.tool,
-                inputSchema: { ...advertisedJsonSchema(tool), type: "object" },
+                inputSchema: advertisedJsonSchema(tool),
               }),
             },
       );
@@ -1609,7 +1560,6 @@ const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, 
 
 export const layerHtmlToolkit = Layer.mergeAll(
   toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
-  toolkitRegistration(AgentUiToolkit, AgentUiHandlers.layer),
   imageToolRegistration(registerHtmlPreview(), HtmlHandlers.layerPreview),
 ).pipe(Layer.provide(HtmlRender.layer));
 
@@ -1727,35 +1677,9 @@ export const layerMcpTransport = <RA, RE, RR>(registrations: Layer.Layer<RA, RE,
   }).pipe(Layer.provide(layerMcpAuthMiddleware));
 
 /** Every tool the T3 MCP server advertises. AgentContextBudget.test.ts measures this set. */
-const layerToolInvocationPolicy = McpServer.visibility(
-  (request) =>
-    Effect.withFiber((fiber) => {
-      if (request.method !== "tools/list" && request.method !== "tools/call")
-        return Effect.succeed(true);
-      const scope = Context.getOrUndefined(
-        fiber.context,
-        McpInvocationContext.McpInvocationContext,
-      );
-      return Effect.succeed(
-        McpInvocationPolicy.denial(scope, request.target, request.payload) === undefined,
-      );
-    }),
-  { global: true },
-);
-
-export const layerVaultToolkit = toolkitRegistration(VaultToolkit, VaultHandlers.layer);
-
 export const layerTools = Layer.mergeAll(
-  layerToolInvocationPolicy,
-  layerVaultToolkit,
-  toolkitRegistration(DeepPlanToolkit, DeepPlanToolkitHandlersLive),
-  toolkitRegistration(GeneralSubagentToolkit, GeneralSubagentToolkitHandlersLive),
-  toolkitRegistration(CoordinationToolkit, CoordinationToolkitHandlersLive),
-  toolkitRegistration(ProjectMemoryToolkit, ProjectMemoryToolkitHandlersLive),
-  toolkitRegistration(ThreadContextToolkit, ThreadContextToolkitHandlersLive),
-  toolkitRegistration(ProjectKnowledgeToolkit, ProjectKnowledgeToolkitHandlersLive),
-  toolkitRegistration(WorkspaceEditToolkit, WorkspaceEditToolkitHandlersLive),
-  toolkitRegistration(WorkspaceToolkit, WorkspaceToolkitHandlersLive),
+  McpServer.visibility(BetterT3Toolkits.isToolRequestAllowed, { global: true }),
+  BetterT3Toolkits.layerBetterT3Toolkits(toolkitRegistration),
   layerPreviewToolkit,
   layerOrchestratorToolkit,
   layerThreadToolkit,
@@ -1765,7 +1689,6 @@ export const layerTools = Layer.mergeAll(
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
   layerThemeToolkit,
-  toolkitRegistration(ExtensionsToolkit, ExtensionsHandlers.layer),
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,
@@ -1805,16 +1728,8 @@ const layerToolExposure = Layer.effect(
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => {
-            const fiber = Fiber.getCurrent();
-            const scope =
-              fiber &&
-              Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-            return (
-              McpInvocationPolicy.denial(scope, tool.name) === undefined &&
-              isToolRegistrationEnabled(annotations)
-            );
-          },
+          isEnabled: () =>
+            BetterT3Toolkits.allowsTool(tool.name) && isToolRegistrationEnabled(annotations),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -2051,247 +1966,10 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-const CodexResourceLifecycleId = Schema.String.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(4_096),
-);
-const CodexResourceConfigurationKey = Schema.String.check(
-  Schema.isNonEmpty(),
-  Schema.isMaxLength(4_096),
-);
-const CodexResourceAction = Schema.Union([
-  Schema.Struct({
-    action: Schema.Literal("admit-root-turn"),
-    configurationKey: CodexResourceConfigurationKey,
-    lifecycleId: CodexResourceLifecycleId,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("release-root-turn"),
-    lifecycleId: CodexResourceLifecycleId,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("admit-subagent"),
-    configurationKey: CodexResourceConfigurationKey,
-    lifecycleId: CodexResourceLifecycleId,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("confirm-subagent"),
-    configurationKey: CodexResourceConfigurationKey,
-    agentId: CodexResourceLifecycleId,
-  }),
-  Schema.Struct({
-    action: Schema.Literal("release-subagent"),
-    agentId: CodexResourceLifecycleId,
-  }),
-]);
-const decodeCodexResourceAction = Schema.decodeUnknownOption(CodexResourceAction);
+export const layerBetterT3Routes = layerBetterT3McpRoutes(layerMcpAuthMiddleware);
 
-const CodexResourceAdmissionRouteLive = HttpRouter.add(
-  "POST",
-  "/internal/resource-protection/codex-admit",
-  Effect.gen(function* () {
-    const invocation = yield* McpInvocationContext.McpInvocationContext;
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    if (invocation.thread === undefined || !invocation.capabilities.has("workspace"))
-      return HttpServerResponse.jsonUnsafe(
-        { error: "thread_credential_required" },
-        { status: 403 },
-      );
-    const governor = Option.getOrUndefined(
-      yield* Effect.serviceOption(ResourceProtection.SubagentResourceGovernor),
-    );
-    if (!governor) {
-      return HttpServerResponse.jsonUnsafe(
-        { admitted: false, state: "unavailable" },
-        { status: 503, headers: { "cache-control": "no-store" } },
-      );
-    }
-    const action = Option.getOrUndefined(
-      decodeCodexResourceAction(yield* request.json.pipe(Effect.orElseSucceed(() => undefined))),
-    );
-    if (!action) {
-      return HttpServerResponse.jsonUnsafe(
-        { error: "invalid_resource_protection_action" },
-        { status: 400, headers: { "cache-control": "no-store" } },
-      );
-    }
-
-    const owner = {
-      threadId: invocation.thread!.threadId,
-      provider: ProviderDriverKind.make("codex"),
-      providerInstanceId: invocation.thread!.providerInstanceId,
-    } as const;
-    let admitted = true;
-    switch (action.action) {
-      case "admit-root-turn":
-        admitted = yield* governor.awaitAdmission({
-          ...owner,
-          configurationKey: `root-turn:${action.configurationKey}`,
-          retention: { kind: "root-turn", lifecycleId: action.lifecycleId },
-        });
-        break;
-      case "release-root-turn":
-        yield* governor.releaseRootTurn({ ...owner, lifecycleId: action.lifecycleId });
-        break;
-      case "admit-subagent":
-        admitted = yield* governor.awaitAdmission({
-          ...owner,
-          configurationKey: `subagent:${action.configurationKey}`,
-          retention: { kind: "subagent", lifecycleId: action.lifecycleId },
-        });
-        break;
-      case "confirm-subagent":
-        yield* governor.confirmSubagent({
-          ...owner,
-          configurationKey: `subagent:${action.configurationKey}`,
-          agentId: action.agentId,
-        });
-        break;
-      case "release-subagent":
-        yield* governor.releaseSubagent({ ...owner, agentId: action.agentId });
-        break;
-    }
-    return HttpServerResponse.jsonUnsafe(
-      { admitted },
-      {
-        status: admitted ? 200 : 409,
-        headers: { "cache-control": "no-store" },
-      },
-    );
-  }),
-).pipe(Layer.provide(layerMcpAuthMiddleware));
-
-const decodeVaultScriptRead = Schema.decodeUnknownOption(VaultScriptReadInput);
-const noStoreJson = (body: unknown, status: number) =>
-  HttpServerResponse.jsonUnsafe(body, { status, headers: { "cache-control": "no-store" } });
-
-/** Shell scripts' loopback read of values T3 already cached; on a miss they fall back to `op`. */
-export const VaultScriptReadRouteLive = Layer.unwrap(
-  Effect.gen(function* () {
-    const vault = yield* OnePasswordVault.OnePasswordVault;
-    return HttpRouter.add(
-      "POST",
-      VAULT_SCRIPT_READ_PATH,
-      Effect.fn("McpHttpServer.vaultScriptRead")(function* (
-        request: HttpServerRequest.HttpServerRequest,
-      ) {
-        if (
-          request.headers.forwarded !== undefined ||
-          request.headers["x-forwarded-host"] !== undefined ||
-          request.headers["x-forwarded-proto"] !== undefined ||
-          request.headers["x-forwarded-for"] !== undefined
-        )
-          return noStoreJson({ error: "forwarded_request" }, 403);
-        const invocation = yield* McpInvocationContext.McpInvocationContext;
-        if (invocation.thread === undefined || !invocation.capabilities.has("vault-script"))
-          return noStoreJson({ error: "thread_credential_required" }, 403);
-        const input = Option.getOrUndefined(
-          decodeVaultScriptRead(yield* request.json.pipe(Effect.orElseSucceed(() => undefined))),
-        );
-        if (!input) return noStoreJson({ error: "invalid_request" }, 400);
-        return yield* vault.scriptRead(input).pipe(
-          Effect.match({
-            onFailure: () => noStoreJson({ error: "vault_unavailable" }, 403),
-            onSuccess: (result) => noStoreJson(result, 200),
-          }),
-        );
-      }),
-    );
-  }),
-).pipe(Layer.provide(layerMcpAuthMiddleware));
-
-const decodeModelComplete = Schema.decodeUnknownOption(
-  Schema.Struct({
-    projectId: ProjectId,
-    prompt: Schema.String.check(Schema.isMaxLength(1_000_000)),
-    instructions: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1_000_000))),
-  }),
-);
-
-const modelCompleteErrorStatus = (code: string) => {
-  switch (code) {
-    case "invalid_token":
-      return 401;
-    case "project_not_allowed":
-      return 403;
-    case "prompt_too_large":
-      return 413;
-    case "budget_exceeded":
-      return 429;
-    case "model_unavailable":
-      return 502;
-    default:
-      return 400;
-  }
-};
-
-/** Loopback completion endpoint for extensions granted the models permission. */
-export const ModelCompleteRouteLive = Layer.unwrap(
-  Effect.gen(function* () {
-    const gateway = Option.getOrUndefined(yield* Effect.serviceOption(ExtensionModelGateway));
-    return HttpRouter.add(
-      "POST",
-      MODEL_COMPLETE_PATH,
-      Effect.fn("McpHttpServer.modelComplete")(function* (
-        request: HttpServerRequest.HttpServerRequest,
-      ) {
-        if (
-          request.headers.forwarded !== undefined ||
-          request.headers["x-forwarded-host"] !== undefined ||
-          request.headers["x-forwarded-proto"] !== undefined ||
-          request.headers["x-forwarded-for"] !== undefined
-        )
-          return noStoreJson({ error: "forwarded_request" }, 403);
-        if (!gateway) {
-          return noStoreJson(
-            {
-              error: "model_gateway_unavailable",
-              message: "The extension model gateway is unavailable.",
-            },
-            503,
-          );
-        }
-        const token = parseBearerToken(request);
-        if (token === null) {
-          return noStoreJson(
-            { error: "invalid_token", message: "A valid model token is required." },
-            401,
-          );
-        }
-        const input = Option.getOrUndefined(
-          decodeModelComplete(yield* request.json.pipe(Effect.orElseSucceed(() => undefined))),
-        );
-        if (!input) {
-          return noStoreJson(
-            {
-              error: "invalid_request",
-              message: "Expected { projectId, prompt, instructions? }.",
-            },
-            400,
-          );
-        }
-        return yield* gateway.complete(token, input).pipe(
-          Effect.match({
-            onFailure: (error) =>
-              noStoreJson(
-                { error: error.code, message: error.message },
-                modelCompleteErrorStatus(error.code),
-              ),
-            onSuccess: (result) => noStoreJson(result, 200),
-          }),
-        );
-      }),
-    );
-  }),
-);
-
-export const layer = Layer.mergeAll(
-  layerMcpTransport(
-    Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-      Layer.provide(ToolFailures.layer),
-    ),
+export const layer = layerMcpTransport(
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
+    Layer.provide(ToolFailures.layer),
   ),
-  CodexResourceAdmissionRouteLive,
-  VaultScriptReadRouteLive,
-  ModelCompleteRouteLive,
-);
+).pipe(Layer.merge(layerBetterT3Routes));

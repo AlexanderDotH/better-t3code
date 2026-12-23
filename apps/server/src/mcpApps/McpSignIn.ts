@@ -37,6 +37,7 @@ import {
   environmentReferenceNames,
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
+import { onProvider } from "../betterT3/mcpGateway.ts";
 import { gatewayCandidate, gatewayStillAllows } from "../mcp/mcpGatewayPolicy.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
@@ -180,19 +181,16 @@ const make = Effect.gen(function* () {
       projections.getThreadShell(input.threadId),
     ]).pipe(Effect.option);
     if (Option.isNone(read)) return undefined;
-    const [current, thread] = read.value;
+    const [current, shell] = read.value;
+    const thread = onProvider(shell, providerThread.providerInstanceId);
     // A route was recorded when the session was prepared; the server must still be configured the
     // same way now. One added since isn't routed yet: signed in, its session reopens with it.
     // Configured differently since, the route gives way to the server as it is now.
     const candidate =
-      routed !== undefined &&
-      gatewayStillAllows(current, thread, routed, providerThread.providerInstanceId)
+      routed !== undefined && gatewayStillAllows(current, thread, routed)
         ? routed
-        : gatewayCandidate(current, thread, input.server, providerThread.providerInstanceId);
-    if (
-      candidate === undefined ||
-      !gatewayStillAllows(current, thread, candidate, providerThread.providerInstanceId)
-    ) {
+        : gatewayCandidate(current, thread, input.server);
+    if (candidate === undefined || !gatewayStillAllows(current, thread, candidate)) {
       return undefined;
     }
     const [server] = routed === candidate ? [candidate] : yield* expanded([candidate]);
@@ -364,7 +362,11 @@ const make = Effect.gen(function* () {
         settings.value.getSettings,
         projections.getThreadShell(input.threadId),
       ]);
-      return gatewayStillAllows(current, thread, routed, providerThread.providerInstanceId);
+      return gatewayStillAllows(
+        current,
+        onProvider(thread, providerThread.providerInstanceId),
+        routed,
+      );
     },
     (effect) => effect.pipe(Effect.orElseSucceed(() => false)),
   );

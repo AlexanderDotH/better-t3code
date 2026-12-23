@@ -24,6 +24,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { PreviewBrowserRootError } from "../preview/PreviewBrowserHost.ts";
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
+import type { PreviewSecretFillRequest } from "../betterT3/previewSecretFill.ts";
 
 const makeBroker = PreviewAutomationBroker.make.pipe(
   Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -775,7 +776,7 @@ it.effect("fills a secret in-process on the server browser, outside every reques
   Effect.scoped(
     Effect.gen(function* () {
       const broker = yield* makeBroker;
-      const fills: Array<PreviewAutomationBroker.PreviewSecretFillRequest> = [];
+      const fills: Array<PreviewSecretFillRequest> = [];
       const routed = new Map<string, Array<RoutedRequest>>();
       let clientConnectionId = "";
       for (const clientId of ["client-1", SERVER_BROWSER_AUTOMATION_CLIENT_ID]) {

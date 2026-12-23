@@ -1,5 +1,4 @@
 import {
-  type DeepPlanSourceRef,
   type EnvironmentId,
   OrchestratorMcpFailure,
   type OrchestratorMcpEnvironmentLinksResult,
@@ -22,6 +21,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Tool from "effect/ai/Tool";
 
+import * as BetterT3PeerThreads from "../betterT3/peerThreads.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -61,9 +61,6 @@ export class PeerForwarding extends Context.Service<
       environmentId: EnvironmentId,
       input: OrchestratorMcpThreadReadInput,
     ) => Effect.Effect<OrchestratorMcpThreadReadResult, OrchestratorMcpFailure>;
-    readonly assertReadableThread: (
-      ref: DeepPlanSourceRef,
-    ) => Effect.Effect<void, OrchestratorMcpFailure>;
     /** `t3_thread_interrupt` there. */
     readonly interruptThread: (
       scope: Scope,
@@ -80,7 +77,7 @@ export class PeerForwarding extends Context.Service<
     readonly links: (
       scope: Scope,
     ) => Effect.Effect<OrchestratorMcpEnvironmentLinksResult, OrchestratorMcpFailure>;
-  }
+  } & BetterT3PeerThreads.PeerThreadMembers
 >()("t3/peer/PeerForwarding") {}
 
 /** What an agent hears when it names another machine while the beta is off here. */
@@ -256,26 +253,6 @@ const make = Effect.gen(function* () {
     Effect.flatMap((enabled) => (enabled ? Effect.void : Effect.fail(linkedEnvironmentsOff))),
   );
 
-  const assertReadableThread: PeerForwarding["Service"]["assertReadableThread"] = Effect.fn(
-    "PeerForwarding.assertReadableThread",
-  )(function* ({ environmentId, threadId, projectId }) {
-    yield* requireEnabled;
-    // The start preflight needs the thread identity, so skip the message page.
-    const { thread } = yield* peers.call({
-      environmentId,
-      tool: "t3_thread_read",
-      arguments: { threadId, afterPosition: Number.MAX_SAFE_INTEGER, limit: 1, runLimit: 1 },
-      limits: { runtimeMode: "approval-required", interactionMode: "plan" },
-      success: OrchestratorMcpThreadReadResult,
-    });
-    if (thread.threadId !== threadId || thread.projectId !== projectId) {
-      return yield* new OrchestratorMcpFailure({
-        code: "thread_not_found",
-        message: "The selected chat was not found in its project.",
-      });
-    }
-  });
-
   // Older peers page some cursorless reads forward; ask for the newest page, as a read here gets.
   const newestPage = (toolName: string, params: unknown) => {
     if (toolName !== "t3_thread_read") return undefined;
@@ -336,10 +313,10 @@ const make = Effect.gen(function* () {
   return PeerForwarding.of({
     call,
     readThread,
-    assertReadableThread,
     interruptThread,
     waitForThread,
     links: listLinks,
+    ...BetterT3PeerThreads.make(peers, requireEnabled),
   });
 });
 

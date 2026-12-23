@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ProjectStoreV2 } from "../orchestration-v2/ProjectStore.ts";
-import { runMigrations } from "../persistence/Migrations.ts";
+import { runBetterT3Migrations } from "../persistence/forkMigrations.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
@@ -110,7 +110,7 @@ function serviceLayer(options: {
   readonly scan?: ProjectSpeechWorkspaceScanner.ProjectSpeechWorkspaceScanner["Service"]["scan"];
   readonly vocabulary?: ProjectSpeechVocabulary["Service"];
 }) {
-  const migratedSqlite = Layer.effectDiscard(runMigrations()).pipe(
+  const migratedSqlite = Layer.effectDiscard(runBetterT3Migrations()).pipe(
     Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
   );
   const storeLayer = ProjectSpeechProfileStore.layer.pipe(Layer.provideMerge(migratedSqlite));

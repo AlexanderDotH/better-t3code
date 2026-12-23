@@ -17,8 +17,10 @@ import { vi } from "vite-plus/test";
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { upstreamMigrationTable } from "./forkMigrationHistory.ts";
+import { runBetterT3Migrations } from "./forkMigrations.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
-import { migrationManifest, runMigrations, upstreamMigrationTable } from "./Migrations.ts";
+import { migrationManifest, runMigrations } from "./Migrations.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
 
 const workerData = vi.hoisted((): Array<unknown> => []);
@@ -48,6 +50,10 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
 
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const legacy = yield* sql<{ readonly id: number }>`
+        SELECT MAX(migration_id) AS id FROM effect_sql_migrations
+      `;
+      assert.deepStrictEqual(legacy, [{ id: 81 }]);
       const rows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
         SELECT migration_id, name FROM ${sql(upstreamMigrationTable)} ORDER BY migration_id
       `;
@@ -55,10 +61,6 @@ it.effect("upgrades an existing database on a read-write worker connection", () 
         rows.map((row) => [row.migration_id, row.name] as const),
         migrationManifest,
       );
-      const legacy = yield* sql<{ readonly id: number }>`
-        SELECT MAX(migration_id) AS id FROM effect_sql_migrations
-      `;
-      assert.deepStrictEqual(legacy, [{ id: 81 }]);
     }).pipe(
       Effect.provide(
         SqlitePersistence.layerFromPath(dbPath).pipe(Layer.provide(NodeServices.layer)),
@@ -90,9 +92,11 @@ const ownT3Home = Effect.fn(function* () {
 const migrateTo = (toMigrationInclusive?: number) =>
   Effect.gen(function* () {
     const { dbPath } = yield* ServerConfig.ServerConfig;
-    yield* runMigrations({ toMigrationInclusive }).pipe(
-      Effect.provide(NodeSqliteClient.layer({ filename: dbPath })),
-    );
+    yield* (
+      toMigrationInclusive === undefined
+        ? runBetterT3Migrations()
+        : runMigrations({ toMigrationInclusive })
+    ).pipe(Effect.provide(NodeSqliteClient.layer({ filename: dbPath })));
   });
 
 const latestRecordedMigrationId = Effect.gen(function* () {

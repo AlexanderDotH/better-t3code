@@ -130,53 +130,6 @@ it.effect("always grants pull-requests and gates browser and device access indep
   }),
 );
 
-it.effect("gives vault threads a script token that only reaches the vault read route", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeRegistry(() => 1_000);
-    const withoutVault = yield* registry.issue({
-      threadId: ThreadId.make("thread-no-vault"),
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      capabilities: new Set(),
-    });
-    expect(withoutVault.config.agentEnvironment).toBeUndefined();
-
-    const threadId = ThreadId.make("thread-vault");
-    const issued = yield* registry.issue({
-      threadId,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      capabilities: new Set(["vault"]),
-    });
-    expect(issued.config.agentEnvironment?.T3_VAULT_URL).toBe(
-      "http://127.0.0.1:43123/internal/vault/read",
-    );
-    const scriptToken = issued.config.agentEnvironment?.T3_VAULT_TOKEN ?? "";
-    expect(yield* registry.resolve(scriptToken)).toBeUndefined();
-    const mcpToken = issued.config.authorizationHeader.slice("Bearer ".length);
-    expect(yield* registry.resolve(mcpToken, "vault-script")).toBeUndefined();
-    const script = yield* registry.resolve(scriptToken, "vault-script");
-    expect(script?.thread).toEqual({
-      threadId,
-      providerSessionId: issued.config.providerSessionId,
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      subagent: false,
-    });
-    expect(script?.capabilities).toEqual(new Set(["vault-script"]));
-
-    yield* registry.bindDeepPlan(threadId, undefined, { workspaceWriteEnabled: true });
-    expect((yield* registry.resolve(scriptToken, "vault-script"))?.capabilities).toEqual(
-      new Set(["vault-script"]),
-    );
-
-    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "chat" });
-    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();
-    yield* registry.bindDeepPlan(threadId, undefined, { interactionMode: "default" });
-    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeDefined();
-
-    yield* registry.revokeProviderSession(issued.config.providerSessionId);
-    expect(yield* registry.resolve(scriptToken, "vault-script")).toBeUndefined();
-  }),
-);
-
 // regression: #3114 use bound host for MCP endpoint
 it.effect("builds MCP endpoints from the bound server host", () =>
   Effect.gen(function* () {

@@ -11,12 +11,12 @@ import * as Exit from "effect/Exit";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import {
-  forkMigrationTable,
   forkMigrationManifest,
-  migrationManifest,
-  runMigrations,
+  forkMigrationTable,
   upstreamMigrationTable,
-} from "../Migrations.ts";
+} from "../forkMigrationHistory.ts";
+import { runBetterT3Migrations } from "../forkMigrations.ts";
+import { migrationManifest, runMigrations } from "../Migrations.ts";
 import DeepPlanMigration from "./066_ProjectionThreadDeepPlan.ts";
 import DeepPlanSourcesMigration from "./067_DeepPlanSources.ts";
 import Migration0036 from "./036_ProjectSpeechProfilesCompatibility.ts";
@@ -110,7 +110,7 @@ const assertCurrent = Effect.gen(function* () {
   }
   const before = yield* readSchema;
   const changes = yield* sql`SELECT total_changes() AS changes`;
-  assert.deepStrictEqual(yield* runMigrations(), []);
+  assert.deepStrictEqual(yield* runBetterT3Migrations(), []);
   assert.deepStrictEqual(yield* sql`SELECT total_changes() AS changes`, changes);
   assert.deepStrictEqual(yield* readSchema, before);
 });
@@ -136,7 +136,7 @@ it.effect.each(["fresh", "upstream49", "upstream54", "fork60", "collision33"] as
           source === "fresh"
             ? []
             : yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
-        yield* runMigrations();
+        yield* runBetterT3Migrations();
         if (source !== "fresh") {
           assert.deepStrictEqual(
             yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
@@ -146,7 +146,7 @@ it.effect.each(["fresh", "upstream49", "upstream54", "fork60", "collision33"] as
         yield* assertCurrent;
       }).pipe(Effect.provide(database));
       const expected = yield* Effect.gen(function* () {
-        yield* runMigrations();
+        yield* runBetterT3Migrations();
         return yield* readSchema;
       }).pipe(
         Effect.provide(
@@ -222,7 +222,7 @@ it.effect(
         const diffs = yield* sql`SELECT * FROM checkpoint_diff_blobs`;
         const deepPlan = yield* sql`SELECT deep_plan_json FROM projection_threads`;
         const ledgers = yield* sql`SELECT * FROM effect_sql_migrations`;
-        yield* runMigrations();
+        yield* runBetterT3Migrations();
         assert.deepStrictEqual(
           yield* sql`SELECT * FROM legacy_v1_projection_thread_proposed_plans`,
           plans,
@@ -258,7 +258,7 @@ it.effect(
         yield* sql`CREATE VIEW knowledge_graph_nodes AS SELECT 1 AS incompatible`;
         const before = yield* sql`SELECT * FROM sqlite_master ORDER BY name`;
         const history = yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`;
-        assert.isTrue(Exit.isFailure(yield* Effect.exit(runMigrations())));
+        assert.isTrue(Exit.isFailure(yield* Effect.exit(runBetterT3Migrations())));
         assert.deepStrictEqual(yield* sql`SELECT * FROM sqlite_master ORDER BY name`, before);
         assert.deepStrictEqual(
           yield* sql`SELECT * FROM effect_sql_migrations ORDER BY migration_id`,
@@ -271,7 +271,7 @@ it.effect(
         ),
       );
       yield* Effect.gen(function* () {
-        yield* runMigrations();
+        yield* runBetterT3Migrations();
         yield* assertCurrent;
       }).pipe(
         Effect.provide(
@@ -286,7 +286,7 @@ it.effect.each([64, 65, 66, 67, 68])(
   (latestForkId) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations();
+      yield* runBetterT3Migrations();
       assert.deepStrictEqual(
         yield* sql`SELECT name FROM ${sql(forkMigrationTable)} WHERE migration_id = 64`,
         [],
@@ -302,7 +302,7 @@ it.effect.each([64, 65, 66, 67, 68])(
       const schema = yield* readSchema;
       if (latestForkId >= 67) yield* DeepPlanSourcesMigration;
       assert.deepStrictEqual(
-        yield* runMigrations(),
+        yield* runBetterT3Migrations(),
         (
           [
             [65, "ProjectionMessageReplyTopics"],
@@ -322,6 +322,6 @@ it.effect.each([64, 65, 66, 67, 68])(
         { value: "preserved" },
       ]);
       assert.deepStrictEqual(yield* readSchema, schema);
-      assert.deepStrictEqual(yield* runMigrations(), []);
+      assert.deepStrictEqual(yield* runBetterT3Migrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layerMemory()), Effect.scoped),
 );

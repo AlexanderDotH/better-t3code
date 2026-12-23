@@ -16,27 +16,17 @@ import {
   DATABASE_MIGRATION_PROGRESS_MESSAGE,
 } from "@t3tools/shared/databaseMigrationLog";
 import * as DatabaseMigrationProgress from "./DatabaseMigrationProgress.ts";
+import { withoutForkMigrationFiles } from "./forkMigrations.testkit.ts";
 
-import {
-  forkMigrationManifest,
-  hasPendingMigrations,
-  legacyMigrationTable,
-  migrationManifest,
-  runMigrations,
-  upstreamMigrationTable,
-} from "./Migrations.ts";
-import { migrationManifest as legacyForkManifest } from "./Migrations/LegacyForkMigrations.ts";
+import { migrationManifest, runMigrations } from "./Migrations.ts";
 
-const latestMigrationId = Math.max(...migrationManifest.map(([id]) => id));
 const v2Migrations = migrationManifest.filter(([id]) => id >= 55);
 const newerMigrationId = Math.max(...migrationManifest.map(([id]) => id)) + 1;
 
-const history = Effect.fn("readTestMigrationHistory")(function* (
-  table: typeof legacyMigrationTable | typeof upstreamMigrationTable = legacyMigrationTable,
-) {
+const history = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly migration_id: number; readonly name: string }>`
-    SELECT migration_id, name FROM ${sql(table)} ORDER BY migration_id
+    SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id
   `;
   return rows.map((row) => [row.migration_id, row.name] as const);
 });
@@ -57,14 +47,14 @@ describe("runMigrations", () => {
       yield* sql`
         INSERT INTO effect_sql_migrations (migration_id, name) VALUES (55, 'FutureMainMigration')
       `;
-      const before = yield* history();
+      const before = yield* history;
 
       assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: 54 }), []);
-      const exit = yield* Effect.exit(runMigrations({ toMigrationInclusive: latestMigrationId }));
+      const exit = yield* Effect.exit(runMigrations());
 
       assert.isTrue(Exit.isFailure(exit));
       assert.include(String(exit), "55_OrchestrationV2 (recorded: FutureMainMigration)");
-      assert.deepStrictEqual(yield* history(), before);
+      assert.deepStrictEqual(yield* history, before);
       assert.strictEqual(yield* v2TableCount, 0);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
@@ -73,8 +63,6 @@ describe("runMigrations", () => {
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* runMigrations({ toMigrationInclusive: 54 });
-      const legacy = yield* history();
-      assert.isTrue(yield* hasPendingMigrations());
       const current = yield* Ref.make<Progress | null>(null);
       const steps: Array<Progress | null> = [];
       const loggedSteps: Array<Progress | null> = [];
@@ -98,7 +86,7 @@ describe("runMigrations", () => {
             },
           }),
         ),
-        [...forkMigrationManifest, ...v2Migrations],
+        v2Migrations,
       );
       assert.deepStrictEqual(
         steps,
@@ -113,15 +101,13 @@ describe("runMigrations", () => {
         [],
       );
       assert.isNull(yield* Ref.get(current));
-      assert.deepStrictEqual(yield* history(upstreamMigrationTable), migrationManifest);
-      assert.deepStrictEqual(yield* history(), legacy);
+      assert.deepStrictEqual(yield* history, migrationManifest);
       assert.isAbove(yield* v2TableCount, 0);
 
       // query_only rejects BEGIN IMMEDIATE, which CLI startup would otherwise take on the live database.
       yield* sql`PRAGMA query_only = ON`;
-      assert.isFalse(yield* hasPendingMigrations());
       assert.deepStrictEqual(yield* runMigrations(), []);
-      assert.deepStrictEqual(yield* history(upstreamMigrationTable), migrationManifest);
+      assert.deepStrictEqual(yield* history, migrationManifest);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -141,29 +127,22 @@ describe("runMigrations", () => {
       assert.isTrue(Exit.isFailure(exit));
       assert.isNull(yield* Ref.get(current));
       assert.deepStrictEqual(
-        yield* history(upstreamMigrationTable),
+        yield* history,
         migrationManifest.filter(([id]) => id <= 84),
       );
-      assert.isTrue(yield* hasPendingMigrations());
-      yield* sql`DROP TABLE orchestration_v2_projection_turn_item_counts`;
-      assert.deepStrictEqual(
-        yield* runMigrations(),
-        migrationManifest.filter(([id]) => id > 84),
-      );
-      assert.isFalse(yield* hasPendingMigrations());
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("still starts after a newer build recorded a later V2 migration", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: latestMigrationId });
+      yield* runMigrations();
       yield* sql`
         INSERT INTO effect_sql_migrations (migration_id, name)
         VALUES (${newerMigrationId}, 'NewerV2Migration')
       `;
 
-      assert.deepStrictEqual(yield* runMigrations({ toMigrationInclusive: latestMigrationId }), []);
+      assert.deepStrictEqual(yield* runMigrations(), []);
     }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
@@ -233,17 +212,9 @@ it.effect("registers every migration file", () =>
       const match = /^(\d+)_(\w+)\.ts$/.exec(name);
       return match ? [[Number(match[1]), match[2]] as const] : [];
     });
-    const registered = new Set(
-      [...migrationManifest, ...forkMigrationManifest, ...legacyForkManifest].map(
-        ([id, name]) => `${id}_${name}`,
-      ),
+    assert.deepStrictEqual(
+      withoutForkMigrationFiles(files).toSorted(([a], [b]) => a - b),
+      migrationManifest,
     );
-    for (const [id, name] of files) assert.isTrue(registered.has(`${id}_${name}`), `${id}_${name}`);
-    for (const [id, name] of [...migrationManifest, ...forkMigrationManifest]) {
-      assert.isTrue(
-        files.some(([fileId, fileName]) => fileId === id && fileName === name),
-        `${id}_${name}`,
-      );
-    }
   }).pipe(Effect.provide(NodeServices.layer)),
 );

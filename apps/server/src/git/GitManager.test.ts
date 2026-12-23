@@ -5398,6 +5398,38 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }),
   );
 
+  it.effect("opens an existing branch in a worktree and sets it up for the thread that moves", () =>
+    Effect.gen(function* () {
+      const repoDir = yield* makeTempDir("t3code-git-manager-");
+      yield* initRepo(repoDir);
+      yield* runGit(repoDir, ["branch", "feature/own-worktree"]);
+      const setupCalls: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput[] = [];
+      const { manager } = yield* makeManager({
+        setupScriptRunner: {
+          runForThread: (setupInput) =>
+            Effect.sync(() => {
+              setupCalls.push(setupInput);
+              return { status: "no-script" as const };
+            }),
+        },
+      });
+      const threadId = asThreadId("thread-own-worktree");
+
+      const { worktree } = yield* manager.createWorktree({
+        cwd: repoDir,
+        refName: "feature/own-worktree",
+        path: NodePath.join(yield* makeTempDir("t3code-own-worktree-"), "checkout"),
+        threadId,
+      });
+
+      expect((yield* runGit(worktree.path, ["branch", "--show-current"])).stdout.trim()).toBe(
+        "feature/own-worktree",
+      );
+      expect((yield* runGit(repoDir, ["branch", "--show-current"])).stdout.trim()).toBe("main");
+      expect(setupCalls).toEqual([{ threadId, projectCwd: repoDir, worktreePath: worktree.path }]);
+    }),
+  );
+
   it.effect("keeps a dirty reused PR worktree off the rewritten pull request head", () =>
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -5472,38 +5504,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         "uncommitted edit\n",
       );
       expect(setupCalls).toHaveLength(0);
-    }),
-  );
-
-  it.effect("opens an existing branch in a worktree and sets it up for the thread that moves", () =>
-    Effect.gen(function* () {
-      const repoDir = yield* makeTempDir("t3code-git-manager-");
-      yield* initRepo(repoDir);
-      yield* runGit(repoDir, ["branch", "feature/own-worktree"]);
-      const setupCalls: ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput[] = [];
-      const { manager } = yield* makeManager({
-        setupScriptRunner: {
-          runForThread: (setupInput) =>
-            Effect.sync(() => {
-              setupCalls.push(setupInput);
-              return { status: "no-script" as const };
-            }),
-        },
-      });
-      const threadId = asThreadId("thread-own-worktree");
-
-      const { worktree } = yield* manager.createWorktree({
-        cwd: repoDir,
-        refName: "feature/own-worktree",
-        path: NodePath.join(yield* makeTempDir("t3code-own-worktree-"), "checkout"),
-        threadId,
-      });
-
-      expect((yield* runGit(worktree.path, ["branch", "--show-current"])).stdout.trim()).toBe(
-        "feature/own-worktree",
-      );
-      expect((yield* runGit(repoDir, ["branch", "--show-current"])).stdout.trim()).toBe("main");
-      expect(setupCalls).toEqual([{ threadId, projectCwd: repoDir, worktreePath: worktree.path }]);
     }),
   );
 

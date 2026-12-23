@@ -13,10 +13,8 @@ import {
   stripAutoReasoning,
 } from "@t3tools/shared/model";
 
-import {
-  getCodexServiceTierOptionValue,
-  normalizeCodexModelSelectionServiceTier,
-} from "../codexModelOptions.ts";
+import { normalizeCodexModelSelectionServiceTier } from "../betterT3/codexTierSelection.ts";
+import { getCodexServiceTierOptionValue } from "../codexModelOptions.ts";
 import { modelSupportsSelectionPurpose } from "../provider/ModelSelectionPurposePolicy.ts";
 
 const REASONING_OPTION_IDS = ["reasoningEffort", "effort"] as const;

@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The CLI fixture supplies a native Readable to the hook stdin boundary.
 import * as NodeStream from "node:stream";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
 import { it } from "@effect/vitest";
@@ -43,7 +44,7 @@ vi.mock("./CodexResourceGovernorHook.ts", async (importOriginal) => {
   };
 });
 
-import { resourceGovernorHookCommand } from "../binCli.ts";
+import { cli } from "../binCli.ts";
 
 const decodeDecision = Schema.decodeSync(
   Schema.fromJsonString(
@@ -67,10 +68,13 @@ it.effect.each([
 ])("enforces nesting policy through the CLI: $label", (testCase) =>
   Effect.gen(function* () {
     fixture.agentId = "agentId" in testCase ? testCase.agentId : undefined;
-    yield* Command.runWith(resourceGovernorHookCommand, { version: "0.0.0" })(testCase.flags);
+    yield* Command.runWith(cli, { version: "0.0.0" })([
+      "resource-governor-hook",
+      ...testCase.flags,
+    ]);
     expect(decodeDecision(fixture.output[0] ?? "{}").hookSpecificOutput.permissionDecision).toBe(
       testCase.decision,
     );
     expect(fixture.requests).toBe(0);
-  }).pipe(Effect.provide(NetService.layer.pipe(Layer.provideMerge(NodeServices.layer)))),
+  }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))),
 );

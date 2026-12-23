@@ -253,13 +253,13 @@ describe("webhook route", () => {
           controller.close();
         },
       });
-      const streamedRequestOptions = {
-        method: "POST",
-        body: chunked,
-        duplex: "half",
-      } satisfies RequestInit & { readonly duplex: "half" };
       const streamed = await handler(
-        new Request("http://env.local/api/hooks/id/tok", streamedRequestOptions),
+        new Request("http://env.local/api/hooks/id/tok", {
+          method: "POST",
+          body: chunked,
+          // Node's fetch needs duplex for streamed bodies.
+          duplex: "half",
+        }),
       );
       expect(streamed.status).toBe(413);
       expect(calls).toBe(0);

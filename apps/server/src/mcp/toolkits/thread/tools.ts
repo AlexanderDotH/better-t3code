@@ -100,20 +100,6 @@ const queueEntry = Schema.Struct({
   truncated: Schema.Boolean,
 });
 const QUEUE_READ_ACTIONS = ["list", "read"] as const;
-const EnterPlanModeTool = Tool.make("t3_enter_plan_mode", {
-  ...commandTool,
-  description:
-    "Switch this thread from Build to Plan Mode and queue a planning turn. Briefly explain the switch to the user before calling. On success, end this turn so planning can start. Available only when the user enabled Plan Mode for this Build turn.",
-  parameters: Schema.Struct({}),
-  success: Schema.Struct({
-    sequence: NonNegativeInt,
-    interactionMode: Schema.Literal("plan"),
-  }),
-})
-  .annotate(Tool.Title, "Enter Plan Mode")
-  .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hasPlanModeCaller);
-
 const QueueTool = Tool.make("t3_queue", {
   ...commandTool,
   description:
@@ -292,7 +278,6 @@ export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
   ThreadConfigureTool,
-  EnterPlanModeTool,
   ThreadTransferTool,
   ThreadOrganizeTool,
   ThreadGroupTool,

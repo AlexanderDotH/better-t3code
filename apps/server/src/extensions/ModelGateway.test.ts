@@ -8,7 +8,7 @@ import * as Layer from "effect/Layer";
 import { TestClock } from "effect/testing";
 import { HttpBody, HttpClient, HttpRouter, HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
-import * as McpHttpServer from "../mcp/McpHttpServer.ts";
+import { ModelCompleteRouteLive } from "../betterT3/mcpRoutes.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
@@ -170,9 +170,7 @@ it.effect("serves completions over loopback", () => {
     const gateway = yield* ExtensionModelGateway;
     const token = gateway.issue({ extension: "@a/b", digest: "d1", projects: [project] });
     yield* HttpRouter.serve(
-      McpHttpServer.ModelCompleteRouteLive.pipe(
-        Layer.provide(Layer.succeed(ExtensionModelGateway, gateway)),
-      ),
+      ModelCompleteRouteLive.pipe(Layer.provide(Layer.succeed(ExtensionModelGateway, gateway))),
       { disableListenLog: true, disableLogger: true },
     ).pipe(Layer.build);
     const httpClient = yield* HttpClient.HttpClient;
@@ -229,7 +227,7 @@ it.effect("serves completions over loopback", () => {
 
 it.effect("reports 503 from the completion route when no gateway is available", () =>
   Effect.gen(function* () {
-    yield* HttpRouter.serve(McpHttpServer.ModelCompleteRouteLive, {
+    yield* HttpRouter.serve(ModelCompleteRouteLive, {
       disableListenLog: true,
       disableLogger: true,
     }).pipe(Layer.build);

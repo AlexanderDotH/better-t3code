@@ -5,10 +5,8 @@ import type * as CodexSchema from "effect-codex-app-server/schema";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
-import {
-  getCodexServiceTierOptionValue,
-  resolveCodexCyberAccessProgram,
-} from "./codexModelOptions.ts";
+import { resolveCodexCyberAccessProgram } from "./betterT3/codexDaybreak.ts";
+import { getCodexServiceTierOptionValue } from "./codexModelOptions.ts";
 
 it("keeps legacy persisted fast mode selections working", () => {
   const selection = createModelSelection(ProviderInstanceId.make("codex"), "gpt-5.4", [

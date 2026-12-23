@@ -13,8 +13,6 @@ import {
 } from "@t3tools/shared/mcpApp";
 import {
   FILE_PREVIEW_SCROLL_SCRIPT,
-  HTML_RENDER_BACKDROP_SCRIPT,
-  HTML_RENDER_EMBED_PARAM,
   HTML_RENDER_ESCAPE_SCRIPT,
   HTML_RENDER_FULLSCREEN_PARAM,
 } from "@t3tools/shared/htmlRender";
@@ -62,6 +60,8 @@ import {
   storeAttachmentUpload,
   validateAttachmentUploadToken,
 } from "./assets/AttachmentUpload.ts";
+import * as BetterT3BrowserTraces from "./betterT3/browserTraces.ts";
+import * as BetterT3HtmlRender from "./betterT3/htmlRender.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { traceRelayRequest } from "./cloud/traceRelayRequest.ts";
@@ -331,10 +331,9 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       );
     }
   }
-  const addBackdrop =
-    asset.embeddedHtml && asset.mimeType === "text/html" && !asset.file && !asset.renderIntent;
+  const betterT3Scripts = BetterT3HtmlRender.addedScripts(asset, HTML_RENDER_ESCAPE_SCRIPT);
   if (
-    (asset.forwardHtmlEscape || addBackdrop) &&
+    betterT3Scripts &&
     !asset.download &&
     headers["Content-Type"] === "text/html; charset=utf-8"
   ) {
@@ -342,11 +341,10 @@ export const assetFileResponse = Effect.fn("assetFileResponse")(function* (
       return HttpServerResponse.stream(Stream.empty, { status: 200, headers });
     }
     const fs = yield* FileSystem.FileSystem;
-    const scripts =
-      (addBackdrop ? HTML_RENDER_BACKDROP_SCRIPT : "") +
-      (asset.forwardHtmlEscape ? HTML_RENDER_ESCAPE_SCRIPT : "");
     return HttpServerResponse.stream(
-      fs.stream(asset.path).pipe(Stream.concat(Stream.make(new TextEncoder().encode(scripts)))),
+      fs
+        .stream(asset.path)
+        .pipe(Stream.concat(Stream.make(new TextEncoder().encode(betterT3Scripts)))),
       { headers },
     );
   }
@@ -615,58 +613,6 @@ class DecodeOtlpTraceRecordsError extends Schema.TaggedError<DecodeOtlpTraceReco
   { cause: Schema.Defect() },
 ) {}
 
-const OtlpTraceEnvelope = Schema.Struct({
-  resourceSpans: Schema.Array(Schema.Struct({ scopeSpans: Schema.Array(Schema.Unknown) })),
-});
-const decodeOtlpTraceEnvelope = Schema.decodeUnknownEffect(OtlpTraceEnvelope);
-
-const decodeBrowserOtlpTracePayload = Effect.fn("decodeBrowserOtlpTracePayload")(function* (
-  body: unknown,
-) {
-  yield* decodeOtlpTraceEnvelope(body).pipe(
-    Effect.mapError((cause) => new DecodeOtlpTraceRecordsError({ cause })),
-  );
-  const bodyJson = cast<unknown, OtlpTracer.TraceData>(body);
-  const records = yield* Effect.try({
-    try: () => decodeOtlpTraceRecords(bodyJson),
-    catch: (cause) => new DecodeOtlpTraceRecordsError({ cause }),
-  });
-  return { bodyJson, records };
-});
-
-interface BrowserOtlpTracePayloadHandlers {
-  readonly record: BrowserTraceCollector.BrowserTraceCollector["Service"]["record"];
-  readonly export?: (body: OtlpTracer.TraceData) => Effect.Effect<boolean>;
-}
-
-export const handleBrowserOtlpTracePayload = Effect.fn("handleBrowserOtlpTracePayload")(function* (
-  body: unknown,
-  handlers: BrowserOtlpTracePayloadHandlers,
-) {
-  const decoded = yield* decodeBrowserOtlpTracePayload(body).pipe(
-    Effect.map((value) => ({ _tag: "Valid" as const, value })),
-    Effect.catch((cause) =>
-      Effect.logWarning("Rejected invalid browser OTLP traces", { cause }).pipe(
-        Effect.as({ _tag: "Invalid" as const }),
-      ),
-    ),
-  );
-
-  if (decoded._tag === "Invalid") {
-    return HttpServerResponse.text("Invalid trace payload.", { status: 400 });
-  }
-
-  yield* handlers.record(decoded.value.records);
-  if (handlers.export === undefined) {
-    return HttpServerResponse.empty({ status: 204 });
-  }
-
-  const exported = yield* handlers.export(decoded.value.bodyJson);
-  return exported
-    ? HttpServerResponse.empty({ status: 204 })
-    : HttpServerResponse.text("Trace export failed.", { status: 502 });
-});
-
 // Tracing once-per-second renderer exports would create more spans than it forwards.
 export const layerOtlpTracesProxyRoute = HttpRouter.add(
   "POST",
@@ -680,34 +626,42 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
     const browserTraceCollector = yield* BrowserTraceCollector.BrowserTraceCollector;
     const httpClient = yield* HttpClient.HttpClient;
     const serialization = yield* OtlpSerialization.OtlpSerialization;
-    const body = yield* request.json;
+    const bodyJson = cast<unknown, OtlpTracer.TraceData>(yield* request.json);
+    const refusal = yield* BetterT3BrowserTraces.refuseInvalidTraces(bodyJson);
+    if (refusal !== null) return refusal;
 
-    return yield* handleBrowserOtlpTracePayload(body, {
-      record: browserTraceCollector.record,
-      ...(otlpTracesUrl === undefined
-        ? {}
-        : {
-            export: (bodyJson) =>
-              httpClient
-                .post(otlpTracesUrl, {
-                  body: serialization.traces(bodyJson),
-                  headers: otlpHeaders,
-                })
-                .pipe(
-                  Effect.flatMap(HttpClientResponse.filterStatusOk),
-                  Effect.as(true),
-                  Effect.tapError((cause) =>
-                    Effect.logWarning("Failed to export browser OTLP traces", {
-                      cause,
-                      otlpTracesUrl: HttpObservability.redactConfiguredUrl(otlpTracesUrl),
-                    }),
-                  ),
-                  // Collector keys may use any query parameter name.
-                  HttpObservability.redactingEveryUrlParam,
-                  Effect.orElseSucceed(() => false),
-                ),
+    yield* Effect.try({
+      try: () => decodeOtlpTraceRecords(bodyJson),
+      catch: (cause) => new DecodeOtlpTraceRecordsError({ cause }),
+    }).pipe(
+      Effect.flatMap((records) => browserTraceCollector.record(records)),
+      Effect.catch((cause) => Effect.logWarning("Failed to decode browser OTLP traces", { cause })),
+    );
+
+    if (otlpTracesUrl === undefined) {
+      return HttpServerResponse.empty({ status: 204 });
+    }
+
+    return yield* httpClient
+      .post(otlpTracesUrl, {
+        body: serialization.traces(bodyJson),
+        headers: otlpHeaders,
+      })
+      .pipe(
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.as(HttpServerResponse.empty({ status: 204 })),
+        Effect.tapError((cause) =>
+          Effect.logWarning("Failed to export browser OTLP traces", {
+            cause,
+            otlpTracesUrl: HttpObservability.redactConfiguredUrl(otlpTracesUrl),
           }),
-    });
+        ),
+        // The configured URL can carry a collector key under any query name.
+        HttpObservability.redactingEveryUrlParam,
+        Effect.orElseSucceed(() =>
+          HttpServerResponse.text("Trace export failed.", { status: 502 }),
+        ),
+      );
   }).pipe(
     Effect.catchTags({
       EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
@@ -813,7 +767,7 @@ export const layerAssetRoute = HttpRouter.add(
       {
         ...asset,
         forwardHtmlEscape: url.value.searchParams.has(HTML_RENDER_FULLSCREEN_PARAM),
-        embeddedHtml: url.value.searchParams.has(HTML_RENDER_EMBED_PARAM),
+        embeddedHtml: BetterT3HtmlRender.isEmbedded(url.value),
       },
       request.method === "GET" ? request.headers.range : undefined,
       request.headers["if-range"],

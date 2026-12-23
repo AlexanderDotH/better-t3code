@@ -28,6 +28,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 
 import * as ProcessRunner from "../processRunner.ts";
+import * as BetterT3LegacyRuntime from "../betterT3/legacyRuntime.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import { isExactServiceVersion, parseServiceState, SERVICE_STATE_FILE } from "./serviceProtocol.ts";
 
@@ -145,10 +146,7 @@ const isTransientDownloadFailure = (
 
 const CONTENT_RANGE = /^bytes (\d+)-\d+\/(\d+|\*)$/;
 
-const concatChunks = (
-  chunks: ReadonlyArray<Uint8Array>,
-  length: number,
-): Uint8Array<ArrayBuffer> => {
+const concatChunks = (chunks: ReadonlyArray<Uint8Array>, length: number): Uint8Array => {
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const chunk of chunks) {
@@ -522,7 +520,14 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
   input: PinnedRuntimeInstallInput,
 ) {
   const { fs } = input;
-  const paths = pinnedRuntimePaths(input.path, input.baseDir, input.version, input.platform);
+  const paths = yield* BetterT3LegacyRuntime.usablePaths(
+    input,
+    pinnedRuntimePaths(input.path, input.baseDir, input.version, input.platform),
+  ).pipe(
+    Effect.mapError(
+      (cause) => new PinnedRuntimeInstallError({ step: "checking the pinned runtime", cause }),
+    ),
+  );
   const [versionDirExists, entryExists, sentinel] = yield* Effect.all([
     fs.exists(paths.versionDir),
     fs.exists(paths.entryPath),
@@ -532,32 +537,9 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
       (cause) => new PinnedRuntimeInstallError({ step: "checking the pinned runtime", cause }),
     ),
   );
-  const versionMatches = Option.isSome(sentinel) && sentinel.value.trim() === input.version;
-  const legacyEntryPath = input.path.join(
-    paths.versionDir,
-    "node_modules",
-    "t3",
-    "dist",
-    "bin.mjs",
-  );
-  const legacyEntryExists =
-    !entryExists &&
-    versionMatches &&
-    input.nodeExecutablePath !== undefined &&
-    (yield* fs
-      .exists(legacyEntryPath)
-      .pipe(
-        Effect.mapError(
-          (cause) => new PinnedRuntimeInstallError({ step: "checking the pinned runtime", cause }),
-        ),
-      ));
-  const cached =
-    entryExists && versionMatches
-      ? paths
-      : legacyEntryExists && input.nodeExecutablePath !== undefined
-        ? { ...paths, entryPath: legacyEntryPath, nodeExecutablePath: input.nodeExecutablePath }
-        : undefined;
-  if (cached !== undefined) {
+  const alreadyPinned =
+    entryExists && Option.isSome(sentinel) && sentinel.value.trim() === input.version;
+  if (alreadyPinned) {
     if (input.requirePublishedRelease === true) {
       const platformKey = cliArchivePlatformKey(input.platform, input.arch);
       if (platformKey === undefined) {
@@ -568,8 +550,8 @@ const installPinnedRuntime = Effect.fn("cloud.pinned_runtime.ensure_installed")(
       yield* publishedArchive(input, platformKey);
     }
     input.onProgress?.({ stage: "cached" });
-    yield* input.validate(cached);
-    return cached;
+    yield* input.validate(paths);
+    return paths;
   }
   if (versionDirExists) {
     yield* fs.remove(paths.versionDir, { recursive: true, force: true }).pipe(

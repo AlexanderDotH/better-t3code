@@ -13,6 +13,7 @@ import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
+import { withProviders } from "../../../betterT3/mcpServerRoutes.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -45,10 +46,7 @@ export function preferences(settings: ServerSettings) {
 type McpServerEntry = McpServerConfig | McpServerProjectOverride;
 
 /** MCP servers as `t3_mcp_servers_read` shows them: a secret only as `{ stored }`. */
-function mcpServersView(
-  servers: { readonly [name: string]: McpServerEntry },
-  routes?: ServerSettings["mcpServerProviders"],
-) {
+function mcpServersView(servers: { readonly [name: string]: McpServerEntry }) {
   const values = (variables: ReadonlyArray<McpServerVariable>) =>
     Object.fromEntries(
       variables.map((variable) => [
@@ -58,46 +56,37 @@ function mcpServersView(
     );
   return {
     servers: Object.fromEntries(
-      Object.entries(servers).map(([name, { enabled, transport }]) => {
-        const base =
-          routes === undefined
-            ? { enabled }
+      Object.entries(servers).map(([name, { enabled, transport }]) => [
+        name,
+        transport === undefined
+          ? { enabled }
+          : transport.type === "stdio"
+            ? {
+                enabled,
+                command: transport.command,
+                args: transport.args,
+                env: values(transport.env),
+              }
             : {
                 enabled,
-                providers: Object.hasOwn(routes, name) ? routes[name]! : ("all" as const),
-              };
-        return [
-          name,
-          transport === undefined
-            ? base
-            : transport.type === "stdio"
-              ? {
-                  ...base,
-                  command: transport.command,
-                  args: transport.args,
-                  env: values(transport.env),
-                }
-              : {
-                  ...base,
-                  url: transport.url,
-                  headers: values(transport.headers),
-                  ...(transport.oauth === undefined
-                    ? {}
-                    : {
-                        oauth: {
-                          clientId: transport.oauth.clientId,
-                          ...(transport.oauth.clientSecret === undefined
-                            ? {}
-                            : {
-                                clientSecret: transport.oauth.clientSecret.sensitive
-                                  ? { stored: transport.oauth.clientSecret.value !== "" }
-                                  : transport.oauth.clientSecret.value,
-                              }),
-                        },
-                      }),
-                },
-        ] as const;
-      }),
+                url: transport.url,
+                headers: values(transport.headers),
+                ...(transport.oauth === undefined
+                  ? {}
+                  : {
+                      oauth: {
+                        clientId: transport.oauth.clientId,
+                        ...(transport.oauth.clientSecret === undefined
+                          ? {}
+                          : {
+                              clientSecret: transport.oauth.clientSecret.sensitive
+                                ? { stored: transport.oauth.clientSecret.value !== "" }
+                                : transport.oauth.clientSecret.value,
+                            }),
+                      },
+                    }),
+              },
+      ]),
     ),
   };
 }
@@ -330,7 +319,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       const { settings } = yield* access;
       const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
       if (projectId === undefined)
-        return mcpServersView(current.mcpServers, current.mcpServerProviders);
+        return withProviders(mcpServersView(current.mcpServers), current);
       yield* requireProject(projectId);
       return mcpServersView(current.projectSettingsOverrides[projectId]?.mcpServers ?? {});
     }),
@@ -370,7 +359,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           const saved = yield* settings
             .updateSettings({ mcpServerProviders: { [name]: providers } })
             .pipe(Effect.mapError(unavailable));
-          return mcpServersView(saved.mcpServers, saved.mcpServerProviders);
+          return withProviders(mcpServersView(saved.mcpServers), saved);
         }
         const config =
           server === null
@@ -390,7 +379,7 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
                 : unavailable(),
             ),
           );
-        return mcpServersView(saved.mcpServers, saved.mcpServerProviders);
+        return withProviders(mcpServersView(saved.mcpServers), saved);
       });
       return yield* scope.thread === undefined
         ? update

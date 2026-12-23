@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 
-import { EventId, isDeepPlanRun, OrchestrationV2AppThreadJson } from "@t3tools/contracts";
-import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
-import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -20,17 +17,14 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Command, Flag } from "effect/cli";
 
-import * as EventStore from "../src/orchestration-v2/EventStore.ts";
-import * as EventSink from "../src/orchestration-v2/EventSink.ts";
-import * as LegacyV1ThreadImporter from "../src/orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import { rebuildMessageSearch } from "../src/orchestration-v2/messageSearchIndex.ts";
 import {
-  forkMigrationTable,
-  legacyMigrationTable,
-  runMigrations,
-  upstreamMigrationTable,
-} from "../src/persistence/Migrations.ts";
+  BETTER_T3_CLEARED_TABLES,
+  prepareBetterT3DevDatabase,
+} from "../src/betterT3/devDatabase.ts";
+import { hasSplitMigrationLedgers } from "../src/persistence/forkMigrationHistory.ts";
+import { runBetterT3Migrations } from "../src/persistence/forkMigrations.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
@@ -235,13 +229,7 @@ const CLEARED_TABLES: ReadonlyArray<string> = [
   "auth_sessions",
   "auth_pairing_links",
   "peer_environment_links",
-  "git_workbench_queue",
-  "git_workbench_undo_snapshots",
-  "knowledge_graph_semantic_queue",
-  "projection_project_agent_claims",
-  "projection_project_agent_messages",
-  "projection_project_agent_message_recipients",
-  "projection_project_agent_inbox_cursors",
+  ...BETTER_T3_CLEARED_TABLES,
 ];
 
 const PROVIDER_SESSIONS_TABLE = "orchestration_v2_projection_provider_sessions";
@@ -608,11 +596,10 @@ const PEER_LINKS_PREVIEW_HISTORY = [
 
 const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const tables = yield* sql<{ readonly name: string }>`
-    SELECT name FROM sqlite_master
-    WHERE type = 'table' AND name IN (${legacyMigrationTable}, ${upstreamMigrationTable}, ${forkMigrationTable})`;
-  // After conversion the old ledger is historical, not the current schema.
-  if (tables.length !== 1 || tables[0]?.name !== legacyMigrationTable) return;
+  if (yield* hasSplitMigrationLedgers()) return;
+  const tables = yield* sql`
+    SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'`;
+  if (tables.length === 0) return;
   const tail = yield* sql<{ migration_id: number; name: string }>`
     SELECT migration_id, name FROM effect_sql_migrations WHERE migration_id >= 68
     ORDER BY migration_id`;
@@ -626,10 +613,6 @@ const forgetPeerLinksPreviewHistory = Effect.fn("forgetPeerLinksPreviewHistory")
     }),
   );
 });
-
-const decodeStoredThread = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(OrchestrationV2AppThreadJson),
-);
 
 const SQLITE_BUSY = 5;
 
@@ -731,62 +714,12 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
       const sql = yield* SqlClient.SqlClient;
       yield* sql.unsafe("PRAGMA foreign_keys = ON").unprepared;
       yield* forgetPeerLinksPreviewHistory();
-      return yield* runMigrations();
+      return yield* runBetterT3Migrations();
     }).pipe(
       Effect.provide(NodeSqliteClient.layer({ filename: snapshotPath })),
       wrapPhase("migrate", snapshotPath),
     );
-
-    const database = NodeSqliteClient.layer({ filename: snapshotPath });
-    const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
-      Layer.provideMerge(database),
-    );
-    const sink = EventSink.layer.pipe(Layer.provideMerge(stores));
-    yield* Effect.gen(function* () {
-      const importer = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
-      yield* importer.reconcileShells;
-      yield* importer.importPendingTranscripts;
-      const sql = yield* SqlClient.SqlClient;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const activeDeepPlans = yield* sql<{ readonly payload_json: string }>`
-        SELECT payload_json FROM orchestration_v2_projection_threads
-        WHERE json_type(payload_json, '$.deepPlan') = 'object'
-          AND json_extract(payload_json, '$.deepPlan.phase') IN
-            ('planning', 'awaitingApproval', 'implementing', 'finalReview')
-      `;
-      for (const row of activeDeepPlans) {
-        const thread = yield* decodeStoredThread(row.payload_json);
-        const run = thread.deepPlan;
-        if (!isDeepPlanRun(run) || run.threadId !== thread.id) continue;
-        const now = yield* DateTime.now;
-        const at = DateTime.formatIso(now);
-        const eventId = yield* randomUuidV4;
-        yield* eventSink.write({
-          events: [
-            {
-              id: EventId.make(`dev-snapshot:pause-deep-plan:${eventId}`),
-              type: "thread.metadata-updated",
-              threadId: thread.id,
-              providerInstanceId: thread.providerInstanceId,
-              occurredAt: now,
-              payload: {
-                ...thread,
-                deepPlan: {
-                  ...run,
-                  phase: "paused",
-                  revision: run.revision + 1,
-                  pause: { kind: "user", reason: "Paused in this development copy.", at },
-                  updatedAt: at,
-                },
-              },
-            },
-          ],
-        });
-      }
-    }).pipe(
-      Effect.provide(LegacyV1ThreadImporter.layer.pipe(Layer.provideMerge(sink))),
-      wrapPhase("migrate", snapshotPath),
-    );
+    yield* prepareBetterT3DevDatabase(snapshotPath).pipe(wrapPhase("migrate", snapshotPath));
 
     yield* Console.log(
       `Pruning to ${input.projects} projects, ${input.threadsPerProject} stopped threads each...`,

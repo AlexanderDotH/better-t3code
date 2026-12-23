@@ -37,7 +37,6 @@ import {
   PROJECT_FAVICON_FALLBACK_MARKER,
 } from "@t3tools/shared/projectFavicon";
 import { isNetworkPath } from "@t3tools/shared/path";
-import { isWorkspaceImagePreviewPath } from "@t3tools/shared/mediaPreview";
 import { MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH, toolOutputImages } from "@t3tools/shared/toolOutput";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
@@ -72,7 +71,7 @@ import {
   realPathWithoutNativeResolver,
   type OpenMediaFile,
 } from "./MediaFile.ts";
-import { mediaSnapshotPath, snapshotMediaFile } from "./MediaSnapshots.ts";
+import * as BetterT3MediaSnapshots from "./MediaSnapshots.ts";
 import * as WorkspacePreviewRevisions from "./WorkspacePreviewRevisions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -251,7 +250,7 @@ function decodeClaims(encodedPayload: string): AssetClaims | null {
   }
 }
 
-function decodeRelativePath(value: string): string | null {
+export function decodeRelativePath(value: string): string | null {
   try {
     return decodeURIComponent(value);
   } catch {
@@ -330,7 +329,7 @@ const canonicalPath = Effect.fn("AssetAccess.canonicalPath")(function* (filePath
   );
 });
 
-const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
+export const resolveCanonicalFile = Effect.fn("AssetAccess.resolveCanonicalFile")(function* (
   filePath: string,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -432,31 +431,6 @@ const readImageDimensionsFromHeader = (filePath: string) =>
     Effect.orElseSucceed((): ImageDimensions | null => null),
   );
 
-export const snapshotViewedImage = Effect.fn("AssetAccess.snapshotViewedImage")(function* (
-  threadId: string,
-  requestedPath: string,
-) {
-  const path = yield* Path.Path;
-  if (
-    !path.isAbsolute(requestedPath) ||
-    isNetworkPath(requestedPath) ||
-    !isWorkspaceImagePreviewPath(requestedPath)
-  )
-    return;
-  const absolute = path.resolve(requestedPath);
-  const canonical = yield* resolveCanonicalFile(absolute);
-  if (!canonical || !isWorkspaceImagePreviewPath(canonical)) return;
-  const file = yield* openMediaFile(canonical);
-  if (!file) return;
-  const config = yield* ServerConfig.ServerConfig;
-  const snapshotPath = yield* mediaSnapshotPath({
-    attachmentsDir: config.attachmentsDir,
-    threadId,
-    requestedPath: absolute,
-  });
-  if (snapshotPath) yield* snapshotMediaFile({ sourcePath: canonical, snapshotPath, file });
-}, Effect.scoped);
-
 const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMediaFileAsset")(
   function* (input: {
     readonly requestedPath: string;
@@ -507,16 +481,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
     const wantsDimensions = HEADER_IMAGE_EXTENSIONS.has(path.extname(canonicalFile).toLowerCase());
     const opened = yield* openMediaFile(canonicalFile).pipe(
       Effect.tap((file) =>
-        file && input.snapshotPath
-          ? snapshotMediaFile({
-              sourcePath: canonicalFile,
-              snapshotPath: input.snapshotPath,
-              file,
-            }).pipe(
-              Effect.tapError(() => Effect.logWarning("Failed to keep a copy of chat media.")),
-              Effect.ignore,
-            )
-          : Effect.void,
+        BetterT3MediaSnapshots.snapshotShownMedia(canonicalFile, file, input.snapshotPath),
       ),
       Effect.flatMap((file) =>
         file === null
@@ -720,41 +685,12 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
           );
         requestedPath = path.resolve(workspaceRoot, requestedPath);
       }
-      const config = yield* ServerConfig.ServerConfig;
-      const snapshotPath =
-        input.resource.disposition === "attachment"
-          ? null
-          : yield* mediaSnapshotPath({
-              attachmentsDir: config.attachmentsDir,
-              threadId: input.resource.threadId,
-              requestedPath: path.resolve(requestedPath),
-            }).pipe(Effect.orElseSucceed(() => null));
-      const finalized = yield* finalizeAbsoluteMediaFileAsset({
+      const finalized = yield* BetterT3MediaSnapshots.withSnapshot(finalizeAbsoluteMediaFileAsset, {
         requestedPath,
         workspaceRoot: input.workspaceRoot,
         resource: input.resource,
         expiresAt,
-        snapshotPath,
-      }).pipe(
-        Effect.catchTags({
-          AssetWorkspaceAssetNotFoundError: (error) =>
-            snapshotPath === null
-              ? Effect.fail(error)
-              : fileSystem.exists(snapshotPath).pipe(
-                  Effect.orElseSucceed(() => false),
-                  Effect.flatMap((exists) =>
-                    exists
-                      ? finalizeAbsoluteMediaFileAsset({
-                          requestedPath: snapshotPath,
-                          workspaceRoot: undefined,
-                          resource: input.resource,
-                          expiresAt,
-                        }).pipe(Effect.mapError(() => error))
-                      : Effect.fail(error),
-                  ),
-                ),
-        }),
-      );
+      });
       claims = finalized.claims;
       fileName = finalized.fileName;
       imageDimensions = finalized.imageDimensions;
@@ -1096,7 +1032,9 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
-const verifyAssetToken = Effect.fn("AssetAccess.verifyAssetToken")(function* (token: string) {
+export const verifyAssetToken = Effect.fn("AssetAccess.verifyAssetToken")(function* (
+  token: string,
+) {
   const [encodedPayload, signature] = token.split(".");
   if (!encodedPayload || !signature) return null;
 
@@ -1110,37 +1048,6 @@ const verifyAssetToken = Effect.fn("AssetAccess.verifyAssetToken")(function* (to
   const claims = decodeClaims(encodedPayload);
   if (!claims || claims.expiresAt <= (yield* Clock.currentTimeMillis)) return null;
   return { claims, encodedPayload, signer };
-});
-
-export const isHtmlDocumentAssetUrl = Effect.fn("AssetAccess.isHtmlDocumentAssetUrl")(function* (
-  address: string | undefined,
-) {
-  if (address === undefined || !URL.canParse(address)) return false;
-  const url = new URL(address);
-  const prefix = `${ASSET_ROUTE_PREFIX}/`;
-  if (
-    (url.protocol !== "http:" && url.protocol !== "https:") ||
-    url.username ||
-    url.password ||
-    !url.pathname.startsWith(prefix)
-  )
-    return false;
-  const [token, encodedName, remainder] = url.pathname.slice(prefix.length).split("/");
-  if (!token || !encodedName || remainder !== undefined) return false;
-  const name = decodeRelativePath(encodedName);
-  if (!name || /[/\\]/.test(name)) return false;
-  const verified = yield* verifyAssetToken(token);
-  const claims = verified?.claims;
-  if (claims?.kind === "workspace-file") {
-    return claims.entryFileName === name && /\.html?$/i.test(name);
-  }
-  return (
-    claims?.kind === "attachment" &&
-    !claims.download &&
-    claims.mimeType === "text/html" &&
-    claims.renderIntent === undefined &&
-    (claims.fileName === undefined || claims.fileName === name)
-  );
 });
 
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (

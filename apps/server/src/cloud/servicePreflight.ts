@@ -3,17 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import packageJson from "../../package.json" with { type: "json" };
-import {
-  BUILD_MIGRATION_HEAD,
-  recordedMigrationLedgers,
-} from "../persistence/databaseMigrationHead.ts";
-import {
-  forkMigrationHead,
-  forkMigrationTable,
-  incompatibleMigrationHistory,
-  legacyMigrationTable,
-  upstreamMigrationTable,
-} from "../persistence/Migrations.ts";
+import { BUILD_MIGRATION_HEAD, recordedMigrations } from "../persistence/databaseMigrationHead.ts";
+import { skippedV2Migrations } from "../persistence/Migrations.ts";
+import { reconciledV2PreviewHistory } from "../persistence/reconcileV2PreviewMigration.ts";
 import type * as ProcessRunner from "../processRunner.ts";
 import {
   pinnedRuntimeCommand,
@@ -66,20 +58,18 @@ export function runServicePreflight(input: {
     };
   }
 
-  const ledgers = recordedMigrationLedgers(input.databasePath);
-  if (ledgers === null) {
+  const recorded = recordedMigrations(input.databasePath);
+  if (recorded === null) {
     return {
       status: "blocked",
       version,
       reason: `Could not read this database to confirm t3@${version} supports it.`,
     };
   }
-  const upstream = ledgers[upstreamMigrationTable] ?? ledgers[legacyMigrationTable] ?? [];
-  const fork = ledgers[forkMigrationTable] ?? [];
-  const newer = [
-    ...upstream.filter(({ id }) => id > BUILD_MIGRATION_HEAD),
-    ...fork.filter(({ id }) => id > forkMigrationHead),
-  ].map(({ id, name }) => `${id}_${name}`);
+  if ("message" in recorded) return { status: "blocked", version, reason: recorded.message };
+  const newer = recorded
+    .filter(({ id }) => id > BUILD_MIGRATION_HEAD)
+    .map(({ id, name }) => `${id}_${name}`);
   if (newer.length > 0) {
     return {
       status: "blocked",
@@ -88,12 +78,15 @@ export function runServicePreflight(input: {
     };
   }
 
-  const incompatible = incompatibleMigrationHistory(ledgers);
-  if (incompatible !== undefined) {
+  // Startup reconciles V2 preview ids before it checks the history, so check what it will see.
+  const reconciled = reconciledV2PreviewHistory(recorded);
+  const incompatible =
+    reconciled === null ? ["an unexpected V2 preview history"] : skippedV2Migrations(reconciled);
+  if (incompatible.length > 0) {
     return {
       status: "blocked",
       version,
-      reason: `This database has incompatible migration history: ${incompatible}`,
+      reason: `This database has incompatible migration history: ${incompatible.join(", ")}. Start the build that wrote it, or report this migration history so an upgrade path can be added.`,
     };
   }
 

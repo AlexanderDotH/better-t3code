@@ -80,6 +80,8 @@ import {
   limitCommandOutput,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import * as BetterT3Commit from "../betterT3/commitSelection.ts";
+import * as BetterT3WorktreeSetup from "../betterT3/worktreeSetup.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import {
   conventionalCommitsTextGenerationPolicy,
@@ -1110,22 +1112,6 @@ export const make = Effect.gen(function* () {
     Stream.runForEach(() => gitCore.clearWorktreeCheckoutCache),
     Effect.forkScoped,
   );
-  const runSetupScript = (input: {
-    readonly threadId: ThreadId;
-    readonly projectCwd: string;
-    readonly worktreePath: string;
-  }) =>
-    projectSetupScriptRunner.runForThread(input).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("GitManager worktree setup script failed", {
-          threadId: input.threadId,
-          worktreePath: input.worktreePath,
-          cause,
-        }),
-      ),
-      Effect.asVoid,
-    );
-
   const createWorktree: GitManager["Service"]["createWorktree"] = Effect.fn(
     "GitManager.createWorktree",
   )(function* (input, options) {
@@ -1144,13 +1130,11 @@ export const make = Effect.gen(function* () {
     if (input.newRefName && input.baseRefName) {
       yield* shareBranchBase(input.cwd, input.newRefName);
     }
-    if (input.threadId) {
-      yield* runSetupScript({
-        threadId: input.threadId,
-        projectCwd: input.cwd,
-        worktreePath: result.worktree.path,
-      });
-    }
+    yield* BetterT3WorktreeSetup.runSetupScript(
+      projectSetupScriptRunner,
+      input,
+      result.worktree.path,
+    );
     return result;
   });
 
@@ -2827,16 +2811,6 @@ export const make = Effect.gen(function* () {
       );
   });
 
-  const commitPaths = (
-    legacyPaths: readonly string[] | undefined,
-    selection: GitRunStackedActionInput["commitSelection"],
-  ) =>
-    selection === undefined
-      ? legacyPaths
-      : selection.mode === "paths"
-        ? selection.paths
-        : undefined;
-
   const resolveCommitAndBranchSuggestion = Effect.fn("resolveCommitAndBranchSuggestion")(
     function* (input: {
       cwd: string;
@@ -2848,14 +2822,10 @@ export const make = Effect.gen(function* () {
       settings: SourceControlTextGenerationSettings;
     }) {
       const customCommit = parseCustomCommitMessage(input.commitMessage ?? "");
-      const context = yield* gitCore.prepareCommitContext(
-        input.cwd,
-        commitPaths(input.filePaths, input.commitSelection),
-        {
-          includePatch: customCommit === null,
-          stagedOnly: input.commitSelection?.mode === "staged",
-        },
-      );
+      const context = yield* gitCore.prepareCommitContext(input.cwd, BetterT3Commit.paths(input), {
+        includePatch: customCommit === null,
+        stagedOnly: input.commitSelection?.mode === "staged",
+      });
       if (!context) {
         return null;
       }
@@ -3001,19 +2971,14 @@ export const make = Effect.gen(function* () {
             },
           }
         : null;
-    const selectedPaths = commitPaths(filePaths, commitSelection);
     const committed = yield* gitCore
       .commit(cwd, suggestion.subject, suggestion.body, {
         timeoutMs: COMMIT_TIMEOUT_MS,
         ...(expectedBranch !== undefined ? { expectedBranch } : {}),
-        ...(commitSelection?.mode === "staged"
-          ? {}
-          : {
-              stage: {
-                ...(selectedPaths === undefined ? {} : { filePaths: selectedPaths }),
-                ...(!preResolvedSuggestion && customCommit ? { unverified: true } : {}),
-              },
-            }),
+        ...BetterT3Commit.stageStep(
+          { filePaths, commitSelection },
+          !preResolvedSuggestion && customCommit ? { unverified: true } : {},
+        ),
         ...(commitProgress ? { progress: commitProgress } : {}),
       })
       .pipe(Effect.catchTags({ GitNothingToCommitError: () => Effect.succeed(null) }));
@@ -4153,10 +4118,26 @@ export const make = Effect.gen(function* () {
   const preparePullRequestThread: GitManager["Service"]["preparePullRequestThread"] = Effect.fn(
     "preparePullRequestThread",
   )(function* (input) {
-    const maybeRunSetupScript = (worktreePath: string) =>
-      input.threadId
-        ? runSetupScript({ threadId: input.threadId, projectCwd: input.cwd, worktreePath })
-        : Effect.void;
+    const maybeRunSetupScript = (worktreePath: string) => {
+      if (!input.threadId) {
+        return Effect.void;
+      }
+      return projectSetupScriptRunner
+        .runForThread({
+          threadId: input.threadId,
+          projectCwd: input.cwd,
+          worktreePath,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("GitManager.preparePullRequestThread setup script failed", {
+              threadId: input.threadId,
+              worktreePath,
+              cause: error,
+            }).pipe(Effect.asVoid),
+          ),
+        );
+    };
     return yield* Effect.gen(function* () {
       const normalizedReference = normalizePullRequestReference(input.reference);
       const provider = yield* changeRequestProvider(input.cwd, normalizedReference);

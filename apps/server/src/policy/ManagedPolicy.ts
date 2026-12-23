@@ -136,8 +136,8 @@ function summarizeLimits(
     telemetry,
     browserCookieImport,
     previewTunnel,
-    worktreeLayoutCommands,
     extensions,
+    worktreeLayoutCommands,
     providers,
     updates,
   } = document.limits ?? {};

@@ -187,20 +187,25 @@ export const readsHistoryChecked = <P, A, E, R>(
     check,
   );
 
-export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
-
-export const actsAsCaller = <P, A, E, R>(
-  handle: (params: P) => Effect.Effect<A, E, R>,
-  options?: {
-    /** For a tool that changes only what its own thread shows, such as a rendered page. */
-    readonly chatCallers?: "allowed";
-  },
-) =>
+/** For a tool that changes only what its own thread shows, such as a rendered page. */
+export const actsInChat = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   declare(
     (params: P) =>
       requireThreadCaller.pipe(
-        Effect.andThen(options?.chatCallers === "allowed" ? actingCaller : writingCaller),
+        Effect.andThen(actingCaller),
+        Effect.flatMap(() => handle(params)),
+      ),
+    undefined,
+  );
+
+export const readsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+  declare((params: P) => requireThreadCaller.pipe(Effect.flatMap(() => handle(params))), undefined);
+
+export const actsAsCaller = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
+  declare(
+    (params: P) =>
+      requireThreadCaller.pipe(
+        Effect.andThen(writingCaller),
         Effect.flatMap(() => handle(params)),
       ),
     undefined,
