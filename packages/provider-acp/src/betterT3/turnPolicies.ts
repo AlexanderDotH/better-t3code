@@ -48,21 +48,19 @@ type PermissionRule = (
 
 /** Chat only reads, so there a provider's own rule can narrow the shared answer but never widen it. */
 export const withBetterT3ChatRule = <
-  Flavor extends { readonly permissionDisposition?: PermissionRule },
+  Options extends { readonly flavor: { readonly permissionDisposition?: PermissionRule } },
 >(
-  flavor: Flavor,
+  options: Options,
   shared: PermissionRule,
-): Flavor => {
-  const own = flavor.permissionDisposition;
-  if (own === undefined) return flavor;
-  return {
-    ...flavor,
-    permissionDisposition: (policy, request) => {
-      if (!isChat(policy)) return own(policy, request);
-      const answer = shared(policy, request);
-      return answer === "allow" ? own(betterT3NativePolicy(policy), request) : answer;
-    },
+): Options => {
+  const own = options.flavor.permissionDisposition;
+  if (own === undefined) return options;
+  const permissionDisposition: PermissionRule = (policy, request) => {
+    if (!isChat(policy)) return own(policy, request);
+    const answer = shared(policy, request);
+    return answer === "allow" ? own(betterT3NativePolicy(policy), request) : answer;
   };
+  return { ...options, flavor: { ...options.flavor, permissionDisposition } };
 };
 
 /** Remembers each thread's last policy, because the agent's process and MCP servers follow it. */

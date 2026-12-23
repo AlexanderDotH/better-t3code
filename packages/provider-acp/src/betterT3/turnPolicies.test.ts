@@ -10,8 +10,8 @@ it("lets a provider's own rule narrow the answer in Chat but never widen it", ()
     own: AcpPermissionDisposition,
   ) => {
     const ownRule: typeof acpPermissionDisposition = () => own;
-    const flavor = withBetterT3ChatRule(
-      { permissionDisposition: ownRule },
+    const { flavor } = withBetterT3ChatRule(
+      { flavor: { permissionDisposition: ownRule } },
       acpPermissionDisposition,
     );
     return flavor.permissionDisposition(

@@ -45,6 +45,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { refuseBetterT3Chat } from "@t3tools/provider-core/betterT3/chatRefusal";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { providerMessageTextWithAttachmentPaths } from "@t3tools/provider-core/server/attachmentPrompt";
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
@@ -506,10 +507,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
     openSession: Effect.fn("PiAdapterV2.openSession")(function* (
       input: ProviderAdapter.ProviderAdapterV2OpenSessionInput,
     ) {
-      if (input.runtimePolicy.interactionMode === "chat")
-        return yield* protocolError(
-          "Pi does not support read-only Chat mode. Choose a different provider for Chat.",
-        );
+      yield* refuseBetterT3Chat("Pi", input.runtimePolicy, protocolError);
       if (input.runtimePolicy.interactionMode === "plan")
         return yield* protocolError("Pi does not support dedicated Plan mode");
       const scope = yield* Effect.scope;
@@ -3523,10 +3521,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           }),
         startTurn: Effect.fn("PiAdapter.startTurn")(
           function* (turnInput) {
-            if (turnInput.runtimePolicy.interactionMode === "chat")
-              return yield* protocolError(
-                "Pi does not support read-only Chat mode. Choose a different provider for Chat.",
-              );
+            yield* refuseBetterT3Chat("Pi", turnInput.runtimePolicy, protocolError);
             if (turnInput.runtimePolicy.interactionMode === "plan")
               return yield* protocolError("Pi does not support dedicated Plan mode");
             if (registrationInProgress)

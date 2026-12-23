@@ -2696,8 +2696,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
   const host = yield* ProviderHost.ProviderHost;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   yield* mcpSessions.recoversToolResultImages(options.instanceId);
-  const { selfInvocation: self } = options;
-  const flavor = withBetterT3ChatRule(options.flavor, acpPermissionDisposition);
+  const { flavor, selfInvocation: self } = withBetterT3ChatRule(options, acpPermissionDisposition);
   const betterT3Policies = makeBetterT3TurnPolicies(flavor.driver);
   const callLauncher = yield* writeAcpMcpCallLauncher(host.paths.stateDir);
   const resolveExecutable = yield* SpawnExecutableResolution;
