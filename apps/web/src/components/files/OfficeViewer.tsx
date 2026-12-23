@@ -34,10 +34,11 @@ import {
 import { readBoundedDocument } from "./readBoundedDocument";
 import { previewDownloadFailure, type PreviewFailure } from "./previewFailure";
 import { previewErrorText, previewFailureText } from "./previewFailureMessages";
+import { loadBetterT3NotebookPreview } from "../../betterT3/files/notebookPreviewLoader";
 
 const EpubViewer = lazy(() => import("./EpubViewer"));
 const DocumentPages = lazy(() => import("./DocumentPages"));
-const NotebookPreview = lazy(() => import("./NotebookPreview"));
+const NotebookPreview = lazy(loadBetterT3NotebookPreview);
 
 type Workbook = Extract<OfficeWorkerResult, { type: "ods" }>;
 

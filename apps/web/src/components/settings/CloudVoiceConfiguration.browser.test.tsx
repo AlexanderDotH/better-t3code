@@ -12,7 +12,7 @@ import "~/index.css";
 import { chooseAudioDestination } from "../../speech/voiceConsent";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { getClientSettings, updateClientSettings } from "../../hooks/useSettings";
-import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+import { BetterT3VoiceSettingsPanel as VoiceSettingsPanel } from "../../betterT3/settings/BetterT3VoiceSettingsPanel";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
 
 vi.mock(import("../../state/session"), { spy: true });

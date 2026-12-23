@@ -3,15 +3,19 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import {
+  BETTER_T3_THREAD_ACTIONS,
+  betterT3ThreadMenuItems,
+  type BetterT3ThreadActionMenuId,
+  type BetterT3ThreadMenuState,
+} from "../betterT3/threadMenu";
 
 export type ThreadActionMenuId =
   | "find"
   | "new-thread-on-branch"
   | "filter-by-project"
-  | "hide-project"
-  | "hide-thread"
-  | "show-thread"
   | "turn-into-project"
+  | BetterT3ThreadActionMenuId
   | "project-settings"
   | "pin"
   | "unpin"
@@ -117,11 +121,8 @@ export interface ThreadActionMenuState {
     readonly label: string;
     readonly isActive: boolean;
   } | null;
-  /** Names the project the sidebar can hide; only the sidebar's own menu offers it. */
-  readonly hideProjectLabel?: string | null;
-  /** Whether this device's sidebar hides the thread; unset leaves hiding out of the menu. */
-  readonly isHidden?: boolean;
   readonly isPinned: boolean;
+  readonly betterT3?: BetterT3ThreadMenuState;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
@@ -153,10 +154,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
   return ![
     "find",
     "new-thread-on-branch",
-    "hide-project",
-    "hide-thread",
-    "show-thread",
     "project-settings",
+    ...BETTER_T3_THREAD_ACTIONS,
     "mark-unread",
     "share-guest",
     "copy",
@@ -238,6 +237,7 @@ export function buildThreadActionMenuItems(
   resolve: MessageResolver = m,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
   const items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
+    ...(state.betterT3?.leadingItems ?? []),
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
       : []),
@@ -352,26 +352,7 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...(state.isHidden === undefined
-      ? []
-      : [
-          state.isHidden
-            ? {
-                id: "show-thread" as const,
-                label: resolve(msg("Show chat in sidebar")),
-                icon: "eye",
-              }
-            : { id: "hide-thread" as const, label: resolve(msg("Hide chat")), icon: "eye-off" },
-        ]),
-    ...(state.hideProjectLabel
-      ? [
-          {
-            id: "hide-project" as const,
-            label: resolve(msg`Hide ${{ project: state.hideProjectLabel }} from sidebar`),
-            icon: "eye-off",
-          },
-        ]
-      : []),
+    ...betterT3ThreadMenuItems(state.betterT3, resolve),
     ...(state.canTurnIntoProject
       ? [
           {

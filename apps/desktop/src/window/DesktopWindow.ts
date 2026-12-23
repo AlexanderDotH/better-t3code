@@ -45,6 +45,11 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
+import {
+  expandedRightPanelWindowBounds as betterT3ExpandedRightPanelWindowBounds,
+  makeRightPanelWindowExpansion,
+} from "../betterT3/rightPanelWindowExpansion.ts";
+import { readMacosWindowTransparency } from "../betterT3/windowTransparency.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import { m } from "../i18n/messages.ts";
 import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts";
@@ -198,6 +203,20 @@ function windowFitsWithinDisplay(
   );
 }
 
+export const expandedRightPanelWindowBounds = (
+  windowBounds: DesktopAppSettings.DesktopWindowBounds,
+  displayBounds: DisplayBounds,
+  panelWidth: number,
+  direction: "left" | "right",
+): DesktopAppSettings.DesktopWindowBounds | null =>
+  betterT3ExpandedRightPanelWindowBounds(
+    windowBounds,
+    displayBounds,
+    panelWidth,
+    direction,
+    windowFitsWithinDisplay,
+  );
+
 function overlapArea(left: DisplayBounds, right: DisplayBounds): number {
   const width = Math.min(left.x + left.width, right.x + right.width) - Math.max(left.x, right.x);
   const height = Math.min(left.y + left.height, right.y + right.height) - Math.max(left.y, right.y);
@@ -260,32 +279,6 @@ function windowBoundsEqual(
     left.width === right.width &&
     left.height === right.height
   );
-}
-
-export function expandedRightPanelWindowBounds(
-  windowBounds: DesktopAppSettings.DesktopWindowBounds,
-  displayBounds: DisplayBounds,
-  panelWidth: number,
-  direction: "left" | "right",
-): DesktopAppSettings.DesktopWindowBounds | null {
-  if (
-    !Number.isFinite(panelWidth) ||
-    panelWidth <= 0 ||
-    !windowFitsWithinDisplay(windowBounds, displayBounds)
-  ) {
-    return null;
-  }
-  const availableWidth =
-    direction === "left"
-      ? windowBounds.x - displayBounds.x
-      : displayBounds.x + displayBounds.width - windowBounds.x - windowBounds.width;
-  const addedWidth = Math.min(Math.floor(panelWidth), availableWidth);
-  if (addedWidth <= 0) return null;
-  return {
-    ...windowBounds,
-    x: direction === "left" ? windowBounds.x - addedWidth : windowBounds.x,
-    width: windowBounds.width + addedWidth,
-  };
 }
 
 export function resolveInitialMainWindowBounds(
@@ -393,7 +386,7 @@ function syncWindowAppearance(
   hasTitleBarOverlay: boolean,
   shouldUseDarkColors: boolean,
   platform: NodeJS.Platform,
-  transparency: boolean,
+  transparency = false,
 ): Effect.Effect<void> {
   return Effect.sync(() => {
     if (window.isDestroyed()) {
@@ -482,37 +475,11 @@ export const make = Effect.gen(function* () {
 
   const currentMainWindow = electronWindow.currentMainOrFirst.pipe(Effect.flatMap(withoutSplash));
 
-  const rightPanelExpansions = new WeakMap<
-    Electron.BrowserWindow,
-    {
-      originalBounds: DesktopAppSettings.DesktopWindowBounds;
-      expandedBounds: DesktopAppSettings.DesktopWindowBounds;
-      panelWidth: number;
-      direction: "left" | "right";
-      restorePending: boolean;
-      animating: boolean;
-    }
-  >();
-
-  const animateWindowBounds = (window: Electron.BrowserWindow, bounds: Electron.Rectangle) => {
-    const resized = new Promise<void>((resolve) => window.once("resized", () => resolve()));
-    window.setBounds(bounds, true);
-    return resized;
-  };
-
-  const restoreRightPanelWindow = async (window: Electron.BrowserWindow) => {
-    const expansion = rightPanelExpansions.get(window);
-    if (!expansion) return;
-    if (window.isFullScreen() || window.isMaximized()) {
-      expansion.restorePending = true;
-      return;
-    }
-    if (expansion.animating || windowBoundsEqual(window.getBounds(), expansion.expandedBounds)) {
-      expansion.animating = true;
-      await animateWindowBounds(window, expansion.originalBounds);
-    }
-    rightPanelExpansions.delete(window);
-  };
+  const rightPanelExpansion = makeRightPanelWindowExpansion({
+    boundsEqual: windowBoundsEqual,
+    fitsWithinDisplay: windowFitsWithinDisplay,
+    displayBoundsFor: (bounds) => Electron.screen.getDisplayMatching(bounds).bounds,
+  });
 
   const zoomWindow = Effect.fn("desktop.window.zoomWindow")(function* (
     window: Electron.BrowserWindow,
@@ -538,12 +505,7 @@ export const make = Effect.gen(function* () {
     const iconOption = getIconOption(iconPaths, environment.platform);
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     const persistedSettings = yield* desktopSettings.get;
-    const transparency =
-      environment.platform === "darwin" &&
-      Option.getOrElse(
-        yield* clientSettings.get.pipe(Effect.orElseSucceed(() => Option.none())),
-        () => DEFAULT_CLIENT_SETTINGS,
-      ).macosWindowTransparency;
+    const transparency = yield* readMacosWindowTransparency(clientSettings, environment.platform);
     const persistedBounds = persistedSettings.mainWindowBounds;
     const displayBoundsResult = yield* Effect.sync(() => {
       try {
@@ -629,16 +591,14 @@ export const make = Effect.gen(function* () {
               readDisplayBoundsOrEmpty(),
             )
           : window.getBounds();
-      const expansion = rightPanelExpansions.get(window);
       const persistableBounds =
-        expansion && (expansion.animating || windowBoundsEqual(bounds, expansion.expandedBounds))
-          ? expansion.originalBounds
-          : DesktopAppSettings.normalizeMainWindowBounds({
-              x: Math.round(bounds.x),
-              y: Math.round(bounds.y),
-              width: Math.round(bounds.width),
-              height: Math.round(bounds.height),
-            });
+        rightPanelExpansion.originalBounds(window, bounds) ??
+        DesktopAppSettings.normalizeMainWindowBounds({
+          x: Math.round(bounds.x),
+          y: Math.round(bounds.y),
+          width: Math.round(bounds.width),
+          height: Math.round(bounds.height),
+        });
       lastPersistableState =
         persistableBounds === null ? null : { bounds: persistableBounds, isMaximized };
       return lastPersistableState;
@@ -988,12 +948,8 @@ export const make = Effect.gen(function* () {
     window.on("resize", scheduleBoundsPersist);
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
-    window.on("unmaximize", () => {
-      if (rightPanelExpansions.get(window)?.restorePending) {
-        void restoreRightPanelWindow(window);
-      }
-      scheduleBoundsPersist();
-    });
+    window.on("unmaximize", () => rightPanelExpansion.restoreIfPending(window));
+    window.on("unmaximize", scheduleBoundsPersist);
     window.on("close", () => {
       runFork(flushBoundsPersist);
     });
@@ -1009,9 +965,7 @@ export const make = Effect.gen(function* () {
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true);
       });
       window.on("leave-full-screen", () => {
-        if (rightPanelExpansions.get(window)?.restorePending) {
-          void restoreRightPanelWindow(window);
-        }
+        rightPanelExpansion.restoreIfPending(window);
         syncMacosWindowButtons(window);
         window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false);
       });
@@ -1400,55 +1354,7 @@ export const make = Effect.gen(function* () {
         if (Option.isNone(mainWindow)) return false;
         const window = mainWindow.value;
         if (window.isDestroyed() || window.webContents.id !== senderId) return false;
-        if (panelWidth === null) {
-          yield* Effect.promise(() => restoreRightPanelWindow(window));
-          return false;
-        }
-        if (window.isFullScreen() || window.isMaximized()) return false;
-        let originalBounds = window.getBounds();
-        const expansion = rightPanelExpansions.get(window);
-        if (expansion) {
-          if (windowBoundsEqual(originalBounds, expansion.expandedBounds)) {
-            if (expansion.panelWidth === panelWidth && expansion.direction === direction) {
-              expansion.restorePending = false;
-              return true;
-            }
-            yield* Effect.promise(() => restoreRightPanelWindow(window));
-            originalBounds = window.getBounds();
-          }
-          rightPanelExpansions.delete(window);
-        }
-        const displayBounds = Electron.screen.getDisplayMatching(originalBounds).bounds;
-        const requestedBounds = expandedRightPanelWindowBounds(
-          originalBounds,
-          displayBounds,
-          panelWidth,
-          direction,
-        );
-        if (requestedBounds === null) return false;
-        const pendingExpansion = {
-          originalBounds,
-          expandedBounds: requestedBounds,
-          panelWidth,
-          direction,
-          restorePending: false,
-          animating: true,
-        };
-        rightPanelExpansions.set(window, pendingExpansion);
-        yield* Effect.promise(() => animateWindowBounds(window, requestedBounds));
-        const expandedBounds = window.getBounds();
-        if (
-          expandedBounds.width > originalBounds.width &&
-          windowFitsWithinDisplay(expandedBounds, displayBounds)
-        ) {
-          pendingExpansion.expandedBounds = expandedBounds;
-          pendingExpansion.animating = false;
-          return true;
-        } else {
-          yield* Effect.promise(() => animateWindowBounds(window, originalBounds));
-          rightPanelExpansions.delete(window);
-          return false;
-        }
+        return yield* Effect.promise(() => rightPanelExpansion.set(window, panelWidth, direction));
       },
     ),
     dispatchMenuAction: Effect.fn("desktop.window.dispatchMenuAction")(function* (action, options) {
@@ -1485,12 +1391,7 @@ export const make = Effect.gen(function* () {
     syncAppearance: Effect.gen(function* () {
       const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
       const mainWindow = yield* electronWindow.main;
-      const transparency =
-        environment.platform === "darwin" &&
-        Option.getOrElse(
-          yield* clientSettings.get.pipe(Effect.orElseSucceed(() => Option.none())),
-          () => DEFAULT_CLIENT_SETTINGS,
-        ).macosWindowTransparency;
+      const transparency = yield* readMacosWindowTransparency(clientSettings, environment.platform);
       yield* electronWindow.syncAllAppearance((window, { titleBarOverlay }) =>
         syncWindowAppearance(
           window,

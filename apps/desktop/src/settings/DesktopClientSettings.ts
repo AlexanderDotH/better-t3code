@@ -1,10 +1,4 @@
-import { resolveInterfaceLocaleSyncRecord } from "@t3tools/client-runtime/interface-language-sync";
-import {
-  ClientSettingsSchema,
-  bootstrapBetterT3SettingsV1,
-  type BetterT3CompatibilityFlagV1,
-  type ClientSettings,
-} from "@t3tools/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
 import * as Context from "effect/Context";
@@ -16,39 +10,11 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import { withBetterT3ClientSettings } from "../betterT3/clientSettingsBootstrap.ts";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 
 const ClientSettingsJson = fromLenientJson(ClientSettingsSchema);
-const compatibilityFlags = (
-  document: Readonly<Record<string, unknown>>,
-  settings: ClientSettings,
-): ReadonlyArray<BetterT3CompatibilityFlagV1> => {
-  const flags: BetterT3CompatibilityFlagV1[] = [];
-  const add = (
-    key: keyof ClientSettings,
-    featureId: BetterT3CompatibilityFlagV1["featureId"],
-    enabled: boolean,
-  ) => {
-    if (Object.hasOwn(document, key)) flags.push({ featureId, enabled });
-  };
-  add("legacySidebarEnabled", "chat.classicSidebar", settings.legacySidebarEnabled);
-  add("experimentalFetch", "agent.fetch", settings.experimentalFetch);
-  add(
-    "experimentalParallelPlanImplementation",
-    "agent.parallelPlanImplementation",
-    settings.experimentalParallelPlanImplementation,
-  );
-  add("planModeEnabled", "agent.planMode", settings.planModeEnabled);
-  add("improvePromptBeforeSend", "agent.promptImprovement", settings.improvePromptBeforeSend);
-  add(
-    "showExpandedComposerControls",
-    "agent.expandedComposerControls",
-    settings.showExpandedComposerControls,
-  );
-  add("showReasoning", "agent.reasoningVisibility", settings.showReasoning);
-  return flags;
-};
 const decodeClientSettingsDocument = Schema.decodeEffect(
   fromLenientJson(Schema.Record(Schema.String, Schema.Unknown)),
 );
@@ -58,24 +24,7 @@ const decodeClientSettingsJson = Effect.fnUntraced(function* (raw: string) {
   // Select the shape before validation so invalid legacy settings cannot become defaults.
   const persisted = Object.hasOwn(document, "settings") ? document.settings : document;
   const settings = yield* decodeClientSettingsValue(persisted);
-  const persistedDocument = persisted as Readonly<Record<string, unknown>>;
-  return {
-    ...settings,
-    language: Object.hasOwn(persistedDocument, "language")
-      ? settings.language
-      : (resolveInterfaceLocaleSyncRecord({
-          localeRecord: settings.interfaceLocaleLocalRecordV1,
-          legacyRecord: settings.interfaceLanguageLocalRecord,
-        })?.preference ?? settings.language),
-    betterT3Device: bootstrapBetterT3SettingsV1({
-      version: 1,
-      initialization: "existing-install-migration",
-      persistedSettings: Object.hasOwn(persistedDocument, "betterT3Device")
-        ? settings.betterT3Device
-        : null,
-      compatibilityFlags: compatibilityFlags(persistedDocument, settings),
-    }),
-  };
+  return withBetterT3ClientSettings(settings, persisted as Readonly<Record<string, unknown>>);
 });
 const encodeClientSettingsJson = Schema.encodeEffect(ClientSettingsJson);
 

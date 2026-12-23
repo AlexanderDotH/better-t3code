@@ -5,9 +5,9 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
 
+import { attachHighlightMarker, MICRO_POPUP_MOTION_CLASS } from "./popup-motion";
 import { cn } from "~/lib/utils";
 import { OpenPopupRegistration, PopupActionsProvider, usePopupActionsRef } from "./open-popups";
-import { attachHighlightMarker, MICRO_POPUP_MOTION_CLASS } from "./popup-motion";
 
 function Select<Value, Multiple extends boolean | undefined = false>(
   props: SelectPrimitive.Root.Props<Value, Multiple>,

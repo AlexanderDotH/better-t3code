@@ -1,14 +1,14 @@
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import { ChevronsUpDownIcon, XIcon } from "lucide-react";
 
-import { cn } from "~/lib/utils";
-import { Input } from "~/components/ui/input";
-import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   attachHighlightMarker,
   MICRO_POPUP_FRAME_MOTION_CLASS,
   MICRO_POPUP_FRAMED_CONTENT_MOTION_CLASS,
 } from "./popup-motion";
+import { cn } from "~/lib/utils";
+import { Input } from "~/components/ui/input";
+import { ScrollArea } from "~/components/ui/scroll-area";
 
 const Autocomplete = AutocompletePrimitive.Root;
 

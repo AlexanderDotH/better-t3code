@@ -1,12 +1,8 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { msg, T, useGT, useMessages, Var, select } from "gt-react";
-import { useFormattingLocale } from "../i18n/I18nProvider";
 import { m, type MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
-import { subscribeGitActionsControl, type GitCommitOutcome } from "./gitActionsControlBus";
-import { requestGitWorkbenchEntry } from "./git-workbench/gitWorkbenchEntryBus";
-import { gitWorkbenchEnvironment } from "~/state/gitWorkbench";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
@@ -32,7 +28,7 @@ import type {
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { memo, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useDeadlinePassed } from "../hooks/useDeadline";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { flushSync } from "react-dom";
@@ -142,11 +138,16 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { formatDiffCount, formatShortDiffCount } from "@t3tools/client-runtime/diff-count";
+import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { ChangeBreakdownGrid } from "./pullRequest/ChangeBreakdownGrid";
 import { RollingNumber } from "./RollingNumber";
+import type { GitCommitOutcome } from "./gitActionsControlBus";
+import { BetterT3ChangesSummary } from "../betterT3/git/BetterT3ChangesSummary";
+import {
+  openBetterT3WorkbenchCommit,
+  useBetterT3GitWorkbenchRequests,
+} from "../betterT3/git/useBetterT3GitWorkbenchRequests";
 import { useOpenLink } from "~/browser/useOpenLink";
-import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
 
 /** The folder a Git actions control acts on: a thread's own folder or a tracked repository. */
 export interface GitActionsTarget {
@@ -212,6 +213,8 @@ interface RunGitActionWithToastInput {
   featureBranch?: boolean;
   filePaths?: string[];
   commitSelection?: NonNullable<GitRunStackedActionInput["commitSelection"]>;
+  /** Every exit but a cancelled one reports what happened; the Workbench waits for it. */
+  onOutcome?: (outcome: GitCommitOutcome) => void;
 }
 
 interface InlineGitActionSuccess {
@@ -1073,21 +1076,6 @@ function CheckoutGitActionsControl({
   const isRepo = gitStatus?.isRepo ?? true;
   const hasPrimaryRemote = gitStatus?.hasPrimaryRemote ?? false;
   const gitStatusForActions = gitStatus;
-  const openLink = useOpenLink(activeThreadRef);
-  const openChangeRequest = useOpenChangeRequestLink(activeThreadRef ?? undefined);
-  const refreshWorkbench = useAtomCommand(gitWorkbenchEnvironment.refresh, {
-    reportFailure: false,
-  });
-  const workbenchCommitInFlight = useRef(false);
-  const requestScope = JSON.stringify([activeEnvironmentId, gitCwd, activeThreadRef?.threadId]);
-  const activeRequestScope = useRef<string | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pending workbench requests belong to this committed checkout and thread
-  useLayoutEffect(() => {
-    activeRequestScope.current = requestScope;
-    return () => {
-      activeRequestScope.current = null;
-    };
-  }, [requestScope]);
   const ignoreWhitespaceSetting = useClientSettings((settings) => settings.diffIgnoreWhitespace);
   const ignoreWhitespace =
     useDiffPanelSessionStore((state) => state.ignoreWhitespace) ?? ignoreWhitespaceSetting;
@@ -1123,7 +1111,6 @@ function CheckoutGitActionsControl({
     changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
   );
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
-  const formattingLocale = useFormattingLocale();
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
   const changesBaseLabel = resolvedChangesTotals
     ? resolvedChangesTotals.baseRef === null
@@ -1264,13 +1251,16 @@ function CheckoutGitActionsControl({
     featureBranch = false,
     filePaths,
     commitSelection,
-  }: RunGitActionWithToastInput): Promise<GitCommitOutcome> {
+    onOutcome,
+  }: RunGitActionWithToastInput) {
     if (
       activeEnvironmentId === null ||
       !readEnvironmentScope(activeEnvironmentId, AuthSourceControlWriteScope) ||
       (featureBranch && branchFollower !== undefined && !branchFollower.canFollow())
-    )
-      return { status: "blocked", reason: "unavailable" };
+    ) {
+      onOutcome?.({ status: "blocked", reason: "unavailable" });
+      return false;
+    }
     const actionStatus = statusOverride ?? gitStatusForActions;
     const actionBranch = actionStatus?.refName ?? null;
     const actionIsDefaultBranch = featureBranch ? false : (actionStatus?.isDefaultRef ?? false);
@@ -1290,7 +1280,8 @@ function CheckoutGitActionsControl({
         action !== "commit_push" &&
         action !== "commit_push_pr"
       ) {
-        return { status: "blocked", reason: "unavailable" };
+        onOutcome?.({ status: "blocked", reason: "unavailable" });
+        return false;
       }
       setPendingDefaultBranchAction({
         action,
@@ -1300,7 +1291,7 @@ function CheckoutGitActionsControl({
         ...(onConfirmed ? { onConfirmed } : {}),
         ...(filePaths ? { filePaths } : {}),
       });
-      return { status: "cancelled" };
+      return false;
     }
     onConfirmed?.();
     setInlineSuccess(null);
@@ -1339,22 +1330,25 @@ function CheckoutGitActionsControl({
 
     if (result._tag === "Failure") {
       if (isAtomCommandInterrupted(result)) {
-        return { status: "cancelled" };
+        return false;
       }
 
       const error = squashAtomCommandFailure(result);
-      const message = thrownErrorMessage(error, m) ?? gt`An error occurred.`;
       const errorToastTiming = resolveGitActionResultToastTiming("error");
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: gt`Action failed`,
-          description: message,
+          description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           timeout: errorToastTiming.timeout,
           ...(scopedToastData !== undefined ? { data: scopedToastData } : {}),
         }),
       );
-      return { status: "failure", message };
+      onOutcome?.({
+        status: "failure",
+        message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+      });
+      return false;
     }
 
     const actionResult = result.value;
@@ -1378,7 +1372,8 @@ function CheckoutGitActionsControl({
       description: createdPullRequest ? null : (actionResult.toast.description ?? null),
       expiresAtMs: inlineSuccessExpiresAt(),
     });
-    return { status: "success", result: actionResult };
+    onOutcome?.({ status: "success", result: actionResult });
+    return true;
   }
 
   const continuePendingDefaultBranchAction = (featureBranch: boolean) => {
@@ -1416,20 +1411,17 @@ function CheckoutGitActionsControl({
       featureBranch,
       skipDefaultBranchPrompt: featureBranch,
     });
-    if (committed.status !== "success" && commitMessage) {
+    if (!committed && commitMessage) {
       // Keep a typed message for the retry unless the user already started a new one.
       setDialogCommitMessage((current) => current || commitMessage);
     }
   };
 
   const openWorkbenchCommit = () =>
-    activeEnvironmentId !== null &&
-    gitCwd !== null &&
-    canWriteSourceControl &&
-    requestGitWorkbenchEntry({
+    openBetterT3WorkbenchCommit({
       environmentId: activeEnvironmentId,
       cwd: gitCwd,
-      focusCommit: true,
+      canWrite: canWriteSourceControl,
     });
   const runPullWithToast = () => {
     void (async () => {
@@ -1510,117 +1502,26 @@ function CheckoutGitActionsControl({
     setIsEditingFiles(false);
     setIsCommitDialogOpen(true);
   };
-  const handleWorkbenchAction = useEffectEvent(
-    (request: Parameters<Parameters<typeof subscribeGitActionsControl>[0]>[0]) => {
-      if (request.environmentId !== activeEnvironmentId || request.cwd !== gitCwd) return;
-      if (request.intent === "execute-commit") {
-        if (!request.claim()) return;
-        if (!canWriteSourceControl || !serverConfig?.environment.capabilities.gitWorkbenchVersion) {
-          request.complete({ status: "blocked", reason: "unavailable" });
-          return;
-        }
-        if (isGitActionRunning || workbenchCommitInFlight.current) {
-          request.complete({ status: "blocked", reason: "busy" });
-          return;
-        }
-        workbenchCommitInFlight.current = true;
-        void (async (): Promise<GitCommitOutcome> => {
-          const refreshed = await refreshWorkbench({
-            environmentId: request.environmentId,
-            input: { cwd: request.cwd },
-          });
-          if (activeRequestScope.current !== requestScope) return { status: "cancelled" };
-          if (refreshed._tag === "Failure") {
-            if (isAtomCommandInterrupted(refreshed)) return { status: "cancelled" };
-            const error = squashAtomCommandFailure(refreshed);
-            return {
-              status: "failure",
-              message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-            };
-          }
-          const snapshot = refreshed.value;
-          if (!snapshot.isRepository || snapshot.truncated)
-            return { status: "blocked", reason: "unavailable" };
-          if (snapshot.stateToken !== request.expectedStateToken)
-            return { status: "blocked", reason: "changed" };
-          if (snapshot.operation.kind !== "none" || snapshot.totals.conflicted > 0) {
-            return { status: "blocked", reason: "operation" };
-          }
-          if (request.commitSelection.mode === "staged" && snapshot.totals.staged === 0) {
-            return { status: "blocked", reason: "empty" };
-          }
-          return runGitActionWithToast({
-            action: "commit",
-            commitSelection: request.commitSelection,
-            ...(request.commitMessage === undefined
-              ? {}
-              : { commitMessage: request.commitMessage }),
-            ...(request.featureBranch === undefined
-              ? {}
-              : { featureBranch: request.featureBranch }),
-            ...(gitStatusForActions?.refName
-              ? { expectedBranch: gitStatusForActions.refName }
-              : {}),
-          });
-        })()
-          .catch((error: unknown): GitCommitOutcome => ({
-            status: "failure",
-            message: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-          }))
-          .then((outcome) => {
-            workbenchCommitInFlight.current = false;
-            request.complete(outcome);
-          });
-        return;
-      }
-      if (request.intent === "open-pull-request") {
-        const pr = gitStatusForActions?.pr;
-        if (!pr || pr.state !== "open") {
-          toastManager.add(
-            stackedThreadToast({
-              type: "error",
-              title: gt`No open pull request on this branch.`,
-              ...(threadToastData ? { data: threadToastData } : {}),
-            }),
-          );
-          return;
-        }
-        const opened = openChangeRequest(
-          { metaKey: false, ctrlKey: false, preventDefault() {}, stopPropagation() {} },
-          pr.url,
-          activeThreadRef ?? undefined,
-        );
-        if (!opened)
-          void openLink(pr.url).catch((error: unknown) => {
-            toastManager.add(
-              stackedThreadToast({
-                type: "error",
-                title: m(msg("Unable to open pull request link")),
-                description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
-                ...(threadToastData ? { data: threadToastData } : {}),
-              }),
-            );
-          });
-        return;
-      }
-      if (!canWriteSourceControl || isGitActionRunning) return;
-      if (request.intent === "pull") runPullWithToast();
-      else if (request.intent === "quick") runQuickAction();
-      else if (request.intent === "commit-staged" || request.intent === "stage-all-and-commit") {
-        if (!openWorkbenchCommit()) {
-          setIsEditingFiles(false);
-          setIsCommitDialogOpen(true);
-        }
-      } else {
-        void runGitActionWithToast({ action: request.intent === "push" ? "push" : "create_pr" });
+  useBetterT3GitWorkbenchRequests({
+    accept: acceptWorkbenchRequests,
+    activeEnvironmentId,
+    gitCwd,
+    activeThreadRef,
+    canWriteSourceControl,
+    workbenchAvailable: Boolean(serverConfig?.environment.capabilities.gitWorkbenchVersion),
+    isGitActionRunning,
+    gitStatus: gitStatusForActions,
+    threadToastData,
+    runGitAction: runGitActionWithToast,
+    runPull: runPullWithToast,
+    runQuickAction,
+    openCommitDialog: () => {
+      if (!openWorkbenchCommit()) {
+        setIsEditingFiles(false);
+        setIsCommitDialogOpen(true);
       }
     },
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the active Workbench checkout listens for requests
-  useEffect(
-    () => (acceptWorkbenchRequests ? subscribeGitActionsControl(handleWorkbenchAction) : undefined),
-    [acceptWorkbenchRequests],
-  );
+  });
 
   const openChangedFileInEditor = (filePath: string) => {
     if (workingTreeRoot === null) {
@@ -1935,51 +1836,7 @@ function CheckoutGitActionsControl({
             }
           >
             <FileDiffIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            {/* The counts take their own line once they no longer fit beside the label. */}
-            <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2">
-              <span className="min-w-0 leading-4.5 wrap-anywhere">
-                <span className="me-1.5 inline-block">
-                  <T>Changes</T>
-                </span>
-                {changesBaseLabel ? (
-                  <span className="inline-block font-normal text-muted-foreground">
-                    {changesBaseLabel}
-                  </span>
-                ) : null}
-              </span>
-              <span
-                role="group"
-                aria-label={gt`${{ additions: changesTotals.insertions }} additions, ${{ deletions: changesTotals.deletions }} deletions`}
-                className="flex shrink-0 items-baseline gap-2 font-mono leading-4.5 tabular-nums"
-              >
-                <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.insertions
-                      ? "text-diff-addition-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  +
-                  <RollingNumber
-                    text={formatShortDiffCount(changesTotals.insertions, formattingLocale)}
-                  />
-                </span>
-                <span
-                  aria-hidden="true"
-                  className={
-                    changesTotals.deletions
-                      ? "text-diff-deletion-foreground"
-                      : "text-muted-foreground"
-                  }
-                >
-                  -
-                  <RollingNumber
-                    text={formatShortDiffCount(changesTotals.deletions, formattingLocale)}
-                  />
-                </span>
-              </span>
-            </span>
+            <BetterT3ChangesSummary baseLabel={changesBaseLabel} totals={changesTotals} />
           </TooltipTrigger>
           {changesBreakdown && (changesTotals.insertions > 0 || changesTotals.deletions > 0) ? (
             // Base UI fixes the popup width on open; remeasure when the breakdown changes.

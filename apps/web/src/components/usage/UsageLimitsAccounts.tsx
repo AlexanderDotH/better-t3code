@@ -6,7 +6,7 @@ import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { Button } from "../ui/button";
 import { AccountSummary } from "./AccountSummary";
-import { LimitWindows } from "./UsageLimits";
+import { BetterT3LimitWindows as LimitWindows } from "../../betterT3/usage/LimitWindows";
 
 /** Each account's limits, or the notice that replaces them, then the report's own notices. */
 export function UsageLimitsAccounts({

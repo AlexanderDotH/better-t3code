@@ -103,7 +103,7 @@ import { HarnessChatSyncSettings } from "./HarnessChatSyncSettings";
 import { HiddenProjectsSettings, HiddenThreadsSettings } from "./HiddenProjectsSettings";
 import { TranscriptPortabilityControl } from "./TranscriptPortabilitySettings";
 import { UsagePacingSettings } from "./UsagePacingSettings";
-import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+import { BetterT3VoiceSettingsPanel as VoiceSettingsPanel } from "../../betterT3/settings/BetterT3VoiceSettingsPanel";
 import { VoiceInputSettings } from "./VoiceInputSettings";
 import { VoiceModeEnvironmentSettings, VoiceModePauseRow } from "./VoiceModeSettings";
 import { searchableSetting } from "./settingsSearch";

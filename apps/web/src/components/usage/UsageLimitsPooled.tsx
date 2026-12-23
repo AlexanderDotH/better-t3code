@@ -8,10 +8,8 @@ import {
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
-  paceOf,
   paceRemainingPercent,
   remainingPercent,
-  remainingPercentLabel,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
 import { T, Var, useGT, useMessages, plural, part } from "gt-react";
@@ -30,7 +28,7 @@ import {
 } from "react";
 
 import { ensureLocalApi } from "../../localApi";
-import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
+import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
@@ -41,14 +39,17 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, useResetCredit } from "./UsageLimits";
-import { resetManagementReport } from "@t3tools/shared/resetCredits";
-import { ResetManagementDialog } from "./ResetManagementDialog";
 import {
-  UsagePaceBar,
-  UsagePaceLabel,
-  UsagePaceTooltip,
-  UsageWindowDetails,
-} from "./UsagePaceDetails";
+  BetterT3ManageResetsButton,
+  BetterT3ResetManagement,
+} from "../../betterT3/usage/resetManagement";
+import {
+  BetterT3UsageEvenPace,
+  BetterT3UsagePaceBar,
+  BetterT3UsagePaceTooltip,
+  BetterT3UsageWindowDetails,
+  useBetterT3UsagePaceShown,
+} from "../../betterT3/usage/usagePace";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -152,7 +153,6 @@ function SegmentPopover({
   now,
   redeem,
   onRedeem,
-  onManageResets,
 }: {
   readonly account: LimitAccount;
   readonly window: LimitPoolMember["window"];
@@ -160,12 +160,11 @@ function SegmentPopover({
   readonly now: number;
   readonly redeem: ReturnType<typeof useResetCredit> | null;
   readonly onRedeem: (choice: ResetCreditChoice) => void;
-  readonly onManageResets: () => void;
 }) {
-  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const gt = useGT();
   const m = useMessages();
+  const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
@@ -212,7 +211,7 @@ function SegmentPopover({
         ) : null}
       </div>
       <div className="flex flex-col gap-1 border-t border-border/60 pt-2.5">
-        <Row label={gt({ context: "remaining usage" })`Left`}>{remainingPercentLabel(window)}%</Row>
+        <Row label={gt({ context: "remaining usage" })`Left`}>{remaining}%</Row>
         {window.resetsAt ? (
           <Row label={gt({ context: "when the usage window resets" })`Resets`}>
             {formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m)}
@@ -221,10 +220,9 @@ function SegmentPopover({
         ) : null}
         {timeLeft !== null ? (
           <Row label={gt`Even pace`}>
-            <span className="flex flex-wrap items-center gap-1.5">
+            <BetterT3UsageEvenPace window={window} now={now}>
               {gt`${{ timeLeft }}% left by now`}
-              {pacingEnabled ? <UsagePaceLabel pace={paceOf(window, now)} /> : null}
-            </span>
+            </BetterT3UsageEvenPace>
           </Row>
         ) : null}
         {reset && reset.restoresPercent > 0 ? (
@@ -233,7 +231,7 @@ function SegmentPopover({
           </Row>
         ) : null}
       </div>
-      <UsagePaceTooltip window={window} now={now} />
+      <BetterT3UsagePaceTooltip window={window} now={now} />
       {choices.length > 0 && redeem ? (
         <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5 text-muted-foreground">
           {choices.map((choice) => (
@@ -252,11 +250,10 @@ function SegmentPopover({
               ) : null}
             </span>
           ))}
-          {redeem.canManageProviders ? (
-            <Button size="xs" variant="outline" onClick={onManageResets}>
-              {gt`Manage resets`}
-            </Button>
-          ) : null}
+          <BetterT3ManageResetsButton
+            account={account}
+            canManageProviders={redeem.canManageProviders}
+          />
         </div>
       ) : null}
     </div>
@@ -268,10 +265,7 @@ function SegmentPopover({
  * segment moves it instead of opening a second one. The payload is the segment
  * it currently describes.
  */
-type SegmentPayload = Omit<
-  Parameters<typeof SegmentPopover>[0],
-  "now" | "onRedeem" | "onManageResets"
->;
+type SegmentPayload = Omit<Parameters<typeof SegmentPopover>[0], "now" | "onRedeem">;
 const SegmentPopoverContext = createContext<ReturnType<
   typeof PopoverCreateHandle<SegmentPayload>
 > | null>(null);
@@ -282,13 +276,11 @@ function ActiveSegmentPopover({
   payload,
   pools,
   now,
-  onManageResets,
 }: {
   readonly handle: ReturnType<typeof PopoverCreateHandle<SegmentPayload>>;
   readonly actions: RefObject<PopoverPrimitive.Root.Actions | null>;
   readonly payload: SegmentPayload;
   readonly pools: readonly LimitPool[];
-  readonly onManageResets: (account: LimitAccount) => void;
   readonly now: number;
 }) {
   const available = pools.some((pool) =>
@@ -316,10 +308,6 @@ function ActiveSegmentPopover({
       <SegmentPopover
         {...payload}
         now={now}
-        onManageResets={() => {
-          handle.close();
-          onManageResets(payload.account);
-        }}
         onRedeem={(choice) => {
           handle.close();
           payload.redeem?.confirm(choice);
@@ -399,7 +387,6 @@ function SegmentTriggers({
   readonly index: number;
   readonly showAccountName: boolean;
 }) {
-  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
@@ -407,10 +394,11 @@ function SegmentTriggers({
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
   const refillIn = formatResetsIn(window, now, m, "refill");
+  const betterT3PaceShown = useBetterT3UsagePaceShown(window, now);
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
   const segmentLabel = [
-    gt`${{ name: account.displayName ?? (account.email ? accountInitials(account.email) : account.driver) }}: ${{ remaining: remainingPercentLabel(window) }}% left`,
+    gt`${{ name: account.displayName ?? (account.email ? accountInitials(account.email) : account.driver) }}: ${{ remaining }}% left`,
     resetsIn,
     timeLeft === null ? null : gt`${{ timeLeft }}% of the window left`,
     credits
@@ -454,7 +442,7 @@ function SegmentTriggers({
             />
           ) : null}
         </div>
-        <UsagePaceBar
+        <BetterT3UsagePaceBar
           window={window}
           now={now}
           baseColor={color}
@@ -483,16 +471,14 @@ function SegmentTriggers({
           {/* A single-account bar repeats the headline percentage. */}
           {showAccountName ? (
             <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {remainingPercentLabel(window)}%
+              {remaining}%
             </span>
           ) : null}
-          {resetsIn || credits || (pacingEnabled && paceOf(window, now)) ? (
+          {resetsIn || credits || betterT3PaceShown ? (
             <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
-              {pacingEnabled ? (
-                <UsageWindowDetails window={window} now={now} resetTooltip={false} />
-              ) : (
-                (refillIn ?? "")
-              )}
+              <BetterT3UsageWindowDetails window={window} now={now}>
+                {refillIn ?? ""}
+              </BetterT3UsageWindowDetails>
               {credits ? (
                 <>
                   {resetsIn ? (
@@ -526,9 +512,9 @@ function LegendRow({
   readonly now: number;
   readonly index: number;
 }) {
-  const pacingEnabled = useClientSettings((settings) => settings.usagePacingEnabled);
   const popover = use(SegmentPopoverContext) ?? undefined;
   const { account, window } = payload;
+  const remaining = remainingPercent(window);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
@@ -551,15 +537,11 @@ function LegendRow({
         <span className="relative">{index}</span>
       </span>
       <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
-      <span className="shrink-0 font-semibold text-foreground tabular-nums">
-        {remainingPercentLabel(window)}%
-      </span>
+      <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
       <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
-        {pacingEnabled ? (
-          <UsageWindowDetails window={window} now={now} resetTooltip={false} />
-        ) : (
-          (resetsIn ?? "")
-        )}
+        <BetterT3UsageWindowDetails window={window} now={now}>
+          {resetsIn ?? ""}
+        </BetterT3UsageWindowDetails>
         {credits ? (
           <>
             {resetsIn ? <span aria-hidden>·</span> : null}
@@ -660,7 +642,7 @@ function PoolWindowCard({
         ) : null}
         <span className="flex items-baseline gap-2">
           <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {remainingPercentLabel(pool)}%
+            {pool.remainingPercent}%
           </span>
           <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
             <span>
@@ -732,7 +714,6 @@ export function UsageLimitsPooled({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [managing, setManaging] = useState<LimitAccount | null>(null);
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
@@ -765,21 +746,11 @@ export function UsageLimitsPooled({
               payload={payload}
               pools={pools}
               now={now}
-              onManageResets={setManaging}
             />
           ) : null
         }
       </Popover>
-      {managing?.redeem ? (
-        <ResetManagementDialog
-          report={resetManagementReport(managing, now)}
-          environmentId={managing.redeem.environmentId}
-          open
-          onOpenChange={(open) => {
-            if (!open) setManaging(null);
-          }}
-        />
-      ) : null}
+      <BetterT3ResetManagement now={now} />
       {quotaSources.map((source) => (
         <section key={source.key} className="space-y-3 rounded-xl border p-4">
           <h2 className="text-sm font-medium">{source.label}</h2>
@@ -795,7 +766,7 @@ export function UsageLimitsPooled({
                   >
                     <span>{usageWindowDisplayLabel(window.label, m)}</span>
                     <span>
-                      {gt`${{ remaining: remainingPercentLabel(window) }}% left`}
+                      {gt`${{ remaining: remainingPercent(window) }}% left`}
                       {reset ? ` · ${reset}` : ""}
                     </span>
                   </div>

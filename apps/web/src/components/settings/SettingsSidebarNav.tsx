@@ -9,11 +9,7 @@ import {
 } from "react";
 import {
   ArchiveIcon,
-  BrainIcon,
-  ChartColumnIcon,
-  CpuIcon,
   FlaskConicalIcon,
-  FolderGit2Icon,
   BotIcon,
   createLucideIcon,
   CalendarClockIcon,
@@ -28,10 +24,7 @@ import {
   PanelsTopLeftIcon,
   KeyboardIcon,
   KeyRoundIcon,
-  MicIcon,
   PaletteIcon,
-  PanelLeftIcon,
-  PencilLineIcon,
   PlugIcon,
   RocketIcon,
   SearchIcon,
@@ -42,17 +35,10 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import {
-  BETTER_T3_SETTINGS_CATEGORY_IDS,
-  type BetterT3SettingsCategoryId,
-} from "@t3tools/client-runtime/better-t3-settings-layout";
-import { BETTER_T3_FEATURE_REGISTRY } from "@t3tools/contracts";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
-import { isElectron } from "~/env";
-import { useInterfaceTranslator } from "../../hooks/useInterfaceTranslator";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
@@ -66,7 +52,11 @@ import {
   SidebarMenuItem,
   SidebarInput,
 } from "../ui/sidebar";
-import { buildBetterT3FeatureSearchItems } from "./BetterT3SettingsSearch";
+import {
+  BetterT3SettingsNavItems,
+  attachBetterT3SettingsNavHoverMarker,
+  useBetterT3SettingsSearchItems,
+} from "../../betterT3/settings/BetterT3SettingsNav";
 import { scrollToSettingsTarget } from "./settingsLayout";
 import { useSettingsSectionPrefetch } from "./useSettingsSectionPrefetch";
 import {
@@ -85,7 +75,6 @@ import {
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
-import { attachHoverMarker } from "../../microMotionMarkers";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
   [
@@ -140,43 +129,11 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/archived": ArchiveIcon,
 };
 
-const BETTER_T3_CATEGORY_ICONS: Readonly<
-  Record<BetterT3SettingsCategoryId, ComponentType<{ className?: string }>>
-> = {
-  general: Settings2Icon,
-  appearance: PaletteIcon,
-  chat: MessageSquareTextIcon,
-  composer: PencilLineIcon,
-  sidebar: PanelLeftIcon,
-  usage: ChartColumnIcon,
-  agents: BotIcon,
-  workspace: FolderGit2Icon,
-  voice: MicIcon,
-  knowledge: BrainIcon,
-  system: CpuIcon,
-  integrations: PlugIcon,
-};
-
-// Merged rows a reasoning selector already covers would only duplicate it in results.
-const UNLISTED_BETTER_T3_FEATURES: ReadonlySet<string> = new Set([
-  "agent.reasoningWorkingOverlay",
-  "agent.reasoningInMessage",
-]);
-
 // Detail pages without a nav entry highlight the page that links to them.
 const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/diagnostics": "/settings/maintenance",
   "/settings/open-source-licenses": "/settings/about",
 };
-
-function attachSettingsNavHoverMarker(element: HTMLDivElement | null) {
-  if (!element) return;
-  return attachHoverMarker(
-    element,
-    '[data-sidebar="menu-button"]:not([data-active="true"])',
-    "bg-sidebar-row-hover",
-  );
-}
 
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
@@ -190,17 +147,10 @@ function SettingsSectionIcon({ to }: { to: SettingsPath }) {
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const gt = useGT();
   const m = useMessages();
-  const translate = useInterfaceTranslator().message;
   const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
   const navigate = useNavigate();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
-  const activeCategory = useLocation({
-    select: (location) =>
-      BETTER_T3_SETTINGS_CATEGORY_IDS.find(
-        (id) => id === (location.search as { category?: unknown }).category,
-      ) ?? BETTER_T3_SETTINGS_CATEGORY_IDS[0],
-  });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -208,21 +158,13 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const [scrollActiveResult, setScrollActiveResult] = useState(true);
-  const upstreamItems = useAvailableSettingsSearchItems();
-  const coveredTargets = new Set(upstreamItems.map((item) => item.targetId ?? item.id));
-  const betterT3Items = buildBetterT3FeatureSearchItems(
-    BETTER_T3_FEATURE_REGISTRY.filter(
-      (descriptor) =>
-        !UNLISTED_BETTER_T3_FEATURES.has(descriptor.id) &&
-        descriptor.availability.surfaces.includes(isElectron ? "desktop" : "web"),
-    ).map((descriptor) => ({ descriptor })),
-    translate,
-  ).filter((item) => !coveredTargets.has(item.targetId ?? item.id));
+  const searchableItems = useAvailableSettingsSearchItems();
+  const betterT3SearchItems = useBetterT3SettingsSearchItems(searchableItems);
   const navGroups = settingsNavGroups(
     useHasSecretProvidersEnvironment(),
     useHasMcpGatewayEnvironment(),
   );
-  const results = searchSettings(query, [...upstreamItems, ...betterT3Items], m);
+  const results = searchSettings(query, [...searchableItems, ...betterT3SearchItems], m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
   const maxResultIndex = Math.max(results.length - 1, 0);
@@ -481,7 +423,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   </SidebarMenu>
                 )}
                 <div
-                  ref={attachSettingsNavHoverMarker}
+                  ref={attachBetterT3SettingsNavHoverMarker}
                   onKeyDown={handleSettingsSectionKeyDown}
                   className="flex flex-col gap-4 micro:relative micro:isolate micro:[&_[data-sidebar=menu-button]:not([data-active=true]):not(:active):hover]:bg-transparent"
                 >
@@ -502,44 +444,16 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       {/* The heading stays outside the group it names so NVDA does not read the name twice. */}
                       <div role="group" aria-labelledby={`settings-nav-group-${index}`}>
                         <SidebarMenu>
-                          {group.paths.flatMap((to) => {
-                            // Every Better T3 page is listed at all times, with no step to unfold them.
+                          {group.paths.map((to) => {
                             if (to === "/settings/better-t3") {
-                              return BETTER_T3_SETTINGS_CATEGORY_IDS.map((category) => {
-                                const Icon = BETTER_T3_CATEGORY_ICONS[category];
-                                const isActive = activePath === to && category === activeCategory;
-                                const label = translate(`settings.betterT3.tab.${category}`);
-                                return (
-                                  <SidebarMenuItem key={category}>
-                                    <SidebarMenuButton
-                                      data-settings-section={`${to}:${category}`}
-                                      aria-current={isActive ? "page" : undefined}
-                                      isActive={isActive}
-                                      onPointerEnter={() => preloadSection(to)}
-                                      onFocus={() => preloadSection(to)}
-                                      onClick={() => {
-                                        void navigate({
-                                          to,
-                                          search: { category },
-                                          hash: "",
-                                          replace: true,
-                                          hashScrollIntoView: false,
-                                        });
-                                      }}
-                                    >
-                                      <Icon />
-                                      <span
-                                        className={cn(
-                                          "truncate",
-                                          !compactSearchOpen && "max-md:sr-only",
-                                        )}
-                                      >
-                                        {label}
-                                      </span>
-                                    </SidebarMenuButton>
-                                  </SidebarMenuItem>
-                                );
-                              });
+                              return (
+                                <BetterT3SettingsNavItems
+                                  key={to}
+                                  active={activePath === to}
+                                  labelsVisible={compactSearchOpen}
+                                  onPreload={() => preloadSection(to)}
+                                />
+                              );
                             }
                             const Icon = SETTINGS_SECTION_ICONS[to];
                             const isActive = activePath === to || activePath.startsWith(`${to}/`);
