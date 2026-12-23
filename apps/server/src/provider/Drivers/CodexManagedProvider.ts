@@ -11,6 +11,8 @@ import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 import { ChildProcessSpawner } from "effect/process";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
+import { betterT3ManagedCodexVoiceInput } from "../../betterT3/agents/codexDriver.ts";
+import { forwardBetterT3TextOperations } from "@t3tools/provider-core/betterT3/textGenerationForwarding";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { chatGptModels } from "../CodexChatGptModels.ts";
 import { makeCodexManagedRuntime } from "../CodexManagedRuntime.ts";
@@ -48,17 +50,12 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     environment: yield* mergeProviderInstanceEnvironment(input.environment),
   });
   const continuationIdentity = codexContinuationIdentity(runtime.homeLayout);
-  const stampInstance = withInstanceIdentity({
+  const stamp = withInstanceIdentity({
     instanceId,
     driverKind: DRIVER,
     displayName,
     accentColor,
     continuationGroupKey: continuationIdentity.continuationKey,
-  });
-  // T3's own ChatGPT sign-in covers models only, so dictation needs a Codex CLI sign-in.
-  const stamp: typeof stampInstance = (draft) => ({
-    ...stampInstance(draft),
-    voiceInput: { audioMessages: true },
   });
   const setup = { canAuthenticate: true, canInstall: true };
   const runtimePaths = {
@@ -72,6 +69,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         models: [],
         setup,
         runtimePaths,
+        ...betterT3ManagedCodexVoiceInput,
         slashCommands: draft.slashCommands.filter((command) => command.name !== "feedback"),
       }),
     ),
@@ -131,8 +129,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ...(saved.value.email?.trim() ? { email: saved.value.email.trim() } : {}),
     };
     return yield* runtime.auth.controller.withAccess!(runtime.resolve).pipe(
-      Effect.flatMap(
-        Effect.fn("CodexManagedProvider.operation")(function* (effective) {
+      Effect.flatMap((effective) =>
+        Effect.gen(function* () {
           const draft = yield* checkCodexProviderStatus(
             effective.config,
             undefined,
@@ -178,6 +176,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
           })),
           setup,
           runtimePaths,
+          ...betterT3ManagedCodexVoiceInput,
           ...(draft.slashCommands
             ? {
                 slashCommands: draft.slashCommands.filter((command) => command.name !== "feedback"),
@@ -285,7 +284,9 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       ),
     );
   const textGeneration: ProviderInstance["textGeneration"] = {
-    runAgentApp: (value) => protect("runAgentApp", nativeGeneration.runAgentApp(value)),
+    ...forwardBetterT3TextOperations(["runAgentApp"], (operation, use) =>
+      protect(operation, use(nativeGeneration)),
+    ),
     generateCommitMessage: (value) =>
       protect("generateCommitMessage", nativeGeneration.generateCommitMessage(value)),
     generatePrContent: (value) =>

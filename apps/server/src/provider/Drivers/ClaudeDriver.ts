@@ -1,18 +1,3 @@
-import {
-  loadClaudeGatewayCatalog,
-  resolveClaudeGatewayDiscoveredModelProfile,
-  resolveClaudeGatewayModelProfile,
-  type ClaudeGatewayCatalog,
-} from "./ClaudeGatewayCatalog.ts";
-import type { ClaudeDiscoveredModel } from "./ClaudeDiscoveredModels.ts";
-import {
-  makeClaudeHomeSessionStore,
-  makeClaudeHistorySyncAdapter,
-} from "../history/ClaudeHistorySync.ts";
-import {
-  makeInstanceHistorySyncSource,
-  makeSupportedProviderHistorySync,
-} from "@t3tools/provider-core/server/ProviderHistorySync";
 import { ClaudeSettings, ProviderDriverKind, type ServerProvider } from "@t3tools/contracts";
 import * as Cache from "effect/Cache";
 import type * as Cause from "effect/Cause";
@@ -32,6 +17,11 @@ import { ChildProcessSpawner } from "effect/process";
 import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 
 import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGeneration.ts";
+import {
+  betterT3ClaudeHistorySync,
+  betterT3ClaudeLogin,
+  makeBetterT3ClaudeGateway,
+} from "../../betterT3/agents/claudeDriver.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
@@ -170,13 +160,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     const continuationGroupKey = yield* makeClaudeContinuationGroupKey(effectiveConfig, processEnv);
     const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
-    const claudeLogin: ClaudeResetCredits.ClaudeLogin = {
-      configDir,
-      keychainConfigDir: effectiveConfig.homePath.trim()
-        ? configDir
-        : processEnv.CLAUDE_CONFIG_DIR || undefined,
-      userName: processEnv.USER?.trim() || undefined,
-    };
     const accountConfigPath = yield* ClaudeResetCredits.claudeAccountConfigPath(
       effectiveConfig.homePath.trim() || processEnv.CLAUDE_CONFIG_DIR?.trim()
         ? configDir
@@ -196,16 +179,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       setup: { canAuthenticate: true, canInstall },
     });
 
-    const gatewayCatalog = yield* loadClaudeGatewayCatalog({
+    const betterT3Login = betterT3ClaudeLogin({
+      configDir,
+      homePath: effectiveConfig.homePath,
       environment: processEnv,
-      homePath: yield* HostProcess.HomeDirectory,
-    }).pipe(
+    });
+    const betterT3Gateway = yield* makeBetterT3ClaudeGateway(processEnv).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
-    // Discovered model values become aliases once a capability probe has run.
-    let currentGatewayCatalog = gatewayCatalog;
     const scopedLimitNames = yield* makeClaudeScopedLimitNames;
     // The SDK's user source is the host's home, not a custom one; same rule as the adapter.
     const customHome =
@@ -242,8 +225,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
         modelCatalog,
         routeModelCatalog: modelRoutes.route,
-        resolveGatewayProfile: (model) =>
-          resolveClaudeGatewayModelProfile(currentGatewayCatalog, model),
+        resolveGatewayProfile: betterT3Gateway.resolveProfile,
       },
     ).pipe(
       Effect.mapError(
@@ -276,13 +258,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
         probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-          Effect.map((capabilities) => {
-            currentGatewayCatalog = enrichClaudeGatewayCatalogAliases(
-              gatewayCatalog,
-              capabilities.discoveredModels ?? [],
-            );
-            return { ...capabilities, gatewayCatalog: currentGatewayCatalog };
-          }),
           Effect.flatMap((capabilities) =>
             readOrganizationId.pipe(
               Effect.map((workspaceId) => ({
@@ -349,7 +324,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.flatMap((catalog) =>
             checkClaudeProviderStatus(
               effectiveConfig,
-              () => resolveCapabilities,
+              () => resolveCapabilities.pipe(Effect.map(betterT3Gateway.withCatalog)),
               processEnv,
               stateDir,
               catalog,
@@ -359,7 +334,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
                 usageAccess.pipe(
                   Effect.flatMap((allowed) =>
                     allowed
-                      ? ClaudeResetCredits.readClaudeResetCredits(claudeLogin, version)
+                      ? ClaudeResetCredits.readClaudeResetCredits(betterT3Login, version)
                       : Effect.undefined,
                   ),
                   Effect.provideService(HttpClient.HttpClient, httpClient),
@@ -436,7 +411,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       // Reset credits need Claude's sign-in token, which T3 reads only with usage access.
       const resetCredits =
         usesSavedOAuth && !usageLimits.unavailable && version && (yield* usageAccess)
-          ? yield* ClaudeResetCredits.readClaudeResetCredits(claudeLogin, version)
+          ? yield* ClaudeResetCredits.readClaudeResetCredits(betterT3Login, version)
           : undefined;
       return {
         usageLimits: resetCredits ? { ...usageLimits, resetCredits } : usageLimits,
@@ -527,7 +502,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           configDir,
           (requestId) =>
             ClaudeResetCredits.consumeClaudeResetCredit({
-              login: claudeLogin,
+              login: betterT3Login,
               accountConfigPath,
               version,
               grantId,
@@ -574,20 +549,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       ),
     );
 
-    const historySource = makeInstanceHistorySyncSource({
-      driverKind: DRIVER_KIND,
-      instanceId,
-      continuationKey: continuationGroupKey,
-      displayName: displayName ?? "Claude",
-      capabilities: { search: true, archived: false, resume: true, activity: false },
-    });
-    const historySync = makeSupportedProviderHistorySync({
-      source: historySource,
-      adapter: makeClaudeHistorySyncAdapter({
-        sourceId: historySource.sourceId,
-        sessionStore: yield* makeClaudeHomeSessionStore(configDir),
-      }),
-    });
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -629,35 +590,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           Effect.provideService(Path.Path, path),
         ),
       orchestrationAdapter,
-      historySync,
+      historySync: yield* betterT3ClaudeHistorySync({
+        instanceId,
+        displayName,
+        continuationKey: continuationGroupKey,
+        configDir,
+      }),
       textGeneration,
       consumeResetCredit,
       auth,
     } satisfies ProviderInstance;
   }),
 };
-
-const OPAQUE_GATEWAY_MODEL_IDS = new Set(["default"]);
-export function enrichClaudeGatewayCatalogAliases(
-  catalog: ClaudeGatewayCatalog,
-  discoveredModels: ReadonlyArray<ClaudeDiscoveredModel>,
-): ClaudeGatewayCatalog {
-  let changed = false;
-  const profiles = catalog.profiles.map((profile) => {
-    const aliases = new Set(profile.aliases);
-    for (const discovered of discoveredModels) {
-      const value = discovered.value.trim();
-      if (!value || OPAQUE_GATEWAY_MODEL_IDS.has(value)) continue;
-      const resolvedProfile = resolveClaudeGatewayDiscoveredModelProfile(catalog, discovered);
-      if (resolvedProfile !== profile || aliases.has(value)) {
-        continue;
-      }
-      aliases.add(value);
-      changed = true;
-    }
-    return aliases.size === profile.aliases.length
-      ? profile
-      : { ...profile, aliases: [...aliases] };
-  });
-  return changed ? { profiles } : catalog;
-}

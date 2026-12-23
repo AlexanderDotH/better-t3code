@@ -1,12 +1,6 @@
 import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
-import {
-  ClaudeUsageContext,
-  initialClaudeUsageContext,
-  observeClaudeUsageContext,
-  takeClaudeUsageContext,
-} from "../../usage/usageContextAttribution.ts";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
@@ -17,6 +11,7 @@ import {
   type UsageRecord,
 } from "@t3tools/provider-core/server/usage";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { withBetterT3ClaudeContext } from "../../betterT3/agents/usageContext.ts";
 
 // Claude Code uses this model for local placeholders that never reached the API.
 export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
@@ -26,17 +21,14 @@ export const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
  * Subagent blocks can progress from stream-start to final usage, so callers
  * must count each key once using the maximum of each token channel.
  */
-export function parseClaudeLine(
-  line: string,
-  state = initialClaudeUsageContext(),
-): readonly UsageRecord[] {
+export function parseClaudeLine(line: string): readonly UsageRecord[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
   } catch {
     return [];
   }
-  return parseClaudeRecord(parsed, state);
+  return parseClaudeRecord(parsed);
 }
 
 function cacheCreation1h(usage: Record<string, unknown>): { cacheCreation1hTokens?: number } {
@@ -46,17 +38,10 @@ function cacheCreation1h(usage: Record<string, unknown>): { cacheCreation1hToken
   return tokens > 0 ? { cacheCreation1hTokens: tokens } : {};
 }
 
-function parseClaudeRecord(
-  parsed: unknown,
-  state = initialClaudeUsageContext(),
-): readonly UsageRecord[] {
+function parseClaudeRecord(parsed: unknown): readonly UsageRecord[] {
   if (typeof parsed !== "object" || parsed === null) return [];
 
   const record = parsed as Record<string, unknown>;
-  if (record["type"] === "user") {
-    observeClaudeUsageContext(record, state);
-    return [];
-  }
   if (record["type"] !== "assistant") return [];
 
   const message = record["message"];
@@ -79,11 +64,9 @@ function parseClaudeRecord(
     messageId === null && requestId === null ? null : `${messageId ?? ""}:${requestId ?? ""}`;
 
   const cost = record["costUSD"];
-  const attribution = takeClaudeUsageContext(record, state);
 
   const executor: UsageRecord = {
     provider: "claude",
-    ...attribution,
     timestampMs,
     model,
     sessionId: typeof record["sessionId"] === "string" ? record["sessionId"] : "",
@@ -117,7 +100,6 @@ function parseClaudeRecord(
 
     records.push({
       provider: "claude",
-      callKind: attribution.callKind,
       timestampMs,
       model: advisorModel,
       sessionId: executor.sessionId,
@@ -137,21 +119,21 @@ function parseClaudeRecord(
   return records;
 }
 
-export const claudeUsageFormat: TranscriptUsageFormat<ClaudeUsageContext> = {
+const upstreamUsageFormat: TranscriptUsageFormat<void> = {
   selectFields: {
     type: true,
     timestamp: true,
     requestId: true,
     sessionId: true,
     costUSD: true,
-    isSidechain: true,
-    message: { id: true, model: true, usage: true, content: { text: true } },
+    message: { id: true, model: true, usage: true },
   },
-  usageMarkers: ['"usage"', '"user"'],
-  parseLine: (line, state) => parseClaudeLine(line, state),
-  parseProjected: (projected, state) => parseClaudeRecord(projected, state),
-  state: { initial: initialClaudeUsageContext, schema: ClaudeUsageContext },
+  usageMarkers: ['"usage"'],
+  parseLine: (line) => parseClaudeLine(line),
+  parseProjected: (projected) => parseClaudeRecord(projected),
 };
+
+export const claudeUsageFormat = withBetterT3ClaudeContext(upstreamUsageFormat);
 
 export const claudeUsageReader: ProviderUsageReader<ClaudeSettings, Path.Path> = {
   kind: "transcripts",

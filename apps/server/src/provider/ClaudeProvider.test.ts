@@ -4,7 +4,7 @@ import {
   normalizeClaudeCatalogEffort,
 } from "./ClaudeModelCatalog.ts";
 
-import { parseClaudeInitializationModels } from "./ClaudeProvider.ts";
+import { parseClaudeInitializationModels } from "../betterT3/agents/claudeModels.ts";
 
 describe("ClaudeProvider helpers", () => {
   it("preserves supported runtime model metadata and rejects malformed rows", () => {

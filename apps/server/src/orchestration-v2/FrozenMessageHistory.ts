@@ -88,13 +88,12 @@ export const readFrozenForkMessages = Effect.fn("FrozenMessageHistory.readFrozen
   },
 );
 
-export function frozenConversationItem(
+/** The item with the message as it was at the fork. */
+export function withFrozenMessage(
   item: OrchestrationV2TurnItem,
-  frozen: FrozenForkMessages,
+  previous: OrchestrationV2ConversationMessage | undefined,
 ): OrchestrationV2TurnItem {
-  if (item.type !== "user_message" && item.type !== "assistant_message") return item;
-  const previous = frozen.get(item.threadId)?.get(item.messageId);
-  if (!previous) return item;
+  if (!previous || (item.type !== "user_message" && item.type !== "assistant_message")) return item;
   return item.type === "user_message"
     ? {
         ...item,
@@ -114,6 +113,11 @@ export function frozenConversationItem(
         updatedAt: previous.updatedAt,
       };
 }
+
+export const frozenConversationItem = (item: OrchestrationV2TurnItem, frozen: FrozenForkMessages) =>
+  item.type === "user_message" || item.type === "assistant_message"
+    ? withFrozenMessage(item, frozen.get(item.threadId)?.get(item.messageId))
+    : item;
 
 const encodeAttachmentIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.String)));
 

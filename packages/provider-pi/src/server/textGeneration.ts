@@ -16,6 +16,7 @@ import type { PiSettings } from "../settings.ts";
 
 import { makePiRpcConnection, piRecordField, piRecordString, resolvePiModelSlug } from "./rpc.ts";
 import { buildPiRpcLaunch, resolvePiLaunchArgs } from "./mcpInjection.ts";
+import { fromBetterT3PlainRunner } from "@t3tools/provider-core/betterT3/plainTextGeneration";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import { isPiThinkingLevel } from "./modelCapabilities.ts";
 import { runPiVersionCommand } from "./status.ts";
@@ -40,14 +41,8 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const runPi = Effect.fn("PiTextGeneration.runPi")(
-    function* <A, R>(
-      request: Pick<
-        TextGenerationOperations.Request<Schema.Top>,
-        "operation" | "cwd" | "prompt" | "modelSelection" | "responseTimeout"
-      >,
-      finish: (reply: string) => Effect.Effect<A, TextGenerationError, R>,
-    ) {
+  const runPiJson: TextGenerationOperations.Runner = Effect.fn("PiTextGeneration.runPiJson")(
+    function* (request) {
       const { operation, cwd, prompt, modelSelection } = request;
       const thinking = getModelSelectionStringOptionValue(modelSelection, "thinking");
       if (thinking !== undefined && isPiThinkingLevel(thinking)) {
@@ -170,7 +165,7 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
           detail: "Pi returned empty output.",
         });
       }
-      return yield* finish(text);
+      return yield* TextGenerationOperations.decodeJsonReply(request, "Pi", text);
     },
     (effect, request) => {
       const { operation } = request;
@@ -197,17 +192,9 @@ export const makePiTextGeneration = Effect.fn("makePiTextGeneration")(function* 
     },
   );
 
-  const runPiJson: TextGenerationOperations.Runner = (request) =>
-    runPi(request, (reply) => TextGenerationOperations.decodeJsonReply(request, "Pi", reply));
-
-  return {
-    ...TextGenerationOperations.fromRunner(
-      "PiTextGeneration",
-      TextGenerationOperations.withoutInvestigation("Pi", runPiJson),
-    ),
-    // Pi runs with --no-tools and --no-extensions in the job's empty folder; it can only answer in text.
-    runAgentApp: TextGenerationOperations.plainAgentAppRunner((request) =>
-      runPi(request, Effect.succeed),
-    ),
-  };
+  // Pi runs with --no-tools and --no-extensions in the job's empty folder; it can only answer in text.
+  return fromBetterT3PlainRunner(
+    "PiTextGeneration",
+    TextGenerationOperations.withoutInvestigation("Pi", runPiJson),
+  );
 });

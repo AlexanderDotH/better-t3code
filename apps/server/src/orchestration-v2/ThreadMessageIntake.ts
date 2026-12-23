@@ -2,17 +2,15 @@ import { remapComposerContextAttachments } from "@t3tools/shared/composerContext
 import { appendUserInputAttachmentPaths } from "../provider/userInputAttachments.ts";
 import {
   AuthProvidersManageScope,
-  DeepPlanError,
   type ChatAttachment,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import * as Option from "effect/Option";
-import { DeepPlanWorkflow } from "../deepPlanning/DeepPlanWorkflow.ts";
 import * as Schema from "effect/Schema";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import { rpcAuthorizationError } from "../auth/RpcAuthorization.ts";
+import { dispatchBetterT3Command } from "../betterT3/agents/messageIntake.ts";
 import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 
@@ -141,50 +139,9 @@ export const dispatchCommand = Effect.fn("ThreadMessageIntake.dispatchCommand")(
       : incoming.type === "queued-run.edit" && !sender.managesProviders
         ? yield* withQueuedAttachmentsOnSignOutText(incoming)
         : incoming;
-  if (command.type === "thread.deep-plan.start" || command.type === "thread.deep-plan.update") {
-    const deepPlan = yield* Effect.serviceOption(DeepPlanWorkflow);
-    if (Option.isNone(deepPlan))
-      return yield* new DeepPlanError({
-        code: "target-unavailable",
-        message: "Deep Plan is unavailable.",
-      });
-    return yield* deepPlan.value.dispatch(command);
-  }
+  const betterT3Result = yield* dispatchBetterT3Command(command);
+  if (betterT3Result !== undefined) return betterT3Result;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  if (command.type === "thread.stop") {
-    const deepPlan = yield* Effect.serviceOption(DeepPlanWorkflow);
-    if (Option.isSome(deepPlan))
-      yield* deepPlan.value.pauseForStop(command.threadId).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Could not pause the Deep Plan for a stopped thread", {
-            threadId: command.threadId,
-            error: error.message,
-          }),
-        ),
-      );
-  }
-  if (command.type === "thread.fork" && command.workspaceStrategy?.type === "worktree") {
-    const availableLaunches = yield* Effect.serviceOption(ThreadLaunch.ThreadLaunchService);
-    if (Option.isNone(availableLaunches))
-      return yield* new AttachmentClaims.AttachmentClaimError({
-        message: "Workspace preparation is unavailable.",
-      });
-    const launches = availableLaunches.value;
-    const source = yield* threads.getThreadShell(command.sourceThreadId);
-    if (source === null) return yield* threads.dispatch(command);
-    yield* launches.checkWorktreeBase({
-      projectId: source.projectId,
-      workspaceStrategy: command.workspaceStrategy,
-    });
-    const result = yield* threads.dispatch(command);
-    yield* launches.prepareForkWorkspace({
-      commandId: command.commandId,
-      threadId: command.targetThreadId,
-      projectId: source.projectId,
-      workspaceStrategy: command.workspaceStrategy,
-    });
-    return { ...result, sequence: yield* threads.getThreadEventSequence(command.targetThreadId) };
-  }
   if (command.type === "runtime-request.respond" && command.attachmentsByQuestionId) {
     const config = yield* ServerConfig.ServerConfig;
     const incomingByQuestionId = command.attachmentsByQuestionId;

@@ -15,7 +15,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 
 import { McpRuntimeRegistry } from "../mcp/McpRuntimeRegistry.ts";
-import { providerMcpRuntime } from "./ProviderHostLive.ts";
+import { providerMcpRuntime } from "../betterT3/agents/hostMcpRuntime.ts";
 
 const instanceId = ProviderInstanceId.make("opencode-work");
 const threadId = ThreadId.make("opencode-thread");

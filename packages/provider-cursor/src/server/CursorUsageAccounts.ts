@@ -1,3 +1,4 @@
+import { betterT3KeychainUsage } from "../betterT3/keychainUsage.ts";
 import type { ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -32,14 +33,6 @@ import * as CursorAccountReader from "./CursorAccountReader.ts";
 import { readStoredCursorApiKey } from "./credentialStore.ts";
 
 const CURSOR_ACCOUNT_READ_ERROR = "Cursor account usage could not be read.";
-/** Usage clients offer to turn the legacy Keychain login on from this source. */
-const CURSOR_KEYCHAIN_USAGE_OFF = {
-  dir: "cursor-account",
-  volumeId: "",
-  files: null,
-  message: "Cursor account usage is off on this environment.",
-  action: "enableCursorKeychain",
-} as const satisfies ProviderUsageScan;
 
 const decodeCacheFile = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown as unknown as Schema.Codec<unknown>),
@@ -282,28 +275,18 @@ const make = Effect.gen(function* () {
   });
 
   const scan: CursorUsageAccounts["Service"]["scan"] = Effect.fn("CursorUsageAccounts.scan")(
-    function* ({
-      instances,
-      windowStartMs,
-      retentionCutoffMs,
-      awaitRefresh,
-      keychainUsageEnabled,
-    }) {
-      const apiKeyReads = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
-        (environment.CURSOR_API_KEY?.trim()
+    function* ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh, ...betterT3 }) {
+      let hasUnreadableKey = false;
+      const apiKeys = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
+        environment.CURSOR_API_KEY?.trim()
           ? Effect.succeed(environment.CURSOR_API_KEY.trim())
           : readStoredCursorApiKey(instanceId).pipe(
               Effect.provideService(ProviderHost.ProviderHost, host),
-            )
-        ).pipe(Effect.result),
+              Effect.tapError(() => Effect.sync(() => (hasUnreadableKey = true))),
+              Effect.orElseSucceed(() => undefined),
+            ),
       );
-      const uniqueApiKeys = [
-        ...new Set(
-          apiKeyReads.flatMap((read) =>
-            read._tag === "Success" && read.success !== undefined ? [read.success] : [],
-          ),
-        ),
-      ];
+      const uniqueApiKeys = [...new Set(apiKeys.filter((apiKey) => apiKey !== undefined))];
       if (uniqueApiKeys.length > 0) {
         const sources: ReadonlyArray<ProviderUsageScan | null> = yield* Effect.forEach(
           uniqueApiKeys,
@@ -331,29 +314,13 @@ const make = Effect.gen(function* () {
         }
         return [...byAccount.values()];
       }
-      // Legacy Keychain access belongs to the explicitly allowed default instance, never
-      // an unrelated named account. The upstream API-key scanner always wins.
-      const legacy = instances.find(({ instanceId }) => instanceId === "cursor")?.environment;
-      if (
-        keychainUsageEnabled === undefined ||
-        platform !== "darwin" ||
-        legacy === undefined ||
-        apiKeyReads.some((read) => read._tag === "Failure") ||
-        legacy.CURSOR_AUTH_TOKEN?.trim() ||
-        legacy.CURSOR_API_KEY?.trim() ||
-        legacy.AGENT_CLI_CREDENTIAL_STORE === "memory" ||
-        legacy.AGENT_CLI_CREDENTIAL_STORE === "file"
-      ) {
-        return [];
-      }
-      if (!keychainUsageEnabled) return [CURSOR_KEYCHAIN_USAGE_OFF];
-      const source = yield* accountSource(
-        { kind: "keychain" },
-        windowStartMs,
-        retentionCutoffMs,
-        awaitRefresh,
-      );
-      return source === null ? [] : [source];
+      return yield* betterT3KeychainUsage({
+        ...betterT3,
+        instances,
+        platform,
+        hasUnreadableKey,
+        scan: accountSource({ kind: "keychain" }, windowStartMs, retentionCutoffMs, awaitRefresh),
+      });
     },
   );
 

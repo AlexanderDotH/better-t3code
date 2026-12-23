@@ -11,19 +11,21 @@ import * as Ref from "effect/Ref";
 import * as Semaphore from "effect/Semaphore";
 
 import {
-  NativeTelemetryExited,
+  completePendingProcessControlRequest,
+  failPendingProcessControlRequests,
   NativeTelemetryProcessControlFailed,
+  type PendingProcessControlRequest,
+} from "../betterT3/agents/resourceProtectionTelemetry.ts";
+import {
+  NativeTelemetryExited,
   NativeTelemetryRequestTimedOut,
   NativeTelemetryStreamClosed,
-  type PendingProcessControlRequest,
   type NativeTelemetryClientError,
   canCommandNativeTelemetrySidecar,
-  completePendingProcessControlRequest,
   canRequestNativeTelemetryRetry,
   commitCollectionControlUpdate,
-  failPendingProcessControlRequests,
   retainRecentNativeTelemetryFailures,
-  resolveNativeSampleIntervalMs,
+  resolveBetterT3SampleIntervalMs as resolveNativeSampleIntervalMs,
   synchronizeCollectionControlOnStart,
 } from "./NativeTelemetryClient.ts";
 

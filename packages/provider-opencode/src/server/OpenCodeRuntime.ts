@@ -33,7 +33,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import { resolveBetterT3BinaryPath } from "../betterT3/binaryPath.ts";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import { isWindowsCommandNotFound } from "@t3tools/provider-core/server/snapshotProbe";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
@@ -47,7 +47,7 @@ import {
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
 import { parseSemver } from "@t3tools/shared/semver";
-import { resolveSpawnCommand, SpawnExecutableResolution } from "@t3tools/shared/shell";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 const encodeUnknownJsonStringExit = Schema.encodeUnknownExit(Schema.fromJsonString(Schema.Unknown));
 const OPENCODE_EMPTY_CONFIG_CONTENT = "{}";
 
@@ -529,26 +529,6 @@ function ensureRuntimeError(
     : new OpenCodeRuntimeError({ operation, detail, cause });
 }
 
-export const resolveOpenCodeBinaryPath = Effect.fn("OpenCodeRuntime.resolveOpenCodeBinaryPath")(
-  function* (binaryPath: string, environment: NodeJS.ProcessEnv | undefined) {
-    const platform = yield* HostProcess.Platform;
-    if (binaryPath !== "opencode" || platform === "win32") return binaryPath;
-
-    const env = environment ?? (yield* HostProcess.Environment);
-    const resolveExecutable = yield* SpawnExecutableResolution;
-    const nativePath = expandHomePath("~/.opencode/bin/opencode", yield* HostProcess.HomeDirectory);
-    const available = yield* Effect.promise(
-      async () =>
-        (await resolveExecutable(nativePath, platform, env)) !== undefined &&
-        (await resolveExecutable(binaryPath, platform, env)) === undefined,
-    );
-    if (available) {
-      return nativePath;
-    }
-    return binaryPath;
-  },
-);
-
 const makeOpenCodeRuntime = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const netService = yield* NetService.NetService;
@@ -564,7 +544,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     "OpenCodeRuntime.runOpenCodeCommand",
   )(
     function* (input) {
-      const binaryPath = yield* resolveOpenCodeBinaryPath(input.binaryPath, input.environment);
+      const binaryPath = yield* resolveBetterT3BinaryPath(input.binaryPath, input.environment);
       const spawnCommand = yield* resolveCommand(binaryPath, input.args, input.environment);
       const child = yield* spawner.spawn(
         ChildProcess.make(spawnCommand.command, spawnCommand.args, {
@@ -653,7 +633,7 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         input.environment,
       );
     const args = ["serve", `--hostname=${hostname}`, `--port=${port}`];
-    const binaryPath = yield* resolveOpenCodeBinaryPath(input.binaryPath, input.environment);
+    const binaryPath = yield* resolveBetterT3BinaryPath(input.binaryPath, input.environment);
     const launch = yield* agentScope.wrap({
       command: binaryPath,
       args,

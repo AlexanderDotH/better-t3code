@@ -1,19 +1,31 @@
 // @effect-diagnostics globalDate:off
 import type {
   UsageBucket,
-  UsageCallKind,
-  UsageContextDiagnostics,
   UsageCategoryCost,
   UsageDay,
   UsageModelFilter,
   UsageModelSelector,
-  UsageResolution,
   UsageProject,
-  UsageSpeed,
+  UsageResolution,
   UsageTokenTotals,
 } from "@t3tools/contracts";
 
 import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/usage";
+import {
+  type BetterT3ProjectFor,
+  type BetterT3UsageAttribution,
+  type BetterT3UsageBucket,
+  type BetterT3UsageFields,
+  betterT3AttributionKey,
+  betterT3AttributionOf,
+  betterT3BucketFields,
+  betterT3UsageFields,
+  compareBetterT3CallKind,
+  holdsBetterT3Attribution,
+  joinBetterT3Bucket,
+  mergeBetterT3Diagnostics,
+  withoutBetterT3Keys,
+} from "../betterT3/agents/usageAttribution.ts";
 import { lookupRate, priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 
 // en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
@@ -56,11 +68,7 @@ const MAX_DATE_MS = 8_640_000_000_000_000;
 const QUARTER_HOUR_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
-interface MutableBucket {
-  readonly speed: UsageSpeed | undefined;
-  readonly project: UsageProject | undefined;
-  callKind: UsageCallKind | undefined;
-  diagnostics?: UsageContextDiagnostics;
+interface MutableBucket extends BetterT3UsageBucket {
   totals: { -readonly [K in keyof UsageTokenTotals]: number };
   costUsd: number;
   cacheSavingsUsd: number;
@@ -164,7 +172,7 @@ export function canonicalModelFilter(
   };
 }
 
-export interface PreAggregatedDayBucket {
+export interface PreAggregatedDayBucket extends BetterT3UsageFields {
   readonly day: UsageDay;
   readonly provider: UsageRecord["provider"];
   readonly model: string;
@@ -180,10 +188,6 @@ export interface PreAggregatedDayBucket {
   readonly unpricedTokens: number;
   readonly providerReportedRecords: number;
   readonly sessionIds: readonly string[];
-  readonly speed?: UsageSpeed;
-  readonly callKind?: UsageCallKind;
-  readonly project?: UsageProject;
-  readonly diagnostics?: UsageContextDiagnostics;
 }
 
 export interface PreAggregatedFileRollup {
@@ -205,7 +209,7 @@ export function preAggregateFileRecords(
   records: readonly UsageRecord[],
   options: PreAggregateOptions,
   toDay: (timestampMs: number) => string | null = makeDayFormatter(options.timeZone),
-  projectFor: (record: UsageRecord) => UsageProject | undefined = () => undefined,
+  projectFor: BetterT3ProjectFor = () => undefined,
 ): PreAggregatedFileRollup {
   const buckets = new Map<
     string,
@@ -235,9 +239,8 @@ export function preAggregateFileRecords(
           ? { ...rest, model: aliasedModel }
           : { ...rest, model: aliasedModel, rateModel };
     }
-    const project = projectFor(record);
-    const speed = record.unresolvedServiceTierTurnId === undefined ? record.speed : undefined;
-    const key = `${day}\u0000${record.provider}\u0000${record.model}\u0000${record.callKind ?? "unknown"}\u0000${speed ?? ""}\u0000${project?.id ?? ""}`;
+    const betterT3 = betterT3AttributionOf(record, projectFor(record));
+    const key = `${day}\u0000${record.provider}\u0000${record.model}${betterT3AttributionKey(betterT3)}`;
     let entry = buckets.get(key);
     if (entry === undefined) {
       entry = {
@@ -245,9 +248,7 @@ export function preAggregateFileRecords(
         provider: record.provider,
         model: record.model,
         bucket: {
-          project,
-          speed,
-          callKind: record.callKind,
+          ...betterT3BucketFields(betterT3),
           totals: { ...EMPTY_TOTALS },
           costUsd: 0,
           cacheSavingsUsd: 0,
@@ -285,10 +286,7 @@ export function preAggregateFileRecords(
       unpricedTokens: bucket.unpricedTokens,
       providerReportedRecords: bucket.providerReportedRecords,
       sessionIds: [...bucket.sessions],
-      ...(bucket.speed === undefined ? {} : { speed: bucket.speed }),
-      ...(bucket.callKind === undefined ? {} : { callKind: bucket.callKind }),
-      ...(bucket.project === undefined ? {} : { project: bucket.project }),
-      ...(bucket.diagnostics === undefined ? {} : { diagnostics: bucket.diagnostics }),
+      ...betterT3UsageFields(bucket),
     });
   }
   return { buckets: result, rawDays: [...rawDays] };
@@ -298,26 +296,6 @@ export function makeUsageDayFormatter(timeZone: string): (timestampMs: number) =
   return makeDayFormatter(timeZone);
 }
 
-function mergeDiagnostics(bucket: MutableBucket, input: UsageContextDiagnostics | undefined): void {
-  if (input !== undefined) {
-    const current = bucket.diagnostics;
-    bucket.diagnostics = {
-      nativeForks: (current?.nativeForks ?? 0) + input.nativeForks,
-      compactHandoffs: (current?.compactHandoffs ?? 0) + input.compactHandoffs,
-      totalHandoffChars: (current?.totalHandoffChars ?? 0) + input.totalHandoffChars,
-      compactionEvents: (current?.compactionEvents ?? 0) + input.compactionEvents,
-      maxContextTokens: Math.max(current?.maxContextTokens ?? 0, input.maxContextTokens),
-      instructionChars: (current?.instructionChars ?? 0) + (input.instructionChars ?? 0),
-      memoryInjectionChars:
-        (current?.memoryInjectionChars ?? 0) + (input.memoryInjectionChars ?? 0),
-      toolSchemaChars: (current?.toolSchemaChars ?? 0) + (input.toolSchemaChars ?? 0),
-      subagentResultChars: (current?.subagentResultChars ?? 0) + (input.subagentResultChars ?? 0),
-      toolDigestChars: (current?.toolDigestChars ?? 0) + (input.toolDigestChars ?? 0),
-      autoRoutingChars: (current?.autoRoutingChars ?? 0) + (input.autoRoutingChars ?? 0),
-    };
-  }
-}
-
 function accumulateRecord(
   bucket: MutableBucket,
   record: UsageRecord,
@@ -325,6 +303,7 @@ function accumulateRecord(
   priceOverrides?: RateTable,
 ): void {
   const priced = priceUsageWithCacheSavings(rates, record, priceOverrides);
+  mergeBetterT3Diagnostics(bucket, record.diagnostics);
 
   const totals = bucket.totals;
   totals.uncachedInputTokens += record.totals.uncachedInputTokens;
@@ -350,7 +329,6 @@ function accumulateRecord(
   if (record.speed === "ultrafast") bucket.ultrafastCostUsd += priced.costUsd;
   bucket.speedPremiumUsd += priced.speedPremiumUsd;
   bucket.cacheSavingsUsd += priced.cacheSavingsUsd;
-  mergeDiagnostics(bucket, record.diagnostics);
   bucket.records += 1;
   if (priced.costSource === "unpriced") {
     bucket.unpricedRecords += 1;
@@ -462,7 +440,6 @@ export class UsageAggregator {
     readonly provider: string;
     readonly model: string;
     readonly source: string;
-    readonly callKind: UsageCallKind;
     readonly bucket: MutableBucket;
   } | null = null;
   #duplicatesDropped = 0;
@@ -527,11 +504,9 @@ export class UsageAggregator {
       entry.provider,
       entry.model,
       sourcePath ?? "",
-      entry.callKind,
-      entry.speed,
-      entry.project,
+      entry,
     );
-    mergeDiagnostics(bucket, entry.diagnostics);
+    mergeBetterT3Diagnostics(bucket, entry.diagnostics);
     const totals = bucket.totals;
     totals.uncachedInputTokens += entry.totals.uncachedInputTokens;
     totals.cachedInputTokens += entry.totals.cachedInputTokens;
@@ -590,16 +565,8 @@ export class UsageAggregator {
       this.#hourlyWindow === null
         ? -1
         : Math.floor((record.timestampMs - this.#hourlyWindow.sinceTimeMs) / HOUR_MS);
-    return this.#bucketFor(
-      day,
-      hourIndex,
-      record.provider,
-      record.model,
-      source,
-      record.callKind,
-      record.unresolvedServiceTierTurnId === undefined ? record.speed : undefined,
-      project,
-    );
+    const betterT3 = betterT3AttributionOf(record, project);
+    return this.#bucketFor(day, hourIndex, record.provider, record.model, source, betterT3);
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
@@ -625,11 +592,8 @@ export class UsageAggregator {
     provider: string,
     model: string,
     source: string,
-    callKind: UsageCallKind | undefined,
-    speed: UsageSpeed | undefined,
-    project: UsageProject | undefined,
+    betterT3: BetterT3UsageAttribution,
   ): MutableBucket {
-    const kind = callKind ?? "unknown";
     const last = this.#lastBucket;
     if (
       last !== null &&
@@ -638,23 +602,18 @@ export class UsageAggregator {
       last.provider === provider &&
       last.model === model &&
       last.source === source &&
-      last.callKind === kind &&
-      last.bucket.speed === speed &&
-      last.bucket.project?.id === project?.id
+      holdsBetterT3Attribution(last.bucket, betterT3)
     ) {
-      if (callKind !== undefined) last.bucket.callKind = callKind;
-      return last.bucket;
+      return joinBetterT3Bucket(last.bucket, betterT3);
     }
     const window = this.#hourlyWindow;
     const hourStart =
       window === null ? "" : new Date(window.sinceTimeMs + hourIndex * HOUR_MS).toISOString();
-    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}\u0000${kind}\u0000${speed ?? ""}\u0000${project?.id ?? ""}`;
+    const key = `${day}\u0000${hourStart}\u0000${provider}\u0000${model}\u0000${source}${betterT3AttributionKey(betterT3)}`;
     let bucket = this.#buckets.get(key);
     if (bucket === undefined) {
       bucket = {
-        speed,
-        project,
-        callKind,
+        ...betterT3BucketFields(betterT3),
         totals: { ...EMPTY_TOTALS },
         costUsd: 0,
         cacheSavingsUsd: 0,
@@ -670,9 +629,8 @@ export class UsageAggregator {
       };
       this.#buckets.set(key, bucket);
     }
-    if (callKind !== undefined) bucket.callKind = callKind;
-    this.#lastBucket = { day, hourIndex, provider, model, source, callKind: kind, bucket };
-    return bucket;
+    this.#lastBucket = { day, hourIndex, provider, model, source, bucket };
+    return joinBetterT3Bucket(bucket, betterT3);
   }
 
   finish(): AggregateResult {
@@ -681,11 +639,12 @@ export class UsageAggregator {
     }
     this.#seen.clear();
     const buckets: UsageBucket[] = [];
-    for (const [key, bucket] of this.#buckets) {
-      const [day = "", hourStart = "", provider = "", model = "", sourcePath = ""] = key.split(
-        "\u0000",
-        5,
-      );
+    for (const [key, bucket] of withoutBetterT3Keys(this.#buckets)) {
+      const [day = "", hourStart = "", provider = ""] = key.split("\u0000", 3);
+      const modelStart = day.length + hourStart.length + provider.length + 3;
+      const sourceSeparator = key.lastIndexOf("\u0000");
+      const model = key.slice(modelStart, sourceSeparator);
+      const sourcePath = key.slice(sourceSeparator + 1);
       const category = bucket.categoryCostUsd;
       const fastCostUsd = roundUsd(bucket.fastCostUsd);
       const ultrafastCostUsd = roundUsd(bucket.ultrafastCostUsd);
@@ -696,11 +655,8 @@ export class UsageAggregator {
         provider: provider as UsageBucket["provider"],
         model,
         ...(sourcePath === "" ? {} : { sourcePath }),
-        ...(bucket.speed === undefined ? {} : { speed: bucket.speed }),
-        ...(bucket.project === undefined ? {} : { project: bucket.project }),
+        ...betterT3UsageFields(bucket),
         totals: { ...bucket.totals },
-        ...(bucket.callKind === undefined ? {} : { callKind: bucket.callKind }),
-        ...(bucket.diagnostics === undefined ? {} : { diagnostics: bucket.diagnostics }),
         costUsd: bucket.costUsd,
         cacheSavingsUsd: bucket.cacheSavingsUsd,
         ...(category === null
@@ -729,7 +685,7 @@ export class UsageAggregator {
         (a.hourStart ?? "").localeCompare(b.hourStart ?? "") ||
         a.provider.localeCompare(b.provider) ||
         a.model.localeCompare(b.model) ||
-        (a.callKind ?? "unknown").localeCompare(b.callKind ?? "unknown"),
+        compareBetterT3CallKind(a, b),
     );
 
     return {

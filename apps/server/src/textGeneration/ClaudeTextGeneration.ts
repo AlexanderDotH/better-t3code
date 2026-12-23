@@ -8,11 +8,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import {
-  type ClaudeSettings,
-  TextGenerationError,
-  type TextGenerationModelFailureReason,
-} from "@t3tools/contracts";
+import { type ClaudeSettings, TextGenerationError } from "@t3tools/contracts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { deepMerge } from "@t3tools/shared/Struct";
@@ -45,6 +41,12 @@ import { readClaudeUserSettings } from "../provider/Drivers/ClaudeSkills.ts";
 import { readClaudeLaunchArgSettings } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
+import {
+  betterT3ClaudeAnswerTools,
+  betterT3ClaudeAppPictures,
+  betterT3ClaudeFailure,
+  requireBetterT3IsolatedMcp,
+} from "../betterT3/agents/claudeTextGeneration.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */
@@ -106,42 +108,18 @@ const decodeClaudeOutput = Schema.decodeEffect(
 // error_max_structured_output_retries report through `errors` instead.
 const ClaudeErrorResult = Schema.Struct({
   is_error: Schema.Literal(true),
-  api_error_status: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   result: Schema.optionalKey(Schema.String),
   errors: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 const isClaudeErrorResult = Schema.is(ClaudeErrorResult);
 const decodeJsonOption = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
-function claudeErrorResults(stdout: string) {
-  const output = Option.getOrUndefined(decodeJsonOption(stdout));
-  const messages: ReadonlyArray<unknown> = Array.isArray(output) ? output : [output];
-  return messages.filter(isClaudeErrorResult);
-}
-
-/** Why an app job cannot run with this model or account now, when Claude says so. */
-function claudeFailureReason(
-  stdout: string,
-  detail: string,
-): TextGenerationModelFailureReason | undefined {
-  if (IMAGES_UNSUPPORTED.test(detail)) return "images-unsupported";
-  switch (claudeErrorResults(stdout).at(-1)?.api_error_status) {
-    case 429:
-      return "rate-limited";
-    case 404:
-      return "model-unavailable";
-    case 401:
-    case 403:
-      return "entitlement";
-    default:
-      if (/hit your .*limit|limit reached/i.test(detail)) return "rate-limited";
-      return /run \/login/i.test(detail) ? "entitlement" : undefined;
-  }
-}
-
 // Claude reports JSON errors on stdout; stderr may contain only wrapper notices.
 function claudeErrorResult(stdout: string): string | undefined {
-  return claudeErrorResults(stdout)
+  const output = Option.getOrUndefined(decodeJsonOption(stdout));
+  const messages: ReadonlyArray<unknown> = Array.isArray(output) ? output : [output];
+  return messages
+    .filter(isClaudeErrorResult)
     .map((message) =>
       (
         message.result ??
@@ -204,19 +182,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ),
     );
 
-  const imageBlock = (bytes: Uint8Array, mimeType: string) => ({
-    type: "image" as const,
-    source: {
-      type: "base64" as const,
-      media_type: imageMimeTypeFromBytes(bytes) ?? mimeType,
-      data: Buffer.from(bytes).toString("base64"),
-    },
-  });
-
   const readImageBlocks = Effect.fn("readImageBlocks")(function* (
     attachments: TextGenerationOperations.Request<Schema.Top>["attachments"],
   ) {
-    const blocks: Array<ReturnType<typeof imageBlock>> = [];
+    const blocks: Array<{
+      type: "image";
+      source: { type: "base64"; media_type: string; data: string };
+    }> = [];
     for (const attachment of attachments ?? []) {
       if (attachment.type !== "image") continue;
       const attachmentPath = resolveAttachmentPath({
@@ -228,7 +200,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         .readFile(attachmentPath)
         .pipe(Effect.orElseSucceed(() => null));
       if (!bytes) continue;
-      blocks.push(imageBlock(bytes, attachment.mimeType));
+      blocks.push({
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: imageMimeTypeFromBytes(bytes) ?? attachment.mimeType,
+          data: Buffer.from(bytes).toString("base64"),
+        },
+      });
     }
     return blocks;
   });
@@ -341,34 +320,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
-    const isTextOnly = textOnlyModels.has(apiModelId);
-    // Every other operation goes on without its images; an app would describe pictures nobody saw.
-    const needsImages = agentApp?.imagePaths !== undefined && agentApp.imagePaths.length > 0;
-    if (isTextOnly && needsImages) {
-      return yield* new TextGenerationError({
-        operation,
-        detail: "This model cannot look at pictures.",
-        reason: "images-unsupported",
-      });
-    }
-    const imageBlocks = isTextOnly
-      ? []
-      : [
-          ...(yield* readImageBlocks(attachments)),
-          ...(yield* Effect.forEach(agentApp?.imagePaths ?? [], (imagePath) =>
-            fileSystem.readFile(imagePath).pipe(
-              Effect.map((bytes) => imageBlock(bytes, "image/png")),
-              Effect.mapError(
-                (cause) =>
-                  new TextGenerationError({
-                    operation,
-                    detail: "Could not read an app's picture.",
-                    cause,
-                  }),
-              ),
-            ),
-          )),
-        ];
+    const betterT3AppPictures = yield* betterT3ClaudeAppPictures({
+      operation,
+      agentApp,
+      isTextOnly: textOnlyModels.has(apiModelId),
+      fileSystem,
+    });
+    const imageBlocks = textOnlyModels.has(apiModelId) ? [] : yield* readImageBlocks(attachments);
+    imageBlocks.push(...betterT3AppPictures);
     const imageStdin =
       imageBlocks.length > 0
         ? `${yield* encodeJsonForOperation(
@@ -391,12 +350,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
-      if (operation === "runAgentApp" && managedMcpConfig) {
-        return yield* new TextGenerationError({
-          operation,
-          detail: "App jobs require an isolated MCP configuration.",
-        });
-      }
+      yield* requireBetterT3IsolatedMcp(operation, managedMcpConfig);
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -411,20 +365,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           ...(cliEffort ? ["--effort", cliEffort] : []),
           "--settings",
           settingsArgument,
-          ...(operation === "runAgentApp"
-            ? agentApp?.webSearch === false
-              ? ["--tools", ""]
-              : ["--tools", "WebSearch", "--allowedTools", "WebSearch"]
-            : investigate
-              ? [
-                  "--tools",
-                  CLAUDE_INVESTIGATION_TOOLS,
-                  "--allowedTools",
-                  CLAUDE_INVESTIGATION_ALLOWED,
-                  "--disallowedTools",
-                  CLAUDE_INVESTIGATION_DENIED,
-                ]
-              : ["--tools", ""]),
+          ...(investigate && operation !== "runAgentApp"
+            ? [
+                "--tools",
+                CLAUDE_INVESTIGATION_TOOLS,
+                "--allowedTools",
+                CLAUDE_INVESTIGATION_ALLOWED,
+                "--disallowedTools",
+                CLAUDE_INVESTIGATION_DENIED,
+              ]
+            : betterT3ClaudeAnswerTools(operation, agentApp)),
           ...(investigate ? ["--setting-sources", ""] : []),
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
@@ -488,7 +438,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     const rawStdout = yield* runClaudeAttempt(true).pipe(
       // Text-only models (custom models behind Anthropic-compatible endpoints) reject image blocks.
       Effect.filterOrElse(
-        (result) => result.exitCode === 0 || imageStdin === undefined || needsImages,
+        (result) =>
+          result.exitCode === 0 || imageStdin === undefined || betterT3AppPictures.length > 0,
         (imageResult) =>
           runClaudeAttempt(false).pipe(
             Effect.tap((result) =>
@@ -508,9 +459,13 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
         const detail =
           claudeErrorResult(stdoutDetail) ??
           (stderrDetail.length > 0 ? stderrDetail : stdoutDetail);
-        const reason =
-          operation === "runAgentApp" ? claudeFailureReason(stdoutDetail, detail) : undefined;
-        if (reason === "images-unsupported") textOnlyModels.add(apiModelId);
+        const betterT3Failure = betterT3ClaudeFailure({
+          operation,
+          stdout: stdoutDetail,
+          detail,
+          imagesUnsupported: IMAGES_UNSUPPORTED,
+        });
+        if (betterT3Failure.reason === "images-unsupported") textOnlyModels.add(apiModelId);
         return Effect.fail(
           new TextGenerationError({
             operation,
@@ -518,7 +473,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
               detail.length > 0
                 ? `Claude CLI command failed: ${detail}`
                 : `Claude CLI command failed with code ${exitCode}.`,
-            ...(reason === undefined ? {} : { reason }),
+            ...betterT3Failure,
           }),
         );
       }),
@@ -566,10 +521,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     );
   });
 
-  const runner: TextGenerationOperations.Runner = (request) =>
-    Effect.scoped(runClaudeJson(request));
-  return {
-    ...TextGenerationOperations.fromRunner("ClaudeTextGeneration", runner),
-    runAgentApp: TextGenerationOperations.agentAppRunner(runner),
-  };
+  return TextGenerationOperations.fromRunner(
+    "ClaudeTextGeneration",
+    <S extends Schema.Top>(request: TextGenerationOperations.Request<S>) =>
+      Effect.scoped(runClaudeJson(request)),
+  );
 });

@@ -142,7 +142,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
       },
       (generation) =>
         Effect.gen(function* () {
-          const result = yield* generation.runAgentApp({
+          const result = yield* generation.runAgentApp!({
             cwd: process.cwd(),
             projectId: ProjectId.make("app-project"),
             prompt: "Research",
@@ -168,7 +168,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             modelSelection: reviewGuideInput.modelSelection,
             webSearch: false,
           };
-          expect(yield* generation.runAgentApp(input)).toBe("answer");
+          expect(yield* generation.runAgentApp!(input)).toBe("answer");
         }),
     ),
   );
@@ -202,16 +202,14 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
               stdinMustContain: '"type":"image"',
             },
         (generation) =>
-          generation
-            .runAgentApp({
-              cwd: process.cwd(),
-              projectId: ProjectId.make("app-project"),
-              prompt: "Describe",
-              modelSelection: reviewGuideInput.modelSelection,
-              webSearch: false,
-              imagePaths: [picture],
-            })
-            .pipe(Effect.flip),
+          generation.runAgentApp!({
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Describe",
+            modelSelection: reviewGuideInput.modelSelection,
+            webSearch: false,
+            imagePaths: [picture],
+          }).pipe(Effect.flip),
       );
       expect(refused.reason).toBe(reason);
     }),

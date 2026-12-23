@@ -1062,9 +1062,9 @@ const layerBase: Layer.Layer<
     const stream = (input?: Parameters<EventSinkV2Shape["stream"]>[0]) => {
       const afterSequence = input?.afterSequence ?? 0;
       const matches = (stored: OrchestrationV2StoredEvent) =>
+        (input?.filter === undefined || input.filter(stored.event)) &&
         (input?.threadId === undefined || stored.event.threadId === input.threadId) &&
-        (input?.eventType === undefined || stored.event.type === input.eventType) &&
-        (input?.filter === undefined || input.filter(stored.event));
+        (input?.eventType === undefined || stored.event.type === input.eventType);
       const replay = (throughSequence: number) =>
         catchUp({
           afterSequence,

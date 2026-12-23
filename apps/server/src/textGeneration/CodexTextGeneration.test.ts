@@ -264,7 +264,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       },
       (generation) =>
         Effect.gen(function* () {
-          const result = yield* generation.runAgentApp({
+          const result = yield* generation.runAgentApp!({
             cwd: process.cwd(),
             projectId: ProjectId.make("app-project"),
             prompt: "Research",
@@ -287,7 +287,7 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       },
       (generation) =>
         Effect.gen(function* () {
-          const result = yield* generation.runAgentApp({
+          const result = yield* generation.runAgentApp!({
             cwd: process.cwd(),
             projectId: ProjectId.make("app-project"),
             prompt: "Describe",
@@ -330,15 +330,13 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
       { output: "", exitCode: 1, models, stderr, environment: { TZ: "UTC" } },
       (generation) =>
         Effect.gen(function* () {
-          const error = yield* generation
-            .runAgentApp({
-              cwd: process.cwd(),
-              projectId: ProjectId.make("app-project"),
-              prompt: "Describe",
-              modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-wanted"),
-              exactModel: true,
-            })
-            .pipe(Effect.flip);
+          const error = yield* generation.runAgentApp!({
+            cwd: process.cwd(),
+            projectId: ProjectId.make("app-project"),
+            prompt: "Describe",
+            modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-wanted"),
+            exactModel: true,
+          }).pipe(Effect.flip);
           expect({ reason: error.reason, retryAt: error.retryAt }).toEqual({
             retryAt: undefined,
             ...expected,

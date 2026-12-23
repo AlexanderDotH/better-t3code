@@ -1,13 +1,4 @@
-import { ChatGptDriver, type ChatGptDriverEnv } from "./Drivers/ChatGptDriver.ts";
-import { GeminiDriver, type GeminiDriverEnv } from "./Drivers/GeminiDriver.ts";
-import { OpenAiDriver, type OpenAiDriverEnv } from "./Drivers/OpenAiDriver.ts";
-import { OpenRouterDriver, type OpenRouterDriverEnv } from "./Drivers/OpenRouterDriver.ts";
-import {
-  FireworksDriver,
-  OpenAiCompatibleDriver,
-  type OpenAiCompatibleDriverEnv,
-  LmStudioDriver,
-} from "./Drivers/OpenAiCompatibleDriver.ts";
+import { BETTER_T3_DRIVERS, type BetterT3DriversEnv } from "../betterT3/agents/drivers.ts";
 import {
   AcpRegistryDriver,
   type AcpRegistryDriverEnv,
@@ -27,11 +18,7 @@ import type {
 import { KiroDriver, type KiroDriverEnv } from "@t3tools/provider-kiro/server";
 
 export type BuiltInDriversEnv =
-  | ChatGptDriverEnv
-  | GeminiDriverEnv
-  | OpenAiDriverEnv
-  | OpenRouterDriverEnv
-  | OpenAiCompatibleDriverEnv
+  | BetterT3DriversEnv
   | AcpRegistryDriverEnv
   | AntigravityDriverEnv
   | ClaudeDriverEnv
@@ -44,13 +31,7 @@ export type BuiltInDriversEnv =
   | MuseDriverEnv;
 
 export const BUILT_IN_DRIVERS: ReadonlyArray<AnyProviderDriver<BuiltInDriversEnv>> = [
-  ChatGptDriver,
-  GeminiDriver,
-  OpenAiDriver,
-  OpenRouterDriver,
-  OpenAiCompatibleDriver,
-  LmStudioDriver,
-  FireworksDriver,
+  ...BETTER_T3_DRIVERS,
   CodexDriver,
   ClaudeDriver,
   CursorDriver,

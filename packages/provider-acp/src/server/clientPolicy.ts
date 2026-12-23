@@ -1,14 +1,13 @@
 // @effect-diagnostics nodeBuiltinImport:off
-import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
+import type { RuntimeMode } from "@t3tools/contracts";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import type { BetterT3ClientPolicy } from "../betterT3/turnPolicies.ts";
 
-export interface AcpRuntimePolicy {
+export interface AcpRuntimePolicy extends BetterT3ClientPolicy {
   readonly runtimeMode: RuntimeMode;
-  readonly interactionMode?: ProviderInteractionMode;
   readonly cwd: string | null;
-  readonly commandExecutionPolicy?: "deny" | undefined;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
   readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
@@ -261,16 +260,14 @@ function acpOperationDisposition(
   operation: AcpPolicyOperation,
 ): AcpPermissionDisposition {
   const toolKind = operation.kind ?? "other";
-  if (
-    isAcpReadKind(toolKind) ||
-    (runtimePolicy.interactionMode === "chat" &&
-      toolKind === "fetch" &&
-      runtimePolicy.commandExecutionPolicy !== "deny")
-  ) {
+  if (isAcpReadKind(toolKind)) {
     return acpReadDisposition(runtimePolicy);
   }
   // Chat reads only. Deciding it here also covers client terminals and file writes.
-  if (runtimePolicy.interactionMode === "chat") return "deny";
+  if (runtimePolicy.interactionMode === "chat")
+    return toolKind === "fetch" && runtimePolicy.commandExecutionPolicy !== "deny"
+      ? acpReadDisposition(runtimePolicy)
+      : "deny";
   if (acpPolicyRequiresApproval(runtimePolicy)) {
     return "ask";
   }
@@ -337,11 +334,10 @@ export function acpMcpToolApprovalElicitationDisposition(
   ) {
     return undefined;
   }
-  // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
   // Chat asks too: the call may be for another server, whose tools cannot be checked as read-only.
-  return runtimePolicy.interactionMode === "chat" || acpPolicyRequiresApproval(runtimePolicy)
-    ? "ask"
-    : "allow";
+  if (runtimePolicy.interactionMode === "chat") return "ask";
+  // T3's authenticated MCP endpoint enforces scope; only explicit approval mode needs a user prompt.
+  return acpPolicyRequiresApproval(runtimePolicy) ? "ask" : "allow";
 }
 
 export function acpClientExecuteDisposition(

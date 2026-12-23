@@ -1,11 +1,3 @@
-import { UsageCallKind, UsageContextDiagnostics } from "@t3tools/contracts";
-import {
-  CodexUsageContext,
-  initialCodexUsageContext,
-  observeCodexSessionContext,
-  observeCodexResponseContext,
-  takeCodexUsageContext,
-} from "../../usage/usageContextAttribution.ts";
 import type { CodexSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -13,7 +5,6 @@ import * as Schema from "effect/Schema";
 
 import {
   parseTimestampMs,
-  tokenCount,
   type ProviderUsageReader,
   type TranscriptUsageFormat,
   type UsageRecord,
@@ -21,6 +12,18 @@ import {
 } from "@t3tools/provider-core/server/usage";
 import type { UsageTokenTotals } from "@t3tools/contracts";
 
+import {
+  BETTER_T3_CODEX_MARKERS,
+  BETTER_T3_CODEX_PAYLOAD_FIELDS,
+  betterT3CodexContextFields,
+  betterT3RequestContext,
+  betterT3RequestFields,
+  initialBetterT3CodexContext,
+  noteBetterT3ContextWindow,
+  observeBetterT3CodexLine,
+  observeBetterT3CodexSession,
+  takeBetterT3CodexContext,
+} from "../../betterT3/agents/usageContext.ts";
 import * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { resolveCodexHomeLayout } from "./CodexHomeLayout.ts";
 
@@ -91,8 +94,7 @@ const CodexUnreportedRequest = Schema.Struct({
   turnId: Schema.String,
   speed: CodexSpeed,
   sawThreadSettings: Schema.Boolean,
-  callKind: Schema.optionalKey(UsageCallKind),
-  diagnostics: Schema.optionalKey(UsageContextDiagnostics),
+  ...betterT3RequestFields,
   usage: CodexTokenUsage,
 });
 type CodexUnreportedRequest = typeof CodexUnreportedRequest.Type;
@@ -145,7 +147,7 @@ function discardedRequests(
  * from the most recent `turn_context`, the tier from the most recent `thread_settings_applied`.
  */
 export const CodexScanState = Schema.Struct({
-  ...CodexUsageContext.fields,
+  ...betterT3CodexContextFields,
   model: Schema.mutableKey(Schema.String),
   speed: Schema.mutableKey(CodexSpeed),
   sessionId: Schema.mutableKey(Schema.String),
@@ -174,7 +176,7 @@ export type CodexScanState = typeof CodexScanState.Type;
 
 export function initialCodexScanState(): CodexScanState {
   return {
-    ...initialCodexUsageContext(),
+    ...initialBetterT3CodexContext(),
     model: "",
     speed: "standard",
     sessionId: "",
@@ -243,7 +245,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     // Only the first meta identifies this session; copied ancestor metas would misattribute later records.
     if (state.sawSessionMeta) return [];
     state.sawSessionMeta = true;
-    observeCodexSessionContext(payloadRecord, state, isForkedSessionMeta(payloadRecord));
+    observeBetterT3CodexSession(payloadRecord, state, isForkedSessionMeta(payloadRecord));
     const id = payloadRecord["id"] ?? payloadRecord["session_id"];
     if (typeof id === "string") state.sessionId = id;
     if (typeof payloadRecord["model_provider"] === "string") {
@@ -300,14 +302,7 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     return [];
   }
 
-  if (record["type"] === "response_item") {
-    observeCodexResponseContext(payloadRecord, state);
-    return [];
-  }
-  if (record["type"] === "event_msg" && payloadType === "context_compacted") {
-    state.pendingDiagnostics.compactionEvents += 1;
-    return [];
-  }
+  if (observeBetterT3CodexLine(record, payloadRecord, state)) return [];
 
   if (payloadType === "thread_settings_applied") {
     state.sawThreadSettings = true;
@@ -443,14 +438,11 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     dateCodexBaseline(state, timestampMs);
   }
   state.lastUsageSignature = signature;
+  noteBetterT3ContextWindow(state, infoRecord);
 
   return [
     ...unreported.map((request) => codexRequestRecord(state, request.usage, request)),
-    codexRequestRecord(
-      state,
-      last,
-      codexAttribution(state, timestampMs, tokenCount(infoRecord["model_context_window"])),
-    ),
+    codexRequestRecord(state, last, codexAttribution(state, timestampMs)),
   ];
 }
 
@@ -460,13 +452,9 @@ function noteMalformedRecord(state: CodexScanState, timestampMs: number, count =
   for (let index = 0; index < count; index++) timestamps.push(timestampMs);
 }
 
-function codexAttribution(
-  state: CodexScanState,
-  timestampMs: number,
-  maxContextTokens = 0,
-): CodexRequestAttribution {
+function codexAttribution(state: CodexScanState, timestampMs: number): CodexRequestAttribution {
   return {
-    ...takeCodexUsageContext(state, maxContextTokens),
+    ...takeBetterT3CodexContext(state, 0),
     timestampMs,
     model: state.model,
     turnId: state.turnId,
@@ -478,15 +466,7 @@ function codexAttribution(
 function codexRequestRecord(
   state: CodexScanState,
   usage: CodexTokenUsage,
-  {
-    timestampMs,
-    model,
-    turnId,
-    speed,
-    sawThreadSettings,
-    callKind,
-    diagnostics,
-  }: CodexRequestAttribution,
+  { timestampMs, model, turnId, speed, sawThreadSettings, ...betterT3 }: CodexRequestAttribution,
 ): UsageRecord {
   const inputTokens = usage.input_tokens;
   const cachedInputTokens = usage.cached_input_tokens;
@@ -504,14 +484,13 @@ function codexRequestRecord(
   };
 
   return {
-    ...(callKind === undefined ? {} : { callKind }),
-    ...(diagnostics === undefined ? {} : { diagnostics }),
     provider: "codex",
     timestampMs,
     model,
     sessionId: state.sessionId,
     totals,
     reportedCostUsd: null,
+    ...betterT3RequestContext(betterT3),
     speed,
     ...(!sawThreadSettings &&
     state.modelProvider === "openai" &&
@@ -535,16 +514,11 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
     type: true,
     timestamp: true,
     payload: {
+      ...BETTER_T3_CODEX_PAYLOAD_FIELDS,
       type: true,
       id: true,
       session_id: true,
       model_provider: true,
-      base_instructions: true,
-      role: true,
-      content: { text: true },
-      name: true,
-      call_id: true,
-      output: { text: true, content: true, output: true },
       turn_id: true,
       response_id: true,
       model: true,
@@ -557,13 +531,12 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
   },
   // Metadata lines carry model, tier and session even without usage.
   usageMarkers: [
+    ...BETTER_T3_CODEX_MARKERS,
     '"token_count"',
     '"token_usage_record"',
     '"turn_context"',
     '"thread_settings_applied"',
     '"session_meta"',
-    '"response_item"',
-    '"context_compacted"',
   ],
   parseLine: parseCodexLine,
   parseProjected: parseCodexRecord,

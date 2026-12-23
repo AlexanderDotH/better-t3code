@@ -4,7 +4,6 @@ import * as TerminalManager from "../terminal/Manager.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
-  type AgentAppId,
   type ChatAttachment,
   type MessageId,
   type ModelSelection,
@@ -52,6 +51,11 @@ import {
   isTemporaryWorktreeBranch,
 } from "@t3tools/shared/git";
 
+import {
+  type BetterT3InitialMessage,
+  type BetterT3LaunchInput,
+  betterT3MessageFields,
+} from "../betterT3/agents/launchFields.ts";
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -92,22 +96,10 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
     };
 
-export interface ThreadLaunchInitialMessage {
-  readonly allowAgentPlanMode?: boolean | undefined;
-  readonly voiceMode?: boolean | undefined;
-  readonly deepPlanning?: boolean | undefined;
+export interface ThreadLaunchInitialMessage extends BetterT3InitialMessage {
   readonly messageId?: MessageId | undefined;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly replyTo?: import("@t3tools/contracts").MessageReplyReference | undefined;
-  readonly replyTopicId?: import("@t3tools/contracts").SubagentId | undefined;
-  readonly fetchMode?: "repository-exploration" | undefined;
-  readonly idleGuard?:
-    | Extract<
-        import("@t3tools/contracts").OrchestrationV2Command,
-        { type: "message.dispatch" }
-      >["idleGuard"]
-    | undefined;
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
   readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
@@ -115,10 +107,9 @@ export interface ThreadLaunchInitialMessage {
   readonly outputSchema?: Readonly<Record<string, Schema.Json>> | undefined;
 }
 
-export interface ThreadLaunchInput {
+export interface ThreadLaunchInput extends BetterT3LaunchInput {
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
-  readonly editedAppId?: AgentAppId;
   readonly reuseExistingThread?: boolean;
   readonly projectId: ProjectId;
   readonly title: string;
@@ -1605,25 +1596,7 @@ const make = Effect.gen(function* () {
                     .message({ threadId: candidateThreadId, ordinal: 1 })
                     .pipe(Effect.mapError(mapError(input, "dispatch-message", candidateThreadId)))),
                 text: input.initialMessage.text,
-                ...(input.initialMessage.allowAgentPlanMode === true
-                  ? { allowAgentPlanMode: true as const }
-                  : {}),
-                ...(input.initialMessage.voiceMode === true ? { voiceMode: true as const } : {}),
-                ...(input.initialMessage.deepPlanning === undefined
-                  ? {}
-                  : { deepPlanning: input.initialMessage.deepPlanning }),
-                ...(input.initialMessage.replyTo === undefined
-                  ? {}
-                  : { replyTo: input.initialMessage.replyTo }),
-                ...(input.initialMessage.replyTopicId === undefined
-                  ? {}
-                  : { replyTopicId: input.initialMessage.replyTopicId }),
-                ...(input.initialMessage.fetchMode === undefined
-                  ? {}
-                  : { fetchMode: input.initialMessage.fetchMode }),
-                ...(input.initialMessage.idleGuard === undefined
-                  ? {}
-                  : { idleGuard: input.initialMessage.idleGuard }),
+                ...betterT3MessageFields(input.initialMessage),
                 ...(input.initialMessage.scheduledTaskId === undefined
                   ? {}
                   : { scheduledTaskId: input.initialMessage.scheduledTaskId }),

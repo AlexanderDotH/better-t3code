@@ -110,10 +110,6 @@ const isOpenSessionError = Schema.is(ProviderAdapter.ProviderAdapterOpenSessionE
 const isProtocolError = Schema.is(ProviderAdapter.ProviderAdapterProtocolError);
 
 const MuseProviderCapabilitiesV2 = {
-  deepPlan: {
-    supported: false,
-    reason: "This provider does not guarantee read-only planning with the Deep Plan toolkit.",
-  },
   runtimePolicy: { enforcement: "native" },
   sessions: {
     supportsMultipleProviderThreadsPerSession: false,
@@ -1804,7 +1800,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       const launchHost = Effect.fnUntraced(function* () {
         const epoch = ++hostEpoch;
         const mcpSession = yield* mcpSessions.read(input.threadId);
-        const environment = McpProviderSession.withAgentEnvironment(
+        const environment = McpProviderSession.withAgentDeviceEnvironment(
           {
             ...options.environment,
             // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.

@@ -5,7 +5,6 @@ import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceAccount,
   type UsageLimitSourceConfig,
-  type ServerProviderResetCredit,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Digest from "effect/crypto/Digest";
@@ -25,6 +24,12 @@ import {
 import { codexPlanLabel } from "../provider/CodexProvider.ts";
 import { codexRateLimitsToLimits } from "../provider/codexUsageLimits.ts";
 import { claudeUsageResponseToLimits } from "../provider/claudeUsageLimits.ts";
+import {
+  betterT3AccountCredits,
+  betterT3CodexUsageFields,
+  betterT3CreditFields,
+  betterT3ResetCredits,
+} from "../betterT3/agents/hubAccounts.ts";
 import {
   clampPercent,
   makeUnavailableUsageLimits,
@@ -63,15 +68,7 @@ const CodexWindow = Schema.Struct({
 });
 const CodexUsage = Schema.Struct({
   plan_type: Schema.optional(Schema.String),
-  credits: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        has_credits: Schema.Boolean,
-        unlimited: Schema.Boolean,
-        balance: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
-      }),
-    ),
-  ),
+  ...betterT3CodexUsageFields,
   rate_limit: Schema.NullOr(
     Schema.Struct({
       primary_window: Schema.optional(Schema.NullOr(CodexWindow)),
@@ -122,43 +119,10 @@ const CreditList = Schema.Struct({
       id: Schema.String,
       status: Schema.String,
       reset_type: Schema.String,
-      expires_at: Schema.optional(Schema.NullOr(Schema.String)),
-      granted_at: Schema.optional(Schema.NullOr(Schema.String)),
-      redeemed_at: Schema.optional(Schema.NullOr(Schema.String)),
-      title: Schema.optional(Schema.NullOr(Schema.String)),
-      description: Schema.optional(Schema.NullOr(Schema.String)),
+      ...betterT3CreditFields,
     }),
   ),
 });
-
-function resetCreditDetails(
-  credit: (typeof CreditList.Type)["credits"][number],
-): ServerProviderResetCredit {
-  const timestamp = (value: string | null | undefined) =>
-    value && Number.isFinite(Date.parse(value))
-      ? DateTime.formatIso(DateTime.makeUnsafe(value))
-      : undefined;
-  const status =
-    credit.status === "available" ||
-    credit.status === "redeeming" ||
-    credit.status === "redeemed" ||
-    credit.status === "expired"
-      ? credit.status
-      : "unknown";
-  const grantedAt = timestamp(credit.granted_at);
-  const expiresAt = timestamp(credit.expires_at);
-  const redeemedAt = timestamp(credit.redeemed_at);
-  return {
-    id: credit.id,
-    resetType: "codexRateLimits",
-    status,
-    ...(credit.title?.trim() ? { title: credit.title.trim() } : {}),
-    ...(credit.description?.trim() ? { description: credit.description.trim() } : {}),
-    ...(grantedAt ? { grantedAt } : {}),
-    ...(expiresAt ? { expiresAt } : {}),
-    ...(redeemedAt ? { redeemedAt } : {}),
-  };
-}
 
 const decodeAuthFiles = Schema.decodeUnknownEffect(AuthFiles);
 const decodeAuthFileModels = Schema.decodeUnknownEffect(AuthFileModels);
@@ -326,11 +290,9 @@ const listedIdentity = (account: AuthFile) => ({
 
 const credits = Effect.fn("CliproxyApi.credits")(function* (call: HubCall) {
   const response = yield* decodeCreditList(yield* call(CREDIT_URL));
-  return response.credits.filter((credit) => credit.reset_type === "codex_rate_limits");
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+  return betterT3ResetCredits(response.credits, now);
 });
-
-const expiryMillis = (credit: (typeof CreditList.Type)["credits"][number]) =>
-  credit.expires_at ? Date.parse(credit.expires_at) : Infinity;
 
 const CODEX_HUB: HubProvider = {
   driver: ProviderDriverKind.make("codex"),
@@ -344,7 +306,7 @@ const CODEX_HUB: HubProvider = {
       : {}),
   }),
   read: Effect.fnUntraced(function* ({ account, call, checkedAt }) {
-    const [usage, creditDetails] = yield* Effect.all(
+    const [usage, available] = yield* Effect.all(
       [
         call(`${CODEX_BASE}/usage`).pipe(Effect.flatMap(decodeCodexUsage)),
         credits(call).pipe(
@@ -365,11 +327,6 @@ const CODEX_HUB: HubProvider = {
               : { windowDurationMins: window.limit_window_seconds / 60 }),
           }
         : null;
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const available = creditDetails
-      ?.filter((credit) => credit.status === "available" && expiryMillis(credit) > now)
-      .toSorted((left, right) => expiryMillis(left) - expiryMillis(right));
-    const next = available?.[0];
     const planType =
       usage.plan_type ?? account.id_token?.plan_type ?? account.id_token?.chatgpt_plan_type;
     return {
@@ -384,35 +341,8 @@ const CODEX_HUB: HubProvider = {
             secondary: toWindow(usage.rate_limit?.secondary_window),
           },
         }),
-        ...(usage.credits
-          ? {
-              accountCredits: {
-                hasCredits: usage.credits.has_credits,
-                unlimited: usage.credits.unlimited,
-                ...(usage.credits.balance == null || String(usage.credits.balance).trim() === ""
-                  ? {}
-                  : { balance: String(usage.credits.balance).trim() }),
-              },
-            }
-          : {}),
-        ...(available
-          ? {
-              resetCredits: {
-                availableCount: available.length,
-                credits: creditDetails?.slice(0, 200).map(resetCreditDetails),
-                ...(next
-                  ? {
-                      nextCreditId: next.id,
-                      ...(next.expires_at
-                        ? {
-                            nextExpiresAt: DateTime.formatIso(DateTime.makeUnsafe(next.expires_at)),
-                          }
-                        : {}),
-                    }
-                  : {}),
-              },
-            }
-          : {}),
+        ...betterT3AccountCredits(usage),
+        ...(available ? { resetCredits: available } : {}),
       },
     };
   }),

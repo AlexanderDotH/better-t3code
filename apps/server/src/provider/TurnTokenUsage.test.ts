@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { betterT3RunningUsage } from "../betterT3/agents/codexTurns.ts";
 import {
   claudeLedgerDelta,
   claudeModelLedger,
@@ -9,7 +10,6 @@ import {
   completeCodexTurnTokenUsage,
   getCodexTurnAccumulator,
   makeCodexTurnTokenUsageState,
-  runningCodexTurnTokenUsage,
 } from "./CodexTurnTokenUsage.ts";
 
 const breakdown = (input: number, cached: number, output: number) => ({
@@ -30,10 +30,10 @@ describe("billable native turn usage", () => {
     const state = makeCodexTurnTokenUsageState();
     state.activeTurnId = "turn";
     const first = update(breakdown(1010, 505, 102), breakdown(10, 5, 2));
-    expect(runningCodexTurnTokenUsage(state, "turn")).toBeUndefined();
+    expect(betterT3RunningUsage(state, "turn").turnTokenUsage).toBeUndefined();
     accumulateCodexTurnTokenUsage(state, "turn", first);
     accumulateCodexTurnTokenUsage(state, "turn", first);
-    expect(runningCodexTurnTokenUsage(state, "turn")).toMatchObject({
+    expect(betterT3RunningUsage(state, "turn").turnTokenUsage).toMatchObject({
       usageStatus: "partial",
       inputTokens: 10,
       outputTokens: 2,

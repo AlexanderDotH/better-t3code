@@ -1,17 +1,14 @@
-import { referencedAttachmentIds } from "./FrozenMessageHistory.ts";
-import * as SqlClient from "effect/sql/SqlClient";
 import { ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { resolveAttachmentRelativePath } from "../attachmentPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
-import { mediaSnapshotDirectory } from "../assets/MediaSnapshots.ts";
 import * as ServerConfig from "../config.ts";
+import { makeBetterT3Cleanup } from "../betterT3/agents/resourceCleanup.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
@@ -53,11 +50,12 @@ export const layer = Layer.effect(
     const previews = yield* PreviewManager.PreviewManager;
     const devices = yield* DeviceService.DeviceService;
     const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const config = yield* ServerConfig.ServerConfig;
     const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
-    const sql = yield* SqlClient.SqlClient;
-    return {
+    const betterT3Cleanup = yield* makeBetterT3Cleanup(
+      (failure) => new ResourceCleanupError(failure),
+    );
+    return betterT3Cleanup({
       cleanupScheduledTasks: Effect.fn("ResourceCleanupService.cleanupScheduledTasks")(function (
         threadId: ThreadId,
       ) {
@@ -84,17 +82,13 @@ export const layer = Layer.effect(
       cleanupPreviews: Effect.fn("ResourceCleanupService.cleanupPreviews")(function (
         threadId: string,
       ) {
-        const snapshots = mediaSnapshotDirectory(path, config.attachmentsDir, threadId);
-        return previews.close({ threadId: ThreadId.make(threadId) }).pipe(
-          Effect.andThen(
-            snapshots === null
-              ? Effect.void
-              : fileSystem.remove(snapshots, { recursive: true, force: true }),
-          ),
-          Effect.mapError(
-            (cause) => new ResourceCleanupError({ operation: "preview", threadId, cause }),
-          ),
-        );
+        return previews
+          .close({ threadId: ThreadId.make(threadId) })
+          .pipe(
+            Effect.mapError(
+              (cause) => new ResourceCleanupError({ operation: "preview", threadId, cause }),
+            ),
+          );
       }),
       cleanupDevices: Effect.fn("ResourceCleanupService.cleanupDevices")(function* (
         threadId: ThreadId,
@@ -111,17 +105,12 @@ export const layer = Layer.effect(
         if (failure !== undefined)
           return yield* new ResourceCleanupError({ operation: "device", threadId, cause: failure });
       }),
-      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function* (
+      cleanupAttachments: Effect.fn("ResourceCleanupService.cleanupAttachments")(function (
         attachmentIds: ReadonlyArray<string>,
       ) {
-        const retained = yield* referencedAttachmentIds(attachmentIds).pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.mapError((cause) => new ResourceCleanupError({ operation: "attachment", cause })),
-        );
-        return yield* Effect.forEach(
+        return Effect.forEach(
           attachmentIds,
           (attachmentId) => {
-            if (retained.has(attachmentId)) return Effect.void;
             const extension = parseAttachmentFileExtension(attachmentId);
             const path =
               resolveAttachmentPathById({
@@ -147,6 +136,6 @@ export const layer = Layer.effect(
           { discard: true, concurrency: 4 },
         );
       }),
-    };
+    });
   }),
 );

@@ -27,6 +27,10 @@ import {
 } from "@t3tools/provider-core/server/handoffBudget";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
+import {
+  betterT3InheritedHistory,
+  type BetterT3ForkHistoryStore,
+} from "../betterT3/agents/handoffHistory.ts";
 import { turnItemsSinceContextBoundary } from "./contextBoundary.ts";
 import type { ProjectionStoreV2Shape, ProviderSwitchHistoryItem } from "./ProjectionStore.ts";
 
@@ -191,39 +195,18 @@ const readOwnHistoryItems = Effect.fn("orchestrationV2.contextHandoff.readOwnHis
 /** History `thread` shows from its fork ancestors, oldest first. Side chats inherit no rows. */
 export const readInheritedHandoffItems = Effect.fn(
   "orchestrationV2.contextHandoff.readInheritedHandoffItems",
-)(function* (
-  projectionStore: Pick<
-    ProjectionStoreV2Shape,
-    "getThreadRecords" | "getForkSourceRunIds" | "getTimelinePage" | "freezeConversationItems"
-  >,
-  thread: OrchestrationV2AppThread,
-) {
+)(function* (projectionStore: BetterT3ForkHistoryStore, thread: OrchestrationV2AppThread) {
   const segments: Array<ReadonlyArray<OrchestrationV2TurnItem>> = [];
   const seen = new Set([thread.id]);
+  const betterT3History = betterT3InheritedHistory(projectionStore, thread.id);
+  if (yield* betterT3History.endsAt(thread, segments))
+    return yield* betterT3History.freeze(segments);
   let current = thread;
-  while (current.lineage.sideChat !== true) {
-    if (current.forkHistoryItemCount !== undefined) {
-      const inherited: OrchestrationV2TurnItem[] = [];
-      let afterPosition = -1;
-      while (true) {
-        const page = yield* projectionStore.getTimelinePage(current.id, {
-          afterPosition,
-          limit: 128,
-          view: "activity",
-        });
-        for (const row of page.items) if (row.visibility === "inherited") inherited.push(row.item);
-        if (
-          !page.hasMore ||
-          page.items.some((row) => row.visibility === "local") ||
-          page.items.length === 0
-        )
-          break;
-        afterPosition = page.items.at(-1)!.position;
-      }
-      segments.unshift(inherited);
-      break;
-    }
-    if (current.forkedFrom?.type !== "run" || seen.has(current.forkedFrom.threadId)) break;
+  while (
+    current.forkedFrom?.type === "run" &&
+    current.lineage.sideChat !== true &&
+    !seen.has(current.forkedFrom.threadId)
+  ) {
     const { threadId, runId } = current.forkedFrom;
     seen.add(threadId);
     const source = yield* projectionStore
@@ -234,22 +217,17 @@ export const readInheritedHandoffItems = Effect.fn(
     const own = yield* readOwnHistoryItems(projectionStore, source, forkRun, current);
     segments.unshift(own.items);
     if (own.cleared) break;
+    if (yield* betterT3History.endsAt(source.thread, segments)) break;
     current = source.thread;
   }
-  const items = segments.flat();
-  return items.length === 0
-    ? items
-    : yield* projectionStore.freezeConversationItems(thread.id, items);
+  return yield* betterT3History.freeze(segments);
 });
 
 /** What a portable fork from `throughRun` of `source` carries: inherited rows, then its own. */
 export const readForkHistoryItems = Effect.fn(
   "orchestrationV2.contextHandoff.readForkHistoryItems",
 )(function* (
-  projectionStore: Pick<
-    ProjectionStoreV2Shape,
-    "getThreadRecords" | "getForkSourceRunIds" | "getTimelinePage" | "freezeConversationItems"
-  >,
+  projectionStore: BetterT3ForkHistoryStore,
   source: ForkHistorySource,
   throughRun: Pick<OrchestrationV2Run, "ordinal">,
   fork: OrchestrationV2AppThread,

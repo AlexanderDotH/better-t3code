@@ -1,3 +1,8 @@
+import {
+  betterT3VaultPromptPart,
+  betterT3VaultSection,
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS,
+} from "../betterT3/orchestrationInstructions.ts";
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
@@ -62,17 +67,10 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
   ` Load them with ToolSearch \`select:${T3_CODE_DEVICE_TOOLS.map((tool) => `mcp__t3-code__${tool}`).join(",")}\`.`,
 );
 
-const vaultToolInstructions = (loadTools: string) => `## T3 Code 1Password
-
-The user keeps logins, tokens and keys in 1Password. \`t3_vault_search\` finds them and \`t3_vault_use\` uses them without showing a value; look there before \`request_secret\` or asking in chat.${loadTools}
-Before you start a task, decide which of them the whole task will need. Search for each, then call \`t3_vault_use\` once with \`action: "prepare"\` and all of them, so 1Password asks the user for approval now rather than in the middle of the work. Prepare only what the task needs; later \`file\`, \`fill\` and \`otp\` calls on prepared items are instant. Scripts that read \`op://\` references get prepared items from T3 through \`T3_VAULT_URL\`, so prepare the items those references name as well; \`prepare\` accepts a reference's item id as is. Skip this when the task needs no credentials. If one more turns up later, prepare it then.`;
-
-/** For sessions holding the `vault` capability: gather credentials before the work starts. */
-export const T3_CODE_VAULT_TOOL_INSTRUCTIONS = vaultToolInstructions("");
-
-export const T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = vaultToolInstructions(
-  " Load them with ToolSearch `select:mcp__t3-code__t3_vault_search,mcp__t3-code__t3_vault_use`.",
-);
+export {
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS,
+  T3_CODE_VAULT_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
+} from "../betterT3/orchestrationInstructions.ts";
 
 const T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS =
   "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
@@ -141,15 +139,10 @@ export function t3AcpPromptWithInstructions(input: {
   return `<t3_code_instructions>\n${instructions.join("\n\n")}\n</t3_code_instructions>\n\n<user_request>\n${input.prompt}\n</user_request>`;
 }
 
-const orchestrationInstructions = (
-  hasDeviceTools: boolean,
-  hasBrowserTools: boolean,
-  hasVaultTools = false,
-) =>
+const orchestrationInstructions = (hasDeviceTools: boolean, hasBrowserTools: boolean) =>
   T3_CODE_ORCHESTRATION_INSTRUCTIONS +
   (hasBrowserTools ? `\n${T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()}\n` : "") +
-  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "") +
-  (hasVaultTools ? `\n${T3_CODE_VAULT_TOOL_INSTRUCTIONS}\n` : "");
+  (hasDeviceTools ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS}\n` : "");
 
 function prependT3OrchestrationInstructions(prompt: string, instructions: string): string {
   return `<t3_code_orchestration_instructions>${instructions.trim()}</t3_code_orchestration_instructions>\n\n<user_request>\n${prompt}\n</user_request>`;
@@ -180,17 +173,9 @@ export function t3OrchestrationPrompt(input: {
           input.hasDeviceTools && !input.deviceInstructionsDelivered
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
-          input.hasVaultTools && !input.vaultInstructionsDelivered
-            ? T3_CODE_VAULT_TOOL_INSTRUCTIONS
-            : undefined,
         ]
-      : [
-          orchestrationInstructions(
-            input.hasDeviceTools,
-            input.hasBrowserTools,
-            input.hasVaultTools,
-          ),
-        ]),
+      : [orchestrationInstructions(input.hasDeviceTools, input.hasBrowserTools)]),
+    betterT3VaultPromptPart(input),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0
@@ -205,6 +190,7 @@ export function t3OrchestrationSystemPrompt(
   hasVaultTools = false,
 ): string | undefined {
   return hasT3Mcp
-    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools, hasVaultTools)
+    ? orchestrationInstructions(hasDeviceTools, hasBrowserTools) +
+        betterT3VaultSection(hasVaultTools)
     : undefined;
 }

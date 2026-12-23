@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
+import { normalizeBetterT3ThreadPayload } from "../betterT3/threadPayload.ts";
 import * as CodexError from "../errors.ts";
 
 export const JsonRpcId = Schema.Union([Schema.Number, Schema.String]);
@@ -17,40 +18,6 @@ export const JsonRpcResponseEnvelope = Schema.Struct({
   error: Schema.optional(JsonRpcError),
 });
 
-const threadPayloadMethods = new Set([
-  "thread/start",
-  "thread/resume",
-  "thread/fork",
-  "thread/metadata/update",
-  "thread/unarchive",
-  "thread/revert",
-  "thread/read",
-  "thread/started",
-]);
-
-function withLegacyThreadProjectId(thread: unknown): unknown {
-  if (
-    typeof thread !== "object" ||
-    thread === null ||
-    Array.isArray(thread) ||
-    Object.hasOwn(thread, "projectId")
-  ) {
-    return thread;
-  }
-  // Native CLIs before 0.159 omit this nullable assignment field.
-  return { ...thread, projectId: null };
-}
-
-function normalizeLegacyThreadPayload(method: string, raw: unknown): unknown {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
-  if (method === "thread/list") {
-    const data = Reflect.get(raw, "data");
-    return Array.isArray(data) ? { ...raw, data: data.map(withLegacyThreadProjectId) } : raw;
-  }
-  if (!threadPayloadMethods.has(method)) return raw;
-  return { ...raw, thread: withLegacyThreadProjectId(Reflect.get(raw, "thread")) };
-}
-
 export const decodeOptionalPayload = <A, I>(
   method: string,
   schema: Schema.Codec<A, I> | undefined,
@@ -65,7 +32,7 @@ export const decodeOptionalPayload = <A, I>(
     );
   }
 
-  return Schema.decodeUnknownEffect(schema)(normalizeLegacyThreadPayload(method, raw)).pipe(
+  return Schema.decodeUnknownEffect(schema)(normalizeBetterT3ThreadPayload(method, raw)).pipe(
     Effect.mapError((error) =>
       CodexError.CodexAppServerRequestError.invalidPayload(method, "decode-payload", error),
     ),

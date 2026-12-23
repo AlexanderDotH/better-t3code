@@ -10,7 +10,6 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { ProjectStoreV2 } from "./ProjectStore.ts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -18,6 +17,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { skipsBetterT3Capture } from "../betterT3/agents/runExecution.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -82,15 +82,8 @@ export const layer: Layer.Layer<
       const context = yield* projections.getCheckpointCaptureContext(input.threadId, input, {
         preservedCheckpoints: "baselines",
       });
-      const {
-        run,
-        rootNode,
-        scope,
-        providerThread,
-        preservedCheckpointOrdinals,
-        sideChat,
-        deepPlanReview,
-      } = context;
+      const { run, rootNode, scope, providerThread, preservedCheckpointOrdinals, sideChat } =
+        context;
       // Runs settle before capture; `waiting` is a run persisted before captures ran after settling.
       const settled =
         run?.status === "completed" || run?.status === "interrupted" || run?.status === "cancelled";
@@ -120,18 +113,12 @@ export const layer: Layer.Layer<
         });
       }
 
-      const projectStore = yield* Effect.serviceOption(ProjectStoreV2);
-      const checkpointsDisabled = Option.isNone(projectStore)
-        ? false
-        : yield* Effect.gen(function* () {
-            const thread = yield* projections.getThread(input.threadId);
-            const project = yield* projectStore.value.get(thread.projectId);
-            return Option.isSome(project) && project.value.checkpointsEnabled === false;
-          }).pipe(
-            Effect.mapError((cause) => new CheckpointCaptureExecutionError({ ...input, cause })),
-          );
       const capturedAt = yield* DateTime.now;
-      const forceMissing = sideChat || deepPlanReview === true || checkpointsDisabled;
+      const forceMissing =
+        sideChat ||
+        (yield* skipsBetterT3Capture(projections, context, input.threadId).pipe(
+          Effect.mapError((cause) => new CheckpointCaptureExecutionError({ ...input, cause })),
+        ));
       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
       const isPreserved = (ordinalWithinScope: number) =>
         preservedCheckpointOrdinals.includes(ordinalWithinScope);

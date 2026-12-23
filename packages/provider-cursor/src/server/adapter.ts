@@ -1,4 +1,12 @@
-import { toClaudeMcpServers } from "@t3tools/provider-core/server/mcpConfiguration";
+import {
+  betterT3AgentTools,
+  betterT3DeepPlan,
+  betterT3EnabledSkills,
+  type BetterT3AgentTools,
+  dropBetterT3DisabledServers,
+  withBetterT3ToolPolicy,
+} from "../betterT3/agentTools.ts";
+import { makeBetterT3TurnUsage } from "../betterT3/turnUsage.ts";
 import type {
   AgentMessage,
   AgentOptions,
@@ -54,7 +62,6 @@ import { backgroundWorkNotification } from "@t3tools/provider-core/server/notifi
 import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
-import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import { CursorTransportFailure } from "./transportFailure.ts";
 import { cursorContextWindowTokens, cursorSdkModelSelection } from "./sdkModel.ts";
 import {
@@ -66,7 +73,7 @@ import {
 } from "./skills.ts";
 import { cursorWorkspaceMcpServers } from "./workspaceMcpServers.ts";
 import { t3OrchestrationPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { betterT3RuntimeInstructions as buildRuntimeInstructions } from "@t3tools/provider-core/betterT3/turnInstructions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
@@ -88,7 +95,6 @@ const CURSOR_DRIVER_KIND = CursorAgentSdk.CURSOR_PROVIDER;
 export const CURSOR_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(CURSOR_DRIVER_KIND);
 
 export const CursorProviderCapabilitiesV2 = {
-  deepPlan: { supported: true, readOnlyPlan: "native" },
   sessions: {
     supportsMultipleProviderThreadsPerSession: false,
     supportsModelSwitchInSession: true,
@@ -223,14 +229,12 @@ const T3_MCP_SERVER = "t3-code";
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
-  includeConfigured = true,
 ): Record<string, McpServerConfig> | undefined {
   if (session === undefined) {
     return undefined;
   }
-  const servers = includeConfigured ? (session.tools?.servers ?? []) : [];
+  const servers = session.tools?.servers ?? [];
   return {
-    ...(includeConfigured ? toClaudeMcpServers(session.tools?.legacyServers ?? []) : {}),
     ...Object.fromEntries(
       servers.map((server): [string, McpServerConfig] => [
         server.name,
@@ -348,19 +352,7 @@ function cursorLoadsProjectConfig(
   );
 }
 
-const CURSOR_READ_ONLY_TOOLS = ["read", "glob", "grep", "ls"] as const;
-
-// Cursor raises no approval requests, so only its toolset can keep a reviewer from editing.
-function cursorToolPolicy(
-  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
-) {
-  if (runtimePolicy.commandExecutionPolicy === "deny") return "read-only-worker";
-  if (runtimePolicy.interactionMode === "chat") return "chat";
-  return mcpSession?.deepPlan?.phase === "review" ? "reviewer" : "agent";
-}
-
-export function makeCursorAgentOptions(input: {
+function makeUpstreamCursorAgentOptions(input: {
   readonly apiKey?: string;
   readonly modelSelection: ModelSelection;
   readonly models?: ReadonlyArray<ServerProviderModel>;
@@ -368,21 +360,11 @@ export function makeCursorAgentOptions(input: {
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly threadId: ThreadId;
   readonly platform: NodeJS.Platform;
-  readonly mcpSession?: McpProviderSession.McpProviderSessionConfig | undefined;
 }): AgentOptions {
   const policy = cursorRuntimeAgentPolicy(input.runtimePolicy, input.platform);
-  const toolPolicy = cursorToolPolicy(input.runtimePolicy, input.mcpSession);
   return {
     model: cursorSdkModelSelection(input.modelSelection, input.models, input.sdkModels),
     name: `T3 Code ${input.threadId}`,
-    // Chat attaches only T3's server, which refuses a chat thread's writes itself.
-    ...(toolPolicy === "read-only-worker"
-      ? { tools: [...CURSOR_READ_ONLY_TOOLS] }
-      : toolPolicy === "chat"
-        ? { tools: [...CURSOR_READ_ONLY_TOOLS, "webSearch", "webFetch", "mcp"] }
-        : toolPolicy === "reviewer"
-          ? { tools: [...CURSOR_READ_ONLY_TOOLS, "mcp"] }
-          : {}),
     mode: input.runtimePolicy.interactionMode === "plan" ? "plan" : "agent",
     ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     local: {
@@ -391,12 +373,9 @@ export function makeCursorAgentOptions(input: {
         ? {}
         : { dirs: [...input.runtimePolicy.workspace.extraRoots] }),
       autoReview: policy.autoReview,
-      settingSources:
-        toolPolicy !== "agent"
-          ? []
-          : cursorLoadsProjectConfig(input.runtimePolicy, input.platform)
-            ? [...CURSOR_AGENT_SETTING_SOURCES]
-            : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
+      settingSources: cursorLoadsProjectConfig(input.runtimePolicy, input.platform)
+        ? [...CURSOR_AGENT_SETTING_SOURCES]
+        : CURSOR_AGENT_SETTING_SOURCES.filter((source) => source !== "project"),
       sandboxOptions: {
         enabled: policy.sandboxEnabled,
       },
@@ -404,6 +383,7 @@ export function makeCursorAgentOptions(input: {
     },
   };
 }
+export const makeCursorAgentOptions = withBetterT3ToolPolicy(makeUpstreamCursorAgentOptions);
 
 class CursorModelUnavailableError extends Schema.TaggedError<CursorModelUnavailableError>()(
   "CursorModelUnavailableError",
@@ -1077,7 +1057,7 @@ interface ActiveCursorTurn {
   /** What Cursor billed for this run, summed over its turn-ended updates. */
   usage: CursorTurnUsage | undefined;
   /** Model calls since the latest turn-ended, whose usage that next turn-ended totals. */
-  callUsage: CursorTurnUsage | undefined;
+  callUsage?: CursorTurnUsage | undefined;
 }
 
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
@@ -1119,37 +1099,13 @@ const addCursorTurnUsage = (
     ...(reasoningTokens === undefined ? {} : { reasoningTokens }),
   };
 };
-
-const cursorTurnTokenUsage = (input: {
-  readonly context: ActiveCursorTurn;
-  readonly status: OrchestrationV2ProviderTurn["status"];
-  readonly completedAt: DateTime.Utc | null;
-}): Pick<OrchestrationV2ProviderTurn, "turnTokenUsage"> => {
-  const { usage: settled, callUsage } = input.context;
-  const usage = callUsage === undefined ? settled : addCursorTurnUsage(settled, callUsage);
-  if (usage === undefined) return {};
-  return {
-    turnTokenUsage: {
-      usageScope: "main_agent",
-      usageStatus:
-        input.completedAt !== null && input.status === "completed" ? "complete" : "partial",
-      // Cursor's inputTokens already include cache reads and writes.
-      inputTokens: usage.inputTokens,
-      cachedInputTokens: usage.cacheReadTokens,
-      cacheCreationTokens: usage.cacheWriteTokens,
-      outputTokens: usage.outputTokens,
-      ...(usage.reasoningTokens === undefined ? {} : { reasoningTokens: usage.reasoningTokens }),
-      hasSubagents: input.context.subagents.size > 0,
-    },
-  };
-};
+const betterT3Usage = makeBetterT3TurnUsage(addCursorTurnUsage);
 
 interface CursorLiveAgent {
-  readonly toolPolicyKey: string;
-  readonly mcpConfigurationKey: string;
   readonly nativeThreadId: string;
   readonly storeCwd: string;
   readonly session: CursorAgentSdk.CursorAgentSdkSession;
+  readonly betterT3: BetterT3AgentTools;
 }
 
 export interface CursorAdapterV2Options {
@@ -2567,13 +2523,17 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           if (context.finalized) {
             return;
           }
+          if (betterT3Usage.count(context, update))
+            yield* emitProviderEvent({
+              type: "provider_turn.updated",
+              driver: CursorAgentSdk.CURSOR_PROVIDER,
+              providerTurn: providerTurnPayload({ context, status: "running", completedAt: null }),
+            });
           if (update.type === "turn-ended") {
             context.turnEnded = true;
-            const endedUsage = update.usage ?? context.callUsage;
-            if (endedUsage !== undefined) {
-              context.usage = addCursorTurnUsage(context.usage, endedUsage);
+            if (update.usage !== undefined) {
+              context.usage = addCursorTurnUsage(context.usage, update.usage);
             }
-            context.callUsage = undefined;
           } else if (
             update.type === "step-started" ||
             update.type === "user-message-appended" ||
@@ -2629,18 +2589,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             case "turn-ended":
               yield* completeAssistant(context);
               yield* completeReasoning(context);
-              return;
-            case "model-call-completed":
-              context.callUsage = addCursorTurnUsage(context.callUsage, update.usage);
-              yield* emitProviderEvent({
-                type: "provider_turn.updated",
-                driver: CursorAgentSdk.CURSOR_PROVIDER,
-                providerTurn: providerTurnPayload({
-                  context,
-                  status: "running",
-                  completedAt: null,
-                }),
-              });
               return;
             case "summary-completed":
               if (update.failed !== true) {
@@ -2723,7 +2671,24 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           completedAt: input.completedAt,
           ...(input.tokenUsage === undefined ? {} : { tokenUsage: input.tokenUsage }),
           ...(input.promptDropped === true ? { promptDropped: true as const } : {}),
-          ...cursorTurnTokenUsage(input),
+          ...(input.completedAt === null || input.context.usage === undefined
+            ? {}
+            : {
+                turnTokenUsage: {
+                  usageScope: "main_agent",
+                  usageStatus: input.status === "completed" ? "complete" : "partial",
+                  // Cursor's inputTokens already include cache reads and writes.
+                  inputTokens: input.context.usage.inputTokens,
+                  cachedInputTokens: input.context.usage.cacheReadTokens,
+                  cacheCreationTokens: input.context.usage.cacheWriteTokens,
+                  outputTokens: input.context.usage.outputTokens,
+                  ...(input.context.usage.reasoningTokens === undefined
+                    ? {}
+                    : { reasoningTokens: input.context.usage.reasoningTokens }),
+                  hasSubagents: input.context.subagents.size > 0,
+                },
+              }),
+          ...betterT3Usage.turnTokenUsage(input),
         });
 
         const finalizeTurn = Effect.fnUntraced(function* (input: {
@@ -2925,8 +2890,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
           readonly reportLaunch?: boolean;
         }) {
           const mcpSession = yield* mcpSessions.read(openInput.threadId);
-          const toolPolicyKey = cursorToolPolicy(openInput.runtimePolicy, mcpSession);
-          const mcpConfigurationKey = mcpSession?.tools?.fingerprint ?? "";
+          const betterT3 = betterT3AgentTools(openInput.runtimePolicy, mcpSession);
           const existing = yield* Ref.get(liveAgent);
           const cwd = openInput.runtimePolicy.cwd ?? process.cwd();
           const storeCwd =
@@ -2941,8 +2905,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             existing !== null &&
             openInput.operation === "resume" &&
             existing.nativeThreadId === openInput.agentId &&
-            existing.toolPolicyKey === toolPolicyKey &&
-            existing.mcpConfigurationKey === mcpConfigurationKey &&
+            existing.betterT3.key === betterT3.key &&
             existing.session.isAlive?.() !== false
           ) {
             return existing;
@@ -2989,11 +2952,10 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               Effect.onError(() => emitStartupPhase(undefined)),
             );
           const next = {
-            toolPolicyKey,
-            mcpConfigurationKey,
             nativeThreadId: sdkSession.agentId,
             storeCwd,
             session: sdkSession,
+            betterT3,
           } satisfies CursorLiveAgent;
           yield* Ref.set(liveAgent, next);
           if (sdkSession.ended !== undefined) {
@@ -3023,10 +2985,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               );
             }
             if (cursorSkills === undefined) return rawText;
-            const skillsByName =
-              disabled.length === 0
-                ? cursorSkills
-                : new Map([...cursorSkills].filter(([name]) => !isSkillDisabled(disabled, name)));
+            const skillsByName = betterT3EnabledSkills(cursorSkills, disabled);
             const text = rewriteCursorSkillMentions(rawText, new Set(skillsByName.keys()));
             const invoked = yield* Effect.forEach(cursorSlashSkillNames(text), (name) => {
               const skill = skillsByName.get(name);
@@ -3123,11 +3082,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             harness: "Cursor",
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
-            interactionMode: turnInput.runtimePolicy.interactionMode,
-            deepPlan:
-              mcpServers !== undefined && turnInput.runtimePolicy.interactionMode !== "chat"
-                ? (mcpSession?.deepPlan ?? null)
-                : null,
+            deepPlan: betterT3DeepPlan(mcpSession, mcpServers, turnInput.runtimePolicy),
           });
           // Resend only on a new/compacted/rewound conversation or when the instructions change.
           const sendRuntimeInstructions = delivered.runtime !== runtimeInstructions;
@@ -3209,7 +3164,7 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
             const sendWithout = Effect.fnUntraced(function* (blocked: ReadonlySet<string>) {
               const mcpServers = blocked.has(T3_MCP_SERVER)
                 ? undefined
-                : cursorMcpServers(mcpSession, agent.toolPolicyKey === "agent");
+                : agent.betterT3.mcpServers(cursorMcpServers, mcpSession);
               const hasDeviceTools =
                 mcpServers !== undefined && mcpSession?.capabilities?.has("device") === true;
               const hasBrowserTools =
@@ -3244,14 +3199,13 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               // Every inline server goes only here, read again each turn: Cursor checks an agent's own
               // servers against team MCP policy on every run, even when a send replaces them.
               const turnMcpServers: Record<string, McpServerConfig> = {
-                ...(agent.toolPolicyKey === "agent"
-                  ? yield* resolveWorkspaceMcpServers(turnInput.runtimePolicy)
-                  : {}),
+                ...(yield* agent.betterT3.workspaceServers(
+                  resolveWorkspaceMcpServers(turnInput.runtimePolicy),
+                )),
                 ...mcpServers,
               };
               for (const name of blocked) delete turnMcpServers[name];
-              for (const name of mcpSession?.tools?.disabledServers ?? [])
-                delete turnMcpServers[name];
+              dropBetterT3DisabledServers(turnMcpServers, mcpSession);
               const sdkRun = yield* agent.session
                 .send({
                   message,
@@ -3383,7 +3337,6 @@ export const makeCursorAdapterV2 = Effect.fn("makeCursorAdapterV2")(function* (
               turnEnded: false,
               session: agent.session,
               usage: undefined,
-              callUsage: undefined,
             };
             yield* Ref.set(activeTurn, context);
             latestRunId = turnInput.runId;

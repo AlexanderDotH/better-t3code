@@ -1,8 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthOrchestrationReadScope,
-  DEEP_PLAN_VERSION_QUERY_PARAM,
-  DEEP_PLAN_VERSION_TEXT,
   EnvironmentHttpApi,
   OrchestrationV2ThreadBoundedSnapshot,
   type OrchestrationProjectShell,
@@ -49,12 +47,8 @@ import {
 } from "./ShellStream.ts";
 import { encodeThreadSnapshotBody } from "./threadSnapshotBody.ts";
 import { boundedSnapshotResponseFields } from "./ThreadStream.ts";
-import {
-  compactHistoryPageForWire,
-  projectThreadProjectionForWire,
-  withoutDeepPlanFromProjection,
-  withoutDeepPlanFromShellRows,
-} from "./WireProjection.ts";
+import { compactHistoryPageForWire, projectThreadProjectionForWire } from "./WireProjection.ts";
+import { betterT3WireProjection, betterT3WireShell } from "../betterT3/agents/deepPlanWire.ts";
 
 const isInvalidThreadHistoryCursorError = Schema.is(InvalidThreadHistoryCursorError);
 
@@ -224,12 +218,7 @@ export const layer = HttpApiBuilder.group(
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
           return yield* answerShellSnapshot(args.query).pipe(
-            Effect.map((snapshot) =>
-              args.query[DEEP_PLAN_VERSION_QUERY_PARAM] === DEEP_PLAN_VERSION_TEXT ||
-              !("threads" in snapshot)
-                ? snapshot
-                : withoutDeepPlanFromShellRows(snapshot),
-            ),
+            Effect.map((snapshot) => betterT3WireShell(args.query, snapshot)),
             traceLocalHandlerWork,
             Effect.catch((cause) =>
               failEnvironmentInternal("orchestration_snapshot_failed", cause),
@@ -249,10 +238,7 @@ export const layer = HttpApiBuilder.group(
             Effect.flatMap((snapshot) =>
               encodeThreadSnapshotBody({
                 snapshotSequence: snapshot.snapshotSequence,
-                projection:
-                  args.query[DEEP_PLAN_VERSION_QUERY_PARAM] === DEEP_PLAN_VERSION_TEXT
-                    ? snapshot.projection
-                    : withoutDeepPlanFromProjection(snapshot.projection),
+                projection: betterT3WireProjection(args.query, snapshot.projection),
               }).pipe(
                 // The same defect, and the same empty 500, as a failed response encoding.
                 Effect.catch((cause) =>
@@ -309,10 +295,7 @@ export const layer = HttpApiBuilder.group(
             pruneOffWindowMessages,
           ).pipe(traceLocalHandlerWork);
           const bounded = buildBoundedThreadProjection({
-            projection:
-              args.query[DEEP_PLAN_VERSION_QUERY_PARAM] === DEEP_PLAN_VERSION_TEXT
-                ? snapshot.projection
-                : withoutDeepPlanFromProjection(snapshot.projection),
+            projection: betterT3WireProjection(args.query, snapshot.projection),
             snapshotSequence: snapshot.snapshotSequence,
             pruneOffWindowMessages,
           });

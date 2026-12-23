@@ -1,10 +1,3 @@
-import { makeCodexUsageHistoryReader } from "../codexUsageHistory.ts";
-import { transcribeWithCodexLogin } from "../codexTranscription.ts";
-import { makeLiveCodexHistorySyncAdapter } from "../history/CodexHistorySync.ts";
-import {
-  makeInstanceHistorySyncSource,
-  makeSupportedProviderHistorySync,
-} from "@t3tools/provider-core/server/ProviderHistorySync";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { CodexSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as Digest from "effect/crypto/Digest";
@@ -26,6 +19,11 @@ import { ChildProcessSpawner } from "effect/process";
 
 import type * as CodexUsageHistory from "../../usage/CodexUsageHistory.ts";
 import { makeCodexTextGeneration } from "../../textGeneration/CodexTextGeneration.ts";
+import {
+  betterT3CodexInstance,
+  betterT3CodexUsage,
+  betterT3CodexVoiceInput,
+} from "../../betterT3/agents/codexDriver.ts";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as ServerConfig from "../../config.ts";
@@ -233,11 +231,7 @@ export const CodexDriver: ProviderDriver<
         canAuthenticate: true,
         canInstall: ["", "codex"].includes(config.binaryPath.trim()),
       },
-      voiceInput: {
-        audioMessages: true,
-        // Codex transcribes on the ChatGPT plan; an API key or another endpoint has no such service.
-        transcription: draft.auth.status === "authenticated" && draft.auth.type === "chatgpt",
-      },
+      ...betterT3CodexVoiceInput(draft),
     });
     yield* materializeCodexShadowHome(homeLayout).pipe(
       Effect.mapError(
@@ -304,31 +298,19 @@ export const CodexDriver: ProviderDriver<
       ),
     );
 
+    const betterT3Usage = betterT3CodexUsage({ homeLayout, usageAccess });
     // Kick the TTL-gated manifest refresh in the background and classify with the in-memory
     // manifest, so a slow or hung fetch never delays the provider check.
-    const readUsageHistory = makeCodexUsageHistoryReader(homeLayout.sharedHomePath);
     const checkProvider = modelCatalog.refreshInBackground.pipe(
       Effect.andThen(
         Effect.zipWith(
-          checkCodexProviderStatus(effectiveConfig, undefined, processEnv).pipe(
-            Effect.flatMap(
-              Effect.fnUntraced(function* (draft) {
-                if (draft.usageLimits === undefined) return draft;
-                return {
-                  ...draft,
-                  usageLimits: yield* readUsageHistory(
-                    draft.usageLimits,
-                    homeLayout.mode === "direct" && (yield* usageAccess),
-                  ),
-                };
-              }),
-            ),
-          ),
+          checkCodexProviderStatus(effectiveConfig, undefined, processEnv),
           currentCatalog,
           (draft, catalog) => stampIdentity(applyCodexModelCatalog(draft, catalog)),
           { concurrent: true },
         ),
       ),
+      Effect.flatMap(betterT3Usage.withHistory),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, pathService),
@@ -355,7 +337,7 @@ export const CodexDriver: ProviderDriver<
         ),
       checkProvider,
       checkUsageLimits,
-      historyRates: readUsageHistory.historyRates,
+      historyRates: betterT3Usage.historyRates,
       awaitEnrichmentOnRefresh: true,
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) =>
         resolveMaintenance().pipe(
@@ -401,18 +383,6 @@ export const CodexDriver: ProviderDriver<
       processEnv,
       snapshot.getSnapshot,
     );
-    const transcribeAudio: NonNullable<ProviderInstance["transcribeAudio"]> = (wav) =>
-      transcribeWithCodexLogin({
-        helper: codexHelper,
-        launch: {
-          binaryPath: effectiveConfig.binaryPath,
-          homePath: effectiveConfig.homePath,
-          launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-          environment: processEnv,
-        },
-        provider: displayName ?? "Codex",
-        wav,
-      }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
@@ -445,25 +415,20 @@ export const CodexDriver: ProviderDriver<
     // until the outcome, and bound the wait so a hung app-server cannot hold the account lock.
     const consumeResetCredit: NonNullable<ProviderInstance["consumeResetCredit"]> = () =>
       resetCreditCoordinator
-        .redeem(
-          accountKey,
-          Effect.fn("CodexDriver.operation")(
-            function* (idempotencyKey) {
-              const { client } = yield* withCodexAppServerClient({
-                binaryPath: effectiveConfig.binaryPath,
-                homePath: effectiveConfig.homePath,
-                launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
-                cwd: process.cwd(),
-                environment: processEnv,
-              });
-              const response = yield* client.request("account/rateLimitResetCredit/consume", {
-                idempotencyKey,
-              });
-              return response.outcome;
-            },
-            Effect.scoped,
-            Effect.timeout("20 seconds"),
-          ),
+        .redeem(accountKey, (idempotencyKey) =>
+          Effect.gen(function* () {
+            const { client } = yield* withCodexAppServerClient({
+              binaryPath: effectiveConfig.binaryPath,
+              homePath: effectiveConfig.homePath,
+              launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+              cwd: process.cwd(),
+              environment: processEnv,
+            });
+            const response = yield* client.request("account/rateLimitResetCredit/consume", {
+              idempotencyKey,
+            });
+            return response.outcome;
+          }).pipe(Effect.scoped, Effect.timeout("20 seconds")),
         )
         .pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -544,22 +509,6 @@ export const CodexDriver: ProviderDriver<
         Effect.forkScoped,
       );
     }
-    const historySource = makeInstanceHistorySyncSource({
-      driverKind: DRIVER_KIND,
-      instanceId,
-      continuationKey: continuationIdentity.continuationKey,
-      displayName: displayName ?? "Codex",
-      capabilities: { search: true, archived: true, resume: true, activity: false },
-    });
-    const historySync = makeSupportedProviderHistorySync({
-      source: historySource,
-      adapter: yield* makeLiveCodexHistorySyncAdapter({
-        sourceId: historySource.sourceId,
-        config: effectiveConfig,
-        environment: processEnv,
-        cwd: (yield* ServerConfig.ServerConfig).cwd,
-      }),
-    });
     return {
       instanceId,
       driverKind: DRIVER_KIND,
@@ -569,11 +518,17 @@ export const CodexDriver: ProviderDriver<
       enabled,
       snapshot,
       snapshotForCwd,
+      ...(yield* betterT3CodexInstance({
+        instanceId,
+        displayName,
+        continuationKey: continuationIdentity.continuationKey,
+        config: effectiveConfig,
+        environment: processEnv,
+        helper: codexHelper,
+      })),
       consumeResetCredit,
-      transcribeAudio,
       auth,
       orchestrationAdapter,
-      historySync,
       textGeneration,
     } satisfies ProviderInstance;
   }),

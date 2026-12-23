@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import * as Schema from "effect/Schema";
 
+import { buildThreadMetadataPrompt } from "@t3tools/provider-core/betterT3/threadMetadataPrompt";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -9,7 +10,6 @@ import {
   buildPromptImprovementPrompt,
   buildPrContentPrompt,
   buildThreadTitlePrompt,
-  buildThreadMetadataPrompt,
   buildTranscriptTranslationPrompt,
   PLAN_PARALLELISM_REVIEW_PLAN_MAX_CHARS,
   PLAN_PARALLELISM_REVIEW_REQUEST_MAX_CHARS,

@@ -9,10 +9,8 @@ import {
   type UsageAccessRequest,
   USAGE_CONTRACT_VERSION,
   type ServerSettings as ServerSettingsValue,
-  type UsageProject,
   type UsageProviderKind,
   type UsageSource,
-  type UsageSpeed,
   type UsagePricing,
   UsageSummary,
   type UsageSummaryInput,
@@ -34,12 +32,14 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import * as SqlClient from "effect/sql/SqlClient";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { formatMalformedUsageWarning } from "@t3tools/shared/usageFormat";
+import {
+  makeBetterT3SessionsBySpeed,
+  makeBetterT3UsageProjects,
+} from "../betterT3/agents/usageProjects.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { BUILT_IN_USAGE_DRIVERS, type BuiltInUsageReadersEnv } from "../provider/builtInDrivers.ts";
@@ -108,8 +108,6 @@ const SUMMARY_CACHE_CAPACITY = 16;
 const PERSISTED_SUMMARY_LIMIT = 6;
 const SUMMARY_DISK_CACHE_FILE_NAME = "usage-summary-cache-v1.json";
 const FILE_ROLLUP_CONTEXT_LIMIT = 2;
-
-const usageSessionKey = (provider: string, sessionId: string) => `${provider}\0${sessionId}`;
 
 const transcriptReaders = BUILT_IN_USAGE_DRIVERS.flatMap((driver) =>
   driver.usage?.kind === "transcripts" ? [{ driver, reader: driver.usage }] : [],
@@ -339,32 +337,7 @@ export const make = Effect.gen(function* () {
       return id;
     });
   const hostname = yield* HostProcess.Hostname;
-  const sql = yield* SqlClient.SqlClient;
-  const readProjectsBySession = Effect.fn("UsageService.readProjectsBySession")(function* () {
-    const rows = yield* sql<{
-      readonly driver: string;
-      readonly sessionId: string;
-      readonly id: string;
-      readonly title: string;
-    }>`
-      SELECT provider_thread.driver, json_extract(provider_thread.payload_json, '$.nativeThreadRef.nativeId') AS sessionId,
-        project.project_id AS id, project.title
-      FROM orchestration_v2_projection_provider_threads AS provider_thread
-      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = provider_thread.thread_id
-      JOIN projection_projects AS project ON project.project_id = thread.project_id
-      WHERE json_extract(provider_thread.payload_json, '$.nativeThreadRef.strength') = 'strong'
-        AND sessionId IS NOT NULL
-      GROUP BY provider_thread.driver, sessionId
-      HAVING COUNT(DISTINCT project.project_id) = 1
-    `.pipe(NodeSqliteClient.readOnly);
-    return new Map<string, UsageProject>(
-      rows.map(({ driver, sessionId, id, title }) => [
-        usageSessionKey(driver === "claudeAgent" ? "claude" : driver, sessionId),
-        { id, title: title.trim() || id },
-      ]),
-    );
-  });
-
+  const readBetterT3Projects = yield* makeBetterT3UsageProjects;
   const readerContext = yield* Effect.context<BuiltInUsageReadersEnv>();
 
   const fileCache: ScanCache = new Map();
@@ -1970,15 +1943,7 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
-    const projectsBySession = yield* readProjectsBySession().pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Could not attribute usage to projects", cause).pipe(
-          Effect.as(new Map<string, UsageProject>()),
-        ),
-      ),
-    );
-    const projectFor = (record: UsageRecord) =>
-      projectsBySession.get(usageSessionKey(record.provider, record.sessionId));
+    const betterT3Projects = yield* readBetterT3Projects;
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -2094,12 +2059,12 @@ export const make = Effect.gen(function* () {
       : "";
     const rollupDayFormatter = isDaily ? makeUsageDayFormatter(input.timeZone) : undefined;
     const getOrBuildRollup = (entry: CachedFile): PreAggregatedFileRollup => {
+      const betterT3Key = encodeUsageRecordKey([
+        rollupContextKey,
+        betterT3Projects.projectsOf(entry.provider, getFileMeta(entry).sessionIds),
+      ]);
       let byContext = fileRollupCache.get(entry);
-      const projects = getFileMeta(entry).sessionIds.map(
-        (id) => projectsBySession.get(usageSessionKey(entry.provider, id)) ?? null,
-      );
-      const cacheKey = encodeUsageRecordKey([rollupContextKey, projects]);
-      const existing = byContext?.get(cacheKey);
+      const existing = byContext?.get(betterT3Key);
       if (existing !== undefined) return existing;
       const rollup = preAggregateFileRecords(
         entry.records,
@@ -2112,7 +2077,7 @@ export const make = Effect.gen(function* () {
           ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
         },
         rollupDayFormatter,
-        projectFor,
+        betterT3Projects.projectFor,
       );
       if (byContext === undefined) {
         byContext = new Map();
@@ -2121,7 +2086,7 @@ export const make = Effect.gen(function* () {
         const oldestKey = byContext.keys().next().value;
         if (oldestKey !== undefined) byContext.delete(oldestKey);
       }
-      byContext.set(cacheKey, rollup);
+      byContext.set(betterT3Key, rollup);
       return rollup;
     };
 
@@ -2146,11 +2111,7 @@ export const make = Effect.gen(function* () {
       // Distinct per directory. Buckets carry per-cell session counts, but a
       // session spans days and models, so clients total this figure instead.
       const sessionIds = new Set<string>();
-      const sessionsBySpeed: Record<UsageSpeed, Set<string>> = {
-        standard: new Set(),
-        fast: new Set(),
-        ultrafast: new Set(),
-      };
+      const betterT3Sessions = makeBetterT3SessionsBySpeed();
       let counted = false;
 
       for (const file of filesByDir[index] ?? []) {
@@ -2187,10 +2148,8 @@ export const make = Effect.gen(function* () {
           for (const bucket of rollup.buckets) {
             if (aggregator.addPreAggregated(bucket, dir)) {
               counted = true;
-              for (const sessionId of bucket.sessionIds) {
-                sessionIds.add(sessionId);
-                if (bucket.speed !== undefined) sessionsBySpeed[bucket.speed].add(sessionId);
-              }
+              for (const sessionId of bucket.sessionIds) sessionIds.add(sessionId);
+              betterT3Sessions.addBucket(bucket);
             }
           }
           continue;
@@ -2234,13 +2193,10 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir, projectFor(record))) {
+          if (aggregator.add(usageRecord, dir, betterT3Projects.projectFor(record))) {
             counted = true;
-            if (record.sessionId.length > 0) {
-              sessionIds.add(record.sessionId);
-              if (record.unresolvedServiceTierTurnId === undefined)
-                sessionsBySpeed[record.speed].add(record.sessionId);
-            }
+            if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
+            betterT3Sessions.addRecord(record);
           }
         }
       }
@@ -2267,11 +2223,7 @@ export const make = Effect.gen(function* () {
         skippedFiles,
         malformedRecords,
         distinctSessions: sessionIds.size,
-        distinctSessionsBySpeed: {
-          standard: sessionsBySpeed.standard.size,
-          fast: sessionsBySpeed.fast.size,
-          ultrafast: sessionsBySpeed.ultrafast.size,
-        },
+        distinctSessionsBySpeed: betterT3Sessions.counts(),
         message:
           malformedRecords > 0
             ? [sourceMessage, formatMalformedUsageWarning(malformedRecords)]

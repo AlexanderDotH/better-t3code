@@ -1,9 +1,7 @@
-import { resolveLiveDeepPlan } from "../deepPlanning/DeepPlanProviderContext.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
-  DeepPlanExecutionContext,
   CommandId,
   isOrchestrationV2WorkActive,
   ModelSelection,
@@ -18,7 +16,6 @@ import {
   type OrchestrationV2Subagent,
   ProviderDriverKind,
   ProviderInstanceId,
-  type ProviderInteractionMode,
   ProviderSessionId,
   type RunId,
   ThreadId,
@@ -67,14 +64,18 @@ import {
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
-import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { agentTools } from "../mcp/resolveAgentTools.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
 } from "../mcp/mcpEnvironmentReferences.ts";
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { makeUsageHardBudgetCheck, UsageHardBudgetError } from "../provider/usageHardBudget.ts";
+import {
+  makeBetterT3McpSessionPolicy,
+  withStartPolicy,
+} from "../betterT3/agents/mcpSessionPolicy.ts";
+import { makeBetterT3SessionTurns } from "../betterT3/agents/sessionTurns.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -89,8 +90,6 @@ import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { withAgentPlanModeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
-import { supportsAgentPlanMode } from "../provider/DeepPlanSupport.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import {
   endOrphanedNativeSubagent,
@@ -251,20 +250,6 @@ export class ProviderSessionActivityError extends Schema.TaggedError<ProviderSes
 ) {
   override get message(): string {
     return `Failed to update provider session activity for ${this.providerSessionId}.`;
-  }
-}
-
-class DeepPlanProviderBindingError extends Schema.TaggedError<DeepPlanProviderBindingError>()(
-  "DeepPlanProviderBindingError",
-  {
-    threadId: ThreadId,
-    reason: Schema.Literals(["unsupported-provider", "provider-mismatch"]),
-  },
-) {
-  override get message(): string {
-    return this.reason === "unsupported-provider"
-      ? "This provider does not support read-only Deep Planning and its run-bound tools."
-      : "This Deep Plan turn is bound to a different provider.";
   }
 }
 
@@ -524,17 +509,6 @@ export const layerWithOptions = (
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-      const checkUsageBudget = Option.isSome(serverSettings)
-        ? yield* makeUsageHardBudgetCheck.pipe(
-            Effect.provideService(ServerSettings.ServerSettingsService, serverSettings.value),
-          )
-        : () => Effect.succeed(null);
-      const requireUsageBudget = Effect.fn("ProviderSessionManagerV2.requireUsageBudget")(
-        function* (instanceId: ProviderInstanceId) {
-          const detail = yield* checkUsageBudget(instanceId);
-          if (detail !== null) return yield* new UsageHardBudgetError({ detail });
-        },
-      );
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
@@ -561,12 +535,7 @@ export const layerWithOptions = (
             missing: expanded.missing,
           });
         }
-        return agentTools(
-          expanded.servers,
-          tools.disabledSkills,
-          tools.legacyServers,
-          tools.disabledServers,
-        );
+        return agentTools(expanded.servers, tools.disabledSkills);
       });
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
@@ -602,46 +571,16 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => "off" as const),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
-        function* (
-          threadId: ThreadId,
-          providerInstanceId: ProviderInstanceId,
-          policy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-        ) {
+        function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
             return {
               browser: true,
               device: false,
-              vault: false,
               tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
             };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
-            const vault =
-              settings.onePasswordVault.enabled && settings.onePasswordVault.agentAccess;
             const thread = yield* projectionStore.getThread(threadId);
-            // Plan keeps the user's servers; only Chat, Fetch and read-only Deep Plan runs withhold them.
-            const restrictUserMcp =
-              (policy?.interactionMode ?? thread.interactionMode) === "chat" ||
-              policy?.commandExecutionPolicy === "deny" ||
-              thread.fetchWorker !== undefined ||
-              thread.deepPlanExecution?.readOnly === true;
-            const project = Option.isSome(projectService)
-              ? yield* projectService.value
-                  .getById(thread.projectId)
-                  .pipe(Effect.orElseSucceed(() => Option.none()))
-              : Option.none();
-            const projectCwd = Option.getOrUndefined(project)?.workspaceRoot;
-            const resolveTools = () => {
-              const configured = resolveAgentTools(
-                settings,
-                thread.projectId,
-                thread.toolOverrides,
-                { providerInstanceId, cwd: policy?.cwd ?? thread.worktreePath, projectCwd },
-              );
-              return restrictUserMcp
-                ? Effect.succeed(agentTools([], configured.disabledSkills))
-                : withEnvironmentReferences(threadId, configured);
-            };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -650,6 +589,11 @@ export const layerWithOptions = (
               (entry) => entry.enableAgentDeviceAccess !== undefined,
             );
             if (browserOverridden || deviceOverridden) {
+              const project = Option.isSome(projectService)
+                ? yield* projectService.value
+                    .getById(thread.projectId)
+                    .pipe(Effect.orElseSucceed(() => Option.none()))
+                : Option.none();
               if (Option.isNone(project))
                 return {
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
@@ -657,28 +601,23 @@ export const layerWithOptions = (
                     settings.enableDeviceSupport &&
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
-                  vault,
-                  // Project tool settings are keyed by id, so they apply without the project.
-                  tools: yield* resolveTools(),
                 };
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
-              vault,
-              tools: yield* resolveTools(),
             };
           }).pipe(
             Effect.catch((cause) =>
               Effect.gen(function* () {
                 yield* Effect.logWarning(
-                  "Could not resolve agent access; withholding browser, device, vault and user MCP servers.",
+                  "Could not resolve agent access; withholding browser, device and user MCP servers.",
                   { threadId, cause },
                 );
                 // Servers can be withheld, but skills belong to the provider: every skill still
                 // known to be off stays off.
-                const lastKnown = (yield* mcpSessions.read(threadId))?.tools;
+                const lastKnown = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
                 const threadOff = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) =>
                     Object.entries(thread.toolOverrides?.skills ?? {}).flatMap(([name, on]) =>
@@ -690,13 +629,7 @@ export const layerWithOptions = (
                 return {
                   browser: false,
                   device: false,
-                  vault: false,
-                  tools: agentTools(
-                    [],
-                    [...(lastKnown?.disabledSkills ?? []), ...threadOff],
-                    [],
-                    lastKnown?.disabledServers,
-                  ),
+                  tools: agentTools([], [...lastKnown, ...threadOff]),
                 };
               }),
             ),
@@ -774,6 +707,10 @@ export const layerWithOptions = (
       };
       const isMcpCredentialReserved = (threadId: ThreadId, mcpCredentialId: string) =>
         (mcpCredentialReservations.get(mcpReservationKey(threadId, mcpCredentialId)) ?? 0) > 0;
+      const betterT3Mcp = yield* makeBetterT3McpSessionPolicy({
+        agentAccessSettings,
+        withEnvironmentReferences,
+      });
       const mcpGateway = yield* Effect.serviceOption(McpGateway.McpGateway);
       const mcpGatewayEnabled = Option.isNone(serverSettings)
         ? Effect.succeed(false)
@@ -813,65 +750,15 @@ export const layerWithOptions = (
                 mcpGateway.value.signInRequired(threadId, server),
             };
       const mcpPrepareLock = yield* KeyedLock.make<ThreadId>();
-      const resolveDeepPlanBinding = Effect.fn("ProviderSessionManagerV2.resolveDeepPlanBinding")(
-        function* (input: {
-          readonly thread: OrchestrationV2AppThread;
-          readonly modelSelection: ModelSelection;
-          readonly interactionMode: ProviderInteractionMode;
-          readonly runId?: RunId;
-        }) {
-          const { thread, modelSelection, interactionMode, runId } = input;
-          if (
-            interactionMode === "chat" ||
-            (thread.deepPlan == null && thread.deepPlanExecution === undefined)
-          ) {
-            return undefined;
-          }
-          const live = yield* resolveLiveDeepPlan({
-            threadId: thread.id,
-            modelSelection,
-            interactionMode,
-            ...(runId === undefined ? {} : { turnId: runId }),
-          }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
-          return live?.grant;
-        },
-      );
-      const listsDeepPlanToolsUpfront = Effect.fn(
-        "ProviderSessionManagerV2.listsDeepPlanToolsUpfront",
-      )(
-        function* (providerInstanceId: ProviderInstanceId) {
-          const adapter = yield* registry.get(providerInstanceId);
-          return (
-            adapter.listsMcpToolsOnce === true &&
-            (yield* adapter.getCapabilities()).deepPlan?.supported === true
-          );
-        },
-        Effect.orElseSucceed(() => false),
-      );
-      const clearMcpProviderConfiguration = Effect.fn(
-        "ProviderSessionManagerV2.clearMcpProviderConfiguration",
-      )((threadId: ThreadId) => mcpSessions.clear(threadId));
-      const mcpWorkspaceWriteEnabled = (
-        policy: Pick<
-          ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-          "runtimeMode" | "interactionMode"
-        >,
-        deepPlan: DeepPlanExecutionContext | undefined,
-      ) =>
-        policy.runtimeMode !== "approval-required" &&
-        policy.interactionMode === "default" &&
-        deepPlan?.phase !== "planning" &&
-        deepPlan?.readOnly !== true;
       /** Serialize prepares per thread so concurrent rotations cannot revoke each other's credentials. */
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
-        policy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
-          ? clearMcpProviderConfiguration(threadId).pipe(
-              Effect.as<PreparedMcpCredential>({ mcpCredentialId: undefined, issued: false }),
-            )
+          ? mcpSessions
+              .clear(threadId)
+              .pipe(Effect.as<PreparedMcpCredential>({ mcpCredentialId: undefined, issued: false }))
           : mcpPrepareLock.withLock(
               threadId,
               Effect.gen(function* () {
@@ -879,9 +766,10 @@ export const layerWithOptions = (
                 const {
                   browser: browserToolsAvailable,
                   device: deviceToolsAvailable,
-                  vault: vaultToolsAvailable,
-                  tools,
-                } = yield* agentAccessSettings(threadId, providerInstanceId, policy);
+                  tools: configured,
+                  betterT3,
+                } = yield* betterT3Mcp.access(threadId, providerInstanceId);
+                const tools = yield* betterT3Mcp.withEnvironment(threadId, configured);
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
@@ -895,36 +783,11 @@ export const layerWithOptions = (
                 if (Option.getOrElse(backgroundWait, () => false)) {
                   capabilities.add("background-wait");
                 }
-                if (vaultToolsAvailable) capabilities.add("vault");
-                const thread = yield* projectionStore
-                  .getThread(threadId)
-                  .pipe(Effect.orElseSucceed(() => null));
-                const subagent = thread?.lineage.relationshipToParent === "subagent";
-                const deepPlan =
-                  thread === null
-                    ? undefined
-                    : yield* resolveDeepPlanBinding({
-                        thread,
-                        modelSelection: thread.modelSelection,
-                        interactionMode: policy?.interactionMode ?? thread.interactionMode,
-                      }).pipe(Effect.orDie);
-                if (deepPlan !== undefined) capabilities.add("deep-plan");
-                const workspaceOnly = thread?.fetchWorker !== undefined;
-                const explorer = thread?.fetchWorker?.deepPlanRunId !== undefined;
-                if (explorer) capabilities.add("deep-plan-chat-read");
-                if (
-                  thread !== null &&
-                  !subagent &&
-                  thread.fetchWorker === undefined &&
-                  (yield* listsDeepPlanToolsUpfront(providerInstanceId))
-                )
-                  capabilities.add("deep-plan-tools");
-                capabilities.add("workspace");
-                // Children work under their root chat's claims; reply topics coordinate as their source.
-                const coordination =
-                  thread !== null &&
-                  thread.fetchWorker === undefined &&
-                  (!subagent || thread.messageReply !== undefined);
+                for (const capability of betterT3.capabilities) capabilities.add(capability);
+                const subagent = yield* projectionStore.getThread(threadId).pipe(
+                  Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
+                  Effect.orElseSucceed(() => false),
+                );
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -944,23 +807,14 @@ export const layerWithOptions = (
                     resolved !== undefined &&
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
-                    (resolved.workspaceOnly === true) === workspaceOnly &&
+                    betterT3.matches(resolved) &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
-                    resolved.capabilities.has("vault") === vaultToolsAvailable &&
-                    resolved.capabilities.has("coordination") === coordination &&
-                    resolved.capabilities.has("deep-plan-chat-read") === explorer &&
-                    resolved.capabilities.has("deep-plan-tools") ===
-                      capabilities.has("deep-plan-tools") &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
                     // A credential issued while the lineage read failed is replaced once it works.
-                    (resolved.thread.subagent === true) === subagent &&
-                    Schema.toEquivalence(Schema.NullOr(DeepPlanExecutionContext))(
-                      resolved.deepPlan ?? null,
-                      deepPlan ?? null,
-                    )
+                    (resolved.thread.subagent === true) === subagent
                   ) {
                     // The credential stays; the user's tools are re-read on
                     // every prepare so a reopened process picks up an edit. Routing reads the
@@ -1005,24 +859,8 @@ export const layerWithOptions = (
                   providerInstanceId,
                   browserToolsAvailable,
                   capabilities,
-                  workspaceOnly,
-                  coordinationEnabled: coordination,
                   subagent,
-                  ...(deepPlan === undefined
-                    ? {}
-                    : {
-                        deepPlan,
-                        workspaceContextThreadId:
-                          deepPlan.phase === "planning" ? deepPlan.runThreadId : threadId,
-                      }),
-                  ...(policy === undefined ? {} : { interactionMode: policy.interactionMode }),
-                  workspaceWriteEnabled:
-                    !workspaceOnly &&
-                    thread !== null &&
-                    mcpWorkspaceWriteEnabled(policy ?? thread, deepPlan),
-                  ...(policy?.projectMemoryMode === undefined
-                    ? {}
-                    : { projectMemoryEnabled: policy.projectMemoryMode === "project" }),
+                  ...betterT3.credential,
                 });
                 yield* mcpSessions.set({
                   ...credential.config,
@@ -1061,7 +899,7 @@ export const layerWithOptions = (
               Effect.tap(() =>
                 Effect.gen(function* () {
                   if ((yield* mcpSessions.read(threadId))?.providerSessionId === mcpCredentialId) {
-                    yield* clearMcpProviderConfiguration(threadId);
+                    yield* mcpSessions.clear(threadId);
                   }
                 }),
               ),
@@ -2332,7 +2170,6 @@ export const layerWithOptions = (
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
         readonly providerInstanceId: ProviderInstanceId;
-        readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy | undefined;
       }) =>
         Effect.suspend(() => {
           let attachedTo: ProviderAdapter.ProviderAdapterV2SessionRuntime | undefined;
@@ -2352,11 +2189,7 @@ export const layerWithOptions = (
               Effect.uninterruptible,
             );
             if (attached !== undefined) {
-              const prepared = yield* prepareMcpSession(
-                input.threadId,
-                input.providerInstanceId,
-                input.runtimePolicy,
-              );
+              const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
@@ -3064,6 +2897,12 @@ export const layerWithOptions = (
         },
       );
 
+      const betterT3Turns = yield* makeBetterT3SessionTurns({
+        policy: betterT3Mcp,
+        withPrepareLock: mcpPrepareLock.withLock,
+        routeThroughGateway: (session, tools, providerInstanceId) =>
+          routeThroughGateway(session.threadId, providerInstanceId, session, tools),
+      });
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
         eventSubscribers: Ref.Ref<
@@ -3082,132 +2921,6 @@ export const layerWithOptions = (
               modelFamily: normalizeModelMetricLabel(model),
             },
           });
-        const requireTurnBudget = Effect.fn("ProviderSessionManagerV2.requireTurnBudget")(
-          (
-            input: Pick<
-              ProviderAdapter.ProviderAdapterV2TurnInput,
-              "threadId" | "providerThread" | "runId"
-            >,
-          ) =>
-            requireUsageBudget(runtime.instanceId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
-                    driver: runtime.driver,
-                    threadId: input.threadId,
-                    providerThreadId: input.providerThread.id,
-                    runId: input.runId,
-                    cause,
-                  }),
-              ),
-            ),
-        );
-        // Deep Plan phases and thread modes change between turns; a live credential follows them.
-        const refreshDeepPlanBinding = Effect.fn("ProviderSessionManagerV2.refreshDeepPlanBinding")(
-          function* (
-            input: Pick<
-              ProviderAdapter.ProviderAdapterV2TurnInput,
-              | "appThread"
-              | "modelSelection"
-              | "runtimePolicy"
-              | "runId"
-              | "attemptId"
-              | "threadId"
-              | "providerThread"
-            > & {
-              readonly allowAgentPlanMode?: boolean;
-              readonly allowPlanEntry?: boolean;
-            },
-          ) {
-            const binding = yield* resolveDeepPlanBinding({
-              thread: input.appThread,
-              modelSelection: input.modelSelection,
-              interactionMode: input.runtimePolicy.interactionMode,
-              runId: input.runId,
-            });
-            if (binding !== undefined) {
-              const adapter = yield* registry.get(runtime.instanceId);
-              if ((yield* adapter.getCapabilities()).deepPlan?.supported !== true)
-                return yield* new DeepPlanProviderBindingError({
-                  threadId: input.threadId,
-                  reason: "unsupported-provider",
-                });
-              if (binding.modelSelection.instanceId !== runtime.instanceId)
-                return yield* new DeepPlanProviderBindingError({
-                  threadId: input.threadId,
-                  reason: "provider-mismatch",
-                });
-            }
-            const workspaceWriteEnabled =
-              input.appThread.fetchWorker === undefined &&
-              mcpWorkspaceWriteEnabled(input.runtimePolicy, binding);
-            const projectMemoryMode = input.runtimePolicy.projectMemoryMode;
-            return yield* mcpPrepareLock.withLock(
-              input.threadId,
-              Effect.gen(function* () {
-                const config = yield* mcpSessions.read(input.threadId);
-                const planModeEntry =
-                  config?.capabilities?.has("orchestration") === true &&
-                  config.providerInstanceId === runtime.instanceId &&
-                  input.allowPlanEntry === true &&
-                  input.allowAgentPlanMode === true &&
-                  input.runtimePolicy.interactionMode === "default" &&
-                  binding === undefined &&
-                  input.appThread.messageReply === undefined &&
-                  input.appThread.lineage.relationshipToParent !== "subagent" &&
-                  supportsAgentPlanMode(runtime.providerSession.capabilities)
-                    ? { runId: input.runId, attemptId: input.attemptId }
-                    : undefined;
-                yield* mcpSessionRegistry.bindDeepPlan(input.threadId, binding, {
-                  planModeEntry,
-                  interactionMode: input.runtimePolicy.interactionMode,
-                  workspaceWriteEnabled,
-                  ...(projectMemoryMode === undefined
-                    ? {}
-                    : { projectMemoryEnabled: projectMemoryMode === "project" }),
-                });
-                if (config === undefined) return false;
-                const { deepPlan: _previous, ...rest } = config;
-                const capabilities = new Set(config.capabilities);
-                if (binding === undefined) capabilities.delete("deep-plan");
-                else capabilities.add("deep-plan");
-                if (workspaceWriteEnabled) capabilities.add("workspace-write");
-                else capabilities.delete("workspace-write");
-                const selection = yield* agentAccessSettings(
-                  input.threadId,
-                  runtime.instanceId,
-                  input.runtimePolicy,
-                );
-                const next = {
-                  ...rest,
-                  capabilities,
-                  tools: yield* routeThroughGateway(
-                    input.threadId,
-                    runtime.instanceId,
-                    config,
-                    selection.tools,
-                  ),
-                  ...(binding === undefined ? {} : { deepPlan: binding }),
-                };
-                yield* mcpSessions.set(next);
-                return planModeEntry !== undefined;
-              }),
-            );
-          },
-          (effect, input) =>
-            effect.pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterTurnStartError({
-                    driver: runtime.driver,
-                    threadId: input.threadId,
-                    providerThreadId: input.providerThread.id,
-                    runId: input.runId,
-                    cause,
-                  }),
-              ),
-            ),
-        );
         // A start, continuation or compaction keeps the session busy until its turn.terminal.
         const busyTurn = <E>(
           input: Pick<
@@ -3282,7 +2995,7 @@ export const layerWithOptions = (
               ),
             ),
           );
-        return {
+        return betterT3Turns.guardWork(runtime, {
           ...runtime,
           // Pi replaces its session snapshot as metadata changes.
           get providerSession() {
@@ -3299,7 +3012,6 @@ export const layerWithOptions = (
                 providerSessionId,
                 threadId: input.threadId,
                 providerInstanceId: runtime.instanceId,
-                runtimePolicy: input.runtimePolicy,
               }),
             ).pipe(
               Effect.andThen(loadNatively(runtime.ensureThread(input))),
@@ -3337,7 +3049,6 @@ export const layerWithOptions = (
                 providerSessionId,
                 threadId,
                 providerInstanceId: runtime.instanceId,
-                runtimePolicy: input.runtimePolicy,
               }),
             ).pipe(
               Effect.andThen(
@@ -3415,45 +3126,19 @@ export const layerWithOptions = (
               Effect.map(({ loaded }) => loaded),
             ),
           startTurn: (input) =>
-            requireTurnBudget(input).pipe(
-              Effect.andThen(
-                busyTurn(input, () =>
-                  refreshDeepPlanBinding({ ...input, allowPlanEntry: true }).pipe(
-                    Effect.flatMap((canEnterPlanMode) =>
-                      agentFeedbackMode.pipe(
-                        Effect.flatMap((agentFeedback) =>
-                          runtime.startTurn({
-                            ...input,
-                            agentFeedback,
-                            ...(canEnterPlanMode
-                              ? {
-                                  message: {
-                                    ...input.message,
-                                    text: withAgentPlanModeInstructions(input.message.text),
-                                  },
-                                }
-                              : {}),
-                          }),
-                        ),
-                      ),
-                    ),
-                    turnMetrics("send", input.modelSelection.model),
-                  ),
-                ),
+            busyTurn(input, () =>
+              agentFeedbackMode.pipe(
+                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                turnMetrics("send", input.modelSelection.model),
               ),
             ),
           ...(runtime.resumeTurn === undefined
             ? {}
             : {
                 resumeTurn: (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
-                  requireTurnBudget(input).pipe(
-                    Effect.andThen(
-                      busyTurn(input, () =>
-                        refreshDeepPlanBinding(input).pipe(
-                          Effect.andThen(runtime.resumeTurn!(input)),
-                          turnMetrics("resume", input.modelSelection.model),
-                        ),
-                      ),
+                  busyTurn(input, () =>
+                    runtime.resumeTurn!(input).pipe(
+                      turnMetrics("resume", input.modelSelection.model),
                     ),
                   ),
               }),
@@ -3461,29 +3146,14 @@ export const layerWithOptions = (
             ? {}
             : {
                 compactThread: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
-                  requireTurnBudget(input).pipe(
-                    Effect.andThen(
-                      busyTurn(input, () =>
-                        refreshDeepPlanBinding(input).pipe(
-                          Effect.andThen(runtime.compactThread!(input)),
-                          turnMetrics("compact", input.modelSelection.model),
-                        ),
-                      ),
+                  busyTurn(input, () =>
+                    runtime.compactThread!(input).pipe(
+                      turnMetrics("compact", input.modelSelection.model),
                     ),
                   ),
               }),
           steerTurn: (input) =>
-            requireUsageBudget(runtime.instanceId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterSteerRunError({
-                    driver: runtime.driver,
-                    providerThreadId: input.providerThread.id,
-                    providerTurnId: input.providerTurnId,
-                    cause,
-                  }),
-              ),
-              Effect.andThen(observeActivity(providerSessionId, touchActivity(providerSessionId))),
+            observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
             ),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
@@ -3508,23 +3178,14 @@ export const layerWithOptions = (
               ),
             ),
           respondToRuntimeRequest: (input) =>
-            requireUsageBudget(runtime.instanceId).pipe(
-              Effect.mapError(
-                (cause) =>
-                  new ProviderAdapter.ProviderAdapterRuntimeRequestResponseError({
-                    driver: runtime.driver,
-                    requestId: input.requestId,
-                    cause,
-                  }),
-              ),
-              Effect.andThen(observeActivity(providerSessionId, touchActivity(providerSessionId))),
+            observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(
                 runtime
                   .respondToRuntimeRequest(input)
                   .pipe(turnMetrics("runtime-request-response")),
               ),
             ),
-        };
+        });
       };
 
       const persistProviderSessionUpdate = Effect.fn(
@@ -4070,7 +3731,6 @@ export const layerWithOptions = (
                   providerSessionId: input.providerSessionId,
                   threadId: input.threadId,
                   providerInstanceId: existing.runtime.instanceId,
-                  runtimePolicy: input.runtimePolicy,
                 });
                 yield* touchActivity(input.providerSessionId);
                 return existing.exposedRuntime;
@@ -4082,7 +3742,6 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
-                input.runtimePolicy,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;
@@ -4127,6 +3786,7 @@ export const layerWithOptions = (
                 )
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
+                  Effect.map(betterT3Turns.followTurns),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
                     dropReservation.pipe(
@@ -4240,7 +3900,7 @@ export const layerWithOptions = (
               }
               yield* scheduleIdleRelease(input.providerSessionId);
               return exposedRuntime;
-            }),
+            }).pipe(withStartPolicy(input.runtimePolicy)),
           ),
         isLive: (providerSessionId) =>
           Ref.get(sessions).pipe(

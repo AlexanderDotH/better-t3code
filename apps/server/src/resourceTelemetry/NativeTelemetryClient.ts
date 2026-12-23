@@ -6,9 +6,6 @@ import type {
   ResourceMonitorExternalProcess,
   ResourceMonitorHelloEvent,
   ResourceMonitorProcessTableEntry,
-  ResourceMonitorProcessControlCommand,
-  ResourceMonitorProcessControlOperation,
-  ResourceMonitorProcessControlResultEvent,
   ResourceMonitorSnapshotEvent,
   ResourceTelemetrySourceStatus,
 } from "@t3tools/contracts";
@@ -39,10 +36,20 @@ import * as Ndjson from "effect/encoding/Ndjson";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as ResourceMonitorBinary from "./ResourceMonitorBinary.ts";
+import {
+  type BetterT3NativeTelemetry,
+  betterT3NativeTelemetryTest,
+  makeBetterT3ProcessControl,
+  makeBetterT3ProtectionSnapshots,
+  type NativeTelemetryProcessControlFailed,
+  withBetterT3ProtectionDemand,
+  withBetterT3ProtectionInterval,
+} from "../betterT3/agents/resourceProtectionTelemetry.ts";
 import * as ServerConfig from "../config.ts";
 import { subscribeBeforeSnapshotWithoutMutex } from "../utils/subscribeBeforeSnapshot.ts";
 
 const SAMPLE_INTERVAL_MS = 1_000;
+// The sidecar treats 0 as "sample only on request".
 const IDLE_SAMPLE_INTERVAL_MS = 0;
 const BATTERY_SAMPLE_INTERVAL_MS = 5_000;
 const CONSTRAINED_SAMPLE_INTERVAL_MS = 15_000;
@@ -51,7 +58,6 @@ const SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const PROCESS_TABLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const MEMORY_PRESSURE_REQUEST_TIMEOUT = Duration.seconds(1);
 const HISTORY_REQUEST_TIMEOUT = Duration.seconds(15);
-const PROCESS_CONTROL_REQUEST_TIMEOUT = Duration.seconds(10);
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
 const FAILURE_WINDOW_MS = 60_000;
@@ -96,20 +102,6 @@ export class NativeTelemetryRequestTimedOut extends Schema.TaggedError<NativeTel
 ) {
   override get message(): string {
     return `Resource monitor '${this.operation}' request timed out after ${this.timeoutMs}ms.`;
-  }
-}
-
-export class NativeTelemetryProcessControlFailed extends Schema.TaggedError<NativeTelemetryProcessControlFailed>()(
-  "NativeTelemetryProcessControlFailed",
-  {
-    operation: Schema.Literals(["suspend", "resume"]),
-    leaseId: Schema.String,
-    resumeRequired: Schema.Boolean,
-    reason: Schema.String,
-  },
-) {
-  override get message(): string {
-    return `Resource monitor failed to ${this.operation} process tree for lease '${this.leaseId}': ${this.reason}`;
   }
 }
 
@@ -208,13 +200,9 @@ export interface NativeTelemetrySnapshot {
 
 export class NativeTelemetryClient extends Context.Service<
   NativeTelemetryClient,
-  {
+  BetterT3NativeTelemetry & {
     readonly capabilities: Effect.Effect<ResourceMonitorCapabilities, NativeTelemetryClientError>;
     readonly snapshots: Stream.Stream<NativeTelemetrySnapshot, NativeTelemetryClientError>;
-    readonly resourceProtectionSnapshots: Stream.Stream<
-      NativeTelemetrySnapshot,
-      NativeTelemetryClientError
-    >;
     readonly readHistory: (
       windowMs: number,
     ) => Effect.Effect<ReadonlyArray<ResourceMonitorSnapshotEvent>, NativeTelemetryClientError>;
@@ -223,14 +211,6 @@ export class NativeTelemetryClient extends Context.Service<
     ) => Effect.Effect<void, NativeTelemetryClientError>;
     readonly setHostPowerState: (
       snapshot: HostPowerSnapshot,
-    ) => Effect.Effect<void, NativeTelemetryClientError>;
-    readonly suspendProcessTree: (
-      leaseId: string,
-      processes: ResourceMonitorProcessControlCommand["processes"],
-    ) => Effect.Effect<void, NativeTelemetryClientError>;
-    readonly resumeProcessTree: (
-      leaseId: string,
-      processes: ResourceMonitorProcessControlCommand["processes"],
     ) => Effect.Effect<void, NativeTelemetryClientError>;
     readonly sampleNow: Effect.Effect<NativeTelemetrySnapshot, NativeTelemetryClientError>;
     readonly processIdentities?: Effect.Effect<
@@ -280,69 +260,6 @@ interface PendingHistoryRequest {
   readonly snapshots: ReadonlyArray<ResourceMonitorSnapshotEvent>;
 }
 
-export interface PendingProcessControlRequest {
-  readonly operation: ResourceMonitorProcessControlOperation;
-  readonly leaseId: string;
-  readonly deferred: Deferred.Deferred<void, NativeTelemetryClientError>;
-}
-
-export const completePendingProcessControlRequest = Effect.fn(
-  "completePendingProcessControlRequest",
-)(function* (
-  pendingRequests: Ref.Ref<Map<string, PendingProcessControlRequest>>,
-  event: ResourceMonitorProcessControlResultEvent,
-): Effect.fn.Return<void> {
-  const pending = yield* Ref.modify(pendingRequests, (requests) => {
-    const request = requests.get(event.requestId);
-    if (!request) return [Option.none(), requests] as const;
-    const next = new Map(requests);
-    next.delete(event.requestId);
-    return [Option.some(request), next] as const;
-  });
-  if (Option.isNone(pending)) return;
-
-  const request = pending.value;
-  if (request.leaseId !== event.leaseId || request.operation !== event.operation) {
-    yield* Deferred.fail(
-      request.deferred,
-      new NativeTelemetryProcessControlFailed({
-        operation: request.operation,
-        leaseId: request.leaseId,
-        // A mismatched suspend receipt cannot prove whether the requested
-        // lease acquired increments. Compensate with the original lease.
-        resumeRequired: request.operation === "suspend",
-        reason: "sidecar returned a mismatched process-control receipt",
-      }),
-    );
-    return;
-  }
-  if (!event.success) {
-    yield* Deferred.fail(
-      request.deferred,
-      new NativeTelemetryProcessControlFailed({
-        operation: request.operation,
-        leaseId: request.leaseId,
-        resumeRequired: event.resumeRequired,
-        reason: event.error || "sidecar rejected the process-control request",
-      }),
-    );
-    return;
-  }
-  yield* Deferred.succeed(request.deferred, undefined);
-});
-
-export const failPendingProcessControlRequests = Effect.fn("failPendingProcessControlRequests")(
-  function* (
-    pendingRequests: Ref.Ref<Map<string, PendingProcessControlRequest>>,
-    error: NativeTelemetryClientError,
-  ): Effect.fn.Return<void> {
-    const requests = yield* Ref.getAndSet(pendingRequests, new Map());
-    yield* Effect.forEach(requests.values(), (request) => Deferred.fail(request.deferred, error), {
-      discard: true,
-    });
-  },
-);
-
 const initialState: ClientState = {
   status: "starting",
   handle: Option.none(),
@@ -367,16 +284,14 @@ function isThermallyConstrained(snapshot: HostPowerSnapshot): boolean {
   return snapshot.thermalState === "serious" || snapshot.thermalState === "critical";
 }
 
-export function resolveNativeSampleIntervalMs(
+// Without a live subscriber the sidecar does not sample on a timer, so an idle server
+// never walks the process table. History then covers only time with a subscriber.
+function resolveNativeSampleIntervalMs(
   snapshot: HostPowerSnapshot,
   liveSubscriberCount: number,
-  resourceProtectionSubscriberCount: number,
 ): number {
-  if (resourceProtectionSubscriberCount > 0) return SAMPLE_INTERVAL_MS;
   if (liveSubscriberCount === 0) return IDLE_SAMPLE_INTERVAL_MS;
-  if (snapshot.stale || snapshot.source === "unknown") {
-    return liveSubscriberCount > 0 ? SAMPLE_INTERVAL_MS : IDLE_SAMPLE_INTERVAL_MS;
-  }
+  if (snapshot.stale || snapshot.source === "unknown") return SAMPLE_INTERVAL_MS;
   if (
     snapshot.suspended ||
     snapshot.locked === "true" ||
@@ -386,8 +301,12 @@ export function resolveNativeSampleIntervalMs(
     return CONSTRAINED_SAMPLE_INTERVAL_MS;
   }
   if (snapshot.onBattery === "true") return BATTERY_SAMPLE_INTERVAL_MS;
-  return liveSubscriberCount > 0 ? SAMPLE_INTERVAL_MS : IDLE_SAMPLE_INTERVAL_MS;
+  return SAMPLE_INTERVAL_MS;
 }
+export const resolveBetterT3SampleIntervalMs = withBetterT3ProtectionInterval(
+  resolveNativeSampleIntervalMs,
+  SAMPLE_INTERVAL_MS,
+);
 
 // Desktop power samples also commit control state; avoid a span for each sample.
 export const commitCollectionControlUpdate = Effect.fnUntraced(function* <E, R>(
@@ -531,7 +450,6 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     new Map<string, Deferred.Deferred<number | null, NativeTelemetryClientError>>(),
   );
   const pendingHistories = yield* Ref.make(new Map<string, PendingHistoryRequest>());
-  const pendingProcessControls = yield* Ref.make(new Map<string, PendingProcessControlRequest>());
   const snapshots = yield* PubSub.sliding<NativeTelemetrySnapshot>(8);
   const healthChanges = yield* PubSub.sliding<NativeTelemetryClientHealth>(4);
   const retryQueue = yield* Queue.sliding<void>(1);
@@ -545,7 +463,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     Effect.asVoid,
   );
 
-  const failPending = Effect.fn("failPending")(function* (error: NativeTelemetryClientError) {
+  const failPending = Effect.fn("NativeTelemetryClient.failPending")(function* (
+    error: NativeTelemetryClientError,
+  ) {
     const samples = yield* Ref.getAndSet(pendingSamples, new Map());
     const processTables = yield* Ref.getAndSet(pendingProcessTables, new Map());
     const pressureLevels = yield* Ref.getAndSet(pendingPressureLevels, new Map());
@@ -562,7 +482,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     yield* Effect.forEach(histories.values(), (request) => Deferred.fail(request.deferred, error), {
       discard: true,
     });
-    yield* failPendingProcessControlRequests(pendingProcessControls, error);
+    yield* betterT3ProcessControl.failPending(error);
   });
 
   const writeCommand = (
@@ -593,6 +513,17 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
         ),
       ),
     );
+
+  const betterT3ProcessControl = yield* makeBetterT3ProcessControl({
+    state: Ref.get(state),
+    canCommand: canCommandNativeTelemetrySidecar,
+    write: writeCommand,
+    errors: {
+      NativeTelemetryCommandFailed,
+      NativeTelemetryRequestTimedOut,
+      NativeTelemetryUnavailable,
+    },
+  });
 
   const processEvent = (
     event: ResourceMonitorEvent,
@@ -648,7 +579,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.void,
-              onSome: (deferred) => Deferred.succeed(deferred, event.processes).pipe(Effect.asVoid),
+              onSome: (deferred) => Deferred.succeed(deferred, event.processes),
             }),
           ),
           Effect.asVoid,
@@ -700,7 +631,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           }
         });
       case "processControlResult":
-        return completePendingProcessControlRequest(pendingProcessControls, event);
+        return betterT3ProcessControl.complete(event);
       case "error":
         return Ref.update(state, (current) => ({
           ...current,
@@ -816,7 +747,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
               sampleIntervalMs: control.sampleIntervalMs,
               externalProcesses: [...(yield* Ref.get(externalProcesses))],
             });
-            if (control.liveSubscriberCount > 0 || control.resourceProtectionSubscriberCount > 0) {
+            if (control.liveSubscriberCount > 0) {
               yield* writeCommand(handle, {
                 version: RESOURCE_MONITOR_PROTOCOL_VERSION,
                 type: "setStreaming",
@@ -932,9 +863,11 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     Effect.forkScoped,
   );
 
-  const applyCollectionControl = Effect.fn(
-    "resourceTelemetry.nativeTelemetryClient.applyCollectionControl",
-  )(function* (previous: CollectionControl, next: CollectionControl) {
+  // Desktop power samples reach this even when the control state has not changed.
+  const applyCollectionControl = Effect.fnUntraced(function* (
+    previous: CollectionControl,
+    next: CollectionControl,
+  ) {
     const current = yield* Ref.get(state);
     if (canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
       const handle = Option.getOrThrow(current.handle);
@@ -945,10 +878,8 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
           sampleIntervalMs: next.sampleIntervalMs,
         });
       }
-      const wasStreaming =
-        previous.liveSubscriberCount > 0 || previous.resourceProtectionSubscriberCount > 0;
-      const isStreaming =
-        next.liveSubscriberCount > 0 || next.resourceProtectionSubscriberCount > 0;
+      const wasStreaming = previous.liveSubscriberCount > 0;
+      const isStreaming = next.liveSubscriberCount > 0;
       if (wasStreaming !== isStreaming) {
         yield* writeCommand(handle, {
           version: RESOURCE_MONITOR_PROTOCOL_VERSION,
@@ -964,7 +895,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       commitCollectionControlUpdate(
         collectionControl,
         appliedCollectionControl,
-        update,
+        withBetterT3ProtectionDemand(resolveBetterT3SampleIntervalMs, update),
         applyCollectionControl,
       ).pipe(Effect.ensuring(publishHealth), Effect.asVoid),
     );
@@ -973,11 +904,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     updateCollectionControl((current) => ({
       ...current,
       hostPower,
-      sampleIntervalMs: resolveNativeSampleIntervalMs(
-        hostPower,
-        current.liveSubscriberCount,
-        current.resourceProtectionSubscriberCount,
-      ),
+      sampleIntervalMs: resolveNativeSampleIntervalMs(hostPower, current.liveSubscriberCount),
     }));
 
   const changeLiveSubscriberCount = Effect.fn(
@@ -988,31 +915,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       return {
         ...current,
         liveSubscriberCount,
-        sampleIntervalMs: resolveNativeSampleIntervalMs(
-          current.hostPower,
-          liveSubscriberCount,
-          current.resourceProtectionSubscriberCount,
-        ),
-      };
-    });
-  });
-
-  const changeResourceProtectionSubscriberCount = Effect.fn(
-    "resourceTelemetry.nativeTelemetryClient.changeResourceProtectionSubscriberCount",
-  )(function* (delta: 1 | -1) {
-    yield* updateCollectionControl((current) => {
-      const resourceProtectionSubscriberCount = Math.max(
-        0,
-        current.resourceProtectionSubscriberCount + delta,
-      );
-      return {
-        ...current,
-        resourceProtectionSubscriberCount,
-        sampleIntervalMs: resolveNativeSampleIntervalMs(
-          current.hostPower,
-          current.liveSubscriberCount,
-          resourceProtectionSubscriberCount,
-        ),
+        sampleIntervalMs: resolveNativeSampleIntervalMs(current.hostPower, liveSubscriberCount),
       };
     });
   });
@@ -1027,16 +930,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     }),
   );
 
-  const resourceProtectionSnapshots = Stream.unwrap(
-    Effect.gen(function* () {
-      const subscription = yield* PubSub.subscribe(snapshots);
-      yield* Effect.acquireRelease(changeResourceProtectionSubscriberCount(1), () =>
-        changeResourceProtectionSubscriberCount(-1).pipe(Effect.ignore),
-      );
-      return Stream.fromSubscription(subscription);
-    }),
-  );
-
+  // Desktop telemetry refreshes this process set on every sample.
   const setExternalProcesses: NativeTelemetryClient["Service"]["setExternalProcesses"] =
     Effect.fnUntraced(function* (processes) {
       yield* Ref.set(externalProcesses, [...processes]);
@@ -1260,87 +1154,6 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
 
   const health = currentHealth;
 
-  const requestProcessTreeControl = Effect.fn(
-    "resourceTelemetry.nativeTelemetryClient.requestProcessTreeControl",
-  )(function* (
-    operation: ResourceMonitorProcessControlOperation,
-    leaseId: string,
-    processes: ResourceMonitorProcessControlCommand["processes"],
-  ) {
-    const current = yield* Ref.get(state);
-    if (!canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle))) {
-      return yield* new NativeTelemetryUnavailable({
-        reason: Option.getOrElse(current.lastError, () => "sidecar is not running"),
-      });
-    }
-    if (!Option.exists(current.hello, (hello) => hello.capabilities.processSuspendResume)) {
-      return yield* new NativeTelemetryUnavailable({
-        reason: "sidecar does not support process suspend and resume",
-      });
-    }
-
-    const commandType =
-      operation === "suspend" ? ("suspendProcessTree" as const) : ("resumeProcessTree" as const);
-    const requestId = yield* random.uuidV4().pipe(
-      Effect.mapError(
-        (cause) =>
-          new NativeTelemetryCommandFailed({
-            operation: "createProcessControlRequestId",
-            cause,
-          }),
-      ),
-    );
-    const deferred = yield* Deferred.make<void, NativeTelemetryClientError>();
-    yield* Ref.update(pendingProcessControls, (pending) => {
-      const next = new Map(pending);
-      next.set(requestId, { operation, leaseId, deferred });
-      return next;
-    });
-
-    return yield* writeCommand(Option.getOrThrow(current.handle), {
-      version: RESOURCE_MONITOR_PROTOCOL_VERSION,
-      type: commandType,
-      requestId,
-      leaseId,
-      processes,
-    }).pipe(
-      Effect.andThen(
-        Deferred.await(deferred).pipe(
-          Effect.timeoutOption(PROCESS_CONTROL_REQUEST_TIMEOUT),
-          Effect.flatMap(
-            Option.match({
-              onNone: () =>
-                Effect.fail(
-                  new NativeTelemetryRequestTimedOut({
-                    operation: commandType,
-                    timeoutMs: Duration.toMillis(PROCESS_CONTROL_REQUEST_TIMEOUT),
-                  }),
-                ),
-              onSome: Effect.succeed,
-            }),
-          ),
-        ),
-      ),
-      Effect.ensuring(
-        Ref.update(pendingProcessControls, (pending) => {
-          const next = new Map(pending);
-          next.delete(requestId);
-          return next;
-        }),
-      ),
-    );
-  });
-
-  const suspendProcessTree: NativeTelemetryClient["Service"]["suspendProcessTree"] = (
-    leaseId,
-    processes,
-  ) => requestProcessTreeControl("suspend", leaseId, processes);
-
-  const resumeProcessTree: NativeTelemetryClient["Service"]["resumeProcessTree"] = (
-    leaseId,
-    processes,
-  ) => requestProcessTreeControl("resume", leaseId, processes);
-
   return NativeTelemetryClient.of({
     capabilities: Ref.get(state).pipe(
       Effect.flatMap((current) =>
@@ -1356,12 +1169,14 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       ),
     ),
     snapshots: liveSnapshots,
-    resourceProtectionSnapshots,
+    resourceProtectionSnapshots: makeBetterT3ProtectionSnapshots(
+      snapshots,
+      updateCollectionControl,
+    ),
+    ...betterT3ProcessControl.service,
     readHistory,
     setExternalProcesses,
     setHostPowerState,
-    suspendProcessTree,
-    resumeProcessTree,
     sampleNow,
     processTable: processTable(false),
     processIdentities: processTable(true),
@@ -1407,33 +1222,22 @@ export const layerTest = (
         processSuspendResume: false,
       }),
       snapshots: Stream.empty,
-      resourceProtectionSnapshots: overrides.snapshots ?? Stream.empty,
-      readHistory: Effect.fn("readHistory")(function () {
+      ...betterT3NativeTelemetryTest(
+        overrides,
+        (reason) => new NativeTelemetryUnavailable({ reason }),
+      ),
+      readHistory: Effect.fn("NativeTelemetryClient.readHistory")(function () {
         return Effect.fail(
           new NativeTelemetryUnavailable({
             reason: "No resource monitor history was configured for this test.",
           }),
         );
       }),
-      setExternalProcesses: Effect.fn("setExternalProcesses")(function () {
+      setExternalProcesses: Effect.fn("NativeTelemetryClient.setExternalProcesses")(function () {
         return Effect.void;
       }),
-      setHostPowerState: Effect.fn("setHostPowerState")(function () {
+      setHostPowerState: Effect.fn("NativeTelemetryClient.setHostPowerState")(function () {
         return Effect.void;
-      }),
-      suspendProcessTree: Effect.fn("suspendProcessTree")(function () {
-        return Effect.fail(
-          new NativeTelemetryUnavailable({
-            reason: "No process suspend implementation was configured for this test.",
-          }),
-        );
-      }),
-      resumeProcessTree: Effect.fn("resumeProcessTree")(function () {
-        return Effect.fail(
-          new NativeTelemetryUnavailable({
-            reason: "No process resume implementation was configured for this test.",
-          }),
-        );
       }),
       sampleNow: Effect.fail(
         new NativeTelemetryUnavailable({

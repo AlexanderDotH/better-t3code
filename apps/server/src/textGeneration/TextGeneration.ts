@@ -10,8 +10,13 @@ import {
 import * as DateTime from "effect/DateTime";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
+import {
+  betterT3TextGenerationLimits,
+  betterT3TextGenerationOperations,
+  type BetterT3TextGeneration,
+  type BetterT3TextOperation,
+} from "../betterT3/agents/textGeneration.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { usageHardBudgetBlockReason } from "../provider/usageHardBudget.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
 
@@ -40,25 +45,12 @@ export type {
 
 export type * from "@t3tools/provider-core/server/textGeneration";
 
-type ExtraOperation =
-  | "summarizeContext"
-  | "decideAutoReasoning"
-  | "generateThreadMetadata"
-  | "translateTranscriptToEnglish"
-  | "improvePrompt"
-  | "reviewPlanParallelism"
-  | "planFetchExploration";
-
-export class TextGeneration extends Context.Service<
-  TextGeneration,
-  ProviderTextGeneration & Required<Pick<ProviderTextGeneration, ExtraOperation>>
->()("t3/textGeneration/TextGeneration") {}
+export class TextGeneration extends Context.Service<TextGeneration, BetterT3TextGeneration>()(
+  "t3/textGeneration/TextGeneration",
+) {}
 
 type TextGenerationOp =
-  | ExtraOperation
-  | "runAgentApp"
-  | "planThreadSearch"
-  | "rankThreadSearch"
+  | BetterT3TextOperation
   | "generateCommitMessage"
   | "generatePrContent"
   | "generateBranchName"
@@ -94,6 +86,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
+  const betterT3Limits = betterT3TextGenerationLimits(serverSettings);
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
     operation: TextGenerationOp,
     selection: ModelSelection,
@@ -103,39 +96,24 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const settings = yield* serverSettings.getSettings.pipe(
-      Effect.mapError(
-        (cause) =>
-          new TextGenerationError({
-            operation,
-            detail: "Could not read text generation settings.",
-            cause,
-          }),
-      ),
-    );
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     // A review guide reaches a text generator only through a fallback; it needs an agent instead.
     const textGeneratorId = selection.instanceId;
     const textGeneratorCannotRun =
       textGenerator !== undefined && operation === "generateReviewGuide";
     if (textGenerator !== undefined && !textGeneratorCannotRun) {
-      if (settings.usageHardBudgetEnabled) {
-        const detail = usageHardBudgetBlockReason(undefined, now);
-        if (detail !== null) return yield* new TextGenerationError({ operation, detail });
-      }
       return yield* invoke(
         TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
         selection,
-      );
+      ).pipe(betterT3Limits.withinTextGeneratorBudget(operation));
     }
     const snapshots = yield* registry.listInstances.pipe(
       Effect.flatMap((instances) =>
         Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot),
       ),
     );
+    const now = DateTime.toEpochMillis(yield* DateTime.now);
     const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
-    const limited = exhaustedUsageWindow(selected, now, selection.model);
     const selectedDisabled = selected?.enabled === false;
     // Only a failed probe counts: a pending one is also not installed yet.
     const unusable =
@@ -147,28 +125,24 @@ export const make = Effect.gen(function* () {
             ?.supportsTextGeneration === false ||
           (selected.status === "error" &&
             (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (limited && operation === "planFetchExploration") {
-      return yield* new TextGenerationError({
-        operation,
-        detail: "The selected Fetch model has reached its usage limit.",
-        reason: "rate-limited",
-      });
-    }
-    if (
-      operation === "runAgentApp" &&
-      (unusable ||
-        limited ||
-        !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId))
-    ) {
-      const resetsAt = Date.parse(limited?.resetsAt ?? "");
-      return yield* new TextGenerationError({
-        operation,
-        detail: "The project model is unavailable for app jobs.",
-        reason: limited ? "rate-limited" : "entitlement",
-        ...(Number.isFinite(resetsAt) ? { retryAt: resetsAt } : {}),
-      });
-    }
-    if (unusable || limited) {
+    yield* betterT3Limits.requireSelectedModel({
+      operation,
+      selection,
+      projectId,
+      provider: selected,
+      unusable,
+    });
+    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(
+          (cause) =>
+            new TextGenerationError({
+              operation,
+              detail: "Could not read fallback model settings.",
+              cause,
+            }),
+        ),
+      );
       const rejected = selection;
       const fallbackWhere = (sameInstance: boolean) =>
         fallbackTextGenerationModelSelection(
@@ -209,19 +183,10 @@ export const make = Effect.gen(function* () {
           "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
       });
     }
-    if (settings.usageHardBudgetEnabled) {
-      const detail = usageHardBudgetBlockReason(
-        snapshots.find((provider) => provider.instanceId === selection.instanceId)?.usageLimits,
-        now,
-      );
-      if (detail !== null) {
-        return yield* new TextGenerationError({
-          operation,
-          detail,
-          ...(operation === "runAgentApp" ? { reason: "rate-limited" as const } : {}),
-        });
-      }
-    }
+    yield* betterT3Limits.requireProviderBudget(
+      operation,
+      snapshots.find((provider) => provider.instanceId === selection.instanceId),
+    );
     return yield* installationGate.execute(
       selection.instanceId,
       resolveInstance(registry, operation, selection.instanceId).pipe(
@@ -230,132 +195,7 @@ export const make = Effect.gen(function* () {
     );
   });
   return TextGeneration.of({
-    runAgentApp: Effect.fn("TextGeneration.runAgentApp")((input) =>
-      generate("runAgentApp", input.modelSelection, input.projectId, (service, modelSelection) =>
-        service.runAgentApp
-          ? service.runAgentApp({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "runAgentApp",
-                detail: "This provider cannot run app jobs. Choose another model for the app.",
-              }),
-            ),
-      ),
-    ),
-    summarizeContext: Effect.fn("TextGeneration.summarizeContext")((input) =>
-      generate("summarizeContext", input.modelSelection, null, (service, modelSelection) =>
-        service.summarizeContext
-          ? service.summarizeContext({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "summarizeContext",
-                detail: "This provider does not support summarizeContext.",
-              }),
-            ),
-      ),
-    ),
-    decideAutoReasoning: Effect.fn("TextGeneration.decideAutoReasoning")((input) =>
-      generate("decideAutoReasoning", input.modelSelection, null, (service, modelSelection) =>
-        service.decideAutoReasoning
-          ? service.decideAutoReasoning({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "decideAutoReasoning",
-                detail: "This provider does not support decideAutoReasoning.",
-              }),
-            ),
-      ),
-    ),
-    generateThreadMetadata: Effect.fn("TextGeneration.generateThreadMetadata")((input) =>
-      generate("generateThreadMetadata", input.modelSelection, null, (service, modelSelection) =>
-        service.generateThreadMetadata
-          ? service.generateThreadMetadata({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "generateThreadMetadata",
-                detail: "This provider does not support generateThreadMetadata.",
-              }),
-            ),
-      ),
-    ),
-    translateTranscriptToEnglish: Effect.fn("TextGeneration.translateTranscriptToEnglish")(
-      (input) =>
-        generate(
-          "translateTranscriptToEnglish",
-          input.modelSelection,
-          null,
-          (service, modelSelection) =>
-            service.translateTranscriptToEnglish
-              ? service.translateTranscriptToEnglish({ ...input, modelSelection })
-              : Effect.fail(
-                  new TextGenerationError({
-                    operation: "translateTranscriptToEnglish",
-                    detail: "This provider does not support translateTranscriptToEnglish.",
-                  }),
-                ),
-        ),
-    ),
-    improvePrompt: Effect.fn("TextGeneration.improvePrompt")((input) =>
-      generate("improvePrompt", input.modelSelection, null, (service, modelSelection) =>
-        service.improvePrompt
-          ? service.improvePrompt({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "improvePrompt",
-                detail: "This provider does not support improvePrompt.",
-              }),
-            ),
-      ),
-    ),
-    reviewPlanParallelism: Effect.fn("TextGeneration.reviewPlanParallelism")((input) =>
-      generate("reviewPlanParallelism", input.modelSelection, null, (service, modelSelection) =>
-        service.reviewPlanParallelism
-          ? service.reviewPlanParallelism({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "reviewPlanParallelism",
-                detail: "This provider does not support reviewPlanParallelism.",
-              }),
-            ),
-      ),
-    ),
-    planFetchExploration: Effect.fn("TextGeneration.planFetchExploration")((input) =>
-      generate("planFetchExploration", input.modelSelection, null, (service, modelSelection) =>
-        service.planFetchExploration
-          ? service.planFetchExploration({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "planFetchExploration",
-                detail: "This provider does not support planFetchExploration.",
-              }),
-            ),
-      ),
-    ),
-    planThreadSearch: Effect.fn("TextGeneration.planThreadSearch")((input) =>
-      generate("planThreadSearch", input.modelSelection, null, (service, modelSelection) =>
-        service.planThreadSearch
-          ? service.planThreadSearch({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "planThreadSearch",
-                detail: "This provider cannot search threads.",
-              }),
-            ),
-      ),
-    ),
-    rankThreadSearch: Effect.fn("TextGeneration.rankThreadSearch")((input) =>
-      generate("rankThreadSearch", input.modelSelection, null, (service, modelSelection) =>
-        service.rankThreadSearch
-          ? service.rankThreadSearch({ ...input, modelSelection })
-          : Effect.fail(
-              new TextGenerationError({
-                operation: "rankThreadSearch",
-                detail: "This provider cannot search threads.",
-              }),
-            ),
-      ),
-    ),
-
+    ...betterT3TextGenerationOperations(generate),
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
       return generate(
         "generateCommitMessage",

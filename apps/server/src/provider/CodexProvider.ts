@@ -1,5 +1,8 @@
+import {
+  withBetterT3ServiceTiers,
+  withoutBetterT3Daybreak,
+} from "../betterT3/agents/codexCapabilities.ts";
 import { enrichCodexModelsFromCatalog } from "./CodexContextWindow.ts";
-import { CODEX_FAST_SERVICE_TIER } from "../codexModelOptions.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -35,11 +38,7 @@ import type {
 } from "@t3tools/contracts";
 import { PREFERRED_DEFAULT_CODEX_MODELS, ServerSettingsError } from "@t3tools/contracts";
 
-import {
-  codexModelFamily,
-  createCodexContextWindowDescriptor,
-  createModelCapabilities,
-} from "@t3tools/shared/model";
+import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import {
   codexAppServerArgs,
@@ -265,7 +264,6 @@ export function codexDefaultReasoningEffortOverride(model: string): "medium" | u
 
 export function mapCodexModelCapabilities(
   model: CodexSchema.V2ModelListResponse__Model,
-  contextWindow?: ModelCapabilities["contextWindow"],
 ): ModelCapabilities {
   const reasoningOptions = model.supportedReasoningEfforts.map(({ reasoningEffort }) =>
     reasoningEffort ===
@@ -281,7 +279,8 @@ export function mapCodexModelCapabilities(
         },
   );
   const defaultReasoning = reasoningOptions.find((option) => option.isDefault)?.id;
-  const rawServiceTiers =
+  model = withBetterT3ServiceTiers(model);
+  const serviceTiers =
     model.serviceTiers && model.serviceTiers.length > 0
       ? model.serviceTiers
       : (model.additionalSpeedTiers ?? []).map((id) => ({
@@ -289,24 +288,10 @@ export function mapCodexModelCapabilities(
           name: id === "fast" ? "Fast" : id,
           description: "",
         }));
-  const serviceTiers = rawServiceTiers.reduce<
-    Array<{ readonly id: string; readonly name: string; readonly description: string }>
-  >((tiers, tier) => {
-    const id = tier.id === "fast" ? CODEX_FAST_SERVICE_TIER : tier.id;
-    if (tiers.some((candidate) => candidate.id === id)) {
-      return tiers;
-    }
-    tiers.push({
-      id,
-      name: id === CODEX_FAST_SERVICE_TIER ? "Fast" : tier.name,
-      description: tier.description,
-    });
-    return tiers;
-  }, []);
-  const catalogDefaultTier =
-    model.defaultServiceTier === "fast" ? CODEX_FAST_SERVICE_TIER : model.defaultServiceTier;
-  const catalogDefaultServiceTier = serviceTiers.some((tier) => tier.id === catalogDefaultTier)
-    ? catalogDefaultTier
+  const catalogDefaultServiceTier = serviceTiers.some(
+    (tier) => tier.id === model.defaultServiceTier,
+  )
+    ? model.defaultServiceTier
     : null;
   const defaultServiceTier = catalogDefaultServiceTier ?? DEFAULT_SERVICE_TIER_ID;
   const optionDescriptors: ProviderOptionDescriptor[] = [];
@@ -364,10 +349,8 @@ export function mapCodexModelCapabilities(
     });
   }
 
-  if (contextWindow) optionDescriptors.push(createCodexContextWindowDescriptor(contextWindow));
   return createModelCapabilities({
     optionDescriptors,
-    ...(contextWindow ? { contextWindow } : {}),
     ...(model.inputModalities ? { inputModalities: model.inputModalities } : {}),
   });
 }
@@ -504,18 +487,8 @@ function appendCustomCodexModels(
   customModels: ReadonlyArray<CustomModelSetting>,
 ): ReadonlyArray<ServerProviderModel> {
   const fallbackCapabilities = models.find((model) => model.capabilities)?.capabilities ?? null;
-  return providerModelsFromSettings(models, customModels, fallbackCapabilities).map((model) =>
-    model.isCustom && model.capabilities?.optionDescriptors
-      ? {
-          ...model,
-          capabilities: {
-            ...model.capabilities,
-            optionDescriptors: model.capabilities.optionDescriptors.filter(
-              (descriptor) => descriptor.id !== "daybreak",
-            ),
-          },
-        }
-      : model,
+  return withoutBetterT3Daybreak(
+    providerModelsFromSettings(models, customModels, fallbackCapabilities),
   );
 }
 
@@ -857,10 +830,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
     nativeUsage,
     ...(rateLimits ? { rateLimits } : {}),
     version,
-    models:
-      models === undefined
-        ? undefined
-        : yield* enrichCodexModelsFromCatalog(models, initialize.codexHome),
+    models: models && (yield* enrichCodexModelsFromCatalog(models, initialize.codexHome)),
     serviceTier: config?.service_tier ?? undefined,
     daybreakEnabled: config === undefined ? undefined : cyberAccess?.daybreak === true,
     // An unread config cannot rule out an API key with the programs turned off.

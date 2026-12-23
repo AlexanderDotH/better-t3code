@@ -1,5 +1,3 @@
-import { makeContextSummarizer } from "./contextSummaryGeneration.ts";
-import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./autoReasoning.ts";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -8,20 +6,19 @@ import { type ChatAttachment, type ModelSelection, TextGenerationError } from "@
 import { formatGeneratedBranchName, sanitizeFeatureBranchName } from "@t3tools/shared/git";
 import { extractJsonObject } from "@t3tools/shared/schemaJson";
 
-import type { AgentAppGenerationInput, ProviderTextGeneration } from "./textGeneration.ts";
+// Losing one of the fork's operations below is a type error with this type.
+import type { BetterT3RunnerTextGeneration as ProviderTextGeneration } from "../betterT3/textGenerationForwarding.ts";
+import {
+  betterT3PlainReply,
+  betterT3TextOperations,
+  type BetterT3AgentAppOptions,
+} from "../betterT3/textGenerationOperations.ts";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
   buildPrContentPrompt,
   buildReviewGuidePrompt,
   buildThreadTitlePrompt,
-  buildThreadMetadataPrompt,
-  buildTranscriptTranslationPrompt,
-  buildPromptImprovementPrompt,
-  buildPlanParallelismReviewPrompt,
-  buildFetchExplorationPrompt,
-  buildThreadSearchPlanPrompt,
-  buildThreadSearchRankPrompt,
 } from "./textGenerationPrompts.ts";
 import {
   sanitizeCommitSubject,
@@ -29,9 +26,11 @@ import {
   sanitizeThreadTitle,
 } from "./textGenerationUtils.ts";
 
+export * from "../betterT3/textGenerationOperations.ts";
+
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
-export type Operation = Exclude<keyof ProviderTextGeneration, "decisionGeneration">;
+export type Operation = keyof ProviderTextGeneration;
 
 export interface Request<S extends Schema.Top> {
   readonly operation: Operation;
@@ -43,9 +42,7 @@ export interface Request<S extends Schema.Top> {
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
   /** App jobs only; see AgentAppGenerationInput. */
-  readonly agentApp?:
-    | Pick<AgentAppGenerationInput, "imagePaths" | "webSearch" | "exactModel">
-    | undefined;
+  readonly agentApp?: BetterT3AgentAppOptions | undefined;
   /** Bounds the model's answer; a runner that times it itself excludes its provider's startup. */
   readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
   /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
@@ -59,7 +56,6 @@ export interface Request<S extends Schema.Top> {
 }
 
 const INVESTIGATION_TIMEOUT_MS = 15 * 60_000;
-const AGENT_APP_RESPONSE_TIMEOUT = "15 minutes";
 
 export const investigationUnsupported = (operation: Operation, provider: string) =>
   new TextGenerationError({
@@ -70,88 +66,6 @@ export const investigationUnsupported = (operation: Operation, provider: string)
 export type Runner = <S extends Schema.Top>(
   request: Request<S>,
 ) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
-
-const AGENT_APP_PROMPT_PREFIX =
-  "Return the entire answer as the text field. Preserve the requested format inside that string, including any JSON. Do not wrap JSON in Markdown.\n\n";
-const AgentAppOutput = Schema.Struct({ text: Schema.String });
-
-export const agentAppRunner =
-  (run: Runner): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
-  (input) =>
-    run({
-      operation: "runAgentApp",
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      prompt: AGENT_APP_PROMPT_PREFIX + input.prompt,
-      outputSchema: AgentAppOutput,
-      investigate: { timeoutMs: INVESTIGATION_TIMEOUT_MS, projectCwd: input.cwd },
-      agentApp: {
-        imagePaths: input.imagePaths,
-        webSearch: input.webSearch,
-        exactModel: input.exactModel,
-      },
-    }).pipe(Effect.map((result) => result.text));
-
-/** One app job's request to a runner that answers in plain text. */
-export interface AgentAppTextRequest {
-  readonly operation: "runAgentApp";
-  readonly cwd: string;
-  readonly prompt: string;
-  readonly modelSelection: ModelSelection;
-  /** Replaces the runner's usual, shorter limit on the answer. */
-  readonly responseTimeout: `${number} ${Duration.Unit}`;
-}
-
-/**
- * App jobs for a runner that sends one request without tools: their prompts can come from an
- * imported app, so only opt in a runner that can never reach a shell, files or MCP servers. Web
- * search is left out, the model is the one selected, and pictures fail so callers set them aside.
- * `answer` returns the model's reply as it is; app prompts often ask for JSON, so no wrapper.
- */
-export const plainAgentAppRunner =
-  (
-    answer: (request: AgentAppTextRequest) => Effect.Effect<string, TextGenerationError>,
-  ): NonNullable<ProviderTextGeneration["runAgentApp"]> =>
-  (input) =>
-    input.imagePaths !== undefined && input.imagePaths.length > 0
-      ? Effect.fail(
-          new TextGenerationError({
-            operation: "runAgentApp",
-            detail: "This provider cannot look at pictures in app jobs.",
-            reason: "images-unsupported",
-          }),
-        )
-      : answer({
-          operation: "runAgentApp",
-          cwd: input.cwd,
-          modelSelection: input.modelSelection,
-          prompt: input.prompt,
-          responseTimeout: AGENT_APP_RESPONSE_TIMEOUT,
-        }).pipe(
-          Effect.map((text) => text.trim()),
-          Effect.filterOrFail(
-            (text) => text.length > 0,
-            () =>
-              new TextGenerationError({
-                operation: "runAgentApp",
-                detail: "The model returned no answer.",
-              }),
-          ),
-        );
-
-/** For a runner whose provider enforces the output schema, so the answer arrives wrapped. */
-export const schemaAgentAppAnswer =
-  (
-    run: (
-      request: Request<typeof AgentAppOutput>,
-    ) => Effect.Effect<typeof AgentAppOutput.Type, TextGenerationError>,
-  ) =>
-  (request: AgentAppTextRequest) =>
-    run({
-      ...request,
-      prompt: `Answer with one JSON object of the form {"text": "<the entire answer>"}. Put the whole answer into that string in the format the request below asks for, including any JSON, escaped as a JSON string. Do not wrap it in Markdown.\n\n${request.prompt}`,
-      outputSchema: AgentAppOutput,
-    }).pipe(Effect.map((result) => result.text));
 
 export const withoutInvestigation =
   (provider: string, run: Runner): Runner =>
@@ -181,12 +95,12 @@ export const timeoutResponse =
   };
 
 export const decodeJsonReply = <S extends Schema.Top>(
-  request: Pick<Request<S>, "operation" | "outputSchema">,
+  request: Pick<Request<S>, "operation" | "outputSchema" | "agentApp">,
   provider: string,
   text: string,
 ) => {
   const decodeOutput = Schema.decodeEffect(Schema.fromJsonString(request.outputSchema));
-  return decodeOutput(extractJsonObject(text)).pipe(
+  return decodeOutput(betterT3PlainReply(request, text) ?? extractJsonObject(text)).pipe(
     Effect.mapError(
       (cause) =>
         new TextGenerationError({
@@ -211,49 +125,11 @@ export const generatedThreadTitle = (raw: string) => {
     : Effect.succeed(title);
 };
 
-const THREAD_SEARCH_RESPONSE_TIMEOUT = "60 seconds";
-
-/** Runs one JSON request; providers that answer through their own client pass theirs. */
-export type ThreadSearchJsonRunner = <S extends Schema.Top>(request: {
-  readonly operation: "planThreadSearch" | "rankThreadSearch";
-  readonly cwd: string;
-  readonly prompt: string;
-  readonly outputSchema: S;
-  readonly modelSelection: ModelSelection;
-  readonly responseTimeout?: `${number} ${Duration.Unit}` | undefined;
-}) => Effect.Effect<S["Type"], TextGenerationError, S["DecodingServices"]>;
-
-export function threadSearchOperations(name: string, run: ThreadSearchJsonRunner) {
-  const planThreadSearch: NonNullable<ProviderTextGeneration["planThreadSearch"]> = Effect.fn(
-    `${name}.planThreadSearch`,
-  )(function* (input) {
-    return yield* run({
-      operation: "planThreadSearch",
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      responseTimeout: THREAD_SEARCH_RESPONSE_TIMEOUT,
-      ...buildThreadSearchPlanPrompt(input),
-    });
-  });
-  const rankThreadSearch: NonNullable<ProviderTextGeneration["rankThreadSearch"]> = Effect.fn(
-    `${name}.rankThreadSearch`,
-  )(function* (input) {
-    return yield* run({
-      operation: "rankThreadSearch",
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      responseTimeout: THREAD_SEARCH_RESPONSE_TIMEOUT,
-      ...buildThreadSearchRankPrompt(input),
-    });
-  });
-  return { planThreadSearch, rankThreadSearch };
-}
-
 export function fromRunner(
   name: string,
   runner: Runner,
   options?: { readonly timesResponse?: boolean },
-) {
+): ProviderTextGeneration {
   const run: Runner = options?.timesResponse
     ? runner
     : (request) => runner(request).pipe(timeoutResponse(request));
@@ -375,78 +251,8 @@ export function fromRunner(
     });
   });
 
-  const summarizeContext = makeContextSummarizer((input) =>
-    run({ ...input, operation: "summarizeContext" }),
-  );
-  const decideAutoReasoning: NonNullable<ProviderTextGeneration["decideAutoReasoning"]> = Effect.fn(
-    `${name}.decideAutoReasoning`,
-  )(function* (input) {
-    const decision = yield* run({
-      cwd: input.cwd,
-      modelSelection: input.modelSelection,
-      operation: "decideAutoReasoning",
-      ...buildAutoReasoningPrompt(input),
-    });
-    return yield* validateAutoReasoningDecision(input.allowedEfforts, decision);
-  });
-  const generateThreadMetadata: NonNullable<ProviderTextGeneration["generateThreadMetadata"]> =
-    Effect.fn(`${name}.generateThreadMetadata`)(function* (input) {
-      const { attachments: _attachments, ...request } = input;
-      const result = yield* run({
-        ...request,
-        operation: "generateThreadMetadata",
-        ...buildThreadMetadataPrompt(input),
-      });
-      return {
-        title: sanitizeThreadTitle(result.title),
-        branch: sanitizeFeatureBranchName(result.branch),
-      };
-    });
-  const translateTranscriptToEnglish: NonNullable<
-    ProviderTextGeneration["translateTranscriptToEnglish"]
-  > = Effect.fn(`${name}.translateTranscriptToEnglish`)(function* (input) {
-    const result = yield* run({
-      ...input,
-      operation: "translateTranscriptToEnglish",
-      ...buildTranscriptTranslationPrompt(input),
-    });
-    return { text: result.text.trim() };
-  });
-  const improvePrompt: NonNullable<ProviderTextGeneration["improvePrompt"]> = Effect.fn(
-    `${name}.improvePrompt`,
-  )(function* (input) {
-    const result = yield* run({
-      ...input,
-      operation: "improvePrompt",
-      ...buildPromptImprovementPrompt(input),
-    });
-    return { text: result.text.trim() };
-  });
-  const reviewPlanParallelism: NonNullable<ProviderTextGeneration["reviewPlanParallelism"]> =
-    Effect.fn(`${name}.reviewPlanParallelism`)(function* (input) {
-      return yield* run({
-        ...input,
-        operation: "reviewPlanParallelism",
-        ...buildPlanParallelismReviewPrompt(input),
-      });
-    });
-  const planFetchExploration: NonNullable<ProviderTextGeneration["planFetchExploration"]> =
-    Effect.fn(`${name}.planFetchExploration`)(function* (input) {
-      return yield* run({
-        ...input,
-        operation: "planFetchExploration",
-        ...buildFetchExplorationPrompt(input),
-      });
-    });
   return {
-    ...threadSearchOperations(name, run),
-    summarizeContext,
-    decideAutoReasoning,
-    generateThreadMetadata,
-    translateTranscriptToEnglish,
-    improvePrompt,
-    reviewPlanParallelism,
-    planFetchExploration,
+    ...betterT3TextOperations(name, run),
     generateCommitMessage,
     generatePrContent,
     generateBranchName,

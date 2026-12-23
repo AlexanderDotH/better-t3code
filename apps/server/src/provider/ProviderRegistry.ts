@@ -34,11 +34,14 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import * as ModelManifest from "./ModelManifest.ts";
 import { applyProviderCompatibility } from "./providerCompatibility.ts";
+import {
+  makeBetterT3UsagePaceRecorder,
+  withBetterT3SnapshotCapabilities,
+} from "../betterT3/agents/providerSnapshots.ts";
 import * as ServerConfig from "../config.ts";
 import { refreshPathFromLoginShell, refreshWindowsPath } from "../os-jank.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
 import * as ProviderInstanceRegistryMutator from "./ProviderInstanceRegistryMutator.ts";
-import * as UsagePaceHistory from "./UsagePaceHistory.ts";
 import {
   hydrateCachedProvider,
   isCachedProviderCorrelated,
@@ -472,39 +475,15 @@ const snapshotInstanceKey = (provider: ServerProvider): ProviderInstanceId => {
   return provider.instanceId;
 };
 
-// Only the adapter knows whether it can run Deep Plans or app jobs, so clients learn it through the snapshot.
-const withInstanceCapabilities = (instance: ProviderInstance, snapshot: ServerProvider) => {
-  const provider: ServerProvider =
-    instance.textGeneration.runAgentApp === undefined
-      ? snapshot
-      : { ...snapshot, supportsAgentApps: true };
-  return Effect.suspend(() => instance.orchestrationAdapter.getCapabilities()).pipe(
-    Effect.map((capabilities): ServerProvider =>
-      capabilities.deepPlan?.supported === true
-        ? {
-            ...provider,
-            deepPlanning: { version: 1, structuredPlans: true, durableExecution: true },
-          }
-        : provider,
-    ),
-    Effect.catchCause(() => Effect.succeed(provider)),
-  );
-};
-
 // Rebuilt instances have new PubSubs; capture their fresh closures instead of a closed source.
-const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource => ({
-  instanceId: instance.instanceId,
-  driverKind: instance.driverKind,
-  getSnapshot: instance.snapshot.getSnapshot.pipe(
-    Effect.flatMap((provider) => withInstanceCapabilities(instance, provider)),
-  ),
-  refresh: instance.snapshot.refresh.pipe(
-    Effect.flatMap((provider) => withInstanceCapabilities(instance, provider)),
-  ),
-  streamChanges: instance.snapshot.streamChanges.pipe(
-    Stream.mapEffect((provider) => withInstanceCapabilities(instance, provider)),
-  ),
-});
+const buildSnapshotSource = (instance: ProviderInstance): ProviderSnapshotSource =>
+  withBetterT3SnapshotCapabilities(instance, {
+    instanceId: instance.instanceId,
+    driverKind: instance.driverKind,
+    getSnapshot: instance.snapshot.getSnapshot,
+    refresh: instance.snapshot.refresh,
+    streamChanges: instance.snapshot.streamChanges,
+  });
 
 export const layer = Layer.effect(
   ProviderRegistry,
@@ -518,7 +497,7 @@ export const layer = Layer.effect(
     const config = yield* ServerConfig.ServerConfig;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const usagePaceHistory = yield* UsagePaceHistory.UsagePaceHistory;
+    const recordBetterT3UsagePace = yield* makeBetterT3UsagePaceRecorder;
 
     const changesPubSub = yield* Effect.acquireRelease(
       PubSub.unbounded<ReadonlyArray<ServerProvider>>(),
@@ -672,16 +651,7 @@ export const layer = Layer.effect(
       const nextProvidersWithUpdateState = yield* Effect.forEach(
         nextProviders,
         (provider) =>
-          applyProviderUpdateState(provider).pipe(
-            Effect.flatMap((snapshot) => {
-              const key = UsagePaceHistory.providerUsagePaceHistoryKey(snapshot);
-              return key && snapshot.usageLimits
-                ? usagePaceHistory
-                    .record({ key, limits: snapshot.usageLimits })
-                    .pipe(Effect.map((usageLimits) => ({ ...snapshot, usageLimits })))
-                : Effect.succeed(snapshot);
-            }),
-          ),
+          applyProviderUpdateState(provider).pipe(Effect.flatMap(recordBetterT3UsagePace)),
         {
           concurrency: "unbounded",
         },
@@ -1062,8 +1032,8 @@ export const layer = Layer.effect(
       // instance's own executable, environment, and credentials.
       yield* Effect.forEach(
         instances,
-        Effect.fn("ProviderRegistry.operation")(
-          function* (instance) {
+        (instance) =>
+          Effect.gen(function* () {
             yield* instance.invalidateCaches ?? Effect.void;
             const maintenance = yield* instance.snapshot.resolveMaintenance({ fresh: true });
             yield* Effect.forEach(
@@ -1071,12 +1041,7 @@ export const layer = Layer.effect(
               latestVersions.invalidate,
               { discard: true },
             );
-          },
-          (effect, instance) =>
-            effect.pipe(
-              Effect.catchCause((cause) => recoverInstanceFailure(instance.instanceId, cause)),
-            ),
-        ),
+          }).pipe(Effect.catchCause((cause) => recoverInstanceFailure(instance.instanceId, cause))),
         { concurrency: "unbounded", discard: true },
       );
       yield* Effect.forEach(
@@ -1182,8 +1147,8 @@ export const layer = Layer.effect(
 
         yield* Effect.forEach(
           newlyAdded,
-          Effect.fn("ProviderRegistry.operation")(
-            function* ([, instance]) {
+          ([, instance]) =>
+            Effect.gen(function* () {
               const source = buildSnapshotSource(instance);
               const provider = yield* source.getSnapshot;
               // Boot shows the cached status until this instance's first check publishes a result.
@@ -1196,9 +1161,7 @@ export const layer = Layer.effect(
               yield* correlateSnapshotWithSource(source, provider).pipe(
                 Effect.flatMap(syncProvider),
               );
-            },
-            (effect) => effect.pipe(Effect.ignoreCause({ log: true })),
-          ),
+            }).pipe(Effect.ignoreCause({ log: true })),
           { concurrency: "unbounded", discard: true },
         );
         // A rename keeps the instance live, so its new label only arrives from a fresh read.
@@ -1656,4 +1619,4 @@ export const layer = Layer.effect(
       },
     } satisfies ProviderRegistry["Service"];
   }),
-).pipe(Layer.provide(UsagePaceHistory.layer));
+);

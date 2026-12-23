@@ -12,6 +12,8 @@ import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/a
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
+import { fromBetterT3PlainRunner } from "@t3tools/provider-core/betterT3/plainTextGeneration";
+import { betterT3PromptText } from "../../betterT3/textGeneration.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
 const isTextGenerationError = Schema.is(TextGenerationError);
@@ -28,16 +30,7 @@ type Outcome =
 
 const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   connection: OpenCode2Server.OpenCode2Connection,
-  input: Pick<
-    TextGenerationOperations.Request<Schema.Top>,
-    | "operation"
-    | "cwd"
-    | "prompt"
-    | "promptWithImages"
-    | "modelSelection"
-    | "attachments"
-    | "responseTimeout"
-  >,
+  input: TextGenerationOperations.Request<Schema.Top>,
 ) {
   const { resolveAttachmentPath } = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -155,7 +148,7 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
     }
     yield* client.session.prompt({
       sessionID: session.id,
-      text: images.length > 0 ? (input.promptWithImages ?? input.prompt) : input.prompt,
+      text: betterT3PromptText(input, images),
       ...(images.length === 0 ? {} : { files: images }),
     });
     return yield* Deferred.await(outcome);
@@ -197,7 +190,7 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
   const server = yield* OpenCode2Server.OpenCode2Server;
   const host = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
-  const runText = (input: Parameters<typeof runOnServer>[1]) =>
+  const run: TextGenerationOperations.Runner = (input) =>
     server
       .withConnection((connection) => runOnServer(connection, input))
       .pipe(
@@ -212,18 +205,12 @@ export const make = Effect.fn("OpenCode2TextGeneration.make")(function* () {
                 cause,
               }),
         ),
+        Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
       );
-  const run: TextGenerationOperations.Runner = (input) =>
-    runText(input).pipe(
-      Effect.flatMap((raw) => TextGenerationOperations.decodeJsonReply(input, "OpenCode", raw)),
-    );
-  return {
-    ...TextGenerationOperations.fromRunner(
-      "OpenCode2TextGeneration",
-      TextGenerationOperations.withoutInvestigation("OpenCode", run),
-    ),
-    // Rests on OpenCode's permissions: the session asks for every action and each request is
-    // rejected above, so no tool runs. No agent is chosen and no files are attached.
-    runAgentApp: TextGenerationOperations.plainAgentAppRunner(runText),
-  };
+  // Rests on OpenCode's permissions: the session asks for every action and each request is
+  // rejected above, so no tool runs. App jobs choose no agent and attach no files.
+  return fromBetterT3PlainRunner(
+    "OpenCode2TextGeneration",
+    TextGenerationOperations.withoutInvestigation("OpenCode", run),
+  );
 });

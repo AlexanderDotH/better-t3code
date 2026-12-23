@@ -20,8 +20,6 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
-  type DeepPlanRunId,
-  type DeepPlanReviewTarget,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- derive ids are synchronous, so the hash must be too.
 import * as NodeCrypto from "node:crypto";
@@ -31,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
+import { type BetterT3DeepPlanIds, betterT3DeepPlanIds } from "../betterT3/deepPlanIds.ts";
 import { randomUuidV4 } from "./randomUuid.ts";
 
 export const IdAllocatorV2Kind = Schema.Literals([
@@ -131,22 +130,12 @@ export interface IdAllocatorV2Allocate {
   }) => Effect.Effect<PlanId, IdAllocatorV2Error>;
 }
 
-export interface IdAllocatorV2Derive {
+export interface IdAllocatorV2Derive extends BetterT3DeepPlanIds {
   readonly providerSession: (input: {
     readonly providerInstanceId: ProviderInstanceId;
   }) => ProviderSessionId;
   readonly delegatedTaskNode: (input: { readonly commandId: CommandId }) => NodeId;
   readonly delegatedTaskThread: (input: { readonly commandId: CommandId }) => ThreadId;
-  readonly deepPlanLaneThread: (input: {
-    readonly runId: DeepPlanRunId;
-    readonly laneId: string;
-  }) => ThreadId;
-  readonly deepPlanReviewThread: (input: {
-    readonly runId: DeepPlanRunId;
-    readonly planVersion: number;
-    readonly target: DeepPlanReviewTarget;
-    readonly round: number;
-  }) => ThreadId;
   readonly delegatedTaskMessage: (input: { readonly commandId: CommandId }) => MessageId;
   readonly delegatedTaskTurnItem: (input: { readonly commandId: CommandId }) => TurnItemId;
   readonly createdThreadTurnItem: (input: { readonly commandId: CommandId }) => TurnItemId;
@@ -296,6 +285,7 @@ export const isDelegatedTaskThread = (threadId: ThreadId): boolean =>
   threadId.startsWith(DELEGATED_TASK_THREAD_PREFIX);
 
 export const derive: IdAllocatorV2Derive = {
+  ...betterT3DeepPlanIds(joinId),
   providerSession: (input) =>
     ProviderSessionId.make(
       joinId("provider-session", "provider-instance", input.providerInstanceId, "shared"),
@@ -303,21 +293,6 @@ export const derive: IdAllocatorV2Derive = {
   delegatedTaskNode: (input) => NodeId.make(joinId("node", "delegated-task", input.commandId)),
   delegatedTaskThread: (input) =>
     ThreadId.make(`${DELEGATED_TASK_THREAD_PREFIX}${encodePart(input.commandId)}`),
-  deepPlanLaneThread: ({ runId, laneId }) =>
-    ThreadId.make(joinId("thread", "deep-plan", "lane", runId, laneId)),
-  deepPlanReviewThread: ({ runId, planVersion, target, round }) =>
-    ThreadId.make(
-      joinId(
-        "thread",
-        "deep-plan",
-        "review",
-        runId,
-        planVersion,
-        target.kind,
-        ...(target.kind === "step" ? [target.stepId] : []),
-        round,
-      ),
-    ),
   delegatedTaskMessage: (input) =>
     MessageId.make(joinId("message", "delegated-task", input.commandId)),
   delegatedTaskTurnItem: (input) =>

@@ -9,7 +9,6 @@ import type {
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
   ProviderRuntimeModeLimit,
-  ProviderSpeechError,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
 } from "@t3tools/contracts";
@@ -18,6 +17,7 @@ import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import type { BetterT3ProviderInstance } from "../betterT3/providerInstance.ts";
 import type * as ProviderAdapter from "./ProviderAdapter.ts";
 import type { ProviderAuthController } from "./auth.ts";
 import type { ProviderDriverError } from "./errors.ts";
@@ -42,7 +42,7 @@ export type ProviderWorkspaceSnapshot = ServerProvider &
     readonly workspaceModelsPending?: boolean;
   };
 
-export interface ProviderInstance {
+export interface ProviderInstance extends BetterT3ProviderInstance {
   readonly instanceId: ProviderInstanceId;
   readonly driverKind: ProviderDriverKind;
   readonly continuationIdentity: ProviderContinuationIdentity;
@@ -72,17 +72,9 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
-  /**
-   * Sends a finished 16 kHz mono WAV recording to this provider's own speech service, on the
-   * instance's sign-in. The snapshot reports it as `voiceInput.transcription`.
-   */
-  readonly transcribeAudio?: (wav: ArrayBuffer) => Effect.Effect<string, ProviderSpeechError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
   readonly textGeneration: ProviderTextGeneration;
-  readonly decisionGeneration?: NonNullable<ProviderTextGeneration["decisionGeneration"]>;
   readonly auth?: ProviderAuthController;
-  readonly historySync?: import("./ProviderHistorySync.ts").ProviderHistorySyncFacet;
-  readonly authentication?: import("./ProviderAuthentication.ts").ProviderAuthenticationFacet;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

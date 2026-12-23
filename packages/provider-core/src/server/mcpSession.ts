@@ -1,7 +1,10 @@
+import {
+  agentEnvironmentForSession,
+  type BetterT3McpSessionConfig,
+  type BetterT3McpSessionTools,
+} from "../betterT3/mcpSession.ts";
 import type {
-  DeepPlanExecutionContext,
   EnvironmentId,
-  McpServerDefinition,
   ProviderInstanceId,
   ResolvedMcpServer,
   ThreadId,
@@ -36,16 +39,13 @@ export function parseMcpToolExposureMode(
  * session is prepared. Adapters add the servers next to `t3-code` and hide
  * the skills where their provider can.
  */
-export interface McpProviderSessionTools {
+export interface McpProviderSessionTools extends BetterT3McpSessionTools {
   /** Enabled servers with secrets materialized, sorted by name. */
   readonly servers: ReadonlyArray<ResolvedMcpServer>;
-  /** Names to switch off even if the provider loads its own copy. */
-  readonly disabledServers?: ReadonlyArray<string>;
-  readonly legacyServers?: ReadonlyArray<McpServerDefinition>;
   /** Skill names hidden from the agent, sorted. */
   readonly disabledSkills: ReadonlyArray<string>;
   /**
-   * Changes whenever the effective servers or skill switches do, without exposing a
+   * Changes whenever `servers` or `disabledSkills` do, without exposing a
    * secret. Adapters compare it to decide when a live process is stale.
    */
   readonly fingerprint: string;
@@ -57,7 +57,7 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   fingerprint: "",
 };
 
-export interface McpProviderSessionConfig {
+export interface McpProviderSessionConfig extends BetterT3McpSessionConfig {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
@@ -68,8 +68,6 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
-  readonly agentEnvironment?: Readonly<Record<string, string>>;
-  readonly deepPlan?: DeepPlanExecutionContext;
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** The user's servers and skill switches; absent means none. */
@@ -81,24 +79,9 @@ export interface McpProviderSessionConfig {
   readonly gatewaySignInRequired?: (server: string) => Effect.Effect<boolean>;
 }
 
-type SessionAgentEnvironment = Pick<
-  McpProviderSessionConfig,
-  "agentDeviceEnvironment" | "agentEnvironment"
->;
-
-export function agentEnvironmentForSession(config?: SessionAgentEnvironment) {
-  const device = config?.agentDeviceEnvironment;
-  const agent = config?.agentEnvironment;
-  if (!device) return agent;
-  if (!agent) return device;
-  const separator = device.PATH_SEPARATOR ?? agent.PATH_SEPARATOR ?? ":";
-  const shimPaths = [...new Set([device.PATH, agent.PATH].filter(Boolean))].join(separator);
-  return { ...agent, ...device, ...(shimPaths ? { PATH: shimPaths } : {}) };
-}
-
-export function withAgentEnvironment(
+export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,
-  config: SessionAgentEnvironment | undefined,
+  config: Parameters<typeof agentEnvironmentForSession>[0],
 ): NodeJS.ProcessEnv {
   const extra = agentEnvironmentForSession(config);
   if (!extra) return base;
@@ -111,3 +94,6 @@ export function withAgentEnvironment(
     ...(shimDir ? { PATH: basePath ? `${shimDir}${separator}${basePath}` : shimDir } : {}),
   };
 }
+
+export { agentEnvironmentForSession };
+export const withAgentEnvironment = withAgentDeviceEnvironment;

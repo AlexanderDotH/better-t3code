@@ -1,20 +1,23 @@
-import { UsageCallKind, UsageContextDiagnostics, type UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts";
 import type {
   TranscriptUsageFormat,
   UsageRecord,
   UsageSpeed,
 } from "@t3tools/provider-core/server/usage";
 import * as Schema from "effect/Schema";
-import * as Option from "effect/Option";
 
+import {
+  type BetterT3UsageColumns,
+  decodeBetterT3Columns,
+  withBetterT3Columns,
+  withoutBetterT3Columns,
+} from "../betterT3/agents/usageAttribution.ts";
 import { CLAUDE_SYNTHETIC_MODEL } from "../provider/Drivers/claudeUsage.ts";
 import { mergeUsageCopies } from "./usageAggregation.ts";
 import { GUARD_LENGTH, type TranscriptParsePosition } from "./usageTranscriptReader.ts";
 
 const USAGE_SCAN_CACHE_VERSION = 19 as const;
 const SPEED_COMPATIBLE_SINCE_VERSION = 4;
-const isUsageCallKind = Schema.is(UsageCallKind);
-const decodeDiagnostics = Schema.decodeUnknownOption(UsageContextDiagnostics);
 
 /**
  * An older server sharing that directory cannot read a newer cache and would
@@ -56,7 +59,7 @@ export interface CachedFile {
 
 export type ScanCache = Map<string, CachedFile>;
 
-type SerializedRecord = readonly [
+export type SerializedRecord = readonly [
   timestampMs: number,
   modelIndex: number,
   sessionIndex: number,
@@ -72,8 +75,7 @@ type SerializedRecord = readonly [
   unresolvedServiceTierTurnId?: string | null,
   cacheCreation1hTokens?: number,
   modelCalls?: number,
-  callKind?: UsageCallKind | null,
-  diagnostics?: UsageContextDiagnostics | null,
+  ...betterT3: BetterT3UsageColumns,
 ];
 
 interface SerializedFile {
@@ -119,7 +121,7 @@ function intern(table: string[], index: Map<string, number>, value: string): num
 }
 
 function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile {
-  const serializeRecord = (record: UsageRecord): SerializedRecord => [
+  const serializeRecord = withBetterT3Columns((record: UsageRecord): SerializedRecord => [
     record.timestampMs,
     intern(tables.models, tables.modelIndex, record.model),
     intern(tables.sessions, tables.sessionIndex, record.sessionId),
@@ -134,26 +136,18 @@ function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile 
     record.rateModel === undefined
       ? null
       : intern(tables.models, tables.modelIndex, record.rateModel),
-    ...(record.callKind !== undefined || record.diagnostics !== undefined
+    ...(record.modelCalls !== undefined && record.modelCalls > 1
       ? ([
           record.unresolvedServiceTierTurnId ?? null,
           record.cacheCreation1hTokens ?? 0,
-          record.modelCalls ?? 1,
-          record.callKind ?? null,
-          record.diagnostics ?? null,
+          record.modelCalls,
         ] as const)
-      : record.modelCalls !== undefined && record.modelCalls > 1
-        ? ([
-            record.unresolvedServiceTierTurnId ?? null,
-            record.cacheCreation1hTokens ?? 0,
-            record.modelCalls,
-          ] as const)
-        : record.cacheCreation1hTokens !== undefined
-          ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
-          : record.unresolvedServiceTierTurnId !== undefined
-            ? ([record.unresolvedServiceTierTurnId] as const)
-            : ([] as const)),
-  ];
+      : record.cacheCreation1hTokens !== undefined
+        ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
+        : record.unresolvedServiceTierTurnId !== undefined
+          ? ([record.unresolvedServiceTierTurnId] as const)
+          : ([] as const)),
+  ]);
   return {
     s: entry.size,
     m: entry.mtimeMs,
@@ -233,7 +227,7 @@ export function decodeScanCache(
     const isLegacyGrok = provider === "grok" && version < 17;
     const supportsUnresolvedTier = version >= 7;
     for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
+      const row = withoutBetterT3Columns(rows[i], version);
       if (!Array.isArray(row) || row.length < 11) return null;
       const timestampMs = row[0];
       const modelIndex = row[1];
@@ -248,27 +242,16 @@ export function decodeScanCache(
       const speedIndex = row[10];
       const rateModelIndex = row[11];
       const unresolvedServiceTierTurnId = row[12];
-      // Better T3 v11 wrote attribution before upstream added per-call pricing columns.
-      const legacyAttribution = version === 11 && row.length > 13;
-      const rawCallKind = legacyAttribution ? row[13] : version >= 19 ? row[15] : undefined;
-      const rawDiagnostics = legacyAttribution ? row[14] : version >= 19 ? row[16] : undefined;
-      const cacheCreation1h = legacyAttribution ? 0 : (row[13] ?? 0);
-      const modelCalls = legacyAttribution ? 1 : (row[14] ?? 1);
+      const cacheCreation1h = row.length > 13 && row[13] !== undefined ? row[13] : 0;
+      const modelCalls = row.length > 14 && row[14] !== undefined ? row[14] : 1;
 
       const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
       const model = typeof modelIndex === "number" ? models[modelIndex] : undefined;
       const rateModel = typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
-      const callKind = isUsageCallKind(rawCallKind) ? rawCallKind : undefined;
-      const diagnostics =
-        rawDiagnostics == null
-          ? undefined
-          : Option.getOrUndefined(decodeDiagnostics(rawDiagnostics));
       if (
         typeof timestampMs !== "number" ||
         !Number.isFinite(timestampMs) ||
         model === undefined ||
-        (rawCallKind != null && callKind === undefined) ||
-        (rawDiagnostics != null && diagnostics === undefined) ||
         (unresolvedServiceTierTurnId != null && typeof unresolvedServiceTierTurnId !== "string") ||
         typeof cacheCreation1h !== "number" ||
         !Number.isFinite(cacheCreation1h) ||
@@ -290,6 +273,9 @@ export function decodeScanCache(
       ) {
         return null;
       }
+
+      const betterT3 = decodeBetterT3Columns(rows[i], version);
+      if (betterT3 === null) return null;
 
       // Unchanged and deleted transcripts may only exist in the cache, so the
       // parser cannot remove their previously saved local placeholders.
@@ -315,8 +301,6 @@ export function decodeScanCache(
         modelCalls?: number;
         unresolvedServiceTierTurnId?: string;
         dedupeKey: string | null;
-        callKind?: UsageCallKind;
-        diagnostics?: UsageContextDiagnostics;
       } = {
         provider,
         timestampMs,
@@ -341,15 +325,13 @@ export function decodeScanCache(
               ? `${dedupeKey.slice(0, -model.length)}${timestampMs}:${model}`
               : dedupeKey,
       };
-      if (callKind !== undefined) record.callKind = callKind;
-      if (diagnostics !== undefined) record.diagnostics = diagnostics;
       if (rateModel !== undefined) record.rateModel = rateModel;
       if (cacheCreation1h > 0) record.cacheCreation1hTokens = cacheCreation1h;
       if (calls > 1) record.modelCalls = calls;
       if (supportsUnresolvedTier && unresolvedServiceTierTurnId != null) {
         record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
       }
-      records.push(record);
+      records.push(betterT3 === undefined ? record : { ...record, ...betterT3 });
     }
     return records;
   };

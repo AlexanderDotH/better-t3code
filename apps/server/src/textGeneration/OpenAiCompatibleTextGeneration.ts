@@ -19,6 +19,7 @@ import { OPENAI_COMPATIBLE_PROFILES } from "../provider/openaiCompatible/OpenAiC
 import { completeOpenAiCompatibleText } from "../provider/openaiCompatible/OpenAiCompatibleTransport.ts";
 import { makePromptedDecisionProviderFromStructuredOutput } from "../decisionGeneration/PromptedDecisionGeneration.ts";
 import { buildAutoReasoningPrompt, validateAutoReasoningDecision } from "./AutoReasoning.ts";
+import { buildThreadMetadataPrompt } from "@t3tools/provider-core/betterT3/threadMetadataPrompt";
 import {
   buildBranchNamePrompt,
   buildCommitMessagePrompt,
@@ -26,7 +27,6 @@ import {
   buildPlanParallelismReviewPrompt,
   buildPromptImprovementPrompt,
   buildPrContentPrompt,
-  buildThreadMetadataPrompt,
   buildThreadTitlePrompt,
   buildTranscriptTranslationPrompt,
 } from "@t3tools/provider-core/server/textGenerationPrompts";

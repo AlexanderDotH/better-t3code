@@ -1,11 +1,8 @@
-import {
-  createOpenCode2McpClient,
-  openCodeMcpSessionConfiguration,
-  toOpenCode2McpConfig,
-} from "../OpenCodeMcpClients.ts";
-import * as OpenCodeMcpRuntime from "../OpenCodeMcpRuntime.ts";
+import { betterT3UserMcp, makeBetterT3LiveMcp2 } from "../../betterT3/liveMcp.ts";
+import { betterT3SessionRules, type BetterT3TurnPolicy } from "../../betterT3/readOnly.ts";
+import { betterT3EnabledSkills } from "../../betterT3/sessionTools.ts";
+import { withBetterT3RunningUsage } from "../../betterT3/turnUsage.ts";
 import * as Path from "effect/Path";
-import { isSkillDisabled } from "@t3tools/shared/agentTools";
 import * as Option from "effect/Option";
 import * as NodeURL from "node:url";
 
@@ -47,6 +44,7 @@ import {
   type ModelSelection,
   type PlanId,
   type ProviderApprovalDecision,
+  mcpServerVariableRecord,
   type ProviderInstanceId,
   type RunId,
   type RuntimeRequestId,
@@ -77,7 +75,7 @@ import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
-import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import { betterT3RuntimeInstructions as buildRuntimeInstructions } from "@t3tools/provider-core/betterT3/turnInstructions";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
@@ -143,10 +141,6 @@ const NativeTodoList = Schema.Struct({
 const isNativeTodoList = Schema.is(NativeTodoList);
 
 const OpenCode2ProviderCapabilities = {
-  deepPlan: {
-    supported: false,
-    reason: "This provider does not guarantee read-only planning with the Deep Plan toolkit.",
-  },
   sessions: {
     supportsMultipleProviderThreadsPerSession: true,
     supportsModelSwitchInSession: true,
@@ -425,8 +419,9 @@ type TurnTerminal =
 type Rule = Permission.Rule;
 type RulesPolicy = Pick<
   ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-  "runtimeMode" | "interactionMode" | "workspace" | "commandExecutionPolicy"
->;
+  "runtimeMode" | "interactionMode" | "workspace"
+> &
+  BetterT3TurnPolicy;
 type NativeForm = EventOf<"form.created">["data"]["form"];
 
 interface PendingRequest {
@@ -511,50 +506,43 @@ interface UserToolRules {
   readonly disabledSkills: ReadonlyArray<string>;
 }
 
-const sessionRules = (
+const upstreamSessionRules = (
   policy: RulesPolicy,
   paths: ReadonlyArray<Rule>,
   grants: ReadonlyArray<Rule>,
   mcpServerName: string | null,
   userTools: UserToolRules,
-): ReadonlyArray<Rule> =>
-  policy.interactionMode === "chat" || policy.commandExecutionPolicy === "deny"
-    ? [
-        rule("*", "deny"),
-        ...["read", "glob", "grep", "list"].map((action) => rule(action, "allow")),
-        ...(policy.commandExecutionPolicy === "deny"
-          ? []
-          : mcpRules(mcpServerName, [], userTools.staleMcpServers)),
-      ]
+): ReadonlyArray<Rule> => [
+  ...(policy.runtimeMode === "full-access"
+    ? [rule("*", "allow")]
     : [
-        ...(policy.runtimeMode === "full-access"
-          ? [rule("*", "allow")]
-          : [
-              rule("shell", "ask"),
-              rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
-              rule("external_directory", "ask"),
-              // The thread's other folders count as workspace; `edit` still decides whether writes ask.
-              // A glob character in the path would allow sibling folders, so such a root keeps asking.
-              ...(policy.workspace?.extraRoots ?? [])
-                .filter((root) => !/[*?]/.test(root))
-                .map((root): Rule => ({
-                  action: "external_directory",
-                  resource: `${root.replace(/\/$/, "")}/*`,
-                  effect: "allow",
-                })),
-            ]),
-        ...grants,
-        // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
-        ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
-        ...paths,
-        ...mcpRules(mcpServerName, userTools.mcpServers, userTools.staleMcpServers),
-        // Skills the user switched off follow every allow, including saved grants.
-        ...userTools.disabledSkills.map((name): Rule => ({
-          action: "skill",
-          resource: name,
-          effect: "deny",
-        })),
-      ];
+        rule("shell", "ask"),
+        rule("edit", policy.runtimeMode === "auto-accept-edits" ? "allow" : "ask"),
+        rule("external_directory", "ask"),
+        // The thread's other folders count as workspace; `edit` still decides whether writes ask.
+        // A glob character in the path would allow sibling folders, so such a root keeps asking.
+        ...(policy.workspace?.extraRoots ?? [])
+          .filter((root) => !/[*?]/.test(root))
+          .map((root): Rule => ({
+            action: "external_directory",
+            resource: `${root.replace(/\/$/, "")}/*`,
+            effect: "allow",
+          })),
+      ]),
+  ...grants,
+  // Plan edits are re-allowed only for plan paths; free-tier sessions refuse denied shell/read.
+  ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
+  ...paths,
+  ...mcpRules(mcpServerName, userTools.mcpServers, userTools.staleMcpServers),
+  // Skills the user switched off follow every allow, including saved grants.
+  ...userTools.disabledSkills.map((name): Rule => ({
+    action: "skill",
+    resource: name,
+    effect: "deny",
+  })),
+];
+
+const sessionRules = betterT3SessionRules(upstreamSessionRules, mcpRules);
 
 const sameRules = (left: ReadonlyArray<Rule> | undefined, right: ReadonlyArray<Rule>) =>
   left?.length === right.length &&
@@ -895,7 +883,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
   const continuationRequests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
   const crypto = yield* Digest.Digest;
   const driver = OPENCODE_PROVIDER;
-  const liveMcp = yield* OpenCodeMcpRuntime.make(host, instanceId, driver);
+  const betterT3LiveMcp = yield* makeBetterT3LiveMcp2(instanceId, driver);
   let nativeGoalSupport: boolean | undefined;
   const mcpServerNameFor = (threadId: string) =>
     t3McpServerName(threadId).pipe(Effect.provideService(Digest.Digest, crypto));
@@ -962,88 +950,15 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     };
     const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event, Cause.Done>();
     const threads = new Map<string, ThreadState>();
-    const managedMcp = new Map<
-      string,
-      Readonly<
-        Record<
-          string,
-          import("@t3tools/provider-core/server/mcpConfiguration").OpenCodeMcpServerConfig
-        >
-      >
-    >();
-    const mcpBuiltIns = new Map<string, Set<string>>();
-    const mcpPolicies = new Map<
-      string,
-      {
-        readonly policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
-        readonly projectId?: OrchestrationV2AppThread["projectId"];
-      }
-    >();
-    const resolvedMcpInventory = Effect.fn("OpenCode2Adapter.resolvedMcpInventory")(function* (
-      threadId: ThreadId,
-      policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-    ) {
-      const config = yield* mcpSessions.read(threadId);
-      if (
-        policy.interactionMode === "chat" ||
-        policy.commandExecutionPolicy === "deny" ||
-        config?.deepPlan?.phase === "review"
-      )
-        return {};
-      const prefix = yield* userMcpPrefixFor(threadId);
-      return Object.fromEntries(
-        Object.entries(openCodeMcpSessionConfiguration(config?.tools)).map(
-          ([name, configuration]) => [`${prefix}-${name}`, configuration],
-        ),
-      );
+    const betterT3Mcp = yield* betterT3LiveMcp(input, {
+      client: () => client,
+      isExternal: () => connection.external,
+      directoryOf: (threadId) =>
+        [...threads.values()].find(({ providerThread }) => providerThread.appThreadId === threadId)
+          ?.directory,
+      t3ServerName: mcpServerNameFor,
+      userServerPrefix: userMcpPrefixFor,
     });
-    const attachMcp = Effect.fn("OpenCode2Adapter.attachMcp")(function* (
-      threadId: ProviderAdapter.ProviderAdapterV2OpenSessionInput["threadId"],
-      policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
-      projectId?: OrchestrationV2AppThread["projectId"],
-    ) {
-      mcpPolicies.set(threadId, { policy, ...(projectId === undefined ? {} : { projectId }) });
-      const builtInNames = mcpBuiltIns.get(threadId) ?? new Set<string>();
-      mcpBuiltIns.set(threadId, builtInNames);
-      const directory = () =>
-        [...threads.values()].find((state) => state.providerThread.appThreadId === threadId)
-          ?.directory ??
-        mcpPolicies.get(threadId)?.policy.cwd ??
-        session.cwd ??
-        host.paths.cwd;
-      const nativeMcp = createOpenCode2McpClient(() => client, directory);
-      yield* liveMcp
-        .attach({
-          threadId,
-          providerSessionId: input.providerSessionId,
-          cwd: directory(),
-          model: input.modelSelection.model,
-          runtimeMode: policy.runtimeMode,
-          client: {
-            ...nativeMcp,
-            statuses: nativeMcp.statuses.pipe(
-              Effect.map((statuses) =>
-                statuses.filter(
-                  (status) =>
-                    !status.name.startsWith("t3-code-") ||
-                    builtInNames.has(status.name) ||
-                    Object.hasOwn(managedMcp.get(threadId) ?? {}, status.name),
-                ),
-              ),
-            ),
-          },
-          builtInNames,
-          configured: () => managedMcp.get(threadId) ?? {},
-          setConfigured: (next) => {
-            managedMcp.set(threadId, next);
-          },
-          resolveConfiguration: Effect.suspend(() =>
-            resolvedMcpInventory(threadId, mcpPolicies.get(threadId)?.policy ?? policy),
-          ),
-        })
-        .pipe(Effect.provideService(Scope.Scope, sessionScope));
-    });
-    yield* attachMcp(input.threadId, input.runtimePolicy);
     const childOwners = new Map<string, ThreadState>();
     const announced = new Map<string, EventOf<"session.created">["data"]>();
     const strays = new Map<string, ThreadState>();
@@ -1857,7 +1772,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         type: "provider_turn.updated",
         driver,
         threadId: turn.input.threadId,
-        providerTurn,
+        providerTurn: withBetterT3RunningUsage(providerTurn, turn.steps, () =>
+          turnTokenUsage(turn, providerTurn.status),
+        ),
         ...(providerTurn.completedAt === null ? {} : retainedRequestsOf(turn)),
       });
 
@@ -3222,10 +3139,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           turn.usage.cacheWrite += tokens.cache.write;
           turn.usage.output += tokens.output + tokens.reasoning;
           turn.usage.reasoning += tokens.reasoning;
-          turn.providerTurn = {
-            ...turn.providerTurn,
-            turnTokenUsage: turnTokenUsage(turn, turn.providerTurn.status),
-          };
           return yield* emitProviderTurn(turn, turn.providerTurn);
         }
         case "session.retry.scheduled":
@@ -4731,10 +4644,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     ) {
       // Unlike T3's own endpoint, the user's servers do not depend on reaching
       // T3, so an external OpenCode server gets them too.
-      const servers = Object.entries(openCodeMcpSessionConfiguration(mcpSession?.tools));
+      const servers = mcpSession?.tools?.servers ?? [];
       if (servers.length === 0 && state.userMcp.length === 0) return;
       const prefix = yield* userMcpPrefixFor(threadId);
-      const wanted = new Set(servers.map(([name]) => `${prefix}-${name}`));
+      const wanted = new Set(servers.map((server) => `${prefix}-${server.name}`));
       // One whose removal fails stays tracked, so the next turn or Stop retries it.
       state.userMcp = yield* Effect.filter(
         state.userMcp,
@@ -4745,25 +4658,36 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         { concurrency: 8 },
       );
       let fresh = false;
-      for (const [serverName, configuration] of servers) {
-        const name = `${prefix}-${serverName}`;
+      for (const server of servers) {
+        const name = `${prefix}-${server.name}`;
         // Tracked before the add, so Stop also removes one an interruption cut short.
         if (!state.userMcp.some((mcp) => mcp.name === name && mcp.directory === directory)) {
           state.userMcp.push({ name, directory });
           fresh = true;
         }
         // Re-adding an unchanged config keeps its existing connection.
-        yield* client.mcp
+        yield* betterT3UserMcp(client)
           .add({
             server: name,
             location: { directory },
-            config: toOpenCode2McpConfig(configuration),
+            config:
+              server.transport.type === "stdio"
+                ? new Mcp.LocalConfig({
+                    type: "local",
+                    command: [server.transport.command, ...server.transport.args],
+                    environment: mcpServerVariableRecord(server.transport.env),
+                  })
+                : new Mcp.RemoteConfig({
+                    type: "remote",
+                    url: server.transport.url,
+                    headers: mcpServerVariableRecord(server.transport.headers),
+                  }),
           })
           .pipe(
             Effect.timeout(INVENTORY_TIMEOUT),
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not add an MCP server to OpenCode.", {
-                server: serverName,
+                server: server.name,
                 errorTag: causeErrorTag(cause),
                 reasonCount: cause.reasons.length,
               }),
@@ -4781,22 +4705,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       state: ThreadState,
       turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
     ) {
-      yield* attachMcp(turnInput.threadId, turnInput.runtimePolicy, turnInput.appThread.projectId);
-      const mcpSession = yield* mcpSessions.read(turnInput.threadId);
+      const mcpSession = yield* betterT3Mcp.prepareTurn(turnInput);
       const directory = turnInput.runtimePolicy.cwd ?? host.paths.cwd;
-      const policy = turnInput.runtimePolicy;
-      const restrictUserMcp =
-        policy.interactionMode === "chat" ||
-        policy.commandExecutionPolicy === "deny" ||
-        mcpSession?.deepPlan?.phase === "review";
-      const configuration =
-        restrictUserMcp && mcpSession?.tools !== undefined
-          ? { ...mcpSession, tools: { ...mcpSession.tools, servers: [], legacyServers: [] } }
-          : mcpSession;
       const name = yield* mcpServerNameFor(turnInput.threadId);
-      const builtIns = mcpBuiltIns.get(turnInput.threadId);
-      if (mcpSession !== undefined && !connection.external) builtIns?.add(name);
-      else builtIns?.delete(name);
       // An external server may not reach T3's MCP endpoint, as with 1.x.
       const wanted =
         mcpSession === undefined || connection.external
@@ -4842,15 +4753,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           yield* Effect.sleep(MCP_TOOL_RELOAD_SETTLE);
         }
       }
-      yield* prepareUserMcp(state, turnInput.threadId, directory, configuration);
-      managedMcp.set(turnInput.threadId, yield* resolvedMcpInventory(turnInput.threadId, policy));
+      yield* prepareUserMcp(state, turnInput.threadId, directory, mcpSession);
+      yield* betterT3Mcp.rememberServers(turnInput);
       const instructions = [
         buildRuntimeInstructions({
           agentFeedback: mcpAvailable ? (turnInput.agentFeedback ?? "off") : "off",
           harness: "OpenCode",
           model: turnInput.modelSelection.model,
           runtimePolicy: turnInput.runtimePolicy,
-          interactionMode: turnInput.runtimePolicy.interactionMode,
         }),
         t3OrchestrationSystemPrompt(
           mcpAvailable,
@@ -5095,17 +5005,14 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       location: { readonly directory: string },
       text: string,
     ) {
-      const mentions = skillMentions(text);
+      const mentions = yield* betterT3EnabledSkills(mcpSessions, threadId, skillMentions(text));
       if (mentions.length === 0) return [];
-      const disabled = (yield* mcpSessions.read(threadId))?.tools?.disabledSkills ?? [];
-      const allowed = mentions.filter((name) => !isSkillDisabled(disabled, name));
-      if (allowed.length === 0) return [];
       const known = yield* listSkills(location);
-      if (allowed.some((name) => !known.has(name))) {
+      if (mentions.some((name) => !known.has(name))) {
         yield* readModels(location.directory);
         for (const name of yield* listSkills(location)) known.add(name);
       }
-      return allowed.filter((name) => known.has(name));
+      return mentions.filter((name) => known.has(name));
     });
 
     const submit = Effect.fnUntraced(function* (
@@ -5296,7 +5203,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           : undefined,
       ensureThread: Effect.fn("OpenCode2Adapter.ensureThread")(
         function* (threadInput) {
-          yield* attachMcp(threadInput.threadId, threadInput.runtimePolicy);
+          yield* betterT3Mcp.attach(threadInput);
           if (threadInput.existingProviderThread?.nativeThreadRef != null) {
             return yield* runtime.resumeThread({
               providerThread: threadInput.existingProviderThread,
@@ -5375,10 +5282,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       ),
       resumeThread: Effect.fn("OpenCode2Adapter.resumeThread")(
         function* (threadInput) {
-          yield* attachMcp(
-            threadInput.threadId ?? threadInput.providerThread.appThreadId ?? input.threadId,
-            threadInput.runtimePolicy ?? input.runtimePolicy,
-          );
+          yield* betterT3Mcp.attach(threadInput);
           const sessionId = yield* sessionIdOf(threadInput.providerThread);
           if (threadInput.runtimePolicy !== undefined) {
             yield* readModelsOnce(threadInput.runtimePolicy.cwd);

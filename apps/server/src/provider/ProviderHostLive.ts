@@ -1,4 +1,4 @@
-import { McpRuntimeRegistry } from "../mcp/McpRuntimeRegistry.ts";
+import { betterT3ProviderHost } from "../betterT3/agents/hostMcpRuntime.ts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { ProviderCredentialError } from "@t3tools/provider-core/server/errors";
 import * as Digest from "effect/crypto/Digest";
@@ -17,37 +17,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as DocumentText from "./DocumentText.ts";
 import * as ModelManifest from "./ModelManifest.ts";
 import * as ProviderCredentialStore from "./ProviderCredentialStore.ts";
-
-type ProviderHostMcpRuntime = NonNullable<ProviderHost.ProviderHost["Service"]["mcpRuntime"]>;
-const liveMcpRuntimeRegistry = Effect.gen(function* () {
-  const registry = yield* Effect.serviceOption(McpRuntimeRegistry);
-  if (Option.isNone(registry))
-    return yield* Effect.die(
-      new Error("ProviderHost MCP runtime calls require the active server registry."),
-    );
-  return registry.value;
-});
-
-export const providerMcpRuntime: ProviderHostMcpRuntime = {
-  registerAdapter: Effect.fn("ProviderHost.mcpRuntime.registerAdapter")(function* (
-    ...parameters: Parameters<ProviderHostMcpRuntime["registerAdapter"]>
-  ) {
-    const registry = yield* liveMcpRuntimeRegistry;
-    yield* registry.registerAdapter(...parameters);
-  }),
-  registerSession: Effect.fn("ProviderHost.mcpRuntime.registerSession")(function* (
-    session: Parameters<ProviderHostMcpRuntime["registerSession"]>[0],
-  ) {
-    const registry = yield* liveMcpRuntimeRegistry;
-    yield* registry.registerSession(session);
-  }),
-  endSession: Effect.fn("ProviderHost.mcpRuntime.endSession")(function* (
-    target: Parameters<ProviderHostMcpRuntime["endSession"]>[0],
-  ) {
-    const registry = yield* liveMcpRuntimeRegistry;
-    yield* registry.endSession(target);
-  }),
-};
 
 export const layer = Layer.effect(
   ProviderHost.ProviderHost,
@@ -71,6 +40,7 @@ export const layer = Layer.effect(
       onSome: (service) => service.current,
     });
     return ProviderHost.ProviderHost.of({
+      ...betterT3ProviderHost,
       compatibility: Effect.fn("ProviderHost.compatibility")(function* (driver, version) {
         return ModelManifest.providerCompatibility(yield* currentManifest, driver, version);
       }),
@@ -88,7 +58,6 @@ export const layer = Layer.effect(
         subscribe: serverSettings.subscribeChanges,
       },
       shouldRunBackgroundWork: backgroundPolicy.shouldRunScopeWork,
-      mcpRuntime: providerMcpRuntime,
       ...Option.match(lifecycleEvents, {
         onNone: () => ({}),
         onSome: (events) => ({ awaitServerReady: events.awaitReady }),

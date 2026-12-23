@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { ClaudeAgentSdkQuerySession } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { makeClaudeMcpRuntimeV2 } from "./ClaudeMcpRuntimeV2.ts";
+import { type ClaudeLiveMcpQuery, makeClaudeMcpRuntimeV2 } from "./ClaudeMcpRuntimeV2.ts";
 
 const emptyQuery: ClaudeAgentSdkQuerySession = {
   messages: Stream.empty,
@@ -35,7 +35,7 @@ it.effect("uses native Claude status and reconnect APIs and replaces configured 
   Effect.gen(function* () {
     const reconnected: Array<string> = [];
     let configured = false;
-    const query: ClaudeAgentSdkQuerySession = {
+    const query: ClaudeLiveMcpQuery = {
       ...emptyQuery,
       mcpServerStatus: Effect.succeed([
         {
