@@ -1,3 +1,4 @@
+export { ThreadDetailsUsageLimits } from "../../betterT3/chat/ThreadDetailsUsageLimits";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
 import {
   AuthProvidersManageScope,
@@ -24,7 +25,6 @@ import {
 } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, T, Var, useGT, useLocale, useMessages } from "gt-react";
-import { XIcon } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -38,8 +38,6 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { UsagePaceLabel, UsageWindowDetails } from "../usage/UsagePaceDetails";
 import { UsageAccessDialog } from "../usage/UsageAccessDialog";
-import { UsageLimitsAccounts } from "../usage/UsageLimitsAccounts";
-import { UsageResetMenu } from "../usage/ResetManagementDialog";
 import { formatContextWindowCompactionMessage } from "./compaction.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
@@ -119,38 +117,6 @@ export function ThreadDetailsUsage({
 export interface ThreadDetailsUsageLimitsInput {
   readonly report: UsageLimitsReport;
   readonly onDismiss: () => void;
-}
-
-/** The composer's usage limits notice as a card section: the same report, reset menu and dismiss. */
-export function ThreadDetailsUsageLimits({
-  environmentId,
-  report,
-  onDismiss,
-}: ThreadDetailsUsageLimitsInput & { readonly environmentId: EnvironmentId }) {
-  const gt = useGT();
-  return (
-    <ThreadDetailsSection
-      headingId="thread-details-usage-limits-heading"
-      title={gt`Usage limits`}
-      actions={
-        <>
-          <UsageResetMenu report={report} environmentId={environmentId} />
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt`Dismiss usage limits`}
-            onClick={onDismiss}
-          >
-            <XIcon className="size-3.5" />
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-3 px-2.5 pb-0.5">
-        <UsageLimitsAccounts report={report} stacked />
-      </div>
-    </ThreadDetailsSection>
-  );
 }
 
 function InstanceRows({

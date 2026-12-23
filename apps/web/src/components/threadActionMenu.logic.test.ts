@@ -36,7 +36,7 @@ describe("buildThreadActionMenuItems", () => {
         isPinned: reversed,
         isSettled: reversed,
         isSnoozed: reversed,
-        isHidden: reversed,
+        betterT3: { isHidden: reversed },
       });
       const hideToggle = items.find(
         (item) => item.id === (reversed ? "show-thread" : "hide-thread"),

@@ -1,7 +1,7 @@
-import { useSplitPane } from "../chat/splitPane";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { useSplitPane } from "../chat/splitPane";
 import type {
   DesktopPreviewBridge,
   DesktopPreviewAnnotationVoiceConfig,

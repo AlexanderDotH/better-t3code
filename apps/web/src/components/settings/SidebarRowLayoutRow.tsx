@@ -39,7 +39,6 @@ import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem } from "../../hooks/useLocalStorage";
 import { useSupportsMultiplePullRequests } from "../../hooks/useSupportsMultiplePullRequests";
-import { useProjectsByVisibility } from "../../hooks/useHiddenProjects";
 import { useSidebarProjectGroups } from "../../hooks/useSidebarProjectGroups";
 import {
   resolveInitialThreadSidebarWidth,
@@ -700,8 +699,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
   const machines = useEnvironmentMachines();
   const providerEntries = useAtomValue(sidebarProviderEntriesAtom);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
-  const { listed } = useProjectsByVisibility();
-  const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups(listed));
+  const spansEnvironments = projectGroupsSpanEnvironments(useSidebarProjectGroups());
   const [several, setSeveral] = useState<boolean | null>(null);
   const [seed, setSeed] = useState<number | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);

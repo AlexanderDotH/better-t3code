@@ -25,7 +25,7 @@ import { useEnvironments } from "../../state/environments";
 import { useEnvironmentScope } from "../../state/session";
 import { toastManager } from "../ui/toast";
 import { SettingsScopeProvider } from "./SettingsScopeContext";
-import { VoiceSettingsPanel } from "./VoiceSettingsPanel";
+import { BetterT3VoiceSettingsPanel as VoiceSettingsPanel } from "../../betterT3/settings/BetterT3VoiceSettingsPanel";
 
 vi.mock(import("../../speech/useEnvironmentSpeechInput"), { spy: true });
 vi.mock(import("../../state/session"), { spy: true });

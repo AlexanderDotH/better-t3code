@@ -180,28 +180,30 @@ import {
 } from "../threadSelectionStore";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import {
-  archiveSelectedThreadEntries,
-  buildMultiSelectThreadContextMenuItems,
   deleteSelectedThreadEntries,
-  getSidebarThreadIdsToPrewarm,
-  isThreadStatusAlwaysVisibleInProjectPreview,
-  resolveLegacySidebarProjectThreadIds,
   resolveAdjacentThreadId,
-  isContextMenuPointerDown,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
-  resolveProjectHeaderClickAction,
-  resolveProjectStatusIndicator,
-  resolveSidebarProjectSettingsTarget,
   resolveThreadStatusPill,
   resolveThreadLastVisitedAt,
   orderItemsByPreferredIds,
-  shouldClearThreadSelectionOnMouseDown,
-  sortProjectsForSidebar,
   useSidebarRowSubscriptionLease,
   useThreadJumpHintsVisible,
   ThreadStatusPill,
 } from "./Sidebar.logic";
+import {
+  archiveSelectedThreadEntries,
+  buildMultiSelectThreadContextMenuItems,
+  getSidebarThreadIdsToPrewarm,
+  isThreadStatusAlwaysVisibleInProjectPreview,
+  resolveLegacySidebarProjectThreadIds,
+  isContextMenuPointerDown,
+  resolveProjectHeaderClickAction,
+  resolveProjectStatusIndicator,
+  resolveSidebarProjectSettingsTarget,
+  shouldClearThreadSelectionOnMouseDown,
+  sortProjectsForSidebar,
+} from "../betterT3/sidebar/sidebarLogic";
 import { sortClassicProjectThreads } from "./sidebar/sortClassicProjectThreads";
 import {
   SplitDetachTarget,

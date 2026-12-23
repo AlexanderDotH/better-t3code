@@ -1,4 +1,3 @@
-import { useSplitPane } from "./chat/splitPane";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -61,7 +60,6 @@ import {
   Files,
   Globe2,
   MessagesSquare,
-  FolderSearch,
   Plus,
   TerminalSquare,
   Volume2Icon,
@@ -94,7 +92,7 @@ import { resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings
 import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
-import { AndroidIcon, AppleIcon, OnePasswordIcon } from "~/components/Icons";
+import { AndroidIcon, AppleIcon } from "~/components/Icons";
 import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
@@ -127,11 +125,19 @@ import { previewBridge } from "./preview/previewBridge";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { preventThumbButtonFocus, takeThumbButtonNavigation } from "./preview/thumbButtons";
 import { PierreEntryIcon } from "./chat/PierreEntryIcon";
+import { useSplitPane } from "./chat/splitPane";
+import {
+  BetterT3SurfaceIcon,
+  betterT3AddSurfaceActions,
+  betterT3EmptyStateSurfaceActions,
+  betterT3SurfaceTitle,
+  observeBetterT3ActiveTab,
+  type BetterT3RightPanelSurfaceProps,
+} from "../betterT3/rightPanel/surfaces";
 import { resolvePullRequestState } from "./pullRequest/pullRequestPresentation";
 import { resolvePullRequestReferenceHost } from "./pullRequest/pullRequestDetail.logic";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
-import { observeActiveMarker } from "~/microMotionMarkers";
 import { surfaceShortcutKey } from "~/lib/surfaceShortcutKey";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
@@ -139,7 +145,7 @@ export interface RightPanelTabsHandle {
   closeSelectedTabs: () => boolean;
 }
 
-export interface RightPanelTabsProps {
+export interface RightPanelTabsProps extends BetterT3RightPanelSurfaceProps {
   ref?: Ref<RightPanelTabsHandle>;
   mode: PreviewPanelMode;
   maximized?: boolean;
@@ -184,13 +190,7 @@ export interface RightPanelTabsProps {
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
-  onAddAgents?: (() => void) | undefined;
-  agentsAvailable?: boolean | undefined;
-  onAddProjectKnowledge?: (() => void) | undefined;
-  projectKnowledgeAvailable?: boolean | undefined;
   onAddDevice: () => void;
-  /** Absent where the environment's server has no 1Password integration. */
-  onAddVault?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -228,8 +228,6 @@ const SURFACE_DISABLED_REASONS = {
   diff: msg("Diff is only available for server threads in Git repositories."),
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
-  agents: msg("Agents are only available from a thread."),
-  projectKnowledge: msg("Project knowledge is off, or this environment does not offer it yet."),
   device: msg("Devices are only available from a thread."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
@@ -249,10 +247,6 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   .concat('[data-context-menu="true"]')
   .join(",");
 
-function surfaceShortcutHasBlockingLayer(root: Pick<Document, "querySelector">): boolean {
-  return root.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) !== null;
-}
-
 const SURFACE_UNAVAILABLE_HINTS = {
   browser: msg("Only available in the desktop app."),
   terminal: msg("Available when a project is open."),
@@ -261,8 +255,6 @@ const SURFACE_UNAVAILABLE_HINTS = {
   pullRequest: msg("No pull request on this branch yet."),
   pullRequests: msg("No linked items available."),
   device: msg("Available from a thread."),
-  agents: msg("Available from a thread."),
-  projectKnowledge: msg("Turn on Project knowledge in settings."),
   sideChat: msg("Available after the first message."),
 } as const;
 
@@ -281,10 +273,6 @@ type TabContextMenuAction =
 
 const TAB_SCROLL_EDGE_TOLERANCE = 1;
 const TAB_DRAG_MODIFIERS = [restrictToHorizontalAxis, restrictToFirstScrollableAncestor];
-
-function isActiveTabValue(value: string | null): boolean {
-  return value === "true";
-}
 
 function tabScrollViewport(root: HTMLDivElement | null): HTMLDivElement | null {
   return root?.querySelector<HTMLDivElement>('[data-slot="scroll-area-viewport"]') ?? null;
@@ -390,13 +378,12 @@ function RightPanelEmptyState(props: {
   onAddFiles: () => void;
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
-  onAddAgents?: (() => void) | undefined;
-  agentsAvailable?: boolean | undefined;
-  onAddProjectKnowledge?: (() => void) | undefined;
-  projectKnowledgeAvailable?: boolean | undefined;
+  onAddAgents?: BetterT3RightPanelSurfaceProps["onAddAgents"];
+  agentsAvailable?: BetterT3RightPanelSurfaceProps["agentsAvailable"];
+  onAddProjectKnowledge?: BetterT3RightPanelSurfaceProps["onAddProjectKnowledge"];
+  projectKnowledgeAvailable?: BetterT3RightPanelSurfaceProps["projectKnowledgeAvailable"];
+  onAddVault?: BetterT3RightPanelSurfaceProps["onAddVault"];
   onAddDevice: () => void;
-  /** Absent where the environment's server has no 1Password integration. */
-  onAddVault?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -411,6 +398,7 @@ function RightPanelEmptyState(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const betterT3Actions = betterT3EmptyStateSurfaceActions(props, messages);
   const [highlight, setHighlight] = useState(-1);
 
   const actions = [
@@ -455,31 +443,7 @@ function RightPanelEmptyState(props: {
       onPreload: preloadPullRequestDetailPanel,
       onClick: props.onAddPullRequest,
     },
-    ...(props.onAddAgents
-      ? [
-          {
-            label: msg("Agents"),
-            icon: Bot,
-            shortcut: "A",
-            available: props.agentsAvailable !== false,
-            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.agents),
-            onClick: props.onAddAgents,
-          },
-        ]
-      : []),
-    ...(props.onAddProjectKnowledge
-      ? [
-          {
-            label: msg("Project knowledge"),
-            description: msg("Find where things live and keep notes about it."),
-            icon: FolderSearch,
-            shortcut: "K",
-            available: props.projectKnowledgeAvailable === true,
-            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.projectKnowledge),
-            onClick: props.onAddProjectKnowledge,
-          },
-        ]
-      : []),
+    ...betterT3Actions.thread,
     {
       label: msg("Linked items"),
       icon: PullRequestGlyph.link,
@@ -498,18 +462,7 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddVault
-      ? [
-          {
-            label: msg("1Password"),
-            icon: OnePasswordIcon,
-            shortcut: "V",
-            available: true as const,
-            disabledReason: undefined,
-            onClick: props.onAddVault,
-          },
-        ]
-      : []),
+    ...betterT3Actions.vault,
     ...(props.onAddSideChat
       ? [
           {
@@ -537,7 +490,7 @@ function RightPanelEmptyState(props: {
     if (!props.open || splitPane?.active === false) return;
     const action = surfaceShortcutActionForKey(availableActions, event);
     if (!action) return;
-    if (surfaceShortcutHasBlockingLayer(document)) return;
+    if (document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return;
     const target = event.composedPath()[0] ?? event.target;
     if (target instanceof Element && surfaceShortcutTargetsTypingContext(target)) return;
     event.preventDefault();
@@ -716,12 +669,6 @@ function surfaceTitle(
       return `#${surface.number}`;
     case "pull-requests":
       return resolve(msg("Linked items"));
-    case "agents":
-      return resolve(msg("Agents"));
-    case "knowledge-graph":
-      return resolve(msg("Project knowledge"));
-    case "vault":
-      return resolve(msg("1Password"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -744,6 +691,8 @@ function surfaceTitle(
         return resolve(msg("Browser"));
       }
     }
+    default:
+      return betterT3SurfaceTitle(surface, resolve);
   }
 }
 
@@ -820,12 +769,6 @@ function SurfaceIcon({
           seed={pullRequestStatusSeed}
         />
       );
-    case "agents":
-      return <Bot className="size-3 shrink-0" />;
-    case "knowledge-graph":
-      return <FolderSearch className="size-3 shrink-0" />;
-    case "vault":
-      return <OnePasswordIcon className="size-3 shrink-0" />;
     case "pull-requests":
       return <PullRequestGlyph.link className="size-3 shrink-0" />;
     case "issue":
@@ -844,6 +787,8 @@ function SurfaceIcon({
       ) : (
         <Smartphone className="size-3 shrink-0" />
       );
+    default:
+      return <BetterT3SurfaceIcon kind={surface.kind} />;
   }
 }
 
@@ -1308,6 +1253,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const splitPane = useSplitPane();
   const gt = useGT();
   const messages = useMessages();
+  const betterT3Actions = betterT3AddSurfaceActions(props, messages);
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
   const browserProfiles = useBrowserDefaults().profiles;
@@ -1424,30 +1370,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       onPreload: preloadPullRequestDetailPanel,
       onClick: props.onAddPullRequest,
     },
-    ...(props.onAddAgents
-      ? [
-          {
-            label: msg("Agents"),
-            icon: Bot,
-            shortcut: "A",
-            available: props.agentsAvailable !== false,
-            disabledReason: messages(SURFACE_DISABLED_REASONS.agents),
-            onClick: props.onAddAgents,
-          },
-        ]
-      : []),
-    ...(props.onAddProjectKnowledge
-      ? [
-          {
-            label: msg("Project knowledge"),
-            icon: FolderSearch,
-            shortcut: "K",
-            available: props.projectKnowledgeAvailable === true,
-            disabledReason: messages(SURFACE_DISABLED_REASONS.projectKnowledge),
-            onClick: props.onAddProjectKnowledge,
-          },
-        ]
-      : []),
+    ...betterT3Actions.thread,
     {
       label: msg("Linked items"),
       icon: PullRequestGlyph.link,
@@ -1465,18 +1388,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(props.onAddVault
-      ? [
-          {
-            label: msg("1Password"),
-            icon: OnePasswordIcon,
-            shortcut: "V",
-            available: true as const,
-            disabledReason: undefined,
-            onClick: props.onAddVault,
-          },
-        ]
-      : []),
+    ...betterT3Actions.vault,
     ...(props.onAddSideChat
       ? [
           {
@@ -1496,8 +1408,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   if ((props.open === false || !canAddSurface) && addSurfaceMenuOpen) setAddSurfaceMenuOpen(false);
 
   const addSurfaceMenuBlocked = () =>
-    !addSurfaceMenuOpen && surfaceShortcutHasBlockingLayer(document);
+    !addSurfaceMenuOpen && document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) !== null;
   const onNewSurfaceKeyDown = useEffectEvent((event: KeyboardEvent) => {
+    if (splitPane?.active === false) return;
     if (event.defaultPrevented || event.isComposing) return;
     if (
       resolveShortcutCommand(event, props.keybindings, {
@@ -1517,18 +1430,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   // Forwarded from a focused browser page. Focusing the trigger here would let ChatView's
   // window-focus handler see a plain button and refocus the composer, closing the menu.
   const onMenuAction = useEffectEvent((action: string) => {
+    if (splitPane?.active === false) return;
     if (action === "rightPanel.new" && !addSurfaceMenuBlocked()) setAddSurfaceMenuOpen(true);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes document keydown and the desktop menu action (forwarded from a focused browser page) for the new surface shortcut while the panel is open and can add a surface
   useEffect(() => {
-    if (props.open === false || !canAddSurface || splitPane?.active === false) return;
+    if (props.open === false || !canAddSurface) return;
     document.addEventListener("keydown", onNewSurfaceKeyDown, true);
     const unsubscribe = window.desktopBridge?.onMenuAction(onMenuAction);
     return () => {
       document.removeEventListener("keydown", onNewSurfaceKeyDown, true);
       unsubscribe?.();
     };
-  }, [props.open, canAddSurface, splitPane?.active]);
+  }, [props.open, canAddSurface]);
 
   const handleAddSurfaceMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const action = surfaceShortcutActionForKey(addSurfaceActions, event.nativeEvent);
@@ -1732,7 +1646,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     viewport.addEventListener("scroll", update, { passive: true });
     viewport.addEventListener("wheel", handleWheel, { passive: false });
     update();
-    const stopActiveMarker = observeActiveMarker(list, "data-active-tab", isActiveTabValue);
+    const stopActiveMarker = observeBetterT3ActiveTab(list);
 
     return () => {
       tabListRef.current = null;
@@ -2008,7 +1922,6 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
-            onAddVault={props.onAddVault}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
@@ -2017,6 +1930,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             onAddAgents={props.onAddAgents}
+            onAddVault={props.onAddVault}
             agentsAvailable={props.agentsAvailable}
             projectKnowledgeAvailable={props.projectKnowledgeAvailable}
             onAddProjectKnowledge={props.onAddProjectKnowledge}

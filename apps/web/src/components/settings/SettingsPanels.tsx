@@ -1942,7 +1942,6 @@ export function ThreadsSettingsPanel() {
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const environmentId = environment?.environmentId ?? null;
   const hasServerTargets = connectedEnvironments.length > 0;
-  const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const supportsResponseStreamingModes = connectedEnvironments.every(
     (entry) => entry.serverConfig?.environment.capabilities.responseStreamingModes === true,
   );
@@ -1956,7 +1955,7 @@ export function ThreadsSettingsPanel() {
   );
   const canChooseResponseStreaming = !isProjectScope || supportsResponseStreamingModes;
   const responseStreamingModes = availableResponseStreamingModes(supportsResponseStreamingModes);
-
+  const mixedResponseStreamingMode = useScopedSettingsMixed(["responseStreamingMode"]);
   const providersByEnvironment = useEnvironmentProviders();
   const serverProviders =
     (environment?.serverConfig

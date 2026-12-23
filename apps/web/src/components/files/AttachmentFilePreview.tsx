@@ -1,4 +1,3 @@
-import type { FileAnnotationTarget } from "../preview/PreviewView";
 import { useAtomValue } from "@effect/atom-react";
 import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -62,6 +61,7 @@ import {
 } from "./fileSurfaceChrome";
 import { RenderedMarkdownFind } from "./RenderedMarkdownFind";
 import { IconSwap } from "../ui/icon-swap";
+import type { FileAnnotationTarget } from "../preview/PreviewView";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
 

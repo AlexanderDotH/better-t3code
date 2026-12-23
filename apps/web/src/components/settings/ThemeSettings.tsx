@@ -14,7 +14,6 @@ import { useRef, useState, type ReactElement } from "react";
 import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme";
 import { readThemeHalvesRaw, type ThemeChangeOptions } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
-import { originOfPointer, type ThemeRevealOrigin } from "../../themeReveal";
 import {
   getThemeDefinition,
   singleAppearanceOf,
@@ -51,6 +50,7 @@ import {
 } from "./ThemePreviewCircles";
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
+import { originOfPointer, type ThemeRevealOrigin } from "../../themeReveal";
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
   if (themes.length === 0) return [];

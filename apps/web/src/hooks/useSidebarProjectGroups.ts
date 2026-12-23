@@ -7,12 +7,14 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../state/environments";
-import { useDelegatedUnderParent, useQuietThreadShells } from "../state/entities";
-import type { Project } from "../types";
+import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { useClientSettings } from "./useSettings";
+import { useBetterT3SidebarProjects } from "../betterT3/sidebar/sidebarProjects";
+import type { Project } from "../types";
 
-export function useSidebarProjectGroups(projects: ReadonlyArray<Project>) {
+export function useSidebarProjectGroups(betterT3Projects?: ReadonlyArray<Project>) {
+  const projects = useBetterT3SidebarProjects(useProjects(), betterT3Projects);
   // Activity order lags a running thread's streaming ticks until its next
   // real change; reading every tick re-rendered the whole sidebar with it.
   const threads = useQuietThreadShells();

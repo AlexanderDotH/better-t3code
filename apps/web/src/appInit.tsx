@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { msg, onCurrentMessagesChange } from "gt-react";
 
 import { applyAppearanceContrast } from "./appearanceContrast";
+import { registerBetterT3NotebookPreview } from "./betterT3/files/notebookPreviewLoader";
 import {
   applyAppearanceFontVariables,
   resolveSeparateFontPreference,
@@ -305,6 +306,7 @@ export function startAppServices(): AppRouter {
 
   installDesktopPasteAsText(window.desktopBridge, window);
   guardDomAgainstPageTranslation();
+  registerBetterT3NotebookPreview(() => import("./components/files/NotebookPreview"));
 
   startClientAppearance();
   startI18n();

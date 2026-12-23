@@ -5,7 +5,6 @@ import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
-const THREAD_CHANGED_FILES_EXPANSION_VERSION = 2;
 const LEGACY_PERSISTED_STATE_KEYS = [
   "t3code:renderer-state:v8",
   "t3code:renderer-state:v7",
@@ -120,6 +119,22 @@ function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   );
 }
 
+const THREAD_CHANGED_FILES_EXPANSION_VERSION = 2;
+
+function sanitizeThreadChangedFilesExpansion(
+  value: unknown,
+): UiThreadState["threadChangedFilesExpandedById"] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([threadId, entries]) => {
+      if (!threadId || typeof entries !== "object" || entries === null || Array.isArray(entries))
+        return [];
+      const turns = sanitizeBooleanRecord(entries);
+      return Object.keys(turns).length === 0 ? [] : [[threadId, turns]];
+    }),
+  );
+}
+
 export function parsePersistedState(parsed: PersistedUiState): UiState {
   const projectExpandedById =
     parsed.projectExpandedById === undefined
@@ -161,20 +176,6 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
   };
-}
-
-function sanitizeThreadChangedFilesExpansion(
-  value: unknown,
-): UiThreadState["threadChangedFilesExpandedById"] {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([threadId, entries]) => {
-      if (!threadId || typeof entries !== "object" || entries === null || Array.isArray(entries))
-        return [];
-      const turns = sanitizeBooleanRecord(entries);
-      return Object.keys(turns).length === 0 ? [] : [[threadId, turns]];
-    }),
-  );
 }
 
 function readPersistedState(): UiState {
@@ -418,6 +419,10 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => markThreadVisited(state, threadId, visitedAt)),
   markThreadUnread: (threadId, latestTurnCompletedAt) =>
     set((state) => markThreadUnread(state, threadId, latestTurnCompletedAt)),
+  setDefaultAdvertisedEndpointKey: (key) =>
+    set((state) => setDefaultAdvertisedEndpointKey(state, key)),
+  setSidebarOlderProjectsExpanded: (expanded) =>
+    set((state) => setSidebarOlderProjectsExpanded(state, expanded)),
   setThreadChangedFilesExpanded: (threadId, turnId, expanded) =>
     set((state) => {
       const current = state.threadChangedFilesExpandedById[threadId];
@@ -429,10 +434,6 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
         },
       };
     }),
-  setDefaultAdvertisedEndpointKey: (key) =>
-    set((state) => setDefaultAdvertisedEndpointKey(state, key)),
-  setSidebarOlderProjectsExpanded: (expanded) =>
-    set((state) => setSidebarOlderProjectsExpanded(state, expanded)),
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),

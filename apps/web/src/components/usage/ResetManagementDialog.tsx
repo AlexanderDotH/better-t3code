@@ -28,7 +28,8 @@ import {
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { providerClients } from "../settings/providerDriverMeta";
 import { AccountSummary } from "./AccountSummary";
-import { LimitWindows, ResetCreditDialog, useResetCredit } from "./UsageLimits";
+import { BetterT3LimitWindows as LimitWindows } from "../../betterT3/usage/LimitWindows";
+import { ResetCreditDialog, useResetCredit } from "./UsageLimits";
 
 const STAGE_CLASS: Record<ResetStage, string> = {
   low: "text-muted-foreground",

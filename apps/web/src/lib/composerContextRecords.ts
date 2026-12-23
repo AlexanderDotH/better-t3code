@@ -1,3 +1,4 @@
+export { withPreviewAnnotationDocumentSource } from "../betterT3/lib/previewAnnotationDocumentSource";
 import { extractVoiceFileContext } from "@t3tools/shared/voiceFileContext";
 import {
   capitalizeTerm,
@@ -25,9 +26,7 @@ import type {
   KnownComposerContextRecord,
   MessageId,
   OrchestrationMessageContext,
-  PickedElementStackFrame,
   PreviewAnnotationContextRecord,
-  PreviewAnnotationDocumentSource,
   PreviewAnnotationPayload,
   ResponseContextRecord,
   ReviewCommentContextRecord,
@@ -41,7 +40,6 @@ import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
-  redactPreviewDocumentAssetTokens,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -484,61 +482,6 @@ function previewAnnotationTargetSummary(annotation: PreviewAnnotationPayload): s
   if (annotation.regions.length > 0) parts.push(plural(annotation.regions.length, "marked region"));
   if (annotation.strokes.length > 0) parts.push(plural(annotation.strokes.length, "drawing"));
   return parts.join(", ");
-}
-
-export function withPreviewAnnotationDocumentSource(
-  annotation: PreviewAnnotationPayload,
-  documentSource: PreviewAnnotationDocumentSource,
-  assetUrl: string,
-): PreviewAnnotationPayload {
-  // The page can repeat its asset credential outside a URL, including in its title or style values.
-  const assetToken = URL.parse(assetUrl)?.pathname.match(
-    /\/api\/assets\/([\w-]+\.[\w-]{43})\//,
-  )?.[1];
-  const redact = (text: string) => {
-    const redacted = redactPreviewDocumentAssetTokens(text);
-    return assetToken === undefined ? redacted : redacted.replaceAll(assetToken, "[redacted]");
-  };
-  const nullable = (text: string | null) => (text === null ? null : redact(text));
-  const redactFrame = (frame: PickedElementStackFrame): PickedElementStackFrame => ({
-    ...frame,
-    functionName: nullable(frame.functionName),
-    fileName: nullable(frame.fileName),
-  });
-  return {
-    ...annotation,
-    documentSource,
-    pageUrl: "",
-    pageTitle:
-      nullable(annotation.pageTitle)?.trim() ||
-      (documentSource._tag === "workspace-file" ? documentSource.path : documentSource.fileName),
-    comment: redact(annotation.comment),
-    elements: annotation.elements.map((target) => {
-      const { element } = target;
-      return {
-        ...target,
-        element: {
-          ...element,
-          pageUrl: "",
-          pageTitle: nullable(element.pageTitle),
-          tagName: redact(element.tagName),
-          selector: nullable(element.selector),
-          htmlPreview: redact(element.htmlPreview),
-          componentName: nullable(element.componentName),
-          source: element.source === null ? null : redactFrame(element.source),
-          stack: element.stack.map(redactFrame),
-          styles: redact(element.styles),
-        },
-      };
-    }),
-    styleChanges: annotation.styleChanges.map((change) => ({
-      ...change,
-      selector: nullable(change.selector),
-      property: redact(change.property),
-      previousValue: redact(change.previousValue),
-      value: redact(change.value),
-    })),
-  };
 }
 
 export function previewAnnotationContextRecord(

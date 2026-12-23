@@ -61,8 +61,8 @@ import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
-import { readThreadHidden, setThreadsHidden, useHideThreads } from "./useHiddenProjects";
 import { useClientSettings } from "./useSettings";
+import { useBetterT3ThreadMenu } from "../betterT3/useBetterT3ThreadMenu";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
 
 function failureToast(title: string, error: unknown) {
@@ -111,7 +111,7 @@ export function useThreadActionMenu(input: {
     reportFailure: false,
   });
   const handleNewThread = useNewThreadHandler();
-  const hideThreads = useHideThreads();
+  const betterT3Menu = useBetterT3ThreadMenu();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
   const timestampFormat = useClientSettings((s) => s.timestampFormat);
@@ -173,7 +173,7 @@ export function useThreadActionMenu(input: {
       canContinueElsewhere:
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-      isHidden: readThreadHidden(threadRef),
+      betterT3: betterT3Menu.state(threadRef),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -231,12 +231,6 @@ export function useThreadActionMenu(input: {
           return;
         case "find":
           onFind?.(threadRef);
-          return;
-        case "hide-thread":
-          hideThreads([{ ref: threadRef, title: thread.title }]);
-          return;
-        case "show-thread":
-          setThreadsHidden([threadRef], false);
           return;
         case "project-settings": {
           const project = projects.find(
@@ -411,6 +405,7 @@ export function useThreadActionMenu(input: {
           return;
         }
         default:
+          betterT3Menu.run(action, threadRef, thread);
           return;
       }
     };
