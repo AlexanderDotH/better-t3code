@@ -56,17 +56,18 @@ import { LiquidGlassView } from "nitro-ui-glass";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, View } from "nitro-ui-renderer";
 
+import {
+  betterT3ComposerLayout,
+  betterT3ComposerRowPadding,
+  betterT3ComposerTextMetrics,
+} from "../../betterT3/composerLayout.ts";
+import { BetterT3RuntimeModeButton } from "../../betterT3/composerRuntimeMode.tsx";
+import { BetterT3ComposerTools, useBetterT3ComposerTools } from "../../betterT3/composerTools.tsx";
 import { openAppLink } from "../../navigation/rootNavigation.ts";
 import { useIsSplitExpanded } from "../../navigation/splitView.ts";
 import { useIOSChromePosture, usesLargeIOSComposerControls } from "../../ui/chromePosture.ts";
 
-import {
-  availableRuntimeModes,
-  openModelPicker,
-  RUNTIME_MODE_CHOICES,
-  useModelSummary,
-  useThreadPicks,
-} from "../modelPicker/ModelPicker.tsx";
+import { openModelPicker, useModelSummary, useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { isModelSelectionUnavailable } from "../modelPicker/modelOptions.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
 import { armLiveActivityForLocalWork } from "../notifications/pushRegistration.ts";
@@ -112,12 +113,7 @@ import {
   useQueuedRunEditSaving,
 } from "../../state/threadRun.ts";
 import { pendingReviewCommentsAtom, takeReviewComments } from "../../state/reviewComments.ts";
-import {
-  environmentProjects,
-  environmentThreadShells,
-  sendMessage,
-  setComposerRuntimeMode,
-} from "../../state/threads.ts";
+import { environmentProjects, environmentThreadShells, sendMessage } from "../../state/threads.ts";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
@@ -361,13 +357,10 @@ function ComposerNotice(props: {
   );
 }
 
-function ModelChip(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly picks: ReturnType<typeof useThreadPicks>;
-  readonly compact: boolean;
-}) {
+/** The model the next message runs on; opens the picker. Spelled out only on a multi-line draft. */
+function ModelChip(props: { readonly threadRef: ScopedThreadRef; readonly compact: boolean }) {
   const theme = useTheme();
-  const summary = useModelSummary(props.picks);
+  const summary = useModelSummary(props.threadRef);
   return (
     <View
       layout={{
@@ -403,60 +396,6 @@ function ModelChip(props: {
         onSelect={() => {}}
         onPress={() => openModelPicker(props.threadRef)}
       />
-    </View>
-  );
-}
-
-const MODE_ICONS = {
-  "approval-required": "lock",
-  "auto-accept-edits": "checkmark.shield",
-  auto: "exclamationmark.shield",
-  "full-access": "lock.open",
-} as const;
-
-function RuntimeModeButton(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly picks: ReturnType<typeof useThreadPicks>;
-  readonly enabled: boolean;
-}) {
-  const theme = useTheme();
-  const m = useMessages();
-  const { runtimeMode } = props.picks;
-  const choices = availableRuntimeModes(props.picks);
-  const title = m(msg({ context: "agent permission mode setting" })`Runtime`);
-  const currentLabel = RUNTIME_MODE_CHOICES.find((choice) => choice.mode === runtimeMode)?.label;
-  return (
-    <View
-      layout={{
-        width: BUTTON,
-        height: BUTTON,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <Icon
-        name={MODE_ICONS[runtimeMode]}
-        size={18}
-        color={props.enabled ? theme.foreground : theme.iconMuted}
-      />
-      {props.enabled && choices.length > 0 ? (
-        <MenuOverlay
-          accessibilityTitle={currentLabel ? `${title} · ${m(currentLabel)}` : title}
-          items={choices.map((choice) => ({
-            id: choice.mode,
-            title: m(choice.label),
-            group: "",
-            on: choice.mode === runtimeMode,
-          }))}
-          onSelect={(id) => {
-            const choice = choices.find((entry) => entry.mode === id);
-            if (choice && choice.mode !== runtimeMode) {
-              setComposerRuntimeMode(props.threadRef, choice.mode);
-            }
-          }}
-        />
-      ) : null}
     </View>
   );
 }
@@ -524,10 +463,10 @@ export function Composer(props: {
 }) {
   const theme = useTheme();
   const { uiFonts, appearance } = useAppearanceTypography();
-  const fontSize = appearance.baseFontSize;
-  const lineHeight = Math.round(fontSize * 1.44);
-  const textInset = (BUTTON - lineHeight) / 2;
-  const minMeasurableWidth = 3 * fontSize;
+  const { fontSize, lineHeight, textInset, minMeasurableWidth } = betterT3ComposerTextMetrics(
+    appearance.baseFontSize,
+    BUTTON,
+  );
   const m = useMessages();
   const sides = useThreadContentInsets();
   const splitExpanded = useIsSplitExpanded();
@@ -536,15 +475,13 @@ export function Composer(props: {
     Platform.OS === "ios" && usesLargeIOSComposerControls(chromePosture, splitExpanded);
   // apps/mobile's useComposerChrome: 9 pt around the large row, 2 pt above and below the regular one.
   const minHeight = usesLargeControls ? 62 : 48;
-  const rowPadding = usesLargeControls ? 9 : Platform.OS === "android" ? 6 : 0;
+  const android = Platform.OS === "android";
   const [focused, setFocused] = useState(false);
-  const rowPaddingVertical = focused
-    ? 2
-    : usesLargeControls
-      ? 9
-      : Platform.OS === "android"
-        ? 6
-        : 2;
+  const { rowPadding, rowPaddingVertical } = betterT3ComposerRowPadding({
+    android,
+    usesLargeControls,
+    focused,
+  });
   const pillRadius = minHeight / 2;
   // Matches apps/mobile's ComposerSurface: align large controls with iPad/Duo portrait sidebar picker.
   const duoPortraitOffset = chromePosture === "duo-unfolded-portrait" ? -3 : 0;
@@ -562,11 +499,11 @@ export function Composer(props: {
         )
       : props.bottomInset + 8;
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const { showTools, toggleTools, closeTools } = useBetterT3ComposerTools(
+    draftKeyOf(props.threadRef),
+  );
   const editor = useRef<ComposerEditorHandle | null>(null);
   const composerKey = draftKeyOf(props.threadRef);
-  const android = Platform.OS === "android";
-  const [toolsFor, setToolsFor] = useState<string | null>(null);
-  const showTools = toolsFor === composerKey;
   const [draft, setDraft] = useState(() => readComposerDraft(composerKey).text);
   const draftRef = useRef(draft);
   const selection = useRef<Selection | null>(null);
@@ -1018,26 +955,34 @@ export function Composer(props: {
       ? { message: compatibility.message, broken: compatibility.status === "broken" }
       : null;
   const editable = !uploading && !savingEdit;
-  // Reserve the toolbar targets before deciding whether the editor can share their row.
-  const rowWidth = sides.contentWidth - 24 - 2 * rowPadding;
-  const inlineMinimum = BUTTON * 4 + minMeasurableWidth + (usesLargeControls ? 20 : 12);
-  const inlineAttachment =
-    attachments.length === 1 && rowWidth >= inlineMinimum + 2 * BUTTON + 8
-      ? attachments[0]
-      : undefined;
-  const expanded =
-    !capturing &&
-    !transcribing &&
-    (showTools ||
-      (attachments.length > 0 && !inlineAttachment) ||
-      keptAttachments.length > 0 ||
-      (textSize.expanded && draft !== "") ||
-      (!focused && android) ||
-      rowWidth < inlineMinimum);
-  const maxEditorHeight = focused ? 3 * lineHeight + 2 * textInset : MAX_INPUT_HEIGHT;
-  const editorInset = android ? 22 : EXPANDED_TEXT_INSET;
-  const editorHeight = Math.min(maxEditorHeight, Math.max(BUTTON, textSize.height + 2 * textInset));
-  const editorScrolls = textSize.height + 2 * textInset > maxEditorHeight;
+  const {
+    inlineAttachment,
+    expanded,
+    editorInset,
+    editorHeight,
+    editorScrolls,
+    attachInline,
+    micInline,
+    compactModel,
+  } = betterT3ComposerLayout({
+    android,
+    button: BUTTON,
+    contentWidth: sides.contentWidth,
+    rowPadding,
+    usesLargeControls,
+    minMeasurableWidth,
+    lineHeight,
+    textInset,
+    maxInputHeight: MAX_INPUT_HEIGHT,
+    expandedTextInset: EXPANDED_TEXT_INSET,
+    attachments,
+    keptAttachmentCount: keptAttachments.length,
+    textExpanded: textSize.expanded && draft !== "",
+    textHeight: textSize.height,
+    dictating: capturing || transcribing,
+    showTools,
+    focused,
+  });
 
   // apps/mobile's onPasteText: a paste too long for the draft becomes a text attachment.
   const pasteText = async (text: string, state: ComposerEditorState) => {
@@ -1185,7 +1130,7 @@ export function Composer(props: {
     <RoundButton
       icon={showTools ? "xmark" : "slider.horizontal.3"}
       label={showTools ? m(msg("Close")) : m(msg("More actions"))}
-      onPress={() => setToolsFor(showTools ? null : composerKey)}
+      onPress={toggleTools}
       filled={false}
     />
   );
@@ -1207,22 +1152,14 @@ export function Composer(props: {
       onPress={() => openAppLink({ kind: "settings", screen: { name: "Voice" } })}
     />
   ) : null;
-  const attachInline =
-    !showTools &&
-    rowWidth >= (expanded ? BUTTON * 5 + 16 : inlineMinimum + BUTTON + 4) &&
-    !inlineAttachment;
-  const micInline = expanded && !showTools && rowWidth >= 6 * BUTTON + 20;
   const trailingControls = (
     <>
-      <ModelChip
-        threadRef={props.threadRef}
-        picks={picks}
-        compact={!expanded || (!showTools && rowWidth < 7 * BUTTON)}
-      />
-      <RuntimeModeButton
+      <ModelChip threadRef={props.threadRef} compact={compactModel} />
+      <BetterT3RuntimeModeButton
         threadRef={props.threadRef}
         picks={picks}
         enabled={canOperate && connected && editable && picks.current !== null}
+        size={BUTTON}
       />
       {expanded ? <View layout={{ flex: 1 }} /> : null}
       {micInline ? microphone : null}
@@ -1592,7 +1529,7 @@ export function Composer(props: {
               )}
             </View>
             {expanded && showTools ? (
-              <View layout={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <BetterT3ComposerTools>
                 {attachButton}
                 {microphone}
                 {local.offersUsageLimits ? (
@@ -1601,13 +1538,13 @@ export function Composer(props: {
                     icon="chart.bar.xaxis"
                     filled={false}
                     onPress={() => {
-                      setToolsFor(null);
+                      closeTools();
                       setUsageOpenedAt(Date.now());
                     }}
                   />
                 ) : null}
                 {compactControl}
-              </View>
+              </BetterT3ComposerTools>
             ) : null}
             {expanded ? (
               <View layout={{ flexDirection: "row", alignItems: "center", gap: 2 }}>

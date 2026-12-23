@@ -1,5 +1,9 @@
+import {
+  BetterT3UsageWindowExtras,
+  useBetterT3UsageRemainingLabel,
+} from "../../betterT3/usage/BetterT3UsageWindowExtras";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { mobileLimitWindows, mobileRemainingLabel } from "@t3tools/shared/mobileUsage";
+import { mobileLimitWindows } from "@t3tools/shared/mobileUsage";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { EnvironmentId } from "@t3tools/contracts";
@@ -30,7 +34,6 @@ import { Defs, Path, Pattern, Rect, Svg } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
-import { UsagePaceDetails } from "./UsagePaceDetails";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ProviderIcon } from "../../components/ProviderIcon";
 import type { MessageResolver } from "../../i18n/messages";
@@ -147,7 +150,7 @@ function PoolWindowCard({
   readonly description?: string;
   readonly wide: boolean;
 }) {
-  const locale = useFormattingLocale();
+  const remainingLabel = useBetterT3UsageRemainingLabel();
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
@@ -178,7 +181,7 @@ function PoolWindowCard({
             <Text className="text-sm leading-(--text-3xl--line-height) text-foreground-muted">
               <T>
                 <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
-                  <Var>{mobileRemainingLabel(pool, locale)}</Var>%
+                  <Var>{remainingLabel(pool)}</Var>%
                 </Text>{" "}
                 left
               </T>
@@ -219,8 +222,8 @@ function PoolWindowCard({
             accessibilityRole="button"
             accessibilityLabel={
               timeLeft === null
-                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left`
-                : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left, ${{ timeLeft }}% of the window left`
+                ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left`
+                : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left, ${{ timeLeft }}% of the window left`
             }
             accessibilityHint={gt`Show account details`}
             onPress={() => openAccount(account)}
@@ -252,7 +255,7 @@ function PoolWindowCard({
                     </Text>
                   )}
                   <Text className="text-sm font-t3-bold tabular-nums text-foreground">
-                    {mobileRemainingLabel(window, locale)}%
+                    {remainingLabel(window)}%
                   </Text>
                 </View>
                 {inlineReset && (resetsIn || credits) ? (
@@ -302,7 +305,7 @@ function PoolWindowCard({
     <View>
       {pool.columns.map(({ account, window }) =>
         window ? (
-          <UsagePaceDetails
+          <BetterT3UsageWindowExtras
             key={account.key}
             accountLabel={pool.members.length > 1 || expanded ? accountName(account, m) : undefined}
             compact={!expanded}
@@ -328,7 +331,7 @@ function PoolWindowCard({
               accessibilityRole="button"
               accessibilityLabel={
                 resetsIn && credits
-                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left, ${{ resetsIn }}, ${plural(
+                  ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left, ${{ resetsIn }}, ${plural(
                       { credits },
                       {
                         one: part`${{ credits }} reset credit banked`,
@@ -336,16 +339,16 @@ function PoolWindowCard({
                       },
                     )}`
                   : resetsIn
-                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left, ${{ resetsIn }}`
+                    ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left, ${{ resetsIn }}`
                     : credits
-                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left, ${plural(
+                      ? gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left, ${plural(
                           { credits },
                           {
                             one: part`${{ credits }} reset credit banked`,
                             other: part`${{ credits }} reset credits banked`,
                           },
                         )}`
-                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: mobileRemainingLabel(window, locale) }}% left`
+                      : gt`Segment ${{ index: index + 1 }}, ${{ account: accountName(account, m) }}, ${{ remaining: remainingLabel(window) }}% left`
               }
               accessibilityHint={gt`Show account details`}
               onPress={() => openAccount(account)}
@@ -368,7 +371,7 @@ function PoolWindowCard({
                 {accountName(account, m)}
               </Text>
               <Text className="text-sm font-t3-medium tabular-nums text-foreground">
-                {mobileRemainingLabel(window, locale)}%
+                {remainingLabel(window)}%
               </Text>
               <View className="flex-row items-center gap-1">
                 {resetsIn ? (
@@ -437,7 +440,7 @@ export function UsageLimitsSection({
   readonly selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null;
   readonly wide?: boolean;
 }) {
-  const locale = useFormattingLocale();
+  const remainingLabel = useBetterT3UsageRemainingLabel();
   const presentations = useAtomValueWhileVisible(
     environmentPresentations.presentationsWithProvidersAtom,
     use(NativeWorkspaceTabActivityContext)?.active ?? true,
@@ -482,7 +485,7 @@ export function UsageLimitsSection({
                         {usageWindowDisplayLabel(window.label, m)}
                       </Text>
                       <Text className="text-sm text-foreground-muted">
-                        {gt`${{ remaining: mobileRemainingLabel(window, locale) }}% left`} ·{" "}
+                        {gt`${{ remaining: remainingLabel(window) }}% left`} ·{" "}
                         {reset?.full ?? gt`Reset time unavailable`}
                       </Text>
                     </View>
@@ -612,6 +615,7 @@ type AccountScreenProps = StaticScreenProps<{
 
 export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
   const locale = useFormattingLocale();
+  const remainingLabel = useBetterT3UsageRemainingLabel();
   const insets = useSafeAreaInsets();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const { accountKey, windowId, windowKind, environmentIds } = route.params;
@@ -679,7 +683,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               </Text>
               <Text className="text-3xl font-t3-bold tabular-nums text-foreground">
                 <T>
-                  <Var>{mobileRemainingLabel(window, locale)}</Var>% left
+                  <Var>{remainingLabel(window)}</Var>% left
                 </T>
               </Text>
               {window.resetsAt ? (
@@ -697,7 +701,7 @@ export function UsageLimitAccountScreen({ route }: AccountScreenProps) {
               ) : (
                 <Text className="text-sm text-foreground-muted">{gt`Reset time unavailable`}</Text>
               )}
-              <UsagePaceDetails window={window} now={now} />
+              <BetterT3UsageWindowExtras window={window} now={now} />
               {evenPace !== null ? (
                 <Text className="text-sm text-foreground-muted">
                   <T>

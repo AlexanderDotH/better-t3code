@@ -18,6 +18,11 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { MOBILE_THEME_IDS, type MobileThemeId } from "@t3tools/shared/mobileTheme";
 
+import {
+  BETTER_T3_DEFAULT_PREFERENCES,
+  BetterT3PreferenceFields,
+  decodeBetterT3Preferences,
+} from "../betterT3/preferences.ts";
 import { NAVIGATION_TAB_ORDER, type NavigationTab } from "../navigation/navigationTabs.ts";
 
 // apps/mobile's lib/appearancePreferences.ts & lib/terminalPreferences.ts.
@@ -236,6 +241,7 @@ const NavigationTabSchema = Schema.Literals(NAVIGATION_TAB_ORDER);
 const ThreadRowLayoutSchema = Schema.Record(Schema.String, Schema.Array(Schema.String));
 
 const Preferences = Schema.Struct({
+  ...BetterT3PreferenceFields,
   /** The client `language` setting: a locale code or "system", as apps/mobile saves it. */
   language: Schema.String,
   theme: ThemePreference,
@@ -268,8 +274,6 @@ const Preferences = Schema.Struct({
   useLastProjectForNewThreads: Schema.Boolean,
   lastThreadProject: Schema.NullOr(ThreadProjectRef),
   navigationTabOrder: Schema.Array(NavigationTabSchema),
-  workspaceSidebarWidth: Schema.NullOr(Schema.Number),
-  workspaceInspectorWidth: Schema.NullOr(Schema.Number),
   hiddenNavigationTabs: Schema.Array(NavigationTabSchema),
   threadRowLayout: ThreadRowLayoutSchema,
   connectionTracesEnabled: Schema.Boolean,
@@ -291,13 +295,12 @@ const Preferences = Schema.Struct({
   liveActivitiesEnabled: Schema.Boolean,
   /** Whether haptic ticks play while assistant replies stream in. */
   streamingHapticsEnabled: Schema.Boolean,
-  /** Picking a branch moves only the chat, into a worktree, instead of its shared checkout. */
-  branchPicksOnlyThisChat: Schema.Boolean,
 });
 export type Preferences = typeof Preferences.Type;
 
 /** The RN app's defaults, so both clients start out alike. */
 export const DEFAULT_PREFERENCES: Preferences = {
+  ...BETTER_T3_DEFAULT_PREFERENCES,
   language: "en",
   theme: "auto",
   lightThemeId: "t3-code",
@@ -324,8 +327,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   useLastProjectForNewThreads: true,
   lastThreadProject: null,
   navigationTabOrder: [],
-  workspaceSidebarWidth: null,
-  workspaceInspectorWidth: null,
   hiddenNavigationTabs: [],
   threadRowLayout: {},
   connectionTracesEnabled: true,
@@ -340,7 +341,6 @@ export const DEFAULT_PREFERENCES: Preferences = {
   microphones: [],
   liveActivitiesEnabled: true,
   streamingHapticsEnabled: false,
-  branchPicksOnlyThisChat: false,
 };
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
@@ -381,6 +381,7 @@ export function decodePreferences(raw: string | undefined): Preferences {
       ? normalizeCodeFontSize(rawCodeSize)
       : null;
   return {
+    ...decodeBetterT3Preferences(record, fieldOr),
     language: fieldOr(Schema.String, record.language, DEFAULT_PREFERENCES.language),
     theme: fieldOr(ThemePreference, record.theme, DEFAULT_PREFERENCES.theme),
     lightThemeId: fieldOr(ThemeId, record.lightThemeId, DEFAULT_PREFERENCES.lightThemeId),
@@ -462,16 +463,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
       DEFAULT_PREFERENCES.lastThreadProject,
     ),
     navigationTabOrder: decodeNavigationTabs(record.navigationTabOrder),
-    workspaceSidebarWidth: fieldOr(
-      Schema.NullOr(Schema.Number),
-      record.workspaceSidebarWidth,
-      null,
-    ),
-    workspaceInspectorWidth: fieldOr(
-      Schema.NullOr(Schema.Number),
-      record.workspaceInspectorWidth,
-      null,
-    ),
     hiddenNavigationTabs: decodeNavigationTabs(record.hiddenNavigationTabs),
     threadRowLayout: decodeThreadRowLayout(record.threadRowLayout),
     connectionTracesEnabled: fieldOr(
@@ -533,11 +524,6 @@ export function decodePreferences(raw: string | undefined): Preferences {
       Schema.Boolean,
       record.streamingHapticsEnabled,
       DEFAULT_PREFERENCES.streamingHapticsEnabled,
-    ),
-    branchPicksOnlyThisChat: fieldOr(
-      Schema.Boolean,
-      record.branchPicksOnlyThisChat,
-      DEFAULT_PREFERENCES.branchPicksOnlyThisChat,
     ),
   };
 }

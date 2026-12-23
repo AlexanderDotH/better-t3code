@@ -1,4 +1,8 @@
-import { SettingReset, usePreferenceReset } from "./SettingReset.tsx";
+import {
+  BetterT3AgentFeedbackReset,
+  betterT3WithMachineBetaReset,
+} from "../../betterT3/labsResets.tsx";
+import { usePreferenceReset } from "./SettingReset.tsx";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -198,38 +202,29 @@ function MachineBetaRow(props: {
   const writable = useEnvironmentScope(environment.environmentId, AuthSettingsWriteScope);
   const policy = environment.config.managedPolicy;
   const managed = isManagedSettingPath(policy, setting);
-  return (
-    <>
-      <ToggleRow
-        title={environment.label}
-        {...(managed
-          ? {
-              description: m(msg`Managed by ${{ organization: policy?.organization }}.`),
-            }
-          : {})}
-        value={environment.config.settings[setting] === true}
-        disabled={managed || !writable}
-        onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
-      />
-      {environment.config.settings[setting] !== DEFAULT_SERVER_SETTINGS[setting] ? (
-        <SettingReset
-          label={m(
-            setting === "threadGroupsEnabled"
-              ? msg("Thread groups")
-              : setting === "linkedEnvironmentsEnabled"
-                ? msg("Linked environments")
-                : msg("Fast worktree checkout"),
-          )}
-          scope={{ id: environment.environmentId, environment: environment.label }}
-          disabled={managed || !writable}
-          onReset={() =>
-            updateSettings(environment.environmentId, {
-              [setting]: DEFAULT_SERVER_SETTINGS[setting],
-            })
+  return betterT3WithMachineBetaReset(
+    <ToggleRow
+      title={environment.label}
+      {...(managed
+        ? {
+            description: m(msg`Managed by ${{ organization: policy?.organization }}.`),
           }
-        />
-      ) : null}
-    </>
+        : {})}
+      value={environment.config.settings[setting] === true}
+      disabled={managed || !writable}
+      onChange={(value) => updateSettings(environment.environmentId, { [setting]: value })}
+    />,
+    {
+      setting,
+      value: environment.config.settings[setting],
+      environmentId: environment.environmentId,
+      environmentLabel: environment.label,
+      disabled: managed || !writable,
+      onReset: () =>
+        updateSettings(environment.environmentId, {
+          [setting]: DEFAULT_SERVER_SETTINGS[setting],
+        }),
+    },
   );
 }
 
@@ -266,18 +261,17 @@ function AgentFeedbackSection(props: {
           }
         />
       ))}
-      {mode !== DEFAULT_SERVER_SETTINGS.agentFeedback.mode ? (
-        <SettingReset
-          label={m(msg("Beta: Agent feedback"))}
-          scope={{ id: environment.environmentId, environment: environment.label }}
-          disabled={managed || !writable}
-          onReset={() =>
-            updateSettings(environment.environmentId, {
-              agentFeedback: { mode: DEFAULT_SERVER_SETTINGS.agentFeedback.mode },
-            })
-          }
-        />
-      ) : null}
+      <BetterT3AgentFeedbackReset
+        mode={mode}
+        environmentId={environment.environmentId}
+        environmentLabel={environment.label}
+        disabled={managed || !writable}
+        onReset={() =>
+          updateSettings(environment.environmentId, {
+            agentFeedback: { mode: DEFAULT_SERVER_SETTINGS.agentFeedback.mode },
+          })
+        }
+      />
     </GroupedSection>
   );
 }

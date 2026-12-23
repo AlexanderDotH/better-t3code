@@ -121,8 +121,8 @@ function DeviceStreamDocumentView({
   readonly onStreaming: () => void;
   readonly onRecoverProcess: () => boolean;
 }) {
-  const translator = useMobileInterfaceTranslator();
   const webView = useRef<WebView<object>>(null);
+  const translator = useMobileInterfaceTranslator();
   const gt = useGT();
   const active = useRef(false);
   const failed = useRef(false);
