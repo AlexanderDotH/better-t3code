@@ -10,6 +10,7 @@ import {
   AGENT_APP_RESULT_MAX_CHARS,
   AGENT_APP_RPC_UPLOAD_MAX_BYTES,
   AGENT_APP_TOTAL_FILE_MAX_BYTES,
+  isAgentAppZip,
   AgentAppAgentStartError,
   AgentAppCredentialMissingError,
   AgentAppFile,
@@ -76,6 +77,7 @@ import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as ServerConfig from "../config.ts";
+import { openZipArchive } from "../zipArchive.ts";
 import * as AgentAppData from "./AgentAppData.ts";
 import { appExportEntries, exportFileName, exportTime, unpackAppExport } from "./agentAppExport.ts";
 import { AgentAppThreads } from "./AgentAppThreads.ts";
@@ -812,13 +814,15 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       AgentAppInvalidError | AgentAppRequestFailedError | AgentAppTooLargeError
     >;
     readonly expectedBytes?: number;
+    /** Only signed ZIP uploads and the server's own archive exports, never remote saveAs. */
+    readonly archive?: boolean;
   }) {
     yield* readManifest(input.id);
     const { room } = yield* roomFor(yield* readFileIndex(input.id), input.name);
-    if (input.expectedBytes !== undefined && input.expectedBytes > room) {
+    if (!input.archive && input.expectedBytes !== undefined && input.expectedBytes > room) {
       return yield* tooLarge(roomReason(room));
     }
-    const limit = input.expectedBytes ?? room;
+    const limit = input.expectedBytes ?? (input.archive ? Infinity : room);
     const directory = filesDir(input.id);
     yield* fs.makeDirectory(directory, { recursive: true }).pipe(Effect.orDie);
     const tempPath = path.join(directory, `.${yield* random.uuidV4().pipe(Effect.orDie)}.part`);
@@ -846,7 +850,14 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       }
       return yield* Effect.gen(function* () {
         const current = yield* roomFor(yield* readFileIndex(input.id), input.name);
-        if (received > current.room) return yield* tooLarge(roomReason(current.room));
+        if (received > current.room) {
+          if (!input.archive) return yield* tooLarge(roomReason(current.room));
+          // A renamed file must not qualify for the archive exemption on its suffix alone.
+          yield* openZipArchive(
+            tempPath,
+            () => new AgentAppInvalidError({ reason: "This file is not a readable ZIP archive." }),
+          ).pipe(Effect.scoped);
+        }
         yield* readManifest(input.id);
         yield* fs.rename(tempPath, path.join(directory, input.name)).pipe(Effect.orDie);
         const file: AgentAppFile = {
@@ -886,7 +897,8 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
 
   const storeFile: AgentApps["Service"]["storeFile"] = Effect.fn("AgentApps.storeFile")(
     function* (input) {
-      return yield* storeIncoming({ ...input, name: yield* fileNameOf(input.name) });
+      const name = yield* fileNameOf(input.name);
+      return yield* storeIncoming({ ...input, name, archive: isAgentAppZip(name) });
     },
   );
 
@@ -1151,7 +1163,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       const name = yield* fileNameOf(input.name);
       yield* readManifest(input.id);
       const { room } = yield* roomFor(yield* readFileIndex(input.id), name);
-      if (input.sizeBytes > room) return yield* tooLarge(roomReason(room));
+      if (!isAgentAppZip(name) && input.sizeBytes > room) return yield* tooLarge(roomReason(room));
       const mimeType = input.mimeType.trim() || "application/octet-stream";
       const signed = yield* signTransfer(
         { kind: "agent-app-upload", id: input.id, name, mimeType, sizeBytes: input.sizeBytes },
@@ -1186,6 +1198,7 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
         mimeType: claims.mimeType,
         body,
         expectedBytes: claims.sizeBytes,
+        archive: isAgentAppZip(claims.name),
       });
     },
   );
@@ -1201,12 +1214,6 @@ export const makeAgentApps = Effect.fn("AgentApps.make")(function* (options: {
       const sizes = files ? (yield* readFileIndex(id)).map((file) => file.sizeBytes) : [];
       if (records) sizes.push((yield* AgentAppData.dataInfo(dataPath(id))).sizeBytes);
       const sizeBytes = sizes.reduce((sum, size) => sum + size, 0);
-      // The ZIP file must fit an upload to be imported, and packing adds a little.
-      if (sizeBytes > limits.fileBytes * 0.999) {
-        return yield* tooLarge(
-          `An exported app can hold at most ${limits.fileBytes / GB} GB. Leave its files out, or delete some first.`,
-        );
-      }
       const fileName = exportFileName(manifest.name, yield* exportTime);
       const signed = yield* signTransfer(
         {

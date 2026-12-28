@@ -14,7 +14,8 @@ import { openZipArchive } from "../zipArchive.ts";
 
 export interface ZipLimits {
   readonly entries: number;
-  readonly totalBytes: number;
+  /** Limit expansion of untrusted data without charging for bytes already in the ZIP. */
+  readonly expansionBytes: number;
   /** Applies from `ratioFromBytes` on; small files of repeated bytes compress far better than that. */
   readonly ratio: number;
   readonly ratioFromBytes: number;
@@ -22,7 +23,7 @@ export interface ZipLimits {
 
 const ZIP_LIMITS: ZipLimits = {
   entries: 100_000,
-  totalBytes: 20 * 1024 * 1024 * 1024,
+  expansionBytes: 20 * 1024 * 1024 * 1024,
   ratio: 200,
   ratioFromBytes: 10 * 1024 * 1024,
 };
@@ -161,6 +162,7 @@ export const extractZip = Effect.fn("zipExtract.extractZip")(function* (input: {
   const names = new Set<string>();
   let totalBytes = 0;
   let compressedBytes = 0;
+  let expansionBytes = 0;
   for (;;) {
     const entry = yield* archive.next;
     if (entry === null) break;
@@ -175,16 +177,24 @@ export const extractZip = Effect.fn("zipExtract.extractZip")(function* (input: {
     names.add(name);
     totalBytes += entry.uncompressedSize;
     compressedBytes += entry.compressedSize;
-    if (totalBytes > limits.totalBytes) {
-      return yield* unreadable(
-        `This ZIP file would unpack to more than ${Math.floor(limits.totalBytes / 1024 ** 3)} GB, which is the most an import can hold.`,
-      );
+    expansionBytes += Math.max(0, entry.uncompressedSize - entry.compressedSize);
+    if (expansionBytes > limits.expansionBytes) {
+      return yield* unreadable("The files in this ZIP would expand too much during import.");
     }
     // Entries that share their compressed bytes are how small archives unpack to huge ones.
     if (compressedBytes > archiveBytes) return yield* damaged();
     if (!name.endsWith("/") && !isPackingLeftover(name)) entries.push({ entry, name });
   }
 
+  const disk = yield* Effect.promise(() =>
+    NodeFS.promises.statfs(input.directory).catch(() => null),
+  );
+  if (disk && totalBytes > disk.bavail * disk.bsize) {
+    return yield* new AgentArchiveError({
+      code: "failed",
+      reason: "There is not enough disk space to unpack the archive.",
+    });
+  }
   const files: ExtractedFile[] = [];
   let writtenBytes = 0;
   for (const { entry, name } of entries) {

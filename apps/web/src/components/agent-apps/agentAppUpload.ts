@@ -3,6 +3,7 @@ import {
   AGENT_APP_MAX_FILES,
   AGENT_APP_RPC_UPLOAD_MAX_BYTES,
   AGENT_APP_TOTAL_FILE_MAX_BYTES,
+  isAgentAppZip,
   type AgentAppExport,
   type AgentAppId,
   type AgentAppPrepareExportInput,
@@ -96,7 +97,7 @@ async function uploadOverHttp(input: {
     if (others.length >= AGENT_APP_MAX_FILES) {
       return m(msg`An app keeps up to ${{ count: AGENT_APP_MAX_FILES }} files. Delete some first.`);
     }
-    if (used + file.size > AGENT_APP_TOTAL_FILE_MAX_BYTES) {
+    if (!isAgentAppZip(file.name) && used + file.size > AGENT_APP_TOTAL_FILE_MAX_BYTES) {
       return m(
         msg`Not enough room: this app's files may use ${{ limit: formatBytes(AGENT_APP_TOTAL_FILE_MAX_BYTES) }} together, and ${{ used: formatBytes(used) }} are in use.`,
       );
@@ -152,7 +153,7 @@ export async function sendAgentAppFile(input: {
 }): Promise<string | null> {
   const { environmentId, appId, file, signal, onProgress } = input;
   if (agentAppsVersion(environmentId) < 2) return uploadOverRpc(environmentId, appId, file);
-  if (file.size > AGENT_APP_LARGE_FILE_MAX_BYTES) {
+  if (!isAgentAppZip(file.name) && file.size > AGENT_APP_LARGE_FILE_MAX_BYTES) {
     return m(msg`Apps take files up to ${{ limit: formatBytes(AGENT_APP_LARGE_FILE_MAX_BYTES) }}.`);
   }
   let shownPercent = -1;

@@ -124,7 +124,7 @@ describe("agent app uploads", () => {
   it("refuses a file over the per-file or per-app limit before uploading", () => {
     expect(
       agentAppUploadRefusal({
-        name: "a",
+        name: "archive.zip",
         sizeBytes: AGENT_APP_RPC_UPLOAD_MAX_BYTES + 1,
         version: 1,
         files: [],
@@ -141,6 +141,9 @@ describe("agent app uploads", () => {
     expect(agentAppUploadRefusal({ name: "a", sizeBytes: 20, version: 2, files })).not.toBeNull();
     // A file of the same name is replaced, so its size does not count twice.
     expect(agentAppUploadRefusal({ name: "big.bin", sizeBytes: 20, version: 2, files })).toBeNull();
+    expect(
+      agentAppUploadRefusal({ name: "archive.ZIP", sizeBytes: 12 * 1024 ** 3, version: 2, files }),
+    ).toBeNull();
   });
 
   it("explains each upload status", () => {

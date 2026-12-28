@@ -7,6 +7,7 @@ import {
   AGENT_APP_MAX_AGENT_STARTS_PER_HOUR,
   AGENT_APP_RECORD_MAX_CHARS,
   AGENT_APP_RESPONSE_MAX_BYTES,
+  AgentAppPrepareUploadInput,
   type AgentAppAgentStatus,
   AgentAppId,
   type AgentAppListRecordsInput,
@@ -379,6 +380,39 @@ it.effect("caps the response body and returns remote errors as results", () =>
 
 const MB = 1024 * 1024;
 
+it.effect("transfers ZIP archives larger than the app's file and storage quotas", () =>
+  Effect.gen(function* () {
+    const { apps } = yield* setup(undefined, { fileBytes: 32, totalBytes: 64, files: 3 });
+    const app = yield* apps.save(appInput());
+    const upload = (id: AgentAppId, name: string, sizeBytes: number) =>
+      apps.prepareUpload(
+        AgentAppPrepareUploadInput.make({ id, name, mimeType: "application/zip", sizeBytes }),
+      );
+    const large = yield* upload(app.id, "backup.zip", 12 * 1024 * MB);
+    expect(large.method).toBe("POST");
+    const invalid = yield* upload(app.id, "invalid.zip", 100);
+    const refused = yield* Effect.flip(
+      apps.receiveUpload(tokenOf(invalid), Stream.make(Buffer.alloc(100))),
+    );
+    expect(refused._tag).toBe("AgentAppInvalidError");
+    expect(yield* apps.listFiles(app.id)).toEqual([]);
+    const archive = yield* apps.prepareExport({ id: app.id, records: false, files: false });
+    const file = yield* collect((yield* apps.openDownload(tokenOf(archive))).body);
+    const original = yield* upload(app.id, "backup.ZIP", file.length);
+    yield* apps.receiveUpload(tokenOf(original), Stream.make(file));
+    const exported = yield* apps.prepareExport({ id: app.id, records: false, files: true });
+    const zip = yield* collect((yield* apps.openDownload(tokenOf(exported))).body);
+    const copy = yield* apps.save(appInput());
+    const prepared = yield* upload(copy.id, "import.zip", zip.length);
+    yield* apps.receiveUpload(tokenOf(prepared), Stream.make(zip));
+    yield* apps.importContents({ id: copy.id, name: "import.zip" });
+    expect(yield* apps.listFiles(copy.id)).toEqual(yield* apps.listFiles(app.id));
+    const stored = yield* apps.filePath({ id: copy.id, name: "backup.ZIP" });
+    const fs = yield* FileSystem.FileSystem;
+    expect(Buffer.from(yield* fs.readFile(stored.path))).toEqual(file);
+  }).pipe(Effect.scoped, Effect.provide(services)),
+);
+
 it.effect(
   "a streamed upload that outgrows its declared size or the app's room leaves nothing",
   () =>
@@ -562,7 +596,7 @@ it.effect("saveAs streams a response into a file within the app's limits", () =>
         id: app.id,
         method: "GET",
         url: "https://example.com/big",
-        saveAs: "big.csv",
+        saveAs: "big.zip",
       }),
     );
     expect(tooBig._tag).toBe("AgentAppTooLargeError");

@@ -42,7 +42,7 @@ Open **Manage** on an app to:
 
 - Rename it or change its description.
 - Enter its keys. They are stored on the environment that runs the app, the agent never sees them, and they are not shown again once saved. **Clear** removes a key.
-- Upload files the app reads, download them, or delete them. Files can be large (up to 2 GB each); a toast shows the upload's progress and lets you cancel it.
+- Upload, download or delete files up to 2 GB each, or larger ZIP archives. The progress notification lets you cancel an upload.
 - Allow or withdraw each permission of an app that keeps a [chat archive](#apps-that-archive-a-chat).
 - Allow background jobs, and choose their project and which model works for the app. Turning off agents or changing their project cancels running jobs.
 - See what the app has stored and how much space it takes. **Clear data** deletes all of it and keeps the app.
@@ -64,7 +64,7 @@ Export an app as a ZIP file to use it on another computer, keep a copy or give i
 4. On the other computer, open **Apps** in T3 Code on web or desktop, choose **Import app** and select the ZIP file. Select the ZIP itself, not a folder unpacked from it; Safari unpacks downloads on its own unless you turn that off in its settings.
 5. Check which websites, permissions and keys the app asks for, then choose **Import**.
 
-The import adds a new app each time and never changes one you already have. Enter its keys again under **Manage**: they are never in the file. The ZIP file is not encrypted, so anyone who has it can read the entries and files you included. It holds at most 2 GB. Both computers need a T3 Code version that has **Export**.
+The import adds a new app each time and never changes one you already have. Enter its keys again under **Manage**. The ZIP file contains no keys. It is unencrypted, so anyone with the file can read the entries and files you included. For archives over 2 GB, update T3 Code on both computers and leave enough disk space for the ZIP file and its contents.
 
 The messages and media of a chat archive are not part of this export. [Pass an archive on](#pass-an-archive-on) explains how to take them along.
 
@@ -116,7 +116,7 @@ An archive app can pack everything it holds into one ZIP file: messages, picture
 The ZIP file is not encrypted. Whoever has it can read the whole chat.
 
 1. Start the export in the app. If it has no button for that, choose **Edit in chat** and ask for one.
-2. When the file is ready, save it to your device. It can be up to 2 GB. It also stays with the app until you delete it in **Manage**.
+2. When the file is ready, save it to your device. The app keeps a copy until you delete it in **Manage**.
 3. On the other computer, [import the file](#export-and-import-an-app) like any exported app.
 4. Check the preview of the archive and confirm.
 

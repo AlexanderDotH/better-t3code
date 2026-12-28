@@ -1,9 +1,4 @@
-import {
-  AGENT_APP_LARGE_FILE_MAX_BYTES,
-  AgentAppInvalidError,
-  AgentArchiveError,
-  type ArchiveExport,
-} from "@t3tools/contracts";
+import { AgentAppInvalidError, AgentArchiveError, type ArchiveExport } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -72,10 +67,10 @@ export const makeArchiveExports = Effect.gen(function* () {
               reason: "The archive could not be read. Try again.",
             }),
     });
-    if (bytes > AGENT_APP_LARGE_FILE_MAX_BYTES || count > ZIP_MAX_ENTRIES) {
+    if (count > ZIP_MAX_ENTRIES) {
       return yield* new AgentArchiveError({
         code: "invalid",
-        reason: `The archive is too large to export. One file can hold at most ${AGENT_APP_LARGE_FILE_MAX_BYTES / 1024 ** 3} GB and ${ZIP_MAX_ENTRIES.toLocaleString("en-US")} files.`,
+        reason: `An archive can hold at most ${ZIP_MAX_ENTRIES.toLocaleString("en-US")} files.`,
       });
     }
     let written = 0;

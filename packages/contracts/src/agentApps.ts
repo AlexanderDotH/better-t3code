@@ -18,6 +18,8 @@ export const AGENT_APP_RPC_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
 export const AGENT_APP_FILE_MAX_BYTES = 10 * 1024 * 1024;
 export const AGENT_APP_LARGE_FILE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const AGENT_APP_TOTAL_FILE_MAX_BYTES = 10 * 1024 * 1024 * 1024;
+/** ZIP transfers use the streaming upload route. The base64 RPC keeps its own limit. */
+export const isAgentAppZip = (name: string) => name.toLowerCase().endsWith(".zip");
 export const AGENT_APP_MAX_FILES = 500;
 export const AGENT_APP_FILE_TEXT_DEFAULT_MAX_CHARS = 100_000;
 export const AGENT_APP_REQUEST_DEFAULT_TIMEOUT_MS = 20_000;
@@ -367,7 +369,7 @@ export const AgentAppPrepareUploadInput = Schema.Struct({
   id: AgentAppId,
   name: AgentAppFileName,
   mimeType: Schema.String.check(Schema.isMaxLength(200)),
-  sizeBytes: NonNegativeInt.check(Schema.isLessThanOrEqualTo(AGENT_APP_LARGE_FILE_MAX_BYTES)),
+  sizeBytes: NonNegativeInt,
 });
 export type AgentAppPrepareUploadInput = typeof AgentAppPrepareUploadInput.Type;
 
