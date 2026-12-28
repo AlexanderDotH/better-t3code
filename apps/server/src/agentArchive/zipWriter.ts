@@ -13,7 +13,6 @@ export interface ZipEntry {
     | { readonly chunks: AsyncIterable<Uint8Array>; readonly compress: boolean };
 }
 
-/** More entries, or more than 4 GB, need the Zip64 format, which this writer leaves out. */
 export const ZIP_MAX_ENTRIES = 0xfffe;
 
 const LOCAL_FILE = 0x04034b50;
@@ -21,7 +20,9 @@ const DATA_DESCRIPTOR = 0x08074b50;
 const CENTRAL_FILE = 0x02014b50;
 const END = 0x06054b50;
 const VERSION = 20;
-const MADE_BY_UNIX = (3 << 8) | VERSION;
+const ZIP64_VERSION = 45;
+const UINT32_MAX = 0xffffffff;
+const MADE_BY_UNIX = 3 << 8;
 const UTF8_NAME = 0x800;
 const SIZE_BEHIND = 0x8;
 const STORED = 0;
@@ -40,10 +41,26 @@ interface Written {
   readonly flags: number;
   readonly method: number;
   readonly offset: number;
+  readonly wide: boolean;
   crc: number;
   compressed: number;
   size: number;
 }
+
+// ZIP64 fields follow the order of the 32-bit placeholders, with the offset only in the directory.
+const zip64Extra = (entry: Written, includeOffset: boolean) => {
+  const length = (entry.wide ? 16 : 0) + (includeOffset ? 8 : 0);
+  if (length === 0) return Buffer.alloc(0);
+  const extra = Buffer.alloc(4 + length);
+  extra.writeUInt16LE(1, 0);
+  extra.writeUInt16LE(length, 2);
+  if (entry.wide) {
+    extra.writeBigUInt64LE(BigInt(entry.size), 4);
+    extra.writeBigUInt64LE(BigInt(entry.compressed), 12);
+  }
+  if (includeOffset) extra.writeBigUInt64LE(BigInt(entry.offset), extra.length - 8);
+  return extra;
+};
 
 const deflated = async function* (
   entry: Written,
@@ -70,7 +87,7 @@ const deflated = async function* (
   }
 };
 
-/** One ZIP file, entry after entry. The caller keeps it under the limits above. */
+/** Stream the archive without seeking back to rewrite earlier headers. */
 export const writeZip = async function* (
   entries: Iterable<ZipEntry> | AsyncIterable<ZipEntry>,
   at: Date,
@@ -90,23 +107,27 @@ export const writeZip = async function* (
       flags: isBytes ? UTF8_NAME : UTF8_NAME | SIZE_BEHIND,
       method: isBytes ? STORED : DEFLATED,
       offset,
+      // Streams have no final size yet. The client reads the small, stored app manifest directly.
+      wide: !isBytes || content.length >= UINT32_MAX,
       crc: isBytes ? NodeZlib.crc32(content) : 0,
       compressed: isBytes ? content.length : 0,
       size: isBytes ? content.length : 0,
     };
     written.push(entry);
+    const extra = zip64Extra(entry, false);
     const head = Buffer.alloc(30);
     head.writeUInt32LE(LOCAL_FILE, 0);
-    head.writeUInt16LE(VERSION, 4);
+    head.writeUInt16LE(entry.wide ? ZIP64_VERSION : VERSION, 4);
     head.writeUInt16LE(entry.flags, 6);
     head.writeUInt16LE(entry.method, 8);
     head.writeUInt16LE(time, 10);
     head.writeUInt16LE(date, 12);
     head.writeUInt32LE(entry.crc, 14);
-    head.writeUInt32LE(entry.compressed, 18);
-    head.writeUInt32LE(entry.size, 22);
+    head.writeUInt32LE(entry.wide ? UINT32_MAX : entry.compressed, 18);
+    head.writeUInt32LE(entry.wide ? UINT32_MAX : entry.size, 22);
     head.writeUInt16LE(entry.name.length, 26);
-    yield put(Buffer.concat([head, entry.name]));
+    head.writeUInt16LE(extra.length, 28);
+    yield put(Buffer.concat([head, entry.name, extra]));
     if (isBytes) {
       yield put(content);
       continue;
@@ -115,37 +136,58 @@ export const writeZip = async function* (
       entry.compressed += chunk.length;
       yield put(chunk);
     }
-    const sizes = Buffer.alloc(16);
+    const sizes = Buffer.alloc(24);
     sizes.writeUInt32LE(DATA_DESCRIPTOR, 0);
     sizes.writeUInt32LE(entry.crc, 4);
-    sizes.writeUInt32LE(entry.compressed, 8);
-    sizes.writeUInt32LE(entry.size, 12);
+    sizes.writeBigUInt64LE(BigInt(entry.compressed), 8);
+    sizes.writeBigUInt64LE(BigInt(entry.size), 16);
     yield put(sizes);
   }
 
   const directoryAt = offset;
   for (const entry of written) {
+    const extra = zip64Extra(entry, entry.offset >= UINT32_MAX);
+    const version = extra.length > 0 ? ZIP64_VERSION : VERSION;
     const head = Buffer.alloc(46);
     head.writeUInt32LE(CENTRAL_FILE, 0);
-    head.writeUInt16LE(MADE_BY_UNIX, 4);
-    head.writeUInt16LE(VERSION, 6);
+    head.writeUInt16LE(MADE_BY_UNIX | version, 4);
+    head.writeUInt16LE(version, 6);
     head.writeUInt16LE(entry.flags, 8);
     head.writeUInt16LE(entry.method, 10);
     head.writeUInt16LE(time, 12);
     head.writeUInt16LE(date, 14);
     head.writeUInt32LE(entry.crc, 16);
-    head.writeUInt32LE(entry.compressed, 20);
-    head.writeUInt32LE(entry.size, 24);
+    head.writeUInt32LE(entry.wide ? UINT32_MAX : entry.compressed, 20);
+    head.writeUInt32LE(entry.wide ? UINT32_MAX : entry.size, 24);
     head.writeUInt16LE(entry.name.length, 28);
+    head.writeUInt16LE(extra.length, 30);
     head.writeUInt32LE(PRIVATE_FILE * 0x10000, 38);
-    head.writeUInt32LE(entry.offset, 42);
-    yield put(Buffer.concat([head, entry.name]));
+    head.writeUInt32LE(Math.min(entry.offset, UINT32_MAX), 42);
+    yield put(Buffer.concat([head, entry.name, extra]));
+  }
+  const directorySize = offset - directoryAt;
+  if (directoryAt >= UINT32_MAX || directorySize >= UINT32_MAX || written.length >= 0xffff) {
+    const record = Buffer.alloc(56);
+    record.writeUInt32LE(0x06064b50, 0);
+    record.writeBigUInt64LE(44n, 4);
+    record.writeUInt16LE(MADE_BY_UNIX | ZIP64_VERSION, 12);
+    record.writeUInt16LE(ZIP64_VERSION, 14);
+    record.writeBigUInt64LE(BigInt(written.length), 24);
+    record.writeBigUInt64LE(BigInt(written.length), 32);
+    record.writeBigUInt64LE(BigInt(directorySize), 40);
+    record.writeBigUInt64LE(BigInt(directoryAt), 48);
+    const locator = Buffer.alloc(20);
+    locator.writeUInt32LE(0x07064b50, 0);
+    locator.writeBigUInt64LE(BigInt(offset), 8);
+    locator.writeUInt32LE(1, 16);
+    yield record;
+    yield locator;
   }
   const end = Buffer.alloc(22);
   end.writeUInt32LE(END, 0);
-  end.writeUInt16LE(written.length, 8);
-  end.writeUInt16LE(written.length, 10);
-  end.writeUInt32LE(offset - directoryAt, 12);
-  end.writeUInt32LE(directoryAt, 16);
+  end.writeUInt16LE(Math.min(written.length, 0xffff), 8);
+  end.writeUInt16LE(Math.min(written.length, 0xffff), 10);
+  end.writeUInt32LE(Math.min(directorySize, UINT32_MAX), 12);
+  end.writeUInt32LE(Math.min(directoryAt, UINT32_MAX), 16);
   yield end;
 };

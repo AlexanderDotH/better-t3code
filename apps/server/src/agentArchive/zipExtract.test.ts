@@ -81,7 +81,12 @@ it.effect.each<readonly [string, Uint8Array, string, Partial<ZipLimits>?]>([
   ["an encrypted file", chatZip([file("a", { encrypted: true })]), "password"],
   ["two files of one name", chatZip([file("a"), file("a")]), "same name"],
   ["too many files", chatZip([file("a"), file("b")]), "more than 1 files", { entries: 1 }],
-  ["too much data", chatZip([file("a"), file("b")]), "unpack to more than", { totalBytes: 9 }],
+  [
+    "too much expansion",
+    chatZip([file("a", { contents: "x".repeat(100), deflate: true })]),
+    "expand too much",
+    { expansionBytes: 9 },
+  ],
   [
     "an implausible ratio",
     chatZip([file("a", { contents: new Uint8Array(20_000), deflate: true })]),

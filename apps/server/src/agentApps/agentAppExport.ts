@@ -131,8 +131,8 @@ export const unpackAppExport = Effect.fn("agentAppExport.unpack")(function* (inp
     archivePath: input.archivePath,
     directory,
     onProgress: () => Effect.void,
-    // The app's own limits bound what unpacks, so a file of repeated bytes may compress as well as it likes.
-    limits: { entries: maxFiles + 3, totalBytes: maxBytes, ratioFromBytes: Infinity },
+    // Repeated text may compress very well. Bound total expansion rather than individual ratios.
+    limits: { entries: maxFiles + 3, expansionBytes: maxBytes, ratioFromBytes: Infinity },
   }).pipe(Effect.mapError(extractFailure));
   const pathOf = (storedAs: string) => NodePath.join(directory, storedAs);
   const byName = new Map(extracted.map((file) => [file.name, file]));

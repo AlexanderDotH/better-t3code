@@ -7,6 +7,7 @@ import {
   AGENT_APP_MAX_FILES,
   AGENT_APP_RPC_UPLOAD_MAX_BYTES,
   AGENT_APP_TOTAL_FILE_MAX_BYTES,
+  isAgentAppZip,
   ThreadId,
   type AgentAppCredentialSpec,
   type AgentAppId,
@@ -305,7 +306,8 @@ export function agentAppUploadRefusal(
 ): { readonly title: string; readonly detail?: string } | null {
   const { name } = input;
   const limit = agentAppUploadLimit(input.version);
-  if (input.sizeBytes > limit) {
+  const archive = input.version >= 2 && isAgentAppZip(name);
+  if (!archive && input.sizeBytes > limit) {
     return {
       title: resolve(msg`${{ name }} is too large`),
       detail: resolve(msg`Apps take files up to ${{ limit: formatBytes(limit) }}.`),
@@ -321,7 +323,7 @@ export function agentAppUploadRefusal(
     };
   }
   const used = others.reduce((total, file) => total + file.sizeBytes, 0);
-  if (used + input.sizeBytes > AGENT_APP_TOTAL_FILE_MAX_BYTES) {
+  if (!archive && used + input.sizeBytes > AGENT_APP_TOTAL_FILE_MAX_BYTES) {
     return {
       title: resolve(msg`${{ name }} is too large`),
       detail: resolve(
